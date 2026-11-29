@@ -40,6 +40,14 @@ struct ContentView: View {
                 onWidthChanged: updateLayout
             )
         }
+        // `GeometryReader` can skip re-evaluating its content closure across UIKit
+        // interface-orientation transitions on iPad; `onGeometryChange` tracks the
+        // live container width reliably across rotations and multitasking resizes.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            updateLayout(forWidth: width)
+        }
         .background(DCTheme.pageBackground)
         // First-run step 3: the Agent's first run over the page.
         .firstRunHost(app: app)
@@ -139,6 +147,9 @@ struct ContentView: View {
         withTransaction(transaction) {
             if router.windowWidth != width {
                 router.windowWidth = width
+                if router.splitPanelDragWidth != nil {
+                    router.splitPanelDragWidth = nil
+                }
             }
             if router.usesWideDrawerSummary != wideSummary {
                 router.usesWideDrawerSummary = wideSummary
@@ -274,8 +285,9 @@ private struct ContentWorkspaceStage: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let liveWidth = router.windowWidth > 0 ? router.windowWidth : containerSize.width
         let overviewShown = router.isTabOverviewPresented
-        let isPadOverview = UIDevice.current.userInterfaceIdiom == .pad && containerSize.width >= 680
+        let isPadOverview = UIDevice.current.userInterfaceIdiom == .pad && liveWidth >= 680
         let cols = TabOverviewTransitionMetrics.columnCount(
             isPadOverview: isPadOverview,
             isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
@@ -287,7 +299,7 @@ private struct ContentWorkspaceStage: View {
             isPadOverview: isPadOverview
         )
         let usesZoom = TabOverviewTransitionMetrics.usesZoom(reduceMotion: reduceMotion)
-        let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: containerSize.width)
+        let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: liveWidth)
         let barPosition = isSplit ? BrowserBarPosition.top : app.settings.browserBarPosition.resolved(isSplit: false)
         let activeBrowser = tabs.currentTab.browser
 
@@ -296,7 +308,7 @@ private struct ContentWorkspaceStage: View {
                 app: app,
                 browser: activeBrowser,
                 router: router,
-                width: containerSize.width,
+                width: liveWidth,
                 actions: actions,
                 addressFocusRequest: addressFocusRequest,
                 onOpenURL: { _ in onShowBrowser() }
@@ -309,7 +321,7 @@ private struct ContentWorkspaceStage: View {
                 TabOverviewView(
                     app: app,
                     tabs: tabs,
-                    containerWidth: containerSize.width,
+                    containerWidth: liveWidth,
                     safeAreaBottom: safeBottom
                 )
                 .transition(

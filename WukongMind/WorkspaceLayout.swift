@@ -11,10 +11,12 @@ import UIKit
 enum WorkspaceMetrics {
     /// Leave split below this width (hysteresis). Enter at
     /// `DCTheme.splitLayoutMinimumWidth` (850). No iPad window class falls in
-    /// 830..<850 (Pro 11 portrait is 834, Air 11 portrait 820), so a window
-    /// always opens in the layout its width implies; the band only stops a
-    /// Stage Manager resize near the threshold from flapping.
-    static let splitExitWidth: CGFloat = 830
+    /// 840..<850 (Pro 11 portrait is 834, Air 11 portrait 820, 13" 2/3 is 981),
+    /// so every narrow iPad portrait exits split into the drawer layout and the
+    /// page column never drops below `browserMinimumWidth` (460 pt) beside the
+    /// minimum panel + handle (360 + 16 = 376 pt). The 10 pt band stops a Stage
+    /// Manager resize near the threshold from flapping.
+    static let splitExitWidth: CGFloat = 840
     /// The web page keeps at least this much room next to the panel.
     static let browserMinimumWidth: CGFloat = 460
     /// Keyboard nudge for the resize handle (VoiceOver adjust).
