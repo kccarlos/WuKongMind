@@ -62,6 +62,9 @@ final class IPadLayoutUITests: DCUITestCase {
         try skipUnlessPad("iPad layout")
         // 1. Start in portrait on a page, rotate to landscape, hide panel, rotate back to portrait, then landscape.
         let pageApp = launch(sample + ["-dc-drawer-first-run"], orientation: .portrait)
+        // This scenario starts in portrait even under TEST_RUNNER_DC_UI_ORIENTATION=landscape.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(wait(timeout: 8) { let win = pageApp.windows.firstMatch.frame; return win.height > win.width }, "Expected a portrait window at launch")
         let panel = any(pageApp, "aiPanel")
         let bar = any(pageApp, "browserBar")
         let portraitWidth = pageApp.windows.firstMatch.frame.width
@@ -87,6 +90,7 @@ final class IPadLayoutUITests: DCUITestCase {
         assertElementWithinWindow(bar, in: pageApp, context: "Landscape bar with panel hidden")
 
         XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(wait(timeout: 8) { let win = pageApp.windows.firstMatch.frame; return win.height > win.width }, "Expected a portrait window after rotating back")
         if portraitExpectsDrawer {
             XCTAssertTrue(waitForBarItem(pageApp.buttons["aiButton"], timeout: 10), "Portrait after hiding panel should switch to drawer layout.")
             XCTAssertFalse(panel.exists)
