@@ -98,8 +98,19 @@ final class IPadLayoutUITests: DCUITestCase {
         snapshot("rotation-page-portrait-after-hidden")
 
         XCUIDevice.shared.orientation = .landscapeRight
+        XCTAssertTrue(
+            wait(timeout: 8) {
+                let win = pageApp.windows.firstMatch.frame
+                return win.width > win.height && pageApp.buttons["aiPanelToggle"].exists
+            },
+            "Rotating back to landscape should restore split layout: win=\(pageApp.windows.firstMatch.frame)"
+        )
         XCTAssertTrue(waitOrDump(bar, timeout: 8, in: pageApp))
-        if panel.exists {
+        if portraitExpectsDrawer {
+            // Returning from narrow portrait re-enters split with `.auto` (panel shown on a page).
+            XCTAssertTrue(waitOrDump(panel, timeout: 8, in: pageApp), "Returning to landscape from narrow portrait should show AI panel.")
+            assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: pageApp)
+        } else if panel.exists {
             assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: pageApp)
         } else {
             assertElementWithinWindow(bar, in: pageApp, context: "Landscape bar after rotating back")

@@ -36,8 +36,7 @@ struct ContentView: View {
                 safeBottom: max(proxy.safeAreaInsets.bottom, Self.hardwareSafeAreaBottom),
                 actions: actions,
                 addressFocusRequest: addressFocusRequest,
-                onShowBrowser: showBrowser,
-                onWidthChanged: updateLayout
+                onShowBrowser: showBrowser
             )
         }
         // `GeometryReader` can skip re-evaluating its content closure across UIKit
@@ -147,9 +146,6 @@ struct ContentView: View {
         withTransaction(transaction) {
             if router.windowWidth != width {
                 router.windowWidth = width
-                if router.splitPanelDragWidth != nil {
-                    router.splitPanelDragWidth = nil
-                }
             }
             if router.usesWideDrawerSummary != wideSummary {
                 router.usesWideDrawerSummary = wideSummary
@@ -162,6 +158,8 @@ struct ContentView: View {
                     // panel, and leave no drawer request armed.
                     router.splitPanelMode = router.wantsDrawer ? .shown : .auto
                     router.closeDrawer()
+                } else if router.splitPanelDragWidth != nil {
+                    router.splitPanelDragWidth = nil
                 }
             }
         }
@@ -279,7 +277,6 @@ private struct ContentWorkspaceStage: View {
     let actions: BrowserActions
     let addressFocusRequest: Int
     let onShowBrowser: () -> Void
-    let onWidthChanged: (CGFloat) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -358,9 +355,6 @@ private struct ContentWorkspaceStage: View {
         .background {
             TabKeyCommandResponder()
                 .frame(width: 0, height: 0)
-        }
-        .onChange(of: containerSize.width, initial: true) { _, width in
-            onWidthChanged(width)
         }
     }
 }

@@ -42,7 +42,7 @@ enum WorkspaceMetrics {
 
     /// Largest panel the window allows (never below the panel minimum).
     static func maximumPanelWidth(containerWidth: CGFloat) -> CGFloat {
-        max(DCTheme.panelMinimumWidth, min(DCTheme.panelMaximumWidth, containerWidth - browserMinimumWidth - 1))
+        max(DCTheme.panelMinimumWidth, min(DCTheme.panelMaximumWidth, containerWidth - browserMinimumWidth - handleHitWidth))
     }
 
     /// The panel width to show: the user's width (or 40% of the window by
