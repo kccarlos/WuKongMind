@@ -60,6 +60,7 @@ enum PerfProbe {
 
     static func reset() {
         state.withLock { $0 = Snapshot() }
+        if Thread.isMainThread { PerfTimeline.resetPendingMarks() }
     }
 
     static var snapshot: Snapshot {
@@ -139,6 +140,10 @@ enum PerfTimeline {
     nonisolated(unsafe) private static var generation = 0
     nonisolated(unsafe) private static var windows = 0
     nonisolated(unsafe) private static var marks: [(name: String, at: Double)] = []
+    /// Main-thread marks emitted during the current run-loop pass before `TouchWatcher`
+    /// opens the window (a subview's `UIGestureRecognizer` can receive `touchesBegan`
+    /// ahead of the window's recognizer). Cleared at the end of every run-loop pass.
+    nonisolated(unsafe) private static var pendingMarksInPass: [(name: String, at: Double)] = []
     nonisolated(unsafe) private static var hits: [String: (first: Double, last: Double, count: Int)] = [:]
     nonisolated(unsafe) private static var hitOrder: [String] = []
     nonisolated(unsafe) private static var spans: [(name: String, at: Double, seconds: Double)] = []
@@ -174,11 +179,15 @@ enum PerfTimeline {
 
     /// A touch went down at `timestamp` (the event's own time): a new window.
     @MainActor
-    fileprivate static func touchDown(at timestamp: Double) {
+    static func touchDown(at timestamp: Double) {
         generation += 1
         origin = timestamp
-        marks = [("down.delivered", now)]
-        hits = [:]; hitOrder = []; spans = []; passes = []; gaps = []; awaitingFrame = []; frames = []
+        let earlyMarks = pendingMarksInPass.filter { $0.at >= timestamp }
+        pendingMarksInPass.removeAll(keepingCapacity: true)
+        marks = [("down.delivered", now)] + earlyMarks
+        hits = [:]; hitOrder = []; spans = []; passes = []; gaps = []
+        awaitingFrame = earlyMarks.map(\.name)
+        frames = []
         lastTick = nil
         if link == nil {
             let ticker = Ticker()
@@ -190,7 +199,7 @@ enum PerfTimeline {
     }
 
     @MainActor
-    fileprivate static func touchUp(at timestamp: Double) {
+    static func touchUp(at timestamp: Double) {
         guard origin != nil else { return }
         marks.append(("up", timestamp))
         marks.append(("up.delivered", now))
@@ -202,8 +211,11 @@ enum PerfTimeline {
     }
 
     static func mark(_ name: String) {
-        guard recording else { return }
-        marks.append((name, now))
+        guard Thread.isMainThread else { return }
+        let at = now
+        pendingMarksInPass.append((name, at))
+        guard origin != nil else { return }
+        marks.append((name, at))
         awaitingFrame.append(name)
     }
 
@@ -224,11 +236,16 @@ enum PerfTimeline {
     }
 
     static func pass(start: Double, seconds: Double) {
+        pendingMarksInPass.removeAll(keepingCapacity: true)
         guard recording, seconds >= 0.008 else { return }
         passes.append((start, seconds))
     }
 
-    fileprivate static func tick() {
+    fileprivate static func resetPendingMarks() {
+        pendingMarksInPass.removeAll(keepingCapacity: true)
+    }
+
+    static func tick() {
         guard recording else { return }
         let at = now
         if let last = lastTick, at - last > 0.034 { gaps.append((last, at - last)) }
@@ -240,10 +257,11 @@ enum PerfTimeline {
     }
 
     @MainActor
-    private static func close() {
+    static func close() {
         guard let origin else { return }
         func ms(_ at: Double) -> Int { Int(((at - origin) * 1_000).rounded()) }
         func dur(_ seconds: Double) -> Int { Int((seconds * 1_000).rounded()) }
+        generation += 1
         windows += 1
         var fields = ["n=\(windows)"]
         fields += marks.map { "m:\($0.name)=\(ms($0.at))" }

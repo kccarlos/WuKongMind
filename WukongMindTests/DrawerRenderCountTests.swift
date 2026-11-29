@@ -819,4 +819,52 @@ final class DrawerRenderCountTests: XCTestCase {
             "Explicit refreshStatus() must re-probe FoundationModels"
         )
     }
+
+    // MARK: PerfTimeline touch-down recognizer ordering
+
+    func testPerfTimelinePreservesTouchDownMarkRecordedBeforeWindowWatcher() {
+        // Flush any pending marks from an earlier run-loop pass and ensure stale marks never leak.
+        let now = { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
+        PerfProbe.mark("stale.priorPass")
+        PerfTimeline.pass(start: now() - 0.002, seconds: 0.002)
+
+        // Subview recognizer (`TouchDownWatcher`) fires `touchesBegan` before `UIWindow`'s `TouchWatcher`.
+        let touchTimestamp = now() - 0.005
+        PerfProbe.mark("haptic.done")
+        PerfTimeline.touchDown(at: touchTimestamp)
+        PerfTimeline.tick()
+        PerfTimeline.touchUp(at: touchTimestamp + 0.300)
+        PerfTimeline.close()
+
+        let timeline = PerfTimeline.store.text
+        let tokens = timeline.split(separator: " ")
+        func value(_ prefix: String) -> Int? {
+            tokens.first(where: { $0.hasPrefix(prefix) }).flatMap { Int($0.dropFirst(prefix.count)) }
+        }
+        XCTAssertNil(value("m:stale.priorPass="), "Marks from prior run-loop passes must not leak: \(timeline)")
+        let hapticMs = value("m:haptic.done=")
+        let hapticFrameMs = value("f:haptic.done=")
+        let upMs = value("m:up=")
+        XCTAssertNotNil(hapticMs, "Expected m:haptic.done in timeline: \(timeline)")
+        XCTAssertNotNil(hapticFrameMs, "Expected f:haptic.done in timeline: \(timeline)")
+        XCTAssertNotNil(upMs, "Expected m:up in timeline: \(timeline)")
+        if let hapticMs, let upMs {
+            XCTAssertLessThan(hapticMs, upMs, "Touch-down mark must precede touch-up: \(timeline)")
+        }
+
+        // Back-to-back touch while an earlier window is still open must also retain the new touch's mark.
+        let firstTouch = now() - 0.500
+        PerfTimeline.touchDown(at: firstTouch)
+        let secondTouch = now() - 0.005
+        PerfProbe.mark("haptic.done")
+        PerfTimeline.touchDown(at: secondTouch)
+        PerfTimeline.touchUp(at: secondTouch + 0.300)
+        PerfTimeline.close()
+
+        let secondTimeline = PerfTimeline.store.text
+        XCTAssertTrue(
+            secondTimeline.contains("m:haptic.done="),
+            "Back-to-back touch must retain pre-window touch-down mark: \(secondTimeline)"
+        )
+    }
 }

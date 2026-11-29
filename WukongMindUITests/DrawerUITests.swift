@@ -9,6 +9,13 @@ import XCTest
 /// triggers the presentation.
 final class DrawerUITests: DCUITestCase {
     private let sample = ["-dc-sample", "-dc-page-state", "topic"]
+    private var animated = false
+    override var disablesAnimations: Bool { !animated }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        animated = false
+    }
 
     private func captureAuditScreen(_ name: String, in app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -330,6 +337,9 @@ final class DrawerUITests: DCUITestCase {
     /// medium and a flick closes it.
     func testSwipingDownClosesTheDrawer() throws {
         try skipUnlessPhone("The AI drawer is an iPhone behavior.")
+        // Interactive sheet detent settlement (slow drag from large stopping at medium)
+        // relies on UIKit's sheet animation physics; `-dc-no-animations` disables it.
+        animated = true
         let app = launch(sample)
         let state = drawerState(in: app)
         XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
@@ -348,7 +358,7 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(wait(timeout: 5) { state.label == "detent=large" }, "Got \(state.label), wanted large.")
         dragDrawer(in: app, to: 0.55)
         XCTAssertTrue(wait(timeout: 5) { state.exists && state.label == "detent=medium" },
-                      "A slow drag down from large must stop at medium; got \(state.label).")
+                      "A slow drag down from large must stop at medium; got \(state.exists ? state.label : "closed").")
 
         dragDrawer(in: app, to: 0.08)
         XCTAssertTrue(wait(timeout: 5) { state.label == "detent=large" }, "Got \(state.label), wanted large.")
