@@ -30,10 +30,12 @@ final class IPadLayoutUITests: DCUITestCase {
         try skipUnlessPad("iPad layout")
         let app = launch(sample, orientation: .landscapeLeft)
         let panel = any(app, "aiPanel")
+        let bar = any(app, "browserBar")
         XCTAssertTrue(waitOrDump(panel, timeout: 20, in: app), "Landscape should show the AI panel beside the page.")
         XCTAssertTrue(app.buttons["aiPanelToggle"].exists, "The split bar has the panel toggle.")
         XCTAssertTrue(any(app, "panelResizeHandle").exists)
         XCTAssertFalse(app.buttons["aiButton"].exists, "The AI button belongs to the bottom bar.")
+        assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: app)
         snapshot("layout-1-landscape")
 
         XCUIDevice.shared.orientation = .portrait
@@ -41,6 +43,7 @@ final class IPadLayoutUITests: DCUITestCase {
         XCTAssertFalse(app.buttons["aiPanelToggle"].exists)
         let ai = app.buttons["aiButton"]
         XCTAssertTrue(waitForBarItem(ai, timeout: 10), "Portrait should have the bottom bar's AI button.")
+        assertElementWithinWindow(bar, in: app, context: "Portrait browser bar after rotating from landscape")
         snapshot("layout-2-portrait")
         tapBarItem(ai)
         XCTAssertTrue(drawerState(in: app).waitForExistence(timeout: 10), "The AI button should open the drawer on iPad portrait.")
@@ -48,8 +51,124 @@ final class IPadLayoutUITests: DCUITestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(panel.waitForExistence(timeout: 10), "Rotating back should show the panel.")
         XCTAssertTrue(waitForGone(drawerState(in: app), timeout: 8), "The drawer gives way to the panel.")
+        assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: app)
         XCTAssertEqual(app.state, .runningForeground)
         snapshot("layout-3-landscape-again")
+    }
+
+    /// Portrait → landscape → portrait (starting from portrait, and with the AI panel
+    /// hidden in landscape), plus Home and inline address-bar editing across rotations.
+    func testRotationFromPortraitHiddenPanelAndHomeAddressBar() throws {
+        try skipUnlessPad("iPad layout")
+        // 1. Start in portrait on a page, rotate to landscape, hide panel, rotate back to portrait, then landscape.
+        let pageApp = launch(sample + ["-dc-drawer-first-run"], orientation: .portrait)
+        // This scenario starts in portrait even under TEST_RUNNER_DC_UI_ORIENTATION=landscape.
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(wait(timeout: 8) { let win = pageApp.windows.firstMatch.frame; return win.height > win.width }, "Expected a portrait window at launch")
+        let panel = any(pageApp, "aiPanel")
+        let bar = any(pageApp, "browserBar")
+        let portraitWidth = pageApp.windows.firstMatch.frame.width
+        let portraitExpectsDrawer = portraitWidth < 850
+        if portraitExpectsDrawer {
+            XCTAssertTrue(waitForBarItem(pageApp.buttons["aiButton"], timeout: 15), "Portrait launch should show drawer layout AI button.")
+            XCTAssertFalse(panel.exists, "Portrait below 850 pt should not show split panel.")
+            assertElementWithinWindow(bar, in: pageApp, context: "Initial portrait browser bar")
+        } else {
+            XCTAssertTrue(waitOrDump(panel, timeout: 15, in: pageApp), "Wide portrait (≥ 850 pt) should show split panel.")
+            assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: pageApp)
+        }
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitOrDump(panel, timeout: 10, in: pageApp), "Rotating portrait → landscape should show split panel.")
+        XCTAssertTrue(pageApp.buttons["aiPanelToggle"].waitForExistence(timeout: 5))
+        assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: pageApp)
+        snapshot("rotation-page-landscape-panel-shown")
+
+        // Hide the AI panel in landscape, then rotate to portrait and back to landscape.
+        pageApp.buttons["aiPanelToggle"].tap()
+        XCTAssertTrue(waitForGone(panel, timeout: 5), "Panel toggle should hide AI panel in landscape.")
+        assertElementWithinWindow(bar, in: pageApp, context: "Landscape bar with panel hidden")
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(wait(timeout: 8) { let win = pageApp.windows.firstMatch.frame; return win.height > win.width }, "Expected a portrait window after rotating back")
+        if portraitExpectsDrawer {
+            XCTAssertTrue(waitForBarItem(pageApp.buttons["aiButton"], timeout: 10), "Portrait after hiding panel should switch to drawer layout.")
+            XCTAssertFalse(panel.exists)
+            XCTAssertFalse(pageApp.buttons["aiPanelToggle"].exists)
+        } else {
+            XCTAssertTrue(pageApp.buttons["aiPanelToggle"].waitForExistence(timeout: 8))
+        }
+        assertElementWithinWindow(bar, in: pageApp, context: "Portrait bar after rotating with hidden panel")
+        snapshot("rotation-page-portrait-after-hidden")
+
+        XCUIDevice.shared.orientation = .landscapeRight
+        XCTAssertTrue(
+            wait(timeout: 8) {
+                let win = pageApp.windows.firstMatch.frame
+                return win.width > win.height && pageApp.buttons["aiPanelToggle"].exists
+            },
+            "Rotating back to landscape should restore split layout: win=\(pageApp.windows.firstMatch.frame)"
+        )
+        XCTAssertTrue(waitOrDump(bar, timeout: 8, in: pageApp))
+        if portraitExpectsDrawer {
+            // Returning from narrow portrait re-enters split with `.auto` (panel shown on a page).
+            XCTAssertTrue(waitOrDump(panel, timeout: 8, in: pageApp), "Returning to landscape from narrow portrait should show AI panel.")
+            assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: pageApp)
+        } else if panel.exists {
+            assertSplitBarInsidePageColumn(bar: bar, panel: panel, in: pageApp)
+        } else {
+            assertElementWithinWindow(bar, in: pageApp, context: "Landscape bar after rotating back")
+        }
+        pageApp.terminate()
+
+        // 2. Home page + active address edit bar across landscape → portrait → landscape.
+        let homeApp = launch(["-dc-sample", "-dc-forums-home"], orientation: .landscapeLeft)
+        let home = any(homeApp, "home")
+        let homeBar = any(homeApp, "browserBar")
+        XCTAssertTrue(waitOrDump(home, timeout: 20, in: homeApp), "Home did not appear in landscape.")
+        assertElementWithinWindow(homeBar, in: homeApp, context: "Home bar in landscape")
+
+        let titleButton = homeApp.buttons["browserTitle"]
+        XCTAssertTrue(waitForBarItem(titleButton, timeout: 10))
+        tapBarItem(titleButton)
+        let field = homeApp.textFields["addressField"]
+        let cancel = homeApp.buttons["addressCancel"]
+        XCTAssertTrue(waitOrDump(field, timeout: 5, in: homeApp), "Address field did not open on Home.")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        assertElementWithinWindow(field, in: homeApp, context: "Home addressField in landscape")
+        assertElementWithinWindow(cancel, in: homeApp, context: "Home addressCancel in landscape")
+        snapshot("rotation-home-edit-landscape")
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(
+            wait(timeout: 6) {
+                let win = homeApp.windows.firstMatch.frame
+                let f = field.frame
+                let c = cancel.frame
+                return win.width < win.height
+                    && f.minX >= -1 && f.maxX <= win.maxX + 1
+                    && c.minX >= -1 && c.maxX <= win.maxX + 1
+            },
+            "Home address edit bar overflowed the portrait window: win=\(homeApp.windows.firstMatch.frame) field=\(field.frame) cancel=\(cancel.frame)"
+        )
+        snapshot("rotation-home-edit-portrait")
+
+        cancel.tap()
+        XCTAssertTrue(waitForGone(field, timeout: 5))
+        XCTAssertTrue(waitOrDump(homeBar, timeout: 5, in: homeApp))
+        assertElementWithinWindow(homeBar, in: homeApp, context: "Home bar in portrait after closing edit")
+        snapshot("rotation-home-portrait")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(
+            wait(timeout: 6) {
+                let win = homeApp.windows.firstMatch.frame
+                let b = homeBar.frame
+                return win.width > win.height && b.minX >= -1 && b.maxX <= win.maxX + 1
+            },
+            "Home bar overflowed landscape window after rotating back: win=\(homeApp.windows.firstMatch.frame) bar=\(homeBar.frame)"
+        )
+        snapshot("rotation-home-landscape")
     }
 
     /// Rotating repeatedly with the drawer or the panel up never crashes.
@@ -425,6 +544,56 @@ final class IPadLayoutUITests: DCUITestCase {
     }
 
     // MARK: Helpers
+
+    private func assertElementWithinWindow(
+        _ element: XCUIElement,
+        in app: XCUIApplication,
+        context: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let ok = wait(timeout: 5) {
+            guard element.exists else { return false }
+            let win = app.windows.firstMatch.frame
+            let frame = element.frame
+            return frame.width > 0
+                && frame.minX >= win.minX - 1
+                && frame.maxX <= win.maxX + 1
+                && frame.minY >= win.minY - 1
+                && frame.maxY <= win.maxY + 1
+        }
+        XCTAssertTrue(
+            ok,
+            "\(context): element frame \(element.frame) is outside window \(app.windows.firstMatch.frame)",
+            file: file,
+            line: line
+        )
+    }
+
+    private func assertSplitBarInsidePageColumn(
+        bar: XCUIElement,
+        panel: XCUIElement,
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let ok = wait(timeout: 5) {
+            guard bar.exists, panel.exists else { return false }
+            let win = app.windows.firstMatch.frame
+            let b = bar.frame
+            let p = panel.frame
+            return b.width > 0 && p.width > 0
+                && b.minX >= win.minX - 1
+                && b.maxX <= p.minX + 1
+                && p.maxX <= win.maxX + 1
+        }
+        XCTAssertTrue(
+            ok,
+            "Split browser bar \(bar.frame) should sit strictly left of AI panel \(panel.frame) inside window \(app.windows.firstMatch.frame)",
+            file: file,
+            line: line
+        )
+    }
 
     private func snapshot(_ name: String) {
         let shot = XCUIScreen.main.screenshot()

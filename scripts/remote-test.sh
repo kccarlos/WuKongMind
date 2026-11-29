@@ -13,6 +13,7 @@ SIM_IPHONES=(
 )
 SIM_IPHONE_69="26A0D5BB-E4E4-420F-BC16-4F52B8B2D998" # iPhone 18 Pro Max (6.9", 1320x2868)
 SIM_IPAD="F0750EC3-8319-4183-B43E-BE6E6BE694F3" # iPad Air 11-inch (M4)
+SIM_IPAD_PRO_11="7E438EC7-0C6E-439D-96B0-832D659D5BF2" # iPad Pro 11-inch (M5) (834x1210)
 SIM_IPAD_13="232148C0-E048-438A-9A33-C0FD7CC855B1" # iPad Pro 13-inch (M5) (13", 2064x2752 / 2752x2064)
 BUILD_LOCK="build"
 
@@ -44,14 +45,15 @@ Modes:
   build   `xcodebuild build` for a generic simulator under the build lock.
 
 Options:
-  --sim iphone|iphone-69|ipad|ipad-13|<udid>  simulator (default iphone).
+  --sim iphone|iphone-69|ipad|ipad-pro-11|ipad-13|<udid>  simulator (default iphone).
                             Allowed simulators on the mini:
-                            iphone    = iPhone 18 Pro      16A99B26-BFFC-49B4-B068-EA0FE058AFA5
-                                        iPhone 18 Pro (2)  3AB57DA3-3CDD-4130-97D4-D9EE35C15F8C
-                                        (takes whichever iPhone is free)
-                            iphone-69 = iPhone 18 Pro Max  26A0D5BB-E4E4-420F-BC16-4F52B8B2D998
-                            ipad      = iPad Air 11-inch (M4)  F0750EC3-8319-4183-B43E-BE6E6BE694F3
-                            ipad-13   = iPad Pro 13-inch (M5)  232148C0-E048-438A-9A33-C0FD7CC855B1
+                            iphone      = iPhone 18 Pro        16A99B26-BFFC-49B4-B068-EA0FE058AFA5
+                                          iPhone 18 Pro (2)    3AB57DA3-3CDD-4130-97D4-D9EE35C15F8C
+                                          (takes whichever iPhone is free)
+                            iphone-69   = iPhone 18 Pro Max    26A0D5BB-E4E4-420F-BC16-4F52B8B2D998
+                            ipad        = iPad Air 11-inch (M4)  F0750EC3-8319-4183-B43E-BE6E6BE694F3
+                            ipad-pro-11 = iPad Pro 11-inch (M5)  7E438EC7-0C6E-439D-96B0-832D659D5BF2
+                            ipad-13     = iPad Pro 13-inch (M5)  232148C0-E048-438A-9A33-C0FD7CC855B1
   --clean-status-bar        override simulator status bar (9:41, full Wi-Fi/battery)
                             for App Store screenshots and clear on exit
   --out <dir>               where results are copied back (default:
@@ -387,13 +389,14 @@ case "$SIM" in
   iphone) SIM_CANDIDATES=("${SIM_IPHONES[@]}") ;;
   iphone-69|"$SIM_IPHONE_69") SIM_CANDIDATES=("$SIM_IPHONE_69") ;;
   ipad) SIM_CANDIDATES=("$SIM_IPAD") ;;
+  ipad-pro-11|"$SIM_IPAD_PRO_11") SIM_CANDIDATES=("$SIM_IPAD_PRO_11") ;;
   ipad-13|"$SIM_IPAD_13") SIM_CANDIDATES=("$SIM_IPAD_13") ;;
   "$SIM_IPAD") SIM_CANDIDATES=("$SIM") ;;
   *)
     for s in "${SIM_IPHONES[@]}"; do
       if [[ "$SIM" == "$s" ]]; then SIM_CANDIDATES=("$SIM"); break; fi
     done
-    (( ${#SIM_CANDIDATES[@]} )) || die "--sim must be iphone, iphone-69, ipad, ipad-13 or one of the allowed UDIDs (got: $SIM)" 2
+    (( ${#SIM_CANDIDATES[@]} )) || die "--sim must be iphone, iphone-69, ipad, ipad-pro-11, ipad-13 or one of the allowed UDIDs (got: $SIM)" 2
     ;;
 esac
 
