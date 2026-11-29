@@ -41,6 +41,13 @@ enum PerfProbe {
         PerfTimeline.mark(name())
     }
 
+    /// Opens the timeline for a touch (`PerfTimeline`), idempotent for the same timestamp.
+    @MainActor
+    static func touchDown(at timestamp: Double) {
+        guard isEnabled else { return }
+        PerfTimeline.touchDown(at: timestamp)
+    }
+
     static func time<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T {
         guard isEnabled else { return try body() }
         let interval = signposter.beginInterval(name)
@@ -60,7 +67,6 @@ enum PerfProbe {
 
     static func reset() {
         state.withLock { $0 = Snapshot() }
-        if Thread.isMainThread { PerfTimeline.resetPendingMarks() }
     }
 
     static var snapshot: Snapshot {
@@ -116,6 +122,7 @@ enum PerfProbe {
     #else
     @inline(__always) static func hit(_ name: StaticString) {}
     @inline(__always) static func mark(_ name: @autoclosure () -> String) {}
+    @inline(__always) @MainActor static func touchDown(at timestamp: Double) {}
     @inline(__always) static func time<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T { try body() }
     #endif
 }
@@ -140,10 +147,6 @@ enum PerfTimeline {
     nonisolated(unsafe) private static var generation = 0
     nonisolated(unsafe) private static var windows = 0
     nonisolated(unsafe) private static var marks: [(name: String, at: Double)] = []
-    /// Main-thread marks emitted during the current run-loop pass before `TouchWatcher`
-    /// opens the window (a subview's `UIGestureRecognizer` can receive `touchesBegan`
-    /// ahead of the window's recognizer). Cleared at the end of every run-loop pass.
-    nonisolated(unsafe) private static var pendingMarksInPass: [(name: String, at: Double)] = []
     nonisolated(unsafe) private static var hits: [String: (first: Double, last: Double, count: Int)] = [:]
     nonisolated(unsafe) private static var hitOrder: [String] = []
     nonisolated(unsafe) private static var spans: [(name: String, at: Double, seconds: Double)] = []
@@ -178,16 +181,14 @@ enum PerfTimeline {
     }
 
     /// A touch went down at `timestamp` (the event's own time): a new window.
+    /// Idempotent while a window for the same `timestamp` is already open.
     @MainActor
     static func touchDown(at timestamp: Double) {
+        if origin == timestamp { return }
         generation += 1
         origin = timestamp
-        let earlyMarks = pendingMarksInPass.filter { $0.at >= timestamp }
-        pendingMarksInPass.removeAll(keepingCapacity: true)
-        marks = [("down.delivered", now)] + earlyMarks
-        hits = [:]; hitOrder = []; spans = []; passes = []; gaps = []
-        awaitingFrame = earlyMarks.map(\.name)
-        frames = []
+        marks = [("down.delivered", now)]
+        hits = [:]; hitOrder = []; spans = []; passes = []; gaps = []; awaitingFrame = []; frames = []
         lastTick = nil
         if link == nil {
             let ticker = Ticker()
@@ -211,11 +212,8 @@ enum PerfTimeline {
     }
 
     static func mark(_ name: String) {
-        guard Thread.isMainThread else { return }
-        let at = now
-        pendingMarksInPass.append((name, at))
-        guard origin != nil else { return }
-        marks.append((name, at))
+        guard recording else { return }
+        marks.append((name, now))
         awaitingFrame.append(name)
     }
 
@@ -236,13 +234,8 @@ enum PerfTimeline {
     }
 
     static func pass(start: Double, seconds: Double) {
-        pendingMarksInPass.removeAll(keepingCapacity: true)
         guard recording, seconds >= 0.008 else { return }
         passes.append((start, seconds))
-    }
-
-    fileprivate static func resetPendingMarks() {
-        pendingMarksInPass.removeAll(keepingCapacity: true)
     }
 
     static func tick() {

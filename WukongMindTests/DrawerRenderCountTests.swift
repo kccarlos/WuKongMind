@@ -823,13 +823,21 @@ final class DrawerRenderCountTests: XCTestCase {
     // MARK: PerfTimeline touch-down recognizer ordering
 
     func testPerfTimelinePreservesTouchDownMarkRecordedBeforeWindowWatcher() {
-        // Flush any pending marks from an earlier run-loop pass and ensure stale marks never leak.
         let now = { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
-        PerfProbe.mark("stale.priorPass")
-        PerfTimeline.pass(start: now() - 0.002, seconds: 0.002)
+        func value(_ prefix: String, in timeline: String) -> Int? {
+            timeline
+                .split(separator: " ")
+                .first(where: { $0.hasPrefix(prefix) })
+                .flatMap { Int($0.dropFirst(prefix.count)) }
+        }
 
-        // Subview recognizer (`TouchDownWatcher`) fires `touchesBegan` before `UIWindow`'s `TouchWatcher`.
+        // Unrelated mark logged after the touch's timestamp but before its window opens must not attach.
+        PerfTimeline.close()
         let touchTimestamp = now() - 0.005
+        PerfProbe.mark("phase.shown")
+
+        // Subview recognizer (`TouchDownWatcher`) opens the window and marks before `UIWindow`'s `TouchWatcher`.
+        PerfProbe.touchDown(at: touchTimestamp)
         PerfProbe.mark("haptic.done")
         PerfTimeline.touchDown(at: touchTimestamp)
         PerfTimeline.tick()
@@ -837,14 +845,11 @@ final class DrawerRenderCountTests: XCTestCase {
         PerfTimeline.close()
 
         let timeline = PerfTimeline.store.text
-        let tokens = timeline.split(separator: " ")
-        func value(_ prefix: String) -> Int? {
-            tokens.first(where: { $0.hasPrefix(prefix) }).flatMap { Int($0.dropFirst(prefix.count)) }
-        }
-        XCTAssertNil(value("m:stale.priorPass="), "Marks from prior run-loop passes must not leak: \(timeline)")
-        let hapticMs = value("m:haptic.done=")
-        let hapticFrameMs = value("f:haptic.done=")
-        let upMs = value("m:up=")
+        XCTAssertNil(value("m:phase.shown=", in: timeline), "Unrelated mark before window open must not attach: \(timeline)")
+        XCTAssertNil(value("f:phase.shown=", in: timeline), "Unrelated mark frame before window open must not attach: \(timeline)")
+        let hapticMs = value("m:haptic.done=", in: timeline)
+        let hapticFrameMs = value("f:haptic.done=", in: timeline)
+        let upMs = value("m:up=", in: timeline)
         XCTAssertNotNil(hapticMs, "Expected m:haptic.done in timeline: \(timeline)")
         XCTAssertNotNil(hapticFrameMs, "Expected f:haptic.done in timeline: \(timeline)")
         XCTAssertNotNil(upMs, "Expected m:up in timeline: \(timeline)")
@@ -852,19 +857,36 @@ final class DrawerRenderCountTests: XCTestCase {
             XCTAssertLessThan(hapticMs, upMs, "Touch-down mark must precede touch-up: \(timeline)")
         }
 
-        // Back-to-back touch while an earlier window is still open must also retain the new touch's mark.
+        // Back-to-back touch while an earlier window is still open: an unrelated mark from the
+        // earlier interaction stays out of the new window, while the new touch's mark is kept
+        // when the window watcher delivers the same timestamp.
         let firstTouch = now() - 0.500
         PerfTimeline.touchDown(at: firstTouch)
         let secondTouch = now() - 0.005
+        PerfProbe.mark("phase.shown")
+        PerfProbe.touchDown(at: secondTouch)
         PerfProbe.mark("haptic.done")
         PerfTimeline.touchDown(at: secondTouch)
+        PerfTimeline.tick()
         PerfTimeline.touchUp(at: secondTouch + 0.300)
         PerfTimeline.close()
 
         let secondTimeline = PerfTimeline.store.text
-        XCTAssertTrue(
-            secondTimeline.contains("m:haptic.done="),
-            "Back-to-back touch must retain pre-window touch-down mark: \(secondTimeline)"
+        XCTAssertNil(
+            value("m:phase.shown=", in: secondTimeline),
+            "Earlier interaction's mark must not leak into back-to-back touch: \(secondTimeline)"
         )
+        XCTAssertNil(
+            value("f:phase.shown=", in: secondTimeline),
+            "Earlier interaction's frame must not leak into back-to-back touch: \(secondTimeline)"
+        )
+        let secondHapticMs = value("m:haptic.done=", in: secondTimeline)
+        let secondHapticFrameMs = value("f:haptic.done=", in: secondTimeline)
+        let secondUpMs = value("m:up=", in: secondTimeline)
+        XCTAssertNotNil(secondHapticMs, "Back-to-back touch must retain touch-down mark: \(secondTimeline)")
+        XCTAssertNotNil(secondHapticFrameMs, "Back-to-back touch must retain touch-down mark frame: \(secondTimeline)")
+        if let secondHapticMs, let secondUpMs {
+            XCTAssertLessThan(secondHapticMs, secondUpMs, "Back-to-back touch-down mark must precede touch-up: \(secondTimeline)")
+        }
     }
 }
