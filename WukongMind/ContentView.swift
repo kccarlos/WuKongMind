@@ -36,9 +36,16 @@ struct ContentView: View {
                 safeBottom: max(proxy.safeAreaInsets.bottom, Self.hardwareSafeAreaBottom),
                 actions: actions,
                 addressFocusRequest: addressFocusRequest,
-                onShowBrowser: showBrowser,
-                onWidthChanged: updateLayout
+                onShowBrowser: showBrowser
             )
+        }
+        // `GeometryReader` can skip re-evaluating its content closure across UIKit
+        // interface-orientation transitions on iPad; `onGeometryChange` tracks the
+        // live container width reliably across rotations and multitasking resizes.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            updateLayout(forWidth: width)
         }
         .background(DCTheme.pageBackground)
         // First-run step 3: the Agent's first run over the page.
@@ -151,6 +158,8 @@ struct ContentView: View {
                     // panel, and leave no drawer request armed.
                     router.splitPanelMode = router.wantsDrawer ? .shown : .auto
                     router.closeDrawer()
+                } else if router.splitPanelDragWidth != nil {
+                    router.splitPanelDragWidth = nil
                 }
             }
         }
@@ -268,14 +277,14 @@ private struct ContentWorkspaceStage: View {
     let actions: BrowserActions
     let addressFocusRequest: Int
     let onShowBrowser: () -> Void
-    let onWidthChanged: (CGFloat) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let liveWidth = router.windowWidth > 0 ? router.windowWidth : containerSize.width
         let overviewShown = router.isTabOverviewPresented
-        let isPadOverview = UIDevice.current.userInterfaceIdiom == .pad && containerSize.width >= 680
+        let isPadOverview = UIDevice.current.userInterfaceIdiom == .pad && liveWidth >= 680
         let cols = TabOverviewTransitionMetrics.columnCount(
             isPadOverview: isPadOverview,
             isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
@@ -287,7 +296,7 @@ private struct ContentWorkspaceStage: View {
             isPadOverview: isPadOverview
         )
         let usesZoom = TabOverviewTransitionMetrics.usesZoom(reduceMotion: reduceMotion)
-        let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: containerSize.width)
+        let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: liveWidth)
         let barPosition = isSplit ? BrowserBarPosition.top : app.settings.browserBarPosition.resolved(isSplit: false)
         let activeBrowser = tabs.currentTab.browser
 
@@ -296,7 +305,7 @@ private struct ContentWorkspaceStage: View {
                 app: app,
                 browser: activeBrowser,
                 router: router,
-                width: containerSize.width,
+                width: liveWidth,
                 actions: actions,
                 addressFocusRequest: addressFocusRequest,
                 onOpenURL: { _ in onShowBrowser() }
@@ -309,7 +318,7 @@ private struct ContentWorkspaceStage: View {
                 TabOverviewView(
                     app: app,
                     tabs: tabs,
-                    containerWidth: containerSize.width,
+                    containerWidth: liveWidth,
                     safeAreaBottom: safeBottom
                 )
                 .transition(
@@ -346,9 +355,6 @@ private struct ContentWorkspaceStage: View {
         .background {
             TabKeyCommandResponder()
                 .frame(width: 0, height: 0)
-        }
-        .onChange(of: containerSize.width, initial: true) { _, width in
-            onWidthChanged(width)
         }
     }
 }

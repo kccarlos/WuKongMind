@@ -23,16 +23,89 @@ final class IPadLayoutTests: XCTestCase {
     func testResizingNearTheThresholdDoesNotFlap() {
         // Split stays split down to the exit width…
         XCTAssertTrue(WorkspaceMetrics.nextIsSplit(current: true, width: 845, idiom: .pad))
-        XCTAssertTrue(WorkspaceMetrics.nextIsSplit(current: true, width: 830, idiom: .pad))
-        XCTAssertFalse(WorkspaceMetrics.nextIsSplit(current: true, width: 829, idiom: .pad))
+        XCTAssertTrue(WorkspaceMetrics.nextIsSplit(current: true, width: 840, idiom: .pad))
+        XCTAssertFalse(WorkspaceMetrics.nextIsSplit(current: true, width: 839, idiom: .pad))
         // …and single pane needs the full threshold to split again.
         XCTAssertFalse(WorkspaceMetrics.nextIsSplit(current: false, width: 845, idiom: .pad))
         XCTAssertTrue(WorkspaceMetrics.nextIsSplit(current: false, width: 850, idiom: .pad))
-        // Rotating an Air 11 (1180 ↔ 820) always switches.
+        // Rotating an Air 11 (1180 ↔ 820) or Pro 11 (1194 ↔ 834) always switches.
         XCTAssertFalse(WorkspaceMetrics.nextIsSplit(current: true, width: 820, idiom: .pad))
         XCTAssertTrue(WorkspaceMetrics.nextIsSplit(current: false, width: 1_180, idiom: .pad))
-        // The band holds no real iPad window width (Pro 11 portrait is 834).
-        XCTAssertGreaterThan(834, WorkspaceMetrics.splitExitWidth)
+        // The band (840..<850) holds no real iPad window width (Pro 11 portrait is 834).
+        XCTAssertLessThan(834, WorkspaceMetrics.splitExitWidth)
+    }
+
+    func testIPadPro11PortraitExitsSplitLayoutAndPreservesBrowserMinimumWidth() {
+        // Rotating iPad Pro 11 (1194/1210 ↔ 834) must exit split in portrait,
+        // matching a fresh portrait launch (834 < 850) so portrait never gets a cramped split.
+        XCTAssertFalse(WorkspaceMetrics.nextIsSplit(current: true, width: 834, idiom: .pad))
+        XCTAssertTrue(WorkspaceMetrics.nextIsSplit(current: false, width: 1_194, idiom: .pad))
+        XCTAssertTrue(WorkspaceMetrics.nextIsSplit(current: false, width: 1_210, idiom: .pad))
+        XCTAssertLessThan(834, WorkspaceMetrics.splitExitWidth)
+        XCTAssertLessThan(WorkspaceMetrics.splitExitWidth, DCTheme.splitLayoutMinimumWidth)
+        // Every width that stays in split leaves at least `browserMinimumWidth` beside the clamped panel + handle,
+        // even with a large user-preferred panel width.
+        let clampedPanelAtExit = WorkspaceMetrics.panelWidth(
+            preferred: 540,
+            containerWidth: WorkspaceMetrics.splitExitWidth
+        )
+        let minPageWidthAtExit = WorkspaceMetrics.splitExitWidth
+            - clampedPanelAtExit
+            - WorkspaceMetrics.handleHitWidth
+        XCTAssertGreaterThanOrEqual(minPageWidthAtExit, WorkspaceMetrics.browserMinimumWidth)
+    }
+
+    func testContentViewUpdatesRouterWidthAndSplitLayoutAcrossResizes() {
+        let app = AppModel()
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 1_180, height: 820))
+        window.frame = CGRect(x: 0, y: 0, width: 1_180, height: 820)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let host = UIHostingController(rootView: ContentView(app: app))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+
+        func resize(to size: CGSize) {
+            window.frame = CGRect(origin: .zero, size: size)
+            host.view.frame = window.bounds
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        }
+
+        let isPad = UIDevice.current.userInterfaceIdiom != .phone
+
+        resize(to: CGSize(width: 1_180, height: 820))
+        XCTAssertEqual(app.router.windowWidth, 1_180, accuracy: 1)
+        XCTAssertEqual(app.router.splitLayout, isPad)
+
+        if isPad {
+            // An in-split resize must preserve an active panel drag; only leaving split clears it.
+            app.router.splitPanelDragWidth = 500
+            resize(to: CGSize(width: 1_170, height: 820))
+            XCTAssertEqual(app.router.windowWidth, 1_170, accuracy: 1)
+            XCTAssertEqual(app.router.splitLayout, true)
+            XCTAssertEqual(app.router.splitPanelDragWidth, 500)
+        }
+
+        // iPad Air 11 portrait (820 pt) -> exits split and clears any interrupted drag width.
+        resize(to: CGSize(width: 820, height: 1_180))
+        XCTAssertEqual(app.router.windowWidth, 820, accuracy: 1)
+        XCTAssertEqual(app.router.splitLayout, false)
+        XCTAssertNil(app.router.splitPanelDragWidth)
+
+        // Back to landscape -> re-enters split on iPad (never on iPhone).
+        resize(to: CGSize(width: 1_210, height: 834))
+        XCTAssertEqual(app.router.windowWidth, 1_210, accuracy: 1)
+        XCTAssertEqual(app.router.splitLayout, isPad)
+
+        // iPad Pro 11 portrait (834 pt) -> exits split.
+        resize(to: CGSize(width: 834, height: 1_210))
+        XCTAssertEqual(app.router.windowWidth, 834, accuracy: 1)
+        XCTAssertEqual(app.router.splitLayout, false)
     }
 
     func testPanelWidthIsClampedToTheWindowAndRange() {
@@ -40,9 +113,9 @@ final class IPadLayoutTests: XCTestCase {
         XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: nil, containerWidth: 1_032), 412.8, accuracy: 0.1)
         XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: nil, containerWidth: 1_366), 546.4, accuracy: 0.1)
         XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: nil, containerWidth: 850), DCTheme.panelMinimumWidth)
-        // A chosen width is kept, but the page keeps its minimum room…
+        // A chosen width is kept, but the page keeps its minimum room beside the 16 pt handle…
         XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: 540, containerWidth: 1_366), 540)
-        XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: 540, containerWidth: 900), 439)
+        XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: 540, containerWidth: 900), 424)
         // …and the range holds at both ends.
         XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: 900, containerWidth: 1_366), DCTheme.panelMaximumWidth)
         XCTAssertEqual(WorkspaceMetrics.panelWidth(preferred: 100, containerWidth: 1_366), DCTheme.panelMinimumWidth)
