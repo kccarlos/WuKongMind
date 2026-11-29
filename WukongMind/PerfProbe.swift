@@ -41,6 +41,13 @@ enum PerfProbe {
         PerfTimeline.mark(name())
     }
 
+    /// Opens the timeline for a touch (`PerfTimeline`), idempotent for the same timestamp.
+    @MainActor
+    static func touchDown(at timestamp: Double) {
+        guard isEnabled else { return }
+        PerfTimeline.touchDown(at: timestamp)
+    }
+
     static func time<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T {
         guard isEnabled else { return try body() }
         let interval = signposter.beginInterval(name)
@@ -115,6 +122,7 @@ enum PerfProbe {
     #else
     @inline(__always) static func hit(_ name: StaticString) {}
     @inline(__always) static func mark(_ name: @autoclosure () -> String) {}
+    @inline(__always) @MainActor static func touchDown(at timestamp: Double) {}
     @inline(__always) static func time<T>(_ name: StaticString, _ body: () throws -> T) rethrows -> T { try body() }
     #endif
 }
@@ -173,8 +181,10 @@ enum PerfTimeline {
     }
 
     /// A touch went down at `timestamp` (the event's own time): a new window.
+    /// Idempotent while a window for the same `timestamp` is already open.
     @MainActor
-    fileprivate static func touchDown(at timestamp: Double) {
+    static func touchDown(at timestamp: Double) {
+        if origin == timestamp { return }
         generation += 1
         origin = timestamp
         marks = [("down.delivered", now)]
@@ -190,7 +200,7 @@ enum PerfTimeline {
     }
 
     @MainActor
-    fileprivate static func touchUp(at timestamp: Double) {
+    static func touchUp(at timestamp: Double) {
         guard origin != nil else { return }
         marks.append(("up", timestamp))
         marks.append(("up.delivered", now))
@@ -228,7 +238,7 @@ enum PerfTimeline {
         passes.append((start, seconds))
     }
 
-    fileprivate static func tick() {
+    static func tick() {
         guard recording else { return }
         let at = now
         if let last = lastTick, at - last > 0.034 { gaps.append((last, at - last)) }
@@ -240,10 +250,11 @@ enum PerfTimeline {
     }
 
     @MainActor
-    private static func close() {
+    static func close() {
         guard let origin else { return }
         func ms(_ at: Double) -> Int { Int(((at - origin) * 1_000).rounded()) }
         func dur(_ seconds: Double) -> Int { Int((seconds * 1_000).rounded()) }
+        generation += 1
         windows += 1
         var fields = ["n=\(windows)"]
         fields += marks.map { "m:\($0.name)=\(ms($0.at))" }

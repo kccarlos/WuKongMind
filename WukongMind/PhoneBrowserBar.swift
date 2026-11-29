@@ -2102,6 +2102,7 @@ private struct TouchDownWatcher: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let touch = touches.first { PerfProbe.touchDown(at: touch.timestamp) }
             onTouchDown()
         }
 
