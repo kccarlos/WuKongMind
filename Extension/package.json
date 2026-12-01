@@ -1,0 +1,41 @@
+{
+  "name": "wukongmind-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "WukongMind Chrome Extension",
+  "scripts": {
+    "dev": "vite build --watch --mode development",
+    "build": "rm -rf dist && vite build",
+    "clean": "rm -rf dist release",
+    "package": "node tools/package-zip.mjs",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "vitest run",
+    "check": "biome check . && pnpm typecheck && pnpm test:unit"
+  },
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "marked": "^18.4.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/chrome": "0.3.9",
+    "@types/dom-chromium-ai": "0.0.18",
+    "@types/node": "^22.20.7",
+    "fake-indexeddb": "6.2.8",
+    "happy-dom": "21.0.4",
+    "playwright": "1.65.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.0",
+    "vite-plugin-web-extension": "4.5.1",
+    "vitest": "^5.1.2"
+  }
+}

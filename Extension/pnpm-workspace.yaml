@@ -1,0 +1,4 @@
+overrides:
+  web-ext-run: link:./tools/stubs/web-ext-run
+minimumReleaseAgeExclude:
+  - marked@18.4.0

@@ -9,3 +9,14 @@ __pycache__/
 Config/DevelopmentTeam.txt
 WukongMind/Generated/
 _site/
+
+# Agent teamwork state (never commit)
+.agents/
+
+# Chrome Extension build, dependency, and test artifacts
+Extension/node_modules/
+Extension/dist/
+Extension/release/
+Extension/coverage/
+Extension/playwright-report/
+Extension/test-results/

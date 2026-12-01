@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "WukongMind",
+    "description": "Extension name shown in the Chrome Web Store and chrome://extensions."
+  },
+  "extDescription": {
+    "message": "Ask an AI agent to read, summarize, and change any web page, save changes as site scripts, or talk to the page by voice.",
+    "description": "Short description shown in the Chrome Web Store and chrome://extensions (max 132 characters)."
+  },
+  "actionTitle": {
+    "message": "WukongMind",
+    "description": "Tooltip of the toolbar button."
+  }
+}

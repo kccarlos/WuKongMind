@@ -1,0 +1,118 @@
+name: Extension CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Extension/**'
+      - '.github/workflows/extension-ci.yml'
+  pull_request:
+    paths:
+      - 'Extension/**'
+      - '.github/workflows/extension-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint, format, and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Extension
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.21.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: Extension/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Biome check
+        run: pnpm exec biome ci --reporter=github .
+
+      - name: TypeScript typecheck
+        run: pnpm typecheck
+
+  build:
+    name: Unit tests, build, and CWS package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Extension
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.21.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: Extension/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check manifest.json / package.json versions match
+        run: |
+          # shellcheck disable=SC2016
+          node -e '
+            const fs = require("node:fs");
+            const m = JSON.parse(fs.readFileSync("manifest.json", "utf8")).version;
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            if (m !== p) {
+              console.error(`::error::Version mismatch: manifest.json=${m} package.json=${p}`);
+              process.exit(1);
+            }
+            console.log(`Version ${m} is consistent`);
+          '
+
+      - name: Unit tests
+        run: pnpm test:unit
+
+      - name: Build extension
+        run: pnpm build
+
+      - name: Package CWS ZIP
+        run: pnpm package
+
+      - name: Verify build and package output
+        run: |
+          test -f dist/manifest.json || { echo "::error::dist/manifest.json missing"; exit 1; }
+          test -f dist/src/worklets/pcm-capture-worklet.js || { echo "::error::AudioWorklet bundle missing"; exit 1; }
+          ls release/wukongmind-extension-*.zip >/dev/null 2>&1 || { echo "::error::CWS zip missing"; exit 1; }
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-dist-${{ github.sha }}
+          path: Extension/dist/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload CWS zip artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-zip-${{ github.sha }}
+          path: Extension/release/wukongmind-extension-*.zip
+          retention-days: 7
+          if-no-files-found: error

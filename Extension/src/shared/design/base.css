@@ -1,0 +1,338 @@
+@layer tokens, reset, base, components, utilities;
+
+@layer reset {
+  :where(
+    html,
+    body,
+    main,
+    header,
+    footer,
+    nav,
+    section,
+    article,
+    aside,
+    div,
+    form,
+    fieldset,
+    label,
+    input,
+    textarea,
+    select,
+    button,
+    dialog,
+    details,
+    summary,
+    pre,
+    code,
+    ul,
+    ol,
+    li,
+    p,
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    figure,
+    blockquote
+  ) {
+    box-sizing: border-box;
+  }
+
+  :where(body, h1, h2, h3, h4, h5, h6, p, figure, blockquote, pre) {
+    margin: 0;
+  }
+
+  :where(button, input, textarea, select) {
+    font: inherit;
+    color: inherit;
+  }
+
+  :where(img, svg) {
+    display: block;
+    max-inline-size: 100%;
+  }
+}
+
+@layer base {
+  :root {
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    scrollbar-width: thin;
+    accent-color: var(--gold);
+  }
+
+  html,
+  body {
+    block-size: 100%;
+    background-color: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: var(--type-subheadline-size);
+    line-height: var(--type-subheadline-line-height);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+    font-size: var(--type-code-size);
+    line-height: var(--type-code-line-height);
+  }
+
+  a {
+    color: var(--gold-ink);
+    text-underline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--gold-wash);
+    color: var(--ink);
+  }
+
+  ::placeholder {
+    color: var(--ink-faint);
+    opacity: 1;
+  }
+
+  :where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: var(--ring-width) solid var(--gold-ink);
+    outline-offset: 2px;
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+    background-color: var(--surface);
+    color: var(--ink);
+    border: var(--hairline-width) solid var(--hairline);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-pop);
+    padding: var(--space-4);
+  }
+
+  dialog::backdrop {
+    background-color: var(--scrim);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  [popover] {
+    background-color: var(--surface);
+    color: var(--ink);
+    border: var(--hairline-width) solid var(--hairline);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-pop);
+  }
+
+  [inert],
+  [inert] * {
+    opacity: 0.5;
+    cursor: default;
+    user-select: none;
+  }
+
+  @media (forced-colors: active) {
+    :where(a, button, input, textarea, select, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+      outline: var(--ring-width) solid Highlight;
+      outline-offset: 2px;
+    }
+
+    dialog:modal,
+    [popover] {
+      border-color: CanvasText;
+    }
+  }
+}
+
+@layer components {
+  .wk-page {
+    min-block-size: 100%;
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .wk-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-block-end: var(--space-3);
+    border-block-end: var(--hairline-width) solid var(--hairline);
+  }
+
+  /* Six-state Gold Ring primitive */
+  .wk-ring {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: var(--wk-ring-size, 22px);
+    block-size: var(--wk-ring-size, 22px);
+    border-radius: var(--radius-full);
+    flex-shrink: 0;
+  }
+
+  .wk-ring[data-state="idle"],
+  .wk-ring[data-state="working"],
+  .wk-ring[data-state="needsYou"],
+  .wk-ring[data-state="done"] {
+    --wk-ring-stroke: var(--gold);
+    --wk-ring-glyph: var(--gold-ink);
+  }
+
+  .wk-ring[data-state="failed"] {
+    --wk-ring-stroke: var(--warning);
+    --wk-ring-glyph: var(--warning);
+  }
+
+  .wk-ring[data-state="unavailable"] {
+    --wk-ring-stroke: var(--ink-faint);
+    --wk-ring-glyph: var(--ink-faint);
+  }
+
+  .wk-ring-arc {
+    stroke: var(--wk-ring-stroke, var(--gold));
+    transform-origin: center;
+  }
+
+  .wk-ring-glyph {
+    color: var(--wk-ring-glyph, var(--gold-ink));
+    opacity: 1;
+  }
+
+  @keyframes wk-ring-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes wk-ring-close-gap {
+    from {
+      stroke-dashoffset: var(--wk-ring-gap-offset, 16.336);
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes wk-ring-check-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes wk-progress-pulse {
+    0%,
+    100% {
+      opacity: 0.45;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  /* Opt in to motion only when Reduce Motion is off */
+  @media (prefers-reduced-motion: no-preference) {
+    .wk-ring[data-state="working"][data-motion="turning"] .wk-ring-arc {
+      animation: wk-ring-spin var(--motion-ring-turn) linear infinite;
+    }
+
+    .wk-ring[data-state="done"][data-motion="closeGap"] .wk-ring-arc {
+      animation: wk-ring-close-gap var(--motion-done-close) var(--motion-ease-out) forwards;
+    }
+
+    .wk-ring[data-state="done"][data-motion="closeGap"] .wk-ring-glyph {
+      animation: wk-ring-check-in var(--motion-done-check) ease-out var(--motion-done-close) both;
+    }
+  }
+
+  /* Reduce Motion: still rings, short fade fallback, slow indeterminate pulse */
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-quick: var(--motion-fade-reduced);
+      --motion-smooth: var(--motion-fade-reduced);
+    }
+
+    .wk-ring .wk-ring-arc,
+    .wk-ring .wk-ring-glyph {
+      animation: none;
+    }
+
+    .wk-progress-indeterminate {
+      animation: wk-progress-pulse 1800ms ease-in-out infinite;
+    }
+  }
+}
+
+@layer utilities {
+  .wk-type-large-title {
+    font-size: var(--type-large-title-size);
+    line-height: var(--type-large-title-line-height);
+    font-weight: var(--type-large-title-weight);
+  }
+
+  .wk-type-title {
+    font-size: var(--type-title-size);
+    line-height: var(--type-title-line-height);
+    font-weight: var(--type-title-weight);
+  }
+
+  .wk-type-headline {
+    font-size: var(--type-headline-size);
+    line-height: var(--type-headline-line-height);
+    font-weight: var(--type-headline-weight);
+  }
+
+  .wk-type-body {
+    font-size: var(--type-body-size);
+    line-height: var(--type-body-line-height);
+    font-weight: var(--type-body-weight);
+  }
+
+  .wk-type-subheadline {
+    font-size: var(--type-subheadline-size);
+    line-height: var(--type-subheadline-line-height);
+    font-weight: var(--type-subheadline-weight);
+  }
+
+  .wk-type-footnote {
+    font-size: var(--type-footnote-size);
+    line-height: var(--type-footnote-line-height);
+    font-weight: var(--type-footnote-weight);
+  }
+
+  .wk-type-caption {
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line-height);
+    font-weight: var(--type-caption-weight);
+  }
+
+  .wk-type-code {
+    font-family: var(--font-mono);
+    font-size: var(--type-code-size);
+    line-height: var(--type-code-line-height);
+    font-weight: var(--type-code-weight);
+  }
+
+  .wk-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title data-i18n="app.name">WukongMind</title>
+</head>
+<body>
+  <main id="app" class="wk-page" data-testid="sidepanel-root">
+    <header class="wk-header">
+      <span class="wk-ring" data-testid="gold-ring" data-state="idle" aria-hidden="true"></span>
+      <h1 class="wk-type-headline" data-i18n="app.name">WukongMind</h1>
+    </header>
+    <section class="wk-conversation" data-testid="conversation-list">
+      <p id="status" class="wk-type-footnote" role="status" aria-live="polite" data-i18n="sidepanel.status.ready">Ready.</p>
+    </section>
+  </main>
+  <script type="module" src="./sidepanel.ts"></script>
+</body>
+</html>

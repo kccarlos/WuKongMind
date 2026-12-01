@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "WukongMind",
+    "description": "Extension name shown in the Chrome Web Store and chrome://extensions."
+  },
+  "extDescription": {
+    "message": "在侧边栏向 AI 智能体提问，阅读、总结或修改任意网页，将改动保存为站点脚本，或通过语音直接交流。",
+    "description": "Short description shown in the Chrome Web Store and chrome://extensions (max 132 characters)."
+  },
+  "actionTitle": {
+    "message": "WukongMind",
+    "description": "Tooltip of the toolbar button."
+  }
+}

@@ -1,0 +1,175 @@
+@layer tokens, reset, base, components, utilities;
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* Color tokens — Light (rice paper) */
+    --ground: #f7f3ea;
+    --surface: #fffdf8;
+    --surface-raised: #efe9dc;
+    --ink: #1a1612;
+    --ink-muted: #5f574c;
+    --ink-faint: #756c5f;
+    --hairline: rgba(26, 22, 18, 0.14);
+    --border-strong: #8c8375;
+    --gold: #b07f0c;
+    --on-gold: #1a1612;
+    --gold-ink: #8a6200;
+    --gold-wash: #f6ecd0;
+    --jade: #1f6f66;
+    --jade-wash: #dcefeb;
+    --cinnabar: #b3321f;
+    --on-cinnabar: #ffffff;
+    --cinnabar-wash: #f9e1da;
+    --danger: var(--cinnabar);
+    --success: #356f1b;
+    --warning: #a34a08;
+    --scrim: rgba(20, 17, 14, 0.4);
+
+    /* Typography families */
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+    /* Typography scale */
+    --type-large-title-size: 34px;
+    --type-large-title-line-height: 41px;
+    --type-large-title-weight: 700;
+
+    --type-title-size: 22px;
+    --type-title-line-height: 28px;
+    --type-title-weight: 700;
+
+    --type-headline-size: 17px;
+    --type-headline-line-height: 22px;
+    --type-headline-weight: 600;
+
+    --type-body-size: 17px;
+    --type-body-line-height: 22px;
+    --type-body-weight: 400;
+
+    --type-subheadline-size: 15px;
+    --type-subheadline-line-height: 20px;
+    --type-subheadline-weight: 400;
+
+    --type-footnote-size: 13px;
+    --type-footnote-line-height: 18px;
+    --type-footnote-weight: 400;
+
+    --type-caption-size: 12px;
+    --type-caption-line-height: 16px;
+    --type-caption-weight: 600;
+
+    --type-code-size: 13px;
+    --type-code-line-height: 18px;
+    --type-code-weight: 400;
+
+    /* Spacing (4pt base) */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+
+    /* Radii */
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-sheet: 28px;
+    --radius-full: 999px;
+
+    /* Shadows (floating surfaces only) */
+    --shadow-panel: 0 -8px 30px rgba(20, 17, 14, 0.16);
+    --shadow-pop: 0 12px 40px rgba(20, 17, 14, 0.22);
+
+    /* Borders */
+    --hairline-width: 1px;
+    --ring-width: 2px;
+
+    /* Control and layout metrics */
+    --control-height: 44px;
+    --seal-min-height: 24px;
+
+    /* Motion tokens (functional transitions <= 250ms, no bounce) */
+    --motion-quick: 180ms;
+    --motion-smooth: 240ms;
+    --motion-done-close: 250ms;
+    --motion-done-check: 120ms;
+    --motion-fade-reduced: 150ms;
+    --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* Continuous live-signal rotation period for the turning working ring only */
+    --motion-ring-turn: 1100ms;
+
+    /* Scrollbar tokens */
+    --scrollbar-thumb: var(--border-strong);
+    --scrollbar-track: transparent;
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #14110e;
+      --surface: #1f1b16;
+      --surface-raised: #2a251e;
+      --ink: #f4eee2;
+      --ink-muted: #b3a998;
+      --ink-faint: #8f8676;
+      --hairline: rgba(244, 238, 226, 0.16);
+      --border-strong: #7d7567;
+      --gold: #e0b040;
+      --on-gold: #1a1612;
+      --gold-ink: #e8bd55;
+      --gold-wash: #3a2f14;
+      --jade: #6fd0c2;
+      --jade-wash: #12302c;
+      --cinnabar: #ff7a5c;
+      --on-cinnabar: #1a1612;
+      --cinnabar-wash: #3d1a12;
+      --danger: var(--cinnabar);
+      --success: #8fd66b;
+      --warning: #ffb070;
+      --scrim: rgba(0, 0, 0, 0.5);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --ground: #14110e;
+    --surface: #1f1b16;
+    --surface-raised: #2a251e;
+    --ink: #f4eee2;
+    --ink-muted: #b3a998;
+    --ink-faint: #8f8676;
+    --hairline: rgba(244, 238, 226, 0.16);
+    --border-strong: #7d7567;
+    --gold: #e0b040;
+    --on-gold: #1a1612;
+    --gold-ink: #e8bd55;
+    --gold-wash: #3a2f14;
+    --jade: #6fd0c2;
+    --jade-wash: #12302c;
+    --cinnabar: #ff7a5c;
+    --on-cinnabar: #1a1612;
+    --cinnabar-wash: #3d1a12;
+    --danger: var(--cinnabar);
+    --success: #8fd66b;
+    --warning: #ffb070;
+    --scrim: rgba(0, 0, 0, 0.5);
+  }
+
+  @media (prefers-contrast: more) {
+    :root,
+    :root:not([data-theme="light"]),
+    :root[data-theme="light"],
+    :root[data-theme="dark"] {
+      --hairline: var(--border-strong);
+      --scrollbar-thumb: var(--ink);
+      --scrollbar-track: var(--ground);
+    }
+  }
+}

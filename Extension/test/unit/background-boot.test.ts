@@ -1,0 +1,299 @@
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type BackgroundChromeLike, initBackground, ONBOARDING_PAGE_PATH, SIDE_PANEL_BEHAVIOR } from '@/background/background';
+import { LOCAL_MODEL_RULE_ID } from '@/background/dnr-headers';
+import { ConfigStore } from '@/services/storage/config-store';
+import { listAuditEntries, WukongDatabase } from '@/services/storage/db';
+import { createTaskStartAuditEntry } from '@/shared/safety/audit';
+import { LOCAL_STORAGE_KEYS, type MessageResponse } from '@/shared/types';
+import { createFakeStorageHarness } from './_helpers/fake-storage';
+
+function createFakeChrome(options?: {
+  extensionId?: string;
+  grantedOrigins?: Set<string>;
+  userScriptsMode?: 'available' | 'throw' | 'missing';
+}) {
+  const extensionId = options?.extensionId ?? 'wukong-ext-id';
+  const grantedOrigins = options?.grantedOrigins ?? new Set<string>();
+  const storage = createFakeStorageHarness();
+  const dynamicRules: chrome.declarativeNetRequest.Rule[] = [];
+
+  const installedListeners: Array<(details: chrome.runtime.InstalledDetails) => void> = [];
+  const startupListeners: Array<() => void> = [];
+  const messageListeners: Array<(...args: unknown[]) => unknown> = [];
+  const permAddedListeners: Array<() => void> = [];
+  const permRemovedListeners: Array<() => void> = [];
+  const storageChangedListeners: Array<(changes: Record<string, unknown>, areaName: string) => void> = [];
+
+  const setPanelBehavior = vi.fn(async () => undefined);
+  const tabsCreate = vi.fn(async () => ({ id: 1 }));
+  const updateDynamicRules = vi.fn(async ({ removeRuleIds, addRules }: chrome.declarativeNetRequest.UpdateRuleOptions) => {
+    if (removeRuleIds) {
+      for (const id of removeRuleIds) {
+        const idx = dynamicRules.findIndex(r => r.id === id);
+        if (idx >= 0) {
+          dynamicRules.splice(idx, 1);
+        }
+      }
+    }
+    if (addRules) {
+      dynamicRules.push(...addRules);
+    }
+  });
+
+  const fakeChrome: BackgroundChromeLike & {
+    storage: {
+      sync: typeof storage.sync;
+      local: typeof storage.local;
+      session: typeof storage.session;
+      onChanged: { addListener: (cb: (changes: Record<string, unknown>, areaName: string) => void) => void };
+    };
+  } = {
+    runtime: {
+      id: extensionId,
+      getManifest: () => ({ version: '0.1.0' }),
+      getURL: (path: string) => `chrome-extension://${extensionId}/${path}`,
+      onInstalled: { addListener: cb => installedListeners.push(cb) },
+      onStartup: { addListener: cb => startupListeners.push(cb) },
+      onMessage: { addListener: cb => messageListeners.push(cb as (...args: unknown[]) => unknown) }
+    },
+    sidePanel: { setPanelBehavior },
+    permissions: {
+      contains: vi.fn(async ({ origins }) => Boolean(origins?.[0] && grantedOrigins.has(origins[0]))),
+      onAdded: { addListener: cb => permAddedListeners.push(cb) },
+      onRemoved: { addListener: cb => permRemovedListeners.push(cb) }
+    },
+    storage: {
+      sync: storage.sync,
+      local: storage.local,
+      session: storage.session,
+      onChanged: {
+        addListener: cb => storageChangedListeners.push(cb)
+      }
+    },
+    tabs: { create: tabsCreate },
+    declarativeNetRequest: {
+      getDynamicRules: vi.fn(async () => [...dynamicRules]),
+      updateDynamicRules
+    }
+  };
+
+  if (options?.userScriptsMode === 'available') {
+    fakeChrome.userScripts = { getScripts: vi.fn(async () => []) };
+  } else if (options?.userScriptsMode === 'throw') {
+    Object.defineProperty(fakeChrome, 'userScripts', {
+      configurable: true,
+      get() {
+        throw new Error('Allow User Scripts is off');
+      }
+    });
+  }
+
+  return {
+    fakeChrome,
+    storage,
+    dynamicRules,
+    installedListeners,
+    startupListeners,
+    messageListeners,
+    permAddedListeners,
+    permRemovedListeners,
+    storageChangedListeners,
+    setPanelBehavior,
+    tabsCreate,
+    updateDynamicRules
+  };
+}
+
+describe('MV3 Background Service Worker Boot', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('auto-boots synchronously at top level, registers all 6 listeners, sets openPanelOnActionClick: true, and syncs DNR', async () => {
+    const env = createFakeChrome({ extensionId: 'boot-test-id', userScriptsMode: 'available' });
+    vi.resetModules();
+    vi.stubGlobal('chrome', env.fakeChrome);
+
+    await import('@/background/background');
+
+    // All 6 listeners MUST be registered synchronously in the initial module evaluation turn.
+    expect(env.installedListeners).toHaveLength(1);
+    expect(env.startupListeners).toHaveLength(1);
+    expect(env.permAddedListeners).toHaveLength(1);
+    expect(env.permRemovedListeners).toHaveLength(1);
+    expect(env.storageChangedListeners).toHaveLength(1);
+    expect(env.messageListeners).toHaveLength(1);
+
+    // Exact spelling openPanelOnActionClick: true (Rule 2).
+    expect(SIDE_PANEL_BEHAVIOR).toEqual({ openPanelOnActionClick: true });
+    expect(env.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
+
+    // Wait for async initial DNR sync to complete.
+    await vi.waitFor(() => {
+      expect(env.dynamicRules).toHaveLength(1);
+    });
+    expect(env.dynamicRules[0]).toMatchObject({
+      id: LOCAL_MODEL_RULE_ID,
+      condition: {
+        initiatorDomains: ['boot-test-id'],
+        requestDomains: ['localhost', '127.0.0.1']
+      }
+    });
+  });
+
+  it('handles onInstalled (install vs update) and onStartup properly', async () => {
+    const env = createFakeChrome({ extensionId: 'inst-id' });
+    let onboardingCompleted = false;
+
+    const controller = initBackground({
+      chrome: env.fakeChrome,
+      loadSecrets: async () => ({}),
+      loadLocalFlags: async () => ({
+        allSitesGranted: false,
+        onboardingCompleted,
+        voiceEnabled: false,
+        didMigrateConfirmBeforeWritesDefault: true
+      })
+    });
+
+    env.setPanelBehavior.mockClear();
+    env.tabsCreate.mockClear();
+
+    // Fresh install with onboardingCompleted: false -> opens onboarding tab.
+    await controller.handleInstalled({ reason: 'install' } as chrome.runtime.InstalledDetails);
+    expect(env.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
+    expect(env.tabsCreate).toHaveBeenCalledWith({
+      url: `chrome-extension://inst-id/${ONBOARDING_PAGE_PATH}`
+    });
+
+    // Install when onboardingCompleted: true -> does NOT open onboarding tab.
+    env.tabsCreate.mockClear();
+    onboardingCompleted = true;
+    await controller.handleInstalled({ reason: 'install' } as chrome.runtime.InstalledDetails);
+    expect(env.tabsCreate).not.toHaveBeenCalled();
+
+    // Extension update -> does NOT open onboarding tab.
+    onboardingCompleted = false;
+    await controller.handleInstalled({ reason: 'update', previousVersion: '0.0.9' } as chrome.runtime.InstalledDetails);
+    expect(env.tabsCreate).not.toHaveBeenCalled();
+
+    // onStartup -> reapplies side panel behavior & syncs DNR.
+    env.setPanelBehavior.mockClear();
+    await controller.handleStartup();
+    expect(env.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
+  });
+
+  it('re-syncs DNR on permissions changes and wk_local_secrets changes only', async () => {
+    const granted = new Set<string>();
+    const env = createFakeChrome({ extensionId: 'dyn-id', grantedOrigins: granted });
+    let currentSecrets: Record<string, { baseUrl?: string }> = {
+      ollama: { baseUrl: 'http://lan-ollama.local:11434' }
+    };
+
+    initBackground({
+      chrome: env.fakeChrome,
+      loadSecrets: async () => currentSecrets
+    });
+
+    await vi.waitFor(() => {
+      expect(env.dynamicRules).toHaveLength(1);
+    });
+    expect(env.dynamicRules[0]?.condition.requestDomains).toEqual(['localhost', '127.0.0.1']);
+
+    // Grant custom host permission -> permissions.onAdded updates DNR.
+    granted.add('http://lan-ollama.local/*');
+    env.permAddedListeners[0]?.();
+    await vi.waitFor(() => {
+      expect(env.dynamicRules[0]?.condition.requestDomains).toEqual(['localhost', '127.0.0.1', 'lan-ollama.local']);
+    });
+
+    // Revoke custom host permission -> permissions.onRemoved removes it from DNR.
+    granted.delete('http://lan-ollama.local/*');
+    env.permRemovedListeners[0]?.();
+    await vi.waitFor(() => {
+      expect(env.dynamicRules[0]?.condition.requestDomains).toEqual(['localhost', '127.0.0.1']);
+    });
+
+    // Unrelated sync/local storage changes do NOT trigger DNR sync.
+    const callsBefore = env.updateDynamicRules.mock.calls.length;
+    env.storageChangedListeners[0]?.({ wk_sync_general: {} }, 'sync');
+    env.storageChangedListeners[0]?.({ [LOCAL_STORAGE_KEYS.flags]: {} }, 'local');
+    await new Promise(r => setTimeout(r, 15));
+    expect(env.updateDynamicRules.mock.calls.length).toBe(callsBefore);
+
+    // Local secrets change DOES trigger DNR sync.
+    granted.add('https://lm.lan/*');
+    currentSecrets = { lmstudio: { baseUrl: 'https://lm.lan:1234/v1' } };
+    env.storageChangedListeners[0]?.({ [LOCAL_STORAGE_KEYS.secrets]: {} }, 'local');
+    await vi.waitFor(() => {
+      expect(env.dynamicRules[0]?.condition.requestDomains).toEqual(['localhost', '127.0.0.1', 'lm.lan']);
+    });
+  });
+
+  it('serves baseline message routes (ping, getConfig [non-secret], checkUserScripts, syncDnrRules, getAuditLog)', async () => {
+    const env = createFakeChrome({ extensionId: 'routes-id', userScriptsMode: 'throw' });
+    const configStore = new ConfigStore({
+      sync: env.storage.sync,
+      local: env.storage.local,
+      session: env.storage.session
+    });
+    await configStore.setProviderSecret('openai', { apiKey: 'sk-do-not-expose' });
+
+    const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    await db.putRecord('auditLog', createTaskStartAuditEntry({ taskId: 't1', prompt: 'hello', time: new Date('2026-12-01T01:00:00Z') }));
+    await db.putRecord('auditLog', createTaskStartAuditEntry({ taskId: 't2', prompt: 'world', time: new Date('2026-12-01T02:00:00Z') }));
+
+    const controller = initBackground({
+      chrome: env.fakeChrome,
+      loadSecrets: () => configStore.getSecrets(),
+      loadPublicConfig: () => configStore.loadPublicConfig(),
+      listAuditLog: limit => listAuditEntries(limit, db)
+    });
+
+    const invoke = (req: unknown) =>
+      new Promise<MessageResponse>(resolve => {
+        const keepOpen = controller.router(req, {} as chrome.runtime.MessageSender, resolve);
+        expect(keepOpen).toBe(true);
+      });
+
+    const ping = await invoke({ action: 'ping' });
+    expect(ping).toEqual({ success: true, data: { ready: true, version: '0.1.0', extensionId: 'routes-id' } });
+
+    const cfg = await invoke({ action: 'getConfig' });
+    expect(cfg.success).toBe(true);
+    expect(JSON.stringify(cfg)).not.toContain('sk-do-not-expose');
+    if (cfg.success) {
+      const data = cfg.data as { providers: { openai?: { hasApiKey: boolean } } };
+      expect(data.providers.openai?.hasApiKey).toBe(true);
+    }
+
+    // Throwing chrome.userScripts getter returns available: false safely.
+    const us = await invoke({ action: 'checkUserScripts' });
+    expect(us).toEqual({ success: true, data: { available: false } });
+
+    const dnrRes = await invoke({ action: 'syncDnrRules' });
+    expect(dnrRes.success).toBe(true);
+    if (dnrRes.success) {
+      expect((dnrRes.data as { requestDomains: string[] }).requestDomains).toEqual(['localhost', '127.0.0.1']);
+    }
+
+    const audit = await invoke({ action: 'getAuditLog', payload: { limit: 1 } });
+    expect(audit.success).toBe(true);
+    if (audit.success) {
+      const entries = (audit.data as { entries: Array<{ taskId: string }> }).entries;
+      expect(entries).toHaveLength(1);
+      expect(entries[0]?.taskId).toBe('t2');
+    }
+
+    // Prototype keys return false synchronously.
+    const noopSend = vi.fn();
+    expect(controller.router({ action: '__proto__' }, {} as chrome.runtime.MessageSender, noopSend)).toBe(false);
+    expect(controller.router({ action: 'toString' }, {} as chrome.runtime.MessageSender, noopSend)).toBe(false);
+    expect(noopSend).not.toHaveBeenCalled();
+
+    configStore.dispose();
+    await db.close();
+  });
+});

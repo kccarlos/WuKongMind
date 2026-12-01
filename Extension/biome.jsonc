@@ -1,0 +1,201 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "root": "..",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!pnpm-lock.yaml",
+      "!**/*.html",
+      "!**/*.md",
+      "!dist",
+      "!release",
+      "!coverage",
+      "!public",
+      "!playwright-report",
+      "!test-results"
+    ]
+  },
+  "assist": {
+    "enabled": false
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 140,
+    "lineEnding": "lf"
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "none",
+      "arrowParentheses": "asNeeded",
+      "operatorLinebreak": "before"
+    },
+    "globals": ["chrome"]
+  },
+  "css": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "json": {
+    "formatter": {
+      "expand": "always"
+    }
+  },
+  "plugins": ["./tools/lint/no-dynamic-code.grit", "./tools/lint/no-blocking-dialogs.grit", "./tools/lint/readonly-chrome.grit"],
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUndeclaredVariables": "off",
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error",
+        "noUnresolvedImports": "off",
+        "useImportExtensions": "off"
+      },
+      "suspicious": {
+        "noDoubleEquals": {
+          "level": "error",
+          "options": {
+            "ignoreNull": true
+          }
+        },
+        "noVar": "error"
+      },
+      "style": {
+        "useConst": "error",
+        "noDescendingSpecificity": "off"
+      },
+      "complexity": {
+        "noImportantStyles": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["biome.jsonc"],
+      "json": {
+        "formatter": {
+          "expand": "auto"
+        }
+      }
+    },
+    {
+      "includes": ["**/*.js", "**/*.mjs"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": {
+              "level": "error",
+              "options": {
+                "allow": ["warn", "error"]
+              }
+            }
+          },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "alert": "Use inline UI instead of blocking dialogs.",
+                  "confirm": "Use inline UI instead of blocking dialogs.",
+                  "prompt": "Use inline UI instead of blocking dialogs.",
+                  "process": "Node global is unavailable in browser extension runtime.",
+                  "Buffer": "Node global is unavailable in browser extension runtime.",
+                  "require": "Use ES modules instead of CommonJS require.",
+                  "module": "Use ES modules instead of CommonJS module.",
+                  "__dirname": "Node global is unavailable in browser extension runtime.",
+                  "__filename": "Node global is unavailable in browser extension runtime.",
+                  "global": "Use globalThis instead of Node global."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/background/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "alert": "Use inline UI instead of blocking dialogs.",
+                  "confirm": "Use inline UI instead of blocking dialogs.",
+                  "prompt": "Use inline UI instead of blocking dialogs.",
+                  "process": "Node global is unavailable in browser extension runtime.",
+                  "Buffer": "Node global is unavailable in browser extension runtime.",
+                  "require": "Use ES modules instead of CommonJS require.",
+                  "module": "Use ES modules instead of CommonJS module.",
+                  "__dirname": "Node global is unavailable in browser extension runtime.",
+                  "__filename": "Node global is unavailable in browser extension runtime.",
+                  "global": "Use globalThis instead of Node global.",
+                  "window": "Service workers have no window global.",
+                  "document": "Service workers have no DOM document.",
+                  "localStorage": "Service workers cannot use localStorage; use chrome.storage.",
+                  "sessionStorage": "Service workers cannot use sessionStorage; use chrome.storage.session.",
+                  "XMLHttpRequest": "Service workers cannot use XMLHttpRequest; use fetch()."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/worklets/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "alert": "AudioWorklet has no alert().",
+                  "confirm": "AudioWorklet has no confirm().",
+                  "prompt": "AudioWorklet has no prompt().",
+                  "process": "Node global is unavailable in AudioWorklet.",
+                  "Buffer": "Node global is unavailable in AudioWorklet.",
+                  "require": "Use ES modules instead of CommonJS require.",
+                  "module": "Use ES modules instead of CommonJS module.",
+                  "__dirname": "Node global is unavailable in AudioWorklet.",
+                  "__filename": "Node global is unavailable in AudioWorklet.",
+                  "global": "Use globalThis instead of Node global.",
+                  "window": "AudioWorklet has no window global.",
+                  "document": "AudioWorklet has no DOM document.",
+                  "localStorage": "AudioWorklet has no localStorage.",
+                  "sessionStorage": "AudioWorklet has no sessionStorage.",
+                  "XMLHttpRequest": "AudioWorklet has no XMLHttpRequest.",
+                  "chrome": "AudioWorklet has no chrome.* extension APIs.",
+                  "fetch": "AudioWorklet has no fetch()."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
