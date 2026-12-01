@@ -1,0 +1,674 @@
+import { expect, test } from 'playwright/test';
+import { type MockSuite, startMockSuite } from '../fixtures';
+import { launchExtensionContext } from '../helpers/extension-harness';
+import {
+  type SwResponse,
+  approveConfirmationCard,
+  askAndWaitForDone,
+  askInSidePanel,
+  assertNoHarnessErrors,
+  readDownloadUtf8,
+  requireUserScriptsEnabled,
+  seedConfiguredAgent
+} from '../helpers/scenario-helpers';
+import { DESIGN_TOKENS, goldRingLocator, onboardingLocators, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+
+let suite: MockSuite;
+
+test.beforeAll(async () => {
+  suite = await startMockSuite();
+});
+
+test.beforeEach(() => {
+  suite.resetAll();
+});
+
+test.afterAll(async () => {
+  await suite.stop();
+});
+
+test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & History UI', () => {
+  test('T1-F21-01: Single composer and dynamic SuggestionRow (<=4 chips) adapt to page context; tap sends vs ellipsis fills composer', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const articleTab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const forumTab = await harness.openTargetTab(suite.forum.url('/t/mock-discourse-discussion-on-caching/101'), {
+        waitUntil: 'load'
+      });
+
+      const spArticle = await harness.openSidePanel(articleTab.tabId);
+      const articleRow = sidepanelLocators(spArticle).suggestionRow;
+      await expect(articleRow).toBeVisible();
+      const articleChips = await articleRow.getByRole('button').allInnerTexts();
+      expect(articleChips.length).toBeGreaterThanOrEqual(1);
+      expect(articleChips.length).toBeLessThanOrEqual(4);
+      expect(articleChips.some(c => /dark|distraction|summarize|read/i.test(c))).toBe(true);
+      expect(articleChips.some(c => /follow this discussion/i.test(c))).toBe(false);
+
+      const spForum = await harness.openSidePanel(forumTab.tabId);
+      const forumUi = sidepanelLocators(spForum);
+      await expect(forumUi.suggestionRow).toBeVisible();
+      const forumChips = await forumUi.suggestionRow.getByRole('button').allInnerTexts();
+      expect(forumChips.length).toBeGreaterThanOrEqual(1);
+      expect(forumChips.length).toBeLessThanOrEqual(4);
+      expect(forumChips.some(c => /summarize|search|follow/i.test(c))).toBe(true);
+
+      const ellipsisChip = forumUi.suggestionRow.getByRole('button', { name: /…|\.\.\./ }).first();
+      await expect(ellipsisChip).toBeVisible();
+      await ellipsisChip.click();
+      expect((await forumUi.composerInput.inputValue()).length).toBeGreaterThan(0);
+      expect(suite.ai.requests).toHaveLength(0);
+
+      await forumUi.composerInput.fill('');
+      suite.ai.enqueueTurn({ textChunks: ['Made it dark.'], chunkDelayMs: 180 });
+      const directChip = forumUi.suggestionRow.locator('button:not(:has-text("…"))').first();
+      await directChip.click();
+      await expect(goldRingLocator(spForum, 'working')).toBeVisible();
+      await expect(forumUi.suggestionRow).toBeHidden();
+      await expect(goldRingLocator(spForum, 'done')).toBeVisible({ timeout: 15_000 });
+      expect(suite.ai.requests).toHaveLength(1);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F21-02: Six-state GoldRing transitions across unavailable, idle, working, needsYou, done, and failed', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+
+      // Phase A: unavailable (no configured agent model)
+      await seedConfiguredAgent(harness, suite, {
+        includeOpenAi: false,
+        consentedProviders: [],
+        roles: {
+          agent: null,
+          summary: { providerId: 'openai', modelId: 'gpt-4o-mini' },
+          scripts: null,
+          favorites: [],
+          customModels: {}
+        }
+      });
+      const sp = await harness.openSidePanel(tab.tabId);
+      await expect(goldRingLocator(sp, 'unavailable')).toBeVisible({ timeout: 10_000 });
+
+      // Phase B: idle -> working -> needsYou -> done
+      await seedConfiguredAgent(harness, suite, { safety: { agentConfirmBeforeWrites: true } });
+      await sp.reload({ waitUntil: 'domcontentloaded' });
+      await expect(goldRingLocator(sp, 'idle')).toBeVisible({ timeout: 10_000 });
+
+      suite.ai.enqueueTurn({
+        chunkDelayMs: 250,
+        toolCalls: [{ id: 'tc-ring-1', name: 'notify', arguments: { title: 'Ring Test', body: 'Checking needsYou' } }]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Notification sent.'] });
+
+      await askInSidePanel(sp, 'Notify me');
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(goldRingLocator(sp, 'needsYou')).toBeVisible({ timeout: 15_000 });
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 15_000 });
+
+      // Phase C: failed
+      suite.ai.enqueueTurn({
+        status: 500,
+        errorBody: { error: { message: 'Simulated upstream failure' } }
+      });
+      await askInSidePanel(sp, 'Trigger failure');
+      await expect(goldRingLocator(sp, 'failed')).toBeVisible({ timeout: 15_000 });
+      await expect(sidepanelLocators(sp).conversationList).toContainText(/problem|error|failed|simulated upstream failure/i);
+      expect(harness.pageErrors).toEqual([]);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F21-03: Conversation renders expandable ToolRow, ResultCard, SummaryCard with clickable citations, and ScriptCard', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await requireUserScriptsEnabled(harness);
+      await seedConfiguredAgent(harness, suite, { safety: { agentSaveScriptsWithoutAsking: true } });
+
+      const tab = await harness.openTargetTab(suite.forum.url('/t/mock-discourse-discussion-on-caching/101'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-card-1', name: 'list_latest', arguments: {} }] });
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-card-2', name: 'summarize_topic', arguments: { topic_id: '101' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Prompt caching works best with a stable prefix (#1, #2).'] });
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-card-3',
+            name: 'script_save',
+            arguments: {
+              name: 'Discourse Highlighter',
+              match_rules: [`${suite.forum.origin}/*`],
+              css: 'h1 { letter-spacing: 0.02em; }'
+            }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({
+        textChunks: ['Listed latest topics, summarized thread 101, and saved Discourse Highlighter.']
+      });
+
+      await askAndWaitForDone(sp, 'Show latest topics, summarize this thread, and save a highlighter style');
+
+      expect(await ui.toolRows.count()).toBeGreaterThanOrEqual(3);
+      await ui.toolRows.first().click();
+
+      await expect(ui.conversationList).toContainText('Mock Discourse Discussion on Caching');
+      await expect(ui.conversationList).toContainText('MV3 User Scripts Isolation Tips');
+      await expect(ui.conversationList).toContainText('Prompt caching works best with a stable prefix');
+      await expect(ui.conversationList).toContainText('#1');
+      await expect(ui.conversationList).toContainText('#2');
+      await expect(ui.conversationList).toContainText('Discourse Highlighter');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F21-04: This page popover consolidates Following toggle and site-scoped scripts for the active tab', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await requireUserScriptsEnabled(harness);
+      await seedConfiguredAgent(harness, suite, { safety: { agentSaveScriptsWithoutAsking: true } });
+
+      const tab = await harness.openTargetTab(suite.forum.url('/t/mock-discourse-discussion-on-caching/101'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-tp-1',
+            name: 'script_save',
+            arguments: { name: 'Forum Cozy Font', match_rules: [`${suite.forum.origin}/*`], css: 'body { line-height: 1.7; }' }
+          },
+          {
+            id: 'tc-tp-2',
+            name: 'script_save',
+            arguments: { name: 'Other Site Script', match_rules: ['https://unrelated.example/*'], css: 'body {}' }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Saved both scripts.'] });
+      await askAndWaitForDone(sp, 'Save scripts');
+
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover).toBeVisible();
+      await expect(ui.thisPagePopover).toContainText('Forum Cozy Font');
+      await expect(ui.thisPagePopover).not.toContainText('Other Site Script');
+
+      const followToggle = ui.thisPagePopover
+        .getByRole('switch', { name: /follow/i })
+        .or(ui.thisPagePopover.getByLabel(/follow/i))
+        .first();
+      await followToggle.check();
+
+      await expect
+        .poll(async () => {
+          const watched = await harness.sendMessage<SwResponse<{ items?: unknown[]; watched?: unknown[] }>>('listWatched', undefined, sp);
+          return JSON.stringify(watched.data ?? {});
+        })
+        .toContain('101');
+
+      const scriptToggle = ui.thisPagePopover.getByRole('switch', { name: /Forum Cozy Font/i }).first();
+      await scriptToggle.uncheck();
+
+      await expect
+        .poll(async () => {
+          const list = await harness.sendMessage<SwResponse<{ scripts: Array<{ name?: string; enabled?: boolean }> }>>(
+            'listScripts',
+            undefined,
+            sp
+          );
+          return list.data?.scripts.find(s => s.name === 'Forum Cozy Font')?.enabled;
+        })
+        .toBe(false);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F21-05: History auto-saves substantive answers (>=200 chars or Markdown sources) and skips short page-change replies', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ textChunks: ['Done, dark mode applied.'] });
+      await askAndWaitForDone(sp, 'Make it dark');
+
+      suite.ai.enqueueTurn({
+        textChunks: [
+          'Prompt caching keeps the system prompt and tool schema byte-identical across turns so repeated research sessions reuse cached prefix tokens reliably. See [Prompt Caching Guide](http://127.0.0.1/article) and [Extension Architecture](http://127.0.0.1/spa) for detailed benchmarks and metrics.'
+        ]
+      });
+      await askAndWaitForDone(sp, 'Explain prompt caching with sources');
+
+      await sidepanelLocators(sp).historyBtn.click();
+      await expect(sp.locator('body')).toContainText('Explain prompt caching with sources');
+      await expect(sp.locator('body')).not.toContainText('Done, dark mode applied.');
+
+      await sp.getByText('Explain prompt caching with sources').first().click();
+      await expect(sp.getByRole('link', { name: 'Prompt Caching Guide' })).toBeVisible();
+      await expect(sp.getByRole('link', { name: 'Extension Architecture' })).toBeVisible();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F21-06: Deleting a script surfaces 8-second UndoToast and clicking Undo restores the script cleanly', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await requireUserScriptsEnabled(harness);
+      await seedConfiguredAgent(harness, suite, { safety: { agentSaveScriptsWithoutAsking: true } });
+
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-undo-save',
+            name: 'script_save',
+            arguments: {
+              name: 'Reversible Banner',
+              match_rules: [`${suite.web.origin}/article*`],
+              css: '#theme-target { border-top: 4px solid rgb(176, 127, 12); }'
+            }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Saved Reversible Banner.'] });
+      await askAndWaitForDone(sp, 'Add a gold top border script');
+
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover).toBeVisible();
+      const deleteBtn = ui.thisPagePopover.getByRole('button', { name: /delete|remove/i }).first();
+      await expect(deleteBtn).toBeVisible();
+      await deleteBtn.click();
+
+      const undoBtn = sp
+        .locator('[role="status"], [data-toast]')
+        .getByRole('button', { name: /undo/i })
+        .or(sp.getByRole('button', { name: /undo/i }))
+        .first();
+      await expect(undoBtn).toBeVisible({ timeout: 5_000 });
+      await undoBtn.click();
+
+      await expect
+        .poll(async () => {
+          const list = await harness.sendMessage<SwResponse<{ scripts: Array<{ name?: string; enabled?: boolean }> }>>(
+            'listScripts',
+            undefined,
+            sp
+          );
+          const restored = list.data?.scripts.find(s => s.name === 'Reversible Banner');
+          return restored?.enabled === true;
+        })
+        .toBe(true);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+});
+
+test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer Mode UI', () => {
+  test('T1-F22-01: onboarding.html Terms v1 acceptance persists termsVersionAccepted=1 and unlocks Side Panel launcher', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: false });
+    try {
+      const onboarding = await harness.openOnboarding({ reuseAutoOpened: true });
+      const ui = onboardingLocators(onboarding);
+      await expect(ui.root).toBeVisible();
+
+      const syncBefore = await harness.readStorage('sync', 'wk_sync_general');
+      expect((syncBefore.wk_sync_general as { termsVersionAccepted?: number } | undefined)?.termsVersionAccepted ?? 0).toBe(0);
+
+      await expect(ui.termsAcceptBtn).toBeVisible();
+      await ui.termsAcceptBtn.click();
+
+      await expect
+        .poll(async () => {
+          const cfg = await harness.sendMessage<
+            SwResponse<{ general: { termsVersionAccepted: number }; flags: { onboardingCompleted: boolean } }>
+          >('getConfig', undefined, onboarding);
+          return cfg.data?.general.termsVersionAccepted === 1 && cfg.data?.flags.onboardingCompleted === true;
+        })
+        .toBe(true);
+
+      const syncAfter = await harness.readStorage('sync', 'wk_sync_general');
+      const localAfter = await harness.readStorage('local', 'wk_local_flags');
+      expect((syncAfter.wk_sync_general as { termsVersionAccepted?: number } | undefined)?.termsVersionAccepted).toBe(1);
+      expect((localAfter.wk_local_flags as { onboardingCompleted?: boolean } | undefined)?.onboardingCompleted).toBe(true);
+
+      await expect(ui.openSidepanelBtn).toBeVisible();
+      await expect(ui.openSidepanelBtn).toBeEnabled();
+      await ui.openSidepanelBtn.click();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F22-02: Standalone settings.html and embedded settings.html?embedded=1 render all sections with WukongMind Design System tokens', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const standalone = await harness.openSettings({ theme: 'light' });
+      const nav = settingsLocators(standalone).nav;
+      await expect(nav).toBeVisible();
+
+      const navButtons = nav.getByRole('button').or(nav.getByRole('tab'));
+      const count = await navButtons.count();
+      expect(count).toBeGreaterThanOrEqual(9);
+      for (let i = 0; i < count; i += 1) {
+        await navButtons.nth(i).click();
+      }
+
+      const lightBg = await standalone.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(lightBg).toBe(DESIGN_TOKENS.light.groundRgb);
+
+      const embedded = await harness.openSettings({ embedded: true, theme: 'dark' });
+      expect(await embedded.evaluate(() => document.documentElement.dataset.embedded)).toBe('true');
+      const darkAudit = await embedded.evaluate(() => {
+        const bg = getComputedStyle(document.body).backgroundColor;
+        let gradients = 0;
+        for (const sheet of document.styleSheets) {
+          try {
+            for (const rule of sheet.cssRules) {
+              if (/(?:linear|radial|conic)-gradient/i.test(rule.cssText)) {
+                gradients += 1;
+              }
+            }
+          } catch {
+            // Ignore cross-origin sheets.
+          }
+        }
+        return { bg, gradients };
+      });
+      expect(darkAudit.bg).toBe(DESIGN_TOKENS.dark.groundRgb);
+      expect(darkAudit.gradients).toBe(0);
+
+      const sp = await harness.openSidePanel();
+      await sidepanelLocators(sp).settingsBtn.click();
+      await expect
+        .poll(async () => {
+          const hasFrame = (await sp.locator('iframe[src*="settings.html"]').count()) > 0;
+          const hasTab = harness.context.pages().some(p => p.url().includes('settings.html'));
+          return hasFrame || hasTab;
+        })
+        .toBe(true);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F22-03: Provider API keys stay strictly in chrome.storage.local while 3-role model selections persist in chrome.storage.sync', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      const secretKey = 'sk-super-secret-e2e-key-999';
+      const settings = await harness.openSettings();
+      const ui = settingsLocators(settings);
+      const setControl = async (locator: ReturnType<typeof settings.getByLabel>, value: string): Promise<void> => {
+        await expect(locator).toBeVisible();
+        const tag = await locator.evaluate(el => el.tagName.toLowerCase());
+        if (tag === 'select') {
+          await locator.selectOption(value);
+        } else {
+          await locator.fill(value);
+        }
+      };
+
+      await ui.providerSelect.selectOption('openai');
+      await ui.apiKeyInput.fill(secretKey);
+      const baseUrlInput = settings.getByLabel(/base url|endpoint/i).first();
+      if (await baseUrlInput.isVisible().catch(() => false)) {
+        await baseUrlInput.fill(`${suite.ai.origin}/v1`);
+      }
+      await ui.saveSettingsBtn.click();
+
+      await expect
+        .poll(async () => {
+          const local = await harness.readStorage('local', 'wk_local_secrets');
+          return (local.wk_local_secrets as Record<string, { apiKey?: string }> | undefined)?.openai?.apiKey;
+        })
+        .toBe(secretKey);
+
+      const modelsNavBtn = ui.nav.getByRole('button', { name: /models/i }).first();
+      if (await modelsNavBtn.isVisible().catch(() => false)) {
+        await modelsNavBtn.click();
+      }
+
+      const agentProvider = settings.getByLabel(/agent.*provider|agent role/i).first();
+      const agentModel = settings.getByLabel(/agent.*model/i).first();
+      const summaryProvider = settings.getByLabel(/summar(?:y|ies).*provider|summar(?:y|ies) role/i).first();
+      const summaryModel = settings.getByLabel(/summar(?:y|ies).*model/i).first();
+
+      await setControl(agentProvider, 'openai');
+      await setControl(agentModel, 'gpt-4o-mini');
+      await setControl(summaryProvider, 'openai');
+      await setControl(summaryModel, 'mock-vision-model');
+      await ui.saveSettingsBtn.click();
+
+      await expect
+        .poll(async () => {
+          const roles = (await harness.readStorage('sync', 'wk_sync_roles')).wk_sync_roles as
+            | {
+                agent?: { providerId?: string; modelId?: string };
+                summary?: { providerId?: string; modelId?: string };
+              }
+            | undefined;
+          return {
+            agentProvider: roles?.agent?.providerId,
+            agentModel: roles?.agent?.modelId,
+            summaryProvider: roles?.summary?.providerId,
+            summaryModel: roles?.summary?.modelId
+          };
+        })
+        .toEqual({
+          agentProvider: 'openai',
+          agentModel: 'gpt-4o-mini',
+          summaryProvider: 'openai',
+          summaryModel: 'mock-vision-model'
+        });
+
+      await settings.reload({ waitUntil: 'domcontentloaded' });
+
+      const localAfterReload = await harness.readStorage('local', 'wk_local_secrets');
+      expect((localAfterReload.wk_local_secrets as Record<string, { apiKey?: string }> | undefined)?.openai?.apiKey).toBe(secretKey);
+
+      const syncAll = await harness.readStorage('sync', null);
+      expect(JSON.stringify(syncAll)).not.toContain(secretKey);
+      const persistedRoles = syncAll.wk_sync_roles as {
+        agent?: { providerId?: string; modelId?: string };
+        summary?: { providerId?: string; modelId?: string };
+      };
+      expect(persistedRoles.agent?.providerId).toBe('openai');
+      expect(persistedRoles.agent?.modelId).toBe('gpt-4o-mini');
+      expect(persistedRoles.summary?.providerId).toBe('openai');
+      expect(persistedRoles.summary?.modelId).toBe('mock-vision-model');
+
+      const reloadedModelsNav = settingsLocators(settings)
+        .nav.getByRole('button', { name: /models/i })
+        .first();
+      if (await reloadedModelsNav.isVisible().catch(() => false)) {
+        await reloadedModelsNav.click();
+      }
+      await expect(settings.getByLabel(/agent.*model/i).first()).toHaveValue('gpt-4o-mini');
+      await expect(settings.getByLabel(/summar(?:y|ies).*model/i).first()).toHaveValue('mock-vision-model');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F22-04: Safety toggles persist to wk_sync_safety and JSON Export/Import backup restores settings cleanly', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const settings = await harness.openSettings();
+      const ui = settingsLocators(settings);
+
+      await expect(ui.toggleConfirmWrites).toBeChecked();
+      await ui.toggleConfirmWrites.uncheck();
+      await ui.saveSettingsBtn.click();
+
+      await expect
+        .poll(async () => {
+          const sync = await harness.readStorage('sync', 'wk_sync_safety');
+          return (sync.wk_sync_safety as { agentConfirmBeforeWrites?: boolean } | undefined)?.agentConfirmBeforeWrites;
+        })
+        .toBe(false);
+
+      const downloadPromise = settings.waitForEvent('download');
+      await ui.exportJsonBtn.click();
+      const download = await downloadPromise;
+      const exportedPath = await download.path();
+      const { text } = await readDownloadUtf8(download);
+      if (!exportedPath) {
+        throw new Error('Expected backup download path');
+      }
+
+      expect(text).not.toContain('sk-mock-openai-key');
+      const parsed = JSON.parse(text) as { safety?: { agentConfirmBeforeWrites?: boolean } };
+      expect(parsed.safety?.agentConfirmBeforeWrites).toBe(false);
+
+      await ui.toggleConfirmWrites.check();
+      await ui.saveSettingsBtn.click();
+      await expect(ui.toggleConfirmWrites).toBeChecked();
+
+      await ui.importJsonInput.setInputFiles(exportedPath);
+      await expect
+        .poll(async () => {
+          const cfg = await harness.sendMessage<SwResponse<{ safety: { agentConfirmBeforeWrites: boolean } }>>(
+            'getConfig',
+            undefined,
+            settings
+          );
+          return cfg.data?.safety.agentConfirmBeforeWrites;
+        })
+        .toBe(false);
+      await expect(ui.toggleConfirmWrites).not.toBeChecked();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F22-05: Developer Mode toggle is OFF by default and enabling it reveals ToolRow code names/durations, Site Inspector, and Wire Inspector', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { general: { developerMode: false } });
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-dev-off', name: 'read_page', arguments: { mode: 'structure' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read page with dev mode off.'] });
+      await askAndWaitForDone(sp, 'Inspect headings');
+
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover).toBeVisible();
+      await expect(ui.thisPagePopover.getByRole('button', { name: /site inspector/i })).toHaveCount(0);
+      await expect(sp.getByRole('button', { name: /wire|raw request/i })).toHaveCount(0);
+
+      // Enable Developer Mode in Settings
+      const settings = await harness.openSettings({ section: 'developer' });
+      await settingsLocators(settings).toggleDeveloperMode.check();
+      await settingsLocators(settings).saveSettingsBtn.click();
+
+      await expect
+        .poll(async () => {
+          const sync = await harness.readStorage('sync', 'wk_sync_general');
+          return (sync.wk_sync_general as { developerMode?: boolean } | undefined)?.developerMode;
+        })
+        .toBe(true);
+
+      await sp.reload({ waitUntil: 'domcontentloaded' });
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-dev-on', name: 'read_page', arguments: { mode: 'structure' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read page with dev mode on.'] });
+      await askAndWaitForDone(sp, 'Inspect headings again');
+
+      const latestToolRowText = (await ui.toolRows.last().textContent()) ?? '';
+      expect(latestToolRowText).toContain('read_page');
+      expect(latestToolRowText).toMatch(/\d+\s*ms/);
+
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover.getByRole('button', { name: /site inspector/i }).first()).toBeVisible();
+
+      const wireBtn = sp.getByRole('button', { name: /wire|raw request|inspect request/i }).first();
+      await expect(wireBtn).toBeVisible();
+      await wireBtn.click();
+      const wireModal = sp.getByRole('dialog').last();
+      await expect(wireModal).toBeVisible();
+      await expect(wireModal).toContainText('/v1/chat/completions');
+      expect((await wireModal.textContent()) ?? '').not.toContain('sk-mock-openai-key');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F22-06: Developer Mode exports replayable Task JSON with steps and wire metadata while redacting API keys and cookies', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { general: { developerMode: true } });
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'tc-exp-1', name: 'read_page', arguments: { mode: 'structure' } }],
+        usage: { inputTokens: 150, outputTokens: 30 }
+      });
+      suite.ai.enqueueTurn({
+        textChunks: ['Article structure captured for replayable task export.'],
+        usage: { inputTokens: 210, outputTokens: 25 }
+      });
+
+      await askAndWaitForDone(sp, 'Read the article structure');
+
+      const downloadPromise = sp.waitForEvent('download');
+      const exportTaskBtn = sp.getByRole('button', { name: /export task|export json/i }).first();
+      await expect(exportTaskBtn).toBeVisible();
+      await exportTaskBtn.click();
+
+      const confirmExportBtn = sp
+        .getByRole('dialog')
+        .getByRole('button', { name: /export|continue|confirm/i })
+        .first();
+      if (await confirmExportBtn.isVisible().catch(() => false)) {
+        await confirmExportBtn.click();
+      }
+
+      const download = await downloadPromise;
+      const { filename, text } = await readDownloadUtf8(download);
+      expect(filename.endsWith('.json')).toBe(true);
+      expect(text).not.toContain('sk-mock-openai-key');
+      expect(text).not.toContain('Set-Cookie');
+
+      const parsed = JSON.parse(text) as {
+        summary?: { prompt?: string; status?: string };
+        steps?: Array<{ toolName?: string }>;
+        wireExchanges?: unknown[];
+      };
+      expect(parsed.summary?.prompt).toContain('Read the article structure');
+      expect(parsed.steps?.some(s => s.toolName === 'read_page')).toBe(true);
+      expect(parsed.wireExchanges?.length ?? 0).toBeGreaterThanOrEqual(2);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+});

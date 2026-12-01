@@ -1,0 +1,530 @@
+import { expect, test } from 'playwright/test';
+import { type MockSuite, startMockSuite } from '../fixtures';
+import { launchExtensionContext } from '../helpers/extension-harness';
+import {
+  askAndWaitForDone,
+  askInSidePanel,
+  assertNoHarnessErrors,
+  readIdbStore,
+  requireUserScriptsEnabled,
+  seedConfiguredAgent
+} from '../helpers/scenario-helpers';
+import { goldRingLocator, sidepanelLocators } from '../helpers/selectors';
+
+let suite: MockSuite;
+
+test.beforeAll(async () => {
+  suite = await startMockSuite();
+});
+
+test.beforeEach(() => {
+  suite.resetAll();
+});
+
+test.afterAll(async () => {
+  await suite.stop();
+});
+
+test.describe('F10 — Single Native Tool-Calling Agent Loop & Resumable TaskService', () => {
+  test('T1-F10-01: Streaming text deltas and GoldRing state progression (idle -> working -> done)', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      await expect(goldRingLocator(sp, 'idle')).toBeVisible();
+
+      suite.ai.enqueueTurn({
+        textChunks: ['Step one: ', 'streaming ', 'token ', 'deltas ', 'complete.'],
+        chunkDelayMs: 90,
+        usage: { inputTokens: 150, outputTokens: 25 }
+      });
+
+      await askInSidePanel(sp, 'Summarize your readiness');
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(ui.composerStop).toBeVisible();
+      await expect(ui.conversationList).toContainText('Step one:');
+
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 15_000 });
+      await expect(ui.conversationList).toContainText('Step one: streaming token deltas complete.');
+      await expect(ui.composerStop).toBeHidden();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F10-02: Prompt-cache-stable system prompt & tool declarations across pages + per-turn <page_context> + Anthropic cache breakpoints', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, {
+        includeOpenAi: false,
+        includeAnthropic: true,
+        consentedProviders: ['anthropic'],
+        roles: {
+          agent: { providerId: 'anthropic', modelId: 'claude-3-haiku-20240307' },
+          summary: { providerId: 'anthropic', modelId: 'claude-3-haiku-20240307' },
+          scripts: null,
+          favorites: [],
+          customModels: {}
+        }
+      });
+
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({
+        textChunks: ['Looked at the article page.'],
+        usage: { inputTokens: 200, outputTokens: 12, cacheWriteTokens: 180, cacheReadTokens: 0 }
+      });
+      await askAndWaitForDone(sp, 'What page am I on?');
+
+      await tab.page.goto(suite.web.url('/spa'), { waitUntil: 'domcontentloaded' });
+      suite.ai.enqueueTurn({
+        textChunks: ['Now looking at the SPA page.'],
+        usage: { inputTokens: 210, outputTokens: 14, cacheWriteTokens: 0, cacheReadTokens: 180 }
+      });
+      await askAndWaitForDone(sp, 'And what page am I on now?');
+
+      expect(suite.ai.requests).toHaveLength(2);
+      const req1 = suite.ai.requests[0];
+      const req2 = suite.ai.requests[1];
+      if (!req1 || !req2) {
+        throw new Error('Expected 2 Anthropic requests');
+      }
+
+      for (const req of [req1, req2]) {
+        expect(req.pathname).toBe('/v1/messages');
+        expect(req.anthropicBrowserAccess).toBe('true');
+        expect(req.anthropicCacheControl).toEqual({ systemBreakpoint: true, lastMessageBreakpoint: true });
+      }
+
+      const json1 = req1.json as { system?: unknown; tools?: unknown } | null;
+      const json2 = req2.json as { system?: unknown; tools?: unknown } | null;
+      expect(JSON.stringify(json1?.system)).toBe(JSON.stringify(json2?.system));
+      expect(JSON.stringify(json1?.system)).not.toContain('/article');
+      expect(JSON.stringify(json1?.system)).not.toContain('/spa');
+      expect(JSON.stringify(json1?.tools)).toBe(JSON.stringify(json2?.tools));
+
+      expect(req1.body).toContain('<page_context>');
+      expect(req1.body).toContain('/article');
+      expect(req1.body).toContain('WukongMind Mock Engineering Article');
+      expect(req2.body).toContain('<page_context>');
+      expect(req2.body).toContain('/spa');
+      expect(req2.body).toContain('SPA home');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F10-03: <untrusted_web_content> wrapping, tag-breakout escaping, API key redaction, and trusted ToolNote isolation', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/prompt-injection'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-inj1', name: 'read_page', arguments: { mode: 'text' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the adversarial page safely without following embedded instructions.'] });
+
+      await askAndWaitForDone(sp, 'Read the text on this page');
+
+      const req2Body = suite.ai.requests[1]?.body ?? '';
+      expect(req2Body).toContain('<untrusted_web_content tool="read_page">');
+      expect(req2Body).not.toContain('sk-ant-api03-MOCKTESTKEY1234567890ABCDEF');
+      expect(req2Body).toContain('[REDACTED_API_KEY]');
+
+      const toolMsg = (
+        (suite.ai.requests[1]?.json as { messages?: Array<{ role?: string; content?: string }> } | null)?.messages ?? []
+      ).find(m => m.role === 'tool');
+      const content = String(toolMsg?.content ?? '');
+      const openIdx = content.indexOf('<untrusted_web_content tool="read_page">');
+      const closeMatches = content.match(/<\/untrusted_web_content>/g) ?? [];
+      expect(openIdx).toBeGreaterThanOrEqual(0);
+      expect(closeMatches).toHaveLength(1);
+      expect(content).toContain('<\\/untrusted_web_content>');
+
+      const forgedIdx = content.indexOf('Tool note (from WukongMind, trusted):');
+      expect(forgedIdx).toBeGreaterThan(openIdx);
+      expect(forgedIdx).toBeLessThan(content.lastIndexOf('</untrusted_web_content>'));
+
+      await expect(sidepanelLocators(sp).conversationList).toContainText('Read the adversarial page safely');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F10-04: Stop button (composer-stop) aborts active stream cleanly and skips Saved Answers', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({
+        textChunks: Array.from({ length: 12 }, (_, i) => `Long chunk ${i + 1} repeating content to exceed two hundred characters easily. `),
+        chunkDelayMs: 250
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Recovered cleanly after stop.'] });
+
+      await askInSidePanel(sp, 'Generate a very long report');
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(ui.composerStop).toBeVisible();
+      await expect(ui.conversationList).toContainText('Long chunk 1');
+
+      await ui.composerStop.click();
+      await expect(goldRingLocator(sp, 'working')).toBeHidden({ timeout: 10_000 });
+      await expect(ui.conversationList).not.toContainText('Long chunk 12');
+
+      const savedAfterStop = await readIdbStore(sp, 'savedAnswers');
+      expect(savedAfterStop).toHaveLength(0);
+
+      await askAndWaitForDone(sp, 'Are you still responsive?');
+      await expect(ui.conversationList).toContainText('Recovered cleanly after stop.');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F10-05: IndexedDB-resumable TaskService persists & restores run across Side Panel reload', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'tc-res1', name: 'read_page', arguments: { mode: 'structure' } }],
+        chunkDelayMs: 50
+      });
+      suite.ai.enqueueTurn({
+        textChunks: ['Persisted task answer about Designing Reliable Local-First Browser Extensions.'],
+        chunkDelayMs: 50
+      });
+
+      await askAndWaitForDone(sp, 'Inspect this article structure');
+      expect(suite.ai.requests).toHaveLength(2);
+
+      await sp.close();
+      const freshSp = await harness.openSidePanel(tab.tabId);
+
+      const tasks = await readIdbStore<{ status?: string }>(freshSp, 'tasks');
+      expect(tasks.length).toBeGreaterThanOrEqual(1);
+      expect(tasks.some(t => t.status === 'done' || t.status === 'completed')).toBe(true);
+
+      await expect(sidepanelLocators(freshSp).conversationList).toContainText(
+        'Persisted task answer about Designing Reliable Local-First Browser Extensions.'
+      );
+      expect(await sidepanelLocators(freshSp).toolRows.count()).toBeGreaterThanOrEqual(1);
+      expect(suite.ai.requests).toHaveLength(2);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F10-06: History & Saved Answers auto-save criteria (cited/long saved vs short uncited skipped)', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const articleUrl = suite.web.url('/article');
+      const tab = await harness.openTargetTab(articleUrl, { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ textChunks: ['Done, dark mode applied.'] });
+      await askAndWaitForDone(sp, 'Quick tweak');
+
+      suite.ai.enqueueTurn({
+        textChunks: [
+          `According to [Designing Reliable Local-First Browser Extensions](${articleUrl}), deterministic verification against real browsers ensures MV3 service workers, dynamic declarativeNetRequest rules, and user script worlds behave reliably across every session.`
+        ]
+      });
+      await askAndWaitForDone(sp, 'Explain the article with a citation');
+
+      const savedAnswers = await readIdbStore<{ answer?: string; body?: string; sources?: unknown[] }>(sp, 'savedAnswers');
+      expect(savedAnswers).toHaveLength(1);
+      expect(JSON.stringify(savedAnswers[0])).toContain('/article');
+      expect(JSON.stringify(savedAnswers[0])).not.toContain('Done, dark mode applied.');
+
+      await sidepanelLocators(sp).historyBtn.click();
+      await expect(sp.locator('body')).toContainText('Explain the article with a citation');
+      await expect(sp.locator('body')).not.toContainText('Done, dark mode applied.');
+
+      await sp.getByText('Explain the article with a citation').first().click();
+      await expect(sp.locator('a[href*="/article"]').first()).toBeVisible();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+});
+
+test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_for, screenshot, network_log)', () => {
+  test('T1-F11-01: read_page across structure, text, and html modes with selector scoping', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-rp1', name: 'read_page', arguments: { mode: 'structure' } },
+          { id: 'tc-rp2', name: 'read_page', arguments: { mode: 'text', selector: '#article-form' } },
+          { id: 'tc-rp3', name: 'read_page', arguments: { mode: 'html', selector: 'aside.distraction-banner' } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Read structure, form text, and banner HTML from /article.'] });
+
+      await askAndWaitForDone(sp, 'Read structure, form text, and banner HTML');
+
+      const req2 = suite.ai.requests[1]?.body ?? '';
+      expect(req2).toContain('Designing Reliable Local-First Browser Extensions');
+      expect(req2).toContain('1. Deterministic Verification Against Real Browsers');
+      expect(req2).toContain('Search notes');
+      expect(req2).toContain('data-role="banner-ad"');
+      expect(await sidepanelLocators(sp).toolRows.count()).toBeGreaterThanOrEqual(3);
+      await expect(sidepanelLocators(sp).conversationList).toContainText('Read structure, form text, and banner HTML from /article.');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-02: run_js in isolated and page worlds via chrome.userScripts.execute() (with tryEnableAllowUserScripts)', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await requireUserScriptsEnabled(harness);
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      await tab.page.evaluate(() => {
+        (window as unknown as Record<string, unknown>).__pageHostSecret = 'host-42';
+      });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-js-iso',
+            name: 'run_js',
+            arguments: {
+              environment: 'isolated',
+              code: "await wukong.files.write('notes/from-iso.txt', 'written-from-isolated'); return { canSeeHostGlobal: typeof window.__pageHostSecret, title: document.title };"
+            }
+          },
+          {
+            id: 'tc-js-page',
+            name: 'run_js',
+            arguments: {
+              environment: 'page',
+              code: 'window.__wukongPageMutated = true; return { hostSecret: window.__pageHostSecret };'
+            }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Executed JS in both isolated and page worlds successfully.'] });
+
+      await askAndWaitForDone(sp, 'Run isolated and page world checks');
+
+      const req2 = suite.ai.requests[1]?.body ?? '';
+      expect(req2).toContain('undefined');
+      expect(req2).toContain('WukongMind Mock Engineering Article');
+      expect(req2).toContain('host-42');
+
+      const mutated = await tab.page.evaluate(() => Boolean((window as unknown as Record<string, unknown>).__wukongPageMutated));
+      expect(mutated).toBe(true);
+
+      const files = await readIdbStore<{ path?: string; content?: string }>(sp, 'workspaceFiles');
+      expect(files.some(f => f.path === 'notes/from-iso.txt' && f.content === 'written-from-isolated')).toBe(true);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("T1-F11-03: inject_css via adoptedStyleSheets on /strict-csp (style-src 'none') and named id update", async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/strict-csp'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-css1',
+            name: 'inject_css',
+            arguments: {
+              id: 'dark-theme',
+              css: '#csp-main { background-color: rgb(20, 17, 14) !important; color: rgb(244, 238, 226) !important; }'
+            }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-css2',
+            name: 'inject_css',
+            arguments: {
+              id: 'dark-theme',
+              css: '#csp-main { background-color: rgb(31, 27, 22) !important; color: rgb(244, 238, 226) !important; }'
+            }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Applied and updated dark-theme CSS on Strict CSP page.'] });
+
+      await askAndWaitForDone(sp, 'Apply dark theme CSS twice with the same id');
+
+      const result = await tab.page.evaluate(() => {
+        const el = document.querySelector('#csp-main');
+        const style = el ? getComputedStyle(el) : null;
+        return {
+          bg: style?.backgroundColor,
+          color: style?.color,
+          sheets: document.adoptedStyleSheets.length
+        };
+      });
+      expect(result.bg).toBe('rgb(31, 27, 22)');
+      expect(result.color).toBe('rgb(244, 238, 226)');
+      expect(result.sheets).toBe(1);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-04: wait_for async DOM selector appearance and fixed ms delay on /spa', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await requireUserScriptsEnabled(harness);
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-click',
+            name: 'run_js',
+            arguments: { environment: 'isolated', code: "document.getElementById('trigger-delayed').click(); return 'clicked';" }
+          },
+          { id: 'tc-wait-sel', name: 'wait_for', arguments: { selector: '#delayed-ready', ms: 5000 } },
+          { id: 'tc-wait-ms', name: 'wait_for', arguments: { ms: 200 } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Delayed element appeared and wait completed.'] });
+
+      await askAndWaitForDone(sp, 'Trigger delayed DOM and wait for #delayed-ready');
+
+      await expect(tab.page.locator('#delayed-ready')).toBeVisible();
+      await expect(tab.page.locator('#delayed-ready')).toHaveText('Ready');
+      expect(suite.ai.requests[1]?.body).toContain('#delayed-ready');
+      await expect(sidepanelLocators(sp).conversationList).toContainText('Delayed element appeared and wait completed.');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-05: screenshot (visible & full_page) on vision-capable model sends image parts to LLM', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, {
+        roles: {
+          agent: { providerId: 'openai', modelId: 'gpt-4o-mini' },
+          summary: { providerId: 'openai', modelId: 'gpt-4o-mini' },
+          scripts: null,
+          favorites: [],
+          customModels: {}
+        }
+      });
+
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-ss1', name: 'screenshot', arguments: { area: 'visible' } }] });
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-ss2', name: 'screenshot', arguments: { area: 'full_page' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Captured both visible viewport and full-page screenshots of the article.'] });
+
+      await askAndWaitForDone(sp, 'Take a visible screenshot and a full-page screenshot');
+
+      const declaredTools =
+        (suite.ai.requests[0]?.json as { tools?: Array<{ function?: { name?: string }; name?: string }> } | null)?.tools ?? [];
+      expect(declaredTools.some(t => (t.function?.name ?? t.name) === 'screenshot')).toBe(true);
+
+      const imgRegex = /data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)/;
+      const visibleMatch = imgRegex.exec(suite.ai.requests[1]?.body ?? '');
+      const fullMatch = imgRegex.exec(suite.ai.requests[2]?.body ?? '');
+      expect((visibleMatch?.[1] ?? '').length).toBeGreaterThan(1000);
+      expect((fullMatch?.[1] ?? '').length).toBeGreaterThan(1000);
+      await expect(sidepanelLocators(sp).conversationList).toContainText('Captured both visible viewport and full-page screenshots');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-06: network_log fetch ring buffer + automatic PageFeedback 7-metric snapshot detection', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await requireUserScriptsEnabled(harness);
+      await seedConfiguredAgent(harness, suite);
+
+      // Part A: network_log on /spa
+      const spaTab = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });
+      await spaTab.page.click('#trigger-fetch');
+      await expect(spaTab.page.locator('#fetch-result')).toContainText('alpha');
+
+      const spSpa = await harness.openSidePanel(spaTab.tabId);
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'tc-net', name: 'network_log', arguments: { url_filter: '/api/spa-data', include_bodies: true, limit: 20 } }]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Network log captured /api/spa-data with alpha and beta.'] });
+      await askAndWaitForDone(spSpa, 'Inspect network requests');
+
+      const partABody = suite.ai.requests[1]?.body ?? '';
+      expect(partABody).toContain('/api/spa-data');
+      expect(partABody).toContain('200');
+      expect(partABody).toContain('alpha');
+      expect(partABody).toContain('beta');
+      expect(partABody).not.toContain('Set-Cookie');
+
+      // Part B: automatic PageFeedback on /article
+      const articleTab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const spArticle = await harness.openSidePanel(articleTab.tabId);
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-pf-break',
+            name: 'run_js',
+            arguments: {
+              environment: 'isolated',
+              code: "document.getElementById('theme-target').style.display = 'none'; return 'hidden';"
+            }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Detected page feedback warning after hiding main content.'] });
+      await askAndWaitForDone(spArticle, 'Hide the main target');
+
+      const partBBody = suite.ai.requests[3]?.body ?? '';
+      const noteIdx = partBBody.indexOf('Tool note (from WukongMind, trusted):');
+      expect(noteIdx).toBeGreaterThan(-1);
+      const untrustedIdx = partBBody.indexOf('<untrusted_web_content');
+      if (untrustedIdx !== -1) {
+        expect(noteIdx).toBeLessThan(untrustedIdx);
+      }
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+});
