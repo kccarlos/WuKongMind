@@ -1,0 +1,1566 @@
+// ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
+
+import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
+import type { PageStateSnapshot } from '../shared/types/agent';
+import type {
+  InjectCssRequest,
+  InjectCssResult,
+  NetworkLogEntry,
+  NetworkLogQuery,
+  PageBridgeAction,
+  PageBridgeResponse,
+  ReadPageMode,
+  ReadPageRequest,
+  ReadPageResult,
+  WaitForRequest,
+  WaitForResult,
+  WaitForState
+} from '../shared/types/messages';
+import type { PageFactKeys, PageFacts, PageFeedLink } from '../shared/types/sites';
+import { clearNetworkLogViaBridge, queryNetworkLogFromBridge, queryPageErrorCountFromBridge } from './network-hook-core';
+
+export const DEFAULT_STRUCTURE_MAX_CHARS = 12_000;
+export const DEFAULT_TEXT_MAX_CHARS = 20_000;
+export const DEFAULT_HTML_MAX_CHARS = 20_000;
+export const DEFAULT_WAIT_TIMEOUT_MS = 5_000;
+export const MAX_WAIT_TIMEOUT_MS = 60_000;
+export const PAGE_FACT_VALUE_LIMIT = 500;
+export const PAGE_FACT_CLASS_LIMIT = 2_000;
+
+export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError';
+
+export class PageBridgeError extends Error {
+  readonly code: PageBridgeErrorCode;
+
+  constructor(code: PageBridgeErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'PageBridgeError';
+    this.code = code;
+  }
+}
+
+interface DocumentBridgeState {
+  sheets: Map<string, CSSStyleSheet>;
+  fallbackStyles: Map<string, HTMLStyleElement>;
+  nextStyleId: number;
+  isolatedErrorCount: number;
+}
+
+const PAGE_BRIDGE_SYMBOL = Symbol.for('wukongmind.pageBridge.v1');
+const PAGE_BRIDGE_STATE_SYMBOL = Symbol.for('wukongmind.pageBridge.state.v1');
+
+function getInstalledBridge(doc: Document): { dispose: () => void } | undefined {
+  if (!Object.hasOwn(doc, PAGE_BRIDGE_SYMBOL)) {
+    return undefined;
+  }
+  const value = (doc as unknown as Record<symbol, unknown>)[PAGE_BRIDGE_SYMBOL];
+  return typeof value === 'object' && value !== null ? (value as { dispose: () => void }) : undefined;
+}
+
+function getDocState(doc: Document): DocumentBridgeState {
+  if (Object.hasOwn(doc, PAGE_BRIDGE_STATE_SYMBOL)) {
+    const existing = (doc as unknown as Record<symbol, unknown>)[PAGE_BRIDGE_STATE_SYMBOL];
+    if (typeof existing === 'object' && existing !== null) {
+      return existing as DocumentBridgeState;
+    }
+  }
+  const state: DocumentBridgeState = {
+    sheets: new Map(),
+    fallbackStyles: new Map(),
+    nextStyleId: 0,
+    isolatedErrorCount: 0
+  };
+  Object.defineProperty(doc, PAGE_BRIDGE_STATE_SYMBOL, {
+    value: state,
+    enumerable: false,
+    configurable: true,
+    writable: true
+  });
+  return state;
+}
+
+export function resetPageBridgeState(doc: Document = document): void {
+  const existing = getInstalledBridge(doc);
+  if (existing) {
+    existing.dispose();
+  }
+  Reflect.deleteProperty(doc, PAGE_BRIDGE_STATE_SYMBOL);
+}
+
+const IGNORED_CONTENT_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'META', 'LINK', 'HEAD']);
+const BLOCK_TEXT_TAGS = new Set([
+  'ADDRESS',
+  'ARTICLE',
+  'ASIDE',
+  'BLOCKQUOTE',
+  'DD',
+  'DETAILS',
+  'DIALOG',
+  'DIV',
+  'DL',
+  'DT',
+  'FIELDSET',
+  'FIGCAPTION',
+  'FIGURE',
+  'FOOTER',
+  'FORM',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'HEADER',
+  'HR',
+  'LI',
+  'MAIN',
+  'NAV',
+  'OL',
+  'P',
+  'PRE',
+  'SECTION',
+  'SUMMARY',
+  'TABLE',
+  'TR',
+  'UL'
+]);
+const HEADING_TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+const LANDMARK_TAGS = new Set(['HEADER', 'NAV', 'MAIN', 'ARTICLE', 'SECTION', 'ASIDE', 'FOOTER', 'FORM', 'DIALOG']);
+const LANDMARK_ROLES = new Set([
+  'banner',
+  'navigation',
+  'main',
+  'article',
+  'region',
+  'complementary',
+  'contentinfo',
+  'form',
+  'dialog',
+  'search'
+]);
+const CONTROL_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON']);
+const CONTROL_ROLES = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'listbox',
+  'menuitem',
+  'radio',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'switch',
+  'tab',
+  'textbox'
+]);
+const URL_BEARING_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'poster', 'cite', 'data', 'background']);
+const FEED_MIME_TYPES = new Set(['application/rss+xml', 'application/atom+xml', 'application/feed+json', 'application/json', 'text/xml']);
+
+function collapseSpaces(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function getComputedStyleSafe(el: Element, win: Window | null): CSSStyleDeclaration | null {
+  if (!win || typeof win.getComputedStyle !== 'function') {
+    return null;
+  }
+  try {
+    return win.getComputedStyle(el);
+  } catch {
+    return null;
+  }
+}
+
+function isHiddenBySelf(el: Element, win: Window | null): boolean {
+  if (el.hasAttribute('hidden') || el.hasAttribute('inert')) {
+    return true;
+  }
+  if (el.getAttribute('aria-hidden') === 'true') {
+    return true;
+  }
+  const style = getComputedStyleSafe(el, win);
+  if (style) {
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.opacity === '0') {
+      return true;
+    }
+  }
+  // Also check inline style defensively when computed style is unavailable or incomplete.
+  const inlineStyle = (el.getAttribute('style') ?? '').toLowerCase();
+  if (
+    /(?:^|;)\s*display\s*:\s*none\b/.test(inlineStyle)
+    || /(?:^|;)\s*visibility\s*:\s*(?:hidden|collapse)\b/.test(inlineStyle)
+    || /(?:^|;)\s*opacity\s*:\s*0(?:\.0+)?\s*(?:;|!important|$)/.test(inlineStyle)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isInsideClosedDetails(el: Element): boolean {
+  const parent = el.parentElement;
+  if (parent?.tagName !== 'DETAILS') {
+    return false;
+  }
+  if (parent.hasAttribute('open')) {
+    return false;
+  }
+  return el.tagName !== 'SUMMARY';
+}
+
+function hasHiddenAncestorOrSelf(el: Element, win: Window | null): boolean {
+  let current: Element | null = el;
+  while (current) {
+    if (IGNORED_CONTENT_TAGS.has(current.tagName) || isHiddenBySelf(current, win) || isInsideClosedDetails(current)) {
+      return true;
+    }
+    current = current.parentElement;
+  }
+  return false;
+}
+
+function isElementVisible(el: Element, win: Window | null, doc: Document): boolean {
+  if (!el.isConnected) {
+    return false;
+  }
+  if (hasHiddenAncestorOrSelf(el, win)) {
+    return false;
+  }
+  // Only enforce non-zero bounding rect when a real layout engine is active (happy-dom returns 0x0 for all rects).
+  try {
+    const bodyRect = doc.body?.getBoundingClientRect?.();
+    const hasRealLayout = Boolean(bodyRect && (bodyRect.width > 0 || bodyRect.height > 0));
+    if (hasRealLayout) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 && rect.height <= 0 && el.getClientRects().length === 0) {
+        return false;
+      }
+    }
+  } catch {
+    // Ignore layout inspection errors.
+  }
+  return true;
+}
+
+function extractVisibleText(root: Node, win: Window | null): string {
+  const chunks: string[] = [];
+
+  function walk(node: Node): void {
+    if (node.nodeType === 3) {
+      const val = node.nodeValue ?? '';
+      if (val) {
+        chunks.push(val);
+      }
+      return;
+    }
+    if (node.nodeType !== 1 && node.nodeType !== 11) {
+      return;
+    }
+    if (node.nodeType === 1) {
+      const el = node as Element;
+      const tag = el.tagName;
+      if (IGNORED_CONTENT_TAGS.has(tag) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
+        return;
+      }
+      if (tag === 'BR') {
+        chunks.push('\n');
+        return;
+      }
+      const isBlock = BLOCK_TEXT_TAGS.has(tag);
+      const isCell = tag === 'TD' || tag === 'TH';
+      if (isBlock) {
+        chunks.push('\n');
+      }
+      for (const child of Array.from(el.childNodes)) {
+        walk(child);
+      }
+      if (el.shadowRoot) {
+        chunks.push('\n');
+        for (const shadowChild of Array.from(el.shadowRoot.childNodes)) {
+          walk(shadowChild);
+        }
+      }
+      if (isBlock) {
+        chunks.push('\n');
+      } else if (isCell) {
+        chunks.push(' ');
+      }
+      return;
+    }
+
+    // DocumentFragment / ShadowRoot
+    for (const child of Array.from(node.childNodes)) {
+      walk(child);
+    }
+  }
+
+  walk(root);
+
+  return chunks
+    .join('')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.replace(/[\t\f\v\u00a0 ]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function escapeCssIdent(value: string): string {
+  if (typeof globalThis.CSS?.escape === 'function') {
+    return globalThis.CSS.escape(value);
+  }
+  return value.replace(/[^A-Za-z0-9_-]/g, ch => `\\${ch}`);
+}
+
+function escapeAttrValue(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function isNoisyClassName(cls: string): boolean {
+  if (!cls || cls.length > 40) {
+    return true;
+  }
+  // Filter CSS-in-JS / Tailwind arbitrary / hash-like classes.
+  if (/^(?:css|sc|emotion|styled)-[a-z0-9]{5,}$/i.test(cls) || /[:[\]/!]/.test(cls)) {
+    return true;
+  }
+  return false;
+}
+
+function stableSelector(el: Element): string {
+  const id = el.getAttribute('id')?.trim();
+  if (id && !/^:r[0-9a-z]+:$/i.test(id)) {
+    return `#${escapeCssIdent(id)}`;
+  }
+
+  for (const attr of ['data-testid', 'data-test', 'data-qa', 'data-cy']) {
+    const val = el.getAttribute(attr)?.trim();
+    if (val && val.length <= 80) {
+      return `[${attr}="${escapeAttrValue(val)}"]`;
+    }
+  }
+
+  const tag = el.tagName.toLowerCase();
+  const name = el.getAttribute('name')?.trim();
+  if (name && name.length <= 60) {
+    return `${tag}[name="${escapeAttrValue(name)}"]`;
+  }
+
+  const ariaLabel = el.getAttribute('aria-label')?.trim();
+  if (ariaLabel && ariaLabel.length <= 60) {
+    return `${tag}[aria-label="${escapeAttrValue(ariaLabel)}"]`;
+  }
+
+  const cleanClasses = Array.from(el.classList)
+    .filter(cls => !isNoisyClassName(cls))
+    .slice(0, 2);
+  let base = cleanClasses.length > 0 ? `${tag}.${cleanClasses.map(escapeCssIdent).join('.')}` : tag;
+
+  const role = el.getAttribute('role')?.trim();
+  if (role && cleanClasses.length === 0) {
+    base = `${tag}[role="${escapeAttrValue(role)}"]`;
+  }
+
+  const parent = el.parentElement;
+  if (parent) {
+    const sameTagSiblings = Array.from(parent.children).filter(child => child.tagName === el.tagName);
+    if (sameTagSiblings.length > 1) {
+      const idx = sameTagSiblings.indexOf(el) + 1;
+      if (idx > 0) {
+        return `${base}:nth-of-type(${idx})`;
+      }
+    }
+  }
+
+  return base;
+}
+
+function getDirectText(el: Element): string {
+  const parts: string[] = [];
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === 3) {
+      const txt = collapseSpaces(node.nodeValue ?? '');
+      if (txt) {
+        parts.push(txt);
+      }
+    }
+  }
+  return parts.join(' ').trim();
+}
+
+function describeControl(el: Element): string {
+  const attrs: string[] = [];
+  const tag = el.tagName;
+  const role = el.getAttribute('role')?.trim();
+
+  if (tag === 'INPUT') {
+    const inputEl = el as HTMLInputElement;
+    const type = (inputEl.getAttribute('type') || 'text').trim().toLowerCase();
+    attrs.push(`type=${type}`);
+    if (inputEl.disabled || el.hasAttribute('disabled')) {
+      attrs.push('disabled');
+    }
+    if (inputEl.required || el.hasAttribute('required')) {
+      attrs.push('required');
+    }
+    if ((type === 'checkbox' || type === 'radio') && inputEl.checked) {
+      attrs.push('checked');
+    }
+    const rawVal = inputEl.value ?? el.getAttribute('value') ?? '';
+    if (type === 'password') {
+      if (rawVal.length > 0) {
+        attrs.push('value=[masked]');
+      }
+    } else if (rawVal && type !== 'submit' && type !== 'button') {
+      attrs.push(`value="${collapseSpaces(rawVal).slice(0, 80)}"`);
+    }
+  } else if (tag === 'TEXTAREA') {
+    const ta = el as HTMLTextAreaElement;
+    attrs.push('type=textarea');
+    if (ta.disabled || el.hasAttribute('disabled')) {
+      attrs.push('disabled');
+    }
+    if (ta.required || el.hasAttribute('required')) {
+      attrs.push('required');
+    }
+    if (ta.value) {
+      attrs.push(`value="${collapseSpaces(ta.value).slice(0, 80)}"`);
+    }
+  } else if (tag === 'SELECT') {
+    const sel = el as HTMLSelectElement;
+    attrs.push('type=select');
+    if (sel.disabled || el.hasAttribute('disabled')) {
+      attrs.push('disabled');
+    }
+    if (sel.value) {
+      attrs.push(`value="${collapseSpaces(sel.value).slice(0, 80)}"`);
+    }
+  } else if (tag === 'BUTTON') {
+    const btn = el as HTMLButtonElement;
+    attrs.push(`type=${(btn.getAttribute('type') || 'button').trim().toLowerCase()}`);
+    if (btn.disabled || el.hasAttribute('disabled')) {
+      attrs.push('disabled');
+    }
+  }
+
+  if (role) {
+    attrs.push(`role=${role}`);
+  }
+  if (el.getAttribute('aria-disabled') === 'true' && !attrs.includes('disabled')) {
+    attrs.push('disabled');
+  }
+  if (el.getAttribute('aria-checked') === 'true' && !attrs.includes('checked')) {
+    attrs.push('checked');
+  }
+
+  const label = collapseSpaces(
+    el.getAttribute('aria-label')
+      || el.getAttribute('placeholder')
+      || el.getAttribute('title')
+      || (tag === 'INPUT'
+        ? (el as HTMLInputElement).value && (el.getAttribute('type') === 'submit' || el.getAttribute('type') === 'button')
+          ? (el as HTMLInputElement).value
+          : ''
+        : '')
+      || el.textContent
+      || ''
+  ).slice(0, 120);
+
+  const meta = attrs.length > 0 ? ` (${attrs.join(', ')})` : '';
+  const labelPart = label ? ` "${label}"` : '';
+  return `[control ${stableSelector(el)}]${meta}${labelPart}`;
+}
+
+function buildStructureSummary(
+  doc: Document,
+  root: Element,
+  selectorScope: string | undefined,
+  maxChars: number
+): { content: string; totalChars: number; truncated: boolean; linksCount: number } {
+  const win = doc.defaultView;
+  const title = collapseSpaces(doc.title || '') || '(untitled)';
+  const url = String(win?.location?.href ?? doc.URL ?? '');
+  const lang = doc.documentElement?.lang?.trim() || 'unknown';
+  const viewportW = win?.innerWidth ?? doc.documentElement?.clientWidth ?? 0;
+  const viewportH = win?.innerHeight ?? doc.documentElement?.clientHeight ?? 0;
+  const scrollY = Math.round(win?.scrollY ?? 0);
+  const docHeight = computeDocumentHeight(doc);
+  const linksCount = doc.querySelectorAll('a[href]').length;
+
+  const lines: string[] = [
+    `Page: ${title}`,
+    `URL: ${url}`,
+    `Lang: ${lang}`,
+    `Viewport: ${viewportW}x${viewportH} (scrollY=${scrollY}/${docHeight})`,
+    `Links: ${linksCount}`
+  ];
+  if (selectorScope) {
+    lines.push(`Scope: ${selectorScope}`);
+  }
+  lines.push('---');
+
+  const startEl = root === doc.documentElement && doc.body ? doc.body : root;
+
+  function walkElement(el: Element, depth: number): void {
+    if (depth > 25) {
+      return;
+    }
+    const tag = el.tagName;
+    if (IGNORED_CONTENT_TAGS.has(tag) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
+      return;
+    }
+
+    const indent = '  '.repeat(Math.min(depth, 8));
+    const role = el.getAttribute('role')?.trim().toLowerCase() ?? '';
+    const sel = stableSelector(el);
+
+    if (HEADING_TAGS.has(tag)) {
+      const text = collapseSpaces(extractVisibleText(el, win)).slice(0, 200);
+      if (text) {
+        lines.push(`${indent}[${tag.toLowerCase()} ${sel}] ${text}`);
+      }
+      return;
+    }
+
+    if (tag === 'A' && el.hasAttribute('href')) {
+      const href = el.getAttribute('href')?.trim() ?? '';
+      const text = collapseSpaces(extractVisibleText(el, win) || el.getAttribute('aria-label') || '').slice(0, 140);
+      lines.push(`${indent}[link ${sel}] "${text}" -> ${href}`);
+      return;
+    }
+
+    if (CONTROL_TAGS.has(tag) || CONTROL_ROLES.has(role)) {
+      lines.push(`${indent}${describeControl(el)}`);
+      return;
+    }
+
+    if (tag === 'IMG') {
+      const alt = collapseSpaces(el.getAttribute('alt') ?? '');
+      if (alt) {
+        lines.push(`${indent}[img ${sel}] alt="${alt.slice(0, 140)}"`);
+      }
+      return;
+    }
+
+    const isLandmark = LANDMARK_TAGS.has(tag) || LANDMARK_ROLES.has(role);
+    let nextDepth = depth;
+    if (isLandmark) {
+      const label = collapseSpaces(el.getAttribute('aria-label') ?? '');
+      const labelSuffix = label ? ` "${label.slice(0, 80)}"` : '';
+      lines.push(`${indent}[${tag.toLowerCase()} ${sel}]${labelSuffix}`);
+      nextDepth = depth + 1;
+    }
+
+    const directText = getDirectText(el);
+    if (directText) {
+      const textIndent = '  '.repeat(Math.min(nextDepth, 8));
+      lines.push(`${textIndent}[text ${sel}] ${directText.slice(0, 240)}`);
+    }
+
+    for (const child of Array.from(el.children)) {
+      walkElement(child, nextDepth);
+    }
+
+    if (el.shadowRoot) {
+      const shadowIndent = '  '.repeat(Math.min(nextDepth, 8));
+      lines.push(`${shadowIndent}[shadow-root ${sel}]`);
+      const shadowTextIndent = '  '.repeat(Math.min(nextDepth + 1, 8));
+      for (const shadowChild of Array.from(el.shadowRoot.childNodes)) {
+        if (shadowChild.nodeType === 3) {
+          const txt = collapseSpaces(shadowChild.nodeValue ?? '');
+          if (txt) {
+            lines.push(`${shadowTextIndent}[text ${sel}] ${txt.slice(0, 240)}`);
+          }
+        } else if (shadowChild.nodeType === 1) {
+          walkElement(shadowChild as Element, nextDepth + 1);
+        }
+      }
+    }
+  }
+
+  walkElement(startEl, 0);
+
+  const full = lines.join('\n');
+  const totalChars = full.length;
+  if (totalChars <= maxChars) {
+    return { content: full, totalChars, truncated: false, linksCount };
+  }
+
+  const marker = '\n[truncated]';
+  if (maxChars <= marker.length) {
+    return { content: full.slice(0, maxChars), totalChars, truncated: true, linksCount };
+  }
+  return {
+    content: `${full.slice(0, maxChars - marker.length)}${marker}`,
+    totalChars,
+    truncated: true,
+    linksCount
+  };
+}
+
+function isDangerousUrlAttrValue(value: string): boolean {
+  let compact = '';
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 0x20) {
+      compact += value[i] ?? '';
+    }
+  }
+  const lower = compact.toLowerCase();
+  return lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:text/html');
+}
+
+function sanitizeDetachedClone(clone: Element): string {
+  const rootTag = clone.tagName.toUpperCase();
+  if (rootTag === 'SCRIPT' || rootTag === 'STYLE' || rootTag === 'NOSCRIPT' || rootTag === 'TEMPLATE') {
+    return '';
+  }
+
+  for (const dangerous of Array.from(clone.querySelectorAll('script, style, noscript, template'))) {
+    dangerous.remove();
+  }
+
+  const elements: Element[] = [clone, ...Array.from(clone.querySelectorAll('*'))];
+  for (const el of elements) {
+    if (el.tagName.toUpperCase() === 'INPUT' && (el.getAttribute('type') ?? '').trim().toLowerCase() === 'password') {
+      if (el.hasAttribute('value')) {
+        if ((el.getAttribute('value') ?? '').length > 0) {
+          el.setAttribute('value', '[masked]');
+        } else {
+          el.removeAttribute('value');
+        }
+      }
+    }
+    for (const attr of Array.from(el.attributes)) {
+      const lowerName = attr.name.toLowerCase();
+      if (lowerName.startsWith('on') || lowerName === 'srcdoc') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (URL_BEARING_ATTRS.has(lowerName) && isDangerousUrlAttrValue(attr.value)) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  }
+
+  return clone.outerHTML;
+}
+
+function computeDocumentHeight(doc: Document): number {
+  const scrollingHeight = doc.scrollingElement?.scrollHeight ?? 0;
+  const bodyHeight = doc.body?.scrollHeight ?? 0;
+  const docElHeight = doc.documentElement?.scrollHeight ?? 0;
+  return Math.round(Math.max(scrollingHeight, bodyHeight, docElHeight, 0));
+}
+
+function isOverflowLocked(value: string | undefined | null): boolean {
+  return value === 'hidden' || value === 'clip';
+}
+
+export interface CaptureSnapshotOptions {
+  pageErrorCount?: number;
+  queryMainWorldErrors?: boolean;
+}
+
+export function capturePageStateSnapshot(doc: Document = document, options: CaptureSnapshotOptions = {}): PageStateSnapshot {
+  const win = doc.defaultView;
+  const url = String(win?.location?.href ?? doc.URL ?? '');
+  const textLength = doc.body ? extractVisibleText(doc.body, win).length : 0;
+  const documentHeight = computeDocumentHeight(doc);
+  const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || 0;
+
+  const htmlStyle = doc.documentElement ? getComputedStyleSafe(doc.documentElement, win) : null;
+  const bodyStyle = doc.body ? getComputedStyleSafe(doc.body, win) : null;
+  const htmlOverflowY = htmlStyle?.overflowY || htmlStyle?.overflow || 'visible';
+  const bodyOverflowY = bodyStyle?.overflowY || bodyStyle?.overflow || 'visible';
+
+  let isScrollable = documentHeight > viewportHeight + 1;
+  if (isOverflowLocked(htmlOverflowY) || (htmlOverflowY === 'visible' && isOverflowLocked(bodyOverflowY))) {
+    isScrollable = false;
+  }
+
+  const linkCount = doc.querySelectorAll('a[href]').length;
+  let formControlCount = doc.querySelectorAll('select, textarea, button').length;
+  for (const input of Array.from(doc.querySelectorAll('input'))) {
+    const inputType = (input.getAttribute('type') ?? 'text').trim().toLowerCase();
+    if (inputType !== 'hidden') {
+      formControlCount += 1;
+    }
+  }
+
+  let visibleImageCount = 0;
+  const images = doc.images ? Array.from(doc.images) : Array.from(doc.querySelectorAll('img'));
+  for (const img of images) {
+    const htmlImg = img as HTMLImageElement;
+    if (
+      htmlImg.offsetWidth > 0
+      && htmlImg.offsetHeight > 0
+      && htmlImg.getClientRects().length > 0
+      && !hasHiddenAncestorOrSelf(htmlImg, win)
+    ) {
+      visibleImageCount += 1;
+    }
+  }
+
+  let pageErrorCount: number;
+  if (typeof options.pageErrorCount === 'number' && Number.isFinite(options.pageErrorCount)) {
+    pageErrorCount = Math.max(0, Math.floor(options.pageErrorCount));
+  } else {
+    const state = getDocState(doc);
+    const mainWorldCount = options.queryMainWorldErrors !== false ? queryPageErrorCountFromBridge(doc) : null;
+    pageErrorCount = Math.max(mainWorldCount ?? 0, state.isolatedErrorCount);
+  }
+
+  return {
+    url,
+    textLength,
+    documentHeight,
+    isScrollable,
+    linkCount,
+    formControlCount,
+    visibleImageCount,
+    pageErrorCount
+  };
+}
+
+export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
+  const mode: ReadPageMode = request.mode ?? 'structure';
+  if (mode !== 'structure' && mode !== 'text' && mode !== 'html') {
+    throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
+  }
+
+  const defaultMax = mode === 'structure' ? DEFAULT_STRUCTURE_MAX_CHARS : mode === 'text' ? DEFAULT_TEXT_MAX_CHARS : DEFAULT_HTML_MAX_CHARS;
+  const rawMaxChars = typeof request.maxChars === 'number' && Number.isFinite(request.maxChars) ? request.maxChars : defaultMax;
+  const maxChars = Math.max(1, Math.floor(rawMaxChars));
+
+  const selector = request.selector?.trim();
+  let root: Element | null = null;
+  if (selector) {
+    try {
+      root = doc.querySelector(selector);
+    } catch (error) {
+      throw new PageBridgeError('invalidSelector', `Invalid CSS selector: ${selector}`, { cause: error });
+    }
+    if (!root) {
+      throw new PageBridgeError('notFound', `No element matched selector: ${selector}`);
+    }
+  } else {
+    root = doc.documentElement ?? doc.body;
+  }
+
+  const win = doc.defaultView;
+  const url = String(win?.location?.href ?? doc.URL ?? '');
+  const title = collapseSpaces(doc.title || '');
+  const lang = doc.documentElement?.lang?.trim() || 'unknown';
+  const linksCount = doc.querySelectorAll('a[href]').length;
+  const snapshot = capturePageStateSnapshot(doc);
+
+  if (!root) {
+    return {
+      url,
+      title,
+      lang,
+      mode,
+      content: '',
+      truncated: false,
+      totalChars: 0,
+      linksCount,
+      snapshot
+    };
+  }
+
+  if (mode === 'structure') {
+    const built = buildStructureSummary(doc, root, selector, maxChars);
+    return {
+      url,
+      title,
+      lang,
+      mode,
+      content: built.content,
+      truncated: built.truncated,
+      totalChars: built.totalChars,
+      linksCount: built.linksCount,
+      snapshot
+    };
+  }
+
+  if (mode === 'text') {
+    const textRoot = !selector && doc.body ? doc.body : root;
+    const fullText = extractVisibleText(textRoot, win);
+    const totalChars = fullText.length;
+    const truncated = totalChars > maxChars;
+    return {
+      url,
+      title,
+      lang,
+      mode,
+      content: truncated ? fullText.slice(0, maxChars) : fullText,
+      truncated,
+      totalChars,
+      linksCount,
+      snapshot
+    };
+  }
+
+  // mode === 'html' (clone detached node; never mutate live DOM)
+  const clone = root.cloneNode(true) as Element;
+  const sanitizedHtml = sanitizeDetachedClone(clone);
+  const totalChars = sanitizedHtml.length;
+  const truncated = totalChars > maxChars;
+  return {
+    url,
+    title,
+    lang,
+    mode,
+    content: truncated ? sanitizedHtml.slice(0, maxChars) : sanitizedHtml,
+    truncated,
+    totalChars,
+    linksCount,
+    snapshot
+  };
+}
+
+function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
+  const roots: ShadowRoot[] = [];
+  const rootEl = doc.documentElement;
+  if (!rootEl) {
+    return roots;
+  }
+
+  const stack: Element[] = [rootEl];
+  let visited = 0;
+  while (stack.length > 0 && visited < 5_000) {
+    const el = stack.pop();
+    if (!el) {
+      continue;
+    }
+    visited += 1;
+    if (el.shadowRoot) {
+      roots.push(el.shadowRoot);
+      for (const child of Array.from(el.shadowRoot.children)) {
+        stack.push(child);
+      }
+    }
+    for (const child of Array.from(el.children)) {
+      stack.push(child);
+    }
+  }
+
+  return roots;
+}
+
+function syncManagedSheetsToRoot(
+  target: Document | ShadowRoot,
+  managedSet: ReadonlySet<CSSStyleSheet>,
+  managedSheets: readonly CSSStyleSheet[]
+): boolean {
+  if (!('adoptedStyleSheets' in target)) {
+    return false;
+  }
+  const existing = Array.from(target.adoptedStyleSheets ?? []);
+  const preserved = existing.filter(sheet => !managedSet.has(sheet));
+  target.adoptedStyleSheets = [...preserved, ...managedSheets];
+  return true;
+}
+
+function removeSheetFromRoot(target: Document | ShadowRoot, sheet: CSSStyleSheet): void {
+  if (!('adoptedStyleSheets' in target)) {
+    return;
+  }
+  const existing = Array.from(target.adoptedStyleSheets ?? []);
+  const filtered = existing.filter(item => item !== sheet);
+  if (filtered.length !== existing.length) {
+    target.adoptedStyleSheets = filtered;
+  }
+}
+
+function findManagedFallbackStyle(doc: Document, id: string): HTMLStyleElement | undefined {
+  for (const el of Array.from(doc.querySelectorAll<HTMLStyleElement>('style[data-wukong-css-id]'))) {
+    if (el.getAttribute('data-wukong-css-id') === id) {
+      return el;
+    }
+  }
+  return undefined;
+}
+
+export function injectCss(request: InjectCssRequest, doc: Document = document): InjectCssResult {
+  const state = getDocState(doc);
+  const isRemove = request.remove === true || request.action === 'remove';
+
+  if (isRemove) {
+    const id = request.id?.trim() ?? '';
+    if (!id) {
+      throw new PageBridgeError('invalidArguments', 'inject_css remove requires a non-empty id.');
+    }
+
+    let removed = false;
+    let usedFallback = false;
+    const sheet = state.sheets.get(id);
+    if (sheet) {
+      try {
+        removeSheetFromRoot(doc, sheet);
+        for (const shadow of collectOpenShadowRoots(doc)) {
+          removeSheetFromRoot(shadow, sheet);
+        }
+      } catch {
+        // Ignore adoptedStyleSheets errors during removal.
+      }
+      state.sheets.delete(id);
+      removed = true;
+    }
+
+    const fallbackEl = state.fallbackStyles.get(id) ?? findManagedFallbackStyle(doc, id);
+    if (fallbackEl) {
+      fallbackEl.remove();
+      state.fallbackStyles.delete(id);
+      removed = true;
+      usedFallback = !sheet;
+    }
+
+    return {
+      id,
+      applied: false,
+      removed,
+      method: removed ? (usedFallback ? 'styleElement' : 'adoptedStyleSheets') : 'none',
+      appliedRootCount: 0,
+      usedFallback
+    };
+  }
+
+  const id = request.id?.trim() || `wukong-style-${++state.nextStyleId}`;
+  const css = request.css ?? '';
+  const win = doc.defaultView;
+
+  // Primary path: constructable CSSStyleSheet + adoptedStyleSheets across document and open shadow roots.
+  try {
+    const StyleSheetCtor = win?.CSSStyleSheet ?? globalThis.CSSStyleSheet;
+    if (typeof StyleSheetCtor === 'function' && 'adoptedStyleSheets' in doc) {
+      const existingSheet = state.sheets.get(id);
+      const sheet = existingSheet ?? new StyleSheetCtor();
+      sheet.replaceSync(css);
+
+      const managedSheets = existingSheet ? Array.from(state.sheets.values()) : [...Array.from(state.sheets.values()), sheet];
+      const managedSet = new Set(managedSheets);
+      let appliedRootCount = 0;
+
+      if (syncManagedSheetsToRoot(doc, managedSet, managedSheets)) {
+        appliedRootCount += 1;
+      }
+
+      // Commit state.sheets and clear stale fallback ONLY after adoptedStyleSheets succeeds on the document.
+      if (!existingSheet) {
+        state.sheets.set(id, sheet);
+      }
+      const staleFallback = state.fallbackStyles.get(id) ?? findManagedFallbackStyle(doc, id);
+      if (staleFallback) {
+        staleFallback.remove();
+        state.fallbackStyles.delete(id);
+      }
+
+      for (const shadow of collectOpenShadowRoots(doc)) {
+        try {
+          if (syncManagedSheetsToRoot(shadow, managedSet, managedSheets)) {
+            appliedRootCount += 1;
+          }
+        } catch {
+          // Ignore individual shadow root errors.
+        }
+      }
+
+      return {
+        id,
+        applied: true,
+        method: 'adoptedStyleSheets',
+        appliedRootCount,
+        usedFallback: false
+      };
+    }
+  } catch {
+    // Fall back cleanly to managed <style> element without mutating state.sheets.
+  }
+
+  // Fallback path: managed <style data-wukong-css-id="..."> using textContent (never innerHTML).
+  let styleEl = state.fallbackStyles.get(id) ?? findManagedFallbackStyle(doc, id);
+  if (!styleEl) {
+    styleEl = doc.createElement('style');
+    styleEl.setAttribute('data-wukong-css-id', id);
+  }
+  styleEl.textContent = css;
+  if (!styleEl.isConnected) {
+    const mount = doc.head ?? doc.documentElement ?? doc.body;
+    mount?.appendChild(styleEl);
+  }
+  state.fallbackStyles.set(id, styleEl);
+
+  return {
+    id,
+    applied: true,
+    method: 'styleElement',
+    appliedRootCount: 1,
+    usedFallback: true
+  };
+}
+
+function normalizeWaitState(state?: WaitForState): 'present' | 'visible' | 'hidden' | 'removed' | 'interactive' | 'complete' {
+  switch (state) {
+    case 'attached':
+    case 'present':
+    case undefined:
+      return 'present';
+    case 'detached':
+    case 'removed':
+      return 'removed';
+    case 'visible':
+      return 'visible';
+    case 'hidden':
+      return 'hidden';
+    case 'interactive':
+      return 'interactive';
+    case 'complete':
+      return 'complete';
+    default:
+      throw new PageBridgeError('invalidArguments', `Unsupported wait_for state: ${String(state)}`);
+  }
+}
+
+export async function waitFor(request: WaitForRequest, doc: Document = document, signal?: AbortSignal): Promise<WaitForResult> {
+  const selector = request.selector?.trim() || undefined;
+  const text = request.text?.trim() || undefined;
+  const rawState = request.state;
+  const normalizedState = normalizeWaitState(rawState);
+  const isDocReadyState = normalizedState === 'interactive' || normalizedState === 'complete';
+  const delayMs =
+    typeof request.ms === 'number' && Number.isFinite(request.ms) && request.ms > 0 ? Math.min(request.ms, MAX_WAIT_TIMEOUT_MS) : undefined;
+
+  if (!selector && !text && !isDocReadyState && delayMs === undefined) {
+    throw new PageBridgeError('invalidArguments', 'wait_for requires at least one of selector, text, state (interactive/complete), or ms.');
+  }
+
+  if (selector) {
+    try {
+      doc.querySelector(selector);
+    } catch (error) {
+      throw new PageBridgeError('invalidSelector', `Invalid CSS selector: ${selector}`, { cause: error });
+    }
+  }
+
+  if (signal?.aborted) {
+    return {
+      matched: false,
+      timedOut: false,
+      elapsedMs: 0,
+      aborted: true,
+      ...(selector ? { selector } : {}),
+      ...(text ? { text } : {}),
+      ...(rawState ? { state: rawState } : {})
+    };
+  }
+
+  // Pure delay mode: wait_for({ ms })
+  if (!selector && !text && !isDocReadyState && delayMs !== undefined) {
+    const startedAt = Date.now();
+    return new Promise<WaitForResult>(resolve => {
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        resolve({
+          matched: false,
+          timedOut: false,
+          elapsedMs: Math.max(0, Date.now() - startedAt),
+          aborted: true
+        });
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve({
+          matched: true,
+          timedOut: false,
+          elapsedMs: Math.max(0, Date.now() - startedAt)
+        });
+      }, delayMs);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  const win = doc.defaultView;
+  const rawTimeout =
+    typeof request.timeoutMs === 'number' && Number.isFinite(request.timeoutMs) ? request.timeoutMs : DEFAULT_WAIT_TIMEOUT_MS;
+  const timeoutMs = Math.max(1, Math.min(MAX_WAIT_TIMEOUT_MS, Math.floor(rawTimeout)));
+
+  const isConditionMet = (): boolean => {
+    if (normalizedState === 'interactive') {
+      return doc.readyState === 'interactive' || doc.readyState === 'complete';
+    }
+    if (normalizedState === 'complete') {
+      return doc.readyState === 'complete';
+    }
+
+    if (selector) {
+      let matches = Array.from(doc.querySelectorAll(selector));
+      if (text) {
+        matches = matches.filter(el => extractVisibleText(el, win).includes(text));
+      }
+      if (normalizedState === 'present') {
+        return matches.length > 0;
+      }
+      if (normalizedState === 'removed') {
+        return matches.length === 0;
+      }
+      if (normalizedState === 'visible') {
+        return matches.some(el => isElementVisible(el, win, doc));
+      }
+      // normalizedState === 'hidden'
+      return matches.length === 0 || matches.every(el => !isElementVisible(el, win, doc));
+    }
+
+    // Text-only wait
+    const root = doc.body ?? doc.documentElement;
+    const bodyText = root ? extractVisibleText(root, win) : '';
+    const contains = text ? bodyText.includes(text) : false;
+    if (normalizedState === 'removed' || normalizedState === 'hidden') {
+      return !contains;
+    }
+    return contains;
+  };
+
+  // Immediate synchronous check before allocating observers or timers.
+  if (isConditionMet()) {
+    return {
+      matched: true,
+      timedOut: false,
+      elapsedMs: 0,
+      ...(selector ? { selector } : {}),
+      ...(text ? { text } : {}),
+      ...(rawState ? { state: rawState } : {})
+    };
+  }
+
+  const startedAt = Date.now();
+  return new Promise<WaitForResult>(resolve => {
+    let settled = false;
+    let observer: MutationObserver | null = null;
+
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      observer?.disconnect();
+      observer = null;
+      doc.removeEventListener('readystatechange', onCheck);
+      win?.removeEventListener('DOMContentLoaded', onCheck);
+      win?.removeEventListener('load', onCheck);
+      signal?.removeEventListener('abort', onAbort);
+    };
+
+    const finish = (matched: boolean, timedOut: boolean, aborted: boolean): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve({
+        matched,
+        timedOut,
+        elapsedMs: Math.max(0, Date.now() - startedAt),
+        ...(aborted ? { aborted: true } : {}),
+        ...(selector ? { selector } : {}),
+        ...(text ? { text } : {}),
+        ...(rawState ? { state: rawState } : {})
+      });
+    };
+
+    const onCheck = (): void => {
+      if (isConditionMet()) {
+        finish(true, false, false);
+      }
+    };
+
+    const onAbort = (): void => {
+      finish(false, false, true);
+    };
+
+    const timer = setTimeout(() => {
+      finish(false, true, false);
+    }, timeoutMs);
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    if (isDocReadyState) {
+      doc.addEventListener('readystatechange', onCheck);
+      win?.addEventListener('DOMContentLoaded', onCheck);
+      win?.addEventListener('load', onCheck);
+    } else {
+      const ObserverCtor = win?.MutationObserver ?? globalThis.MutationObserver;
+      const observeTarget = doc.documentElement ?? doc;
+      if (typeof ObserverCtor === 'function' && observeTarget) {
+        observer = new ObserverCtor(onCheck);
+        observer.observe(observeTarget, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          characterData: Boolean(text)
+        });
+      }
+    }
+
+    // Re-check immediately after attaching listeners to close any synchronous race.
+    onCheck();
+  });
+}
+
+function readPreloadedPath(rawJson: string, dottedPath: string): string | undefined {
+  try {
+    const parsed = JSON.parse(rawJson) as unknown;
+    let current: unknown = parsed;
+    for (const part of dottedPath.split('.')) {
+      if (typeof current === 'string') {
+        current = JSON.parse(current) as unknown;
+      }
+      if (typeof current !== 'object' || current === null || Array.isArray(current)) {
+        return undefined;
+      }
+      const record = current as Record<string, unknown>;
+      if (!Object.hasOwn(record, part)) {
+        return undefined;
+      }
+      current = record[part];
+    }
+    if (typeof current === 'string' || typeof current === 'number' || typeof current === 'boolean') {
+      return String(current);
+    }
+  } catch {
+    // Ignore malformed preloaded JSON payloads.
+  }
+  return undefined;
+}
+
+function detectLooksLikeThread(doc: Document): boolean {
+  // 1. JSON-LD DiscussionForumPosting / Comment
+  for (const script of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
+    const text = (script.textContent ?? '').slice(0, 200_000);
+    if (/DiscussionForumPosting|"@type"\s*:\s*"Comment"/.test(text)) {
+      return true;
+    }
+  }
+
+  // 2. Microdata itemtype
+  if (doc.querySelector('[itemtype*="DiscussionForumPosting"], [itemtype$="schema.org/Comment"]')) {
+    return true;
+  }
+
+  // 3. Known forum generator meta tag
+  const generator = doc.querySelector('meta[name="generator"]')?.getAttribute('content') ?? '';
+  if (/phpbb|vbulletin|xenforo|discourse|flarum|mybb|invision|simple machines|fluxbb|nodebb|vanilla|discuz|punbb/i.test(generator)) {
+    return true;
+  }
+
+  // 4. Sibling post structure heuristic (up to 3,000 elements)
+  if (!doc.body) {
+    return false;
+  }
+  const candidates = Array.from(doc.body.querySelectorAll('article, li, div, tr, section')).slice(0, 3_000);
+  const countsByParentTag = new Map<Element, Map<string, number>>();
+  const postishClassPattern = /\b(?:post|comment|reply|message|topic-post|entry)\b/i;
+
+  for (const el of candidates) {
+    const parent = el.parentElement;
+    if (!parent) {
+      continue;
+    }
+    const textLen = (el.textContent ?? '').trim().length;
+    if (textLen < 30) {
+      continue;
+    }
+    const hasAuthor = Boolean(
+      el.querySelector('[rel="author"], .author, .username, [data-author], a[href*="/u/"], a[href*="/user/"], a[href*="/users/"]')
+    );
+    const hasTimestamp = Boolean(el.querySelector('time, [datetime], .timestamp, .post-date, .age'));
+    const postish = postishClassPattern.test(el.className || '');
+
+    if ((hasAuthor && hasTimestamp) || (postish && (hasAuthor || hasTimestamp))) {
+      let tagMap = countsByParentTag.get(parent);
+      if (!tagMap) {
+        tagMap = new Map<string, number>();
+        countsByParentTag.set(parent, tagMap);
+      }
+      const next = (tagMap.get(el.tagName) ?? 0) + 1;
+      if (next >= 3) {
+        return true;
+      }
+      tagMap.set(el.tagName, next);
+    }
+  }
+
+  return false;
+}
+
+function resolveSafeHttpUrl(rawHref: string | null | undefined, baseUrl: string): string | undefined {
+  const trimmed = rawHref?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(trimmed, baseUrl);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    // Ignore malformed hrefs.
+  }
+  return undefined;
+}
+
+export function extractPageFacts(doc: Document = document, keys: PageFactKeys = BUILTIN_PAGE_FACT_KEYS): PageFacts {
+  const win = doc.defaultView;
+  const url = String(win?.location?.href ?? doc.URL ?? '');
+  const title = collapseSpaces(doc.title || '').slice(0, PAGE_FACT_VALUE_LIMIT);
+
+  const meta: Record<string, string> = Object.create(null) as Record<string, string>;
+  if (keys.meta.length > 0) {
+    const allMeta = Array.from(doc.querySelectorAll('meta'));
+    for (const name of keys.meta) {
+      const el = allMeta.find(node => node.getAttribute('name') === name || node.getAttribute('property') === name);
+      if (el) {
+        meta[name] = (el.getAttribute('content') ?? '').slice(0, PAGE_FACT_VALUE_LIMIT);
+      }
+    }
+  }
+
+  const links: Record<string, string> = Object.create(null) as Record<string, string>;
+  if (keys.links.length > 0) {
+    const allLinks = Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel][href]'));
+    for (const rel of keys.links) {
+      const el = allLinks.find(node => {
+        const attr = node.getAttribute('rel') ?? '';
+        if (attr === rel) {
+          return true;
+        }
+        return rel.length > 0 && !/\s/.test(rel) && attr.split(/\s+/).includes(rel);
+      });
+      const rawHref = el?.getAttribute('href');
+      if (rawHref) {
+        const resolved = resolveSafeHttpUrl(rawHref, url) ?? rawHref.trim();
+        links[rel] = resolved.slice(0, PAGE_FACT_VALUE_LIMIT);
+      }
+    }
+  }
+
+  // Structured RSS / Atom / JSON feed discovery
+  const feeds: PageFeedLink[] = [];
+  const seenFeedHrefs = new Set<string>();
+  for (const linkEl of Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel~="alternate"][href]'))) {
+    if (feeds.length >= 10) {
+      break;
+    }
+    const rawType = (linkEl.getAttribute('type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+    if (!FEED_MIME_TYPES.has(rawType)) {
+      continue;
+    }
+    const href = resolveSafeHttpUrl(linkEl.getAttribute('href'), url);
+    if (!href || seenFeedHrefs.has(href)) {
+      continue;
+    }
+    seenFeedHrefs.add(href);
+    const feedTitle = linkEl.getAttribute('title')?.trim();
+    feeds.push({
+      type: rawType,
+      href: href.slice(0, PAGE_FACT_VALUE_LIMIT),
+      ...(feedTitle ? { title: feedTitle.slice(0, PAGE_FACT_VALUE_LIMIT) } : {})
+    });
+    if (rawType === 'application/rss+xml' && !Object.hasOwn(links, 'alternate:rss')) {
+      links['alternate:rss'] = href.slice(0, PAGE_FACT_VALUE_LIMIT);
+    } else if (rawType === 'application/atom+xml' && !Object.hasOwn(links, 'alternate:atom')) {
+      links['alternate:atom'] = href.slice(0, PAGE_FACT_VALUE_LIMIT);
+    } else if ((rawType === 'application/feed+json' || rawType === 'application/json') && !Object.hasOwn(links, 'alternate:json')) {
+      links['alternate:json'] = href.slice(0, PAGE_FACT_VALUE_LIMIT);
+    }
+    if (!Object.hasOwn(links, 'alternate')) {
+      links.alternate = href.slice(0, PAGE_FACT_VALUE_LIMIT);
+    }
+  }
+
+  const elements: Record<string, Record<string, string>> = Object.create(null) as Record<string, Record<string, string>>;
+  for (const [id, attrs] of Object.entries(keys.elements)) {
+    const el = doc.getElementById(id) as HTMLElement | null;
+    if (!el) {
+      continue;
+    }
+    const record: Record<string, string> = Object.create(null) as Record<string, string>;
+    for (const attr of attrs) {
+      if (attr.startsWith('preloaded:')) {
+        const preloadedRaw = el.dataset?.preloaded ?? el.getAttribute('data-preloaded') ?? '';
+        if (preloadedRaw) {
+          const val = readPreloadedPath(preloadedRaw, attr.slice('preloaded:'.length));
+          if (val !== undefined) {
+            record[attr] = val.slice(0, PAGE_FACT_VALUE_LIMIT);
+          }
+        }
+      } else {
+        const datasetVal = el.dataset && Object.hasOwn(el.dataset, attr) ? el.dataset[attr] : undefined;
+        const kebab = attr.replace(/[A-Z]/g, ch => `-${ch.toLowerCase()}`);
+        const rawVal = datasetVal ?? el.getAttribute(`data-${kebab}`) ?? el.getAttribute(attr);
+        if (rawVal !== null && rawVal !== undefined) {
+          record[attr] = rawVal.slice(0, PAGE_FACT_VALUE_LIMIT);
+        }
+      }
+    }
+    elements[id] = { ...record };
+  }
+
+  const matches: string[] = [];
+  for (const selector of keys.selectors) {
+    try {
+      if (doc.querySelector(selector)) {
+        matches.push(selector);
+      }
+    } catch {
+      // Skip invalid selectors defensively.
+    }
+  }
+
+  const htmlClass = String(doc.documentElement?.className ?? '').slice(0, PAGE_FACT_CLASS_LIMIT);
+  const bodyClass = String(doc.body?.className ?? '').slice(0, PAGE_FACT_CLASS_LIMIT);
+
+  const iconEl =
+    doc.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"][href], link[rel="apple-touch-icon-precomposed"][href]')
+    ?? doc.querySelector<HTMLLinkElement>('link[rel~="icon"][href]');
+  const iconUrl = resolveSafeHttpUrl(iconEl?.getAttribute('href'), url);
+
+  return {
+    url,
+    title,
+    meta: { ...meta },
+    links: { ...links },
+    elements: { ...elements },
+    matches,
+    htmlClass,
+    bodyClass,
+    ...(iconUrl ? { iconUrl } : {}),
+    looksLikeThread: detectLooksLikeThread(doc),
+    ...(feeds.length > 0 ? { feeds } : {})
+  };
+}
+
+// --- Runtime message dispatch ---
+
+type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<unknown>;
+
+const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
+  'pageBridge.ping': () => ({ ready: true }),
+  'pageBridge.readPage': (payload, doc) => readPage((payload as ReadPageRequest | undefined) ?? {}, doc),
+  'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshot(doc),
+  'pageBridge.pageFacts': (payload, doc) => extractPageFacts(doc, (payload as PageFactKeys | undefined) ?? BUILTIN_PAGE_FACT_KEYS),
+  'pageBridge.injectCss': (payload, doc) => {
+    if (typeof payload !== 'object' || payload === null) {
+      throw new PageBridgeError('invalidArguments', 'pageBridge.injectCss requires a payload object.');
+    }
+    return injectCss(payload as InjectCssRequest, doc);
+  },
+  'pageBridge.waitFor': (payload, doc) => {
+    if (typeof payload !== 'object' || payload === null) {
+      throw new PageBridgeError('invalidArguments', 'pageBridge.waitFor requires a payload object.');
+    }
+    return waitFor(payload as WaitForRequest, doc);
+  },
+  'pageBridge.networkLog': (payload, doc): { entries: NetworkLogEntry[]; available: boolean } =>
+    queryNetworkLogFromBridge(doc, (payload as NetworkLogQuery | undefined) ?? {}),
+  'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc)
+});
+
+export function isPageBridgeAction(action: unknown): action is PageBridgeAction {
+  return typeof action === 'string' && Object.hasOwn(BRIDGE_HANDLERS, action);
+}
+
+export async function handlePageBridgeMessage(request: unknown, doc: Document = document): Promise<PageBridgeResponse> {
+  if (typeof request !== 'object' || request === null || Array.isArray(request)) {
+    return { success: false, error: 'Invalid pageBridge message envelope.', code: 'invalidArguments' };
+  }
+  const envelope = request as { action?: unknown; payload?: unknown };
+  if (!isPageBridgeAction(envelope.action)) {
+    return { success: false, error: `Unknown pageBridge action: ${String(envelope.action)}`, code: 'invalidArguments' };
+  }
+
+  try {
+    const handler = BRIDGE_HANDLERS[envelope.action];
+    const data = await handler(envelope.payload, doc);
+    return { success: true, data };
+  } catch (error) {
+    if (error instanceof PageBridgeError) {
+      return { success: false, error: error.message, code: error.code };
+    }
+    const message = error instanceof Error ? error.message : String(error ?? 'Page bridge error');
+    return { success: false, error: message, code: 'internalError' };
+  }
+}
+
+export interface PageBridgeHandle {
+  readonly installed: boolean;
+  dispose(): void;
+}
+
+export function installPageBridge(doc: Document = document): PageBridgeHandle {
+  const existing = getInstalledBridge(doc);
+  if (existing) {
+    return { installed: true, dispose: existing.dispose };
+  }
+
+  const win = doc.defaultView;
+  const state = getDocState(doc);
+
+  const onIsolatedError = (): void => {
+    state.isolatedErrorCount += 1;
+  };
+  win?.addEventListener('error', onIsolatedError, false);
+  win?.addEventListener('unhandledrejection', onIsolatedError, false);
+
+  const listener = (
+    message: unknown,
+    _sender: chrome.runtime.MessageSender,
+    sendResponse: (response?: unknown) => void
+  ): boolean | undefined => {
+    if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+      return undefined;
+    }
+    const action = (message as { action?: unknown }).action;
+    if (!isPageBridgeAction(action)) {
+      // Return undefined so unrelated runtime listeners remain unaffected.
+      return undefined;
+    }
+
+    void (async () => {
+      const response = await handlePageBridgeMessage(message, doc);
+      try {
+        sendResponse(response);
+      } catch {
+        // Ignore disconnected sender channel errors.
+      }
+    })();
+
+    return true;
+  };
+
+  const hasRuntimeListener = typeof chrome !== 'undefined' && typeof chrome.runtime?.onMessage?.addListener === 'function';
+  if (hasRuntimeListener) {
+    chrome.runtime.onMessage.addListener(listener);
+  }
+
+  let disposed = false;
+  const dispose = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    win?.removeEventListener('error', onIsolatedError, false);
+    win?.removeEventListener('unhandledrejection', onIsolatedError, false);
+    if (typeof chrome !== 'undefined' && typeof chrome.runtime?.onMessage?.removeListener === 'function') {
+      chrome.runtime.onMessage.removeListener(listener);
+    }
+    if (getInstalledBridge(doc)?.dispose === dispose) {
+      Reflect.deleteProperty(doc, PAGE_BRIDGE_SYMBOL);
+    }
+  };
+
+  Object.defineProperty(doc, PAGE_BRIDGE_SYMBOL, {
+    value: { dispose },
+    enumerable: false,
+    configurable: true,
+    writable: true
+  });
+  return { installed: true, dispose };
+}

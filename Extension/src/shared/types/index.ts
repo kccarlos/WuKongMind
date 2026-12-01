@@ -63,18 +63,38 @@ export type {
   BroadcastAction,
   BroadcastEvent,
   BuiltinSummarizeOptions,
+  BuiltinSummarizeRequestEvent,
+  BuiltinSummarizeResultPayload,
+  InjectCssRequest,
+  InjectCssResult,
   MessageAction,
   MessageRequest,
   MessageResponse,
+  NetworkLogEntry,
+  NetworkLogQuery,
+  PageBridgeAction,
+  PageBridgeRequest,
+  PageBridgeResponse,
+  ReadPageMode,
+  ReadPageRequest,
+  ReadPageResult,
   RequestEnvelope,
   ResponseEnvelope,
-  UserScriptRpcMessage
+  SpaNavigationEvent,
+  SpaNavigationSource,
+  UserScriptRpcMessage,
+  WaitForRequest,
+  WaitForResult,
+  WaitForState
 } from './messages';
 
-export { PROVIDER_DEFAULTS, PROVIDER_IDS } from './providers';
+export { AIProviderError, PROVIDER_DEFAULTS, PROVIDER_IDS } from './providers';
 export type {
   AIContentPart,
   AIMessage,
+  AIProviderAdapter,
+  AIProviderErrorCode,
+  AIProviderErrorOptions,
   AIRequest,
   AIStreamEvent,
   AIWireExchange,
@@ -84,8 +104,10 @@ export type {
   ModelInfo,
   ModelRole,
   ModelSelection,
+  ProviderCredentials,
   ProviderId,
-  ProviderMeta
+  ProviderMeta,
+  ProviderMetadata
 } from './providers';
 
 export { AUDIT_EVENT_KINDS, REPORT_REASONS, TERMS_VERSION } from './safety';
@@ -129,6 +151,8 @@ export type {
   ListShape,
   PageFactKeys,
   PageFacts,
+  PageFeedLink,
+  PostItem,
   ReadTopicArgs,
   RecognizedSite,
   SearchCommentsArgs,

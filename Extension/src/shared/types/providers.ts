@@ -188,6 +188,73 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   })
 });
 
+export type ProviderMetadata = ProviderMeta;
+
+export interface ProviderCredentials {
+  apiKey?: string;
+  baseUrl?: string;
+  vertexProject?: string;
+  vertexRegion?: string;
+  accessToken?: string;
+  vertexAuthMode?: 'api_key' | 'bearer';
+}
+
+export type AIProviderErrorCode =
+  | 'CONSENT_REQUIRED'
+  | 'CONSENT_DECLINED'
+  | 'MISSING_API_KEY'
+  | 'INVALID_CONFIG'
+  | 'UNSUPPORTED_PROVIDER'
+  | 'UNSUPPORTED_CAPABILITY'
+  | 'UNSUPPORTED_LANGUAGE'
+  | 'BUILTIN_AI_UNAVAILABLE'
+  | 'BUILTIN_AI_DOWNLOAD_REQUIRED'
+  | 'BUILTIN_AI_NO_DOCUMENT'
+  | 'RATE_LIMITED'
+  | 'AUTH_ERROR'
+  | 'FORBIDDEN'
+  | 'PAYMENT_REQUIRED'
+  | 'NOT_FOUND'
+  | 'MODEL_NOT_FOUND'
+  | 'CONTEXT_LENGTH_EXCEEDED'
+  | 'INVALID_REQUEST'
+  | 'SERVER_ERROR'
+  | 'HTTP_ERROR'
+  | 'NETWORK_ERROR'
+  | 'STREAM_PARSE_ERROR'
+  | 'TIMEOUT'
+  | 'ABORTED';
+
+export interface AIProviderErrorOptions {
+  code: AIProviderErrorCode;
+  providerId: ProviderId;
+  retryable?: boolean;
+  status?: number;
+  retryAfterMs?: number;
+  rawBody?: string;
+  cause?: unknown;
+}
+
+export class AIProviderError extends Error {
+  readonly code: AIProviderErrorCode;
+  readonly providerId: ProviderId;
+  readonly retryable: boolean;
+  readonly status?: number;
+  readonly retryAfterMs?: number;
+  readonly rawBody?: string;
+
+  constructor(message: string, options: AIProviderErrorOptions) {
+    super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = 'AIProviderError';
+    this.code = options.code;
+    this.providerId = options.providerId;
+    this.retryable = options.retryable ?? false;
+    this.status = options.status;
+    this.retryAfterMs = options.retryAfterMs;
+    this.rawBody = options.rawBody;
+  }
+}
+
 export interface ModelSelection {
   providerId: ProviderId;
   modelId: string;
@@ -204,7 +271,11 @@ export interface ModelInfo {
   createdAt?: string;
   supportsTools?: boolean;
   supportsImages?: boolean;
+  supportsImageInput?: boolean;
   contextWindow?: number;
+  maxOutputTokens?: number;
+  recommended?: boolean;
+  isFallback?: boolean;
 }
 
 export type AIContentPart =
@@ -235,11 +306,17 @@ export interface AIMessage {
 export interface AIWireExchange {
   url: string;
   method: string;
+  requestHeaders?: Record<string, string>;
   requestBody: string;
+  requestBodyTruncated?: boolean;
   status?: number;
+  responseHeaders?: Record<string, string>;
   responseBody: string;
+  responseBodyTruncated?: boolean;
   durationMs?: number;
   timestamp: string;
+  providerId?: ProviderId;
+  modelId?: string;
 }
 
 export interface AIRequest {
@@ -251,9 +328,12 @@ export interface AIRequest {
   tools?: ToolDefinition[];
   maxTokens?: number;
   temperature?: number;
+  topK?: number;
   jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
   recordWire?: boolean;
+  credentials?: ProviderCredentials;
+  taskId?: string;
 }
 
 export type AIStreamEvent =
@@ -263,3 +343,8 @@ export type AIStreamEvent =
   | { type: 'wire'; exchange: AIWireExchange }
   | { type: 'done'; stopReason?: string; usage?: AgentTokenUsage }
   | { type: 'error'; error: string; code?: string; retryable?: boolean };
+
+export interface AIProviderAdapter {
+  streamChat(request: AIRequest, credentials: ProviderCredentials): AsyncIterable<AIStreamEvent>;
+  listModels(credentials: ProviderCredentials, signal?: AbortSignal): Promise<ModelInfo[]>;
+}

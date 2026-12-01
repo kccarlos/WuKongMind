@@ -10,6 +10,12 @@ export interface PageFactKeys {
   selectors: string[];
 }
 
+export interface PageFeedLink {
+  type: string;
+  href: string;
+  title?: string;
+}
+
 export interface PageFacts {
   url: string;
   title: string;
@@ -21,6 +27,7 @@ export interface PageFacts {
   bodyClass: string;
   iconUrl?: string;
   looksLikeThread: boolean;
+  feeds?: PageFeedLink[];
 }
 
 export interface RecognizedSite {
@@ -33,6 +40,12 @@ export interface RecognizedSite {
   isThread: boolean;
   isList: boolean;
   canonicalUrl?: string;
+  postNumber?: number;
+  slug?: string;
+  subreddit?: string;
+  commentId?: string;
+  category?: string;
+  listKind?: string;
 }
 
 export interface ThreadPost {
@@ -42,14 +55,24 @@ export interface ThreadPost {
   date?: string;
   score?: number;
   replyTo?: number;
+  postId?: string;
+  parentId?: string;
+  url?: string;
+  depth?: number;
 }
+
+export type PostItem = ThreadPost;
 
 export interface ThreadShape {
   id?: string;
+  siteId?: SiteId;
   title: string;
   url: string;
   posts: ThreadPost[];
   totalPosts?: number;
+  page?: number;
+  hasMore?: boolean;
+  category?: string;
 }
 
 export interface ListHit {
@@ -66,11 +89,16 @@ export interface ListItem {
   lastActivity?: string;
   excerpt?: string;
   author?: string;
+  score?: number;
+  category?: string;
   hits?: ListHit[];
 }
 
 export interface ListShape {
   items: ListItem[];
+  page?: number;
+  hasMore?: boolean;
+  nextCursor?: string;
 }
 
 export type ForumShape = { kind: 'thread'; thread: ThreadShape } | { kind: 'list'; list: ListShape };
@@ -98,6 +126,10 @@ export interface ReadTopicArgs {
   url?: string;
   page?: number;
   query?: string;
+  startPost?: number;
+  maxPosts?: number;
+  maxDepth?: number;
+  maxComments?: number;
 }
 
 export interface SiteAdapter {

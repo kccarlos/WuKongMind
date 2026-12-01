@@ -1,0 +1,233 @@
+// Unified AI Provider Registry orchestrating all 12 providers, consent gate,
+// wire redaction, model catalog, Built-in AI, and 3-role resolution (PROJECT.md § 3).
+
+import { ConfigStore } from '@/services/storage/config-store';
+import type {
+  AIRequest,
+  AIStreamEvent,
+  AuditLogEntry,
+  BuiltInAIStatus,
+  BuiltinSummarizeResultPayload,
+  ExtensionConfig,
+  ModelInfo,
+  ModelRole,
+  ProviderCredentials,
+  ProviderId,
+  ProviderMeta
+} from '@/shared/types';
+import { AIProviderError, PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
+import { streamAnthropicChat } from './anthropic';
+import type { BuiltInAIAvailabilityOptions } from './builtin-ai';
+import { BuiltInAIAdapter, getDefaultBuiltInAIAdapter } from './builtin-ai';
+import type { ConsentPromptHandler } from './consent-gate';
+import { ConsentGate } from './consent-gate';
+import { classifyFetchError } from './errors';
+import { streamGeminiChat } from './gemini';
+import type { ListModelsOptions, ModelCatalogResult, ResolvedRoleModel } from './model-catalog';
+import { inferModelSupportsImageInput, ModelCatalogService, resolveEffectiveBaseUrl, resolveRoleModel } from './model-catalog';
+import { streamOllamaChat } from './ollama';
+import { streamOpenAICompatChat } from './openai-compat';
+import { collectCredentialSecrets } from './wire';
+
+const PROVIDER_ID_SET = new Set<string>(PROVIDER_IDS);
+
+export interface ProviderRegistryOptions {
+  configStore?: ConfigStore;
+  consentGate?: ConsentGate;
+  modelCatalog?: ModelCatalogService;
+  builtInAI?: BuiltInAIAdapter;
+  fetchImpl?: typeof fetch;
+  onConsentRequired?: ConsentPromptHandler;
+  recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
+  now?: () => number;
+}
+
+export interface StreamChatOptions {
+  credentials?: ProviderCredentials;
+  knownSecrets?: readonly string[];
+  onConsentRequired?: ConsentPromptHandler;
+  taskId?: string;
+}
+
+function assertValidProviderId(providerId: string): asserts providerId is ProviderId {
+  if (!PROVIDER_ID_SET.has(providerId)) {
+    throw new AIProviderError(`Unsupported AI provider "${providerId}".`, {
+      code: 'UNSUPPORTED_PROVIDER',
+      providerId: 'openrouter',
+      retryable: false
+    });
+  }
+}
+
+export class ProviderRegistry {
+  private readonly configStore: ConfigStore;
+  private readonly consentGate: ConsentGate;
+  private readonly modelCatalog: ModelCatalogService;
+  private readonly builtInAI: BuiltInAIAdapter;
+  private readonly fetchImpl?: typeof fetch;
+  private readonly now?: () => number;
+
+  constructor(options: ProviderRegistryOptions = {}) {
+    this.configStore = options.configStore ?? new ConfigStore();
+    this.consentGate =
+      options.consentGate
+      ?? new ConsentGate({
+        configStore: this.configStore,
+        onConsentRequired: options.onConsentRequired,
+        recordAudit: options.recordAudit,
+        now: options.now ? () => new Date(options.now?.() ?? Date.now()) : undefined
+      });
+    this.modelCatalog =
+      options.modelCatalog
+      ?? new ModelCatalogService({
+        configStore: this.configStore,
+        fetchImpl: options.fetchImpl
+      });
+    this.builtInAI = options.builtInAI ?? new BuiltInAIAdapter();
+    this.fetchImpl = options.fetchImpl;
+    this.now = options.now;
+  }
+
+  listProviders(): readonly ProviderMeta[] {
+    return PROVIDER_IDS.map(id => PROVIDER_DEFAULTS[id]);
+  }
+
+  getProviderMetadata(providerId: ProviderId): ProviderMeta {
+    assertValidProviderId(providerId);
+    return PROVIDER_DEFAULTS[providerId];
+  }
+
+  supportsImageInput(providerId: ProviderId, modelId?: string, modelInfo?: ModelInfo): boolean {
+    assertValidProviderId(providerId);
+    return inferModelSupportsImageInput(providerId, modelId, modelInfo);
+  }
+
+  async checkBuiltInAvailability(options?: BuiltInAIAvailabilityOptions): Promise<BuiltInAIStatus> {
+    return this.builtInAI.checkAvailability(options);
+  }
+
+  handleBuiltinSummarizeResult(payload: BuiltinSummarizeResultPayload): boolean {
+    return this.builtInAI.handleBuiltinSummarizeResult(payload);
+  }
+
+  async resolveRole(role: ModelRole, config?: ExtensionConfig): Promise<ResolvedRoleModel> {
+    const loaded = config ?? (await this.configStore.loadConfig());
+    const selection =
+      role === 'agent' ? loaded.roles.agent : role === 'summary' ? loaded.roles.summary : (loaded.roles.scripts ?? loaded.roles.summary);
+    const builtInStatus = selection?.providerId === 'chromeBuiltin' ? await this.builtInAI.checkAvailability() : undefined;
+    return resolveRoleModel(loaded.roles, loaded.secrets, role, { builtInStatus });
+  }
+
+  async listModels(providerId: ProviderId, credentials?: ProviderCredentials, options?: ListModelsOptions): Promise<ModelCatalogResult> {
+    assertValidProviderId(providerId);
+    let resolvedCredentials = credentials;
+    if (!resolvedCredentials) {
+      const secrets = await this.configStore.getSecrets();
+      resolvedCredentials = secrets[providerId] ?? {};
+    }
+    return this.modelCatalog.listModels(providerId, resolvedCredentials, options);
+  }
+
+  async invalidateModelCatalog(providerId?: ProviderId): Promise<void> {
+    await this.modelCatalog.invalidate(providerId);
+  }
+
+  async *streamChat(request: AIRequest, options: StreamChatOptions = {}): AsyncGenerator<AIStreamEvent> {
+    assertValidProviderId(request.providerId);
+
+    // Load stored credentials unless explicitly provided on options or request.
+    const allSecrets = await this.configStore.getSecrets();
+    const credentials: ProviderCredentials = options.credentials ?? request.credentials ?? allSecrets[request.providerId] ?? {};
+    const effectiveBaseUrl = resolveEffectiveBaseUrl(request.providerId, credentials);
+
+    // Enforce AI data consent gate BEFORE building any headers or calling fetch().
+    await this.consentGate.ensureConsent({
+      providerId: request.providerId,
+      baseUrl: effectiveBaseUrl || undefined,
+      role: request.role,
+      taskId: options.taskId ?? request.taskId,
+      signal: request.signal,
+      onConsentRequired: options.onConsentRequired
+    });
+
+    // Collect all configured API keys so wire capture & error messages never leak any secret.
+    const configuredKeys: string[] = [];
+    for (const secret of Object.values(allSecrets)) {
+      if (secret?.apiKey?.trim()) {
+        configuredKeys.push(secret.apiKey.trim());
+      }
+    }
+    const knownSecrets = collectCredentialSecrets(credentials, [...configuredKeys, ...(options.knownSecrets ?? [])]);
+
+    const clientOptions = {
+      fetchImpl: this.fetchImpl,
+      knownSecrets,
+      now: this.now
+    };
+
+    try {
+      switch (request.providerId) {
+        case 'chromeBuiltin':
+          yield* this.builtInAI.streamChat(request);
+          return;
+        case 'anthropic':
+          yield* streamAnthropicChat(request, credentials, clientOptions);
+          return;
+        case 'gemini':
+        case 'vertexai':
+          yield* streamGeminiChat(request, credentials, clientOptions);
+          return;
+        case 'ollama':
+          yield* streamOllamaChat(request, credentials, clientOptions);
+          return;
+        case 'openrouter':
+        case 'openai':
+        case 'groq':
+        case 'xai':
+        case 'deepseek':
+        case 'nvidia':
+        case 'lmstudio':
+          yield* streamOpenAICompatChat(request, credentials, clientOptions);
+          return;
+      }
+    } catch (error: unknown) {
+      throw classifyFetchError(request.providerId, error, request.signal, knownSecrets);
+    }
+  }
+}
+
+let defaultRegistry: ProviderRegistry | null = null;
+
+export function getDefaultProviderRegistry(): ProviderRegistry {
+  if (!defaultRegistry) {
+    defaultRegistry = new ProviderRegistry({
+      builtInAI: getDefaultBuiltInAIAdapter()
+    });
+  }
+  return defaultRegistry;
+}
+
+export function listProviders(): readonly ProviderMeta[] {
+  return getDefaultProviderRegistry().listProviders();
+}
+
+export function getProviderMetadata(providerId: ProviderId): ProviderMeta {
+  return getDefaultProviderRegistry().getProviderMetadata(providerId);
+}
+
+export function supportsImageInput(providerId: ProviderId, modelId?: string, modelInfo?: ModelInfo): boolean {
+  return getDefaultProviderRegistry().supportsImageInput(providerId, modelId, modelInfo);
+}
+
+export function streamChat(request: AIRequest, options?: StreamChatOptions): AsyncIterable<AIStreamEvent> {
+  return getDefaultProviderRegistry().streamChat(request, options);
+}
+
+export async function listModels(
+  providerId: ProviderId,
+  credentials?: ProviderCredentials,
+  options?: ListModelsOptions
+): Promise<ModelInfo[]> {
+  const result = await getDefaultProviderRegistry().listModels(providerId, credentials, options);
+  return result.models;
+}

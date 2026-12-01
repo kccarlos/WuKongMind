@@ -1,0 +1,230 @@
+// Per-provider AI data consent gate delegating to M1 safety policy and ConfigStore.
+
+import { ConfigStore } from '@/services/storage/config-store';
+import { evaluateProviderConsent, isConsentExempt, permitsProviderRequests } from '@/shared/safety/ai-consent';
+import { createConfirmAuditEntry, redactUrlQuerySecrets } from '@/shared/safety/audit';
+import type { AuditLogEntry, ConsentRequest, ModelRole, ProviderId } from '@/shared/types';
+import { AIProviderError, PROVIDER_DEFAULTS } from '@/shared/types';
+
+export type ConsentPromptDecision = 'allowed' | 'declined' | 'dismissed';
+
+export type ConsentPromptHandler = (request: ConsentRequest, signal?: AbortSignal) => Promise<ConsentPromptDecision>;
+
+export interface ConsentGateOptions {
+  configStore?: Pick<ConfigStore, 'getConsent' | 'setProviderConsent'>;
+  onConsentRequired?: ConsentPromptHandler;
+  recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
+  now?: () => Date;
+}
+
+export interface EnsureConsentInput {
+  providerId: ProviderId;
+  baseUrl?: string;
+  role?: ModelRole;
+  reason?: string;
+  taskId?: string;
+  signal?: AbortSignal;
+  onConsentRequired?: ConsentPromptHandler;
+}
+
+export interface EnsureConsentResult {
+  status: 'not_needed' | 'allowed';
+  prompted: boolean;
+}
+
+let consentRequestSeq = 0;
+
+function nextConsentRequestId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  consentRequestSeq += 1;
+  return `consent_${Date.now()}_${consentRequestSeq}`;
+}
+
+async function awaitWithAbort<T>(promise: Promise<T>, providerId: ProviderId, signal?: AbortSignal): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    throw new AIProviderError(`${PROVIDER_DEFAULTS[providerId].displayName} consent prompt aborted.`, {
+      code: 'ABORTED',
+      providerId,
+      retryable: false
+    });
+  }
+
+  let onAbort: (() => void) | undefined;
+  const abortPromise = new Promise<never>((_, reject) => {
+    onAbort = (): void => {
+      reject(
+        new AIProviderError(`${PROVIDER_DEFAULTS[providerId].displayName} consent prompt aborted.`, {
+          code: 'ABORTED',
+          providerId,
+          retryable: false
+        })
+      );
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+
+  try {
+    return await Promise.race([promise, abortPromise]);
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
+export class ConsentGate {
+  private readonly configStore: Pick<ConfigStore, 'getConsent' | 'setProviderConsent'>;
+  private readonly defaultHandler?: ConsentPromptHandler;
+  private readonly recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
+  private readonly now: () => Date;
+  private readonly pendingPrompts = new Map<ProviderId, Promise<ConsentPromptDecision>>();
+
+  constructor(options: ConsentGateOptions = {}) {
+    this.configStore = options.configStore ?? new ConfigStore();
+    this.defaultHandler = options.onConsentRequired;
+    this.recordAudit = options.recordAudit;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  async ensureConsent(input: EnsureConsentInput): Promise<EnsureConsentResult> {
+    const { providerId, baseUrl, role, reason, taskId, signal } = input;
+    const displayName = PROVIDER_DEFAULTS[providerId].displayName;
+
+    // Fast path: chromeBuiltin and strict loopback local servers are exempt.
+    if (isConsentExempt(providerId, baseUrl)) {
+      return { status: 'not_needed', prompted: false };
+    }
+
+    if (signal?.aborted) {
+      throw new AIProviderError(`${displayName} request aborted before consent check.`, {
+        code: 'ABORTED',
+        providerId,
+        retryable: false
+      });
+    }
+
+    const consentState = await this.configStore.getConsent();
+    const status = evaluateProviderConsent(providerId, consentState, baseUrl);
+
+    if (permitsProviderRequests(status)) {
+      return {
+        status: status === 'not_needed' ? 'not_needed' : 'allowed',
+        prompted: false
+      };
+    }
+
+    if (status === 'declined') {
+      throw new AIProviderError(`Data sharing consent for ${displayName} was declined. Change it in Settings to continue.`, {
+        code: 'CONSENT_DECLINED',
+        providerId,
+        retryable: false
+      });
+    }
+
+    // Status is 'undecided': check for an interactive prompt handler.
+    const handler = input.onConsentRequired ?? this.defaultHandler;
+    if (!handler) {
+      throw new AIProviderError(`User consent is required before sending data to ${displayName}.`, {
+        code: 'CONSENT_REQUIRED',
+        providerId,
+        retryable: false
+      });
+    }
+
+    const decision = await this.promptCoalesced(providerId, {
+      baseUrl,
+      role,
+      reason,
+      taskId,
+      signal,
+      handler
+    });
+
+    if (decision === 'allowed') {
+      return { status: 'allowed', prompted: true };
+    }
+
+    if (decision === 'declined') {
+      throw new AIProviderError(`Data sharing consent for ${displayName} was declined. Change it in Settings to continue.`, {
+        code: 'CONSENT_DECLINED',
+        providerId,
+        retryable: false
+      });
+    }
+
+    throw new AIProviderError(`User consent is required before sending data to ${displayName}.`, {
+      code: 'CONSENT_REQUIRED',
+      providerId,
+      retryable: false
+    });
+  }
+
+  private async promptCoalesced(
+    providerId: ProviderId,
+    params: {
+      baseUrl?: string;
+      role?: ModelRole;
+      reason?: string;
+      taskId?: string;
+      signal?: AbortSignal;
+      handler: ConsentPromptHandler;
+    }
+  ): Promise<ConsentPromptDecision> {
+    const existing = this.pendingPrompts.get(providerId);
+    if (existing) {
+      return awaitWithAbort(existing, providerId, params.signal);
+    }
+
+    const sanitizedBaseUrl = params.baseUrl?.trim() ? redactUrlQuerySecrets(params.baseUrl.trim()) : undefined;
+    const request: ConsentRequest = {
+      requestId: nextConsentRequestId(),
+      providerId,
+      ...(sanitizedBaseUrl ? { baseUrl: sanitizedBaseUrl } : {}),
+      ...(params.role ? { role: params.role } : {}),
+      ...(params.reason ? { reason: params.reason } : {})
+    };
+
+    const promptPromise = this.runSinglePrompt(providerId, request, params.handler, params.taskId);
+    this.pendingPrompts.set(providerId, promptPromise);
+    return awaitWithAbort(promptPromise, providerId, params.signal);
+  }
+
+  private async runSinglePrompt(
+    providerId: ProviderId,
+    request: ConsentRequest,
+    handler: ConsentPromptHandler,
+    taskId?: string
+  ): Promise<ConsentPromptDecision> {
+    try {
+      const decision = await handler(request);
+      if (decision === 'allowed' || decision === 'declined') {
+        const nowDate = this.now();
+        await this.configStore.setProviderConsent(providerId, decision, nowDate.toISOString());
+        if (this.recordAudit) {
+          const entry = createConfirmAuditEntry({
+            taskId: taskId ?? `consent:${providerId}`,
+            tool: 'ai_consent',
+            question: `Allow sending data to ${PROVIDER_DEFAULTS[providerId].displayName}?`,
+            answer: decision,
+            time: nowDate
+          });
+          try {
+            await this.recordAudit(entry);
+          } catch {
+            // Audit logging failures must never break consent persistence.
+          }
+        }
+      }
+      return decision;
+    } finally {
+      this.pendingPrompts.delete(providerId);
+    }
+  }
+}
+
+export { ConsentGate as AIConsentGate };

@@ -1,8 +1,9 @@
 // Cross-context messaging envelopes, broadcast events, and UserScript RPC types.
 
-import type { AgentRunSummary, ConfirmationRequest } from './agent';
+import type { AgentRunSummary, ConfirmationRequest, PageStateSnapshot } from './agent';
 import type { ConsentRequest } from './safety';
 import type { GmMethod, ScriptApprovalRequest } from './scripts';
+import type { PageFactKeys } from './sites';
 
 export type MessageAction =
   | 'ping'
@@ -38,7 +39,8 @@ export type MessageAction =
   | 'stopVoice'
   | 'ttsSpeak'
   | 'ttsStop'
-  | 'builtinSummarizeResult';
+  | 'builtinSummarizeResult'
+  | 'spaNavigated';
 
 export interface RequestEnvelope<A extends MessageAction = MessageAction, P = unknown> {
   action: A;
@@ -56,6 +58,9 @@ export interface BuiltinSummarizeOptions {
   format?: 'markdown' | 'plain-text';
   length?: 'short' | 'medium' | 'long';
   sharedContext?: string;
+  context?: string;
+  expectedInputLanguages?: string[];
+  outputLanguage?: string;
 }
 
 export type BroadcastEvent =
@@ -71,6 +76,12 @@ export type BroadcastEvent =
 
 export type BroadcastAction = BroadcastEvent['action'];
 
+export type BuiltinSummarizeRequestEvent = Extract<BroadcastEvent, { action: 'builtinSummarizeRequest' }>;
+
+export type BuiltinSummarizeResultPayload =
+  | { requestId: string; ok: true; summary: string }
+  | { requestId: string; ok: false; error: string; code?: string };
+
 export interface UserScriptRpcMessage {
   type: 'gm_rpc';
   scriptId: string;
@@ -79,3 +90,118 @@ export interface UserScriptRpcMessage {
   method: GmMethod;
   args: unknown[];
 }
+
+export type ReadPageMode = 'structure' | 'text' | 'html';
+
+export interface ReadPageRequest {
+  mode?: ReadPageMode;
+  selector?: string;
+  maxChars?: number;
+}
+
+export interface ReadPageResult {
+  url: string;
+  title: string;
+  lang: string;
+  mode: ReadPageMode;
+  content: string;
+  truncated: boolean;
+  totalChars: number;
+  linksCount: number;
+  snapshot: PageStateSnapshot;
+}
+
+export interface InjectCssRequest {
+  id?: string;
+  css?: string;
+  remove?: boolean;
+  action?: 'apply' | 'remove';
+}
+
+export interface InjectCssResult {
+  id: string;
+  applied: boolean;
+  removed?: boolean;
+  method: 'adoptedStyleSheets' | 'styleElement' | 'none';
+  appliedRootCount: number;
+  usedFallback: boolean;
+}
+
+export type WaitForState = 'attached' | 'present' | 'visible' | 'hidden' | 'detached' | 'removed' | 'interactive' | 'complete';
+
+export interface WaitForRequest {
+  selector?: string;
+  text?: string;
+  state?: WaitForState;
+  timeoutMs?: number;
+  ms?: number;
+}
+
+export interface WaitForResult {
+  matched: boolean;
+  timedOut: boolean;
+  elapsedMs: number;
+  aborted?: boolean;
+  detail?: string;
+  selector?: string;
+  text?: string;
+  state?: WaitForState;
+}
+
+export interface NetworkLogEntry {
+  id: number;
+  kind: 'fetch' | 'xhr';
+  method: string;
+  url: string;
+  status: number;
+  ok: boolean;
+  durationMs: number;
+  contentType: string;
+  sizeBytes: number;
+  timestamp: number;
+  isoTimestamp?: string;
+  error?: string;
+  responsePreview?: string;
+}
+
+export interface NetworkLogQuery {
+  limit?: number;
+  urlPattern?: string;
+  urlFilter?: string;
+  method?: string;
+  sinceTimestamp?: number;
+  includeBodies?: boolean;
+  clear?: boolean;
+}
+
+export type SpaNavigationSource = 'navigation' | 'pushState' | 'replaceState' | 'popstate' | 'hashchange';
+
+export interface SpaNavigationEvent {
+  fromUrl: string;
+  toUrl: string;
+  title: string;
+  source: SpaNavigationSource;
+  timestamp: number;
+}
+
+export type PageBridgeAction =
+  | 'pageBridge.ping'
+  | 'pageBridge.readPage'
+  | 'pageBridge.snapshot'
+  | 'pageBridge.pageFacts'
+  | 'pageBridge.injectCss'
+  | 'pageBridge.waitFor'
+  | 'pageBridge.networkLog'
+  | 'pageBridge.clearNetworkLog';
+
+export type PageBridgeRequest =
+  | { action: 'pageBridge.ping'; payload?: undefined }
+  | { action: 'pageBridge.readPage'; payload?: ReadPageRequest }
+  | { action: 'pageBridge.snapshot'; payload?: undefined }
+  | { action: 'pageBridge.pageFacts'; payload?: PageFactKeys }
+  | { action: 'pageBridge.injectCss'; payload: InjectCssRequest }
+  | { action: 'pageBridge.waitFor'; payload: WaitForRequest }
+  | { action: 'pageBridge.networkLog'; payload?: NetworkLogQuery }
+  | { action: 'pageBridge.clearNetworkLog'; payload?: undefined };
+
+export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

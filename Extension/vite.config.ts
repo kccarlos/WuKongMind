@@ -13,7 +13,14 @@ export default defineConfig(({ mode }) => ({
       // and src/settings/settings.html. additionalInputs covers non-manifest pages and
       // standalone scripts (AudioWorklet emits as a single-file IIFE under MV3 CSP).
       // Dynamic content scripts (src/content/*.ts) are appended here in M2/M4.
-      additionalInputs: ['src/onboarding/onboarding.html', 'src/permissions/mic-permission.html', 'src/worklets/pcm-capture-worklet.ts'],
+      additionalInputs: [
+        'src/onboarding/onboarding.html',
+        'src/permissions/mic-permission.html',
+        'src/worklets/pcm-capture-worklet.ts',
+        'src/content/page-bridge.ts',
+        'src/content/network-hook.ts',
+        'src/content/spa-observer.ts'
+      ],
       // web-ext-run is stubbed (tools/stubs/web-ext-run); never launch a browser.
       disableAutoLaunch: true,
       // Keep builds offline/deterministic; test/unit/manifest-contract.test.ts enforces MV3 rules.
