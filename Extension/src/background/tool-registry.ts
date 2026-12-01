@@ -1,0 +1,767 @@
+// Pluggable ToolRegistry supporting text tool groups (M3b/M4), voice tool dispatch (M5),
+// LearnedSlotDelegate (M4 SiteLearningService), and TtsDelegate (M5 tts-service).
+// Layer: background (zero DOM globals, zero .then() chains).
+
+import type { ConsentPromptHandler } from '@/services/ai/consent-gate';
+import type { ProviderRegistry } from '@/services/ai/provider-registry';
+import type { SiteRegistry } from '@/services/sites/site-registry';
+import type { ConfigStore } from '@/services/storage/config-store';
+import type { WukongDatabase } from '@/services/storage/db';
+import type { WorkspaceStore } from '@/services/storage/workspace-store';
+import {
+  buildPageFeedbackNotes,
+  comparePageSnapshots,
+  decorateOutputWithPageFeedback,
+  formatGroupedInteger,
+  prefixSummaryWithPageFeedback
+} from '@/shared/tools/page-feedback';
+import { validateToolArguments } from '@/shared/tools/schema-validator';
+import {
+  CANONICAL_TOOL_ORDER,
+  filterToolDefinitionsForModel,
+  sortJsonValue,
+  sortToolDefinitionsDeterministically
+} from '@/shared/tools/tool-definitions';
+import type { KnownCookie } from '@/shared/tools/untrusted-content';
+import {
+  formatToolResultWithNotes,
+  isTrustedToolNote,
+  redactCookieValues,
+  redactSecrets,
+  TOOL_NOTES
+} from '@/shared/tools/untrusted-content';
+import type {
+  AgentImage,
+  AgentRunOrigin,
+  AuditLogEntry,
+  BroadcastEvent,
+  ConfirmationKind,
+  ExtensionConfig,
+  ForumShape,
+  PageContext,
+  PageFeedbackReport,
+  PageStateSnapshot,
+  ProviderId,
+  ReadTopicArgs,
+  SearchForumArgs,
+  SiteToolSlot,
+  TaskLimitsSnapshot,
+  ToolCall,
+  ToolDefinition,
+  ToolNote,
+  ToolResult,
+  VoiceScheduling,
+  VoiceToolDefinition
+} from '@/shared/types';
+
+export const AUTO_SAVE_PREVIEW_LENGTH = 2_000;
+export const SAVE_TO_PREVIEW_LENGTH = 500;
+export const RESULTS_FOLDER = 'results';
+export const VOICE_RESULT_MAX_CHARS = 8_000;
+export const TOOL_DECLINED_MESSAGE = 'The user declined this action.';
+
+export type ToolGroupId =
+  | 'in_page'
+  | 'outside_page'
+  | 'workspace'
+  | 'forum'
+  | 'capabilities'
+  | 'scripts'
+  | 'page_tools'
+  | 'voice_only'
+  | (string & {});
+
+export type ToolSurface = 'text' | 'voice' | 'both';
+
+export interface ToolVisibilityContext {
+  readonly supportsImageInput: boolean;
+  readonly agentPageToolsEnabled: boolean;
+  readonly browserScriptsEnabled: boolean;
+  readonly workspaceEnabled?: boolean;
+  readonly truncationLimit?: number;
+  readonly surface: 'text' | 'voice';
+}
+
+export interface ToolConfirmationInput {
+  readonly kind: ConfirmationKind;
+  readonly toolName: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly pageUrl?: string;
+  readonly targetUrl?: string;
+  readonly argumentsPreview?: string;
+}
+
+export interface ToolExecutionBudget {
+  topicReadsUsed: number;
+  readonly maxTopicReads: number;
+}
+
+export interface ToolExecutionContext {
+  readonly taskId: string;
+  readonly conversationId?: string;
+  readonly stepNumber: number;
+  readonly tabId?: number;
+  readonly origin: AgentRunOrigin;
+  readonly pageContext: PageContext;
+  readonly config: ExtensionConfig;
+  readonly limits: TaskLimitsSnapshot;
+  readonly signal: AbortSignal;
+  readonly budget: ToolExecutionBudget;
+  readonly supportsImageInput?: boolean;
+
+  readonly db: WukongDatabase;
+  readonly configStore: ConfigStore;
+  readonly workspace: WorkspaceStore;
+  readonly providers: ProviderRegistry;
+  readonly sites: SiteRegistry;
+
+  readonly learnedSlots?: LearnedSlotDelegate;
+  readonly tts?: TtsDelegate;
+
+  askConfirmation(input: ToolConfirmationInput): Promise<boolean>;
+  authorizeProvider(providerId: ProviderId, baseUrl?: string, reason?: string): Promise<void>;
+  readonly onConsentRequired?: ConsentPromptHandler;
+  recordAudit(entry: AuditLogEntry): Promise<void>;
+  broadcast(event: BroadcastEvent): Promise<void>;
+  collectKnownSecrets(): readonly string[];
+  collectKnownCookies(hosts: readonly string[]): Promise<readonly KnownCookie[]>;
+  registerKnownCookies?(cookies: readonly KnownCookie[]): void;
+  capturePageSnapshot?(): Promise<PageStateSnapshot | null>;
+  captureScreenshot?(): Promise<AgentImage | null>;
+}
+
+export interface ToolHandlerOutput {
+  readonly content: string;
+  readonly summary: string;
+  readonly isError?: boolean;
+  readonly images?: AgentImage[];
+  readonly notes?: readonly ToolNote[];
+  readonly savedPath?: string;
+  readonly isRanged?: boolean;
+  readonly pageFeedback?: PageFeedbackReport;
+  readonly shape?: ForumShape;
+  readonly openedTabId?: number;
+  readonly touchedUrls?: readonly string[];
+  readonly skipUntrustedWrap?: boolean;
+  readonly cookiesScrubbed?: boolean;
+}
+
+export interface ToolHandler {
+  readonly name: string;
+  readonly group: ToolGroupId;
+  readonly surface: ToolSurface;
+  readonly definition: ToolDefinition;
+  readonly voiceDefinition?: VoiceToolDefinition;
+  isVisible?(ctx: ToolVisibilityContext): boolean;
+  readonly maxArgumentBytes?: number;
+  readonly capturesPageFeedback?: boolean;
+  execute(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolHandlerOutput>;
+  executeVoice?(args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput>;
+}
+
+export interface ToolGroupRegistration {
+  readonly id: ToolGroupId;
+  readonly handlers: readonly ToolHandler[];
+}
+
+export interface LearnedSlotCallResult {
+  readonly handled: boolean;
+  readonly shape?: ForumShape;
+  readonly content?: string;
+  readonly summary?: string;
+  readonly isError?: boolean;
+  readonly notes?: readonly ToolNote[];
+  readonly touchedUrls?: readonly string[];
+}
+
+export interface LearnedSlotDelegate {
+  hasVerifiedSlot(host: string, slot: SiteToolSlot): Promise<boolean>;
+  invokeSlot(
+    slot: SiteToolSlot,
+    args: ReadTopicArgs | SearchForumArgs | Record<string, unknown>,
+    ctx: ToolExecutionContext
+  ): Promise<LearnedSlotCallResult>;
+  onToolExecuted?(call: ToolCall, result: ToolResult, ctx: ToolExecutionContext): Promise<readonly ToolNote[] | undefined> | Promise<void>;
+}
+
+export interface TtsSpeakRequest {
+  readonly taskId: string;
+  readonly title: string;
+  readonly text: string;
+  readonly sourceUrl?: string;
+  readonly signal?: AbortSignal;
+}
+
+export interface TtsSpeakResult {
+  readonly playbackId: string;
+  readonly estimatedMinutes: number;
+  readonly engine: 'google' | 'ondevice';
+  readonly voice: string;
+}
+
+export interface TtsDelegate {
+  speak(request: TtsSpeakRequest): Promise<TtsSpeakResult>;
+  stop(playbackId?: string): Promise<void>;
+}
+
+export interface VoiceToolExecutionContext {
+  readonly sessionId: string;
+  readonly tabId?: number;
+  readonly pageContext: PageContext;
+  readonly signal: AbortSignal;
+  readonly taskService: { enqueueFromVoice(prompt: string, tabId?: number): Promise<{ taskId: string }> };
+  readonly registry: ToolRegistry;
+}
+
+export interface VoiceToolOutput {
+  readonly spokenResult: string;
+  readonly scheduling?: VoiceScheduling;
+  readonly isError?: boolean;
+  readonly shape?: ForumShape;
+}
+
+export interface DispatchedToolResult {
+  readonly result: ToolResult;
+  readonly rawScrubbedOutput: string;
+  readonly totalCharacterCount: number;
+  readonly cookiesScrubbed: boolean;
+  readonly scrubbedCookies?: readonly KnownCookie[];
+}
+
+export interface ToolRegistryOptions {
+  canonicalOrder?: readonly string[];
+  now?: () => number;
+}
+
+function sanitizePathSegment(raw: string): string {
+  const cleaned = raw.replace(/[^A-Za-z0-9_-]/g, '_');
+  return cleaned.length > 0 ? cleaned : 'unknown';
+}
+
+/** Builds deterministic workspace path for auto-saved tool outputs: `results/<safeTaskId>/<step>-<safeTool>.txt`. */
+export function buildResultFilePath(taskId: string, stepNumber: number | null | undefined, toolName: string): string {
+  const safeTask = sanitizePathSegment(taskId);
+  const safeTool = sanitizePathSegment(toolName);
+  const stepPart =
+    typeof stepNumber === 'number' && Number.isFinite(stepNumber) && stepNumber >= 0
+      ? String(Math.trunc(stepNumber)).padStart(2, '0')
+      : crypto.randomUUID().slice(0, 8);
+  return `${RESULTS_FOLDER}/${safeTask}/${stepPart}-${safeTool}.txt`;
+}
+
+/** Formats standard WukongMind workspace saved-output notice with optional preview. */
+export function formatSavedOutputNotice(path: string, fullText: string, previewLength: number = AUTO_SAVE_PREVIEW_LENGTH): string {
+  const header = `Saved to ${path} (${formatGroupedInteger(fullText.length)} characters).`;
+  if (previewLength <= 0 || fullText.length === 0) {
+    return header;
+  }
+  const preview = fullText.slice(0, previewLength);
+  return `${header}\nPreview (first ${formatGroupedInteger(preview.length)} characters):\n${preview}`;
+}
+
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return true;
+  }
+  if (error instanceof Error) {
+    if (error.name === 'AbortError') {
+      return true;
+    }
+    const code = (error as { code?: unknown }).code;
+    if (code === 'ABORTED') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function stripAdditionalProperties(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(stripAdditionalProperties);
+  }
+  if (node !== null && typeof node === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+      if (key === 'additionalProperties') {
+        continue;
+      }
+      out[key] = stripAdditionalProperties(val);
+    }
+    return out;
+  }
+  return node;
+}
+
+function toVoiceToolDefinition(handler: ToolHandler): VoiceToolDefinition {
+  if (handler.voiceDefinition) {
+    const cleanedParams = handler.voiceDefinition.parameters
+      ? (stripAdditionalProperties(sortJsonValue(handler.voiceDefinition.parameters)) as Record<string, unknown>)
+      : undefined;
+    const hasProps =
+      cleanedParams
+      && typeof cleanedParams.properties === 'object'
+      && cleanedParams.properties !== null
+      && Object.keys(cleanedParams.properties as Record<string, unknown>).length > 0;
+    return {
+      name: handler.voiceDefinition.name,
+      description: handler.voiceDefinition.description,
+      behavior: handler.voiceDefinition.behavior,
+      ...(hasProps ? { parameters: cleanedParams } : {})
+    };
+  }
+
+  const cleanedSchema = stripAdditionalProperties(sortJsonValue(handler.definition.inputSchema)) as Record<string, unknown>;
+  const hasProps =
+    typeof cleanedSchema.properties === 'object'
+    && cleanedSchema.properties !== null
+    && Object.keys(cleanedSchema.properties as Record<string, unknown>).length > 0;
+
+  return {
+    name: handler.name,
+    description: handler.definition.description,
+    behavior: 'BLOCKING',
+    ...(hasProps ? { parameters: cleanedSchema } : {})
+  };
+}
+
+function extractHostsFromUrls(urls: readonly string[]): string[] {
+  const hosts = new Set<string>();
+  for (const raw of urls) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.hostname) {
+        hosts.add(parsed.hostname.toLowerCase());
+      }
+    } catch {
+      // Ignore invalid URLs.
+    }
+  }
+  return [...hosts];
+}
+
+export class ToolRegistry {
+  private readonly handlers = new Map<string, ToolHandler>();
+  private readonly canonicalOrder: readonly string[];
+  private readonly now: () => number;
+  private learnedSlots?: LearnedSlotDelegate;
+  private tts?: TtsDelegate;
+
+  constructor(options: ToolRegistryOptions = {}) {
+    this.canonicalOrder = options.canonicalOrder ?? CANONICAL_TOOL_ORDER;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  register(handler: ToolHandler): void {
+    this.handlers.set(handler.name, handler);
+  }
+
+  registerGroup(group: ToolGroupRegistration): void {
+    for (const handler of group.handlers) {
+      this.handlers.set(handler.name, handler);
+    }
+  }
+
+  unregister(name: string): boolean {
+    return this.handlers.delete(name);
+  }
+
+  unregisterGroup(groupId: ToolGroupId): number {
+    let removed = 0;
+    for (const [name, handler] of this.handlers.entries()) {
+      if (handler.group === groupId) {
+        this.handlers.delete(name);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  has(name: string): boolean {
+    return this.handlers.has(name);
+  }
+
+  get(name: string): ToolHandler | undefined {
+    return this.handlers.get(name);
+  }
+
+  listHandlers(surface?: 'text' | 'voice'): readonly ToolHandler[] {
+    const all = [...this.handlers.values()];
+    if (!surface) {
+      return all;
+    }
+    return all.filter(h => h.surface === 'both' || h.surface === surface);
+  }
+
+  setLearnedSlotDelegate(delegate: LearnedSlotDelegate | undefined): void {
+    this.learnedSlots = delegate;
+  }
+
+  getLearnedSlotDelegate(): LearnedSlotDelegate | undefined {
+    return this.learnedSlots;
+  }
+
+  setTtsDelegate(delegate: TtsDelegate | undefined): void {
+    this.tts = delegate;
+  }
+
+  getTtsDelegate(): TtsDelegate | undefined {
+    return this.tts;
+  }
+
+  getTextDeclarations(ctx: Omit<ToolVisibilityContext, 'surface'>): ToolDefinition[] {
+    const fullCtx: ToolVisibilityContext = { ...ctx, surface: 'text' };
+    const visibleDefinitions: ToolDefinition[] = [];
+
+    for (const handler of this.handlers.values()) {
+      if (handler.surface !== 'text' && handler.surface !== 'both') {
+        continue;
+      }
+      if (!fullCtx.supportsImageInput && handler.name === 'screenshot') {
+        continue;
+      }
+      if (!fullCtx.agentPageToolsEnabled && handler.group === 'page_tools') {
+        continue;
+      }
+      if (handler.isVisible && !handler.isVisible(fullCtx)) {
+        continue;
+      }
+      visibleDefinitions.push(handler.definition);
+    }
+
+    const filtered = filterToolDefinitionsForModel(visibleDefinitions, {
+      supportsImageInput: fullCtx.supportsImageInput,
+      workspaceEnabled: fullCtx.workspaceEnabled ?? true,
+      truncationLimit: fullCtx.truncationLimit
+    });
+
+    return sortToolDefinitionsDeterministically(filtered, this.canonicalOrder);
+  }
+
+  getVoiceDeclarations(ctx: Omit<ToolVisibilityContext, 'surface'>): VoiceToolDefinition[] {
+    const fullCtx: ToolVisibilityContext = { ...ctx, surface: 'voice' };
+    const handlers: ToolHandler[] = [];
+
+    for (const handler of this.handlers.values()) {
+      if (handler.surface !== 'voice' && handler.surface !== 'both') {
+        continue;
+      }
+      if (!fullCtx.supportsImageInput && handler.name === 'screenshot') {
+        continue;
+      }
+      if (!fullCtx.agentPageToolsEnabled && handler.group === 'page_tools') {
+        continue;
+      }
+      if (handler.isVisible && !handler.isVisible(fullCtx)) {
+        continue;
+      }
+      handlers.push(handler);
+    }
+
+    handlers.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return handlers.map(toVoiceToolDefinition);
+  }
+
+  async dispatch(call: ToolCall, baseCtx: ToolExecutionContext): Promise<DispatchedToolResult> {
+    const startMs = this.now();
+    const secrets = baseCtx.collectKnownSecrets();
+
+    const ctx: ToolExecutionContext = {
+      ...baseCtx,
+      learnedSlots: baseCtx.learnedSlots ?? this.learnedSlots,
+      tts: baseCtx.tts ?? this.tts
+    };
+
+    const handler = this.handlers.get(call.name);
+    if (!handler) {
+      const errorText = `Error: Unknown tool '${call.name}'.`;
+      const wrapped = formatToolResultWithNotes(call.name, errorText, [], { secrets, scrubPatterns: true });
+      return {
+        result: {
+          toolCallId: call.id,
+          toolName: call.name,
+          content: wrapped,
+          summary: `Unknown tool '${call.name}'`,
+          isError: true,
+          durationMs: Math.max(0, this.now() - startMs)
+        },
+        rawScrubbedOutput: errorText,
+        totalCharacterCount: errorText.length,
+        cookiesScrubbed: true
+      };
+    }
+
+    // Strict runtime JSON Schema validation before handler execution.
+    const validation = validateToolArguments(call.arguments, handler.definition.inputSchema, {
+      maxPayloadBytes: handler.maxArgumentBytes,
+      rootPath: call.name
+    });
+    if (!validation.valid) {
+      const errorText = redactSecrets(`Error: Invalid arguments for '${call.name}': ${validation.error}`, secrets, {
+        scrubPatterns: true
+      });
+      const wrapped = formatToolResultWithNotes(call.name, errorText, [], { secrets, scrubPatterns: true });
+      return {
+        result: {
+          toolCallId: call.id,
+          toolName: call.name,
+          content: wrapped,
+          summary: `Invalid arguments for ${call.name}`,
+          isError: true,
+          durationMs: Math.max(0, this.now() - startMs)
+        },
+        rawScrubbedOutput: errorText,
+        totalCharacterCount: errorText.length,
+        cookiesScrubbed: true
+      };
+    }
+
+    const supportsImageInput = ctx.supportsImageInput ?? false;
+    let beforeSnapshot: PageStateSnapshot | null = null;
+    let beforeImage: AgentImage | null = null;
+
+    if (handler.capturesPageFeedback && ctx.capturePageSnapshot) {
+      try {
+        beforeSnapshot = await ctx.capturePageSnapshot();
+      } catch {
+        beforeSnapshot = null;
+      }
+      if (beforeSnapshot !== null && supportsImageInput && ctx.captureScreenshot) {
+        try {
+          beforeImage = await ctx.captureScreenshot();
+        } catch {
+          beforeImage = null;
+        }
+      }
+    }
+
+    let handlerOutput: ToolHandlerOutput;
+    try {
+      handlerOutput = await handler.execute(validation.value, ctx);
+    } catch (error: unknown) {
+      if (isAbortError(error, ctx.signal)) {
+        throw error;
+      }
+      const rawMessage = error instanceof Error ? error.message : String(error);
+      const safeError = redactSecrets(`Error: ${rawMessage}`, secrets, { scrubPatterns: true });
+      handlerOutput = {
+        content: safeError,
+        summary: redactSecrets(rawMessage, secrets, { scrubPatterns: true }).slice(0, 200),
+        isError: true
+      };
+    }
+
+    const durationMs = Math.max(0, this.now() - startMs);
+
+    // Collect relevant hosts & cookies for scrubbing (cookies_get handles cookie visibility explicitly itself).
+    const shareCookieValues = ctx.limits.agentShareCookieValues === true;
+    const isCookiesGet = call.name === 'cookies_get';
+    const hostCandidates = new Set<string>();
+    if (ctx.pageContext.host) {
+      hostCandidates.add(ctx.pageContext.host.toLowerCase());
+    }
+    const argUrls: string[] = [];
+    for (const argVal of Object.values(validation.value)) {
+      if (typeof argVal === 'string' && /^https?:\/\//i.test(argVal.trim())) {
+        argUrls.push(argVal.trim());
+      }
+    }
+    if (argUrls.length > 0) {
+      for (const h of extractHostsFromUrls(argUrls)) {
+        hostCandidates.add(h);
+      }
+    }
+    if (handlerOutput.touchedUrls) {
+      for (const h of extractHostsFromUrls(handlerOutput.touchedUrls)) {
+        hostCandidates.add(h);
+      }
+    }
+
+    let cookies: readonly KnownCookie[] = [];
+    let cookiesScrubbed = handlerOutput.cookiesScrubbed ?? true;
+    try {
+      cookies = await ctx.collectKnownCookies([...hostCandidates]);
+    } catch {
+      cookies = [];
+      if (!isCookiesGet && !shareCookieValues) {
+        cookiesScrubbed = false;
+      }
+    }
+
+    const scrubText = (text: string): string => {
+      let scrubbed = redactSecrets(text, secrets, { scrubPatterns: true });
+      if (!isCookiesGet && !shareCookieValues && cookies.length > 0) {
+        scrubbed = redactCookieValues(scrubbed, cookies, false);
+      }
+      return scrubbed;
+    };
+
+    const rawScrubbedOutput = scrubText(handlerOutput.content);
+    const totalCharacterCount = rawScrubbedOutput.length;
+    let finalOutput = rawScrubbedOutput;
+    let finalSummary = scrubText(handlerOutput.summary);
+    let savedPath = handlerOutput.savedPath;
+    let truncated = false;
+
+    const notes: ToolNote[] = [];
+    if (handlerOutput.notes) {
+      for (const note of handlerOutput.notes) {
+        if (isTrustedToolNote(note)) {
+          notes.push(note);
+        }
+      }
+    }
+
+    // Over-limit truncation & workspace auto-save (skipped when isRanged or already savedPath).
+    const truncationLimit = Math.max(500, ctx.limits.browserAgentTruncationLimit);
+    if (!handlerOutput.isRanged && !savedPath && totalCharacterCount > truncationLimit) {
+      const targetPath = buildResultFilePath(ctx.taskId, ctx.stepNumber, call.name);
+      try {
+        const written = await ctx.workspace.writeFile(targetPath, rawScrubbedOutput, { mode: 'overwrite' });
+        savedPath = written.path;
+        const previewLength = Math.min(AUTO_SAVE_PREVIEW_LENGTH, truncationLimit);
+        finalOutput = formatSavedOutputNotice(written.path, rawScrubbedOutput, previewLength);
+        finalSummary = `${finalSummary} (saved to ${written.path})`;
+      } catch {
+        finalOutput = `${rawScrubbedOutput.slice(0, truncationLimit)}\n...[truncated, ${totalCharacterCount} characters in total]`;
+        truncated = true;
+        finalSummary = `${finalSummary} (truncated, ${totalCharacterCount} chars total)`;
+      }
+    }
+
+    if (savedPath) {
+      const readSavedNote = TOOL_NOTES.readSavedFile();
+      if (!notes.some(n => n.text === readSavedNote.text)) {
+        notes.push(readSavedNote);
+      }
+    }
+
+    // Automatic PageFeedback comparison & decoration.
+    let pageFeedback = handlerOutput.pageFeedback;
+    const images: AgentImage[] = handlerOutput.images ? [...handlerOutput.images] : [];
+
+    if (!pageFeedback && beforeSnapshot !== null && ctx.capturePageSnapshot) {
+      let afterSnapshot: PageStateSnapshot | null = null;
+      try {
+        afterSnapshot = await ctx.capturePageSnapshot();
+      } catch {
+        afterSnapshot = null;
+      }
+      pageFeedback = comparePageSnapshots(beforeSnapshot, afterSnapshot);
+    }
+
+    if (pageFeedback) {
+      for (const fbNote of buildPageFeedbackNotes(pageFeedback)) {
+        notes.push(fbNote);
+      }
+      finalOutput = scrubText(decorateOutputWithPageFeedback(finalOutput, pageFeedback));
+      finalSummary = prefixSummaryWithPageFeedback(finalSummary, pageFeedback);
+
+      if (pageFeedback.isWarning && supportsImageInput && beforeImage && ctx.captureScreenshot) {
+        try {
+          const afterImage = await ctx.captureScreenshot();
+          if (afterImage) {
+            images.push(beforeImage, afterImage);
+          }
+        } catch {
+          // Screenshot capture failures must never break tool result delivery.
+        }
+      }
+    }
+
+    const wrapOptions = {
+      secrets,
+      cookies: isCookiesGet ? [] : cookies,
+      shareCookieValues: isCookiesGet ? true : shareCookieValues,
+      scrubPatterns: true
+    };
+
+    let modelContent =
+      handlerOutput.skipUntrustedWrap && notes.length === 0
+        ? finalOutput
+        : formatToolResultWithNotes(call.name, finalOutput, notes, wrapOptions);
+
+    const result: ToolResult = {
+      toolCallId: call.id,
+      toolName: call.name,
+      content: modelContent,
+      summary: finalSummary,
+      isError: handlerOutput.isError === true,
+      ...(images.length > 0 ? { images } : {}),
+      ...(notes.length > 0 ? { notes } : {}),
+      ...(savedPath ? { savedPath } : {}),
+      ...(handlerOutput.isRanged ? { isRanged: true } : {}),
+      ...(pageFeedback ? { pageFeedback } : {}),
+      ...(handlerOutput.shape ? { shape: handlerOutput.shape } : {}),
+      ...(handlerOutput.openedTabId !== undefined ? { openedTabId: handlerOutput.openedTabId } : {}),
+      ...(handlerOutput.touchedUrls && handlerOutput.touchedUrls.length > 0 ? { touchedUrls: [...handlerOutput.touchedUrls] } : {}),
+      durationMs,
+      ...(truncated ? { truncated: true } : {})
+    };
+
+    // M4 hook: allow SiteLearningService to observe exploration probes & append trusted notes without editing agent-loop.ts.
+    if (ctx.learnedSlots?.onToolExecuted) {
+      const extraNotes = await ctx.learnedSlots.onToolExecuted(call, result, ctx);
+      if (extraNotes && extraNotes.length > 0) {
+        for (const extra of extraNotes) {
+          if (isTrustedToolNote(extra)) {
+            notes.push(extra);
+          }
+        }
+        modelContent = formatToolResultWithNotes(call.name, finalOutput, notes, wrapOptions);
+        result.content = modelContent;
+        result.notes = [...notes];
+      }
+    }
+
+    return {
+      result,
+      rawScrubbedOutput,
+      totalCharacterCount,
+      cookiesScrubbed,
+      scrubbedCookies: cookies
+    };
+  }
+
+  async dispatchVoice(name: string, args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput> {
+    const handler = this.handlers.get(name);
+    if (!handler || (handler.surface !== 'voice' && handler.surface !== 'both') || !handler.executeVoice) {
+      return {
+        spokenResult: `Tool '${name}' is not available in voice mode.`,
+        isError: true
+      };
+    }
+
+    const voiceDef = toVoiceToolDefinition(handler);
+    const validationSchema: Record<string, unknown> = voiceDef.parameters ?? {
+      type: 'object',
+      properties: {},
+      additionalProperties: false
+    };
+    const validation = validateToolArguments(args, validationSchema, {
+      maxPayloadBytes: handler.maxArgumentBytes,
+      rootPath: name,
+      defaultRejectUnknown: true
+    });
+    if (!validation.valid) {
+      return {
+        spokenResult: `Invalid arguments for ${name}: ${validation.error}`,
+        isError: true
+      };
+    }
+
+    const output = await handler.executeVoice(validation.value, ctx);
+    const bounded =
+      output.spokenResult.length <= VOICE_RESULT_MAX_CHARS
+        ? output.spokenResult
+        : `${output.spokenResult.slice(0, VOICE_RESULT_MAX_CHARS - 1)}…`;
+
+    return {
+      ...output,
+      spokenResult: bounded
+    };
+  }
+}

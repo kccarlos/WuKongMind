@@ -77,12 +77,26 @@ async function awaitWithAbort<T>(promise: Promise<T>, providerId: ProviderId, si
   }
 }
 
+type SettledPromptResult =
+  | { readonly ok: true; readonly decision: ConsentPromptDecision }
+  | { readonly ok: false; readonly error: unknown };
+
+interface PendingProviderPrompt {
+  readonly request: ConsentRequest;
+  readonly firstHandler: ConsentPromptHandler;
+  readonly sharedController: AbortController;
+  sharedPromise?: Promise<SettledPromptResult>;
+  sharedWaiters: number;
+  activeCallers: number;
+  persistPromise?: Promise<void>;
+}
+
 export class ConsentGate {
   private readonly configStore: Pick<ConfigStore, 'getConsent' | 'setProviderConsent'>;
   private readonly defaultHandler?: ConsentPromptHandler;
   private readonly recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
   private readonly now: () => Date;
-  private readonly pendingPrompts = new Map<ProviderId, Promise<ConsentPromptDecision>>();
+  private readonly pendingPrompts = new Map<ProviderId, PendingProviderPrompt>();
 
   constructor(options: ConsentGateOptions = {}) {
     this.configStore = options.configStore ?? new ConfigStore();
@@ -176,8 +190,47 @@ export class ConsentGate {
     }
   ): Promise<ConsentPromptDecision> {
     const existing = this.pendingPrompts.get(providerId);
+
+    // Same handler coalescing: invoke the shared handler once and isolate per-caller AbortSignals.
+    if (existing && params.handler === existing.firstHandler && existing.sharedPromise && !existing.sharedController.signal.aborted) {
+      existing.sharedWaiters += 1;
+      existing.activeCallers += 1;
+      try {
+        const outcome = await awaitWithAbort(existing.sharedPromise, providerId, params.signal);
+        if (!outcome.ok) {
+          throw outcome.error;
+        }
+        return outcome.decision;
+      } finally {
+        existing.sharedWaiters -= 1;
+        existing.activeCallers -= 1;
+        if (params.signal?.aborted && existing.sharedWaiters === 0 && !existing.sharedController.signal.aborted) {
+          existing.sharedController.abort();
+        }
+        if (existing.activeCallers === 0 && this.pendingPrompts.get(providerId) === existing) {
+          this.pendingPrompts.delete(providerId);
+        }
+      }
+    }
+
+    // Distinct per-task handler (e.g., TaskService concurrent tasks for the same provider):
+    // reuse the existing ConsentRequest ID so InteractionGate suspends & tracks each task independently,
+    // while deduplicating consent persistence and confirm auditing across all waiting tasks.
     if (existing) {
-      return awaitWithAbort(existing, providerId, params.signal);
+      existing.activeCallers += 1;
+      try {
+        const outcomePromise = this.invokeHandlerAndPersist(providerId, existing, params.handler, params.taskId, params.signal);
+        const outcome = await awaitWithAbort(outcomePromise, providerId, params.signal);
+        if (!outcome.ok) {
+          throw outcome.error;
+        }
+        return outcome.decision;
+      } finally {
+        existing.activeCallers -= 1;
+        if (existing.activeCallers === 0 && this.pendingPrompts.get(providerId) === existing) {
+          this.pendingPrompts.delete(providerId);
+        }
+      }
     }
 
     const sanitizedBaseUrl = params.baseUrl?.trim() ? redactUrlQuerySecrets(params.baseUrl.trim()) : undefined;
@@ -189,24 +242,46 @@ export class ConsentGate {
       ...(params.reason ? { reason: params.reason } : {})
     };
 
-    const promptPromise = this.runSinglePrompt(providerId, request, params.handler, params.taskId);
-    this.pendingPrompts.set(providerId, promptPromise);
-    return awaitWithAbort(promptPromise, providerId, params.signal);
+    const entry: PendingProviderPrompt = {
+      request,
+      firstHandler: params.handler,
+      sharedController: new AbortController(),
+      sharedWaiters: 1,
+      activeCallers: 1
+    };
+    this.pendingPrompts.set(providerId, entry);
+    entry.sharedPromise = this.invokeHandlerAndPersist(providerId, entry, params.handler, params.taskId, entry.sharedController.signal);
+
+    try {
+      const outcome = await awaitWithAbort(entry.sharedPromise, providerId, params.signal);
+      if (!outcome.ok) {
+        throw outcome.error;
+      }
+      return outcome.decision;
+    } finally {
+      entry.sharedWaiters -= 1;
+      entry.activeCallers -= 1;
+      if (params.signal?.aborted && entry.sharedWaiters === 0 && !entry.sharedController.signal.aborted) {
+        entry.sharedController.abort();
+      }
+      if (entry.activeCallers === 0 && this.pendingPrompts.get(providerId) === entry) {
+        this.pendingPrompts.delete(providerId);
+      }
+    }
   }
 
-  private async runSinglePrompt(
+  private async persistDecisionOnce(
     providerId: ProviderId,
-    request: ConsentRequest,
-    handler: ConsentPromptHandler,
+    entry: PendingProviderPrompt,
+    decision: 'allowed' | 'declined',
     taskId?: string
-  ): Promise<ConsentPromptDecision> {
-    try {
-      const decision = await handler(request);
-      if (decision === 'allowed' || decision === 'declined') {
+  ): Promise<void> {
+    if (!entry.persistPromise) {
+      entry.persistPromise = (async () => {
         const nowDate = this.now();
         await this.configStore.setProviderConsent(providerId, decision, nowDate.toISOString());
         if (this.recordAudit) {
-          const entry = createConfirmAuditEntry({
+          const auditEntry = createConfirmAuditEntry({
             taskId: taskId ?? `consent:${providerId}`,
             tool: 'ai_consent',
             question: `Allow sending data to ${PROVIDER_DEFAULTS[providerId].displayName}?`,
@@ -214,15 +289,31 @@ export class ConsentGate {
             time: nowDate
           });
           try {
-            await this.recordAudit(entry);
+            await this.recordAudit(auditEntry);
           } catch {
             // Audit logging failures must never break consent persistence.
           }
         }
+      })();
+    }
+    await entry.persistPromise;
+  }
+
+  private async invokeHandlerAndPersist(
+    providerId: ProviderId,
+    entry: PendingProviderPrompt,
+    handler: ConsentPromptHandler,
+    taskId?: string,
+    signal?: AbortSignal
+  ): Promise<SettledPromptResult> {
+    try {
+      const decision = await handler(entry.request, signal);
+      if (decision === 'allowed' || decision === 'declined') {
+        await this.persistDecisionOnce(providerId, entry, decision, taskId);
       }
-      return decision;
-    } finally {
-      this.pendingPrompts.delete(providerId);
+      return { ok: true, decision };
+    } catch (error: unknown) {
+      return { ok: false, error };
     }
   }
 }

@@ -40,7 +40,22 @@ export type MessageAction =
   | 'ttsSpeak'
   | 'ttsStop'
   | 'builtinSummarizeResult'
-  | 'spaNavigated';
+  | 'spaNavigated'
+  | 'listConversations'
+  | 'getConversation'
+  | 'deleteConversation'
+  | 'listSavedAnswers'
+  | 'deleteSavedAnswer'
+  | 'exportTask'
+  | 'listPendingConfirmations'
+  | 'deleteTask'
+  | 'addWatch'
+  | 'removeWatch'
+  | 'checkWatchedNow'
+  | 'workspaceList'
+  | 'workspaceRead'
+  | 'workspaceWrite'
+  | 'workspaceDelete';
 
 export interface RequestEnvelope<A extends MessageAction = MessageAction, P = unknown> {
   action: A;

@@ -1,0 +1,821 @@
+// F11 In-Page Agent Tools: read_page, run_js, inject_css, wait_for, screenshot, network_log.
+// Layer: background (zero DOM globals, zero .then() chains).
+
+import { buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
+import { comparePageSnapshots } from '@/shared/tools/page-feedback';
+import { getBuiltInToolDefinition } from '@/shared/tools/tool-definitions';
+import { redactCookieValues, redactSecrets, TOOL_NOTES } from '@/shared/tools/untrusted-content';
+import type {
+  AgentImage,
+  InjectCssResult,
+  NetworkLogEntry,
+  PageFeedbackReport,
+  PageStateSnapshot,
+  ReadPageMode,
+  ReadPageResult,
+  ToolDefinition,
+  ToolNote,
+  WaitForResult
+} from '@/shared/types';
+import {
+  formatSavedOutputNotice,
+  SAVE_TO_PREVIEW_LENGTH,
+  type ToolExecutionContext,
+  type ToolGroupRegistration,
+  type ToolHandler
+} from '../tool-registry';
+import { AgentHttpClient } from './http-client';
+import {
+  abortableDelay,
+  assertTabAccessible,
+  captureTabSnapshot,
+  type ChromeToolsApi,
+  ensureNetworkHook,
+  isAbortLikeError,
+  raceWithSignal,
+  resolveChromeToolsApi,
+  sendPageBridgeMessage,
+  stripDataUrlPrefix,
+  uint8ArrayToBase64
+} from './page-bridge-client';
+import { buildRunJsWrapper, isPageWorldCspError, RUN_JS_WORLD_ID, RunJsBridge } from './run-js-bridge';
+
+export const MAX_FULL_PAGE_SCREENS = 8;
+export const DEFAULT_CAPTURE_PACING_MS = 550;
+const RUN_JS_MAX_ARG_BYTES = 512 * 1024;
+const INJECT_CSS_MAX_ARG_BYTES = 512 * 1024;
+
+export interface InPageToolsDeps {
+  chrome?: ChromeToolsApi;
+  httpClient?: AgentHttpClient;
+  runJsBridge?: RunJsBridge;
+  fullPageCaptureDelayMs?: number;
+}
+
+interface ScrollMetrics {
+  scrollWidth: number;
+  scrollHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  scrollX: number;
+  scrollY: number;
+  devicePixelRatio: number;
+}
+
+interface ScrollPageGlobal {
+  innerWidth?: number;
+  innerHeight?: number;
+  scrollX?: number;
+  scrollY?: number;
+  devicePixelRatio?: number;
+  scrollTo?: (x: number, y: number) => void;
+  document?: {
+    documentElement?: { scrollWidth?: number; scrollHeight?: number; clientWidth?: number; clientHeight?: number };
+    body?: { scrollWidth?: number; scrollHeight?: number };
+  };
+}
+
+function requireBuiltInDefinition(name: string): ToolDefinition {
+  const def = getBuiltInToolDefinition(name);
+  if (!def) {
+    throw new Error(`Missing built-in tool definition for '${name}'.`);
+  }
+  return def;
+}
+
+function extractHost(url?: string): string[] {
+  if (!url) {
+    return [];
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname ? [parsed.hostname.toLowerCase()] : [];
+  } catch {
+    return [];
+  }
+}
+
+async function scrubForWorkspaceSave(text: string, urls: readonly string[], ctx: ToolExecutionContext): Promise<string> {
+  const secrets = ctx.collectKnownSecrets();
+  let scrubbed = redactSecrets(text, secrets, { scrubPatterns: true });
+  if (!ctx.limits.agentShareCookieValues) {
+    const hosts = new Set<string>();
+    if (ctx.pageContext.host) {
+      hosts.add(ctx.pageContext.host.toLowerCase());
+    }
+    for (const url of urls) {
+      for (const host of extractHost(url)) {
+        hosts.add(host);
+      }
+    }
+    if (hosts.size > 0) {
+      try {
+        const cookies = await ctx.collectKnownCookies([...hosts]);
+        if (cookies.length > 0) {
+          scrubbed = redactCookieValues(scrubbed, cookies, false);
+        }
+      } catch {
+        // Proceed with secret-redacted text if cookie lookup fails.
+      }
+    }
+  }
+  return scrubbed;
+}
+
+// Executed inside page via chrome.scripting.executeScript (no bare window/document globals in SW source).
+function readScrollMetricsInPage(): ScrollMetrics {
+  const g = globalThis as unknown as ScrollPageGlobal;
+  const docEl = g.document?.documentElement;
+  const body = g.document?.body;
+  const viewportWidth = Math.max(1, Math.round(g.innerWidth ?? docEl?.clientWidth ?? 1280));
+  const viewportHeight = Math.max(1, Math.round(g.innerHeight ?? docEl?.clientHeight ?? 720));
+  const scrollWidth = Math.max(viewportWidth, Math.round(docEl?.scrollWidth ?? 0), Math.round(body?.scrollWidth ?? 0));
+  const scrollHeight = Math.max(viewportHeight, Math.round(docEl?.scrollHeight ?? 0), Math.round(body?.scrollHeight ?? 0));
+  return {
+    scrollWidth,
+    scrollHeight,
+    viewportWidth,
+    viewportHeight,
+    scrollX: Math.round(g.scrollX ?? 0),
+    scrollY: Math.round(g.scrollY ?? 0),
+    devicePixelRatio: Math.max(1, Number(g.devicePixelRatio ?? 1))
+  };
+}
+
+function scrollPageToInPage(x: number, y: number): { scrollX: number; scrollY: number } {
+  const g = globalThis as unknown as ScrollPageGlobal;
+  if (typeof g.scrollTo === 'function') {
+    g.scrollTo(x, y);
+  }
+  return {
+    scrollX: Math.round(g.scrollX ?? x),
+    scrollY: Math.round(g.scrollY ?? y)
+  };
+}
+
+function base64ToBlob(base64: string, mediaType: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mediaType });
+}
+
+async function stitchScreenshotTiles(
+  tiles: readonly { image: AgentImage; yOffsetCss: number }[],
+  totalHeightCss: number,
+  viewportHeightCss: number
+): Promise<AgentImage | null> {
+  if (tiles.length === 0) {
+    return null;
+  }
+  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') {
+    return null;
+  }
+
+  const bitmaps: Array<{ bitmap: ImageBitmap; yOffsetCss: number }> = [];
+  try {
+    for (const tile of tiles) {
+      const blob = base64ToBlob(tile.image.data, tile.image.mediaType);
+      const bitmap = await createImageBitmap(blob);
+      bitmaps.push({ bitmap, yOffsetCss: tile.yOffsetCss });
+    }
+    const first = bitmaps[0]?.bitmap;
+    if (!first) {
+      return null;
+    }
+    const scale = first.height / Math.max(1, viewportHeightCss);
+    const canvasWidth = first.width;
+    const canvasHeight = Math.max(first.height, Math.round(totalHeightCss * scale));
+    const canvas = new OffscreenCanvas(canvasWidth, canvasHeight);
+    const ctx2d = canvas.getContext('2d');
+    if (!ctx2d) {
+      return null;
+    }
+
+    for (const item of bitmaps) {
+      const drawY = Math.round(item.yOffsetCss * scale);
+      ctx2d.drawImage(item.bitmap, 0, drawY);
+    }
+
+    const stitchedBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+    const bytes = new Uint8Array(await stitchedBlob.arrayBuffer());
+    return {
+      mediaType: 'image/jpeg',
+      data: uint8ArrayToBase64(bytes)
+    };
+  } catch {
+    return null;
+  } finally {
+    for (const item of bitmaps) {
+      try {
+        item.bitmap.close();
+      } catch {
+        // Ignore bitmap close errors.
+      }
+    }
+  }
+}
+
+export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
+  const httpClient = deps.httpClient ?? new AgentHttpClient();
+  const runJsBridge = deps.runJsBridge ?? new RunJsBridge();
+  const captureDelayMs = deps.fullPageCaptureDelayMs ?? DEFAULT_CAPTURE_PACING_MS;
+
+  const readPageHandler: ToolHandler = {
+    name: 'read_page',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('read_page'),
+    async execute(args, ctx) {
+      if (ctx.tabId === undefined) {
+        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+      }
+      const api = resolveChromeToolsApi(deps.chrome);
+      const mode = (typeof args.mode === 'string' ? args.mode : 'structure') as ReadPageMode;
+      const selector = typeof args.selector === 'string' && args.selector.trim() ? args.selector.trim() : undefined;
+      const maxChars = typeof args.max_length === 'number' ? Math.trunc(args.max_length) : undefined;
+      const saveTo = typeof args.save_to === 'string' && args.save_to.trim() ? args.save_to.trim() : undefined;
+
+      const result = await sendPageBridgeMessage<ReadPageResult>(
+        ctx.tabId,
+        {
+          action: 'pageBridge.readPage',
+          payload: {
+            mode,
+            ...(selector ? { selector } : {}),
+            ...(maxChars !== undefined ? { maxChars } : {})
+          }
+        },
+        api,
+        ctx.signal
+      );
+
+      const touchedUrls = result.url ? [result.url] : [];
+      const summary = `${result.content.length} chars (${result.mode})`;
+
+      if (saveTo) {
+        const scrubbed = await scrubForWorkspaceSave(result.content, touchedUrls, ctx);
+        const written = await ctx.workspace.writeFile(saveTo, scrubbed, { mode: 'overwrite' });
+        return {
+          content: formatSavedOutputNotice(written.path, scrubbed, SAVE_TO_PREVIEW_LENGTH),
+          summary: `${summary} (saved to ${written.path})`,
+          savedPath: written.path,
+          touchedUrls
+        };
+      }
+
+      return {
+        content: result.content,
+        summary,
+        touchedUrls
+      };
+    }
+  };
+
+  const runJsHandler: ToolHandler = {
+    name: 'run_js',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('run_js'),
+    capturesPageFeedback: true,
+    maxArgumentBytes: RUN_JS_MAX_ARG_BYTES,
+    async execute(args, ctx) {
+      const rawCode = typeof args.code === 'string' ? args.code : '';
+      if (rawCode.trim().length === 0) {
+        return {
+          content: "Error: Invalid arguments for 'run_js': code must not be empty or whitespace-only.",
+          summary: 'Empty code',
+          isError: true
+        };
+      }
+      if (ctx.tabId === undefined) {
+        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+      }
+
+      const api = resolveChromeToolsApi(deps.chrome);
+      const tab = await assertTabAccessible(ctx.tabId, api);
+      const tabUrl = tab.url ?? ctx.pageContext.url ?? '';
+
+      const available = await isUserScriptsAvailable(api);
+      if (!available || !api?.userScripts?.execute) {
+        const settingsUrl = buildExtensionsSettingsUrl(api?.runtime?.id);
+        return {
+          content: `Error: User scripts are not enabled in Chrome. Open ${settingsUrl} and turn on "Allow User Scripts" so WukongMind can run JavaScript safely on pages.`,
+          summary: 'Allow User Scripts required',
+          isError: true,
+          touchedUrls: tabUrl ? [tabUrl] : []
+        };
+      }
+
+      const environment = args.environment === 'page' ? 'page' : 'isolated';
+      const timeoutSeconds = typeof args.timeout === 'number' && Number.isFinite(args.timeout) ? args.timeout : 10;
+      const timeoutMs = Math.max(100, Math.round(timeoutSeconds * 1000));
+      const saveTo = typeof args.save_to === 'string' && args.save_to.trim() ? args.save_to.trim() : undefined;
+
+      let fallbackBefore: PageStateSnapshot | null = null;
+      if (!ctx.capturePageSnapshot) {
+        fallbackBefore = await captureTabSnapshot(ctx.tabId, api);
+      }
+
+      let sessionToken: string | undefined;
+      let sessionTouchedUrls: string[] = [];
+
+      if (environment === 'isolated') {
+        if (typeof api.userScripts.configureWorld === 'function') {
+          await api.userScripts.configureWorld({ worldId: RUN_JS_WORLD_ID, messaging: true });
+        }
+        const session = runJsBridge.createSession({
+          tabId: ctx.tabId,
+          taskId: ctx.taskId,
+          pageUrl: tabUrl,
+          confirmBeforeWrites: ctx.limits.agentConfirmBeforeWrites,
+          shareCookieValues: ctx.limits.agentShareCookieValues,
+          workspace: ctx.workspace,
+          httpClient,
+          recordAudit: entry => ctx.recordAudit(entry),
+          collectKnownSecrets: () => ctx.collectKnownSecrets(),
+          collectKnownCookies: hosts => ctx.collectKnownCookies(hosts),
+          signal: ctx.signal
+        });
+        sessionToken = session.token;
+        sessionTouchedUrls = session.touchedUrls;
+      }
+
+      const wrapped = buildRunJsWrapper(rawCode, sessionToken ? { token: sessionToken } : {});
+      let injectionResults: Array<{ frameId?: number; result?: unknown; error?: string }>;
+      try {
+        const execPromise =
+          environment === 'isolated'
+            ? api.userScripts.execute({
+                target: { tabId: ctx.tabId },
+                world: 'USER_SCRIPT',
+                worldId: RUN_JS_WORLD_ID,
+                js: [{ code: wrapped }]
+              })
+            : api.userScripts.execute({
+                target: { tabId: ctx.tabId },
+                world: 'MAIN',
+                js: [{ code: wrapped }]
+              });
+
+        injectionResults = await raceWithSignal(execPromise, ctx.signal, timeoutMs);
+      } catch (error: unknown) {
+        if (isAbortLikeError(error, ctx.signal)) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        const notes: ToolNote[] = isPageWorldCspError(message, environment) ? [TOOL_NOTES.pageWorldCSP()] : [];
+        const touchedUrls = [...new Set([tabUrl, ...sessionTouchedUrls].filter(Boolean))];
+        let fallbackFeedback: PageFeedbackReport | undefined;
+        if (fallbackBefore !== null) {
+          const fallbackAfter = await captureTabSnapshot(ctx.tabId, api);
+          fallbackFeedback = comparePageSnapshots(fallbackBefore, fallbackAfter);
+        }
+        return {
+          content: `Error: ${message}`,
+          summary: message.slice(0, 120),
+          isError: true,
+          ...(notes.length > 0 ? { notes } : {}),
+          ...(fallbackFeedback ? { pageFeedback: fallbackFeedback } : {}),
+          touchedUrls
+        };
+      } finally {
+        if (sessionToken) {
+          runJsBridge.disposeSession(sessionToken);
+        }
+      }
+
+      const touchedUrls = [...new Set([tabUrl, ...sessionTouchedUrls].filter(Boolean))];
+      let fallbackFeedback: PageFeedbackReport | undefined;
+      if (fallbackBefore !== null) {
+        const fallbackAfter = await captureTabSnapshot(ctx.tabId, api);
+        fallbackFeedback = comparePageSnapshots(fallbackBefore, fallbackAfter);
+      }
+
+      const first = injectionResults[0];
+      if (!first) {
+        return {
+          content: 'Error: Script execution returned no result.',
+          summary: 'No execution result',
+          isError: true,
+          ...(fallbackFeedback ? { pageFeedback: fallbackFeedback } : {}),
+          touchedUrls
+        };
+      }
+
+      if (first.error) {
+        const notes: ToolNote[] = isPageWorldCspError(first.error, environment) ? [TOOL_NOTES.pageWorldCSP()] : [];
+        return {
+          content: `Error: ${first.error}`,
+          summary: first.error.slice(0, 120),
+          isError: true,
+          ...(notes.length > 0 ? { notes } : {}),
+          ...(fallbackFeedback ? { pageFeedback: fallbackFeedback } : {}),
+          touchedUrls
+        };
+      }
+
+      const payload = first.result as
+        | { ok?: boolean; isString?: boolean; valueJson?: string; error?: string; consoleLines?: string[] }
+        | undefined;
+
+      const consoleLines = Array.isArray(payload?.consoleLines)
+        ? payload.consoleLines.filter((line): line is string => typeof line === 'string')
+        : [];
+      const consoleBlock = consoleLines.length > 0 ? `\n\nConsole:\n${consoleLines.join('\n')}` : '';
+
+      if (payload?.ok !== true) {
+        const errMsg = payload?.error ?? 'Script execution failed.';
+        const notes: ToolNote[] = isPageWorldCspError(errMsg, environment) ? [TOOL_NOTES.pageWorldCSP()] : [];
+        return {
+          content: `Error: ${errMsg}${consoleBlock}`,
+          summary: errMsg.slice(0, 120),
+          isError: true,
+          ...(notes.length > 0 ? { notes } : {}),
+          ...(fallbackFeedback ? { pageFeedback: fallbackFeedback } : {}),
+          touchedUrls
+        };
+      }
+
+      const valueDisplay = typeof payload.valueJson === 'string' ? payload.valueJson : 'undefined';
+
+      if (saveTo) {
+        let rawSaveText = valueDisplay;
+        if (payload.isString === true) {
+          try {
+            const parsed = JSON.parse(valueDisplay) as unknown;
+            if (typeof parsed === 'string') {
+              rawSaveText = parsed;
+            }
+          } catch {
+            // Keep raw valueDisplay if JSON parse fails.
+          }
+        }
+        const scrubbed = await scrubForWorkspaceSave(rawSaveText, touchedUrls, ctx);
+        const written = await ctx.workspace.writeFile(saveTo, scrubbed, { mode: 'overwrite' });
+        const notice = formatSavedOutputNotice(written.path, scrubbed, SAVE_TO_PREVIEW_LENGTH);
+        return {
+          content: `${notice}${consoleBlock}`,
+          summary: `saved to ${written.path}`,
+          savedPath: written.path,
+          ...(fallbackFeedback ? { pageFeedback: fallbackFeedback } : {}),
+          touchedUrls
+        };
+      }
+
+      return {
+        content: `${valueDisplay}${consoleBlock}`,
+        summary: environment === 'page' ? 'Ran JS (page world)' : 'Ran JS (isolated)',
+        ...(fallbackFeedback ? { pageFeedback: fallbackFeedback } : {}),
+        touchedUrls
+      };
+    }
+  };
+
+  const injectCssHandler: ToolHandler = {
+    name: 'inject_css',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('inject_css'),
+    capturesPageFeedback: true,
+    maxArgumentBytes: INJECT_CSS_MAX_ARG_BYTES,
+    async execute(args, ctx) {
+      const css = typeof args.css === 'string' ? args.css : '';
+      if (css.trim().length === 0) {
+        return {
+          content: "Error: Invalid arguments for 'inject_css': css must not be empty or whitespace-only.",
+          summary: 'Empty CSS',
+          isError: true
+        };
+      }
+      if (ctx.tabId === undefined) {
+        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+      }
+
+      const api = resolveChromeToolsApi(deps.chrome);
+      const id = typeof args.id === 'string' && args.id.trim() ? args.id.trim() : undefined;
+
+      let fallbackBefore: PageStateSnapshot | null = null;
+      if (!ctx.capturePageSnapshot) {
+        fallbackBefore = await captureTabSnapshot(ctx.tabId, api);
+      }
+
+      const res = await sendPageBridgeMessage<InjectCssResult>(
+        ctx.tabId,
+        {
+          action: 'pageBridge.injectCss',
+          payload: {
+            css,
+            ...(id ? { id } : {})
+          }
+        },
+        api,
+        ctx.signal
+      );
+
+      let fallbackFeedback: PageFeedbackReport | undefined;
+      if (fallbackBefore !== null) {
+        const fallbackAfter = await captureTabSnapshot(ctx.tabId, api);
+        fallbackFeedback = comparePageSnapshots(fallbackBefore, fallbackAfter);
+      }
+
+      const rootLabel = res.appliedRootCount === 1 ? '1 root' : `${res.appliedRootCount} roots`;
+      return {
+        content: `Applied stylesheet '${res.id}' across ${rootLabel} via ${res.method}.`,
+        summary: `Applied '${res.id}' (${css.length} chars)`,
+        ...(fallbackFeedback ? { pageFeedback: fallbackFeedback } : {})
+      };
+    }
+  };
+
+  const waitForHandler: ToolHandler = {
+    name: 'wait_for',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('wait_for'),
+    async execute(args, ctx) {
+      const selector = typeof args.selector === 'string' ? args.selector.trim() : '';
+      const ms = typeof args.ms === 'number' && Number.isFinite(args.ms) ? Math.trunc(args.ms) : undefined;
+
+      if (!selector && (ms === undefined || ms <= 0)) {
+        return {
+          content: "Error: Invalid arguments for 'wait_for': provide a non-empty 'selector' or a positive 'ms' duration.",
+          summary: 'Missing selector or ms',
+          isError: true
+        };
+      }
+
+      // Pure delay mode: abort-aware timer directly in Service Worker.
+      if (!selector && ms !== undefined) {
+        const elapsed = await abortableDelay(ms, ctx.signal);
+        return {
+          content: `Waited ${elapsed} ms.`,
+          summary: `Waited ${elapsed} ms`
+        };
+      }
+
+      if (ctx.tabId === undefined) {
+        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+      }
+
+      const api = resolveChromeToolsApi(deps.chrome);
+      const timeoutMs = ms ?? 5_000;
+      const result = await sendPageBridgeMessage<WaitForResult>(
+        ctx.tabId,
+        {
+          action: 'pageBridge.waitFor',
+          payload: {
+            selector,
+            timeoutMs
+          }
+        },
+        api,
+        ctx.signal
+      );
+
+      if (result.matched) {
+        return {
+          content: `Matched selector '${selector}' after ${result.elapsedMs} ms.`,
+          summary: `Matched '${selector}'`
+        };
+      }
+
+      return {
+        content: `Timed out after ${result.elapsedMs} ms waiting for selector '${selector}'.`,
+        summary: `Timed out waiting for '${selector}'`,
+        isError: true
+      };
+    }
+  };
+
+  const screenshotHandler: ToolHandler = {
+    name: 'screenshot',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('screenshot'),
+    isVisible(visCtx) {
+      return visCtx.supportsImageInput;
+    },
+    async execute(args, ctx) {
+      if (!ctx.supportsImageInput) {
+        return {
+          content: 'Error: The active AI model does not support image input.',
+          summary: 'Image input not supported',
+          isError: true
+        };
+      }
+      if (ctx.tabId === undefined) {
+        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+      }
+
+      const api = resolveChromeToolsApi(deps.chrome);
+      const area = args.area === 'full_page' ? 'full_page' : 'visible';
+      const tab = await assertTabAccessible(ctx.tabId, api);
+      const tabUrl = tab.url ?? ctx.pageContext.url ?? '';
+
+      const captureSingleVisible = async (): Promise<AgentImage> => {
+        if (ctx.captureScreenshot) {
+          const img = await ctx.captureScreenshot();
+          if (img) {
+            return img;
+          }
+        }
+        if (!tab.active) {
+          throw new Error('Cannot capture screenshot because the target tab is not currently visible (active in its window).');
+        }
+        if (!api?.tabs?.captureVisibleTab) {
+          throw new Error('Browser screenshot capture API is unavailable.');
+        }
+        const dataUrl = await api.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 80 });
+        if (typeof dataUrl !== 'string' || !dataUrl.trim()) {
+          throw new Error('Screenshot capture returned empty image data.');
+        }
+        const parsed = stripDataUrlPrefix(dataUrl);
+        return {
+          mediaType: parsed.mediaType || 'image/jpeg',
+          data: parsed.data
+        };
+      };
+
+      if (area === 'visible') {
+        const image = await captureSingleVisible();
+        return {
+          content: `Screenshot of ${tabUrl}, visible`,
+          summary: 'Captured visible screenshot',
+          images: [image],
+          touchedUrls: tabUrl ? [tabUrl] : []
+        };
+      }
+
+      // Full-page capture: query metrics, scroll up to 8 screens, stitch, and always restore scroll position.
+      if (!api?.scripting?.executeScript) {
+        const fallback = await captureSingleVisible();
+        return {
+          content: `Screenshot of ${tabUrl}, visible (full-page capture unavailable without scripting API)`,
+          summary: 'Captured visible screenshot',
+          images: [fallback],
+          touchedUrls: tabUrl ? [tabUrl] : []
+        };
+      }
+
+      const metricsRun = await api.scripting.executeScript({
+        target: { tabId: ctx.tabId },
+        func: readScrollMetricsInPage
+      });
+      const metrics = metricsRun[0]?.result as ScrollMetrics | undefined;
+      if (!metrics || metrics.scrollHeight <= metrics.viewportHeight) {
+        const image = await captureSingleVisible();
+        return {
+          content: `Screenshot of ${tabUrl}, ${metrics?.viewportWidth ?? 0}×${metrics?.viewportHeight ?? 0} pt, full page`,
+          summary: 'Captured full-page screenshot',
+          images: [image],
+          touchedUrls: tabUrl ? [tabUrl] : []
+        };
+      }
+
+      const maxHeight = metrics.viewportHeight * MAX_FULL_PAGE_SCREENS;
+      const wasCapped = metrics.scrollHeight > maxHeight;
+      const targetHeight = Math.min(metrics.scrollHeight, maxHeight);
+      const offsets: number[] = [];
+      for (let y = 0; y < targetHeight; y += metrics.viewportHeight) {
+        offsets.push(y);
+        if (offsets.length >= MAX_FULL_PAGE_SCREENS) {
+          break;
+        }
+      }
+
+      const tiles: Array<{ image: AgentImage; yOffsetCss: number }> = [];
+      let lastActualY = -1;
+      try {
+        for (let i = 0; i < offsets.length; i += 1) {
+          if (ctx.signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+          const y = offsets[i] ?? 0;
+          const scrollRun = await api.scripting.executeScript({
+            target: { tabId: ctx.tabId },
+            func: scrollPageToInPage as (...fnArgs: unknown[]) => unknown,
+            args: [metrics.scrollX, y]
+          });
+          const scrollRes = scrollRun[0]?.result as { scrollX?: number; scrollY?: number } | undefined;
+          const actualY =
+            typeof scrollRes?.scrollY === 'number' && Number.isFinite(scrollRes.scrollY) ? Math.max(0, Math.round(scrollRes.scrollY)) : y;
+          if (i > 0 && actualY <= lastActualY) {
+            break;
+          }
+          if (i > 0 && captureDelayMs > 0) {
+            await abortableDelay(captureDelayMs, ctx.signal);
+          }
+          const tileImage = await captureSingleVisible();
+          tiles.push({ image: tileImage, yOffsetCss: actualY });
+          lastActualY = actualY;
+        }
+      } finally {
+        try {
+          await api.scripting.executeScript({
+            target: { tabId: ctx.tabId },
+            func: scrollPageToInPage as (...fnArgs: unknown[]) => unknown,
+            args: [metrics.scrollX, metrics.scrollY]
+          });
+        } catch {
+          // Best-effort scroll restoration if tab navigated or closed.
+        }
+      }
+
+      const stitched = await stitchScreenshotTiles(tiles, targetHeight, metrics.viewportHeight);
+      const finalImage = stitched ?? tiles[0]?.image;
+      if (!finalImage) {
+        return {
+          content: 'Error: Failed to capture any screenshot tiles.',
+          summary: 'Screenshot failed',
+          isError: true,
+          touchedUrls: tabUrl ? [tabUrl] : []
+        };
+      }
+
+      const capNote = wasCapped ? ` (capped at ${MAX_FULL_PAGE_SCREENS} screen heights)` : '';
+      const stitchNote = stitched ? '' : ' (returned top viewport frame; canvas stitching unavailable)';
+      return {
+        content: `Screenshot of ${tabUrl}, ${metrics.viewportWidth}×${targetHeight} pt, full page${capNote}${stitchNote}`,
+        summary: wasCapped ? 'Captured full-page screenshot (capped)' : 'Captured full-page screenshot',
+        images: [finalImage],
+        touchedUrls: tabUrl ? [tabUrl] : []
+      };
+    }
+  };
+
+  const networkLogHandler: ToolHandler = {
+    name: 'network_log',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('network_log'),
+    async execute(args, ctx) {
+      if (ctx.tabId === undefined) {
+        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+      }
+
+      const api = resolveChromeToolsApi(deps.chrome);
+      const urlFilter = typeof args.url_filter === 'string' && args.url_filter.trim() ? args.url_filter.trim() : undefined;
+      const limit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.min(200, Math.max(1, Math.trunc(args.limit))) : 50;
+      const includeBodies = args.include_bodies === true;
+
+      const queryPayload = {
+        ...(urlFilter ? { urlFilter } : {}),
+        limit,
+        includeBodies
+      };
+
+      let response = await sendPageBridgeMessage<{ entries: NetworkLogEntry[]; available: boolean }>(
+        ctx.tabId,
+        { action: 'pageBridge.networkLog', payload: queryPayload },
+        api,
+        ctx.signal
+      );
+
+      let newlyAttached = false;
+      if (!response.available) {
+        await ensureNetworkHook(ctx.tabId, api);
+        newlyAttached = true;
+        response = await sendPageBridgeMessage<{ entries: NetworkLogEntry[]; available: boolean }>(
+          ctx.tabId,
+          { action: 'pageBridge.networkLog', payload: queryPayload },
+          api,
+          ctx.signal
+        );
+      }
+
+      const entries = Array.isArray(response.entries) ? response.entries.slice(0, limit) : [];
+      const touchedUrls = entries.map(e => e.url).filter(u => typeof u === 'string' && /^https?:\/\//i.test(u));
+
+      if (entries.length === 0) {
+        if (newlyAttached) {
+          return {
+            content:
+              'Network capture is now attached to this page (0 requests recorded so far; subsequent fetch/XHR traffic will be captured).',
+            summary: '0 (hook attached)',
+            touchedUrls
+          };
+        }
+        return {
+          content: urlFilter ? `No network requests matching "${urlFilter}".` : 'No network requests recorded on this page yet.',
+          summary: '0 requests',
+          touchedUrls
+        };
+      }
+
+      const lines = entries.map(entry => JSON.stringify(entry));
+      return {
+        content: lines.join('\n'),
+        summary: `${entries.length} ${entries.length === 1 ? 'request' : 'requests'}`,
+        touchedUrls
+      };
+    }
+  };
+
+  return {
+    id: 'in_page',
+    handlers: [readPageHandler, runJsHandler, injectCssHandler, waitForHandler, screenshotHandler, networkLogHandler]
+  };
+}

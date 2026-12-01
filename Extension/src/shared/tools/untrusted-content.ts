@@ -30,18 +30,47 @@ export interface WrapUntrustedOptions {
 const BEARER_PATTERN = /\b(Bearer\s+)(?!\[REDACTED)[A-Za-z0-9._~+/=-]{6,}/gi;
 const AUTH_HEADER_PATTERN = /\b(authorization\s*:\s*(?:(?:bearer|basic|token|digest|apikey)\s+)?)(?!\[REDACTED)[^\r\n,;"'\s]+/gi;
 const API_KEY_HEADER_PATTERN = /\b(x-(?:goog-)?api-key\s*:\s*)(?!\[REDACTED)([^\s,;"']+)/gi;
+const JSON_AUTH_HEADER_PATTERN =
+  /("(?:authorization|proxy-authorization)"\s*:\s*"(?:(?:bearer|basic|token|digest|apikey)\s+)?)(?!\[REDACTED)((?:\\[\s\S]|[^"\\])+)"/gi;
+const JSON_API_KEY_HEADER_PATTERN = /("(?:x-(?:goog-)?api-key|api[_-]?key)"\s*:\s*")(?!\[REDACTED)((?:\\[\s\S]|[^"\\])+)"/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
 const PROVIDER_KEY_PREFIX_PATTERN =
-  /\b(?:sk-ant-[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{20,})\b/g;
+  /\b(?:sk-ant-[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|sk-svcacct-[A-Za-z0-9_-]{16,}|sk-admin-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{20,})\b/g;
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
-const URL_SECRET_QUERY_PATTERN = /([?&#](?:key|api_key|apikey|access_token|id_token|token|auth|secret)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+const URL_SECRET_QUERY_PATTERN =
+  /([?&#](?:key|api[_-]?key|apikey|x-api-key|x-goog-api-key|access_token|id_token|token|auth|secret)=)(?!\[REDACTED)([^&#\s"'<>\\]+)/gi;
 const URL_USERINFO_PATTERN = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
 
-const CLOSING_UNTRUSTED_TAG = /<\/\s*untrusted_web_content/gi;
+const CLOSING_UNTRUSTED_TAG = /<\s*\/\s*untrusted_web_content/gi;
 const OPENING_UNTRUSTED_TAG = /<\s*untrusted_web_content/gi;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function expandEncodedValueVariants(value: string, includeDoubleJson = true): string[] {
+  const variants = new Set<string>();
+  const addVariant = (candidate: string): void => {
+    if (candidate.length > 0) {
+      variants.add(candidate);
+    }
+  };
+
+  addVariant(value);
+
+  const jsonSingle = JSON.stringify(value).slice(1, -1);
+  addVariant(jsonSingle);
+  if (includeDoubleJson && jsonSingle !== value) {
+    const jsonDouble = JSON.stringify(jsonSingle).slice(1, -1);
+    addVariant(jsonDouble);
+  }
+
+  const urlUpper = encodeURIComponent(value);
+  addVariant(urlUpper);
+  const urlLower = urlUpper.replace(/%[0-9A-F]{2}/g, m => m.toLowerCase());
+  addVariant(urlLower);
+
+  return [...variants].sort((a, b) => b.length - a.length);
 }
 
 // Module-private registry sealing trusted ToolNote objects against forgery.
@@ -54,29 +83,63 @@ export function redactSecrets(text: string, secrets: readonly string[] = [], opt
 
   let output = text;
   if (secrets.length > 0) {
-    const uniqueSecrets = [...new Set(secrets.map(s => s.trim()).filter(s => s.length > 0))].sort((a, b) => b.length - a.length);
+    const expanded = new Set<string>();
+    for (const raw of secrets) {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const bases = [trimmed];
+      if (/^bearer\s+/i.test(trimmed)) {
+        const stripped = trimmed.replace(/^bearer\s+/i, '').trim();
+        if (stripped) {
+          bases.push(stripped);
+        }
+      }
+      for (const base of bases) {
+        for (const variant of expandEncodedValueVariants(base, true)) {
+          expanded.add(variant);
+        }
+      }
+    }
+    const uniqueSecrets = [...expanded].sort((a, b) => b.length - a.length);
     for (const secret of uniqueSecrets) {
-      output = output.split(secret).join(REDACTED_API_KEY_MARKER);
+      if (output.includes(secret)) {
+        output = output.split(secret).join(REDACTED_API_KEY_MARKER);
+      }
     }
   }
 
   if (options.scrubPatterns === true) {
+    output = output.replace(JSON_AUTH_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}"`);
+    output = output.replace(JSON_API_KEY_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}"`);
     output = output.replace(AUTH_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}`);
     output = output.replace(BEARER_PATTERN, `$1${REDACTED_API_KEY_MARKER}`);
     output = output.replace(API_KEY_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}`);
     output = output.replace(COOKIE_HEADER_PATTERN, `$1${REDACTED_COOKIE_MARKER}`);
     output = output.replace(PROVIDER_KEY_PREFIX_PATTERN, REDACTED_API_KEY_MARKER);
     output = output.replace(EMBEDDED_URL_PATTERN, url =>
-      url
-        .replace(URL_USERINFO_PATTERN, (_, proto: string, user?: string) =>
-          user ? `${proto}${user}:${REDACTED_API_KEY_MARKER}@` : `${proto}${REDACTED_API_KEY_MARKER}@`
-        )
-        .replace(URL_SECRET_QUERY_PATTERN, `$1${REDACTED_API_KEY_MARKER}`)
+      url.replace(URL_USERINFO_PATTERN, (_, proto: string, user?: string) =>
+        user ? `${proto}${user}:${REDACTED_API_KEY_MARKER}@` : `${proto}${REDACTED_API_KEY_MARKER}@`
+      )
     );
+    // Apply query-secret scrubbing globally so relative URLs and JSON-escaped URLs are also redacted.
+    output = output.replace(URL_SECRET_QUERY_PATTERN, `$1${REDACTED_API_KEY_MARKER}`);
   }
 
   return output;
 }
+
+function buildCookieNameVariants(name: string): string[] {
+  const variants = new Set<string>([name]);
+  const encodedUpper = encodeURIComponent(name);
+  variants.add(encodedUpper);
+  const encodedLower = encodedUpper.replace(/%[0-9A-F]{2}/g, m => m.toLowerCase());
+  variants.add(encodedLower);
+  return [...variants].sort((a, b) => b.length - a.length);
+}
+
+const COOKIE_PAIR_SEPARATORS = ['=', '%3D', '%3d'] as const;
 
 export function redactCookieValues(text: string, cookies: readonly KnownCookie[], shareCookieValues = false): string {
   if (shareCookieValues === true || !text || cookies.length === 0) {
@@ -91,35 +154,92 @@ export function redactCookieValues(text: string, cookies: readonly KnownCookie[]
 
   let output = text;
 
-  // Pass 1: exact name=value pairs (even when value < COOKIE_LONG_VALUE_LENGTH).
+  // Pass 1: exact name=value pairs (even when value < COOKIE_LONG_VALUE_LENGTH), including JSON-escaped and URL-encoded forms.
   for (const cookie of nonEmpty) {
     const trimmedName = cookie.name.trim();
     if (!trimmedName) {
       continue;
     }
-    const pair = `${trimmedName}=${cookie.value}`;
-    if (output.includes(pair)) {
-      const pairPattern = new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(trimmedName)}=${escapeRegExp(cookie.value)}`, 'g');
-      output = output.replace(pairPattern, () => `${trimmedName}=${REDACTED_COOKIE_MARKER}`);
+    const nameVariants = buildCookieNameVariants(trimmedName);
+    const valueVariants = expandEncodedValueVariants(cookie.value, true);
+    for (const candidateName of nameVariants) {
+      for (const sep of COOKIE_PAIR_SEPARATORS) {
+        for (const candidateValue of valueVariants) {
+          const pair = `${candidateName}${sep}${candidateValue}`;
+          if (output.includes(pair)) {
+            const pairPattern = new RegExp(
+              `(?<![A-Za-z0-9_-])${escapeRegExp(candidateName)}${escapeRegExp(sep)}${escapeRegExp(candidateValue)}`,
+              'g'
+            );
+            output = output.replace(pairPattern, () => `${candidateName}${sep}${REDACTED_COOKIE_MARKER}`);
+          }
+        }
+      }
     }
   }
 
-  // Pass 2: standalone long cookie values (>= 8 chars), including JSON-escaped forms.
-  const longValues = [...new Set(nonEmpty.map(c => c.value).filter(v => v.length >= COOKIE_LONG_VALUE_LENGTH))].sort(
-    (a, b) => b.length - a.length
-  );
-
-  for (const value of longValues) {
-    const jsonEscaped = JSON.stringify(value).slice(1, -1);
-    if (jsonEscaped !== value && output.includes(jsonEscaped)) {
-      output = output.split(jsonEscaped).join(REDACTED_COOKIE_MARKER);
+  // Pass 2: standalone long cookie values (>= 8 chars), including JSON-escaped and URL-encoded forms.
+  const longVariants = new Set<string>();
+  for (const cookie of nonEmpty) {
+    if (cookie.value.length >= COOKIE_LONG_VALUE_LENGTH) {
+      for (const variant of expandEncodedValueVariants(cookie.value, true)) {
+        longVariants.add(variant);
+      }
     }
-    if (output.includes(value)) {
-      output = output.split(value).join(REDACTED_COOKIE_MARKER);
+  }
+
+  const sortedLongVariants = [...longVariants].sort((a, b) => b.length - a.length);
+  for (const variant of sortedLongVariants) {
+    if (output.includes(variant)) {
+      output = output.split(variant).join(REDACTED_COOKIE_MARKER);
     }
   }
 
   return output;
+}
+
+export function containsKnownCookie(text: string, cookies: readonly KnownCookie[]): boolean {
+  if (!text || cookies.length === 0) {
+    return false;
+  }
+
+  for (const cookie of cookies) {
+    const value = cookie.value;
+    if (typeof value !== 'string' || value.length === 0) {
+      continue;
+    }
+    const trimmedName = cookie.name.trim();
+    const valueVariants = expandEncodedValueVariants(value, true);
+
+    if (trimmedName) {
+      const nameVariants = buildCookieNameVariants(trimmedName);
+      for (const candidateName of nameVariants) {
+        for (const sep of COOKIE_PAIR_SEPARATORS) {
+          for (const candidateValue of valueVariants) {
+            if (!text.includes(`${candidateName}${sep}${candidateValue}`)) {
+              continue;
+            }
+            const pairPattern = new RegExp(
+              `(?<![A-Za-z0-9_-])${escapeRegExp(candidateName)}${escapeRegExp(sep)}${escapeRegExp(candidateValue)}`
+            );
+            if (pairPattern.test(text)) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+
+    if (value.length >= COOKIE_LONG_VALUE_LENGTH) {
+      for (const variant of valueVariants) {
+        if (text.includes(variant)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
 }
 
 export function escapeUntrustedTags(text: string): string {
@@ -173,34 +293,34 @@ export function formatToolResultWithNotes(
 
 export const TOOL_NOTES = Object.freeze({
   latestList(topic: string): ToolNote {
-    return createToolNote(`This is the latest topic list for ${topic}. Call read_topic with a topic_id to read posts inside a topic.`);
+    return createToolNote(
+      `These are titles and excerpts only. Before recommending any, read or summarize at least one promising ${topic} (\`read_topic\`), and say which ones you only saw listed.`
+    );
   },
   queryInTopic(topic: string): ToolNote {
     return createToolNote(
-      `Filtered posts inside ${topic}. To inspect other posts in the same thread, call read_topic with a page number or without a query.`
+      `These are matches inside this ${topic} only. To find what others say about it in other ${topic}s, search the forum (\`search_forum\`) too.`
     );
   },
   unnumberedHits(): ToolNote {
     return createToolNote(UNNUMBERED_HITS_NOTE);
   },
   readSavedFile(): ToolNote {
-    return createToolNote(
-      'Output exceeded the inline limit and was saved to the workspace. Use file_read with offset and length to inspect more.'
-    );
+    return createToolNote('The full result is in the workspace file named in the result; read any part with file_read(path, offset).');
   },
   explorationNudge(): ToolNote {
     return createToolNote(
-      'If this site is not built-in, inspect the page structure and consider saving a learned reader script if the user asks for site posts.'
+      'If you are working out how to read this site, stop exploring: save the reader with `script_save` and `provides` now. Otherwise carry on.'
     );
   },
   slotBroken(): ToolNote {
     return createToolNote(
-      'The saved reader script for this site failed verification and was marked broken. Fall back to reading the page directly or repair the script.'
+      "The saved reading tool for this site no longer works. Repair it before answering: fix its script with `script_update` using the script below, and don't save a second reader."
     );
   },
   pageWorldCSP(): ToolNote {
     return createToolNote(
-      'The page Content Security Policy blocked direct page-world script execution. Try isolated world or inspect DOM via read_page.'
+      "The page's Content Security Policy restricts eval or cross-origin requests in the 'page' world; retry with environment: 'isolated' unless you specifically need page JS globals."
     );
   },
   pageFeedback(report: { warningLine?: string | null; changesNote: string }): ToolNote[] {

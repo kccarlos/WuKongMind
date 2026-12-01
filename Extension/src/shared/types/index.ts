@@ -1,6 +1,7 @@
 // Barrel exports for shared WukongMind domain contracts.
 
 export type {
+  AgentCheckpoint,
   AgentImage,
   AgentRunOrigin,
   AgentRunSummary,
@@ -9,11 +10,16 @@ export type {
   AgentTokenUsage,
   ConfirmationKind,
   ConfirmationRequest,
+  ConversationRecord,
   PageContext,
   PageContextKind,
   PageFeedbackReport,
   PageStateSnapshot,
+  SavedAnswerRecord,
   SourceCitation,
+  StoredTaskRecord,
+  TaskLifecycleStatus,
+  TaskLimitsSnapshot,
   ToolCall,
   ToolDefinition,
   ToolNote,

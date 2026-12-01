@@ -1,7 +1,7 @@
 // BrowserAgent loop, tool definitions, trusted ToolNote brand, PageFeedback, and task records.
 
 import type { AgentRunStatus } from '../design/ring-state';
-import type { AIWireExchange, ProviderId } from './providers';
+import type { AIMessage, AIWireExchange, ProviderId } from './providers';
 import type { ForumShape, SiteId } from './sites';
 
 export type ToolParameterType = 'string' | 'integer' | 'number' | 'boolean' | 'array' | 'object';
@@ -63,6 +63,9 @@ export interface PageFeedbackReport {
   reasons: string[];
   urlChanged: boolean;
   isWarning: boolean;
+  warningLine?: string | null;
+  changesLine?: string;
+  changesNote?: string;
 }
 
 export interface ToolResult {
@@ -96,6 +99,7 @@ export interface SourceCitation {
   title: string;
   url: string;
   postNumber?: number;
+  cited?: boolean;
 }
 
 export interface AgentRunSummary {
@@ -143,6 +147,7 @@ export interface PageContext {
   host: string;
   kind: PageContextKind;
   siteId?: SiteId;
+  siteUrl?: string;
   siteName?: string;
   topicId?: string;
   isFollowing?: boolean;
@@ -175,4 +180,88 @@ export interface AgentTaskRecord {
   wireExchanges?: AIWireExchange[];
   createdAt: string;
   updatedAt: string;
+}
+
+export type TaskLifecycleStatus = 'queued' | 'running' | 'waiting_user_action' | 'completed' | 'failed' | 'cancelled';
+
+export interface TaskLimitsSnapshot {
+  browserAgentMaxSteps: number;
+  browserAgentTruncationLimit: number;
+  agentMaxTopicReads: number;
+  agentReadLimit: number;
+  forumContextLimit: number;
+  summaryBatchLimit: number;
+  agentConfirmBeforeWrites: boolean;
+  agentSaveScriptsWithoutAsking: boolean;
+  agentShareCookieValues: boolean;
+  agentPageToolsEnabled: boolean;
+  developerMode: boolean;
+}
+
+export interface AgentCheckpoint {
+  messages: AIMessage[];
+  stepCount: number;
+  usage: AgentTokenUsage;
+  pendingToolCall?: ToolCall;
+  resolvedDecision?: {
+    requestId: string;
+    allow: boolean;
+  };
+}
+
+export interface StoredTaskRecord {
+  id: string;
+  conversationId: string;
+  resourceKey: string;
+  clientRequestId?: string;
+  tabId?: number;
+  status: TaskLifecycleStatus;
+  phase: string;
+  statusText: string;
+  limits: TaskLimitsSnapshot;
+  summary: AgentRunSummary;
+  steps: AgentTaskStepRecord[];
+  wireExchanges?: AIWireExchange[];
+  checkpoint?: AgentCheckpoint;
+  pendingRequestId?: string;
+  cookiesScrubbed: boolean;
+  touchedHosts: string[];
+  exportTrace?: unknown;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+  startedAt: number;
+  completedAt: number;
+  [key: string]: unknown;
+}
+
+export interface ConversationRecord {
+  id: string;
+  tabId?: number;
+  pageUrl?: string;
+  pageTitle?: string;
+  host?: string;
+  lastContextUrl?: string;
+  messages: AIMessage[];
+  lastTaskId?: string;
+  createdAt: number;
+  updatedAt: number;
+  [key: string]: unknown;
+}
+
+export interface SavedAnswerRecord {
+  id: string;
+  taskId: string;
+  conversationId?: string;
+  host: string;
+  siteUrl: string;
+  pageUrl?: string;
+  pageTitle?: string;
+  prompt: string;
+  answer: string;
+  sources: SourceCitation[];
+  providerId?: ProviderId;
+  modelId?: string;
+  createdAt: number;
+  [key: string]: unknown;
 }

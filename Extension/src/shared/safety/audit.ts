@@ -47,7 +47,7 @@ export function clipAuditText(text: string, limit: number): string {
   return text.length <= limit ? text : text.slice(0, limit);
 }
 
-export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[]): string {
+export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
   if (!rawUrl) {
     return rawUrl;
   }
@@ -94,7 +94,11 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
   }
 
   output = output.replace(PARTIAL_URL_SECRET_PARAM, '$1[REDACTED]');
-  return redactSecrets(output, secrets, { scrubPatterns: true });
+  output = redactSecrets(output, secrets, { scrubPatterns: true });
+  if (cookies && cookies.length > 0) {
+    output = redactCookieValues(output, cookies, false);
+  }
+  return output;
 }
 
 export function redactAuditText(text: string, options?: { secrets?: readonly string[]; cookies?: readonly KnownCookie[] }): string {
@@ -112,7 +116,11 @@ export function redactAuditText(text: string, options?: { secrets?: readonly str
   return output;
 }
 
-function tryExtractHttpRequestMeta(argumentsJson: string, secrets?: readonly string[]): { url?: string; method?: string } {
+function tryExtractHttpRequestMeta(
+  argumentsJson: string,
+  secrets?: readonly string[],
+  cookies?: readonly KnownCookie[]
+): { url?: string; method?: string } {
   try {
     const parsed = JSON.parse(argumentsJson) as unknown;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
@@ -122,7 +130,7 @@ function tryExtractHttpRequestMeta(argumentsJson: string, secrets?: readonly str
     const rawUrl = typeof record.url === 'string' ? record.url.trim() : '';
     const rawMethod = typeof record.method === 'string' ? record.method.trim() : '';
     return {
-      ...(rawUrl ? { url: redactUrlQuerySecrets(rawUrl, secrets) } : {}),
+      ...(rawUrl ? { url: redactUrlQuerySecrets(rawUrl, secrets, cookies) } : {}),
       method: (rawMethod || 'GET').toUpperCase()
     };
   } catch {
@@ -171,7 +179,7 @@ export function createStepAuditEntry(input: {
   cookies?: readonly KnownCookie[];
 }): AuditLogEntry {
   const now = input.time ?? new Date();
-  const httpMeta = input.tool === 'http_request' ? tryExtractHttpRequestMeta(input.argumentsJson, input.secrets) : {};
+  const httpMeta = input.tool === 'http_request' ? tryExtractHttpRequestMeta(input.argumentsJson, input.secrets, input.cookies) : {};
   return {
     id: nextAuditId(now),
     kind: 'step',
@@ -194,9 +202,14 @@ export function createStepAuditEntry(input: {
     ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
     ...(input.savedPath ? { savedPath: input.savedPath } : {}),
     ...(input.warning
-      ? { warning: clipAuditText(redactAuditText(input.warning, { secrets: input.secrets }), AUDIT_LIMITS.maxSummaryChars) }
+      ? {
+          warning: clipAuditText(
+            redactAuditText(input.warning, { secrets: input.secrets, cookies: input.cookies }),
+            AUDIT_LIMITS.maxSummaryChars
+          )
+        }
       : {}),
-    ...(input.pageUrl ? { pageUrl: redactUrlQuerySecrets(input.pageUrl, input.secrets) } : {}),
+    ...(input.pageUrl ? { pageUrl: redactUrlQuerySecrets(input.pageUrl, input.secrets, input.cookies) } : {}),
     ...(httpMeta.url ? { url: httpMeta.url } : {}),
     ...(httpMeta.method ? { method: httpMeta.method } : {})
   };
@@ -208,6 +221,7 @@ export function createFetchAuditEntry(input: {
   pageUrl?: string;
   time?: Date;
   secrets?: readonly string[];
+  cookies?: readonly KnownCookie[];
 }): AuditLogEntry {
   const now = input.time ?? new Date();
   return {
@@ -219,8 +233,8 @@ export function createFetchAuditEntry(input: {
     taskId: input.taskId,
     tool: 'wukong.fetch',
     method: 'GET',
-    url: redactUrlQuerySecrets(input.url, input.secrets),
-    ...(input.pageUrl ? { pageUrl: redactUrlQuerySecrets(input.pageUrl, input.secrets) } : {})
+    url: redactUrlQuerySecrets(input.url, input.secrets, input.cookies),
+    ...(input.pageUrl ? { pageUrl: redactUrlQuerySecrets(input.pageUrl, input.secrets, input.cookies) } : {})
   };
 }
 
@@ -231,6 +245,7 @@ export function createConfirmAuditEntry(input: {
   answer: string;
   time?: Date;
   secrets?: readonly string[];
+  cookies?: readonly KnownCookie[];
 }): AuditLogEntry {
   const now = input.time ?? new Date();
   return {
@@ -240,9 +255,12 @@ export function createConfirmAuditEntry(input: {
     time: now.toISOString(),
     dayKey: formatAuditDayKey(now),
     taskId: input.taskId,
-    tool: input.tool,
-    question: clipAuditText(redactAuditText(input.question, { secrets: input.secrets }), AUDIT_LIMITS.maxSummaryChars),
-    answer: clipAuditText(redactAuditText(input.answer, { secrets: input.secrets }), AUDIT_LIMITS.maxSummaryChars)
+    tool: redactAuditText(input.tool, { secrets: input.secrets, cookies: input.cookies }),
+    question: clipAuditText(
+      redactAuditText(input.question, { secrets: input.secrets, cookies: input.cookies }),
+      AUDIT_LIMITS.maxSummaryChars
+    ),
+    answer: clipAuditText(redactAuditText(input.answer, { secrets: input.secrets, cookies: input.cookies }), AUDIT_LIMITS.maxSummaryChars)
   };
 }
 

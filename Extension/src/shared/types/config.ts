@@ -1,5 +1,6 @@
 // Extension configuration, storage key constants, safe 1.6.x defaults, and session state contracts.
 
+import type { ConfirmationKind } from './agent';
 import type { FavoriteModel, ModelInfo, ModelRole, ModelSelection, ProviderId } from './providers';
 import type { ProviderConsentRecord } from './safety';
 import type { VoiceProviderId, VoiceSettings } from './voice';
@@ -134,10 +135,22 @@ export interface ModelCatalogCacheEntry<T = ModelInfo> {
 export interface PendingConfirmationState {
   requestId: string;
   taskId: string;
+  taskIds?: string[];
   toolName: string;
   title: string;
   detail: string;
   createdAt: string;
+  entryType?: 'confirmation' | 'consent';
+  kind?: ConfirmationKind;
+  pageUrl?: string;
+  targetUrl?: string;
+  argumentsPreview?: string;
+  providerId?: ProviderId;
+  baseUrl?: string;
+  role?: ModelRole;
+  reason?: string;
+  queueOrder?: number;
+  displayed?: boolean;
 }
 
 export interface ActiveVoiceSessionState {
