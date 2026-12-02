@@ -7,11 +7,146 @@
   <title data-i18n="onboarding.title">Welcome to WukongMind</title>
 </head>
 <body>
-  <main id="onboarding-app" class="wk-page" data-testid="onboarding-root">
-    <header class="wk-header">
-      <h1 class="wk-type-large-title" data-i18n="onboarding.heading">Welcome to WukongMind</h1>
-    </header>
-    <p class="wk-type-body" data-i18n="onboarding.subtitle">Ask anything about the page you are reading, summarize discussions, or save changes as site scripts.</p>
+  <main id="onboarding-app" class="wk-page wk-onboarding-page" data-testid="onboarding-root">
+    <div class="wk-onboarding-shell">
+      <section class="wk-onboarding-hero" aria-labelledby="onboarding-heading">
+        <div class="wk-onboarding-hero-copy">
+          <div class="wk-onboarding-brand">
+            <svg
+              class="wk-onboarding-mark"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 1024 1024"
+              width="36"
+              height="36"
+              aria-hidden="true"
+            >
+              <clipPath id="wk-mark-c">
+                <rect width="1024" height="1024" rx="230"></rect>
+              </clipPath>
+              <g clip-path="url(#wk-mark-c)">
+                <rect width="512" height="1024" fill="#1a1612"></rect>
+                <rect x="512" width="512" height="1024" fill="#e0b040"></rect>
+                <clipPath id="wk-mark-l">
+                  <rect width="512" height="1024"></rect>
+                </clipPath>
+                <clipPath id="wk-mark-r">
+                  <rect x="512" width="512" height="1024"></rect>
+                </clipPath>
+                <g clip-path="url(#wk-mark-l)">
+                  <circle cx="512" cy="512" r="130" fill="none" stroke="#e0b040" stroke-width="28"></circle>
+                  <circle cx="512" cy="512" r="235" fill="none" stroke="#e0b040" stroke-width="28"></circle>
+                  <circle cx="512" cy="512" r="340" fill="none" stroke="#e0b040" stroke-width="28"></circle>
+                </g>
+                <g clip-path="url(#wk-mark-r)">
+                  <circle cx="512" cy="512" r="130" fill="none" stroke="#1a1612" stroke-width="28"></circle>
+                  <circle cx="512" cy="512" r="235" fill="none" stroke="#1a1612" stroke-width="28"></circle>
+                  <circle cx="512" cy="512" r="340" fill="none" stroke="#1a1612" stroke-width="28"></circle>
+                </g>
+              </g>
+            </svg>
+            <h1 id="onboarding-heading" class="wk-type-large-title" data-i18n="onboarding.heading">
+              Welcome to WukongMind
+            </h1>
+          </div>
+          <p class="wk-type-body wk-onboarding-subtitle" data-i18n="onboarding.subtitle">
+            Ask anything about the page you are reading, summarize discussions, or save changes as site scripts.
+          </p>
+        </div>
+        <img
+          id="onboarding-mascot"
+          class="wk-onboarding-mascot"
+          src="/brand/wave.svg"
+          width="120"
+          height="120"
+          alt=""
+          aria-hidden="true"
+        >
+      </section>
+
+      <ul class="wk-onboarding-values">
+        <li class="wk-card wk-onboarding-value-item">
+          <p class="wk-type-subheadline" data-i18n="onboarding.value.ask">
+            One input box on every page. Ask questions, follow discussions, or automate site tasks.
+          </p>
+        </li>
+        <li class="wk-card wk-onboarding-value-item">
+          <p class="wk-type-subheadline" data-i18n="onboarding.value.summarize">
+            Bring your own AI provider, run local models, or use Chrome Built-in AI.
+          </p>
+        </li>
+        <li class="wk-card wk-onboarding-value-item">
+          <p class="wk-type-subheadline" data-i18n="onboarding.value.scripts">
+            Save recurring page fixes as transparent site scripts you always control.
+          </p>
+        </li>
+      </ul>
+
+      <section class="wk-card wk-onboarding-terms" aria-labelledby="onboarding-terms-heading">
+        <div class="wk-onboarding-terms-header">
+          <h2 id="onboarding-terms-heading" class="wk-type-headline" data-i18n="onboarding.termsHeading">
+            Terms of Use
+          </h2>
+          <span class="wk-seal wk-seal-gold" data-i18n="onboarding.termsVersion">Version 1</span>
+        </div>
+
+        <p class="wk-type-subheadline wk-onboarding-terms-intro" data-i18n="onboarding.termsBody">
+          WukongMind sends page content only to the AI provider you choose and only when you ask. Review AI outputs before acting on them.
+        </p>
+
+        <ul class="wk-onboarding-terms-list">
+          <li class="wk-type-footnote" data-i18n="onboarding.termsPoint.ownership">
+            Websites and their content belong to their respective owners and communities.
+          </li>
+          <li class="wk-type-footnote" data-i18n="onboarding.termsPoint.conduct">
+            Zero tolerance for objectionable or abusive content, including harassment, hate speech, sexual exploitation, violence, or illegal activity.
+          </li>
+          <li class="wk-type-footnote" data-i18n="onboarding.termsPoint.reporting">
+            You can report problematic AI answers or summaries directly from the conversation.
+          </li>
+          <li class="wk-type-footnote" data-i18n="onboarding.termsPoint.disclaimers">
+            AI responses can be inaccurate and scripts run with your approval. Verify important details against the source.
+          </li>
+          <li class="wk-type-footnote" data-i18n="onboarding.termsPoint.privacy">
+            API keys stay on your device. WukongMind is provided without warranty.
+          </li>
+        </ul>
+
+        <p class="wk-type-footnote wk-onboarding-notice" data-i18n="onboarding.termsNotice">
+          By selecting I agree, you accept WukongMind Terms of Use v1.
+        </p>
+
+        <div class="wk-onboarding-actions">
+          <button
+            id="terms-accept-btn"
+            type="button"
+            class="wk-btn wk-btn-primary"
+            data-testid="terms-accept-btn"
+            data-i18n="onboarding.termsAccept"
+          >
+            I agree
+          </button>
+
+          <button
+            id="open-sidepanel-btn"
+            type="button"
+            class="wk-btn wk-btn-secondary"
+            data-testid="open-sidepanel-btn"
+            data-i18n="onboarding.openSidePanel"
+            disabled
+          >
+            Open Side Panel
+          </button>
+        </div>
+
+        <p
+          id="onboarding-status"
+          class="wk-banner wk-onboarding-status"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
+      </section>
+    </div>
   </main>
   <script type="module" src="./onboarding.ts"></script>
 </body>

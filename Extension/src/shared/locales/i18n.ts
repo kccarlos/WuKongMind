@@ -25,7 +25,7 @@ const PLACEHOLDER_REGEX = /\{([a-zA-Z0-9_]+)\}/g;
 let preferredLocale: SupportedLocale | null = null;
 let cachedAutoLocale: SupportedLocale | null = null;
 
-export function resolveLocale(language?: string | null): SupportedLocale {
+export function resolveLocale(language?: unknown): SupportedLocale {
   if (typeof language !== 'string') {
     return 'en';
   }
@@ -43,15 +43,22 @@ export function resolveLocale(language?: string | null): SupportedLocale {
 }
 
 function detectBrowserLocale(): SupportedLocale {
-  const chromeUiLanguage = (globalThis as { chrome?: { i18n?: { getUILanguage?: () => string } } }).chrome?.i18n?.getUILanguage?.();
-
-  if (typeof chromeUiLanguage === 'string' && chromeUiLanguage.trim()) {
-    return resolveLocale(chromeUiLanguage);
+  try {
+    const chromeUiLanguage = (globalThis as { chrome?: { i18n?: { getUILanguage?: () => string } } }).chrome?.i18n?.getUILanguage?.();
+    if (typeof chromeUiLanguage === 'string' && chromeUiLanguage.trim()) {
+      return resolveLocale(chromeUiLanguage);
+    }
+  } catch {
+    // Ignore invalidated MV3 extension context errors and fall back to navigator.language.
   }
 
-  const navLang = (globalThis as { navigator?: { language?: string } }).navigator?.language;
-  if (typeof navLang === 'string' && navLang.trim()) {
-    return resolveLocale(navLang);
+  try {
+    const navLang = (globalThis as { navigator?: { language?: string } }).navigator?.language;
+    if (typeof navLang === 'string' && navLang.trim()) {
+      return resolveLocale(navLang);
+    }
+  } catch {
+    // Ignore inaccessible navigator.language getters and fall back to 'en'.
   }
 
   return 'en';
@@ -73,7 +80,7 @@ export function setLocale(locale: LocalePreference | null): void {
     cachedAutoLocale = null;
     return;
   }
-  if (Object.hasOwn(LOCALES, locale)) {
+  if (typeof locale === 'string' && Object.hasOwn(LOCALES, locale)) {
     preferredLocale = locale;
     return;
   }
@@ -139,6 +146,18 @@ function localizeTextElement(el: Element, locale: SupportedLocale): void {
   el.textContent = t(key, undefined, locale);
 }
 
+const SAFE_I18N_ATTRS = new Set([
+  'aria-label',
+  'aria-description',
+  'aria-placeholder',
+  'aria-roledescription',
+  'aria-valuetext',
+  'title',
+  'placeholder',
+  'alt',
+  'label'
+]);
+
 function localizeAttrElement(el: Element, locale: SupportedLocale): void {
   const rawSpec = el.getAttribute('data-i18n-attr');
   if (!rawSpec) {
@@ -158,11 +177,12 @@ function localizeAttrElement(el: Element, locale: SupportedLocale): void {
     if (!attrName || !key) {
       continue;
     }
-    // Never allow unsafe event handler attributes or HTML sink attributes via data-i18n-attr.
-    if (/^on/i.test(attrName) || attrName.toLowerCase() === 'srcdoc') {
+    const normalizedAttr = attrName.toLowerCase();
+    // Strictly allowlist safe text and accessibility attributes (blocks URL/CSS/event sinks and invalid names).
+    if (!SAFE_I18N_ATTRS.has(normalizedAttr)) {
       continue;
     }
-    el.setAttribute(attrName, t(key, undefined, locale));
+    el.setAttribute(normalizedAttr, t(key, undefined, locale));
   }
 }
 

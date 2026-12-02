@@ -6,6 +6,7 @@
 import '../shared/design/tokens.css';
 import '../shared/design/base.css';
 import './mic-permission.css';
+import { hydrateSurfaceThemeAndLocale } from '@/shared/design/theme';
 import { localizeDocument, t } from '@/shared/locales/i18n';
 
 export const MIC_PERMISSION_BROADCAST_CHANNEL = 'wukongmind-mic-permission';
@@ -36,22 +37,26 @@ export interface MicPermissionController {
 }
 
 function defaultGetUserMedia(constraints: MediaStreamConstraints): Promise<MicPermissionStreamLike> {
-  if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-    return Promise.reject(new DOMException('Microphone API is unavailable.', 'NotSupportedError'));
+  try {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      return Promise.reject(new DOMException('Microphone API is unavailable.', 'NotSupportedError'));
+    }
+    return navigator.mediaDevices.getUserMedia(constraints);
+  } catch (error: unknown) {
+    return Promise.reject(error);
   }
-  return navigator.mediaDevices.getUserMedia(constraints);
 }
 
 async function defaultSendMessage(message: unknown): Promise<void> {
-  const runtime = (globalThis as unknown as { chrome?: { runtime?: { sendMessage?: (msg: unknown) => Promise<unknown> } } }).chrome
-    ?.runtime;
-  if (!runtime || typeof runtime.sendMessage !== 'function') {
-    return;
-  }
   try {
+    const runtime = (globalThis as unknown as { chrome?: { runtime?: { sendMessage?: (msg: unknown) => Promise<unknown> } } }).chrome
+      ?.runtime;
+    if (!runtime || typeof runtime.sendMessage !== 'function') {
+      return;
+    }
     await runtime.sendMessage(message);
   } catch {
-    // No active receiver is expected when opened directly or in standalone tab tests.
+    // No active receiver or invalidated context is expected when opened directly or in standalone tab tests.
   }
 }
 
@@ -60,10 +65,10 @@ function defaultPostBroadcast(message: {
   readonly granted: boolean;
   readonly error?: string;
 }): void {
-  if (typeof BroadcastChannel !== 'function') {
-    return;
-  }
   try {
+    if (typeof BroadcastChannel !== 'function') {
+      return;
+    }
     const channel = new BroadcastChannel(MIC_PERMISSION_BROADCAST_CHANNEL);
     channel.postMessage(message);
     channel.close();
@@ -73,31 +78,35 @@ function defaultPostBroadcast(message: {
 }
 
 async function defaultCloseTab(): Promise<void> {
-  const tabsApi = (
-    globalThis as unknown as {
-      chrome?: {
-        tabs?: {
-          getCurrent?: () => Promise<{ id?: number } | undefined>;
-          remove?: (tabId: number) => Promise<void>;
+  try {
+    const tabsApi = (
+      globalThis as unknown as {
+        chrome?: {
+          tabs?: {
+            getCurrent?: () => Promise<{ id?: number } | undefined>;
+            remove?: (tabId: number) => Promise<void>;
+          };
         };
-      };
-    }
-  ).chrome?.tabs;
+      }
+    ).chrome?.tabs;
 
-  if (tabsApi && typeof tabsApi.getCurrent === 'function' && typeof tabsApi.remove === 'function') {
-    try {
+    if (tabsApi && typeof tabsApi.getCurrent === 'function' && typeof tabsApi.remove === 'function') {
       const current = await tabsApi.getCurrent();
       if (current?.id !== undefined) {
         await tabsApi.remove(current.id);
         return;
       }
-    } catch {
-      // Fall back to globalThis.close() below.
     }
+  } catch {
+    // Fall back to globalThis.close() below when the extension context is invalidated.
   }
 
-  if (typeof globalThis.close === 'function') {
-    globalThis.close();
+  try {
+    if (typeof globalThis.close === 'function') {
+      globalThis.close();
+    }
+  } catch {
+    // Ignore restricted window.close() environments.
   }
 }
 
@@ -114,14 +123,29 @@ function extractErrorName(error: unknown): string {
 export function initMicPermission(doc: Document = document, deps: MicPermissionDeps = {}): MicPermissionController {
   doc.documentElement.dataset.surface = 'mic-permission';
 
-  const rawSearch = deps.search ?? (typeof globalThis.location !== 'undefined' ? globalThis.location.search : '');
-  const params = new URLSearchParams(rawSearch);
-  const theme = params.get('theme');
-  if (theme === 'light' || theme === 'dark') {
-    doc.documentElement.dataset.theme = theme;
-  }
-
   localizeDocument(doc);
+
+  const abortController = new AbortController();
+  let destroyed = false;
+  let disposeTheme: (() => void) | null = null;
+
+  const startHydration = async (): Promise<void> => {
+    try {
+      const dispose = await hydrateSurfaceThemeAndLocale({
+        search: deps.search,
+        doc,
+        signal: abortController.signal
+      });
+      if (destroyed) {
+        dispose();
+        return;
+      }
+      disposeTheme = dispose;
+    } catch {
+      // Ignore theme/locale hydration errors in invalidated MV3 contexts.
+    }
+  };
+  void startHydration();
 
   const statusEl = doc.getElementById('mic-status');
   const grantBtn = doc.getElementById('mic-grant-btn') as HTMLButtonElement | null;
@@ -183,6 +207,7 @@ export function initMicPermission(doc: Document = document, deps: MicPermissionD
     }
     if (statusEl) {
       statusEl.dataset.state = 'requesting';
+      statusEl.setAttribute('data-i18n', 'common.loading');
       statusEl.textContent = t('common.loading');
     }
     setRingState('working');
@@ -195,6 +220,7 @@ export function initMicPermission(doc: Document = document, deps: MicPermissionD
       stream = null;
       if (statusEl) {
         statusEl.dataset.state = 'granted';
+        statusEl.setAttribute('data-i18n', 'micPermission.granted');
         statusEl.textContent = t('micPermission.granted');
       }
       if (grantBtn) {
@@ -211,11 +237,13 @@ export function initMicPermission(doc: Document = document, deps: MicPermissionD
       const errorName = extractErrorName(error);
       if (statusEl) {
         statusEl.dataset.state = 'denied';
+        statusEl.setAttribute('data-i18n', 'micPermission.denied');
         statusEl.textContent = t('micPermission.denied');
       }
       if (grantBtn) {
         grantBtn.hidden = false;
         grantBtn.disabled = false;
+        grantBtn.setAttribute('data-i18n', 'common.retry');
         grantBtn.textContent = t('common.retry');
       }
       setRingState('failed');
@@ -228,24 +256,42 @@ export function initMicPermission(doc: Document = document, deps: MicPermissionD
   };
 
   const onGrantClick = (): void => {
-    void requestPermission();
+    void (async (): Promise<void> => {
+      try {
+        await requestPermission();
+      } catch {
+        // requestPermission handles expected errors internally.
+      }
+    })();
   };
 
   const onCloseClick = (): void => {
-    void closeTab();
+    void (async (): Promise<void> => {
+      try {
+        await closeTab();
+      } catch {
+        // Never surface unhandled rejections from custom or invalidated closeTab().
+      }
+    })();
   };
 
   grantBtn?.addEventListener('click', onGrantClick);
   closeBtn?.addEventListener('click', onCloseClick);
 
   const destroy = (): void => {
+    destroyed = true;
+    abortController.abort();
     grantBtn?.removeEventListener('click', onGrantClick);
     closeBtn?.removeEventListener('click', onCloseClick);
+    if (disposeTheme) {
+      disposeTheme();
+      disposeTheme = null;
+    }
   };
 
   return { requestPermission, destroy };
 }
 
-if (typeof document !== 'undefined') {
+if (typeof document !== 'undefined' && document.querySelector('[data-testid="mic-permission-root"]') !== null) {
   initMicPermission();
 }

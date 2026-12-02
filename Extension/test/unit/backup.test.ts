@@ -835,4 +835,45 @@ describe('JSON Backup export & import', () => {
       await db.close();
     }
   });
+
+  it('M6c dual-schema: exports top-level version/general/safety aliases alongside canonical schemaVersion/sync without secrets and validates on re-import', async () => {
+    await seedSource();
+
+    const exported = await exportBackup({ configStore: source.configStore, db: source.db });
+    expect(exported.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
+    expect(exported.version).toBe(BACKUP_SCHEMA_VERSION);
+    expect(exported.includesSecrets).toBe(false);
+    expect(exported.general).toEqual(exported.sync.wk_sync_general);
+    expect(exported.safety).toEqual(exported.sync.wk_sync_safety);
+    expect(exported.general).not.toBe(exported.sync.wk_sync_general);
+    expect(exported.safety).not.toBe(exported.sync.wk_sync_safety);
+    expect(JSON.stringify(exported)).not.toContain('sk-super-secret-source');
+
+    // Clean round-trip re-import of the dual-schema payload
+    const parsed = JSON.parse(JSON.stringify(exported)) as Record<string, unknown>;
+    const validation = validateBackupPayload(parsed);
+    expect(validation.valid).toBe(true);
+    await importBackup({ configStore: target.configStore, db: target.db }, parsed, { mode: 'replace' });
+    const loaded = await target.configStore.loadConfig();
+    expect(loaded.general).toMatchObject({ locale: 'zh-TW', theme: 'dark', developerMode: true });
+    expect(loaded.safety).toMatchObject({ agentConfirmBeforeWrites: true, browserAgentMaxSteps: 40 });
+
+    // Conflicting version alias or non-object general/safety aliases MUST be rejected without mutating target
+    const badVersion = { ...parsed, version: 99 };
+    expect(validateBackupPayload(badVersion).valid).toBe(false);
+    await expect(importBackup({ configStore: target.configStore, db: target.db }, badVersion)).rejects.toThrow(BackupValidationError);
+
+    const badGeneral = { ...parsed, general: 'corrupt' };
+    expect(validateBackupPayload(badGeneral).valid).toBe(false);
+
+    const badSafety = { ...parsed, safety: ['bad'] };
+    expect(validateBackupPayload(badSafety).valid).toBe(false);
+
+    // Prototype pollution inside top-level aliases is stripped cleanly
+    const pollutedAlias = JSON.parse(
+      '{"schemaVersion":1,"version":1,"exportedAt":"2026-12-01T00:00:00Z","general":{"__proto__":{"pollutedAlias":true}},"safety":{"constructor":{"prototype":{"pollutedAlias":true}}},"sync":{"wk_sync_general":{"locale":"en"}},"stores":{}}'
+    );
+    expect(validateBackupPayload(pollutedAlias).valid).toBe(true);
+    expect(({} as Record<string, unknown>).pollutedAlias).toBeUndefined();
+  });
 });

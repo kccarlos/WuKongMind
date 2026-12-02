@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-surface="sidepanel">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,14 +7,55 @@
   <title data-i18n="app.name">WukongMind</title>
 </head>
 <body>
-  <main id="app" class="wk-page" data-testid="sidepanel-root">
-    <header class="wk-header">
-      <span class="wk-ring" data-testid="gold-ring" data-state="idle" aria-hidden="true"></span>
-      <h1 class="wk-type-headline" data-i18n="app.name">WukongMind</h1>
+  <main id="app" class="wk-page wk-sidepanel" data-testid="sidepanel-root">
+    <header class="wk-header wk-sp-header">
+      <div class="wk-sp-brand">
+        <span id="gold-ring" class="wk-ring" data-testid="gold-ring" data-state="idle" role="status" data-i18n-attr="aria-label:app.name"></span>
+        <h1 class="wk-type-headline" data-i18n="app.name">WukongMind</h1>
+      </div>
+      <div class="wk-sp-header-actions">
+        <button id="this-page-btn" type="button" class="wk-seal wk-seal-ink wk-header-seal-btn" data-testid="this-page-btn" data-i18n="sidepanel.thisPage">This page</button>
+        <button id="history-btn" type="button" class="wk-btn wk-btn-quiet wk-btn-icon" data-testid="history-btn" data-i18n-attr="aria-label:sidepanel.history;title:sidepanel.history"></button>
+        <button id="settings-btn" type="button" class="wk-btn wk-btn-quiet wk-btn-icon" data-testid="settings-btn" data-i18n-attr="aria-label:sidepanel.settings;title:sidepanel.settings"></button>
+        <button id="overflow-menu-btn" type="button" class="wk-btn wk-btn-quiet wk-btn-icon" data-testid="overflow-menu-btn" data-i18n-attr="aria-label:sidepanel.menu;title:sidepanel.menu"></button>
+      </div>
     </header>
-    <section class="wk-conversation" data-testid="conversation-list">
-      <p id="status" class="wk-type-footnote" role="status" aria-live="polite" data-i18n="sidepanel.status.ready">Ready.</p>
+
+    <div id="overflow-menu" class="wk-popover wk-overflow-menu" popover="auto"></div>
+    <div id="this-page-popover" class="wk-popover wk-this-page-popover" popover="auto" data-testid="this-page-popover"></div>
+
+    <div id="notices-slot" class="wk-notices-slot"></div>
+
+    <section id="conversation-list" class="wk-conversation" data-testid="conversation-list">
+      <p id="status" class="wk-type-footnote wk-status-line" role="status" aria-live="polite" data-i18n="sidepanel.status.ready">Ready.</p>
+      <div id="empty-state" class="wk-empty-state">
+        <img id="empty-mascot" class="wk-empty-mascot" src="/brand/wave.svg" width="120" height="120" alt="WukongMind waving" data-i18n-attr="alt:mascot.alt.wave" data-mascot="wave">
+        <p class="wk-type-headline" data-i18n="sidepanel.empty.heading">Ask anything about this page</p>
+        <p class="wk-type-footnote wk-muted" data-i18n="sidepanel.empty.body">Summarize discussions, search a site, or save page changes as scripts.</p>
+      </div>
+      <div id="messages-slot" class="wk-messages-slot"></div>
+      <section id="confirmation-card" data-testid="confirmation-card" hidden></section>
+      <section id="listen-row" data-testid="listen-row" hidden></section>
     </section>
+
+    <footer id="composer-dock" class="wk-composer-dock">
+      <section id="voice-overlay" data-testid="voice-overlay" hidden></section>
+      <section id="suggestion-row" class="wk-suggestions" data-testid="suggestion-row"></section>
+      <div id="composer-host" class="wk-composer-host"></div>
+    </footer>
+
+    <div id="undo-toast" role="status" aria-live="polite" data-toast="undo" hidden></div>
+
+    <aside id="history-drawer" class="wk-drawer" hidden></aside>
+    <aside id="site-inspector-drawer" class="wk-drawer" hidden></aside>
+    <aside id="settings-drawer" class="wk-drawer wk-settings-drawer" hidden></aside>
+
+    <dialog id="consent-dialog" data-testid="consent-dialog"></dialog>
+    <dialog id="script-review-sheet" data-testid="script-review-sheet"></dialog>
+    <dialog id="report-dialog" data-testid="report-dialog"></dialog>
+    <dialog id="wire-modal" data-testid="wire-modal"></dialog>
+    <dialog id="tool-trial-dialog" data-testid="tool-trial-dialog"></dialog>
+    <dialog id="task-export-dialog" data-testid="task-export-dialog"></dialog>
   </main>
   <script type="module" src="./sidepanel.ts"></script>
 </body>

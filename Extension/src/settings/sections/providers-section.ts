@@ -1,0 +1,671 @@
+// Section 2: Providers (`id="section-providers"`, `data-section="providers"`).
+// Covers all 12 provider IDs, password API key + Show/Hide + Clear key (local-only), strict Base URL validation,
+// Vertex AI fields, Chrome Built-in AI availability probe, live catalog refresh + Favorite pin, consent reset, and Save settings.
+// Layer: settings (zero background/sidepanel imports, zero .then() chains).
+
+import { checkBuiltInAvailability } from '@/services/ai/builtin-ai';
+import type { ModelCatalogResult } from '@/services/ai/model-catalog';
+import { t } from '@/shared/locales/i18n';
+import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
+import type { BuiltInAIAvailability, BuiltInAIStatus, ModelInfo, ProviderId, ProviderSecrets, PublicConfigSnapshot } from '@/shared/types';
+import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
+import { type SettingsContext, type SettingsSectionHandle, validateHttpBaseUrl } from '../types';
+
+export interface ProviderSecretEditPlan {
+  readonly valid: boolean;
+  readonly providerId: ProviderId;
+  readonly secretPatch: ProviderSecrets | null;
+}
+
+export interface ProvidersSectionHandle extends SettingsSectionHandle {
+  validateAndReadSecretEdit(): ProviderSecretEditPlan;
+  markSavedFeedback(ok: boolean, detail?: string): void;
+  refreshDiscoveredFavorites(): void;
+}
+
+function isProviderId(value: string): value is ProviderId {
+  return (PROVIDER_IDS as readonly string[]).includes(value);
+}
+
+function builtinAvailabilityLabel(status: BuiltInAIAvailability): string {
+  switch (status) {
+    case 'available':
+      return t('settings.builtin.available');
+    case 'downloadable':
+      return t('settings.builtin.downloadable');
+    case 'downloading':
+      return t('settings.builtin.downloading');
+    case 'unavailable':
+      return t('settings.builtin.unavailable');
+  }
+}
+
+export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHandle {
+  const { doc } = ctx;
+
+  const section = doc.createElement('section');
+  section.id = 'section-providers';
+  section.dataset.section = 'providers';
+  section.className = 'wk-settings-section';
+  section.setAttribute('aria-labelledby', 'wk-heading-providers');
+
+  const head = doc.createElement('div');
+  head.className = 'wk-settings-section-head';
+  const heading = doc.createElement('h2');
+  heading.id = 'wk-heading-providers';
+  heading.className = 'wk-type-headline';
+  head.appendChild(heading);
+  section.appendChild(head);
+
+  // Provider select (all 12 IDs)
+  const providerField = doc.createElement('div');
+  providerField.className = 'wk-field';
+  const providerLabel = doc.createElement('label');
+  providerLabel.className = 'wk-field-label';
+  providerLabel.htmlFor = 'wk-provider-select';
+  const providerSelect = doc.createElement('select');
+  providerSelect.id = 'wk-provider-select';
+  providerSelect.name = 'providerId';
+  providerSelect.className = 'wk-select';
+  providerSelect.setAttribute('data-testid', 'provider-select');
+  for (const pid of PROVIDER_IDS) {
+    const opt = doc.createElement('option');
+    opt.value = pid;
+    opt.textContent = PROVIDER_DEFAULTS[pid].displayName;
+    providerSelect.appendChild(opt);
+  }
+  providerSelect.value = 'openai';
+  providerField.append(providerLabel, providerSelect);
+  section.appendChild(providerField);
+
+  // API key input (type="password", Show/Hide toggle, Clear key button, status hint)
+  const apiKeyField = doc.createElement('div');
+  apiKeyField.className = 'wk-field';
+  const apiKeyLabel = doc.createElement('label');
+  apiKeyLabel.className = 'wk-field-label';
+  apiKeyLabel.htmlFor = 'wk-api-key-input';
+
+  const apiKeyRow = doc.createElement('div');
+  apiKeyRow.className = 'wk-input-row';
+
+  const apiKeyInput = doc.createElement('input');
+  apiKeyInput.id = 'wk-api-key-input';
+  apiKeyInput.name = 'apiKey';
+  apiKeyInput.type = 'password';
+  apiKeyInput.className = 'wk-input';
+  apiKeyInput.setAttribute('data-testid', 'api-key-input');
+  apiKeyInput.setAttribute('autocorrect', 'off');
+  apiKeyInput.setAttribute('autocapitalize', 'none');
+  apiKeyInput.setAttribute('autocomplete', 'off');
+  apiKeyInput.spellcheck = false;
+
+  const toggleKeyBtn = doc.createElement('button');
+  toggleKeyBtn.type = 'button';
+  toggleKeyBtn.className = 'wk-btn wk-btn-secondary';
+  toggleKeyBtn.setAttribute('aria-pressed', 'false');
+
+  const clearKeyBtn = doc.createElement('button');
+  clearKeyBtn.type = 'button';
+  clearKeyBtn.className = 'wk-btn wk-btn-danger';
+  clearKeyBtn.hidden = true;
+
+  apiKeyRow.append(apiKeyInput, toggleKeyBtn, clearKeyBtn);
+
+  const apiKeyStatusHint = doc.createElement('p');
+  apiKeyStatusHint.className = 'wk-field-hint';
+
+  apiKeyField.append(apiKeyLabel, apiKeyRow, apiKeyStatusHint);
+  section.appendChild(apiKeyField);
+
+  // Base URL input + inline validation alert
+  const baseUrlField = doc.createElement('div');
+  baseUrlField.className = 'wk-field';
+  const baseUrlLabel = doc.createElement('label');
+  baseUrlLabel.className = 'wk-field-label';
+  baseUrlLabel.htmlFor = 'wk-base-url-input';
+
+  const baseUrlInput = doc.createElement('input');
+  baseUrlInput.id = 'wk-base-url-input';
+  baseUrlInput.name = 'baseUrl';
+  baseUrlInput.type = 'text';
+  baseUrlInput.className = 'wk-input';
+  baseUrlInput.setAttribute('inputmode', 'url');
+  baseUrlInput.setAttribute('autocorrect', 'off');
+  baseUrlInput.setAttribute('autocapitalize', 'none');
+  baseUrlInput.setAttribute('aria-describedby', 'wk-base-url-error');
+  baseUrlInput.spellcheck = false;
+
+  const baseUrlError = doc.createElement('p');
+  baseUrlError.id = 'wk-base-url-error';
+  baseUrlError.className = 'wk-field-error';
+  baseUrlError.setAttribute('role', 'alert');
+  baseUrlError.dataset.tone = 'error';
+  baseUrlError.hidden = true;
+
+  baseUrlField.append(baseUrlLabel, baseUrlInput, baseUrlError);
+  section.appendChild(baseUrlField);
+
+  // Vertex AI extra fields (shown when vertexai is selected)
+  const vertexPanel = doc.createElement('div');
+  vertexPanel.className = 'wk-field-grid';
+  vertexPanel.hidden = true;
+
+  const vertexProjectField = doc.createElement('div');
+  vertexProjectField.className = 'wk-field';
+  const vertexProjectLabel = doc.createElement('label');
+  vertexProjectLabel.className = 'wk-field-label';
+  vertexProjectLabel.htmlFor = 'wk-vertex-project';
+  const vertexProjectInput = doc.createElement('input');
+  vertexProjectInput.id = 'wk-vertex-project';
+  vertexProjectInput.name = 'vertexProject';
+  vertexProjectInput.type = 'text';
+  vertexProjectInput.className = 'wk-input';
+  vertexProjectInput.setAttribute('autocorrect', 'off');
+  vertexProjectInput.setAttribute('autocapitalize', 'none');
+  vertexProjectInput.spellcheck = false;
+  vertexProjectField.append(vertexProjectLabel, vertexProjectInput);
+
+  const vertexRegionField = doc.createElement('div');
+  vertexRegionField.className = 'wk-field';
+  const vertexRegionLabel = doc.createElement('label');
+  vertexRegionLabel.className = 'wk-field-label';
+  vertexRegionLabel.htmlFor = 'wk-vertex-region';
+  const vertexRegionInput = doc.createElement('input');
+  vertexRegionInput.id = 'wk-vertex-region';
+  vertexRegionInput.name = 'vertexRegion';
+  vertexRegionInput.type = 'text';
+  vertexRegionInput.className = 'wk-input';
+  vertexRegionInput.setAttribute('autocorrect', 'off');
+  vertexRegionInput.setAttribute('autocapitalize', 'none');
+  vertexRegionInput.spellcheck = false;
+  vertexRegionField.append(vertexRegionLabel, vertexRegionInput);
+
+  vertexPanel.append(vertexProjectField, vertexRegionField);
+  section.appendChild(vertexPanel);
+
+  // Chrome Built-in AI availability panel (shown when chromeBuiltin is selected)
+  const builtinPanel = doc.createElement('div');
+  builtinPanel.className = 'wk-banner wk-banner-info';
+  builtinPanel.hidden = true;
+  const builtinTitle = doc.createElement('p');
+  builtinTitle.className = 'wk-field-label';
+  const builtinDetails = doc.createElement('p');
+  builtinDetails.className = 'wk-type-footnote';
+  builtinPanel.append(builtinTitle, builtinDetails);
+  section.appendChild(builtinPanel);
+
+  // Consent status row
+  const consentRow = doc.createElement('div');
+  consentRow.className = 'wk-list-row';
+  const consentTop = doc.createElement('div');
+  consentTop.className = 'wk-list-row-top';
+  const consentLabelEl = doc.createElement('span');
+  consentLabelEl.className = 'wk-field-label';
+  const consentBadge = doc.createElement('span');
+  consentBadge.className = 'wk-seal';
+  const resetConsentBtn = doc.createElement('button');
+  resetConsentBtn.type = 'button';
+  resetConsentBtn.className = 'wk-btn wk-btn-danger wk-btn-sm';
+  resetConsentBtn.hidden = true;
+  consentTop.append(consentLabelEl, consentBadge, resetConsentBtn);
+  consentRow.appendChild(consentTop);
+  section.appendChild(consentRow);
+
+  // Actions row: Refresh models + Save settings + status message
+  const actionsRow = doc.createElement('div');
+  actionsRow.className = 'wk-actions-row';
+
+  const refreshModelsBtn = doc.createElement('button');
+  refreshModelsBtn.type = 'button';
+  refreshModelsBtn.className = 'wk-btn wk-btn-secondary';
+
+  const saveBtn = doc.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'wk-btn wk-btn-primary';
+  saveBtn.setAttribute('data-testid', 'save-settings-btn');
+
+  const saveStatus = doc.createElement('span');
+  saveStatus.className = 'wk-inline-status';
+  saveStatus.setAttribute('role', 'status');
+  saveStatus.setAttribute('aria-live', 'polite');
+
+  actionsRow.append(refreshModelsBtn, saveBtn, saveStatus);
+  section.appendChild(actionsRow);
+
+  // Models fetch alert + discovered models list
+  const modelsErrorEl = doc.createElement('p');
+  modelsErrorEl.className = 'wk-field-error';
+  modelsErrorEl.setAttribute('role', 'alert');
+  modelsErrorEl.dataset.tone = 'error';
+  modelsErrorEl.hidden = true;
+  section.appendChild(modelsErrorEl);
+
+  const discoveredContainer = doc.createElement('div');
+  discoveredContainer.className = 'wk-field';
+  discoveredContainer.hidden = true;
+  const discoveredHeading = doc.createElement('p');
+  discoveredHeading.className = 'wk-settings-legend';
+  const discoveredList = doc.createElement('ul');
+  discoveredList.className = 'wk-list';
+  discoveredContainer.append(discoveredHeading, discoveredList);
+  section.appendChild(discoveredContainer);
+
+  let selectedProvider: ProviderId = 'openai';
+  let keyVisible = false;
+  let baseUrlDirty = false;
+  let vertexDirty = false;
+  let builtinStatus: BuiltInAIStatus | null = null;
+  let builtinProbeSeq = 0;
+  let favoriteOpSeq = 0;
+
+  const setBaseUrlErrorVisible = (invalid: boolean): void => {
+    if (invalid) {
+      const message = t('settings.providers.baseUrlInvalid');
+      baseUrlInput.setAttribute('aria-invalid', 'true');
+      baseUrlInput.setCustomValidity(message);
+      baseUrlError.textContent = message;
+      baseUrlError.hidden = false;
+    } else {
+      baseUrlInput.removeAttribute('aria-invalid');
+      baseUrlInput.setCustomValidity('');
+      baseUrlError.textContent = '';
+      baseUrlError.hidden = true;
+    }
+  };
+
+  const renderBuiltinStatus = (): void => {
+    builtinTitle.textContent = t('settings.models.builtinStatus');
+    if (!builtinStatus) {
+      builtinDetails.textContent = t('common.loading');
+      return;
+    }
+    const sumText = `${t('settings.models.builtinSummarizer')}: ${builtinAvailabilityLabel(builtinStatus.summarizer)}`;
+    const lmText = `${t('settings.models.builtinLanguageModel')}: ${builtinAvailabilityLabel(builtinStatus.languageModel)}`;
+    builtinDetails.textContent = `${sumText} · ${lmText}`;
+  };
+
+  const probeBuiltinInDocument = async (): Promise<void> => {
+    const seq = ++builtinProbeSeq;
+    builtinStatus = null;
+    renderBuiltinStatus();
+    try {
+      const status = await checkBuiltInAvailability();
+      if (seq !== builtinProbeSeq) {
+        return;
+      }
+      builtinStatus = status;
+    } catch {
+      if (seq !== builtinProbeSeq) {
+        return;
+      }
+      builtinStatus = { summarizer: 'unavailable', languageModel: 'unavailable' };
+    }
+    renderBuiltinStatus();
+  };
+
+  const renderConsentStatus = (): void => {
+    const cfg = ctx.getConfig();
+    const savedBaseUrl = cfg.providers[selectedProvider]?.baseUrl;
+    const status = evaluateProviderConsent(selectedProvider, cfg.consent, savedBaseUrl);
+    consentLabelEl.textContent = t('settings.providers.consentStatus');
+    if (status === 'not_needed') {
+      consentBadge.className = 'wk-seal';
+      consentBadge.textContent = t('settings.providers.consentNotNeeded');
+      resetConsentBtn.hidden = true;
+    } else if (status === 'allowed') {
+      consentBadge.className = 'wk-seal wk-seal-gold';
+      consentBadge.textContent = t('settings.providers.consentAllowed');
+      resetConsentBtn.hidden = false;
+    } else if (status === 'declined') {
+      consentBadge.className = 'wk-seal wk-seal-danger';
+      consentBadge.textContent = t('settings.providers.consentDeclined');
+      resetConsentBtn.hidden = true;
+    } else {
+      consentBadge.className = 'wk-seal';
+      consentBadge.textContent = t('settings.providers.consentNotAsked');
+      resetConsentBtn.hidden = true;
+    }
+  };
+
+  const renderDiscoveredModels = (): void => {
+    const models = ctx.getDiscoveredModels(selectedProvider);
+    if (models.length === 0) {
+      discoveredContainer.hidden = true;
+      discoveredList.replaceChildren();
+      return;
+    }
+
+    const favorites = ctx.getConfig().roles.favorites;
+    const frag = doc.createDocumentFragment();
+    for (const model of models) {
+      const li = doc.createElement('li');
+      li.className = 'wk-list-row';
+      const top = doc.createElement('div');
+      top.className = 'wk-list-row-top';
+
+      const nameEl = doc.createElement('span');
+      nameEl.className = 'wk-list-row-title wk-type-code';
+      nameEl.textContent = model.id;
+
+      const isFav = favorites.some(f => f.providerId === selectedProvider && f.modelId === model.id);
+      const favBtn = doc.createElement('button');
+      favBtn.type = 'button';
+      favBtn.className = isFav ? 'wk-btn wk-btn-primary wk-btn-sm' : 'wk-btn wk-btn-secondary wk-btn-sm';
+      favBtn.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+      const favLabel = isFav
+        ? t('settings.models.unfavoriteModel', { model: model.id })
+        : t('settings.models.favoriteModel', { model: model.id });
+      favBtn.setAttribute('aria-label', favLabel);
+      favBtn.textContent = favLabel;
+      favBtn.addEventListener('click', () => {
+        void toggleFavorite(selectedProvider, model.id);
+      });
+
+      top.append(nameEl, favBtn);
+      li.appendChild(top);
+      frag.appendChild(li);
+    }
+
+    discoveredList.replaceChildren(frag);
+    discoveredContainer.hidden = false;
+  };
+
+  const toggleFavorite = async (providerId: ProviderId, modelId: string): Promise<void> => {
+    const opSeq = ++favoriteOpSeq;
+    const prevConfig = ctx.getConfig();
+    const exists = prevConfig.roles.favorites.some(f => f.providerId === providerId && f.modelId === modelId);
+    const nextFavorites = exists
+      ? prevConfig.roles.favorites.filter(f => !(f.providerId === providerId && f.modelId === modelId))
+      : [...prevConfig.roles.favorites, { providerId, modelId }];
+
+    const optimisticConfig: PublicConfigSnapshot = {
+      ...prevConfig,
+      roles: { ...prevConfig.roles, favorites: nextFavorites }
+    };
+    ctx.setConfig(optimisticConfig);
+    renderDiscoveredModels();
+    ctx.notifyFavoritesChanged();
+
+    const res = await ctx.sendMessage<PublicConfigSnapshot>('updateSyncConfig', {
+      roles: optimisticConfig.roles
+    });
+    if (opSeq !== favoriteOpSeq) {
+      return;
+    }
+    if (res.success && res.data) {
+      ctx.setConfig(res.data);
+      renderDiscoveredModels();
+      ctx.notifyFavoritesChanged();
+    } else {
+      ctx.setConfig(prevConfig);
+      renderDiscoveredModels();
+      ctx.notifyFavoritesChanged();
+      ctx.announceAlert(!res.success && res.error ? res.error : t('settings.providers.saveError'));
+    }
+  };
+
+  const syncSelectedProviderFields = (config: PublicConfigSnapshot): void => {
+    const meta = PROVIDER_DEFAULTS[selectedProvider];
+    const saved = config.providers[selectedProvider];
+
+    // Reset password visibility & key input so switching providers never leaks keys across providers.
+    keyVisible = false;
+    apiKeyInput.type = 'password';
+    apiKeyInput.value = '';
+    toggleKeyBtn.setAttribute('aria-pressed', 'false');
+    toggleKeyBtn.textContent = t('settings.providers.showKey');
+
+    const isBuiltIn = meta.isBuiltIn;
+    apiKeyField.hidden = isBuiltIn;
+    baseUrlField.hidden = isBuiltIn;
+    vertexPanel.hidden = selectedProvider !== 'vertexai';
+    builtinPanel.hidden = !isBuiltIn;
+
+    const hasSavedKey = Boolean(saved?.hasApiKey);
+    clearKeyBtn.hidden = !hasSavedKey;
+    apiKeyStatusHint.textContent = hasSavedKey ? t('settings.providers.keySaved') : t('settings.providers.keyNotSet');
+
+    baseUrlInput.value = saved?.baseUrl ?? '';
+    baseUrlInput.placeholder = meta.defaultBaseUrl;
+    baseUrlDirty = false;
+    setBaseUrlErrorVisible(false);
+
+    vertexProjectInput.value = saved?.vertexProject ?? '';
+    vertexRegionInput.value = saved?.vertexRegion ?? '';
+    vertexDirty = false;
+
+    modelsErrorEl.hidden = true;
+    modelsErrorEl.textContent = '';
+
+    renderConsentStatus();
+    renderDiscoveredModels();
+
+    if (isBuiltIn) {
+      void probeBuiltinInDocument();
+    }
+  };
+
+  providerSelect.addEventListener('change', () => {
+    const next = providerSelect.value;
+    if (!isProviderId(next)) {
+      return;
+    }
+    selectedProvider = next;
+    syncSelectedProviderFields(ctx.getConfig());
+  });
+
+  toggleKeyBtn.addEventListener('click', () => {
+    keyVisible = !keyVisible;
+    apiKeyInput.type = keyVisible ? 'text' : 'password';
+    toggleKeyBtn.setAttribute('aria-pressed', keyVisible ? 'true' : 'false');
+    toggleKeyBtn.textContent = keyVisible ? t('settings.providers.hideKey') : t('settings.providers.showKey');
+  });
+
+  clearKeyBtn.addEventListener('click', () => {
+    void (async () => {
+      const res = await ctx.sendMessage<PublicConfigSnapshot>('updateLocalSecrets', {
+        providerId: selectedProvider,
+        secret: { apiKey: '' }
+      });
+      if (res.success && res.data) {
+        ctx.setConfig(res.data);
+        syncSelectedProviderFields(res.data);
+        ctx.announceStatus(t('settings.providers.keyNotSet'));
+      }
+    })();
+  });
+
+  baseUrlInput.addEventListener('input', () => {
+    baseUrlDirty = true;
+    if (validateHttpBaseUrl(baseUrlInput.value).valid) {
+      setBaseUrlErrorVisible(false);
+    } else {
+      baseUrlInput.setCustomValidity(t('settings.providers.baseUrlInvalid'));
+    }
+  });
+
+  baseUrlInput.addEventListener('blur', () => {
+    const check = validateHttpBaseUrl(baseUrlInput.value);
+    setBaseUrlErrorVisible(!check.valid);
+  });
+
+  vertexProjectInput.addEventListener('input', () => {
+    vertexDirty = true;
+  });
+
+  vertexRegionInput.addEventListener('input', () => {
+    vertexDirty = true;
+  });
+
+  resetConsentBtn.addEventListener('click', () => {
+    void (async () => {
+      const res = await ctx.sendMessage<{ consent: PublicConfigSnapshot['consent'] }>('updateConsent', {
+        providerId: selectedProvider,
+        status: 'declined'
+      });
+      if (res.success && res.data?.consent) {
+        const cfg = ctx.getConfig();
+        ctx.setConfig({ ...cfg, consent: res.data.consent });
+        renderConsentStatus();
+      }
+    })();
+  });
+
+  refreshModelsBtn.addEventListener('click', () => {
+    void (async () => {
+      const providerId = selectedProvider;
+      modelsErrorEl.hidden = true;
+      modelsErrorEl.textContent = '';
+
+      if (providerId === 'chromeBuiltin') {
+        await probeBuiltinInDocument();
+      }
+
+      const baseCheck = validateHttpBaseUrl(baseUrlInput.value);
+      if (!baseCheck.valid) {
+        setBaseUrlErrorVisible(true);
+        baseUrlInput.focus();
+        return;
+      }
+
+      refreshModelsBtn.disabled = true;
+      try {
+        const res = await ctx.sendMessage<ModelCatalogResult>('listModels', {
+          providerId,
+          forceRefresh: true
+        });
+        if (!res.success) {
+          modelsErrorEl.textContent = `${t('settings.providers.modelsFetchError')} ${res.error}`;
+          modelsErrorEl.hidden = false;
+          ctx.announceAlert(modelsErrorEl.textContent);
+          return;
+        }
+        const data = res.data;
+        const models: readonly ModelInfo[] = Array.isArray(data?.models) ? data.models : [];
+        if (data?.error) {
+          modelsErrorEl.textContent = `${t('settings.providers.modelsFetchError')} ${data.error}`;
+          modelsErrorEl.hidden = false;
+          ctx.announceAlert(modelsErrorEl.textContent);
+        }
+        ctx.notifyModelsDiscovered(providerId, models);
+        if (selectedProvider === providerId) {
+          renderDiscoveredModels();
+        }
+      } finally {
+        refreshModelsBtn.disabled = false;
+      }
+    })();
+  });
+
+  saveBtn.addEventListener('click', () => {
+    void ctx.saveAllSettings();
+  });
+
+  const validateAndReadSecretEdit = (): ProviderSecretEditPlan => {
+    const pid = selectedProvider;
+    const meta = PROVIDER_DEFAULTS[pid];
+    if (meta.isBuiltIn) {
+      return { valid: true, providerId: pid, secretPatch: null };
+    }
+
+    const baseCheck = validateHttpBaseUrl(baseUrlInput.value);
+    if (!baseCheck.valid) {
+      setBaseUrlErrorVisible(true);
+      baseUrlInput.focus();
+      ctx.announceAlert(t('settings.providers.baseUrlInvalid'));
+      return { valid: false, providerId: pid, secretPatch: null };
+    }
+    setBaseUrlErrorVisible(false);
+
+    const saved = ctx.getConfig().providers[pid];
+    const patch: ProviderSecrets = {};
+    let hasEdit = false;
+
+    const trimmedKey = apiKeyInput.value.trim();
+    if (trimmedKey.length > 0) {
+      patch.apiKey = trimmedKey;
+      hasEdit = true;
+    }
+
+    const savedBase = saved?.baseUrl ?? '';
+    if (baseUrlDirty || baseCheck.normalized !== savedBase) {
+      patch.baseUrl = baseCheck.normalized;
+      hasEdit = true;
+    }
+
+    if (pid === 'vertexai') {
+      const nextProject = vertexProjectInput.value.trim();
+      const nextRegion = vertexRegionInput.value.trim();
+      if (vertexDirty || nextProject !== (saved?.vertexProject ?? '') || nextRegion !== (saved?.vertexRegion ?? '')) {
+        patch.vertexProject = nextProject;
+        patch.vertexRegion = nextRegion;
+        hasEdit = true;
+      }
+    }
+
+    return { valid: true, providerId: pid, secretPatch: hasEdit ? patch : null };
+  };
+
+  const markSavedFeedback = (ok: boolean, detail?: string): void => {
+    if (ok) {
+      baseUrlDirty = false;
+      vertexDirty = false;
+      apiKeyInput.value = '';
+      const hasSavedKey = Boolean(ctx.getConfig().providers[selectedProvider]?.hasApiKey);
+      clearKeyBtn.hidden = !hasSavedKey;
+      apiKeyStatusHint.textContent = hasSavedKey ? t('settings.providers.keySaved') : t('settings.providers.keyNotSet');
+      saveStatus.dataset.state = 'success';
+      saveStatus.textContent = t('settings.providers.saved');
+      ctx.announceStatus(t('settings.providers.saved'));
+    } else {
+      saveStatus.dataset.state = 'error';
+      saveStatus.textContent = detail || t('settings.providers.saveError');
+      ctx.announceAlert(saveStatus.textContent);
+    }
+  };
+
+  const updateLabels = (): void => {
+    heading.textContent = t('settings.section.providers');
+    providerLabel.textContent = t('settings.providers.select');
+    apiKeyLabel.textContent = t('settings.providers.apiKey');
+    apiKeyInput.placeholder = t('settings.providers.apiKeyPlaceholder');
+    toggleKeyBtn.textContent = keyVisible ? t('settings.providers.hideKey') : t('settings.providers.showKey');
+    clearKeyBtn.textContent = t('settings.providers.clearKey');
+    baseUrlLabel.textContent = t('settings.providers.baseUrl');
+    if (!baseUrlError.hidden) {
+      const message = t('settings.providers.baseUrlInvalid');
+      baseUrlError.textContent = message;
+      baseUrlInput.setCustomValidity(message);
+    }
+    vertexProjectLabel.textContent = t('settings.providers.vertexProject');
+    vertexRegionLabel.textContent = t('settings.providers.vertexRegion');
+    refreshModelsBtn.textContent = t('settings.providers.refreshModels');
+    resetConsentBtn.textContent = t('settings.providers.resetConsent');
+    saveBtn.textContent = t('settings.providers.save');
+    discoveredHeading.textContent = t('settings.providers.modelsHeading');
+
+    const hasSavedKey = Boolean(ctx.getConfig().providers[selectedProvider]?.hasApiKey);
+    apiKeyStatusHint.textContent = hasSavedKey ? t('settings.providers.keySaved') : t('settings.providers.keyNotSet');
+    renderConsentStatus();
+    renderBuiltinStatus();
+    renderDiscoveredModels();
+  };
+
+  const hydrate = (config: PublicConfigSnapshot): void => {
+    syncSelectedProviderFields(config);
+  };
+
+  updateLabels();
+
+  return {
+    id: 'providers',
+    element: section,
+    hydrate,
+    updateLabels,
+    validateAndReadSecretEdit,
+    markSavedFeedback,
+    refreshDiscoveredFavorites() {
+      renderDiscoveredModels();
+    }
+  };
+}

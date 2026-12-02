@@ -1,22 +1,2087 @@
+// WukongMind Side Panel entrypoint & live state orchestrator.
+// Coordinates GoldRing, Composer, SuggestionRow, ToolRows, ResultCards, ListenRow, UndoToast,
+// ThisPagePopover, HistoryView, ConfirmationCard, ConsentDialog, ScriptReviewSheet, ReportDialog,
+// VoiceOverlay (wired to VoiceController), Developer Mode views, Embedded Settings iframe drawer,
+// and Chrome Built-in AI Summarizer document bridge.
+// Layer: sidepanel (imports ONLY sidepanel, services, shared; ZERO background imports; ZERO .then() chains).
+
 import '../shared/design/tokens.css';
 import '../shared/design/base.css';
-import { localizeDocument } from '@/shared/locales/i18n';
+import './sidepanel.css';
 
-// Minimal M1b Side Panel entrypoint with i18n and ?tabId / ?theme handling (expanded in M6).
-export function initSidePanel(doc: Document = document, search: string = globalThis.location?.search ?? ''): void {
-  const params = new URLSearchParams(search);
-  const tabId = params.get('tabId');
-  if (tabId) {
-    doc.documentElement.dataset.targetTabId = tabId;
-  }
-  const theme = params.get('theme');
-  if (theme === 'light' || theme === 'dark') {
-    doc.documentElement.dataset.theme = theme;
-  }
-  doc.documentElement.dataset.surface = 'sidepanel';
-  localizeDocument(doc);
+import { resolveMascotUrl } from '@/shared/design/mascot';
+import type { AgentRingState, AgentRunStatus } from '@/shared/design/ring-state';
+import { hydrateSurfaceThemeAndLocale } from '@/shared/design/theme';
+import { localizeDocument, t } from '@/shared/locales/i18n';
+import { buildExtensionsSettingsUrl, hasHostPermission, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
+import { redactAuditText } from '@/shared/safety/audit';
+import { needsTermsAcceptance, TERMS_VERSION } from '@/shared/safety/terms';
+import type {
+  AgentRunSummary,
+  AgentTaskStepRecord,
+  ConfirmationRequest,
+  ConversationRecord,
+  PageContext,
+  SavedAnswerRecord,
+  StoredTaskRecord
+} from '@/shared/types/agent';
+import type { PendingConfirmationState, PublicConfigSnapshot } from '@/shared/types/config';
+import type { ConsentRequest } from '@/shared/types/safety';
+import type {
+  ScriptApprovalRequest,
+  ScriptImportPreview,
+  ScriptMenuCommand,
+  ScriptRepairContext,
+  UserScriptRecord
+} from '@/shared/types/scripts';
+import type { WatchedTopic } from '@/shared/types/sites';
+import type { SiteInspectorSnapshot, ToolTrialResult } from '@/shared/types/webmcp';
+import { installBuiltinSummarizerBridge } from './builtin-summarizer-bridge';
+import { createComposer } from './components/Composer';
+import { isAgentConfigAvailable, mountGoldRing } from './components/GoldRing';
+import { createIcon } from './components/icons';
+import { mountListenRow } from './components/ListenRow';
+import { MarkdownScheduler, renderSafeMarkdown } from './components/markdown';
+import {
+  createAnswerCardElement,
+  createForumListingCardElement,
+  createScriptCardElement,
+  createSummaryCardElement,
+  extractForumListingItems,
+  extractSummaryCardData,
+  findExportToolResultForStep
+} from './components/ResultCards';
+import { mountSuggestionRow } from './components/SuggestionRow';
+import { createToolRowElement } from './components/ToolRow';
+import { mountUndoToast } from './components/UndoToast';
+import {
+  getExtensionId,
+  getSidePanelChrome,
+  parseTargetTabId,
+  resolveEffectiveTabId,
+  type SidePanelChromeApiLike,
+  sendSidePanelMessage
+} from './rpc';
+import { mountConfirmationCard } from './views/ConfirmationCard';
+import { getProviderDisplayName, mountConsentDialog } from './views/ConsentDialog';
+import { mountDeveloperWireModal, mountSiteInspectorView, mountTaskExportDialog, mountToolTrialDialog } from './views/DeveloperViews';
+import { mountHistoryView } from './views/HistoryView';
+import { mountReportDialog } from './views/ReportDialog';
+import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
+import { filterScriptsForPage, mountThisPagePopover } from './views/ThisPagePopover';
+import { mountVoiceOverlay } from './views/VoiceOverlay';
+import { VoiceController, type VoiceControllerDeps, type VoiceControllerEvent } from './voice-controller';
+
+export interface InitSidePanelOptions {
+  readonly doc?: Document;
+  readonly search?: string;
+  readonly chrome?: SidePanelChromeApiLike;
+  readonly voiceDeps?: VoiceControllerDeps;
+  readonly requestHostPermissionFn?: (url: string) => Promise<boolean>;
+  readonly hasHostPermissionFn?: (url: string) => Promise<boolean>;
+  readonly triggerDownloadFn?: (filename: string, jsonText: string) => void;
 }
 
-if (typeof document !== 'undefined') {
+export interface SidePanelHandle {
+  readonly ready: Promise<void>;
+  readonly targetTabId: number | undefined;
+  refreshState(): Promise<void>;
+  dispose(): void;
+}
+
+interface PendingRepairInfo {
+  readonly scriptId: string;
+  readonly preRepairVersion: number;
+}
+
+interface TranscriptTurn {
+  readonly kind: 'user' | 'task' | 'voice' | 'notice' | 'error';
+  readonly id: string;
+  readonly text?: string;
+  readonly speaker?: 'user' | 'assistant';
+  task?: StoredTaskRecord;
+  streamingText?: string;
+  repairRollback?: PendingRepairInfo;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function defaultTriggerDownload(filename: string, jsonText: string, doc: Document): void {
+  try {
+    const blob = new Blob([jsonText], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = doc.createElement('a');
+    link.href = url;
+    link.download = filename;
+    doc.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore revoke errors.
+      }
+    }, 1000);
+  } catch {
+    // Ignore download failures in non-browser DOMs.
+  }
+}
+
+function mapTaskLifecycleToRunStatus(task: StoredTaskRecord | null): AgentRunStatus {
+  if (!task) {
+    return 'idle';
+  }
+  if (task.summary?.status) {
+    return task.summary.status;
+  }
+  switch (task.status) {
+    case 'queued':
+    case 'running':
+    case 'waiting_user_action':
+      return 'running';
+    case 'completed':
+      return 'completed';
+    case 'cancelled':
+      return 'stopped';
+    case 'failed':
+      return 'failed';
+  }
+}
+
+function resolveScriptForStep(
+  step: AgentTaskStepRecord,
+  turn: TranscriptTurn,
+  allScripts: readonly UserScriptRecord[],
+  pageContext: (PageContext & { adapter?: string | null }) | null
+): UserScriptRecord | undefined {
+  if (turn.repairRollback?.scriptId) {
+    const byRepair = allScripts.find(s => s.id === turn.repairRollback?.scriptId);
+    if (byRepair) {
+      return byRepair;
+    }
+  }
+  if (step.argumentsJson) {
+    try {
+      const parsed = JSON.parse(step.argumentsJson) as unknown;
+      if (isPlainRecord(parsed)) {
+        const rawId =
+          typeof parsed.script_id === 'string'
+            ? parsed.script_id.trim()
+            : typeof parsed.scriptId === 'string'
+              ? parsed.scriptId.trim()
+              : '';
+        if (rawId) {
+          const byId = allScripts.find(s => s.id === rawId);
+          if (byId) {
+            return byId;
+          }
+        }
+        const rawName = typeof parsed.name === 'string' ? parsed.name.trim() : '';
+        if (rawName) {
+          const byName = allScripts.find(s => s.name === rawName) ?? allScripts.find(s => s.name.toLowerCase() === rawName.toLowerCase());
+          if (byName) {
+            return byName;
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed step arguments JSON.
+    }
+  }
+  return filterScriptsForPage(pageContext, allScripts)[0];
+}
+
+export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, searchArg?: string): SidePanelHandle {
+  const opts: InitSidePanelOptions =
+    docOrOptions && 'documentElement' in docOrOptions ? { doc: docOrOptions, search: searchArg } : (docOrOptions ?? {});
+
+  const doc = opts.doc ?? document;
+  const search = opts.search ?? globalThis.location?.search ?? '';
+  const chromeApi = getSidePanelChrome(opts.chrome);
+  const abortController = new AbortController();
+
+  // 1. Apply surface attribute & valid positive integer ?tabId= synchronously.
+  doc.documentElement.dataset.surface = 'sidepanel';
+  const explicitTabId = parseTargetTabId(search);
+  if (explicitTabId !== undefined) {
+    doc.documentElement.dataset.targetTabId = String(explicitTabId);
+  } else {
+    delete doc.documentElement.dataset.targetTabId;
+  }
+
+  // Resolve mascot image URL via chrome.runtime.getURL safely (preserving /brand/wave.svg fallback).
+  const emptyMascotEl = doc.getElementById('empty-mascot') as HTMLImageElement | null;
+  if (emptyMascotEl) {
+    try {
+      const getUrl = chromeApi?.runtime?.getURL;
+      emptyMascotEl.src = resolveMascotUrl('wave', getUrl ? p => getUrl(p) : undefined);
+    } catch {
+      // Keep static /brand/wave.svg fallback.
+    }
+  }
+
+  // Inject crisp inline SVG icons into header buttons (zero <img src="brand/mark.svg"> < 40px!).
+  const historyBtn = doc.getElementById('history-btn') as HTMLButtonElement | null;
+  const settingsBtn = doc.getElementById('settings-btn') as HTMLButtonElement | null;
+  const overflowBtn = doc.getElementById('overflow-menu-btn') as HTMLButtonElement | null;
+  const thisPageBtn = doc.getElementById('this-page-btn') as HTMLButtonElement | null;
+  historyBtn?.replaceChildren(createIcon('history', doc, 18));
+  settingsBtn?.replaceChildren(createIcon('settings', doc, 18));
+  overflowBtn?.replaceChildren(createIcon('more', doc, 18));
+
+  // Initial synchronous localization before async storage hydration so #status is immediately Ready.
+  localizeDocument(doc);
+
+  // Locate core DOM anchors.
+  const goldRingEl = doc.getElementById('gold-ring') ?? doc.createElement('span');
+  const conversationListEl = doc.getElementById('conversation-list') ?? doc.createElement('section');
+  const statusEl = doc.getElementById('status');
+  const emptyStateEl = doc.getElementById('empty-state');
+  const messagesSlotEl = doc.getElementById('messages-slot') ?? doc.createElement('div');
+  const noticesSlotEl = doc.getElementById('notices-slot') ?? doc.createElement('div');
+  const composerHostEl = doc.getElementById('composer-host') ?? doc.createElement('div');
+  const suggestionRowEl = doc.getElementById('suggestion-row') ?? doc.createElement('section');
+  const listenRowEl = doc.getElementById('listen-row') ?? doc.createElement('section');
+  const voiceOverlayEl = doc.getElementById('voice-overlay') ?? doc.createElement('section');
+  const undoToastEl = doc.getElementById('undo-toast') ?? doc.createElement('div');
+  const thisPagePopoverEl = doc.getElementById('this-page-popover') ?? doc.createElement('div');
+  const overflowMenuEl = doc.getElementById('overflow-menu') ?? doc.createElement('div');
+  const confirmationCardEl = doc.getElementById('confirmation-card') ?? doc.createElement('section');
+  const historyDrawerEl = doc.getElementById('history-drawer') ?? doc.createElement('aside');
+  const siteInspectorDrawerEl = doc.getElementById('site-inspector-drawer') ?? doc.createElement('aside');
+  const settingsDrawerEl = doc.getElementById('settings-drawer') ?? doc.createElement('aside');
+  const consentDialogEl = (doc.getElementById('consent-dialog') as HTMLDialogElement | null) ?? doc.createElement('dialog');
+  const scriptReviewEl = (doc.getElementById('script-review-sheet') as HTMLDialogElement | null) ?? doc.createElement('dialog');
+  const reportDialogEl = (doc.getElementById('report-dialog') as HTMLDialogElement | null) ?? doc.createElement('dialog');
+  const wireModalEl = (doc.getElementById('wire-modal') as HTMLDialogElement | null) ?? doc.createElement('dialog');
+  const toolTrialEl = (doc.getElementById('tool-trial-dialog') as HTMLDialogElement | null) ?? doc.createElement('dialog');
+  const taskExportEl = (doc.getElementById('task-export-dialog') as HTMLDialogElement | null) ?? doc.createElement('dialog');
+
+  // Install Built-in AI Summarizer Document Bridge immediately.
+  const disposeSummarizerBridge = installBuiltinSummarizerBridge({
+    runtime: chromeApi?.runtime ?? null
+  });
+
+  // State store
+  let config: PublicConfigSnapshot | null = null;
+  let pageContext: (PageContext & { adapter?: string | null }) | null = null;
+  let allScripts: UserScriptRecord[] = [];
+  let menuCommands: ScriptMenuCommand[] = [];
+  let userScriptsAvailable = true;
+  let hasHostAccess = true;
+  let activeConversationId: string | undefined;
+  let activeTaskId: string | null = null;
+  let latestCompletedTask: StoredTaskRecord | null = null;
+  let isWorking = false;
+  let startAttemptSeq = 0;
+  let activeStartAttempt = 0;
+  let stoppedExplicitly = false;
+  let hasPendingGate = false;
+  let pendingRepairInfo: PendingRepairInfo | null = null;
+  let dictationBaseText = '';
+  let isDictationSession = false;
+  let liveStartMicPermissionShown = false;
+  let savedAnswersCache: SavedAnswerRecord[] = [];
+  let conversationsCache: ConversationRecord[] = [];
+  let watchedCache: WatchedTopic[] = [];
+  const turns: TranscriptTurn[] = [];
+  const stoppedTaskIds = new Set<string>();
+  const streamingBodyByTaskId = new Map<string, HTMLElement>();
+
+  const markdownScheduler = new MarkdownScheduler({ scrollContainer: conversationListEl });
+  const goldRing = mountGoldRing(goldRingEl);
+  const undoToast = mountUndoToast(undoToastEl);
+  const reportDialog = mountReportDialog(reportDialogEl);
+  const wireModal = mountDeveloperWireModal(wireModalEl);
+
+  const isDevMode = (): boolean => config?.general.developerMode === true;
+  const isTermsBlocked = (): boolean => (config ? needsTermsAcceptance(config.general.termsVersionAccepted) : false);
+  const getLatestTask = (): StoredTaskRecord | null =>
+    latestCompletedTask
+    ?? turns
+      .slice()
+      .reverse()
+      .find(item => item.kind === 'task' && item.task)?.task
+    ?? null;
+
+  const getTabId = async (): Promise<number | undefined> => await resolveEffectiveTabId(explicitTabId, chromeApi);
+
+  const setStatusText = (text: string): void => {
+    if (statusEl) {
+      statusEl.textContent = text;
+    }
+  };
+
+  const syncRingAndComposer = (): void => {
+    const available = config ? (isTermsBlocked() ? true : isAgentConfigAvailable(config)) : true;
+    const latestTask =
+      turns
+        .slice()
+        .reverse()
+        .find(item => item.kind === 'task' && item.task)?.task ?? null;
+    const runStatus: AgentRunStatus = isWorking ? 'running' : stoppedExplicitly ? 'stopped' : mapTaskLifecycleToRunStatus(latestTask);
+
+    const nextRingState: AgentRingState = goldRing.updateFromInput(
+      {
+        isAvailable: available,
+        hasPendingConfirmation: hasPendingGate,
+        runStatus,
+        lastRunId: latestTask?.id ?? null,
+        seenRunId: null
+      },
+      { panelVisible: false }
+    );
+
+    composer.setWorking(isWorking);
+    composer.setBlocked(isTermsBlocked(), isTermsBlocked() ? t('error.termsNotAccepted') : undefined);
+    suggestionRow.setWorking(isWorking);
+
+    if (nextRingState === 'idle' && stoppedExplicitly) {
+      setStatusText(t('sidepanel.status.stopped'));
+    } else if (nextRingState === 'idle' && turns.length === 0) {
+      setStatusText(t('sidepanel.status.ready'));
+    } else if (nextRingState === 'working') {
+      setStatusText(t('sidepanel.status.working'));
+    } else if (nextRingState === 'needsYou') {
+      setStatusText(t('ring.state.needsYou'));
+    } else if (nextRingState === 'failed') {
+      setStatusText(t('sidepanel.status.failed'));
+    } else if (nextRingState === 'done') {
+      setStatusText(t('sidepanel.status.done'));
+    }
+  };
+
+  const renderNotices = (): void => {
+    const frag = doc.createDocumentFragment();
+
+    // 1. Terms v1 acceptance gate banner
+    if (isTermsBlocked()) {
+      const banner = doc.createElement('div');
+      banner.className = 'wk-banner wk-banner-warning';
+      banner.dataset.notice = 'terms';
+
+      const text = doc.createElement('p');
+      text.textContent = t('sidepanel.composer.termsBanner');
+      banner.appendChild(text);
+
+      const acceptBtn = doc.createElement('button');
+      acceptBtn.type = 'button';
+      acceptBtn.className = 'wk-btn wk-btn-primary wk-btn-compact';
+      acceptBtn.setAttribute('data-testid', 'terms-accept-btn');
+      acceptBtn.textContent = t('sidepanel.composer.termsAction');
+      acceptBtn.addEventListener('click', () => {
+        acceptBtn.disabled = true;
+        void (async () => {
+          const syncRes = await sendSidePanelMessage<PublicConfigSnapshot>(
+            'updateSyncConfig',
+            { general: { termsVersionAccepted: TERMS_VERSION } },
+            chromeApi
+          );
+          await sendSidePanelMessage('updateFlags', { onboardingCompleted: true }, chromeApi);
+          if (syncRes.success && syncRes.data) {
+            config = syncRes.data;
+          } else if (config) {
+            config = { ...config, general: { ...config.general, termsVersionAccepted: TERMS_VERSION } };
+          }
+          renderNotices();
+          syncRingAndComposer();
+        })();
+      });
+      banner.appendChild(acceptBtn);
+      frag.appendChild(banner);
+    }
+
+    // 2. Provider unavailable / API key guidance card
+    if (config && !isAgentConfigAvailable(config)) {
+      const card = doc.createElement('div');
+      card.className = 'wk-banner';
+      card.dataset.notice = 'setup';
+
+      const heading = doc.createElement('p');
+      heading.className = 'wk-type-subheadline';
+      heading.textContent = t('sidepanel.composer.setupTitle');
+      card.appendChild(heading);
+
+      const body = doc.createElement('p');
+      body.className = 'wk-type-footnote wk-muted';
+      body.textContent = t('sidepanel.composer.setupBody');
+      card.appendChild(body);
+
+      const openBtn = doc.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'wk-btn wk-btn-secondary wk-btn-compact';
+      openBtn.textContent = t('common.openSettings');
+      openBtn.addEventListener('click', () => openEmbeddedSettings('providers'));
+      card.appendChild(openBtn);
+      frag.appendChild(card);
+    }
+
+    // 3. Per-site optional host permission banner (synchronous click gesture!)
+    const pageUrl = pageContext?.url ?? '';
+    if (pageUrl && !isRestrictedBrowserUrl(pageUrl) && !hasHostAccess) {
+      const host = pageContext?.host || pageUrl;
+      const banner = doc.createElement('div');
+      banner.className = 'wk-banner wk-banner-info';
+      banner.dataset.notice = 'host-access';
+
+      const heading = doc.createElement('p');
+      heading.className = 'wk-type-subheadline';
+      heading.textContent = t('sidepanel.composer.hostAccessTitle');
+      banner.appendChild(heading);
+
+      const body = doc.createElement('p');
+      body.className = 'wk-type-footnote';
+      body.textContent = t('sidepanel.composer.hostAccessBody', { host });
+      banner.appendChild(body);
+
+      const grantBtn = doc.createElement('button');
+      grantBtn.type = 'button';
+      grantBtn.className = 'wk-btn wk-btn-primary wk-btn-compact';
+      grantBtn.textContent = t('sidepanel.composer.hostAccessGrant');
+      grantBtn.addEventListener('click', () => {
+        const reqFn = opts.requestHostPermissionFn ?? (url => requestHostPermission(url, chromeApi?.permissions));
+        // MV3 Rule 20: call synchronously before any await!
+        const promise = reqFn(pageUrl);
+        void (async () => {
+          const granted = await promise;
+          if (granted) {
+            hasHostAccess = true;
+            renderNotices();
+            await refreshPageData();
+          }
+        })();
+      });
+      banner.appendChild(grantBtn);
+      frag.appendChild(banner);
+    }
+
+    // 4. Allow User Scripts warning banner (non-link chrome://extensions/?id=<id>)
+    if (!userScriptsAvailable) {
+      const banner = doc.createElement('div');
+      banner.className = 'wk-banner wk-banner-warning';
+      banner.dataset.notice = 'user-scripts';
+
+      const title = doc.createElement('p');
+      title.className = 'wk-type-subheadline';
+      title.textContent = t('settings.scripts.allowUserScriptsBanner');
+      banner.appendChild(title);
+
+      const body = doc.createElement('p');
+      body.className = 'wk-type-footnote';
+      body.textContent = t('sidepanel.composer.userScriptsBody');
+      banner.appendChild(body);
+
+      const urlCode = doc.createElement('code');
+      urlCode.className = 'wk-type-code wk-extensions-url';
+      urlCode.textContent = buildExtensionsSettingsUrl(getExtensionId(chromeApi));
+      banner.appendChild(urlCode);
+      frag.appendChild(banner);
+    }
+
+    noticesSlotEl.replaceChildren(frag);
+  };
+
+  const copyToClipboard = async (text: string): Promise<void> => {
+    try {
+      await navigator.clipboard?.writeText(text);
+    } catch {
+      // Ignore clipboard failures in restricted environments.
+    }
+  };
+
+  const startReadAloud = async (text: string, title?: string): Promise<void> => {
+    const clean = text.trim();
+    if (!clean) {
+      return;
+    }
+    await sendSidePanelMessage('ttsSpeak', { text: clean, ...(title ? { title } : {}) }, chromeApi);
+  };
+
+  const renderTranscript = (): void => {
+    streamingBodyByTaskId.clear();
+    if (emptyStateEl) {
+      emptyStateEl.hidden = turns.length > 0;
+    }
+
+    const frag = doc.createDocumentFragment();
+    const devMode = isDevMode();
+
+    for (const turn of turns) {
+      if (turn.kind === 'user') {
+        const bubble = doc.createElement('div');
+        bubble.className = 'wk-user-bubble';
+        bubble.textContent = turn.text ?? '';
+        frag.appendChild(bubble);
+        continue;
+      }
+
+      if (turn.kind === 'voice') {
+        const el = doc.createElement('div');
+        el.className = turn.speaker === 'user' ? 'wk-user-bubble' : 'wk-answer-card';
+        el.dataset.voiceTranscript = turn.speaker ?? 'assistant';
+        el.textContent = turn.text ?? '';
+        frag.appendChild(el);
+        continue;
+      }
+
+      if (turn.kind === 'notice') {
+        const notice = doc.createElement('div');
+        notice.className = 'wk-banner';
+        notice.textContent = turn.text ?? '';
+        frag.appendChild(notice);
+        continue;
+      }
+
+      if (turn.kind === 'error') {
+        const err = doc.createElement('div');
+        err.className = 'wk-banner wk-banner-danger';
+        err.setAttribute('role', 'alert');
+        err.textContent = redactAuditText(turn.text ?? t('error.unknown'));
+        frag.appendChild(err);
+        continue;
+      }
+
+      if (turn.kind === 'task' && turn.task) {
+        const task = turn.task;
+        const taskWrap = doc.createElement('div');
+        taskWrap.className = 'wk-task-turn';
+        taskWrap.dataset.taskId = task.id;
+
+        // Render ToolRows
+        let renderedSummaryMarkdown = '';
+        if (Array.isArray(task.steps) && task.steps.length > 0) {
+          for (const step of task.steps) {
+            const row = createToolRowElement(
+              step,
+              {
+                developerMode: devMode,
+                isActive: false,
+                onInspectWire: devMode ? () => wireModal.open(task.wireExchanges ?? []) : undefined
+              },
+              doc
+            );
+            taskWrap.appendChild(row);
+
+            // Structured ForumListingCard for list_latest / search_forum / search_comments
+            if (
+              !step.isError
+              && (step.toolName === 'list_latest' || step.toolName === 'search_forum' || step.toolName === 'search_comments')
+            ) {
+              const toolResult = findExportToolResultForStep(task.exportTrace, step);
+              const items = extractForumListingItems(step, toolResult);
+              const listCard = createForumListingCardElement(t(`sidepanel.tool.verb.${step.toolName}`), items, doc);
+              if (listCard) {
+                taskWrap.appendChild(listCard);
+              }
+            }
+
+            // SummaryCard for summarize_topic
+            if (!step.isError && step.toolName === 'summarize_topic') {
+              const toolResult = findExportToolResultForStep(task.exportTrace, step);
+              const summaryData = extractSummaryCardData(step, task, toolResult);
+              if (summaryData) {
+                renderedSummaryMarkdown = summaryData.summaryMarkdown;
+                const summaryCard = createSummaryCardElement(
+                  {
+                    title: summaryData.title,
+                    summaryMarkdown: summaryData.summaryMarkdown,
+                    sources: task.summary.sources,
+                    reportTarget: {
+                      feature: 'summary',
+                      siteUrl: task.summary.pageUrl || pageContext?.siteUrl || '',
+                      pageTitle: summaryData.title || task.summary.pageTitle || pageContext?.title || '',
+                      pageUrl: task.summary.pageUrl || pageContext?.url,
+                      model: task.summary.modelId || 'unknown',
+                      question: task.summary.prompt,
+                      text: summaryData.summaryMarkdown
+                    },
+                    onCopy: txt => {
+                      void copyToClipboard(txt);
+                    },
+                    onReadAloud: (txt, title) => {
+                      void startReadAloud(txt, title);
+                    },
+                    onReport: target => reportDialog.open(target)
+                  },
+                  doc
+                );
+                taskWrap.appendChild(summaryCard);
+              }
+            }
+
+            // ScriptCard for script_save / script_update (with Undo button on repair/update)
+            if (!step.isError && (step.toolName === 'script_save' || step.toolName === 'script_update')) {
+              const matchedScript = resolveScriptForStep(step, turn, allScripts, pageContext);
+              const rollbackVersion =
+                turn.repairRollback?.preRepairVersion
+                ?? (step.toolName === 'script_update' && matchedScript && matchedScript.version > 1
+                  ? matchedScript.version - 1
+                  : undefined);
+              if (matchedScript) {
+                const scriptCard = createScriptCardElement(
+                  {
+                    script: matchedScript,
+                    rollbackTargetVersion: rollbackVersion,
+                    onToggle: async (scriptId, enabled) => {
+                      await sendSidePanelMessage('toggleScript', { scriptId, enabled }, chromeApi);
+                      await refreshPageData();
+                    },
+                    onRollback: async (scriptId, targetVersion) => {
+                      await sendSidePanelMessage('rollbackScript', { scriptId, targetVersion }, chromeApi);
+                      await refreshPageData();
+                    }
+                  },
+                  doc
+                );
+                taskWrap.appendChild(scriptCard);
+              }
+            }
+          }
+        }
+
+        // Answer or streaming content or error
+        const finalAnswer = task.summary.answer || turn.streamingText || '';
+        const hasSummaryStep = task.steps.some(s => !s.isError && s.toolName === 'summarize_topic');
+        if (task.status === 'failed' || task.summary.status === 'failed' || task.summary.status === 'stepLimitReached') {
+          const errBanner = doc.createElement('div');
+          errBanner.className = 'wk-banner wk-banner-danger';
+          errBanner.setAttribute('role', 'alert');
+          errBanner.textContent = redactAuditText(task.error || task.summary.error || t('sidepanel.status.failed'));
+          taskWrap.appendChild(errBanner);
+        } else if (finalAnswer) {
+          if (task.status === 'running' || task.status === 'queued' || task.status === 'waiting_user_action') {
+            const streamEl = doc.createElement('div');
+            streamEl.className = 'wk-markdown';
+            renderSafeMarkdown(streamEl, finalAnswer);
+            streamingBodyByTaskId.set(task.id, streamEl);
+            taskWrap.appendChild(streamEl);
+          } else if (
+            !hasSummaryStep
+            || (finalAnswer.trim() !== renderedSummaryMarkdown.trim()
+              && finalAnswer.trim() !== (task.steps.find(s => s.toolName === 'summarize_topic')?.resultSummary ?? '').trim())
+          ) {
+            const answerCard = createAnswerCardElement(
+              {
+                answer: finalAnswer,
+                sources: task.summary.sources,
+                usage: task.summary.usage,
+                developerMode: devMode,
+                reportTarget: {
+                  feature: 'agent_answer',
+                  siteUrl: task.summary.pageUrl || pageContext?.siteUrl || '',
+                  pageTitle: task.summary.pageTitle || pageContext?.title || '',
+                  pageUrl: task.summary.pageUrl || pageContext?.url,
+                  model: task.summary.modelId || 'unknown',
+                  question: task.summary.prompt,
+                  text: finalAnswer
+                },
+                onCopy: txt => {
+                  void copyToClipboard(txt);
+                },
+                onReadAloud: (txt, title) => {
+                  void startReadAloud(txt, title);
+                },
+                onReport: target => reportDialog.open(target),
+                onInspectWire: devMode ? () => wireModal.open(task.wireExchanges ?? []) : undefined,
+                onExportTask: devMode ? () => taskExportDialog.open(task.id) : undefined
+              },
+              doc
+            );
+            taskWrap.appendChild(answerCard);
+          }
+        } else if (task.status === 'running' || task.status === 'queued') {
+          const streamEl = doc.createElement('div');
+          streamEl.className = 'wk-markdown';
+          streamingBodyByTaskId.set(task.id, streamEl);
+          taskWrap.appendChild(streamEl);
+        }
+
+        frag.appendChild(taskWrap);
+      }
+    }
+
+    messagesSlotEl.replaceChildren(frag);
+  };
+
+  // Task export confirmation dialog
+  const taskExportDialog = mountTaskExportDialog(taskExportEl, {
+    onConfirmExport: async taskId => {
+      const res = await sendSidePanelMessage<{ json?: string; document?: unknown }>('exportTask', { taskId }, chromeApi);
+      if (res.success && res.data) {
+        const jsonText = typeof res.data.json === 'string' ? res.data.json : JSON.stringify(res.data.document ?? res.data, null, 2);
+        const filename = `wukongmind-task-${taskId}.json`;
+        if (opts.triggerDownloadFn) {
+          opts.triggerDownloadFn(filename, jsonText);
+        } else {
+          defaultTriggerDownload(filename, jsonText, doc);
+        }
+      }
+    }
+  });
+
+  // ToolTrialDialog + SiteInspectorView
+  const toolTrialDialog = mountToolTrialDialog(toolTrialEl, {
+    onRunTrial: async (toolName, args, checkShape) => {
+      const tabId = await getTabId();
+      const res = await sendSidePanelMessage<ToolTrialResult>(
+        'runToolTrial',
+        {
+          ...(tabId !== undefined ? { tabId } : {}),
+          ...(pageContext?.host ? { host: pageContext.host } : {}),
+          ...(pageContext?.url ? { pageUrl: pageContext.url } : {}),
+          toolName,
+          arguments: args,
+          ...(checkShape !== undefined ? { checkShape } : {})
+        },
+        chromeApi
+      );
+      if (res.success && res.data) {
+        return res.data;
+      }
+      return {
+        ok: false,
+        host: pageContext?.host ?? '',
+        tool: toolName,
+        durationMs: 0,
+        resultBytes: 0,
+        error: res.success ? 'Tool trial failed.' : res.error,
+        audited: false
+      };
+    }
+  });
+
+  const siteInspectorView = mountSiteInspectorView(siteInspectorDrawerEl, {
+    onClose: () => {
+      composer.input.focus();
+    },
+    onTrialTool: tool => {
+      toolTrialDialog.open(tool);
+    },
+    onForgetSite: async host => {
+      await sendSidePanelMessage('forgetSite', { host }, chromeApi);
+      await refreshPageData();
+    }
+  });
+
+  const openSiteInspector = async (): Promise<void> => {
+    if (!isDevMode()) {
+      return;
+    }
+    const tabId = await getTabId();
+    const res = await sendSidePanelMessage<SiteInspectorSnapshot>(
+      'getSiteInspector',
+      {
+        ...(tabId !== undefined ? { tabId } : {}),
+        ...(pageContext?.host ? { host: pageContext.host } : {}),
+        ...(pageContext?.url ? { url: pageContext.url } : {})
+      },
+      chromeApi
+    );
+    if (res.success && res.data) {
+      siteInspectorView.open(res.data);
+    }
+  };
+
+  // ConfirmationCard
+  const confirmationCard = mountConfirmationCard(confirmationCardEl, {
+    onResolve: async (requestId, allow) => {
+      hasPendingGate = false;
+      await sendSidePanelMessage('resolveConfirmation', { requestId, allow }, chromeApi);
+      syncRingAndComposer();
+    }
+  });
+
+  // ConsentDialog
+  const consentDialog = mountConsentDialog(consentDialogEl, {
+    onResolve: async (request, decision) => {
+      hasPendingGate = false;
+      await sendSidePanelMessage('resolveConsent', { requestId: request.requestId, providerId: request.providerId, decision }, chromeApi);
+      if (decision === 'declined') {
+        const providerName = getProviderDisplayName(request.providerId);
+        turns.push({
+          kind: 'error',
+          id: `consent-declined-${Date.now()}`,
+          text: t('error.consentDeclined', { provider: providerName })
+        });
+        isWorking = false;
+        renderTranscript();
+      }
+      syncRingAndComposer();
+    }
+  });
+
+  // ScriptReviewSheet
+  const scriptReviewSheet = mountScriptReviewSheet(scriptReviewEl, {
+    onDecision: async (decision: ScriptReviewDecision) => {
+      hasPendingGate = false;
+      if (decision.kind === 'approval') {
+        await sendSidePanelMessage(
+          'resolveScriptApproval',
+          { requestId: decision.requestId, approved: decision.approved, turnOn: decision.turnOn },
+          chromeApi
+        );
+      } else if (decision.confirmed) {
+        await sendSidePanelMessage(
+          'confirmScriptImport',
+          {
+            url: decision.url,
+            ...(decision.existingScriptId ? { existingScriptId: decision.existingScriptId } : {}),
+            enable: decision.enable
+          },
+          chromeApi
+        );
+      }
+      await refreshPageData();
+      syncRingAndComposer();
+    }
+  });
+
+  // HistoryView & deferred 8s Undo deletion for Saved Answers / Conversations
+  const historyView = mountHistoryView(historyDrawerEl, {
+    onClose: () => {
+      historyBtn?.focus();
+    },
+    onOpenConversation: convo => {
+      activeConversationId = convo.id;
+      stoppedExplicitly = false;
+      turns.length = 0;
+      for (let i = 0; i < convo.messages.length; i += 1) {
+        const msg = convo.messages[i];
+        if (!msg) {
+          continue;
+        }
+        const text = typeof msg.content === 'string' ? msg.content : '';
+        if (msg.role === 'user' && text) {
+          turns.push({ kind: 'user', id: `hist-u-${i}`, text });
+        } else if (msg.role === 'assistant' && text) {
+          turns.push({ kind: 'voice', id: `hist-a-${i}`, speaker: 'assistant', text });
+        }
+      }
+      renderTranscript();
+      syncRingAndComposer();
+    },
+    onDeleteSavedAnswer: answer => {
+      const idx = savedAnswersCache.findIndex(item => item.id === answer.id);
+      if (idx === -1) {
+        return;
+      }
+      savedAnswersCache = savedAnswersCache.filter(item => item.id !== answer.id);
+      historyView.updateData({
+        savedAnswers: savedAnswersCache,
+        conversations: conversationsCache,
+        watched: watchedCache
+      });
+      undoToast.offer({
+        message: t('sidepanel.toast.answerDeleted'),
+        onUndo: () => {
+          const restored = [...savedAnswersCache];
+          restored.splice(Math.min(idx, restored.length), 0, answer);
+          savedAnswersCache = restored;
+          historyView.updateData({
+            savedAnswers: savedAnswersCache,
+            conversations: conversationsCache,
+            watched: watchedCache
+          });
+        },
+        onExpire: async () => {
+          await sendSidePanelMessage('deleteSavedAnswer', { answerId: answer.id }, chromeApi);
+        }
+      });
+    },
+    onDeleteConversation: convo => {
+      const idx = conversationsCache.findIndex(item => item.id === convo.id);
+      if (idx === -1) {
+        return;
+      }
+      conversationsCache = conversationsCache.filter(item => item.id !== convo.id);
+      historyView.updateData({
+        savedAnswers: savedAnswersCache,
+        conversations: conversationsCache,
+        watched: watchedCache
+      });
+      undoToast.offer({
+        message: t('sidepanel.toast.conversationDeleted'),
+        onUndo: () => {
+          const restored = [...conversationsCache];
+          restored.splice(Math.min(idx, restored.length), 0, convo);
+          conversationsCache = restored;
+          historyView.updateData({
+            savedAnswers: savedAnswersCache,
+            conversations: conversationsCache,
+            watched: watchedCache
+          });
+        },
+        onExpire: async () => {
+          await sendSidePanelMessage('deleteConversation', { conversationId: convo.id }, chromeApi);
+        }
+      });
+    },
+    onUnfollowTopic: async topic => {
+      await sendSidePanelMessage('removeWatch', { id: topic.id }, chromeApi);
+      watchedCache = watchedCache.filter(w => w.id !== topic.id);
+      historyView.updateData({
+        savedAnswers: savedAnswersCache,
+        conversations: conversationsCache,
+        watched: watchedCache
+      });
+      await refreshPageData();
+    },
+    onReportAnswer: target => reportDialog.open(target)
+  });
+
+  // Start task helper
+  const submitTaskPrompt = async (prompt: string, extra?: { repairScriptId?: string }): Promise<void> => {
+    const trimmed = prompt.trim();
+    if (!trimmed || isWorking) {
+      return;
+    }
+    if (isTermsBlocked()) {
+      composer.releaseSubmitLock();
+      renderNotices();
+      return;
+    }
+
+    // Acquire synchronous working lock & per-attempt sequence token BEFORE any await so rapid double-clicks
+    // or stop+resubmit races cannot dispatch duplicate runs or leak stale tasks.
+    const attemptId = ++startAttemptSeq;
+    activeStartAttempt = attemptId;
+    stoppedExplicitly = false;
+    isWorking = true;
+    syncRingAndComposer();
+
+    let finalPrompt = trimmed;
+    let repairTargetPayload: { scriptId: string; scriptName?: string; preRepairVersion?: number; preRepairEnabled?: boolean } | undefined;
+
+    try {
+      if (extra?.repairScriptId) {
+        const repairRes = await sendSidePanelMessage<{ repairContext: ScriptRepairContext }>(
+          'buildScriptRepairContext',
+          { scriptId: extra.repairScriptId, ...(pageContext?.url ? { currentPageUrl: pageContext.url } : {}) },
+          chromeApi
+        );
+        if (activeStartAttempt !== attemptId) {
+          return;
+        }
+        if (repairRes.success && repairRes.data?.repairContext) {
+          finalPrompt = repairRes.data.repairContext.prompt;
+          repairTargetPayload = repairRes.data.repairContext.target;
+          pendingRepairInfo = {
+            scriptId: repairRes.data.repairContext.target.scriptId,
+            preRepairVersion: repairRes.data.repairContext.target.preRepairVersion
+          };
+        }
+      }
+
+      turns.push({ kind: 'user', id: `u-${Date.now()}`, text: trimmed });
+      renderTranscript();
+      syncRingAndComposer();
+
+      const tabId = await getTabId();
+      if (activeStartAttempt !== attemptId) {
+        return;
+      }
+
+      const clientRequestId = typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `req_${Date.now()}`;
+
+      const res = await sendSidePanelMessage<{ taskId: string; task: StoredTaskRecord; summary: AgentRunSummary }>(
+        'startTask',
+        {
+          prompt: finalPrompt,
+          clientRequestId,
+          ...(activeConversationId ? { conversationId: activeConversationId } : {}),
+          ...(tabId !== undefined ? { tabId } : {}),
+          ...(pageContext ? { pageContext } : {}),
+          ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
+        },
+        chromeApi
+      );
+
+      if (activeStartAttempt !== attemptId) {
+        if (res.success && res.data?.taskId) {
+          stoppedTaskIds.add(res.data.taskId);
+          void sendSidePanelMessage('stopTask', { taskId: res.data.taskId, reason: 'user_stop' }, chromeApi);
+        }
+        return;
+      }
+
+      if (!res.success || !res.data) {
+        isWorking = false;
+        activeStartAttempt = 0;
+        pendingRepairInfo = null;
+        turns.push({
+          kind: 'error',
+          id: `err-${Date.now()}`,
+          text: res.success ? t('error.unknown') : res.error
+        });
+        renderTranscript();
+        syncRingAndComposer();
+        return;
+      }
+
+      stoppedExplicitly = false;
+      activeTaskId = res.data.taskId;
+      activeConversationId = res.data.task.conversationId || activeConversationId;
+
+      const existingTurn = turns.find(item => item.kind === 'task' && item.id === res.data.taskId);
+      if (existingTurn) {
+        existingTurn.task = res.data.task;
+        if (pendingRepairInfo && !existingTurn.repairRollback) {
+          existingTurn.repairRollback = pendingRepairInfo;
+        }
+      } else {
+        turns.push({
+          kind: 'task',
+          id: res.data.taskId,
+          task: res.data.task,
+          ...(pendingRepairInfo ? { repairRollback: pendingRepairInfo } : {})
+        });
+      }
+
+      const terminal = res.data.task.status === 'completed' || res.data.task.status === 'failed' || res.data.task.status === 'cancelled';
+      if (terminal) {
+        isWorking = false;
+        latestCompletedTask = res.data.task;
+        activeTaskId = null;
+        pendingRepairInfo = null;
+        await refreshPageData();
+        if (activeStartAttempt !== attemptId) {
+          return;
+        }
+        activeStartAttempt = 0;
+      }
+
+      renderTranscript();
+      renderOverflowMenu();
+      syncRingAndComposer();
+    } catch (err: unknown) {
+      if (activeStartAttempt !== attemptId) {
+        return;
+      }
+      isWorking = false;
+      activeStartAttempt = 0;
+      pendingRepairInfo = null;
+      turns.push({
+        kind: 'error',
+        id: `err-${Date.now()}`,
+        text: err instanceof Error ? err.message : t('error.unknown')
+      });
+      renderTranscript();
+      syncRingAndComposer();
+    }
+  };
+
+  // VoiceController + ListenRow + VoiceOverlay wiring
+  let listenRow!: ReturnType<typeof mountListenRow>;
+  let voiceOverlay!: ReturnType<typeof mountVoiceOverlay>;
+
+  const handleVoiceControllerEvent = (event: VoiceControllerEvent): void => {
+    if (event.type === 'ttsState') {
+      listenRow.handleTtsEvent(event);
+      return;
+    }
+    if (event.type === 'micPermissionRequired') {
+      liveStartMicPermissionShown = true;
+    }
+    voiceOverlay.handleVoiceEvent(event);
+
+    if (event.type === 'transcript' && event.finished && event.text.trim()) {
+      turns.push({
+        kind: 'voice',
+        id: `voice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        speaker: event.speaker,
+        text: event.text.trim()
+      });
+      renderTranscript();
+    } else if (event.type === 'dictation' && event.isFinal && event.text.trim()) {
+      const chunk = event.text.trim();
+      const joined = dictationBaseText ? `${dictationBaseText} ${chunk}` : chunk;
+      composer.setValue(joined, { focus: true });
+      voiceOverlay.hide();
+      syncRingAndComposer();
+    } else if (event.type === 'state') {
+      if (voiceController.isDictationActive() || isDictationSession) {
+        if (event.state === 'error') {
+          isDictationSession = false;
+          dictationBaseText = '';
+          goldRing.setState('failed');
+        } else {
+          if (event.state === 'idle' || event.state === 'ended') {
+            isDictationSession = false;
+            dictationBaseText = '';
+          }
+          if (!isWorking) {
+            syncRingAndComposer();
+          }
+        }
+        return;
+      }
+      if (event.state === 'connecting' || event.state === 'listening' || event.state === 'thinking' || event.state === 'speaking') {
+        goldRing.setState('working');
+      } else if (event.state === 'error') {
+        goldRing.setState('failed');
+      } else if (!isWorking) {
+        syncRingAndComposer();
+      }
+    }
+  };
+
+  const voiceController = new VoiceController({
+    ...opts.voiceDeps,
+    chrome: opts.voiceDeps?.chrome ?? (chromeApi as VoiceControllerDeps['chrome']),
+    onEvent: event => {
+      opts.voiceDeps?.onEvent?.(event);
+      handleVoiceControllerEvent(event);
+    }
+  });
+
+  listenRow = mountListenRow(listenRowEl, {
+    onPause: () => voiceController.pauseTtsPlayback(),
+    onResume: () => voiceController.resumeTtsPlayback(),
+    onSpeedChange: rate => voiceController.setTtsRate(rate),
+    onStop: async () => {
+      voiceController.stopTtsPlayback();
+      await sendSidePanelMessage('ttsStop', undefined, chromeApi);
+    }
+  });
+
+  voiceOverlay = mountVoiceOverlay(voiceOverlayEl, {
+    onToggleMute: muted => voiceController.setMuted(muted),
+    onSendTypedTurn: text => {
+      voiceController.sendTypedTurn(text);
+    },
+    onStop: async () => {
+      isDictationSession = false;
+      dictationBaseText = '';
+      if (voiceController.isDictationActive()) {
+        voiceController.stopDictation();
+      }
+      await voiceController.stopLiveSession('user');
+      syncRingAndComposer();
+    },
+    onOpenMicPermission: async () => {
+      await sendSidePanelMessage('voiceOpenMicPermission', undefined, chromeApi);
+    }
+  });
+
+  const handleMicClick = async (): Promise<void> => {
+    if (voiceOverlay.isVisible() && voiceController.getState() !== 'idle' && voiceController.getState() !== 'ended') {
+      voiceOverlay.hide();
+      isDictationSession = false;
+      dictationBaseText = '';
+      if (voiceController.isDictationActive()) {
+        voiceController.stopDictation();
+      }
+      await voiceController.stopLiveSession('user');
+      syncRingAndComposer();
+      return;
+    }
+
+    const hasGeminiKey = config?.providers.gemini?.hasApiKey === true;
+    const hasVertexKey = config?.providers.vertexai?.hasApiKey === true;
+
+    // Dictation fallback when no Gemini/Vertex key is configured (0 WS connections, ring stays idle).
+    if (!hasGeminiKey && !hasVertexKey) {
+      dictationBaseText = composer.getValue().trim();
+      isDictationSession = true;
+      const dictRes = voiceController.startDictation({
+        onEnd: () => {
+          isDictationSession = false;
+          dictationBaseText = '';
+          voiceOverlay.hide();
+          syncRingAndComposer();
+        }
+      });
+      if (!dictRes.ok) {
+        isDictationSession = false;
+        dictationBaseText = '';
+        voiceOverlay.showError(dictRes.error || t('voice.closedError'));
+      }
+      return;
+    }
+
+    const [tabId, voiceStatusRes] = await Promise.all([
+      getTabId(),
+      sendSidePanelMessage<{ usage?: { usedSeconds?: number; limitMinutes?: number } }>('voiceSessionStatus', undefined, chromeApi)
+    ]);
+    const todayUsedSeconds =
+      voiceStatusRes.success && typeof voiceStatusRes.data?.usage?.usedSeconds === 'number' ? voiceStatusRes.data.usage.usedSeconds : 0;
+    const dailyLimitMinutes =
+      (voiceStatusRes.success && typeof voiceStatusRes.data?.usage?.limitMinutes === 'number'
+        ? voiceStatusRes.data.usage.limitMinutes
+        : undefined)
+      ?? config?.voice.dailyLimitMinutes
+      ?? 30;
+
+    dictationBaseText = composer.getValue().trim();
+    liveStartMicPermissionShown = false;
+    voiceOverlay.show({
+      dailyLimitMinutes,
+      todayUsedSeconds,
+      mode: 'live'
+    });
+
+    const startRes = await voiceController.startLiveSession({
+      tabId,
+      fallbackToDictation: true
+    });
+
+    if (!startRes.ok) {
+      if (!liveStartMicPermissionShown) {
+        voiceOverlay.showError(startRes.error || t('voice.closedError'));
+      }
+    } else if (startRes.mode === 'dictation') {
+      isDictationSession = true;
+      voiceOverlay.hide();
+      syncRingAndComposer();
+    }
+  };
+
+  // Composer + SuggestionRow
+  const composer = createComposer(composerHostEl, {
+    onSubmit: async prompt => {
+      await submitTaskPrompt(prompt);
+    },
+    onStop: async () => {
+      const stopId = activeTaskId;
+      activeStartAttempt = 0;
+      stoppedExplicitly = true;
+      isWorking = false;
+      activeTaskId = null;
+      pendingRepairInfo = null;
+      if (stopId) {
+        stoppedTaskIds.add(stopId);
+      }
+
+      const runningTurn =
+        (stopId ? turns.find(item => item.kind === 'task' && item.id === stopId) : undefined)
+        ?? turns
+          .slice()
+          .reverse()
+          .find(
+            item =>
+              item.kind === 'task'
+              && item.task
+              && (item.task.status === 'running' || item.task.status === 'queued' || item.task.status === 'waiting_user_action')
+          );
+      if (runningTurn?.task) {
+        runningTurn.task = {
+          ...runningTurn.task,
+          status: 'cancelled',
+          summary: { ...runningTurn.task.summary, status: 'stopped' }
+        };
+        latestCompletedTask = runningTurn.task;
+      }
+
+      composer.setWorking(false);
+      syncRingAndComposer();
+      setStatusText(t('sidepanel.status.stopped'));
+      if (stopId) {
+        await sendSidePanelMessage('stopTask', { taskId: stopId, reason: 'user_stop' }, chromeApi);
+      }
+    },
+    onMicClick: async () => {
+      await handleMicClick();
+    }
+  });
+
+  const suggestionRow = mountSuggestionRow(suggestionRowEl, {
+    onFillComposer: text => {
+      composer.setValue(text, { focus: true });
+    },
+    onSubmitPrompt: (prompt, extra) => {
+      void submitTaskPrompt(prompt, extra);
+    }
+  });
+
+  // ThisPagePopover
+  const thisPagePopover = mountThisPagePopover(thisPagePopoverEl, {
+    requestHostPermissionFn: opts.requestHostPermissionFn ?? (url => requestHostPermission(url, chromeApi?.permissions)),
+    onToggleFollow: async () => {
+      const tabId = await getTabId();
+      await sendSidePanelMessage(
+        'toggleWatch',
+        {
+          ...(tabId !== undefined ? { tabId } : {}),
+          ...(pageContext?.url ? { url: pageContext.url } : {}),
+          ...(pageContext?.title ? { title: pageContext.title } : {}),
+          ...(pageContext?.siteId ? { siteId: pageContext.siteId } : {}),
+          ...(pageContext?.siteUrl ? { siteUrl: pageContext.siteUrl } : {}),
+          ...(pageContext?.topicId ? { topicId: pageContext.topicId } : {})
+        },
+        chromeApi
+      );
+      await refreshPageData();
+    },
+    onCheckWatchNow: async () => {
+      await sendSidePanelMessage('checkWatchedNow', {}, chromeApi);
+      await refreshPageData();
+    },
+    onToggleScript: async (scriptId, enabled) => {
+      await sendSidePanelMessage('toggleScript', { scriptId, enabled }, chromeApi);
+      await refreshPageData();
+    },
+    onInvokeMenuCommand: async (scriptId, commandId) => {
+      const tabId = await getTabId();
+      if (tabId === undefined) {
+        return;
+      }
+      await sendSidePanelMessage('invokeMenuCommand', { tabId, scriptId, commandId }, chromeApi);
+      await refreshPageData();
+    },
+    onFixScript: async scriptId => {
+      await submitTaskPrompt(t('sidepanel.suggestion.fixBrokenScript'), { repairScriptId: scriptId });
+    },
+    onDeleteScript: async script => {
+      const res = await sendSidePanelMessage<{ deleted: boolean; undoToken?: string }>('deleteScript', { scriptId: script.id }, chromeApi);
+      await refreshPageData();
+      if (res.success && res.data?.deleted && res.data.undoToken) {
+        const undoToken = res.data.undoToken;
+        undoToast.offer({
+          message: t('sidepanel.toast.scriptDeleted', { name: script.name }),
+          onUndo: async () => {
+            await sendSidePanelMessage('undoDeleteScript', { undoToken }, chromeApi);
+            await refreshPageData();
+          }
+        });
+      }
+    },
+    onHostPermissionResult: async granted => {
+      if (granted) {
+        hasHostAccess = true;
+        renderNotices();
+        await refreshPageData();
+      }
+    },
+    onOpenSiteInspector: async () => {
+      await openSiteInspector();
+    }
+  });
+
+  // Embedded Settings iframe drawer
+  let settingsIframe: HTMLIFrameElement | null = null;
+  let settingsBackLabelEl: HTMLSpanElement | null = null;
+  let settingsTitleEl: HTMLHeadingElement | null = null;
+  let settingsCloseBtnEl: HTMLButtonElement | null = null;
+
+  const updateEmbeddedSettingsLabels = (): void => {
+    if (settingsDrawerEl.hidden) {
+      return;
+    }
+    if (settingsBackLabelEl) {
+      settingsBackLabelEl.textContent = t('common.back');
+    }
+    if (settingsTitleEl) {
+      settingsTitleEl.textContent = t('settings.heading');
+    }
+    if (settingsCloseBtnEl) {
+      settingsCloseBtnEl.setAttribute('aria-label', t('common.close'));
+    }
+    if (settingsIframe) {
+      settingsIframe.title = t('settings.title');
+    }
+  };
+
+  const closeEmbeddedSettings = (): void => {
+    if (settingsIframe) {
+      settingsIframe.removeAttribute('src');
+      settingsIframe = null;
+    }
+    settingsBackLabelEl = null;
+    settingsTitleEl = null;
+    settingsCloseBtnEl = null;
+    settingsDrawerEl.hidden = true;
+    settingsDrawerEl.replaceChildren();
+    settingsBtn?.focus();
+    void refreshState();
+  };
+
+  const openEmbeddedSettings = (section?: string): void => {
+    const frag = doc.createDocumentFragment();
+
+    const header = doc.createElement('div');
+    header.className = 'wk-drawer-header';
+
+    const backBtn = doc.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
+    backBtn.appendChild(createIcon('back', doc, 16));
+    const backLabel = doc.createElement('span');
+    backLabel.textContent = t('common.back');
+    settingsBackLabelEl = backLabel;
+    backBtn.appendChild(backLabel);
+    backBtn.addEventListener('click', () => closeEmbeddedSettings());
+
+    const title = doc.createElement('h2');
+    title.className = 'wk-type-headline';
+    title.textContent = t('settings.heading');
+    settingsTitleEl = title;
+
+    const closeBtn = doc.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'wk-btn wk-btn-quiet wk-btn-icon';
+    closeBtn.setAttribute('aria-label', t('common.close'));
+    closeBtn.appendChild(createIcon('close', doc, 16));
+    closeBtn.addEventListener('click', () => closeEmbeddedSettings());
+    settingsCloseBtnEl = closeBtn;
+
+    header.appendChild(backBtn);
+    header.appendChild(title);
+    header.appendChild(closeBtn);
+    frag.appendChild(header);
+
+    const iframe = doc.createElement('iframe');
+    iframe.className = 'wk-settings-iframe';
+    iframe.title = t('settings.title');
+    const qs = new URLSearchParams({ embedded: '1' });
+    const currentTheme = doc.documentElement.dataset.theme;
+    if (currentTheme === 'light' || currentTheme === 'dark') {
+      qs.set('theme', currentTheme);
+    }
+    if (section) {
+      qs.set('section', section);
+    }
+    const baseSettingsPath = chromeApi?.runtime?.getURL?.('src/settings/settings.html') ?? '../settings/settings.html';
+    iframe.src = `${baseSettingsPath}?${qs.toString()}`;
+    settingsIframe = iframe;
+
+    frag.appendChild(iframe);
+    settingsDrawerEl.replaceChildren(frag);
+    settingsDrawerEl.hidden = false;
+  };
+
+  // Overflow ⋯ menu (New conversation, Model switcher, and Dev Mode Wire / Export Task buttons)
+  let overflowOpen = false;
+  const supportsPopover = typeof (overflowMenuEl as HTMLElement & { showPopover?: () => void }).showPopover === 'function';
+  if (!supportsPopover) {
+    overflowMenuEl.hidden = true;
+    overflowMenuEl.removeAttribute('data-fallback-open');
+  }
+
+  const closeOverflowMenu = (): void => {
+    if (supportsPopover) {
+      try {
+        overflowMenuEl.removeAttribute('data-fallback-open');
+        (overflowMenuEl as HTMLElement & { hidePopover: () => void }).hidePopover();
+        overflowOpen = false;
+        return;
+      } catch {
+        // Fallback below.
+      }
+    }
+    overflowMenuEl.hidden = true;
+    overflowMenuEl.removeAttribute('data-fallback-open');
+    overflowOpen = false;
+  };
+
+  const renderOverflowMenu = (): void => {
+    const frag = doc.createDocumentFragment();
+
+    const newConvoBtn = doc.createElement('button');
+    newConvoBtn.type = 'button';
+    newConvoBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
+    newConvoBtn.textContent = t('sidepanel.newConversation');
+    newConvoBtn.addEventListener('click', () => {
+      closeOverflowMenu();
+      activeConversationId = undefined;
+      activeTaskId = null;
+      latestCompletedTask = null;
+      activeStartAttempt = 0;
+      stoppedExplicitly = false;
+      isWorking = false;
+      turns.length = 0;
+      renderTranscript();
+      syncRingAndComposer();
+    });
+    frag.appendChild(newConvoBtn);
+
+    // Quick model switcher (favorites + Models…)
+    if (config) {
+      const favorites = config.roles.favorites ?? [];
+      if (favorites.length > 0) {
+        const modelLabel = doc.createElement('p');
+        modelLabel.className = 'wk-type-caption wk-muted';
+        modelLabel.textContent = t('sidepanel.modelSwitcher');
+        frag.appendChild(modelLabel);
+
+        for (const fav of favorites.slice(0, 6)) {
+          const favBtn = doc.createElement('button');
+          favBtn.type = 'button';
+          favBtn.className = 'wk-btn wk-btn-secondary wk-btn-compact';
+          const isCurrent = config.roles.agent?.providerId === fav.providerId && config.roles.agent?.modelId === fav.modelId;
+          favBtn.textContent = isCurrent ? `✓ ${fav.modelId}` : fav.modelId;
+          favBtn.addEventListener('click', () => {
+            closeOverflowMenu();
+            void (async () => {
+              const res = await sendSidePanelMessage<PublicConfigSnapshot>(
+                'updateSyncConfig',
+                { roles: { agent: { providerId: fav.providerId, modelId: fav.modelId } } },
+                chromeApi
+              );
+              if (res.success && res.data) {
+                config = res.data;
+                renderNotices();
+                syncRingAndComposer();
+              }
+            })();
+          });
+          frag.appendChild(favBtn);
+        }
+      }
+
+      const modelsBtn = doc.createElement('button');
+      modelsBtn.type = 'button';
+      modelsBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
+      modelsBtn.textContent = t('sidepanel.modelsEllipsis');
+      modelsBtn.addEventListener('click', () => {
+        closeOverflowMenu();
+        openEmbeddedSettings('models');
+      });
+      frag.appendChild(modelsBtn);
+    }
+
+    // Developer Mode ONLY buttons (MUST NOT exist in DOM when developerMode === false!)
+    if (isDevMode()) {
+      const wireBtn = doc.createElement('button');
+      wireBtn.type = 'button';
+      wireBtn.className = 'wk-btn wk-btn-secondary wk-btn-compact';
+      wireBtn.textContent = t('sidepanel.tool.rawWire');
+      wireBtn.addEventListener('click', () => {
+        closeOverflowMenu();
+        const currentTask = getLatestTask();
+        wireModal.open(currentTask?.wireExchanges ?? []);
+      });
+      frag.appendChild(wireBtn);
+
+      const exportBtn = doc.createElement('button');
+      exportBtn.type = 'button';
+      exportBtn.className = 'wk-btn wk-btn-secondary wk-btn-compact';
+      exportBtn.textContent = t('sidepanel.exportTask');
+      exportBtn.addEventListener('click', () => {
+        closeOverflowMenu();
+        const currentTask = getLatestTask();
+        if (currentTask) {
+          taskExportDialog.open(currentTask.id);
+        }
+      });
+      frag.appendChild(exportBtn);
+    }
+
+    overflowMenuEl.replaceChildren(frag);
+  };
+
+  const toggleOverflowMenu = (): void => {
+    renderOverflowMenu();
+    if (supportsPopover) {
+      try {
+        overflowMenuEl.removeAttribute('data-fallback-open');
+        if (overflowOpen) {
+          (overflowMenuEl as HTMLElement & { hidePopover: () => void }).hidePopover();
+          overflowOpen = false;
+        } else {
+          (overflowMenuEl as HTMLElement & { showPopover: () => void }).showPopover();
+          overflowOpen = true;
+        }
+        return;
+      } catch {
+        // Fallback below.
+      }
+    }
+    overflowOpen = !overflowOpen;
+    overflowMenuEl.hidden = !overflowOpen;
+    if (overflowOpen) {
+      overflowMenuEl.setAttribute('data-fallback-open', 'true');
+    } else {
+      overflowMenuEl.removeAttribute('data-fallback-open');
+    }
+  };
+
+  const onOverflowToggle = (event: Event): void => {
+    overflowOpen = (event as ToggleEvent).newState === 'open';
+  };
+  overflowMenuEl.addEventListener('toggle', onOverflowToggle);
+
+  // Header button listeners
+  const onThisPageClick = (): void => {
+    void (async () => {
+      await refreshPageData();
+      thisPagePopover.toggle(thisPageBtn);
+    })();
+  };
+
+  const onHistoryClick = (): void => {
+    void (async () => {
+      const [ansRes, convoRes, watchRes] = await Promise.all([
+        sendSidePanelMessage<{ answers: SavedAnswerRecord[] }>('listSavedAnswers', { limit: 100 }, chromeApi),
+        sendSidePanelMessage<{ conversations: ConversationRecord[] }>('listConversations', { limit: 50 }, chromeApi),
+        sendSidePanelMessage<{ watched: WatchedTopic[] }>('listWatched', undefined, chromeApi)
+      ]);
+      savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
+      conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
+      watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
+      historyView.open(
+        {
+          savedAnswers: savedAnswersCache,
+          conversations: conversationsCache,
+          watched: watchedCache
+        },
+        'saved'
+      );
+    })();
+  };
+
+  const onSettingsClick = (): void => {
+    openEmbeddedSettings();
+  };
+
+  const onOverflowClick = (): void => {
+    toggleOverflowMenu();
+  };
+
+  thisPageBtn?.addEventListener('click', onThisPageClick);
+  historyBtn?.addEventListener('click', onHistoryClick);
+  settingsBtn?.addEventListener('click', onSettingsClick);
+  overflowBtn?.addEventListener('click', onOverflowClick);
+
+  const onWindowMessage = (event: MessageEvent): void => {
+    if (isPlainRecord(event.data) && event.data.type === 'wukong:closeEmbeddedSettings') {
+      closeEmbeddedSettings();
+    }
+  };
+  doc.defaultView?.addEventListener?.('message', onWindowMessage);
+
+  // Data refresh helpers
+  const renderThisPagePopoverData = (): void => {
+    thisPagePopover.render({
+      pageContext,
+      scripts: allScripts,
+      menuCommands,
+      developerMode: isDevMode(),
+      userScriptsAvailable,
+      hasHostAccess,
+      extensionId: getExtensionId(chromeApi)
+    });
+  };
+
+  const refreshPageData = async (): Promise<void> => {
+    const tabId = await getTabId();
+    const [ctxRes, scriptsRes, menuRes, usRes] = await Promise.all([
+      sendSidePanelMessage<PageContext & { adapter?: string | null }>('getPageContext', tabId !== undefined ? { tabId } : {}, chromeApi),
+      sendSidePanelMessage<{ scripts: UserScriptRecord[] }>('listScripts', {}, chromeApi),
+      sendSidePanelMessage<{ commands: ScriptMenuCommand[] }>('listMenuCommands', tabId !== undefined ? { tabId } : {}, chromeApi),
+      sendSidePanelMessage<{ available: boolean }>('checkUserScripts', undefined, chromeApi)
+    ]);
+
+    if (ctxRes.success && ctxRes.data) {
+      pageContext = ctxRes.data;
+    }
+    if (scriptsRes.success && Array.isArray(scriptsRes.data?.scripts)) {
+      allScripts = scriptsRes.data.scripts;
+    }
+    if (menuRes.success && Array.isArray(menuRes.data?.commands)) {
+      menuCommands = menuRes.data.commands;
+    }
+    if (usRes.success && typeof usRes.data?.available === 'boolean') {
+      userScriptsAvailable = usRes.data.available;
+    }
+
+    const pageUrl = pageContext?.url ?? '';
+    if (pageUrl && !isRestrictedBrowserUrl(pageUrl)) {
+      const checkPerm = opts.hasHostPermissionFn ?? (url => hasHostPermission(url, chromeApi?.permissions));
+      hasHostAccess = await checkPerm(pageUrl);
+    } else {
+      hasHostAccess = true;
+    }
+
+    suggestionRow.update(pageContext, allScripts);
+    renderThisPagePopoverData();
+    renderNotices();
+  };
+
+  const hydrateResumableState = async (): Promise<void> => {
+    const tabId = await getTabId();
+    const [tasksRes, pendingConfRes, pendingScriptRes] = await Promise.all([
+      sendSidePanelMessage<{ tasks: StoredTaskRecord[] }>('listTasks', { limit: 20 }, chromeApi),
+      sendSidePanelMessage<{ confirmations: PendingConfirmationState[] }>('listPendingConfirmations', undefined, chromeApi),
+      sendSidePanelMessage<{ approvals: ScriptApprovalRequest[] }>('listPendingScriptApprovals', undefined, chromeApi)
+    ]);
+
+    if (tasksRes.success && Array.isArray(tasksRes.data?.tasks) && tasksRes.data.tasks.length > 0 && turns.length === 0) {
+      const matchingTask =
+        (tabId !== undefined ? tasksRes.data.tasks.find(tk => tk.tabId === tabId) : undefined)
+        ?? (pageContext?.url ? tasksRes.data.tasks.find(tk => tk.summary.pageUrl === pageContext?.url) : undefined);
+
+      if (matchingTask) {
+        activeConversationId = matchingTask.conversationId;
+        turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: matchingTask.summary.prompt });
+        turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
+        const running =
+          matchingTask.status === 'running' || matchingTask.status === 'queued' || matchingTask.status === 'waiting_user_action';
+        isWorking = running;
+        activeTaskId = running ? matchingTask.id : null;
+        if (!running) {
+          latestCompletedTask = matchingTask;
+        }
+        renderTranscript();
+        renderOverflowMenu();
+      }
+    }
+
+    if (pendingConfRes.success && Array.isArray(pendingConfRes.data?.confirmations)) {
+      const pending = pendingConfRes.data.confirmations[0];
+      if (pending) {
+        hasPendingGate = true;
+        if (pending.entryType === 'consent' && pending.providerId) {
+          consentDialog.show({
+            requestId: pending.requestId,
+            providerId: pending.providerId,
+            baseUrl: pending.baseUrl,
+            role: pending.role,
+            reason: pending.reason
+          });
+        } else {
+          confirmationCard.show({
+            requestId: pending.requestId,
+            taskId: pending.taskId,
+            kind: pending.kind ?? 'write',
+            toolName: pending.toolName,
+            title: pending.title,
+            detail: pending.detail,
+            pageUrl: pending.pageUrl,
+            targetUrl: pending.targetUrl,
+            argumentsPreview: pending.argumentsPreview,
+            createdAt: pending.createdAt
+          });
+        }
+      }
+    }
+
+    if (pendingScriptRes.success && Array.isArray(pendingScriptRes.data?.approvals)) {
+      const pendingApproval = pendingScriptRes.data.approvals[0];
+      if (pendingApproval) {
+        hasPendingGate = true;
+        scriptReviewSheet.showApproval(pendingApproval);
+      }
+    }
+  };
+
+  const refreshState = async (): Promise<void> => {
+    const prevDevMode = isDevMode();
+    const cfgRes = await sendSidePanelMessage<PublicConfigSnapshot>('getConfig', undefined, chromeApi);
+    if (cfgRes.success && cfgRes.data) {
+      config = cfgRes.data;
+    }
+    await refreshPageData();
+    if (isDevMode() !== prevDevMode) {
+      renderTranscript();
+    }
+    renderOverflowMenu();
+    syncRingAndComposer();
+  };
+
+  // Live broadcast listener from background service worker
+  const onBroadcastMessage = (message: unknown): boolean | undefined => {
+    if (!isPlainRecord(message) || typeof message.action !== 'string') {
+      return undefined;
+    }
+
+    switch (message.action) {
+      case 'taskStream': {
+        const taskId = typeof message.taskId === 'string' ? message.taskId : '';
+        const delta = typeof message.delta === 'string' ? message.delta : '';
+        if (!taskId || !delta || stoppedTaskIds.has(taskId) || (stoppedExplicitly && !isWorking && activeTaskId !== taskId)) {
+          return undefined;
+        }
+        if (activeTaskId === taskId) {
+          stoppedExplicitly = false;
+        }
+        let turn = turns.find(item => item.kind === 'task' && item.id === taskId);
+        if (!turn) {
+          turn = {
+            kind: 'task',
+            id: taskId,
+            streamingText: '',
+            ...(pendingRepairInfo ? { repairRollback: pendingRepairInfo } : {})
+          };
+          turns.push(turn);
+        } else if (pendingRepairInfo && !turn.repairRollback) {
+          turn.repairRollback = pendingRepairInfo;
+        }
+        turn.streamingText = `${turn.streamingText ?? ''}${delta}`;
+        const streamEl = streamingBodyByTaskId.get(taskId);
+        if (streamEl) {
+          markdownScheduler.schedule(streamEl, turn.streamingText);
+        } else {
+          renderTranscript();
+        }
+        return undefined;
+      }
+
+      case 'taskUpdated': {
+        const summary = isPlainRecord(message.task) ? (message.task as unknown as AgentRunSummary) : null;
+        if (!summary?.taskId) {
+          return undefined;
+        }
+        const taskId = summary.taskId;
+        if (stoppedTaskIds.has(taskId)) {
+          return undefined;
+        }
+        void (async () => {
+          const fullRes = await sendSidePanelMessage<{ task: StoredTaskRecord | null }>('getTask', { taskId }, chromeApi);
+          if (stoppedTaskIds.has(taskId)) {
+            return;
+          }
+          const fullTask = fullRes.success && fullRes.data?.task ? fullRes.data.task : null;
+          if (!fullTask) {
+            return;
+          }
+          if (stoppedExplicitly && !isWorking && activeTaskId !== taskId) {
+            return;
+          }
+          if (activeTaskId === taskId) {
+            stoppedExplicitly = false;
+          }
+          let turn = turns.find(item => item.kind === 'task' && item.id === taskId);
+          if (!turn) {
+            turn = {
+              kind: 'task',
+              id: taskId,
+              task: fullTask,
+              ...(pendingRepairInfo ? { repairRollback: pendingRepairInfo } : {})
+            };
+            turns.push(turn);
+          } else {
+            turn.task = fullTask;
+            if (pendingRepairInfo && !turn.repairRollback) {
+              turn.repairRollback = pendingRepairInfo;
+            }
+          }
+
+          const terminal = fullTask.status === 'completed' || fullTask.status === 'failed' || fullTask.status === 'cancelled';
+          if (terminal) {
+            const isCurrentRun = activeTaskId === null ? activeStartAttempt === 0 : activeTaskId === taskId;
+            if (isCurrentRun) {
+              isWorking = false;
+              activeStartAttempt = 0;
+              activeTaskId = null;
+              pendingRepairInfo = null;
+            }
+            latestCompletedTask = fullTask;
+            await refreshPageData();
+          }
+          renderTranscript();
+          renderOverflowMenu();
+          syncRingAndComposer();
+        })();
+        return undefined;
+      }
+
+      case 'confirmationRequested': {
+        if (isPlainRecord(message.request)) {
+          hasPendingGate = true;
+          confirmationCard.show(message.request as unknown as ConfirmationRequest);
+          syncRingAndComposer();
+        }
+        return undefined;
+      }
+
+      case 'consentRequested': {
+        if (isPlainRecord(message.request)) {
+          hasPendingGate = true;
+          consentDialog.show(message.request as unknown as ConsentRequest);
+          syncRingAndComposer();
+        }
+        return undefined;
+      }
+
+      case 'scriptApprovalRequested': {
+        if (isPlainRecord(message.request)) {
+          hasPendingGate = true;
+          scriptReviewSheet.showApproval(message.request as unknown as ScriptApprovalRequest);
+          syncRingAndComposer();
+        }
+        return undefined;
+      }
+
+      case 'scriptImportRequested': {
+        const url = typeof message.url === 'string' ? message.url : '';
+        if (url) {
+          void (async () => {
+            const previewRes = await sendSidePanelMessage<{ preview: ScriptImportPreview }>('previewScriptImport', { url }, chromeApi);
+            if (previewRes.success && previewRes.data?.preview) {
+              hasPendingGate = true;
+              scriptReviewSheet.showImportPreview(previewRes.data.preview);
+              syncRingAndComposer();
+            }
+          })();
+        }
+        return undefined;
+      }
+
+      case 'userScriptsUpdated': {
+        void (async () => {
+          await refreshPageData();
+          if (
+            turns.some(
+              turn =>
+                turn.kind === 'task' && turn.task?.steps.some(step => step.toolName === 'script_save' || step.toolName === 'script_update')
+            )
+          ) {
+            renderTranscript();
+          }
+        })();
+        return undefined;
+      }
+
+      case 'watchUpdated': {
+        void refreshPageData();
+        return undefined;
+      }
+
+      default:
+        return undefined;
+    }
+  };
+
+  try {
+    chromeApi?.runtime?.onMessage?.addListener(onBroadcastMessage);
+  } catch {
+    // Ignore invalidated context errors.
+  }
+
+  // React to live config changes in chrome.storage (e.g., Developer Mode or provider updates in Settings)
+  const onStorageChanged = (changes: Record<string, unknown>, areaName: string): void => {
+    if (areaName !== 'sync' && areaName !== 'local') {
+      return;
+    }
+    if (
+      Object.hasOwn(changes, 'wk_sync_general')
+      || Object.hasOwn(changes, 'wk_sync_roles')
+      || Object.hasOwn(changes, 'wk_sync_safety')
+      || Object.hasOwn(changes, 'wk_sync_voice')
+      || Object.hasOwn(changes, 'wk_local_secrets')
+      || Object.hasOwn(changes, 'wk_local_flags')
+    ) {
+      void (async () => {
+        await refreshState();
+        renderTranscript();
+      })();
+    }
+  };
+
+  let storageOnChanged:
+    | {
+        addListener: (cb: (changes: Record<string, unknown>, areaName: string) => void) => void;
+        removeListener: (cb: (changes: Record<string, unknown>, areaName: string) => void) => void;
+      }
+    | undefined;
+  try {
+    storageOnChanged = (
+      globalThis as unknown as {
+        chrome?: {
+          storage?: {
+            onChanged?: {
+              addListener: (cb: (changes: Record<string, unknown>, areaName: string) => void) => void;
+              removeListener: (cb: (changes: Record<string, unknown>, areaName: string) => void) => void;
+            };
+          };
+        };
+      }
+    ).chrome?.storage?.onChanged;
+    storageOnChanged?.addListener(onStorageChanged);
+  } catch {
+    // Ignore restricted or invalidated MV3 environments.
+  }
+
+  // Hydrate theme & locale + initial state asynchronously
+  let disposeThemeHydration: (() => void) | null = null;
+  const ready = (async (): Promise<void> => {
+    disposeThemeHydration = await hydrateSurfaceThemeAndLocale({
+      doc,
+      search,
+      signal: abortController.signal,
+      onLocaleChange: () => {
+        composer.updateLabels();
+        voiceOverlay.updateLabels();
+        listenRow.updateLabels();
+        undoToast.updateLabels();
+        confirmationCard.updateLabels();
+        historyView.updateLabels();
+        siteInspectorView.updateLabels();
+        updateEmbeddedSettingsLabels();
+        for (const modalEl of [consentDialogEl, scriptReviewEl, reportDialogEl, wireModalEl, toolTrialEl, taskExportEl]) {
+          if (!modalEl.open && !modalEl.hasAttribute('open') && modalEl.childNodes.length > 0) {
+            modalEl.replaceChildren();
+          }
+        }
+        suggestionRow.update(pageContext, allScripts);
+        renderThisPagePopoverData();
+        renderNotices();
+        renderOverflowMenu();
+        if (turns.length > 0) {
+          renderTranscript();
+        }
+        syncRingAndComposer();
+      }
+    });
+    if (abortController.signal.aborted) {
+      return;
+    }
+    await refreshState();
+    await hydrateResumableState();
+    syncRingAndComposer();
+  })();
+
+  const dispose = (): void => {
+    abortController.abort();
+    disposeThemeHydration?.();
+    disposeSummarizerBridge();
+    markdownScheduler.dispose();
+    goldRing.dispose();
+    composer.dispose();
+    listenRow.dispose();
+    undoToast.dispose();
+    thisPagePopover.dispose();
+    historyView.dispose();
+    consentDialog.dispose();
+    scriptReviewSheet.dispose();
+    reportDialog.dispose();
+    toolTrialDialog.dispose();
+    wireModal.dispose();
+    taskExportDialog.dispose();
+    voiceOverlay.dispose();
+    siteInspectorView.dispose();
+    void voiceController.dispose();
+
+    thisPageBtn?.removeEventListener('click', onThisPageClick);
+    historyBtn?.removeEventListener('click', onHistoryClick);
+    settingsBtn?.removeEventListener('click', onSettingsClick);
+    overflowBtn?.removeEventListener('click', onOverflowClick);
+    overflowMenuEl.removeEventListener('toggle', onOverflowToggle);
+    doc.defaultView?.removeEventListener?.('message', onWindowMessage);
+
+    try {
+      chromeApi?.runtime?.onMessage?.removeListener(onBroadcastMessage);
+    } catch {
+      // Ignore invalidated context errors.
+    }
+    try {
+      storageOnChanged?.removeListener(onStorageChanged);
+    } catch {
+      // Ignore invalidated context errors.
+    }
+  };
+
+  return {
+    ready,
+    targetTabId: explicitTabId,
+    refreshState,
+    dispose
+  };
+}
+
+if (typeof document !== 'undefined' && document.getElementById('app')?.getAttribute('data-testid') === 'sidepanel-root') {
   initSidePanel();
 }

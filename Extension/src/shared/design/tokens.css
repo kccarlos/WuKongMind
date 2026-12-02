@@ -172,4 +172,11 @@
       --scrollbar-track: var(--ground);
     }
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-quick: 150ms;
+      --motion-smooth: 150ms;
+    }
+  }
 }

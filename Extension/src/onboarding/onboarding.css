@@ -1,0 +1,144 @@
+@layer components {
+  .wk-onboarding-page {
+    min-block-size: 100dvh;
+    display: grid;
+    place-items: center;
+    padding-block: var(--space-8);
+    padding-inline: var(--space-4);
+    background-color: var(--ground);
+    color: var(--ink);
+  }
+
+  .wk-onboarding-shell {
+    inline-size: 100%;
+    max-inline-size: 42rem;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+  }
+
+  .wk-onboarding-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .wk-onboarding-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .wk-onboarding-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .wk-onboarding-mark {
+    inline-size: 36px;
+    block-size: 36px;
+    flex-shrink: 0;
+  }
+
+  .wk-onboarding-subtitle {
+    color: var(--ink-muted);
+  }
+
+  .wk-onboarding-mascot {
+    inline-size: 120px;
+    block-size: 120px;
+    flex-shrink: 0;
+  }
+
+  .wk-onboarding-values {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .wk-onboarding-value-item {
+    display: flex;
+    align-items: flex-start;
+  }
+
+  .wk-onboarding-terms {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-6);
+  }
+
+  .wk-onboarding-terms-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .wk-onboarding-terms-intro {
+    color: var(--ink);
+  }
+
+  .wk-onboarding-terms-list {
+    margin: 0;
+    padding-inline-start: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    color: var(--ink-muted);
+  }
+
+  .wk-onboarding-notice {
+    color: var(--ink-muted);
+  }
+
+  .wk-onboarding-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    padding-block-start: var(--space-1);
+  }
+
+  .wk-onboarding-status[data-tone="success"] {
+    background-color: var(--jade-wash);
+    border-color: var(--jade);
+    color: var(--ink);
+  }
+
+  .wk-onboarding-status[data-tone="error"] {
+    background-color: var(--cinnabar-wash);
+    border-color: var(--cinnabar);
+    color: var(--ink);
+  }
+
+  @media (max-width: 640px) {
+    .wk-onboarding-page {
+      padding-block: var(--space-6);
+    }
+
+    .wk-onboarding-hero {
+      flex-direction: column-reverse;
+      align-items: flex-start;
+    }
+
+    .wk-onboarding-mascot {
+      inline-size: 96px;
+      block-size: 96px;
+    }
+
+    .wk-onboarding-values {
+      grid-template-columns: 1fr;
+    }
+
+    .wk-onboarding-terms {
+      padding: var(--space-4);
+    }
+  }
+}

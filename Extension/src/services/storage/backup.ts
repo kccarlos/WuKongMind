@@ -56,9 +56,12 @@ const MAX_SANITIZE_DEPTH = 32;
 
 export interface BackupPayload {
   schemaVersion: typeof BACKUP_SCHEMA_VERSION;
+  version?: typeof BACKUP_SCHEMA_VERSION;
   exportedAt: string;
   extensionVersion?: string;
   includesSecrets: boolean;
+  general?: SyncGeneralConfig;
+  safety?: SyncSafetyConfig;
   sync: {
     wk_sync_general: SyncGeneralConfig;
     wk_sync_roles: SyncRolesConfig;
@@ -210,9 +213,12 @@ export async function exportBackup(deps: BackupDeps, options: ExportBackupOption
 
   const payload: BackupPayload = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
+    version: BACKUP_SCHEMA_VERSION,
     exportedAt: new Date(nowMs).toISOString(),
     ...(deps.extensionVersion ? { extensionVersion: deps.extensionVersion } : {}),
     includesSecrets: includeSecrets,
+    general: { ...sync.wk_sync_general },
+    safety: { ...sync.wk_sync_safety },
     sync,
     ...(Object.keys(local).length > 0 ? { local } : {}),
     stores
@@ -240,6 +246,20 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
 
   if (sanitized.schemaVersion !== BACKUP_SCHEMA_VERSION) {
     errors.push(`Unsupported schemaVersion: ${String(sanitized.schemaVersion)} (expected ${BACKUP_SCHEMA_VERSION}).`);
+  }
+
+  if (sanitized.version !== undefined) {
+    if (typeof sanitized.version !== 'number' || !Number.isInteger(sanitized.version) || sanitized.version !== BACKUP_SCHEMA_VERSION) {
+      errors.push(`Unsupported version: ${String(sanitized.version)} (expected ${BACKUP_SCHEMA_VERSION}).`);
+    }
+  }
+
+  if (sanitized.general !== undefined && !isPlainObject(sanitized.general)) {
+    errors.push('general alias must be an object when present.');
+  }
+
+  if (sanitized.safety !== undefined && !isPlainObject(sanitized.safety)) {
+    errors.push('safety alias must be an object when present.');
   }
 
   const exportedAt = sanitized.exportedAt;

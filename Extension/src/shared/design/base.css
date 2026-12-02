@@ -103,6 +103,14 @@
     outline-offset: 2px;
   }
 
+  dialog {
+    background-color: var(--surface);
+    color: var(--ink);
+    border: var(--hairline-width) solid var(--hairline);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4);
+  }
+
   dialog:modal {
     overscroll-behavior: contain;
     background-color: var(--surface);
@@ -140,6 +148,7 @@
       outline-offset: 2px;
     }
 
+    dialog,
     dialog:modal,
     [popover] {
       border-color: CanvasText;
@@ -255,20 +264,279 @@
     }
   }
 
+  /* Squared Seal primitive (6px radius, never capsule pills) */
+  .wk-seal {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-block-size: var(--seal-min-height);
+    padding-block: 2px;
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+    border: var(--hairline-width) solid var(--hairline);
+    background-color: var(--surface-raised);
+    color: var(--ink);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line-height);
+    font-weight: var(--type-caption-weight);
+    white-space: nowrap;
+  }
+
+  .wk-seal-gold {
+    background-color: var(--gold-wash);
+    color: var(--gold-ink);
+    border-color: transparent;
+  }
+
+  .wk-seal-jade {
+    background-color: var(--jade-wash);
+    color: var(--jade);
+    border-color: transparent;
+  }
+
+  .wk-seal-ink {
+    background-color: var(--ink);
+    color: var(--ground);
+    border-color: transparent;
+  }
+
+  .wk-seal-danger {
+    background-color: var(--cinnabar-wash);
+    color: var(--cinnabar);
+    border-color: transparent;
+  }
+
+  /* Button primitives (10px radius, 44px min touch target) */
+  .wk-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-block-size: var(--control-height);
+    min-inline-size: var(--control-height);
+    padding-block: var(--space-2);
+    padding-inline: var(--space-4);
+    border-radius: var(--radius-md);
+    border: var(--hairline-width) solid transparent;
+    font-size: var(--type-subheadline-size);
+    line-height: var(--type-subheadline-line-height);
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-quick) var(--motion-ease-out),
+      border-color var(--motion-quick) var(--motion-ease-out),
+      color var(--motion-quick) var(--motion-ease-out),
+      opacity var(--motion-quick) var(--motion-ease-out);
+  }
+
+  .wk-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  .wk-btn-primary {
+    background-color: var(--gold);
+    color: var(--on-gold);
+    border-color: transparent;
+  }
+
+  .wk-btn-primary:hover:not(:disabled) {
+    opacity: 0.92;
+  }
+
+  .wk-btn-secondary {
+    background-color: var(--surface);
+    color: var(--ink);
+    border-color: var(--border-strong);
+  }
+
+  .wk-btn-secondary:hover:not(:disabled) {
+    background-color: var(--surface-raised);
+  }
+
+  .wk-btn-quiet {
+    background-color: transparent;
+    color: var(--gold-ink);
+    border-color: transparent;
+  }
+
+  .wk-btn-quiet:hover:not(:disabled) {
+    background-color: var(--gold-wash);
+  }
+
+  .wk-btn-danger {
+    background-color: var(--cinnabar);
+    color: var(--on-cinnabar);
+    border-color: transparent;
+  }
+
+  .wk-btn-danger:hover:not(:disabled) {
+    opacity: 0.92;
+  }
+
+  /* Surface card primitive */
+  .wk-card {
+    background-color: var(--surface);
+    color: var(--ink);
+    border: var(--hairline-width) solid var(--hairline);
+    border-radius: var(--radius-lg);
+    padding: var(--space-4);
+  }
+
+  /* Toggle switch primitive (<input type="checkbox" role="switch" class="wk-switch">) */
+  .wk-switch {
+    appearance: none;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    inline-size: 44px;
+    block-size: 26px;
+    margin: 0;
+    padding: 0;
+    border-radius: var(--radius-full);
+    border: var(--hairline-width) solid var(--border-strong);
+    background-color: var(--surface);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-quick) var(--motion-ease-out),
+      border-color var(--motion-quick) var(--motion-ease-out);
+  }
+
+  .wk-switch::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 20px;
+    block-size: 20px;
+    border-radius: var(--radius-full);
+    background-color: var(--ink-muted);
+    transition:
+      transform var(--motion-quick) var(--motion-ease-out),
+      background-color var(--motion-quick) var(--motion-ease-out);
+  }
+
+  .wk-switch:checked {
+    background-color: var(--gold);
+    border-color: var(--gold);
+  }
+
+  .wk-switch:checked::before {
+    background-color: var(--on-gold);
+    transform: translateX(18px);
+  }
+
+  .wk-switch:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  /* Inline status banners */
+  .wk-banner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-block: var(--space-3);
+    padding-inline: var(--space-4);
+    border-radius: var(--radius-md);
+    border: var(--hairline-width) solid var(--hairline);
+    background-color: var(--surface-raised);
+    color: var(--ink);
+    font-size: var(--type-footnote-size);
+    line-height: var(--type-footnote-line-height);
+  }
+
+  .wk-banner-warning {
+    background-color: var(--gold-wash);
+    border-color: var(--warning);
+    color: var(--ink);
+  }
+
+  .wk-banner-danger {
+    background-color: var(--cinnabar-wash);
+    border-color: var(--cinnabar);
+    color: var(--ink);
+  }
+
+  .wk-banner-info {
+    background-color: var(--jade-wash);
+    border-color: var(--jade);
+    color: var(--ink);
+  }
+
+  /* Floating undo/notification toast */
+  .wk-toast {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-block: var(--space-3);
+    padding-inline: var(--space-4);
+    background-color: var(--surface);
+    color: var(--ink);
+    border: var(--hairline-width) solid var(--hairline);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-pop);
+  }
+
   /* Reduce Motion: still rings, short fade fallback, slow indeterminate pulse */
   @media (prefers-reduced-motion: reduce) {
     :root {
-      --motion-quick: var(--motion-fade-reduced);
-      --motion-smooth: var(--motion-fade-reduced);
+      --motion-quick: 150ms;
+      --motion-smooth: 150ms;
     }
 
+    [data-testid="gold-ring"],
+    .wk-ring,
+    .wk-ring-arc,
+    .wk-ring-glyph,
     .wk-ring .wk-ring-arc,
     .wk-ring .wk-ring-glyph {
       animation: none;
+      animation-name: none;
+    }
+
+    .wk-btn,
+    .wk-switch,
+    .wk-switch::before {
+      transition: none;
     }
 
     .wk-progress-indeterminate {
       animation: wk-progress-pulse 1800ms ease-in-out infinite;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .wk-btn {
+      border-color: ButtonBorder;
+    }
+
+    .wk-card,
+    .wk-seal,
+    .wk-banner,
+    .wk-toast {
+      border-color: CanvasText;
+    }
+
+    .wk-switch {
+      border-color: ButtonBorder;
+      background-color: Canvas;
+    }
+
+    .wk-switch::before {
+      background-color: ButtonText;
+    }
+
+    .wk-switch:checked {
+      background-color: Highlight;
+      border-color: Highlight;
+    }
+
+    .wk-switch:checked::before {
+      background-color: HighlightText;
     }
   }
 }
