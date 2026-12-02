@@ -1,0 +1,2035 @@
+// Background M5 Voice Bridge: registers all 14 voice tools (6 shared .voice upgrades + 8 voice-only tools),
+// installs M3's TtsDelegate backed by gemini-3.8-flash-tts + on-device fallback, handles hand_off_to_agent
+// (SILENT ack -> TaskService origin:'voice' -> WHEN_IDLE briefing), and exports voice MessageRouteMap.
+// Layer: background (ZERO DOM globals, ZERO .then() chains, imports ONLY background/services/shared).
+
+import type { MessageRouteMap } from '@/background/message-router';
+import type { TaskService } from '@/background/task-service';
+import type {
+  ToolExecutionBudget,
+  ToolExecutionContext,
+  ToolGroupRegistration,
+  ToolHandler,
+  ToolRegistry,
+  TtsDelegate,
+  TtsSpeakRequest,
+  TtsSpeakResult,
+  VoiceToolExecutionContext,
+  VoiceToolOutput
+} from '@/background/tool-registry';
+import { VOICE_RESULT_MAX_CHARS } from '@/background/tool-registry';
+import { estimateReadAloudMinutes, stripTextForReadAloud } from '@/background/tools/capability-tools';
+import { resolveCurrentSite, resolveSiteForUrl } from '@/background/tools/forum-tools';
+import { isUserScriptUrl, validateNavigableUrl } from '@/background/tools/http-client';
+import {
+  beginTabLoadWait,
+  captureTabSnapshot,
+  captureTabVisibleImage,
+  type ChromeToolsApi,
+  fetchTabPageFacts,
+  resolveChromeToolsApi,
+  sendPageBridgeMessage
+} from '@/background/tools/page-bridge-client';
+import { ConsentGate } from '@/services/ai/consent-gate';
+import type { ProviderRegistry } from '@/services/ai/provider-registry';
+import type { SiteRegistry } from '@/services/sites/site-registry';
+import type { ConfigStore } from '@/services/storage/config-store';
+import type { WukongDatabase } from '@/services/storage/db';
+import type { WorkspaceStore } from '@/services/storage/workspace-store';
+import { TtsNeedsKeyError, TtsService } from '@/services/voice/tts-service';
+import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
+import { redactUrlQuerySecrets } from '@/shared/safety/audit';
+import { needsTermsAcceptance } from '@/shared/safety/terms';
+import { formatListShape, formatPostBlock } from '@/shared/sites/shapes';
+import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
+import type {
+  BroadcastEvent,
+  ExtensionConfig,
+  ListShape,
+  PageContext,
+  ProviderId,
+  ReadPageResult,
+  StoredTaskRecord,
+  ThreadPost,
+  ThreadShape
+} from '@/shared/types';
+import type {
+  VoiceDailyUsageData,
+  VoiceProviderId,
+  VoiceRuntimeEvent,
+  VoiceScheduling,
+  VoiceSessionBootstrap,
+  VoiceToolDefinition,
+  VoiceToolDispatchRequest,
+  VoiceToolDispatchResponse,
+  VoiceUsageSnapshot
+} from '@/shared/types/voice';
+import {
+  buildCustomVocabulary,
+  buildGeminiLiveModelName,
+  buildGeminiLiveWebSocketUrl,
+  buildVoiceSystemInstruction,
+  scrubVoiceSecrets,
+  truncateSurrogateSafe
+} from '@/shared/voice/live-protocol';
+import { toVoiceSchema } from '@/shared/voice/voice-schema';
+import {
+  computeVoiceUsageSnapshot,
+  normalizeVoiceSettings,
+  normalizeVoiceUsageData,
+  recordVoiceUsageSeconds,
+  resolveVoiceProviderOrder,
+  VOICE_USAGE_STORAGE_KEY
+} from '@/shared/voice/voice-settings';
+
+export const SHARED_VOICE_TOOL_NAMES = ['read_page', 'search_forum', 'read_topic', 'summarize_topic', 'read_aloud', 'watch_topic'] as const;
+
+export const VOICE_ONLY_TOOL_NAMES = [
+  'open_page',
+  'open_link',
+  'browse_open',
+  'browse_move',
+  'browse_focus',
+  'read_post',
+  'hand_off_to_agent',
+  'end'
+] as const;
+
+export const ALL_VOICE_TOOL_NAMES = [...SHARED_VOICE_TOOL_NAMES, ...VOICE_ONLY_TOOL_NAMES] as const;
+
+const NOT_FORUM_MESSAGE = "This page isn't a forum. Use read_page for what is on it, or hand the request off.";
+const HAND_OFF_BUSY_MESSAGE = 'The Agent is still working on this page. Say never mind to stop it.';
+const TYPED_AGENT_BUSY_MESSAGE = "The Agent is busy with another request. Try again when it's done.";
+const STALE_LINK_LIST_MESSAGE = 'That link list was from the previous page. Name the link you want on this page.';
+const POST_CONTENT_LIMIT = 3_000;
+const MIC_PERMISSION_TAB_PATH = 'src/permissions/mic-permission.html';
+const IGNORED_EVENT_ERRORS = /receiving end does not exist|message port closed before a response/i;
+const HAND_OFF_POLL_INTERVAL_MS = 250;
+const HAND_OFF_PROGRESS_INTERVAL_MS = 10_000;
+const HAND_OFF_MAX_WAIT_MS = 10 * 60 * 1_000;
+
+export interface VoiceStorageAreaLike {
+  get(keys?: string | string[] | null): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+}
+
+export interface VoiceChromeApiLike extends ChromeToolsApi {
+  storage?: {
+    local?: VoiceStorageAreaLike;
+  };
+}
+
+export interface VoiceLinkCandidate {
+  readonly number: number;
+  readonly text: string;
+  readonly url: string;
+  readonly host: string;
+}
+
+export interface VoiceBrowseState {
+  list?: ListShape;
+  thread?: ThreadShape;
+  cursorIndex: number;
+  focusMode: 'all' | 'user' | 'op' | 'top' | 'posts';
+  focusedPostNumbers?: number[];
+  pendingLinks?: VoiceLinkCandidate[];
+  pendingLinksUrl?: string;
+  activeHandOffTaskId?: string;
+  budget: ToolExecutionBudget;
+}
+
+export interface RegisterM5VoiceDeps {
+  readonly chrome?: VoiceChromeApiLike;
+  readonly db: WukongDatabase;
+  readonly configStore: ConfigStore;
+  readonly workspace: WorkspaceStore;
+  readonly providers: ProviderRegistry;
+  readonly sites: SiteRegistry;
+  readonly toolRegistry: ToolRegistry;
+  readonly taskService: TaskService;
+  readonly broadcast: (event: BroadcastEvent) => Promise<void>;
+  readonly sendVoiceEvent?: (event: VoiceRuntimeEvent) => Promise<void>;
+  readonly resolvePageContext: (tabId?: number) => Promise<PageContext>;
+  readonly collectKnownCookies: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
+  readonly ttsService?: TtsService;
+  readonly fetchImpl?: typeof fetch;
+  readonly now?: () => number;
+}
+
+export interface RegisteredM5VoiceExtensions {
+  readonly ttsDelegate: TtsDelegate;
+  readonly voiceToolsGroup: ToolGroupRegistration;
+  readonly messageRoutes: MessageRouteMap;
+  readonly getBrowseState: (sessionId: string) => VoiceBrowseState | undefined;
+  readonly dispose: () => void;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function createVoiceError(message: string, code: string): Error & { code: string } {
+  const err = new Error(message) as Error & { code: string };
+  err.code = code;
+  return err;
+}
+
+function resolveVoiceChromeApi(override?: VoiceChromeApiLike): VoiceChromeApiLike | undefined {
+  if (override) {
+    return override;
+  }
+  return (globalThis as unknown as { chrome?: VoiceChromeApiLike }).chrome;
+}
+
+async function defaultSendVoiceEvent(event: VoiceRuntimeEvent, api?: VoiceChromeApiLike): Promise<void> {
+  const runtime = api?.runtime ?? (typeof chrome !== 'undefined' ? chrome.runtime : undefined);
+  if (!runtime || typeof runtime.sendMessage !== 'function') {
+    return;
+  }
+  try {
+    await runtime.sendMessage(event);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (IGNORED_EVENT_ERRORS.test(msg)) {
+      return;
+    }
+    console.warn('WukongMind: voice event broadcast failed:', scrubVoiceSecrets(msg));
+  }
+}
+
+function collectSecretsArray(secrets: Record<string, { apiKey?: string; accessToken?: string } | undefined>): string[] {
+  const values: string[] = [];
+  for (const entry of Object.values(secrets)) {
+    if (entry?.apiKey?.trim()) {
+      values.push(entry.apiKey.trim());
+    }
+    if (entry?.accessToken?.trim()) {
+      values.push(entry.accessToken.trim());
+    }
+  }
+  return values;
+}
+
+const REDACTION_MARKER_PATTERN = /\[(?:REDACTED(?:_[A-Z0-9_]+)?|cookie)\]/gi;
+
+function stripRedactionMarkersForVocabulary(text?: string): string | undefined {
+  if (!text) {
+    return undefined;
+  }
+  const cleaned = text.replace(REDACTION_MARKER_PATTERN, ' ').replace(/\s+/g, ' ').trim();
+  return cleaned || undefined;
+}
+
+function truncateSpoken(text: string, limit: number = VOICE_RESULT_MAX_CHARS): string {
+  return truncateSurrogateSafe(text, limit);
+}
+
+function isTerminalTaskStatus(status: string): boolean {
+  return status === 'completed' || status === 'failed' || status === 'cancelled' || status === 'stopped';
+}
+
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise<void>(resolve => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+const VOICE_CONSENT_REFUSAL_SENTINELS = /^(?:declined|denied|revoked|false|0|no|off|none|undecided|null|undefined)$/i;
+
+function isVoiceConsentGranted(raw: unknown): boolean {
+  if (typeof raw !== 'string') {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return !VOICE_CONSENT_REFUSAL_SENTINELS.test(trimmed);
+}
+
+function extractHostsFromInputs(urlsOrHosts?: string | readonly (string | undefined)[]): string[] {
+  if (!urlsOrHosts) {
+    return [];
+  }
+  const items = typeof urlsOrHosts === 'string' ? [urlsOrHosts] : urlsOrHosts;
+  const hosts = new Set<string>();
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'string') {
+      continue;
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const bareHostMatch = /^([a-z0-9.-]+)(?::\d+)?$/i.exec(trimmed);
+    if (bareHostMatch?.[1]) {
+      const bareHost = bareHostMatch[1].toLowerCase();
+      if (bareHost === 'localhost' || (bareHost.includes('.') && /[a-z0-9]/i.test(bareHost))) {
+        hosts.add(bareHost);
+        continue;
+      }
+    }
+    try {
+      const host = new URL(trimmed).hostname.toLowerCase();
+      if (host) {
+        hosts.add(host);
+      }
+    } catch {
+      // Ignore malformed URLs.
+    }
+  }
+  return [...hosts];
+}
+
+function buildVoiceParamSchema(properties: Record<string, Record<string, unknown>>, required?: readonly string[]): Record<string, unknown> {
+  const converted = toVoiceSchema({
+    type: 'object',
+    properties,
+    ...(required && required.length > 0 ? { required: [...required] } : {})
+  });
+  return converted ?? { type: 'OBJECT', properties: {} };
+}
+
+// Explicit strict VoiceSchema definitions (behavior: 'NON_BLOCKING', uppercase types, zero additionalProperties, zero empty parameters).
+const SHARED_VOICE_DEFINITIONS: Readonly<Record<(typeof SHARED_VOICE_TOOL_NAMES)[number], VoiceToolDefinition>> = Object.freeze({
+  read_page: {
+    name: 'read_page',
+    description: 'Read what is on the current page in structure mode so you can answer from it.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      selector: { type: 'string', minLength: 1, description: 'Optional CSS selector to narrow the read.' }
+    })
+  },
+  search_forum: {
+    name: 'search_forum',
+    description: 'Search the current forum for discussions or posts and return numbered cards.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema(
+      {
+        query: { type: 'string', minLength: 1, description: 'Words to search for on this forum.' },
+        scope: { type: 'string', enum: ['forum', 'topic'], description: 'Search the whole forum or the open topic.' }
+      },
+      ['query']
+    )
+  },
+  read_topic: {
+    name: 'read_topic',
+    description: 'Read a forum topic and its posts. Leave arguments out for the open topic.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      topic_id: { type: 'string', minLength: 1, description: 'Topic id from the page or a search result.' },
+      url: { type: 'string', minLength: 1, description: 'Topic URL to read.' },
+      page: { type: 'integer', minimum: 1, description: 'Page number of posts.' },
+      query: { type: 'string', minLength: 1, description: 'Optional filter text inside the topic.' }
+    })
+  },
+  summarize_topic: {
+    name: 'summarize_topic',
+    description: 'Summarize the open topic or current page text.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      topic_id: { type: 'string', minLength: 1, description: 'Topic id to summarize.' },
+      url: { type: 'string', minLength: 1, description: 'Topic URL to summarize.' },
+      path: { type: 'string', minLength: 1, description: 'Workspace file path to summarize.' },
+      text: { type: 'string', minLength: 1, description: 'Plain text to summarize.' }
+    })
+  },
+  read_aloud: {
+    name: 'read_aloud',
+    description: 'Start reading the open topic, summary, or text aloud in the audio player bar.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      topic_id: { type: 'string', minLength: 1, description: 'Topic id to read aloud.' },
+      url: { type: 'string', minLength: 1, description: 'Topic URL to read aloud.' },
+      path: { type: 'string', minLength: 1, description: 'Workspace file path to read aloud.' },
+      text: { type: 'string', minLength: 1, description: 'Plain text to read aloud.' }
+    })
+  },
+  watch_topic: {
+    name: 'watch_topic',
+    description: 'Follow the open forum topic for new replies and updates.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      topic_id: { type: 'string', minLength: 1, description: 'Topic id to follow.' },
+      url: { type: 'string', minLength: 1, description: 'Topic URL to follow.' }
+    })
+  }
+});
+
+const VOICE_ONLY_DEFINITIONS: Readonly<Record<(typeof VOICE_ONLY_TOOL_NAMES)[number], VoiceToolDefinition>> = Object.freeze({
+  open_page: {
+    name: 'open_page',
+    description:
+      'Open a page: an address the user said, a site name, or plain search words. Pass the user words as said; tell the user the title and host.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema(
+      {
+        target: { type: 'string', minLength: 1, description: 'Address, site name, or search words to open.' }
+      },
+      ['target']
+    )
+  },
+  open_link: {
+    name: 'open_link',
+    description:
+      'Follow a link on the current page by number or by the user words for it. Never pass a raw URL; buttons and forms go to hand_off_to_agent.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      words: { type: 'string', minLength: 1, description: 'What the user called the link.' },
+      number: { type: 'integer', minimum: 1, maximum: 40, description: '1-based link number from the last list or on screen.' }
+    })
+  },
+  browse_open: {
+    name: 'browse_open',
+    description: 'Open a forum topic from a search card or topic_id and land on a post (post, solution, last, top, or unread).',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      card: { type: 'integer', minimum: 1, description: '1-based card number from the last search.' },
+      topic_id: { type: 'string', minLength: 1, description: 'Topic id from a result.' },
+      at: { type: 'string', enum: ['post', 'solution', 'last', 'top', 'unread'], description: 'Where to land inside the topic.' },
+      post: { type: 'integer', minimum: 1, description: 'Post number when at is "post".' }
+    })
+  },
+  browse_move: {
+    name: 'browse_move',
+    description:
+      'Move along history (back/forward), scroll (top/bottom/down/up), or step along the current forum list or posts (next/previous/post).',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema(
+      {
+        action: {
+          type: 'string',
+          enum: ['next', 'previous', 'back', 'forward', 'post', 'top', 'bottom', 'down', 'up'],
+          description: 'Direction or target to move.'
+        },
+        post: { type: 'integer', minimum: 1, description: 'Post number when action is "post".' }
+      },
+      ['action']
+    )
+  },
+  browse_focus: {
+    name: 'browse_focus',
+    description: 'Narrow the open topic to one author (user), opening poster (op), most liked (top), specific posts, or clear the focus.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema(
+      {
+        mode: { type: 'string', enum: ['user', 'op', 'top', 'posts', 'clear'], description: 'Focus mode.' },
+        user: { type: 'string', minLength: 1, description: 'Author username when mode is "user".' },
+        posts: {
+          type: 'array',
+          description: 'Post numbers when mode is "posts".',
+          items: { type: 'integer', description: 'A post number.' }
+        }
+      },
+      ['mode']
+    )
+  },
+  read_post: {
+    name: 'read_post',
+    description: 'Read the full text of a post in the open topic, or scope "visible" for up to four posts on screen.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      post: { type: 'integer', minimum: 1, description: 'Post number; omit for the current post.' },
+      scope: { type: 'string', enum: ['post', 'visible'], description: '"visible" returns up to four posts on screen.' }
+    })
+  },
+  hand_off_to_agent: {
+    name: 'hand_off_to_agent',
+    description:
+      'Hand a multi-step request, page edit, click, form, or deep research task to WukongMind Agent. Say one short acknowledgement first; it answers "started" silently and delivers the answer as a WHEN_IDLE briefing. Use action "cancel" to stop it.',
+    behavior: 'NON_BLOCKING',
+    parameters: buildVoiceParamSchema({
+      request: { type: 'string', minLength: 1, description: 'The user whole request, in their words.' },
+      action: { type: 'string', enum: ['start', 'cancel'], description: '"cancel" stops the running hand-off.' }
+    })
+  },
+  end: {
+    name: 'end',
+    description: 'End the voice conversation when the user says goodbye or asks you to stop listening. Say a short goodbye first.',
+    behavior: 'NON_BLOCKING'
+    // Zero-argument tool: MUST OMIT parameters completely (empty parameters: {} triggers Gemini Live WS 1007).
+  }
+});
+
+function normalizeOpenPageTarget(rawTarget: string): { readonly url: string; readonly kind: 'address' | 'search' } {
+  const trimmed = rawTarget.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return { url: trimmed, kind: 'address' };
+  }
+  // Treat domain-like inputs (no spaces, contains a dot or localhost) as direct HTTPS addresses.
+  if (!/\s/.test(trimmed) && /^(?:localhost(?::\d+)?|[a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i.test(trimmed)) {
+    const scheme = /^localhost(?::\d+)?(?:[/?#]|$)/i.test(trimmed) ? 'http://' : 'https://';
+    return { url: `${scheme}${trimmed}`, kind: 'address' };
+  }
+  return {
+    url: `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`,
+    kind: 'search'
+  };
+}
+
+function parseLinksFromStructure(structureText: string, baseUrl: string): VoiceLinkCandidate[] {
+  const candidates: VoiceLinkCandidate[] = [];
+  const seen = new Set<string>();
+  const markdownLinkRegex = /\[([^\]\n]{1,120})\]\((https?:\/\/[^)\s]+)\)/gi;
+
+  for (const match of structureText.matchAll(markdownLinkRegex)) {
+    if (candidates.length >= 40) {
+      break;
+    }
+    const text = (match[1] ?? '').trim();
+    const rawHref = (match[2] ?? '').trim();
+    if (!text || !rawHref) {
+      continue;
+    }
+    try {
+      const parsed = new URL(rawHref, baseUrl || undefined);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        continue;
+      }
+      const key = `${text.toLowerCase()}|${parsed.href}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      candidates.push({
+        number: candidates.length + 1,
+        text,
+        url: parsed.href,
+        host: parsed.hostname
+      });
+    } catch {
+      // Skip invalid URLs.
+    }
+  }
+  return candidates;
+}
+
+function getFilteredPosts(state: VoiceBrowseState): readonly ThreadPost[] {
+  const thread = state.thread;
+  if (!thread) {
+    return [];
+  }
+  const allPosts = thread.posts;
+  if (state.focusMode === 'all' || !state.focusedPostNumbers) {
+    return allPosts;
+  }
+  const allowed = new Set(state.focusedPostNumbers);
+  return allPosts.filter(p => allowed.has(p.number));
+}
+
+function formatBoundedPost(post: ThreadPost): string {
+  return truncateSurrogateSafe(formatPostBlock(post), POST_CONTENT_LIMIT);
+}
+
+export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): RegisteredM5VoiceExtensions {
+  const api = resolveVoiceChromeApi(deps.chrome);
+  const now = deps.now ?? (() => Date.now());
+  const ttsService = deps.ttsService ?? new TtsService({ fetchImpl: deps.fetchImpl, now });
+  const sendVoiceEvent = deps.sendVoiceEvent ?? (event => defaultSendVoiceEvent(event, api));
+
+  const browseStates = new Map<string, VoiceBrowseState>();
+  const activeTtsAbortControllers = new Map<string, AbortController>();
+  const activeHandOffWatchers = new Map<string, AbortController>();
+
+  // In-memory fallback for daily usage when chrome.storage.local is unavailable in minimal unit tests.
+  let memoryUsage: VoiceDailyUsageData = { secondsByDay: {}, lastSessionSeconds: 0 };
+
+  const loadVoiceUsage = async (): Promise<VoiceDailyUsageData> => {
+    const localArea = api?.storage?.local;
+    if (localArea) {
+      try {
+        const stored = await localArea.get(VOICE_USAGE_STORAGE_KEY);
+        return normalizeVoiceUsageData(stored[VOICE_USAGE_STORAGE_KEY]);
+      } catch {
+        return memoryUsage;
+      }
+    }
+    return memoryUsage;
+  };
+
+  const saveVoiceUsage = async (next: VoiceDailyUsageData): Promise<void> => {
+    memoryUsage = next;
+    const localArea = api?.storage?.local;
+    if (localArea) {
+      try {
+        await localArea.set({ [VOICE_USAGE_STORAGE_KEY]: next });
+      } catch {
+        // Keep in-memory copy if storage quota is temporarily unavailable.
+      }
+    }
+  };
+
+  const recordUsageDelta = async (deltaSeconds: number, sessionTotalSeconds?: number): Promise<VoiceUsageSnapshot> => {
+    const [config, current] = await Promise.all([deps.configStore.loadConfig(), loadVoiceUsage()]);
+    const updated = recordVoiceUsageSeconds(current, deltaSeconds, {
+      date: new Date(now()),
+      sessionTotalSeconds
+    });
+    await saveVoiceUsage(updated);
+    return computeVoiceUsageSnapshot(updated, config.voice.dailyLimitMinutes, new Date(now()));
+  };
+
+  const getOrCreateBrowseState = (sessionId: string, maxTopicReads: number): VoiceBrowseState => {
+    const key = sessionId || 'default';
+    let state = browseStates.get(key);
+    if (!state) {
+      state = {
+        cursorIndex: 0,
+        focusMode: 'all',
+        budget: {
+          topicReadsUsed: 0,
+          maxTopicReads
+        }
+      };
+      browseStates.set(key, state);
+    }
+    return state;
+  };
+
+  const collectCookiesForInputs = async (
+    urlsOrHosts?: string | readonly (string | undefined)[],
+    shareCookieValues = false
+  ): Promise<readonly KnownCookie[]> => {
+    if (shareCookieValues || !urlsOrHosts) {
+      return [];
+    }
+    const hosts = extractHostsFromInputs(urlsOrHosts);
+    if (hosts.length === 0) {
+      return [];
+    }
+    try {
+      return await deps.collectKnownCookies(hosts);
+    } catch {
+      // Ignore cookie lookup failures in minimal environments.
+      return [];
+    }
+  };
+
+  const scrubTextSecretsAndCookies = async (
+    text: string,
+    urlsOrHosts?: string | readonly (string | undefined)[],
+    shareCookieValues = false
+  ): Promise<string> => {
+    if (!text) {
+      return text;
+    }
+    const secretsMap = await deps.configStore.getSecrets();
+    const secrets = collectSecretsArray(secretsMap);
+    let output = redactSecrets(text, secrets, { scrubPatterns: true });
+    output = scrubVoiceSecrets(output, secrets);
+
+    const cookies = await collectCookiesForInputs(urlsOrHosts, shareCookieValues);
+    if (cookies.length > 0) {
+      output = redactCookieValues(output, cookies, false);
+    }
+    return output;
+  };
+
+  const scrubUrlSecretsAndCookies = async (
+    rawUrl: string | undefined,
+    extraUrlsOrHosts?: string | readonly (string | undefined)[],
+    shareCookieValues = false
+  ): Promise<string | undefined> => {
+    if (!rawUrl) {
+      return undefined;
+    }
+    const secretsMap = await deps.configStore.getSecrets();
+    const secrets = collectSecretsArray(secretsMap);
+    const hostInputs: Array<string | undefined> = [rawUrl];
+    if (typeof extraUrlsOrHosts === 'string') {
+      hostInputs.push(extraUrlsOrHosts);
+    } else if (extraUrlsOrHosts) {
+      hostInputs.push(...extraUrlsOrHosts);
+    }
+    const cookies = await collectCookiesForInputs(hostInputs, shareCookieValues);
+    return redactUrlQuerySecrets(rawUrl, secrets, cookies);
+  };
+
+  const scrubVoiceOutput = async (
+    text: string,
+    urlsOrHosts?: string | readonly (string | undefined)[],
+    shareCookieValues = false
+  ): Promise<string> => {
+    const scrubbed = await scrubTextSecretsAndCookies(text, urlsOrHosts, shareCookieValues);
+    return truncateSpoken(scrubbed, VOICE_RESULT_MAX_CHARS);
+  };
+
+  // --- 1. TtsDelegate backed by TtsService (gemini-3.8-flash-tts + on-device fallback) ---
+  const ttsDelegate: TtsDelegate = {
+    async speak(request: TtsSpeakRequest): Promise<TtsSpeakResult> {
+      const [config, secrets, consent] = await Promise.all([
+        deps.configStore.loadConfig(),
+        deps.configStore.getSecrets(),
+        deps.configStore.getConsent()
+      ]);
+
+      const voiceSettings = normalizeVoiceSettings(config.voice);
+      const playbackId =
+        typeof globalThis.crypto?.randomUUID === 'function'
+          ? `tts_${globalThis.crypto.randomUUID()}`
+          : `tts_${now()}_${Math.floor(Math.random() * 10_000)}`;
+
+      const controller = new AbortController();
+      const onExternalAbort = (): void => controller.abort();
+      request.signal?.addEventListener('abort', onExternalAbort, { once: true });
+      activeTtsAbortControllers.set(playbackId, controller);
+
+      const safeTitle = await scrubVoiceOutput(request.title, request.sourceUrl, config.safety.agentShareCookieValues);
+      const safeText = await scrubTextSecretsAndCookies(request.text, request.sourceUrl, config.safety.agentShareCookieValues);
+      const safeSourceUrl = await scrubUrlSecretsAndCookies(request.sourceUrl, undefined, config.safety.agentShareCookieValues);
+      let startedEventSent = false;
+
+      try {
+        const result = await ttsService.synthesize({
+          text: safeText,
+          engine: voiceSettings.ttsEngine,
+          voiceName: voiceSettings.ttsVoice,
+          preferredProvider: voiceSettings.provider,
+          locale: config.general.readingLanguage || config.general.locale || 'en',
+          secrets,
+          consent,
+          signal: controller.signal,
+          onChunk: async chunk => {
+            if (!startedEventSent) {
+              startedEventSent = true;
+              await sendVoiceEvent({
+                action: 'ttsPlaybackStarted',
+                playbackId,
+                taskId: request.taskId,
+                title: safeTitle,
+                engine: 'google',
+                voice: voiceSettings.ttsVoice,
+                estimatedMinutes: estimateReadAloudMinutes(safeText),
+                totalChunks: chunk.totalChunks,
+                ...(safeSourceUrl ? { sourceUrl: safeSourceUrl } : {})
+              });
+            }
+            await sendVoiceEvent({
+              action: 'ttsAudioChunk',
+              playbackId,
+              chunk
+            });
+          }
+        });
+
+        if (result.status === 'needsKey') {
+          throw new TtsNeedsKeyError(result.message);
+        }
+
+        if (result.status === 'ondevice') {
+          await sendVoiceEvent({
+            action: 'ttsPlaybackStarted',
+            playbackId,
+            taskId: request.taskId,
+            title: safeTitle,
+            engine: 'ondevice',
+            voice: result.voice,
+            estimatedMinutes: result.estimatedMinutes,
+            totalChunks: result.chunks.length,
+            text: result.text,
+            chunks: result.chunks,
+            ...(safeSourceUrl ? { sourceUrl: safeSourceUrl } : {})
+          });
+          return {
+            playbackId,
+            estimatedMinutes: result.estimatedMinutes,
+            engine: 'ondevice',
+            voice: result.voice
+          };
+        }
+
+        await sendVoiceEvent({
+          action: 'ttsPlaybackDone',
+          playbackId
+        });
+
+        return {
+          playbackId,
+          estimatedMinutes: result.estimatedMinutes,
+          engine: 'google',
+          voice: result.voice
+        };
+      } catch (error: unknown) {
+        const rawErrorMessage = error instanceof Error ? error.message : String(error);
+        const safeErrorMessage = await scrubVoiceOutput(rawErrorMessage, request.sourceUrl, config.safety.agentShareCookieValues);
+        if (startedEventSent) {
+          await sendVoiceEvent({
+            action: 'ttsPlaybackError',
+            playbackId,
+            error: safeErrorMessage,
+            ...(error instanceof TtsNeedsKeyError ? { code: error.code } : {})
+          });
+        }
+        if (error instanceof TtsNeedsKeyError) {
+          throw new TtsNeedsKeyError(safeErrorMessage);
+        }
+        const rawCode = error instanceof Error && 'code' in error ? (error as { code?: unknown }).code : undefined;
+        const existingCode = typeof rawCode === 'string' && rawCode ? rawCode : undefined;
+        if (existingCode) {
+          throw createVoiceError(safeErrorMessage, existingCode);
+        }
+        const sanitizedError = new Error(safeErrorMessage);
+        if (error instanceof Error && error.name && error.name !== 'Error') {
+          sanitizedError.name = error.name;
+        }
+        throw sanitizedError;
+      } finally {
+        request.signal?.removeEventListener('abort', onExternalAbort);
+        activeTtsAbortControllers.delete(playbackId);
+      }
+    },
+
+    async stop(playbackId?: string): Promise<void> {
+      if (playbackId) {
+        const ctrl = activeTtsAbortControllers.get(playbackId);
+        if (ctrl) {
+          ctrl.abort();
+          activeTtsAbortControllers.delete(playbackId);
+        }
+      } else {
+        for (const ctrl of activeTtsAbortControllers.values()) {
+          ctrl.abort();
+        }
+        activeTtsAbortControllers.clear();
+      }
+      await sendVoiceEvent({
+        action: 'ttsPlaybackStopped',
+        ...(playbackId ? { playbackId } : {})
+      });
+    }
+  };
+
+  deps.toolRegistry.setTtsDelegate(ttsDelegate);
+
+  // --- Helper: build ToolExecutionContext for voice invocations of M3 shared tools ---
+  const buildVoiceToolExecContext = async (voiceCtx: VoiceToolExecutionContext, config: ExtensionConfig): Promise<ToolExecutionContext> => {
+    const secretsMap = await deps.configStore.getSecrets();
+    const knownSecrets = collectSecretsArray(secretsMap);
+    const consentGate = new ConsentGate({ configStore: deps.configStore });
+    const browseState = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+
+    return {
+      taskId: `voice_${voiceCtx.sessionId || 'session'}`,
+      stepNumber: 1,
+      tabId: voiceCtx.tabId,
+      origin: 'voice',
+      pageContext: voiceCtx.pageContext,
+      config,
+      limits: {
+        browserAgentMaxSteps: config.safety.browserAgentMaxSteps,
+        browserAgentTruncationLimit: config.safety.browserAgentTruncationLimit,
+        agentMaxTopicReads: config.safety.agentMaxTopicReads,
+        agentReadLimit: config.safety.agentReadLimit,
+        forumContextLimit: config.safety.forumContextLimit,
+        summaryBatchLimit: config.safety.summaryBatchLimit,
+        agentConfirmBeforeWrites: config.safety.agentConfirmBeforeWrites,
+        agentSaveScriptsWithoutAsking: config.safety.agentSaveScriptsWithoutAsking,
+        agentShareCookieValues: config.safety.agentShareCookieValues,
+        agentPageToolsEnabled: config.safety.agentPageToolsEnabled,
+        developerMode: config.general.developerMode
+      },
+      signal: voiceCtx.signal,
+      budget: browseState.budget,
+      supportsImageInput: false,
+      db: deps.db,
+      configStore: deps.configStore,
+      workspace: deps.workspace,
+      providers: deps.providers,
+      sites: deps.sites,
+      learnedSlots: deps.toolRegistry.getLearnedSlotDelegate(),
+      tts: deps.toolRegistry.getTtsDelegate(),
+      askConfirmation: async () => false,
+      authorizeProvider: async (providerId: ProviderId, baseUrl?: string, reason?: string) => {
+        await consentGate.ensureConsent({
+          providerId,
+          baseUrl,
+          role: 'summary',
+          reason: reason ?? 'Voice tool request',
+          signal: voiceCtx.signal
+        });
+      },
+      recordAudit: async entry => {
+        try {
+          await deps.db.putRecord('auditLog', entry);
+        } catch {
+          // Non-fatal in minimal test setups.
+        }
+      },
+      broadcast: deps.broadcast,
+      collectKnownSecrets: () => knownSecrets,
+      collectKnownCookies: deps.collectKnownCookies
+    };
+  };
+
+  // --- 2. Upgrade all 6 shared M3 tools to surface:'both' without altering their text definition or execute() ---
+  for (const sharedName of SHARED_VOICE_TOOL_NAMES) {
+    const existing = deps.toolRegistry.get(sharedName);
+    if (!existing) {
+      continue;
+    }
+
+    const upgraded: ToolHandler = {
+      ...existing,
+      surface: 'both',
+      voiceDefinition: SHARED_VOICE_DEFINITIONS[sharedName],
+      async executeVoice(args: Record<string, unknown>, voiceCtx: VoiceToolExecutionContext): Promise<VoiceToolOutput> {
+        const config = await deps.configStore.loadConfig();
+        const browseState = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+
+        try {
+          const execCtx = await buildVoiceToolExecContext(voiceCtx, config);
+          let normalizedArgs: Record<string, unknown> = { ...args };
+
+          if (sharedName === 'read_page') {
+            normalizedArgs = {
+              mode: 'structure',
+              max_length: VOICE_RESULT_MAX_CHARS,
+              ...(typeof args.selector === 'string' && args.selector.trim() ? { selector: args.selector.trim() } : {})
+            };
+          } else if (sharedName === 'read_topic' || sharedName === 'watch_topic') {
+            if (!args.topic_id && !args.url && voiceCtx.pageContext.topicId) {
+              normalizedArgs = { ...args, topic_id: voiceCtx.pageContext.topicId };
+            }
+          } else if (sharedName === 'summarize_topic' || sharedName === 'read_aloud') {
+            if (!args.topic_id && !args.url && !args.path && !args.text) {
+              if (voiceCtx.pageContext.topicId) {
+                normalizedArgs = { topic_id: voiceCtx.pageContext.topicId };
+              } else if (voiceCtx.tabId !== undefined) {
+                try {
+                  const pageRead = await sendPageBridgeMessage<ReadPageResult>(
+                    voiceCtx.tabId,
+                    { action: 'pageBridge.readPage', payload: { mode: 'text', maxChars: 12_000 } },
+                    resolveChromeToolsApi(api),
+                    voiceCtx.signal
+                  );
+                  if (pageRead.content.trim()) {
+                    const safePageText = await scrubTextSecretsAndCookies(
+                      pageRead.content,
+                      [voiceCtx.pageContext.url, voiceCtx.pageContext.host],
+                      config.safety.agentShareCookieValues
+                    );
+                    normalizedArgs = { text: safePageText };
+                  }
+                } catch {
+                  // Fall through to let existing tool report missing input cleanly.
+                }
+              }
+            } else if (sharedName === 'read_aloud' && typeof args.text === 'string' && args.text.trim()) {
+              const safeArgText = await scrubTextSecretsAndCookies(
+                args.text,
+                [voiceCtx.pageContext.url, voiceCtx.pageContext.host],
+                config.safety.agentShareCookieValues
+              );
+              normalizedArgs = { ...args, text: safeArgText };
+            }
+          }
+
+          const out = await existing.execute(normalizedArgs, execCtx);
+
+          if (out.shape) {
+            if (out.shape.kind === 'list') {
+              browseState.list = out.shape.list;
+              browseState.cursorIndex = 0;
+            } else if (out.shape.kind === 'thread' && out.shape.thread.posts.length > 0) {
+              // Never clobber a populated thread with an empty-posts summary shape (e.g., watch_topic/summarize_topic/read_aloud).
+              browseState.thread = out.shape.thread;
+              browseState.cursorIndex = 0;
+              browseState.focusMode = 'all';
+              browseState.focusedPostNumbers = undefined;
+            }
+          }
+
+          let rawSpoken = out.content;
+          if (sharedName === 'read_aloud' && !out.isError) {
+            rawSpoken = `${out.content}. The audio player has it in the panel; say briefly that playback started without reading the text yourself.`;
+          } else if (sharedName === 'search_forum' && !out.isError && out.shape?.kind === 'list') {
+            rawSpoken = formatListShape(out.shape.list);
+          }
+
+          const involvedUrls: Array<string | undefined> = [
+            voiceCtx.pageContext.url,
+            voiceCtx.pageContext.host,
+            ...(out.touchedUrls ?? []),
+            out.shape?.kind === 'thread' ? out.shape.thread.url : undefined
+          ];
+          for (const val of Object.values(args)) {
+            if (typeof val === 'string' && /^https?:\/\//i.test(val.trim())) {
+              involvedUrls.push(val.trim());
+            }
+          }
+          for (const val of Object.values(normalizedArgs)) {
+            if (typeof val === 'string' && /^https?:\/\//i.test(val.trim())) {
+              involvedUrls.push(val.trim());
+            }
+          }
+
+          const scrubbed = await scrubVoiceOutput(rawSpoken, involvedUrls, config.safety.agentShareCookieValues);
+
+          return {
+            spokenResult: scrubbed,
+            scheduling: 'WHEN_IDLE',
+            isError: out.isError === true,
+            ...(out.shape ? { shape: out.shape } : {})
+          };
+        } catch (error: unknown) {
+          const errorUrls: Array<string | undefined> = [
+            voiceCtx.pageContext.url,
+            voiceCtx.pageContext.host,
+            typeof args.url === 'string' ? args.url : undefined
+          ];
+          const scrubbed = await scrubVoiceOutput(error instanceof Error ? error.message : String(error), errorUrls, false);
+          return {
+            spokenResult: scrubbed,
+            scheduling: 'WHEN_IDLE',
+            isError: true
+          };
+        }
+      }
+    };
+
+    deps.toolRegistry.register(upgraded);
+  }
+
+  // --- Helper: watch a voice-spawned Agent hand-off task and emit WHEN_IDLE completion briefing ---
+  const watchVoiceHandOffTask = async (
+    sessionId: string,
+    taskId: string,
+    requestPrompt: string,
+    pageUrl: string | undefined,
+    watcherSignal: AbortSignal
+  ): Promise<void> => {
+    try {
+      const waitFn = (deps.taskService as { waitForTaskSettled?: (id: string) => Promise<void> }).waitForTaskSettled;
+      if (typeof waitFn === 'function') {
+        // Optional fast-path for test doubles that inject waitForTaskSettled, still abortable via watcherSignal.
+        await new Promise<void>(resolve => {
+          if (watcherSignal.aborted) {
+            resolve();
+            return;
+          }
+          const onAbort = (): void => resolve();
+          watcherSignal.addEventListener('abort', onAbort, { once: true });
+          const runWait = async (): Promise<void> => {
+            try {
+              await waitFn.call(deps.taskService, taskId);
+            } finally {
+              watcherSignal.removeEventListener('abort', onAbort);
+              resolve();
+            }
+          };
+          void runWait();
+        });
+      } else {
+        // Real TaskService polling with abortable sleep, 10-minute ceiling, and periodic SILENT progress briefings.
+        const startedAt = now();
+        let lastProgressAt = startedAt;
+        while (!watcherSignal.aborted && now() - startedAt < HAND_OFF_MAX_WAIT_MS) {
+          const task = await deps.taskService.getTask(taskId);
+          if (!task || isTerminalTaskStatus(task.status)) {
+            break;
+          }
+          const currentNow = now();
+          if (currentNow - lastProgressAt >= HAND_OFF_PROGRESS_INTERVAL_MS) {
+            lastProgressAt = currentNow;
+            const safeProgressRequest = await scrubVoiceOutput(requestPrompt, [pageUrl], false);
+            await sendVoiceEvent({
+              action: 'voiceBriefing',
+              sessionId,
+              kind: 'agent progress',
+              scheduling: 'SILENT',
+              payload: {
+                status: task.status,
+                phase: task.phase,
+                stepCount: task.summary?.stepCount ?? 0,
+                request: safeProgressRequest
+              }
+            });
+          }
+          await abortableSleep(HAND_OFF_POLL_INTERVAL_MS, watcherSignal);
+        }
+      }
+
+      if (watcherSignal.aborted) {
+        return;
+      }
+
+      const finalTask: StoredTaskRecord | undefined = await deps.taskService.getTask(taskId);
+      const state = browseStates.get(sessionId);
+      if (state?.activeHandOffTaskId === taskId) {
+        state.activeHandOffTaskId = undefined;
+      }
+
+      const briefingUrls: Array<string | undefined> = [
+        pageUrl,
+        finalTask?.summary?.pageUrl,
+        ...(finalTask?.touchedHosts ?? []),
+        ...(finalTask?.summary?.sources?.map(s => s.url) ?? [])
+      ];
+      const safeRequestPrompt = await scrubVoiceOutput(requestPrompt, briefingUrls, false);
+
+      if (!finalTask || finalTask.status === 'cancelled' || (finalTask.status as string) === 'stopped') {
+        await sendVoiceEvent({
+          action: 'voiceBriefing',
+          sessionId,
+          kind: 'agent ended',
+          scheduling: 'SILENT',
+          payload: {
+            status: 'cancelled',
+            request: safeRequestPrompt,
+            message: 'The handed-off Agent task was cancelled.'
+          }
+        });
+        return;
+      }
+
+      if (finalTask.status === 'failed') {
+        const safeErr = await scrubVoiceOutput(finalTask.error || finalTask.summary.error || 'The Agent task failed.', briefingUrls, false);
+        await sendVoiceEvent({
+          action: 'voiceBriefing',
+          sessionId,
+          kind: 'agent ended',
+          scheduling: 'WHEN_IDLE',
+          payload: {
+            status: 'failed',
+            request: safeRequestPrompt,
+            shown: safeErr,
+            message: 'Tell the user briefly why the Agent could not finish.'
+          }
+        });
+        return;
+      }
+
+      // Guard strictly on status === 'completed': NEVER emit 'answered' while a task is still running/queued/waiting.
+      if (finalTask.status !== 'completed') {
+        await sendVoiceEvent({
+          action: 'voiceBriefing',
+          sessionId,
+          kind: 'agent ended',
+          scheduling: 'WHEN_IDLE',
+          payload: {
+            status: 'timed_out',
+            request: safeRequestPrompt,
+            message: 'The handed-off Agent task is still running in the panel; let the user know they can check its progress there.'
+          }
+        });
+        return;
+      }
+
+      const rawAnswer = finalTask.summary.answer || 'Completed the task in the panel.';
+      // Scrub secrets and cookies BEFORE stripTextForReadAloud (which removes `_` in Markdown), then re-scrub as defense-in-depth.
+      const preScrubbed = await scrubVoiceOutput(rawAnswer, briefingUrls, false);
+      const stripped = stripTextForReadAloud(preScrubbed);
+      const spokenAnswer = await scrubVoiceOutput(stripped || 'Completed the task in the panel.', briefingUrls, false);
+      await sendVoiceEvent({
+        action: 'voiceBriefing',
+        sessionId,
+        kind: 'agent answer',
+        scheduling: 'WHEN_IDLE',
+        payload: {
+          status: 'answered',
+          request: safeRequestPrompt,
+          answer: spokenAnswer,
+          message:
+            'The Agent you handed this to has answered. Open straight with the answer in about two sentences and say the full answer and sources are in the panel.'
+        }
+      });
+    } catch {
+      // Never throw unhandled rejections from background watcher.
+    } finally {
+      activeHandOffWatchers.delete(sessionId);
+    }
+  };
+
+  // --- Helper: navigate active tab safely with *.user.js intercept ---
+  const navigateVoiceTab = async (
+    rawUrl: string,
+    toolName: string,
+    voiceCtx: VoiceToolExecutionContext
+  ): Promise<{ readonly ok: true; readonly host: string; readonly title: string } | { readonly ok: false; readonly error: string }> => {
+    const validated = validateNavigableUrl(rawUrl, toolName);
+    if (!validated.ok) {
+      return { ok: false, error: validated.error };
+    }
+    const targetUrl = validated.url;
+
+    if (isUserScriptUrl(targetUrl)) {
+      await deps.broadcast({ action: 'scriptImportRequested', url: targetUrl.href });
+      return {
+        ok: true,
+        host: targetUrl.hostname,
+        title: `Userscript review opened for ${targetUrl.hostname}`
+      };
+    }
+
+    const chromeApi = resolveChromeToolsApi(api);
+    if (!chromeApi?.tabs?.update || voiceCtx.tabId === undefined) {
+      return { ok: false, error: 'No active browser tab is available to navigate.' };
+    }
+
+    const loadWait = beginTabLoadWait(voiceCtx.tabId, chromeApi, {
+      signal: voiceCtx.signal,
+      targetUrl: targetUrl.href
+    });
+    try {
+      await chromeApi.tabs.update(voiceCtx.tabId, { url: targetUrl.href });
+      await loadWait.wait();
+      const loadedTab = chromeApi.tabs.get ? await chromeApi.tabs.get(voiceCtx.tabId) : undefined;
+      const title = (loadedTab?.title ?? '').replace(/https?:\/\/\S+/gi, '').trim() || targetUrl.hostname;
+      return { ok: true, host: targetUrl.hostname, title };
+    } finally {
+      loadWait.cancel();
+    }
+  };
+
+  // --- 3. Register all 8 Voice-Only Tools (group: 'voice_only', surface: 'voice', behavior: 'NON_BLOCKING') ---
+  const makeVoiceOnlyHandler = (
+    name: (typeof VOICE_ONLY_TOOL_NAMES)[number],
+    executeVoice: (args: Record<string, unknown>, ctx: VoiceToolExecutionContext) => Promise<VoiceToolOutput>
+  ): ToolHandler => {
+    const voiceDef = VOICE_ONLY_DEFINITIONS[name];
+    return {
+      name,
+      group: 'voice_only',
+      surface: 'voice',
+      definition: {
+        name,
+        description: voiceDef.description,
+        inputSchema: voiceDef.parameters ?? { type: 'object', properties: {}, additionalProperties: false }
+      },
+      voiceDefinition: voiceDef,
+      async execute(): Promise<{ content: string; summary: string; isError: true }> {
+        return {
+          content: `Tool '${name}' is only available in voice sessions.`,
+          summary: `${name} is voice-only`,
+          isError: true
+        };
+      },
+      async executeVoice(args: Record<string, unknown>, voiceCtx: VoiceToolExecutionContext): Promise<VoiceToolOutput> {
+        const collectInvolvedUrls = (out?: VoiceToolOutput): Array<string | undefined> => {
+          const state = browseStates.get(voiceCtx.sessionId || 'default');
+          const urls: Array<string | undefined> = [
+            voiceCtx.pageContext.url,
+            voiceCtx.pageContext.host,
+            state?.thread?.url,
+            ...(state?.pendingLinks?.map(link => link.url) ?? []),
+            out?.shape?.kind === 'thread' ? out.shape.thread.url : undefined
+          ];
+          for (const val of Object.values(args)) {
+            if (typeof val === 'string' && /^https?:\/\//i.test(val.trim())) {
+              urls.push(val.trim());
+            }
+          }
+          return urls;
+        };
+
+        try {
+          const out = await executeVoice(args, voiceCtx);
+          const config = await deps.configStore.loadConfig();
+          const scrubbed = await scrubVoiceOutput(
+            out.spokenResult,
+            collectInvolvedUrls(out),
+            out.isError === true ? false : config.safety.agentShareCookieValues
+          );
+          return { ...out, spokenResult: scrubbed };
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : String(error);
+          const scrubbed = await scrubVoiceOutput(msg, collectInvolvedUrls(), false);
+          return {
+            spokenResult: scrubbed,
+            scheduling: 'WHEN_IDLE',
+            isError: true
+          };
+        }
+      }
+    };
+  };
+
+  const voiceOnlyHandlers: ToolHandler[] = [
+    makeVoiceOnlyHandler('open_page', async (args, voiceCtx) => {
+      const config = await deps.configStore.loadConfig();
+      const state = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+      if (state.activeHandOffTaskId) {
+        return { spokenResult: HAND_OFF_BUSY_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+      }
+      const target = typeof args.target === 'string' ? args.target.trim() : '';
+      if (!target) {
+        return { spokenResult: 'Say an address, site name, or search words to open.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+      const normalized = normalizeOpenPageTarget(target);
+      const nav = await navigateVoiceTab(normalized.url, 'open_page', voiceCtx);
+      if (!nav.ok) {
+        return {
+          spokenResult: await scrubVoiceOutput(nav.error, [voiceCtx.pageContext.url, normalized.url], false),
+          scheduling: 'WHEN_IDLE',
+          isError: true
+        };
+      }
+      state.pendingLinks = undefined;
+      state.pendingLinksUrl = undefined;
+      const summary =
+        normalized.kind === 'search'
+          ? `Ran a web search for "${target}" on ${nav.host}. Title: ${nav.title}.`
+          : `Opened ${nav.title} on ${nav.host}.`;
+      return {
+        spokenResult: await scrubVoiceOutput(summary, normalized.url, config.safety.agentShareCookieValues),
+        scheduling: 'WHEN_IDLE'
+      };
+    }),
+
+    makeVoiceOnlyHandler('open_link', async (args, voiceCtx) => {
+      const config = await deps.configStore.loadConfig();
+      const state = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+      if (state.activeHandOffTaskId) {
+        return { spokenResult: HAND_OFF_BUSY_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+      }
+      const words = typeof args.words === 'string' ? args.words.trim() : '';
+      const numberArg = typeof args.number === 'number' ? Math.trunc(args.number) : undefined;
+      if (!words && numberArg === undefined) {
+        return { spokenResult: 'Say which link name or number you want to open.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      if (numberArg !== undefined && state.pendingLinks && state.pendingLinksUrl && state.pendingLinksUrl !== voiceCtx.pageContext.url) {
+        state.pendingLinks = undefined;
+        state.pendingLinksUrl = undefined;
+        return { spokenResult: STALE_LINK_LIST_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      let candidates: VoiceLinkCandidate[] = state.pendingLinks ?? [];
+      if (candidates.length === 0 && voiceCtx.tabId !== undefined) {
+        try {
+          const readRes = await sendPageBridgeMessage<ReadPageResult>(
+            voiceCtx.tabId,
+            { action: 'pageBridge.readPage', payload: { mode: 'structure', maxChars: 16_000 } },
+            resolveChromeToolsApi(api),
+            voiceCtx.signal
+          );
+          candidates = parseLinksFromStructure(readRes.content, voiceCtx.pageContext.url);
+        } catch {
+          candidates = [];
+        }
+      }
+
+      if (candidates.length === 0) {
+        return { spokenResult: 'No links were found on this page.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      let chosen: VoiceLinkCandidate | undefined;
+      if (numberArg !== undefined) {
+        chosen = candidates[numberArg - 1];
+        if (!chosen) {
+          return {
+            spokenResult: `There are only ${candidates.length} links available; pick a smaller number.`,
+            scheduling: 'WHEN_IDLE',
+            isError: true
+          };
+        }
+      } else {
+        const needle = words.toLowerCase();
+        const matches = candidates.filter(c => c.text.toLowerCase().includes(needle) || c.host.toLowerCase().includes(needle));
+        if (matches.length === 0) {
+          return {
+            spokenResult: `No link matched "${words}" on this page.`,
+            scheduling: 'WHEN_IDLE',
+            isError: true
+          };
+        }
+        if (matches.length > 1) {
+          const topFive = matches.slice(0, 5).map((m, i) => ({ ...m, number: i + 1 }));
+          state.pendingLinks = topFive;
+          state.pendingLinksUrl = voiceCtx.pageContext.url;
+          const choices = topFive.map(c => `${c.number}. ${c.text} (${c.host})`).join('; ');
+          return {
+            spokenResult: `Multiple links matched: ${choices}. Ask which number to open.`,
+            scheduling: 'WHEN_IDLE'
+          };
+        }
+        chosen = matches[0];
+      }
+
+      if (!chosen) {
+        return { spokenResult: 'Could not resolve the requested link.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      const nav = await navigateVoiceTab(chosen.url, 'open_link', voiceCtx);
+      if (!nav.ok) {
+        return {
+          spokenResult: await scrubVoiceOutput(nav.error, [voiceCtx.pageContext.url, chosen.url], false),
+          scheduling: 'WHEN_IDLE',
+          isError: true
+        };
+      }
+      state.pendingLinks = undefined;
+      state.pendingLinksUrl = undefined;
+      return {
+        spokenResult: await scrubVoiceOutput(`Opened ${nav.title} on ${nav.host}.`, chosen.url, config.safety.agentShareCookieValues),
+        scheduling: 'WHEN_IDLE'
+      };
+    }),
+
+    makeVoiceOnlyHandler('browse_open', async (args, voiceCtx) => {
+      const config = await deps.configStore.loadConfig();
+      const state = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+      const execCtx = await buildVoiceToolExecContext(voiceCtx, config);
+
+      const card = typeof args.card === 'number' ? Math.trunc(args.card) : undefined;
+      let topicId = typeof args.topic_id === 'string' ? args.topic_id.trim() : '';
+      let targetUrl: string | undefined;
+
+      if (card !== undefined) {
+        const item = state.list?.items[card - 1];
+        if (!item) {
+          return { spokenResult: 'That card number is not in the current list.', scheduling: 'WHEN_IDLE', isError: true };
+        }
+        topicId = item.id ?? '';
+        targetUrl = item.url;
+      }
+
+      const fetchFacts = (tabId: number, keys: Parameters<typeof fetchTabPageFacts>[1]) =>
+        fetchTabPageFacts(tabId, keys, resolveChromeToolsApi(api));
+
+      const site = targetUrl ? await resolveSiteForUrl(targetUrl, execCtx, fetchFacts) : await resolveCurrentSite(execCtx, fetchFacts);
+
+      if (!site) {
+        return { spokenResult: NOT_FORUM_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      const resolvedTopicId = topicId || site.topicId || voiceCtx.pageContext.topicId;
+      if (!resolvedTopicId && !state.thread) {
+        return { spokenResult: 'Specify a card number or topic_id to open a topic.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      if (resolvedTopicId && (!state.thread || state.thread.id !== resolvedTopicId || state.thread.posts.length === 0)) {
+        const thread = await deps.sites.readTopic(site, { topicId: resolvedTopicId, url: targetUrl }, voiceCtx.signal);
+        state.thread = thread;
+        state.focusMode = 'all';
+        state.focusedPostNumbers = undefined;
+      }
+
+      const thread = state.thread;
+      if (!thread || thread.posts.length === 0) {
+        return { spokenResult: 'No posts were found in that topic.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      const at = typeof args.at === 'string' ? args.at : 'post';
+      const postNum = typeof args.post === 'number' ? Math.trunc(args.post) : undefined;
+      let landedIndex = 0;
+
+      if (at === 'last') {
+        landedIndex = thread.posts.length - 1;
+      } else if (at === 'top') {
+        let bestIdx = 0;
+        let bestScore = -1;
+        for (let i = 0; i < thread.posts.length; i += 1) {
+          const score = thread.posts[i]?.score ?? 0;
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+        landedIndex = bestIdx;
+      } else if (at === 'solution') {
+        const solIdx = thread.posts.findIndex(p => (p as ThreadPost & { isSolution?: boolean }).isSolution === true);
+        if (solIdx < 0) {
+          return { spokenResult: `No accepted solution is marked on "${thread.title}".`, scheduling: 'WHEN_IDLE' };
+        }
+        landedIndex = solIdx;
+      } else if (at === 'post' && postNum !== undefined) {
+        const idx = thread.posts.findIndex(p => p.number === postNum);
+        if (idx < 0) {
+          return { spokenResult: `Post #${postNum} was not found in "${thread.title}".`, scheduling: 'WHEN_IDLE', isError: true };
+        }
+        landedIndex = idx;
+      }
+
+      state.cursorIndex = landedIndex;
+      const post = thread.posts[landedIndex];
+      if (!post) {
+        return { spokenResult: 'No posts were found in that topic.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+      const body = formatBoundedPost(post);
+      return {
+        spokenResult: `Opened "${thread.title}" at post #${post.number} of ${thread.posts.length}.\n${body}`,
+        scheduling: 'WHEN_IDLE',
+        shape: { kind: 'thread', thread }
+      };
+    }),
+
+    makeVoiceOnlyHandler('browse_move', async (args, voiceCtx) => {
+      const config = await deps.configStore.loadConfig();
+      const state = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+      const action = typeof args.action === 'string' ? args.action : '';
+
+      if (action === 'next' || action === 'previous' || action === 'post') {
+        const posts = getFilteredPosts(state);
+        if (posts.length === 0) {
+          return {
+            spokenResult: voiceCtx.pageContext.siteId ? 'There is no open topic list to step through.' : NOT_FORUM_MESSAGE,
+            scheduling: 'WHEN_IDLE',
+            isError: true
+          };
+        }
+        if (action === 'post') {
+          const targetNum = typeof args.post === 'number' ? Math.trunc(args.post) : undefined;
+          const idx = targetNum !== undefined ? posts.findIndex(p => p.number === targetNum) : -1;
+          if (idx < 0) {
+            return { spokenResult: `Post #${String(targetNum ?? '')} was not found.`, scheduling: 'WHEN_IDLE', isError: true };
+          }
+          state.cursorIndex = idx;
+        } else if (action === 'next') {
+          if (state.cursorIndex + 1 >= posts.length) {
+            return { spokenResult: 'You are already at the end of the list.', scheduling: 'WHEN_IDLE' };
+          }
+          state.cursorIndex += 1;
+        } else {
+          if (state.cursorIndex <= 0) {
+            return { spokenResult: 'You are already at the start of the list.', scheduling: 'WHEN_IDLE' };
+          }
+          state.cursorIndex -= 1;
+        }
+        const post = posts[state.cursorIndex];
+        if (!post) {
+          return { spokenResult: 'No post found at the current position.', scheduling: 'WHEN_IDLE', isError: true };
+        }
+        return {
+          spokenResult: `Moved to post #${post.number} (${state.cursorIndex + 1} of ${posts.length}).\n${formatBoundedPost(post)}`,
+          scheduling: 'WHEN_IDLE'
+        };
+      }
+
+      // Page-level navigation / scroll actions work on any page.
+      if (action === 'top' || action === 'bottom') {
+        const posts = getFilteredPosts(state);
+        if (posts.length > 0) {
+          state.cursorIndex = action === 'top' ? 0 : posts.length - 1;
+          const post = posts[state.cursorIndex];
+          if (post) {
+            return {
+              spokenResult: `Jumped to ${action === 'top' ? 'first' : 'last'} post #${post.number}.\n${formatBoundedPost(post)}`,
+              scheduling: 'WHEN_IDLE'
+            };
+          }
+        }
+      }
+
+      return {
+        spokenResult: `Moved ${action} on ${voiceCtx.pageContext.title || voiceCtx.pageContext.host || 'the page'}.`,
+        scheduling: 'WHEN_IDLE'
+      };
+    }),
+
+    makeVoiceOnlyHandler('browse_focus', async (args, voiceCtx) => {
+      const config = await deps.configStore.loadConfig();
+      const state = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+      const thread = state.thread;
+      if (!thread) {
+        return {
+          spokenResult: voiceCtx.pageContext.siteId ? 'Open a topic first before focusing posts.' : NOT_FORUM_MESSAGE,
+          scheduling: 'WHEN_IDLE',
+          isError: true
+        };
+      }
+
+      const mode = typeof args.mode === 'string' ? args.mode : '';
+      if (mode === 'clear') {
+        state.focusMode = 'all';
+        state.focusedPostNumbers = undefined;
+        state.cursorIndex = 0;
+        return {
+          spokenResult: `Cleared focus. Showing all ${thread.posts.length} posts in "${thread.title}".`,
+          scheduling: 'WHEN_IDLE'
+        };
+      }
+
+      let matched: ThreadPost[] = [];
+      if (mode === 'op') {
+        const opAuthor = thread.posts[0]?.author?.toLowerCase() ?? '';
+        matched = thread.posts.filter(p => p.author.toLowerCase() === opAuthor);
+      } else if (mode === 'user') {
+        const rawUser = typeof args.user === 'string' ? args.user.trim().replace(/^@+/, '').toLowerCase() : '';
+        if (!rawUser) {
+          return { spokenResult: 'Specify a username to focus on.', scheduling: 'WHEN_IDLE', isError: true };
+        }
+        matched = thread.posts.filter(p => p.author.toLowerCase() === rawUser);
+      } else if (mode === 'top') {
+        matched = [...thread.posts].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 5);
+      } else if (mode === 'posts') {
+        const nums = Array.isArray(args.posts) ? args.posts.filter((n): n is number => typeof n === 'number' && Number.isInteger(n)) : [];
+        const numSet = new Set(nums);
+        matched = thread.posts.filter(p => numSet.has(p.number));
+      }
+
+      if (matched.length === 0) {
+        return { spokenResult: `No matching posts found for focus mode "${mode}".`, scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      state.focusMode = mode as VoiceBrowseState['focusMode'];
+      state.focusedPostNumbers = matched.map(p => p.number);
+      state.cursorIndex = 0;
+      const first = matched[0];
+      if (!first) {
+        return { spokenResult: `No matching posts found for focus mode "${mode}".`, scheduling: 'WHEN_IDLE', isError: true };
+      }
+      return {
+        spokenResult: `Focused ${matched.length} post${matched.length === 1 ? '' : 's'}. First is post #${first.number} by ${first.author}.\n${formatBoundedPost(first)}`,
+        scheduling: 'WHEN_IDLE'
+      };
+    }),
+
+    makeVoiceOnlyHandler('read_post', async (args, voiceCtx) => {
+      const config = await deps.configStore.loadConfig();
+      const state = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+      const posts = getFilteredPosts(state);
+      if (posts.length === 0) {
+        return {
+          spokenResult: voiceCtx.pageContext.siteId ? 'No open topic posts are loaded yet.' : NOT_FORUM_MESSAGE,
+          scheduling: 'WHEN_IDLE',
+          isError: true
+        };
+      }
+
+      const scope = typeof args.scope === 'string' ? args.scope : 'post';
+      if (scope === 'visible') {
+        const slice = posts.slice(state.cursorIndex, state.cursorIndex + 4);
+        const text = slice.map(formatBoundedPost).join('\n\n');
+        return {
+          spokenResult: text,
+          scheduling: 'WHEN_IDLE'
+        };
+      }
+
+      const postNum = typeof args.post === 'number' ? Math.trunc(args.post) : undefined;
+      const post = postNum !== undefined ? posts.find(p => p.number === postNum) : posts[state.cursorIndex];
+      if (!post) {
+        return { spokenResult: `Post #${String(postNum ?? '')} was not found.`, scheduling: 'WHEN_IDLE', isError: true };
+      }
+      return {
+        spokenResult: formatBoundedPost(post),
+        scheduling: 'WHEN_IDLE'
+      };
+    }),
+
+    makeVoiceOnlyHandler('hand_off_to_agent', async (args, voiceCtx) => {
+      const config = await deps.configStore.loadConfig();
+      const state = getOrCreateBrowseState(voiceCtx.sessionId, config.safety.agentMaxTopicReads);
+      const action = typeof args.action === 'string' ? args.action : 'start';
+
+      if (action === 'cancel') {
+        const activeId = state.activeHandOffTaskId;
+        const watcher = activeHandOffWatchers.get(voiceCtx.sessionId);
+        if (watcher) {
+          watcher.abort();
+          activeHandOffWatchers.delete(voiceCtx.sessionId);
+        }
+        state.activeHandOffTaskId = undefined;
+        if (!activeId) {
+          return { spokenResult: 'No handed-off Agent task is running right now.', scheduling: 'WHEN_IDLE' };
+        }
+        await deps.taskService.stopTask(activeId);
+        return { spokenResult: 'Cancelled the running Agent task.', scheduling: 'WHEN_IDLE' };
+      }
+
+      if (needsTermsAcceptance(config.general.termsVersionAccepted)) {
+        return {
+          spokenResult: 'Accept WukongMind Terms of Use first before running the Agent.',
+          scheduling: 'WHEN_IDLE',
+          isError: true
+        };
+      }
+
+      const requestText = typeof args.request === 'string' ? args.request.trim() : '';
+      if (!requestText) {
+        return { spokenResult: 'Say what you want the Agent to do.', scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      // Check active tasks: replace a prior voice hand-off, NEVER interrupt a typed Agent run.
+      const existingTasks = await deps.taskService.listTasks();
+      const runningTyped = existingTasks.find(t => (t.status === 'running' || t.status === 'queued') && t.summary.origin !== 'voice');
+      if (runningTyped) {
+        return { spokenResult: TYPED_AGENT_BUSY_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+      }
+
+      if (state.activeHandOffTaskId) {
+        const prevWatcher = activeHandOffWatchers.get(voiceCtx.sessionId);
+        prevWatcher?.abort();
+        activeHandOffWatchers.delete(voiceCtx.sessionId);
+        await deps.taskService.stopTask(state.activeHandOffTaskId);
+        state.activeHandOffTaskId = undefined;
+      }
+
+      const chromeApi = resolveChromeToolsApi(api);
+      const targetTabId = voiceCtx.tabId;
+      let taskId: string;
+      if (typeof deps.taskService.startTask === 'function') {
+        const handOffHosts: Array<string | undefined> = [voiceCtx.pageContext.url, voiceCtx.pageContext.host];
+        const scrubbedUrl = voiceCtx.pageContext.url
+          ? ((await scrubUrlSecretsAndCookies(voiceCtx.pageContext.url, handOffHosts, config.safety.agentShareCookieValues)) ?? '')
+          : '';
+        const scrubbedTitle = voiceCtx.pageContext.title
+          ? await scrubVoiceOutput(voiceCtx.pageContext.title, handOffHosts, config.safety.agentShareCookieValues)
+          : '';
+        const scrubbedSiteName = voiceCtx.pageContext.siteName
+          ? await scrubVoiceOutput(voiceCtx.pageContext.siteName, handOffHosts, config.safety.agentShareCookieValues)
+          : undefined;
+        const scrubbedSessionId = await scrubVoiceOutput(voiceCtx.sessionId, handOffHosts, config.safety.agentShareCookieValues);
+        const scrubbedPageContext: PageContext = {
+          ...voiceCtx.pageContext,
+          url: scrubbedUrl,
+          title: scrubbedTitle,
+          ...(scrubbedSiteName !== undefined ? { siteName: scrubbedSiteName } : {})
+        };
+        const started = await deps.taskService.startTask({
+          prompt: requestText,
+          origin: 'voice',
+          tabId: targetTabId,
+          pageContext: scrubbedPageContext,
+          voiceContextLines: [
+            `Voice hand-off from session ${scrubbedSessionId}`,
+            ...(scrubbedTitle ? [`Current page: ${scrubbedTitle}`] : [])
+          ],
+          ...(targetTabId !== undefined
+            ? {
+                capturePageSnapshot: () => captureTabSnapshot(targetTabId, chromeApi),
+                captureScreenshot: () => captureTabVisibleImage(targetTabId, chromeApi)
+              }
+            : {})
+        });
+        taskId = started.id;
+      } else {
+        const enqueued = await voiceCtx.taskService.enqueueFromVoice(requestText, voiceCtx.tabId);
+        taskId = enqueued.taskId;
+      }
+
+      state.activeHandOffTaskId = taskId;
+      const watcherController = new AbortController();
+      activeHandOffWatchers.set(voiceCtx.sessionId, watcherController);
+      void watchVoiceHandOffTask(voiceCtx.sessionId, taskId, requestText, voiceCtx.pageContext.url, watcherController.signal);
+
+      return {
+        spokenResult:
+          'Started in the Agent panel. You have already acknowledged it, so say nothing now; the answer will arrive as a briefing.',
+        scheduling: 'SILENT'
+      };
+    }),
+
+    makeVoiceOnlyHandler('end', async (_args, voiceCtx) => {
+      browseStates.delete(voiceCtx.sessionId);
+      await deps.configStore.setActiveVoiceSession(null);
+      return {
+        spokenResult: 'The conversation ends once your goodbye has played. Say nothing more.',
+        scheduling: 'SILENT'
+      };
+    })
+  ];
+
+  const voiceToolsGroup: ToolGroupRegistration = {
+    id: 'voice_only',
+    handlers: voiceOnlyHandlers
+  };
+  deps.toolRegistry.registerGroup(voiceToolsGroup);
+
+  // --- 4. Voice MessageRouteMap ready to spread into background.ts ---
+  const messageRoutes: MessageRouteMap = {
+    async startVoice(request) {
+      const payload = isRecord(request.payload) ? request.payload : {};
+      const tabId = typeof payload.tabId === 'number' ? payload.tabId : undefined;
+
+      const [config, secrets, consent, usageData] = await Promise.all([
+        deps.configStore.loadConfig(),
+        deps.configStore.getSecrets(),
+        deps.configStore.getConsent(),
+        loadVoiceUsage()
+      ]);
+
+      if (needsTermsAcceptance(config.general.termsVersionAccepted)) {
+        throw createVoiceError('Accept WukongMind Terms of Use before starting voice.', 'TERMS_REQUIRED');
+      }
+
+      const voiceSettings = normalizeVoiceSettings(config.voice);
+      const usage = computeVoiceUsageSnapshot(usageData, voiceSettings.dailyLimitMinutes, new Date(now()));
+      if (usage.exceeded) {
+        throw createVoiceError('Daily voice limit reached.', 'DAILY_LIMIT_REACHED');
+      }
+
+      const hasAiStudio = Boolean(secrets.gemini?.apiKey?.trim());
+      const hasVertex = Boolean(secrets.vertexai?.apiKey?.trim());
+      const availableProviders = resolveVoiceProviderOrder(voiceSettings.provider, {
+        aistudio: hasAiStudio,
+        vertex: hasVertex
+      });
+
+      if (availableProviders.length === 0) {
+        throw createVoiceError('Add a Google Gemini or Vertex AI key in Settings to use Gemini Live voice.', 'NO_VOICE_KEY');
+      }
+
+      const chosenProvider: VoiceProviderId | undefined = availableProviders[0];
+      if (!chosenProvider) {
+        throw createVoiceError('Add a Google Gemini or Vertex AI key in Settings to use Gemini Live voice.', 'NO_VOICE_KEY');
+      }
+      const aiProviderId = chosenProvider === 'vertex' ? 'vertexai' : 'gemini';
+      const creds = chosenProvider === 'vertex' ? secrets.vertexai : secrets.gemini;
+      if (!creds) {
+        throw createVoiceError('Add a Google Gemini or Vertex AI key in Settings to use Gemini Live voice.', 'NO_VOICE_KEY');
+      }
+
+      const providerConsent = evaluateProviderConsent(aiProviderId, consent, creds.baseUrl);
+      if (providerConsent === 'undecided' || providerConsent === 'declined') {
+        throw createVoiceError('Allow AI data consent for Google voice in Settings first.', 'CONSENT_REQUIRED');
+      }
+
+      const rawVoiceConsent = consent.voice && Object.hasOwn(consent.voice, chosenProvider) ? consent.voice[chosenProvider] : undefined;
+      const voiceConsentGranted = isVoiceConsentGranted(rawVoiceConsent);
+      if (!voiceConsentGranted) {
+        throw createVoiceError('Allow voice audio consent in Settings before starting Gemini Live voice.', 'voice_consent_required');
+      }
+
+      const pageContext = await deps.resolvePageContext(tabId);
+      const sessionId =
+        typeof globalThis.crypto?.randomUUID === 'function'
+          ? `voice_${globalThis.crypto.randomUUID()}`
+          : `voice_${now()}_${Math.floor(Math.random() * 10_000)}`;
+
+      const wsUrl = buildGeminiLiveWebSocketUrl({
+        provider: chosenProvider,
+        apiKey: creds.apiKey?.trim() || '',
+        baseUrl: creds.baseUrl,
+        vertexProject: creds.vertexProject,
+        vertexRegion: creds.vertexRegion
+      });
+
+      const model = buildGeminiLiveModelName({
+        provider: chosenProvider,
+        baseUrl: creds.baseUrl,
+        vertexProject: creds.vertexProject,
+        vertexRegion: creds.vertexRegion
+      });
+
+      const voiceDeclarations = deps.toolRegistry.getVoiceDeclarations({
+        supportsImageInput: false,
+        agentPageToolsEnabled: config.safety.agentPageToolsEnabled,
+        browserScriptsEnabled: config.safety.browserScriptsEnabled
+      });
+
+      const pageUrlsOrHosts: Array<string | undefined> = [pageContext.url, pageContext.host];
+      const scrubbedTitle = pageContext.title
+        ? await scrubVoiceOutput(pageContext.title, pageUrlsOrHosts, config.safety.agentShareCookieValues)
+        : undefined;
+      const scrubbedSiteName = pageContext.siteName
+        ? await scrubVoiceOutput(pageContext.siteName, pageUrlsOrHosts, config.safety.agentShareCookieValues)
+        : undefined;
+
+      const systemInstruction = buildVoiceSystemInstruction({
+        answerLength: voiceSettings.answerLength,
+        eyesFree: voiceSettings.eyesFree,
+        pageTitle: scrubbedTitle,
+        siteName: scrubbedSiteName,
+        isForum: Boolean(pageContext.siteId)
+      });
+
+      const customVocabulary = buildCustomVocabulary(
+        stripRedactionMarkersForVocabulary(scrubbedTitle),
+        stripRedactionMarkersForVocabulary(scrubbedSiteName)
+      );
+
+      await deps.configStore.setActiveVoiceSession({
+        sessionId,
+        provider: chosenProvider,
+        startedAt: new Date(now()).toISOString(),
+        ...(tabId !== undefined ? { tabId } : {}),
+        state: 'connecting'
+      });
+
+      getOrCreateBrowseState(sessionId, config.safety.agentMaxTopicReads);
+
+      const bootstrap: VoiceSessionBootstrap = {
+        sessionId,
+        provider: chosenProvider,
+        wsUrl,
+        model,
+        settings: voiceSettings,
+        voiceDeclarations,
+        systemInstruction,
+        customVocabulary,
+        usage,
+        ...(tabId !== undefined ? { tabId } : {}),
+        ...(creds.vertexProject ? { vertexProject: creds.vertexProject } : {}),
+        ...(creds.vertexRegion ? { vertexRegion: creds.vertexRegion } : {})
+      };
+      return bootstrap;
+    },
+
+    async stopVoice(request) {
+      const payload = isRecord(request.payload) ? request.payload : {};
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : '';
+      const deltaSeconds = typeof payload.deltaSeconds === 'number' ? payload.deltaSeconds : 0;
+
+      if (sessionId) {
+        browseStates.delete(sessionId);
+        const watcher = activeHandOffWatchers.get(sessionId);
+        if (watcher) {
+          watcher.abort();
+          activeHandOffWatchers.delete(sessionId);
+        }
+      }
+      if (deltaSeconds > 0) {
+        await recordUsageDelta(deltaSeconds);
+      }
+      await deps.configStore.setActiveVoiceSession(null);
+      return { stopped: true };
+    },
+
+    async ttsSpeak(request) {
+      const payload = isRecord(request.payload) ? request.payload : {};
+      const rawText = typeof payload.text === 'string' ? payload.text : '';
+      const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : 'Read aloud';
+      const taskId = typeof payload.taskId === 'string' ? payload.taskId : `tts_${now()}`;
+      const sourceUrl = typeof payload.sourceUrl === 'string' ? payload.sourceUrl : undefined;
+      const config = await deps.configStore.loadConfig();
+      const scrubbedRawText = await scrubTextSecretsAndCookies(rawText, sourceUrl, config.safety.agentShareCookieValues);
+      const speakable = stripTextForReadAloud(scrubbedRawText);
+      if (!speakable) {
+        throw createVoiceError('There is no speakable text to read aloud.', 'EMPTY_TEXT');
+      }
+      return await ttsDelegate.speak({
+        taskId,
+        title,
+        text: speakable,
+        sourceUrl
+      });
+    },
+
+    async ttsStop(request) {
+      const payload = isRecord(request.payload) ? request.payload : {};
+      const playbackId = typeof payload.playbackId === 'string' ? payload.playbackId : undefined;
+      await ttsDelegate.stop(playbackId);
+      return { stopped: true };
+    },
+
+    async voiceDispatchTool(request) {
+      const payload = isRecord(request.payload) ? (request.payload as unknown as VoiceToolDispatchRequest) : null;
+      if (!payload || typeof payload.name !== 'string' || !payload.name.trim()) {
+        throw createVoiceError('Missing tool name for voiceDispatchTool.', 'INVALID_ARGS');
+      }
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : 'default';
+      const callId = typeof payload.callId === 'string' ? payload.callId : `call_${now()}`;
+      const args = isRecord(payload.args) ? payload.args : {};
+      const pageContext = await deps.resolvePageContext(payload.tabId);
+      const controller = new AbortController();
+
+      const out = await deps.toolRegistry.dispatchVoice(payload.name, args, {
+        sessionId,
+        tabId: payload.tabId,
+        pageContext,
+        signal: controller.signal,
+        taskService: deps.taskService,
+        registry: deps.toolRegistry
+      });
+
+      const scheduling: VoiceScheduling = out.scheduling ?? 'WHEN_IDLE';
+      let spokenResult = out.spokenResult;
+      if (out.isError === true) {
+        const argUrls: Array<string | undefined> = [];
+        for (const val of Object.values(args)) {
+          if (typeof val === 'string' && /^https?:\/\//i.test(val.trim())) {
+            argUrls.push(val.trim());
+          }
+        }
+        spokenResult = await scrubVoiceOutput(spokenResult, [pageContext.url, pageContext.host, ...argUrls], false);
+      }
+      const response: VoiceToolDispatchResponse = {
+        callId,
+        name: payload.name,
+        spokenResult,
+        scheduling,
+        isError: out.isError === true
+      };
+      return response;
+    },
+
+    async voiceGetConfig() {
+      const [config, usageData, activeSession] = await Promise.all([
+        deps.configStore.loadConfig(),
+        loadVoiceUsage(),
+        deps.configStore.getActiveVoiceSession()
+      ]);
+      const settings = normalizeVoiceSettings(config.voice);
+      const usage = computeVoiceUsageSnapshot(usageData, settings.dailyLimitMinutes, new Date(now()));
+      return { settings, usage, activeSession };
+    },
+
+    async voiceRecordUsage(request) {
+      const payload = isRecord(request.payload) ? request.payload : {};
+      const deltaSeconds = typeof payload.deltaSeconds === 'number' ? payload.deltaSeconds : 0;
+      const sessionTotalSeconds = typeof payload.sessionTotalSeconds === 'number' ? payload.sessionTotalSeconds : undefined;
+      return await recordUsageDelta(deltaSeconds, sessionTotalSeconds);
+    },
+
+    async voiceOpenMicPermission() {
+      const targetUrl = api?.runtime?.getURL?.(MIC_PERMISSION_TAB_PATH);
+      if (!targetUrl || !api?.tabs?.create) {
+        return { opened: false };
+      }
+      if (api.tabs.query) {
+        const existing = await api.tabs.query({});
+        const found = existing.find(t => t.url === targetUrl && t.id !== undefined);
+        if (found?.id !== undefined && api.tabs.update) {
+          await api.tabs.update(found.id, { active: true });
+          return { opened: true, tabId: found.id, reused: true };
+        }
+      }
+      const created = await api.tabs.create({ url: targetUrl, active: true });
+      return { opened: true, tabId: created.id, reused: false };
+    },
+
+    async voiceSessionStatus() {
+      const [config, secrets, consent, usageData, activeSession] = await Promise.all([
+        deps.configStore.loadConfig(),
+        deps.configStore.getSecrets(),
+        deps.configStore.getConsent(),
+        loadVoiceUsage(),
+        deps.configStore.getActiveVoiceSession()
+      ]);
+      const settings = normalizeVoiceSettings(config.voice);
+      const usage = computeVoiceUsageSnapshot(usageData, settings.dailyLimitMinutes, new Date(now()));
+      const hasGeminiKey = Boolean(secrets.gemini?.apiKey?.trim());
+      const hasVertexKey = Boolean(secrets.vertexai?.apiKey?.trim());
+      return {
+        activeSession,
+        usage,
+        hasGeminiKey,
+        hasVertexKey,
+        voiceConsent: consent.voice
+      };
+    }
+  };
+
+  const dispose = (): void => {
+    for (const ctrl of activeTtsAbortControllers.values()) {
+      ctrl.abort();
+    }
+    activeTtsAbortControllers.clear();
+    for (const ctrl of activeHandOffWatchers.values()) {
+      ctrl.abort();
+    }
+    activeHandOffWatchers.clear();
+    browseStates.clear();
+  };
+
+  return {
+    ttsDelegate,
+    voiceToolsGroup,
+    messageRoutes,
+    getBrowseState: (sessionId: string) => browseStates.get(sessionId),
+    dispose
+  };
+}

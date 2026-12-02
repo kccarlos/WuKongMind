@@ -44,7 +44,8 @@ import type {
   SupportedLocale,
   TaskLimitsSnapshot,
   ToolCall,
-  ToolDefinition
+  ToolDefinition,
+  ToolResult
 } from '@/shared/types';
 import {
   TOOL_DECLINED_MESSAGE,
@@ -132,13 +133,14 @@ export interface BuildPageContextOptions {
   readonly hasSiteNotes?: boolean;
   readonly pageToolsSummary?: { readonly siteCount: number; readonly scriptCount: number };
   readonly secrets?: readonly string[];
+  readonly cookies?: readonly KnownCookie[];
 }
 
 /** Builds the `<page_context>` block injected on every new user turn (never placed in systemPrompt). */
 export function buildPageContextBlock(options: BuildPageContextOptions): string {
-  const { pageContext, lastContextUrl, forumPromptContext, secrets } = options;
-  const redactedUrl = pageContext.url.trim() ? redactUrlQuerySecrets(pageContext.url, secrets) : '';
-  const redactedTitle = pageContext.title.trim() ? redactAuditText(pageContext.title, { secrets }) : '';
+  const { pageContext, lastContextUrl, forumPromptContext, secrets, cookies } = options;
+  const redactedUrl = pageContext.url.trim() ? redactUrlQuerySecrets(pageContext.url, secrets, cookies) : '';
+  const redactedTitle = pageContext.title.trim() ? redactAuditText(pageContext.title, { secrets, cookies }) : '';
   const urlText = redactedUrl ? sanitizePageContextField(redactedUrl, AGENT_LOOP_LIMITS.maxPageContextUrlChars) : '(no page loaded)';
   const titleText = redactedTitle ? sanitizePageContextField(redactedTitle, AGENT_LOOP_LIMITS.maxPageContextTitleChars) : '(untitled)';
 
@@ -226,10 +228,19 @@ export function composeUserTurnMessage(options: {
   userPrompt: string;
   voiceContextLines?: readonly string[];
   attachedContextBlock?: string;
+  secrets?: readonly string[];
+  cookies?: readonly KnownCookie[];
 }): string {
   const parts: string[] = [options.pageContextBlock];
   if (options.voiceContextLines && options.voiceContextLines.length > 0) {
-    const voiceBlock = formatVoiceContextBlock(options.voiceContextLines);
+    const safeVoiceLines = options.voiceContextLines.map(line => {
+      let redacted = redactSecrets(line, options.secrets, { scrubPatterns: true });
+      if (options.cookies && options.cookies.length > 0) {
+        redacted = redactCookieValues(redacted, options.cookies, false);
+      }
+      return redacted;
+    });
+    const voiceBlock = formatVoiceContextBlock(safeVoiceLines);
     if (voiceBlock) {
       parts.push(voiceBlock);
     }
@@ -563,12 +574,107 @@ async function sha256Prefix16(text: string): Promise<string> {
   return hex;
 }
 
-function buildStateDigest(pageContext: PageContext, secrets?: readonly string[]): string {
-  const safeUrl = redactUrlQuerySecrets(pageContext.url, secrets);
+function buildStateDigest(pageContext: PageContext, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
+  const safeUrl = redactUrlQuerySecrets(pageContext.url, secrets, cookies);
   return redactAuditText(
     `${safeUrl}|${pageContext.kind}|${pageContext.topicId ?? ''}|${pageContext.matchingScriptsCount ?? 0}|${pageContext.pageToolsCount ?? 0}`,
-    { secrets }
+    { secrets, cookies }
   );
+}
+
+function redactUnknownValueForPersistence(value: unknown, secrets: readonly string[], cookies: readonly KnownCookie[], depth = 0): unknown {
+  if (depth > 20 || value === null || value === undefined) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    let out = redactSecrets(value, secrets, { scrubPatterns: true });
+    if (cookies.length > 0) {
+      out = redactCookieValues(out, cookies, false);
+    }
+    return out;
+  }
+  if (Array.isArray(value)) {
+    return value.map(item => redactUnknownValueForPersistence(item, secrets, cookies, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = redactUnknownValueForPersistence(v, secrets, cookies, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+export function redactMessagesForPersistence(
+  messages: readonly AIMessage[],
+  secrets: readonly string[],
+  cookies: readonly KnownCookie[]
+): AIMessage[] {
+  const scrubString = (text: string): string => {
+    let out = redactSecrets(text, secrets, { scrubPatterns: true });
+    if (cookies.length > 0) {
+      out = redactCookieValues(out, cookies, false);
+    }
+    return out;
+  };
+
+  return messages.map(msg => {
+    if (typeof msg.content === 'string') {
+      return { role: msg.role, content: scrubString(msg.content) };
+    }
+    const parts: AIContentPart[] = msg.content.map(part => {
+      if (part.type === 'text') {
+        return { ...part, text: scrubString(part.text) };
+      }
+      if (part.type === 'tool_result') {
+        return {
+          ...part,
+          content: scrubString(part.content),
+          ...(part.images ? { images: part.images.map(img => ({ ...img })) } : {})
+        };
+      }
+      if (part.type === 'tool_call') {
+        return {
+          ...part,
+          arguments: redactUnknownValueForPersistence(part.arguments, secrets, cookies) as Record<string, unknown>,
+          ...(part.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubString(part.rawArgumentsJson) } : {})
+        };
+      }
+      return { ...part };
+    });
+    return { role: msg.role, content: parts };
+  });
+}
+
+export function scrubWireExchangeForPersistence(
+  exchange: AIWireExchange,
+  secrets: readonly string[],
+  cookies: readonly KnownCookie[]
+): AIWireExchange {
+  const scrubString = (text: string): string => {
+    let out = redactSecrets(text, secrets, { scrubPatterns: true });
+    if (cookies.length > 0) {
+      out = redactCookieValues(out, cookies, false);
+    }
+    return out;
+  };
+  const scrubHeaders = (headers: Record<string, string>): Record<string, string> => {
+    const cloned: Record<string, string> = {};
+    for (const [headerKey, headerValue] of Object.entries(headers)) {
+      cloned[headerKey] = typeof headerValue === 'string' ? scrubString(headerValue) : headerValue;
+    }
+    return cloned;
+  };
+
+  return {
+    ...exchange,
+    url: typeof exchange.url === 'string' ? scrubString(redactUrlQuerySecrets(exchange.url, secrets, cookies)) : exchange.url,
+    ...(exchange.requestHeaders ? { requestHeaders: scrubHeaders(exchange.requestHeaders) } : {}),
+    requestBody: typeof exchange.requestBody === 'string' ? scrubString(exchange.requestBody) : exchange.requestBody,
+    ...(exchange.responseHeaders ? { responseHeaders: scrubHeaders(exchange.responseHeaders) } : {}),
+    responseBody: typeof exchange.responseBody === 'string' ? scrubString(exchange.responseBody) : exchange.responseBody
+  };
 }
 
 function addUsage(target: AgentTokenUsage, delta?: AgentTokenUsage): void {
@@ -677,7 +783,6 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   const maxSteps = clampAgentMaxSteps(options.limits.browserAgentMaxSteps);
   const maxModelTurns = maxSteps + 2;
   const secrets = options.collectKnownSecrets();
-  const safePageUrl = options.pageContext.url ? redactUrlQuerySecrets(options.pageContext.url, secrets) : '';
 
   // Build deterministic, prompt-cache-stable tool declarations and system prompt.
   const toolDeclarations: ToolDefinition[] = options.toolRegistry.getTextDeclarations({
@@ -739,20 +844,24 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     maxTopicReads: options.limits.agentMaxTopicReads
   };
 
-  const recordThreadShapeSource = (shape?: ForumShape): void => {
+  const scrubSourceUrl = (rawUrl: string, cookies: readonly KnownCookie[]): string => {
+    let out = redactUrlQuerySecrets(rawUrl, secrets, cookies);
+    out = redactSecrets(out, secrets, { scrubPatterns: true });
+    if (cookies.length > 0) {
+      out = redactCookieValues(out, cookies, false);
+    }
+    return out;
+  };
+
+  const scrubSourceTitle = (rawTitle: string, cookies: readonly KnownCookie[]): string => redactAuditText(rawTitle, { secrets, cookies });
+
+  const recordThreadShapeSource = (shape?: ForumShape, cookies: readonly KnownCookie[] = []): void => {
     if (shape?.kind !== 'thread' || !shape.thread.url) {
       return;
     }
     const trimmedUrl = shape.thread.url.trim();
     if (!trimmedUrl) {
       return;
-    }
-    if (!readThreadUrlSet.has(trimmedUrl)) {
-      readThreadUrlSet.add(trimmedUrl);
-      readThreadSources.push({
-        title: shape.thread.title.trim() || trimmedUrl,
-        url: trimmedUrl
-      });
     }
     if (!firstForumThreadSiteUrl) {
       try {
@@ -763,6 +872,16 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       } catch {
         // Ignore invalid thread URL.
       }
+    }
+    const safeUrl = scrubSourceUrl(trimmedUrl, cookies);
+    const rawTitle = shape.thread.title.trim();
+    const safeTitle = rawTitle ? scrubSourceTitle(rawTitle, cookies) : safeUrl;
+    if (!readThreadUrlSet.has(safeUrl)) {
+      readThreadUrlSet.add(safeUrl);
+      readThreadSources.push({
+        title: safeTitle || safeUrl,
+        url: safeUrl
+      });
     }
   };
 
@@ -777,6 +896,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
 
   const observedCookies: KnownCookie[] = [];
   const observedCookieKeys = new Set<string>();
+  const collectedCookieHosts = new Set<string>();
   const registerKnownCookies = (cookies: readonly KnownCookie[]): void => {
     for (const cookie of cookies) {
       if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || cookie.value.length === 0) {
@@ -791,20 +911,19 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     options.registerKnownCookies?.(cookies);
   };
 
-  const mergeKnownCookies = (primary: readonly KnownCookie[], secondary: readonly KnownCookie[]): readonly KnownCookie[] => {
-    if (primary.length === 0 && secondary.length === 0) {
-      return [];
-    }
+  const mergeKnownCookies = (...lists: readonly (readonly KnownCookie[])[]): readonly KnownCookie[] => {
     const merged: KnownCookie[] = [];
     const seen = new Set<string>();
-    for (const cookie of [...primary, ...secondary]) {
-      if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || cookie.value.length === 0) {
-        continue;
-      }
-      const key = `${cookie.name}\u0000${cookie.value}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(cookie);
+    for (const list of lists) {
+      for (const cookie of list) {
+        if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || cookie.value.length === 0) {
+          continue;
+        }
+        const key = `${cookie.name}\u0000${cookie.value}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(cookie);
+        }
       }
     }
     return merged;
@@ -859,20 +978,117 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     captureScreenshot: options.captureScreenshot
   });
 
+  // D13: Always collect page cookies for persistent audit & trace redaction, regardless of agentShareCookieValues
+  // (which applies ONLY to model-facing inputs/outputs).
+  let auditPageCookies: readonly KnownCookie[] = [];
+  const pageHosts: string[] = [];
+  if (options.pageContext.host) {
+    pageHosts.push(options.pageContext.host.toLowerCase());
+  }
+  if (options.pageContext.url) {
+    try {
+      const parsedHost = new URL(options.pageContext.url).hostname.toLowerCase();
+      if (parsedHost && !pageHosts.includes(parsedHost)) {
+        pageHosts.push(parsedHost);
+      }
+    } catch {
+      // Ignore malformed page URLs.
+    }
+  }
+  if (pageHosts.length > 0) {
+    try {
+      auditPageCookies = await collectKnownCookiesMerged(pageHosts);
+      for (const host of pageHosts) {
+        collectedCookieHosts.add(host);
+      }
+    } catch {
+      // Do not abort agent turn if cookie lookup fails while building initial page context.
+    }
+  }
+
+  // D13: Propagate dispatched/touched/shape host cookies into task-level observedCookies for persistence & cross-turn scrubbing
+  // without ever mutating model-facing tool outputs when agentShareCookieValues is true.
+  const collectDispatchedStepCookies = async (
+    toolResult: ToolResult,
+    dispatchedCookies?: readonly KnownCookie[]
+  ): Promise<readonly KnownCookie[]> => {
+    if (dispatchedCookies && dispatchedCookies.length > 0) {
+      registerKnownCookies(dispatchedCookies);
+    }
+
+    const candidateHosts = new Set<string>();
+    const addCandidateHost = (rawUrl?: string, recordTouched = false): void => {
+      if (!rawUrl) {
+        return;
+      }
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.hostname) {
+          const host = parsed.hostname.toLowerCase();
+          candidateHosts.add(host);
+          if (recordTouched) {
+            touchedHosts.add(host);
+          }
+        }
+      } catch {
+        // Ignore invalid URLs.
+      }
+    };
+
+    if (toolResult.touchedUrls) {
+      for (const rawUrl of toolResult.touchedUrls) {
+        addCandidateHost(rawUrl, true);
+      }
+    }
+    if (toolResult.shape) {
+      if (toolResult.shape.kind === 'thread') {
+        addCandidateHost(toolResult.shape.thread.url, false);
+        for (const post of toolResult.shape.thread.posts) {
+          addCandidateHost(post.url, false);
+        }
+      } else if (toolResult.shape.kind === 'list') {
+        for (const item of toolResult.shape.list.items) {
+          addCandidateHost(item.url, false);
+        }
+      }
+    }
+
+    const dispatchedEmpty = !dispatchedCookies || dispatchedCookies.length === 0;
+    const hostsToCollect = [...candidateHosts].filter(host => dispatchedEmpty || !collectedCookieHosts.has(host));
+    if (hostsToCollect.length > 0) {
+      try {
+        const extraCookies = await options.collectKnownCookies(hostsToCollect);
+        for (const host of hostsToCollect) {
+          collectedCookieHosts.add(host);
+        }
+        if (extraCookies.length > 0) {
+          registerKnownCookies(extraCookies);
+        }
+      } catch {
+        // Persistence cookie collection must never abort tool execution.
+      }
+    }
+
+    return mergeKnownCookies(auditPageCookies, observedCookies, dispatchedCookies ?? []);
+  };
+  const modelPageCookies: readonly KnownCookie[] = options.limits.agentShareCookieValues ? [] : auditPageCookies;
+  const safePageUrl = options.pageContext.url ? redactUrlQuerySecrets(options.pageContext.url, secrets, auditPageCookies) : '';
+
   // Audit: task start & initial page state digest.
   try {
+    const safeAuditPrompt = auditPageCookies.length > 0 ? redactCookieValues(options.prompt, auditPageCookies, false) : options.prompt;
     await options.recordAudit(
       createTaskStartAuditEntry({
         taskId: options.taskId,
-        prompt: options.prompt,
+        prompt: safeAuditPrompt,
         model: options.modelId,
         provider: options.providerId,
-        pageUrl: options.pageContext.url || undefined,
+        pageUrl: safePageUrl || undefined,
         time: startDate,
         secrets
       })
     );
-    lastStateDigest = buildStateDigest(options.pageContext, secrets);
+    lastStateDigest = buildStateDigest(options.pageContext, secrets, auditPageCookies);
     await options.recordAudit(
       createStateAuditEntry({
         taskId: options.taskId,
@@ -919,11 +1135,15 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               content: declinedWrapped,
               isError: true
             });
+            let scrubbedDeclinedArgs = redactSecrets(callArgsJson, secrets, { scrubPatterns: true });
+            if (auditPageCookies.length > 0) {
+              scrubbedDeclinedArgs = redactCookieValues(scrubbedDeclinedArgs, auditPageCookies, false);
+            }
             const declinedStep: AgentTaskStepRecord = {
               stepNumber: resumeStepNumber,
               toolCallId: pendingCall.id,
               toolName: pendingCall.name,
-              argumentsJson: redactSecrets(callArgsJson, secrets, { scrubPatterns: true }),
+              argumentsJson: scrubbedDeclinedArgs,
               resultSummary: TOOL_DECLINED_MESSAGE,
               isError: true,
               truncated: false,
@@ -958,23 +1178,10 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               if (!dispatched.cookiesScrubbed) {
                 cookiesScrubbed = false;
               }
+              const stepCookies = await collectDispatchedStepCookies(toolResult, dispatched.scrubbedCookies);
               if (!toolResult.isError) {
-                recordThreadShapeSource(toolResult.shape);
+                recordThreadShapeSource(toolResult.shape, stepCookies);
               }
-              if (toolResult.touchedUrls) {
-                for (const rawUrl of toolResult.touchedUrls) {
-                  try {
-                    const parsed = new URL(rawUrl);
-                    if (parsed.hostname) {
-                      touchedHosts.add(parsed.hostname.toLowerCase());
-                    }
-                  } catch {
-                    // Ignore invalid URLs.
-                  }
-                }
-              }
-
-              const stepCookies = mergeKnownCookies(dispatched.scrubbedCookies ?? [], observedCookies);
               let scrubbedArgsJson = redactSecrets(callArgsJson, secrets, { scrubPatterns: true });
               let scrubbedSummary = redactSecrets(toolResult.summary, secrets, { scrubPatterns: true });
               if (stepCookies.length > 0) {
@@ -1020,7 +1227,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
                     durationMs: toolResult.durationMs,
                     savedPath: toolResult.savedPath,
                     warning: toolResult.pageFeedback?.warningLine ?? undefined,
-                    pageUrl: options.pageContext.url || undefined,
+                    pageUrl: safePageUrl || undefined,
                     time: stepFinishedAt,
                     secrets,
                     cookies: stepCookies.length > 0 ? stepCookies : undefined
@@ -1077,18 +1284,32 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       matchingScripts: options.matchingScripts,
       hasSiteNotes: options.hasSiteNotes,
       pageToolsSummary: options.pageToolsSummary,
-      secrets
+      secrets,
+      cookies: modelPageCookies
+    });
+    const safeVoiceContextLines = options.voiceContextLines?.map(line => {
+      let redacted = redactSecrets(line, secrets, { scrubPatterns: true });
+      if (modelPageCookies.length > 0) {
+        redacted = redactCookieValues(redacted, modelPageCookies, false);
+      }
+      return redacted;
     });
     const composedUserText = composeUserTurnMessage({
       pageContextBlock,
       userPrompt: options.prompt,
-      voiceContextLines: options.voiceContextLines,
-      attachedContextBlock: options.attachedContextBlock
+      voiceContextLines: safeVoiceContextLines,
+      attachedContextBlock: options.attachedContextBlock,
+      secrets,
+      cookies: modelPageCookies
     });
     messages.push({ role: 'user', content: composedUserText });
   }
 
-  const startHistorySnapshot: AIMessage[] = structuredClone(messages);
+  const startHistorySnapshot: AIMessage[] = redactMessagesForPersistence(
+    messages,
+    secrets,
+    mergeKnownCookies(auditPageCookies, observedCookies)
+  );
 
   try {
     if (resumeAborted) {
@@ -1149,10 +1370,13 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           case 'usage':
             turnUsage = event.usage;
             break;
-          case 'wire':
-            turnWire = event.exchange;
-            wireExchanges.push(event.exchange);
+          case 'wire': {
+            const wireCookies = mergeKnownCookies(auditPageCookies, observedCookies);
+            const scrubbedWire = scrubWireExchangeForPersistence(event.exchange, secrets, wireCookies);
+            turnWire = scrubbedWire;
+            wireExchanges.push(scrubbedWire);
             break;
+          }
           case 'done':
             turnStopReason = event.stopReason;
             if (event.usage) {
@@ -1177,7 +1401,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
 
       if (streamError) {
         finalStatus = 'failed';
-        finalError = redactAuditText(streamError, { secrets });
+        finalError = redactAuditText(streamError, { secrets, cookies: mergeKnownCookies(auditPageCookies, observedCookies) });
         break;
       }
 
@@ -1203,13 +1427,34 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         });
       }
 
+      const turnAuditCookies = mergeKnownCookies(auditPageCookies, observedCookies);
+      const scrubExportText = (text: string): string => {
+        let out = redactSecrets(text, secrets, { scrubPatterns: true });
+        if (turnAuditCookies.length > 0) {
+          out = redactCookieValues(out, turnAuditCookies, false);
+        }
+        return out;
+      };
       const exportResponse: TaskExportTurnResponse = {
-        text: turnText,
-        toolCalls: turnToolCalls,
+        text: scrubExportText(turnText),
+        toolCalls: turnToolCalls.map(call => ({
+          ...call,
+          arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
+          ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {})
+        })),
         ...(turnStopReason ? { stopReason: turnStopReason } : {}),
         ...(turnUsage ? { usage: turnUsage } : {})
       };
       const exportRaw = turnWire ? wireExchangeToExportRaw(turnWire, secrets) : undefined;
+      if (exportRaw && turnAuditCookies.length > 0) {
+        if (exportRaw.raw_request) {
+          exportRaw.raw_request.url = redactCookieValues(exportRaw.raw_request.url, turnAuditCookies, false);
+          exportRaw.raw_request.body = redactCookieValues(exportRaw.raw_request.body, turnAuditCookies, false);
+        }
+        if (exportRaw.raw_response) {
+          exportRaw.raw_response.body = redactCookieValues(exportRaw.raw_response.body, turnAuditCookies, false);
+        }
+      }
       const exportTurn: TaskExportTurn = {
         turn: turnIdx,
         system_hash: systemHash,
@@ -1255,8 +1500,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             exportTurn.tool_results.push({
               callId: call.id,
               name: call.name,
-              arguments: call.arguments,
-              rawArgumentsJson: call.rawArgumentsJson,
+              arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
+              ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
               output: stopMsg,
               isError: true,
               wasTruncated: false,
@@ -1284,8 +1529,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             exportTurn.tool_results.push({
               callId: call.id,
               name: call.name,
-              arguments: call.arguments,
-              rawArgumentsJson: call.rawArgumentsJson,
+              arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
+              ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
               output: skipMsg,
               isError: true,
               wasTruncated: false,
@@ -1319,23 +1564,10 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           if (!dispatched.cookiesScrubbed) {
             cookiesScrubbed = false;
           }
+          const stepCookies = await collectDispatchedStepCookies(toolResult, dispatched.scrubbedCookies);
           if (!toolResult.isError) {
-            recordThreadShapeSource(toolResult.shape);
+            recordThreadShapeSource(toolResult.shape, stepCookies);
           }
-          if (toolResult.touchedUrls) {
-            for (const rawUrl of toolResult.touchedUrls) {
-              try {
-                const parsed = new URL(rawUrl);
-                if (parsed.hostname) {
-                  touchedHosts.add(parsed.hostname.toLowerCase());
-                }
-              } catch {
-                // Ignore invalid URLs.
-              }
-            }
-          }
-
-          const stepCookies = mergeKnownCookies(dispatched.scrubbedCookies ?? [], observedCookies);
           let scrubbedArgsJson = redactSecrets(callArgsJson, secrets, { scrubPatterns: true });
           let scrubbedSummary = redactSecrets(toolResult.summary, secrets, { scrubPatterns: true });
           if (stepCookies.length > 0) {
@@ -1368,12 +1600,16 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             ...(toolResult.images && toolResult.images.length > 0 ? { images: toolResult.images } : {})
           });
 
+          let exportToolOutput = redactSecrets(dispatched.rawScrubbedOutput, secrets, { scrubPatterns: true });
+          if (stepCookies.length > 0) {
+            exportToolOutput = redactCookieValues(exportToolOutput, stepCookies, false);
+          }
           exportTurn.tool_results.push({
             callId: call.id,
             name: call.name,
-            arguments: call.arguments,
-            rawArgumentsJson: call.rawArgumentsJson,
-            output: dispatched.rawScrubbedOutput,
+            arguments: redactUnknownValueForPersistence(call.arguments, secrets, stepCookies) as Record<string, unknown>,
+            ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubbedArgsJson } : {}),
+            output: exportToolOutput,
             isError: toolResult.isError,
             durationMs: toolResult.durationMs,
             wasTruncated: toolResult.truncated === true,
@@ -1381,7 +1617,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             ...(toolResult.savedPath ? { savedPath: toolResult.savedPath } : {}),
             resultSummary: scrubbedSummary,
             images: toolResult.images ?? [],
-            ...(toolResult.shape ? { shape: toolResult.shape } : {}),
+            ...(toolResult.shape ? { shape: redactUnknownValueForPersistence(toolResult.shape, secrets, stepCookies) as ForumShape } : {}),
             ...(toolResult.notes && toolResult.notes.length > 0 ? { notes: toolResult.notes.map(n => n.text) } : {})
           });
 
@@ -1403,7 +1639,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
                 durationMs: toolResult.durationMs,
                 savedPath: toolResult.savedPath,
                 warning: toolResult.pageFeedback?.warningLine ?? undefined,
-                pageUrl: options.pageContext.url || undefined,
+                pageUrl: safePageUrl || undefined,
                 time: stepFinishedAt,
                 secrets,
                 cookies: stepCookies.length > 0 ? stepCookies : undefined
@@ -1433,8 +1669,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               exportTurn.tool_results.push({
                 callId: call.id,
                 name: call.name,
-                arguments: call.arguments,
-                rawArgumentsJson: call.rawArgumentsJson,
+                arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
+                ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
                 output: stopMsg,
                 isError: true,
                 wasTruncated: false,
@@ -1475,14 +1711,15 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       finalError = formatStepLimitNotice(maxSteps);
     }
   } catch (error: unknown) {
+    const catchCookies = mergeKnownCookies(auditPageCookies, observedCookies);
     if (isAbortLikeError(error, options.signal)) {
       finalStatus = 'stopped';
       const rawAbortMsg = error instanceof Error && error.message ? error.message : 'Stopped by user.';
-      finalError = redactAuditText(rawAbortMsg, { secrets });
+      finalError = redactAuditText(rawAbortMsg, { secrets, cookies: catchCookies });
     } else {
       finalStatus = 'failed';
       const rawMsg = error instanceof Error ? error.message : String(error);
-      finalError = redactAuditText(rawMsg, { secrets });
+      finalError = redactAuditText(rawMsg, { secrets, cookies: catchCookies });
     }
   } finally {
     healDanglingToolCalls(messages);
@@ -1512,29 +1749,47 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     }
   }
 
+  const finalAuditCookies = mergeKnownCookies(auditPageCookies, observedCookies);
   const sources: SourceCitation[] = [];
   if (finalStatus === 'completed') {
     const cited = extractMarkdownCitations(finalAnswer, AGENT_LOOP_LIMITS.maxSavedSources);
-    const seenUrls = new Set(cited.map(s => s.url));
-    sources.push(...cited);
+    const seenUrls = new Set<string>();
+    for (const citation of cited) {
+      if (sources.length >= AGENT_LOOP_LIMITS.maxSavedSources) {
+        break;
+      }
+      const safeUrl = scrubSourceUrl(citation.url, finalAuditCookies);
+      if (!safeUrl || seenUrls.has(safeUrl)) {
+        continue;
+      }
+      seenUrls.add(safeUrl);
+      const safeTitle = scrubSourceTitle(citation.title, finalAuditCookies);
+      sources.push({
+        title: safeTitle || safeUrl,
+        url: safeUrl,
+        cited: citation.cited
+      });
+    }
     for (const threadSource of readThreadSources) {
       if (sources.length >= AGENT_LOOP_LIMITS.maxSavedSources) {
         break;
       }
-      if (!seenUrls.has(threadSource.url)) {
-        seenUrls.add(threadSource.url);
-        sources.push({
-          title: threadSource.title,
-          url: threadSource.url,
-          cited: false
-        });
+      const safeUrl = scrubSourceUrl(threadSource.url, finalAuditCookies);
+      if (!safeUrl || seenUrls.has(safeUrl)) {
+        continue;
       }
+      seenUrls.add(safeUrl);
+      const safeTitle = scrubSourceTitle(threadSource.title, finalAuditCookies);
+      sources.push({
+        title: safeTitle || safeUrl,
+        url: safeUrl,
+        cited: false
+      });
     }
   }
-
   const exportTrace: TaskExportTraceInput = {
     taskId: options.taskId,
-    prompt: options.prompt,
+    prompt: redactAuditText(options.prompt, { secrets, cookies: finalAuditCookies }),
     provider: options.providerId,
     model: options.modelId,
     stepLimit: maxSteps,

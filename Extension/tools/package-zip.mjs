@@ -41,7 +41,11 @@ const REQUIRED_DIST_FILES = [
   'src/settings/settings.html',
   'src/onboarding/onboarding.html',
   'src/permissions/mic-permission.html',
-  'src/worklets/pcm-capture-worklet.js'
+  'src/worklets/pcm-capture-worklet.js',
+  'src/content/page-bridge.js',
+  'src/content/network-hook.js',
+  'src/content/spa-observer.js',
+  'src/content/webmcp-shim.js'
 ];
 
 function isForbidden(relPath) {

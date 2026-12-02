@@ -3,10 +3,11 @@
 
 import { resolveEffectiveBaseUrl } from '@/services/ai/model-catalog';
 import { normalizeSiteHost } from '@/shared/permissions';
-import { createConfirmAuditEntry, redactAuditText } from '@/shared/safety/audit';
+import { createConfirmAuditEntry, redactAuditText, redactUrlQuerySecrets } from '@/shared/safety/audit';
 import { BLOCK_SEPARATOR, formatPostBlock, formatThreadShape } from '@/shared/sites/shapes';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import type { KnownCookie } from '@/shared/tools/untrusted-content';
+import { redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
 import type { AIRequest, AIStreamEvent, ForumShape, ModelSelection, ProviderId, SiteId, ThreadShape, ToolDefinition } from '@/shared/types';
 import { AIProviderError } from '@/shared/types';
 import { TOOL_DECLINED_MESSAGE, type ToolExecutionContext, type ToolGroupRegistration, type ToolHandler } from '../tool-registry';
@@ -736,7 +737,6 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
 
       if (parsed.key === 'text') {
         rawText = parsed.value;
-        title = deriveTextTitle(parsed.value);
       } else if (parsed.key === 'path') {
         const read = await ctx.workspace.readFile(parsed.value, { offset: 0, length: Number.MAX_SAFE_INTEGER });
         if (!read.content.trim()) {
@@ -801,7 +801,63 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
         }
       }
 
-      const speakable = stripTextForReadAloud(rawText);
+      const hosts: string[] = [];
+      const addHost = (host: string): void => {
+        const normalized = host.trim().toLowerCase();
+        if (normalized && !hosts.includes(normalized)) {
+          hosts.push(normalized);
+        }
+      };
+      if (ctx.pageContext.host) {
+        addHost(ctx.pageContext.host);
+      }
+      for (const candidateUrl of [ctx.pageContext.url, parsed.key === 'url' ? parsed.value : undefined, sourceUrl]) {
+        if (!candidateUrl) {
+          continue;
+        }
+        try {
+          const parsedHost = new URL(candidateUrl).hostname;
+          if (parsedHost) {
+            addHost(parsedHost);
+          }
+        } catch {
+          // Ignore malformed URLs.
+        }
+      }
+
+      const secrets = typeof ctx.collectKnownSecrets === 'function' ? ctx.collectKnownSecrets() : [];
+      let cookies: readonly KnownCookie[] = [];
+      if (!ctx.limits.agentShareCookieValues && typeof ctx.collectKnownCookies === 'function') {
+        try {
+          cookies = await ctx.collectKnownCookies(hosts);
+        } catch {
+          cookies = [];
+        }
+      }
+
+      // Scrub secrets and site cookies BEFORE deriveTextTitle / stripTextForReadAloud so truncation or underscore stripping cannot mangle secrets or cookies.
+      let scrubbedRawText = redactSecrets(rawText, secrets, { scrubPatterns: true });
+      if (!ctx.limits.agentShareCookieValues && cookies.length > 0) {
+        scrubbedRawText = redactCookieValues(scrubbedRawText, cookies, false);
+      }
+      const rawTitle = parsed.key === 'text' ? deriveTextTitle(scrubbedRawText) : title;
+      let safeTitle = redactSecrets(rawTitle, secrets, { scrubPatterns: true });
+      if (!ctx.limits.agentShareCookieValues && cookies.length > 0) {
+        safeTitle = redactCookieValues(safeTitle, cookies, false);
+      }
+      const safeSourceUrl = sourceUrl ? redactUrlQuerySecrets(sourceUrl, secrets, cookies) : undefined;
+      if (shape?.kind === 'thread') {
+        shape = {
+          kind: 'thread',
+          thread: {
+            ...shape.thread,
+            title: safeTitle,
+            url: safeSourceUrl ?? shape.thread.url
+          }
+        };
+      }
+
+      const speakable = stripTextForReadAloud(scrubbedRawText);
       if (!speakable) {
         return {
           content: 'Error: Nothing speakable to read aloud.',
@@ -815,9 +871,9 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
       if (ctx.tts) {
         const ttsResult = await ctx.tts.speak({
           taskId: ctx.taskId,
-          title,
+          title: safeTitle,
           text: speakable,
-          sourceUrl,
+          sourceUrl: safeSourceUrl,
           signal: ctx.signal
         });
         const minutes =
@@ -826,26 +882,26 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
             : estimatedMinutes;
         const unit = minutes === 1 ? 'minute' : 'minutes';
         return {
-          content: `Reading aloud: ${title}, about ${minutes} ${unit}`,
-          summary: title,
+          content: `Reading aloud: ${safeTitle}, about ${minutes} ${unit}`,
+          summary: safeTitle,
           ...(shape ? { shape } : {}),
-          ...(sourceUrl ? { touchedUrls: [sourceUrl] } : {})
+          ...(safeSourceUrl ? { touchedUrls: [safeSourceUrl] } : {})
         };
       }
 
       const fallbackPayload = {
         estimatedMinutes,
         message: 'Audio playback engine is not registered yet; prepared speakable text below.',
-        ...(sourceUrl ? { sourceUrl } : {}),
+        ...(safeSourceUrl ? { sourceUrl: safeSourceUrl } : {}),
         speakableText: speakable,
         status: 'tts_unavailable',
-        title
+        title: safeTitle
       };
       return {
         content: stableSerializeToolValue(fallbackPayload),
-        summary: `Prepared read-aloud: ${title}`,
+        summary: `Prepared read-aloud: ${safeTitle}`,
         ...(shape ? { shape } : {}),
-        ...(sourceUrl ? { touchedUrls: [sourceUrl] } : {})
+        ...(safeSourceUrl ? { touchedUrls: [safeSourceUrl] } : {})
       };
     }
   };

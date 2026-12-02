@@ -38,7 +38,7 @@ import type {
 } from '@/shared/types';
 import { PROVIDER_DEFAULTS } from '@/shared/types';
 import type { ForumPromptContext, PageContextScriptSummary } from './agent-loop';
-import { AGENT_LOOP_LIMITS, runAgentLoop, shouldAutoSaveAnswer } from './agent-loop';
+import { AGENT_LOOP_LIMITS, redactMessagesForPersistence, runAgentLoop, shouldAutoSaveAnswer } from './agent-loop';
 import type { AlarmsApiLike, JobRunHelpers, TransitionOptions } from './job-queue';
 import { JobQueue } from './job-queue';
 import { broadcast as defaultBroadcast } from './message-router';
@@ -1972,8 +1972,9 @@ export class TaskService {
     const taskId = crypto.randomUUID();
     const nowMs = this.now();
     const nowIso = new Date(nowMs).toISOString();
-    const safePageUrl = pageContext.url ? redactUrlQuerySecrets(pageContext.url, secrets) : undefined;
-    const safePageTitle = pageContext.title ? redactAuditText(pageContext.title, { secrets }) : undefined;
+    const pageCookies = await this.collectPageContextCookies(pageContext);
+    const safePageUrl = pageContext.url ? redactUrlQuerySecrets(pageContext.url, secrets, pageCookies) : undefined;
+    const safePageTitle = pageContext.title ? redactAuditText(pageContext.title, { secrets, cookies: pageCookies }) : undefined;
 
     const summary: AgentRunSummary = {
       id: taskId,
@@ -2030,6 +2031,7 @@ export class TaskService {
       captureScreenshot: input.captureScreenshot
     });
     this.taskStartSecrets.set(taskId, secrets);
+    this.recordTaskObservedCookies(taskId, pageCookies);
 
     try {
       await this.queue.enqueue(record);
@@ -2037,6 +2039,7 @@ export class TaskService {
     } catch (error: unknown) {
       this.runtimePayloads.delete(taskId);
       this.taskStartSecrets.delete(taskId);
+      this.taskObservedCookies.delete(taskId);
       throw error;
     }
   }
@@ -2491,19 +2494,7 @@ export class TaskService {
         collectKnownSecrets: () => secrets,
         collectKnownCookies: this.collectKnownCookiesFn,
         registerKnownCookies: observed => {
-          const bucket = this.taskObservedCookies.get(task.id) ?? [];
-          const seen = new Set(bucket.map(c => `${c.name}\u0000${c.value}`));
-          for (const cookie of observed) {
-            if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || cookie.value.length === 0) {
-              continue;
-            }
-            const key = `${cookie.name}\u0000${cookie.value}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              bucket.push({ name: cookie.name, value: cookie.value });
-            }
-          }
-          this.taskObservedCookies.set(task.id, bucket);
+          this.recordTaskObservedCookies(task.id, observed);
         },
         capturePageSnapshot: runtime?.capturePageSnapshot,
         captureScreenshot: runtime?.captureScreenshot,
@@ -2548,9 +2539,23 @@ export class TaskService {
       const finishedMs = this.now();
       const finishedIso = new Date(finishedMs).toISOString();
       const finalSecrets = mergeSecrets(secrets, await this.loadConfiguredSecrets());
-      const safePageUrl = pageContext.url ? redactUrlQuerySecrets(pageContext.url, finalSecrets) : undefined;
-      const safePageTitle = pageContext.title ? redactAuditText(pageContext.title, { secrets: finalSecrets }) : undefined;
-      const safeError = result.error ? redactAuditText(result.error, { secrets: finalSecrets }) : undefined;
+      const pageCookies = await this.collectPageContextCookies(pageContext);
+      this.recordTaskObservedCookies(task.id, pageCookies);
+      const observedCookies = this.taskObservedCookies.get(task.id) ?? [];
+      const auditCookies: KnownCookie[] = [];
+      const seenAuditCookieKeys = new Set<string>();
+      for (const cookie of [...pageCookies, ...observedCookies]) {
+        const key = `${cookie.name}\u0000${cookie.value}`;
+        if (!seenAuditCookieKeys.has(key)) {
+          seenAuditCookieKeys.add(key);
+          auditCookies.push(cookie);
+        }
+      }
+      const safePageUrl = pageContext.url ? redactUrlQuerySecrets(pageContext.url, finalSecrets, auditCookies) : undefined;
+      const safePageTitle = pageContext.title
+        ? redactAuditText(pageContext.title, { secrets: finalSecrets, cookies: auditCookies })
+        : undefined;
+      const safeError = result.error ? redactAuditText(result.error, { secrets: finalSecrets, cookies: auditCookies }) : undefined;
 
       const updatedSummary: AgentRunSummary = {
         ...task.summary,
@@ -2569,14 +2574,21 @@ export class TaskService {
       // Skip persisting conversation or saved answers if the task was deleted while running.
       if (!this.deletedTaskIds.has(task.id)) {
         // Persist updated conversation history (numeric updatedAt for IDB index!).
+        // D13: Always scrub site cookies from persisted conversation records even when agentShareCookieValues is ON.
+        const persistedMessages = redactMessagesForPersistence(result.messages, finalSecrets, auditCookies);
+        const safeLastContextUrl =
+          safePageUrl
+          || (existingConversation?.lastContextUrl
+            ? redactUrlQuerySecrets(existingConversation.lastContextUrl, finalSecrets, auditCookies)
+            : undefined);
         const conversationRecord: ConversationRecord = {
           id: task.conversationId,
           ...(task.tabId !== undefined ? { tabId: task.tabId } : {}),
           ...(safePageUrl ? { pageUrl: safePageUrl } : {}),
           ...(safePageTitle ? { pageTitle: safePageTitle } : {}),
           ...(pageContext.host ? { host: pageContext.host } : {}),
-          lastContextUrl: safePageUrl || existingConversation?.lastContextUrl,
-          messages: result.messages,
+          lastContextUrl: safeLastContextUrl,
+          messages: persistedMessages,
           lastTaskId: task.id,
           createdAt: existingConversation?.createdAt ?? task.createdAt,
           updatedAt: finishedMs
@@ -2649,6 +2661,55 @@ export class TaskService {
     }
   }
 
+  private async collectPageContextCookies(pageContext: PageContext): Promise<readonly KnownCookie[]> {
+    if (!this.collectKnownCookiesFn) {
+      return [];
+    }
+    const pageHosts: string[] = [];
+    if (pageContext.host) {
+      pageHosts.push(pageContext.host.toLowerCase());
+    }
+    if (pageContext.url) {
+      try {
+        const parsedHost = new URL(pageContext.url).hostname.toLowerCase();
+        if (parsedHost && !pageHosts.includes(parsedHost)) {
+          pageHosts.push(parsedHost);
+        }
+      } catch {
+        // Ignore malformed page URLs.
+      }
+    }
+    if (pageHosts.length === 0) {
+      return [];
+    }
+    try {
+      return await this.collectKnownCookiesFn(pageHosts);
+    } catch {
+      return [];
+    }
+  }
+
+  private recordTaskObservedCookies(taskId: string, observed: readonly KnownCookie[]): void {
+    if (observed.length === 0) {
+      return;
+    }
+    const bucket = this.taskObservedCookies.get(taskId) ?? [];
+    const seen = new Set(bucket.map(c => `${c.name}\u0000${c.value}`));
+    for (const cookie of observed) {
+      if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || cookie.value.length === 0) {
+        continue;
+      }
+      const key = `${cookie.name}\u0000${cookie.value}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        bucket.push({ name: cookie.name, value: cookie.value });
+      }
+    }
+    if (bucket.length > 0) {
+      this.taskObservedCookies.set(taskId, bucket);
+    }
+  }
+
   private async loadConfiguredSecrets(): Promise<string[]> {
     try {
       const secretsMap = await this.configStore.getSecrets();
@@ -2670,16 +2731,19 @@ export class TaskService {
     const freshSecrets = needsRedaction ? await this.loadConfiguredSecrets() : [];
     const secrets = needsRedaction ? mergeSecrets(startSecrets, freshSecrets) : startSecrets;
 
+    const observedCookies = this.taskObservedCookies.get(task.id) ?? [];
     if (task.error) {
-      task.error = redactAuditText(task.error, { secrets });
+      task.error = redactAuditText(task.error, { secrets, cookies: observedCookies });
     }
     if (task.statusText) {
-      task.statusText = redactAuditText(task.statusText, { secrets });
+      task.statusText = redactAuditText(task.statusText, { secrets, cookies: observedCookies });
     }
 
-    const safePageUrl = task.summary.pageUrl ? redactUrlQuerySecrets(task.summary.pageUrl, secrets) : undefined;
-    const safePageTitle = task.summary.pageTitle ? redactAuditText(task.summary.pageTitle, { secrets }) : undefined;
-    const safeSummaryError = task.summary.error ? redactAuditText(task.summary.error, { secrets }) : undefined;
+    const safePageUrl = task.summary.pageUrl ? redactUrlQuerySecrets(task.summary.pageUrl, secrets, observedCookies) : undefined;
+    const safePageTitle = task.summary.pageTitle
+      ? redactAuditText(task.summary.pageTitle, { secrets, cookies: observedCookies })
+      : undefined;
+    const safeSummaryError = task.summary.error ? redactAuditText(task.summary.error, { secrets, cookies: observedCookies }) : undefined;
 
     if (safePageUrl !== task.summary.pageUrl || safePageTitle !== task.summary.pageTitle || safeSummaryError !== task.summary.error) {
       task.summary = {
@@ -2780,6 +2844,7 @@ export class TaskService {
           break;
         }
         await this.db.deleteRecord('tasks', candidate.id);
+        this.taskObservedCookies.delete(candidate.id);
         this.queue.evictTerminal(candidate.id);
         excess -= 1;
       }

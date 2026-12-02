@@ -4,6 +4,7 @@ import type { AgentRunSummary, ConfirmationRequest, PageStateSnapshot } from './
 import type { ConsentRequest } from './safety';
 import type { GmMethod, ScriptApprovalRequest } from './scripts';
 import type { PageFactKeys } from './sites';
+import type { VoiceRuntimeEvent } from './voice';
 
 export type MessageAction =
   | 'ping'
@@ -55,7 +56,33 @@ export type MessageAction =
   | 'workspaceList'
   | 'workspaceRead'
   | 'workspaceWrite'
-  | 'workspaceDelete';
+  | 'workspaceDelete'
+  | 'getScript'
+  | 'saveScript'
+  | 'updateScript'
+  | 'rollbackScript'
+  | 'undoDeleteScript'
+  | 'clearScriptErrors'
+  | 'previewScriptImport'
+  | 'confirmScriptImport'
+  | 'checkScriptUpdates'
+  | 'clearScriptAiCache'
+  | 'getScriptMenuCommands'
+  | 'listMenuCommands'
+  | 'invokeScriptMenuCommand'
+  | 'invokeMenuCommand'
+  | 'buildScriptRepairContext'
+  | 'listPendingScriptApprovals'
+  | 'getSiteInspector'
+  | 'listSiteStates'
+  | 'forgetSite'
+  | 'listPageTools'
+  | 'runToolTrial'
+  | 'voiceDispatchTool'
+  | 'voiceGetConfig'
+  | 'voiceRecordUsage'
+  | 'voiceOpenMicPermission'
+  | 'voiceSessionStatus';
 
 export interface RequestEnvelope<A extends MessageAction = MessageAction, P = unknown> {
   action: A;
@@ -87,7 +114,8 @@ export type BroadcastEvent =
   | { action: 'scriptImportRequested'; url: string }
   | { action: 'userScriptsUpdated'; host?: string }
   | { action: 'watchUpdated'; watchedId: string }
-  | { action: 'builtinSummarizeRequest'; requestId: string; text: string; options: BuiltinSummarizeOptions };
+  | { action: 'builtinSummarizeRequest'; requestId: string; text: string; options: BuiltinSummarizeOptions }
+  | VoiceRuntimeEvent;
 
 export type BroadcastAction = BroadcastEvent['action'];
 

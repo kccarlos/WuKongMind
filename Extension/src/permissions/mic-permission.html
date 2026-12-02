@@ -7,11 +7,52 @@
   <title data-i18n="micPermission.title">Microphone Access — WukongMind</title>
 </head>
 <body>
-  <main id="mic-permission-app" class="wk-page" data-testid="mic-permission-root">
-    <header class="wk-header">
-      <h1 class="wk-type-title" data-i18n="micPermission.heading">Microphone access</h1>
-    </header>
-    <p id="mic-status" class="wk-type-body" role="status" aria-live="polite" data-i18n="micPermission.status.idle">Allow microphone access to talk with WukongMind.</p>
+  <main id="mic-permission-app" class="wk-page wk-mic-page" data-testid="mic-permission-root">
+    <section class="wk-mic-card" aria-labelledby="mic-heading">
+      <header class="wk-header wk-mic-header">
+        <span class="wk-ring" data-testid="gold-ring" data-state="idle" aria-hidden="true"></span>
+        <h1 id="mic-heading" class="wk-type-title" data-i18n="micPermission.heading">Microphone access</h1>
+      </header>
+
+      <p id="mic-prompt" class="wk-type-body wk-mic-prompt" data-i18n="micPermission.prompt">
+        Allow microphone access in Chrome to start a voice session.
+      </p>
+
+      <p
+        id="mic-status"
+        class="wk-type-body wk-mic-status"
+        role="status"
+        aria-live="polite"
+        data-state="idle"
+        data-i18n="micPermission.status.idle"
+      >
+        Allow microphone access to talk with WukongMind.
+      </p>
+
+      <div class="wk-mic-actions">
+        <button
+          id="mic-grant-btn"
+          type="button"
+          class="wk-mic-btn wk-mic-btn-primary"
+          aria-describedby="mic-prompt"
+          data-testid="mic-grant-btn"
+          data-i18n="micPermission.grant"
+        >
+          Allow microphone
+        </button>
+
+        <button
+          id="mic-close-btn"
+          type="button"
+          class="wk-mic-btn wk-mic-btn-secondary"
+          data-testid="mic-close-btn"
+          data-i18n="common.close"
+          hidden
+        >
+          Close
+        </button>
+      </div>
+    </section>
   </main>
   <script type="module" src="./mic-permission.ts"></script>
 </body>

@@ -1,15 +1,23 @@
 // MV3 Service Worker entrypoint.
-// - Registers all 9 Chrome event listeners synchronously at top level (no await before registration).
+// - Registers all 10 Chrome event listeners synchronously at top level (no await before registration).
 // - Configures Side Panel with exact `openPanelOnActionClick: true` (chrome-extensions Skill Rule 2).
 // - Keeps local-model DNR rule synchronized on boot, install, startup, permission changes, and local secret changes.
 // - Opens onboarding page ONLY on fresh install when onboarding has not been completed.
-// - Wires all 22 M3 Agent Tools, TaskService, WatchScheduler, RunJsBridge, and all M1 + M3b message routes.
+// - Wires M3 (22 tools) + M4 (8 tools, ScriptManager, SiteLearningService, PageToolClient) + M5 (14 voice tools, TTS, VoiceBridge)
+//   into ToolRegistry (30 text + 14 voice = 38 total handlers) and registers all 76 message routes.
 // - Zero DOM globals, zero .then() chains.
 
 import { ProviderRegistry } from '@/services/ai/provider-registry';
 import { createSiteRegistry, type SiteRegistry } from '@/services/sites/site-registry';
 import { exportBackup, type ExportBackupOptions, importBackup, type ImportBackupOptions } from '@/services/storage/backup';
-import { ConfigStore, loadLocalFlags, loadLocalSecrets, loadPublicConfig, type StorageAreaLike } from '@/services/storage/config-store';
+import {
+  ConfigStore,
+  loadLocalFlags,
+  loadLocalSecrets,
+  loadPublicConfig,
+  SYNC_KEYS,
+  type StorageAreaLike
+} from '@/services/storage/config-store';
 import { getDefaultDatabase, listAuditEntries, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { isUserScriptsAvailable } from '@/shared/permissions';
@@ -26,6 +34,7 @@ import type {
   ProviderId,
   ProviderSecrets,
   PublicConfigSnapshot,
+  ScriptRepairTarget,
   SiteId,
   SyncGeneralConfig,
   SyncRolesConfig,
@@ -42,7 +51,9 @@ import {
   syncLocalModelDnrRule
 } from './dnr-headers';
 import { TASK_WAKE_ALARM } from './job-queue';
+import { type M4ExtensionsHandle, registerM4Extensions, type TaskM4ContextEnrichment } from './m4-wiring';
 import { broadcast as defaultBroadcast, createMessageRouter, type RuntimeMessageListener } from './message-router';
+import { SCRIPT_UPDATE_CHECK_ALARM, type ScriptManagerChromeApi } from './script-manager';
 import { type StartTaskInput, TaskService } from './task-service';
 import { ToolRegistry } from './tool-registry';
 import {
@@ -50,7 +61,6 @@ import {
   captureTabVisibleImage,
   type ChromeCookiesApiLike,
   type ChromeNotificationsApiLike,
-  type ChromeScriptingApiLike,
   type ChromeTabsApiLike,
   type ChromeToolsApi,
   type ChromeUserScriptsApiLike,
@@ -60,6 +70,8 @@ import {
   registerAllM3Tools,
   type RunJsBridge
 } from './tools';
+import type { ChromeScriptingContentRegistrationApiLike, PageToolChromeApi } from './tools/page-tools';
+import { type RegisteredM5VoiceExtensions, registerM5VoiceExtensions, type VoiceChromeApiLike } from './voice-bridge';
 import { buildWatchId, WATCH_CHECK_ALARM, type WatchAlarmsApiLike, WatchScheduler } from './watch-scheduler';
 
 export const ONBOARDING_PAGE_PATH = 'src/onboarding/onboarding.html';
@@ -99,11 +111,22 @@ export interface BackgroundChromeLike {
     session?: StorageAreaLike;
     onChanged?: { addListener: (cb: (changes: Record<string, unknown>, areaName: string) => void) => void };
   };
-  tabs?: ChromeTabsApiLike;
+  tabs?: Omit<ChromeTabsApiLike, 'onRemoved'> & {
+    onRemoved?: {
+      addListener: (cb: (tabId: number) => void) => void;
+      removeListener?: (cb: (tabId: number) => void) => void;
+    };
+  };
   windows?: ChromeWindowsApiLike;
-  scripting?: ChromeScriptingApiLike;
+  scripting?: ChromeScriptingContentRegistrationApiLike;
   declarativeNetRequest?: DnrApiLike;
-  userScripts?: ChromeUserScriptsApiLike;
+  userScripts?: ChromeUserScriptsApiLike & {
+    register?: (scripts: chrome.userScripts.RegisteredUserScript[]) => Promise<void>;
+    update?: (scripts: chrome.userScripts.RegisteredUserScript[]) => Promise<void>;
+    unregister?: (filter?: chrome.userScripts.UserScriptFilter) => Promise<void>;
+    getWorldConfigurations?: () => Promise<chrome.userScripts.WorldProperties[]>;
+    resetWorldConfiguration?: (worldId?: string) => Promise<void>;
+  };
   alarms?: WatchAlarmsApiLike & {
     onAlarm?: { addListener: (cb: (alarm: chrome.alarms.Alarm) => void) => void };
   };
@@ -129,7 +152,9 @@ export interface BackgroundDeps {
   watchScheduler?: WatchScheduler;
   broadcast?: (event: BroadcastEvent) => Promise<void>;
   resolvePageContext?: (tabId?: number) => Promise<PageContext>;
+  collectKnownSecrets?: () => readonly string[];
   collectKnownCookies?: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
+  fetchImpl?: typeof fetch;
   now?: () => number;
 }
 
@@ -153,6 +178,9 @@ export interface BackgroundController {
   providers: ProviderRegistry;
   sites: SiteRegistry;
   runJsBridge: RunJsBridge;
+  m4: M4ExtensionsHandle;
+  m5: RegisteredM5VoiceExtensions;
+  dispose: () => void;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -193,6 +221,30 @@ function assertProviderId(raw: unknown): ProviderId {
   return raw as ProviderId;
 }
 
+function extractSecretStrings(secrets: LocalSecretsLike): string[] {
+  if (!isPlainRecord(secrets)) {
+    return [];
+  }
+  const values: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of Object.values(secrets)) {
+    if (!isPlainRecord(entry)) {
+      continue;
+    }
+    for (const key of ['apiKey', 'accessToken'] as const) {
+      const raw = entry[key];
+      if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (trimmed.length > 0 && !seen.has(trimmed)) {
+          seen.add(trimmed);
+          values.push(trimmed);
+        }
+      }
+    }
+  }
+  return values;
+}
+
 export function initBackground(deps: BackgroundDeps = {}): BackgroundController {
   const api: BackgroundChromeLike | undefined =
     deps.chrome ?? (typeof chrome !== 'undefined' ? (chrome as unknown as BackgroundChromeLike) : undefined);
@@ -214,27 +266,77 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
 
   const workspace = deps.workspace ?? new WorkspaceStore({ db, now });
   const sites = deps.sites ?? createSiteRegistry();
-  const broadcastFn =
+
+  const loadSecretsFn =
+    deps.loadSecrets ?? (deps.configStore ? () => configStore.getSecrets() : () => loadLocalSecrets({ local: api?.storage?.local }));
+  const loadFlagsFn =
+    deps.loadLocalFlags ?? (deps.configStore ? () => configStore.getFlags() : () => loadLocalFlags({ local: api?.storage?.local }));
+  const loadPublicConfigFn =
+    deps.loadPublicConfig
+    ?? (deps.configStore
+      ? () => configStore.loadPublicConfig()
+      : () => loadPublicConfig({ sync: api?.storage?.sync, local: api?.storage?.local }));
+  const checkUserScriptsFn = deps.checkUserScripts ?? (() => isUserScriptsAvailable(api));
+  const listAuditLogFn = deps.listAuditLog ?? (limit => listAuditEntries(limit, db));
+
+  let cachedKnownSecrets: string[] = [];
+  const refreshCachedSecrets = async (): Promise<void> => {
+    try {
+      const loaded = await loadSecretsFn();
+      cachedKnownSecrets = extractSecretStrings(loaded);
+    } catch {
+      // Keep previously cached secrets on transient storage read failures.
+    }
+  };
+  const collectKnownSecrets = deps.collectKnownSecrets ?? (() => cachedKnownSecrets);
+
+  const recordAudit = async (entry: AuditLogEntry): Promise<void> => {
+    if (!canUseIdb) {
+      return;
+    }
+    try {
+      await db.putRecord('auditLog', entry);
+    } catch {
+      // Audit write failure must not abort background operations.
+    }
+  };
+
+  const repairTargetsByTaskId = new Map<string, ScriptRepairTarget>();
+  let m4: M4ExtensionsHandle | undefined;
+
+  const rawBroadcastFn =
     deps.broadcast
     ?? (async event => {
       const runtimeForBroadcast = api?.runtime?.sendMessage ? { sendMessage: api.runtime.sendMessage } : undefined;
       await defaultBroadcast(event, runtimeForBroadcast);
     });
 
+  const broadcastFn = async (event: BroadcastEvent): Promise<void> => {
+    if (
+      event.action === 'taskUpdated'
+      && (event.task.status === 'completed'
+        || event.task.status === 'failed'
+        || event.task.status === 'stopped'
+        || event.task.status === 'stepLimitReached')
+    ) {
+      repairTargetsByTaskId.delete(event.task.id);
+      if (m4 && canUseIdb) {
+        try {
+          await m4.finishRun(event.task.id);
+        } catch {
+          // Best-effort end-of-run cleanup; never block taskUpdated broadcast.
+        }
+      }
+    }
+    await rawBroadcastFn(event);
+  };
+
   const providers =
     deps.providers
     ?? new ProviderRegistry({
       configStore,
-      recordAudit: async entry => {
-        if (!canUseIdb) {
-          return;
-        }
-        try {
-          await db.putRecord('auditLog', entry);
-        } catch {
-          // Audit write failure must not abort provider operations.
-        }
-      },
+      recordAudit,
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
       now
     });
 
@@ -246,7 +348,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       configStore,
       alarmsApi: api?.alarms,
       notificationsApi: api?.notifications,
-      tabsApi: api?.tabs,
+      tabsApi: api?.tabs as ChromeTabsApiLike | undefined,
       windowsApi: api?.windows,
       runtimeApi: api?.runtime,
       broadcast: broadcastFn,
@@ -254,11 +356,14 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     });
 
   const toolRegistry = deps.toolRegistry ?? new ToolRegistry({ now });
+
+  // Step 2: Register all 22 M3 tools first (with late-bound M4 matching script counter for reload_page).
   const { runJsBridge } = registerAllM3Tools(toolRegistry, {
     chrome: api as ChromeToolsApi | undefined,
     watchScheduler,
     notificationsApi: api?.notifications,
     runtimeApi: api?.runtime,
+    countMatchingScripts: async url => (m4 && canUseIdb ? await m4.countMatchingScripts(url) : 0),
     now
   });
 
@@ -295,6 +400,26 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       return collected;
     });
 
+  // Step 3: Register M4 extensions AFTER M3 tools so exploration-cap guards wrap `network_log` & `run_js`.
+  m4 = registerM4Extensions({
+    db,
+    configStore,
+    toolRegistry,
+    providers,
+    workspace,
+    chrome: api as unknown as (ScriptManagerChromeApi & PageToolChromeApi) | undefined,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    broadcast: broadcastFn,
+    recordAudit,
+    collectKnownSecrets,
+    collectKnownCookies,
+    captureSnapshot: tabId => captureTabSnapshot(tabId, api as ChromeToolsApi | undefined),
+    getRepairTarget: ctx => repairTargetsByTaskId.get(ctx.taskId) ?? null,
+    now
+  });
+  const m4Handle = m4;
+
+  // Step 4: Build M4-enriched resolvePageContext and construct TaskService.
   const resolvePageContext =
     deps.resolvePageContext
     ?? (async (tabId?: number): Promise<PageContext> => {
@@ -355,7 +480,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         }
       }
 
-      return {
+      const baseContext: PageContext = {
         ...(resolvedTabId !== undefined ? { tabId: resolvedTabId } : {}),
         url,
         title,
@@ -365,6 +490,15 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         ...(recognized?.topicId ? { topicId: recognized.topicId } : {}),
         isFollowing
       };
+
+      if (canUseIdb) {
+        try {
+          return await m4Handle.enrichPageContext(baseContext, resolvedTabId);
+        } catch {
+          return baseContext;
+        }
+      }
+      return baseContext;
     });
 
   const manifestVersion = api?.runtime?.getManifest?.().version ?? '0.0.0';
@@ -386,17 +520,23 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       now
     });
 
-  const loadSecretsFn =
-    deps.loadSecrets ?? (deps.configStore ? () => configStore.getSecrets() : () => loadLocalSecrets({ local: api?.storage?.local }));
-  const loadFlagsFn =
-    deps.loadLocalFlags ?? (deps.configStore ? () => configStore.getFlags() : () => loadLocalFlags({ local: api?.storage?.local }));
-  const loadPublicConfigFn =
-    deps.loadPublicConfig
-    ?? (deps.configStore
-      ? () => configStore.loadPublicConfig()
-      : () => loadPublicConfig({ sync: api?.storage?.sync, local: api?.storage?.local }));
-  const checkUserScriptsFn = deps.checkUserScripts ?? (() => isUserScriptsAvailable(api));
-  const listAuditLogFn = deps.listAuditLog ?? (limit => listAuditEntries(limit, db));
+  // Step 5: Register M5 voice extensions AFTER M3 tools and TaskService (upgrades 6 shared tools + adds 8 voice-only tools + TTS delegate).
+  const m5 = registerM5VoiceExtensions({
+    db,
+    configStore,
+    workspace,
+    providers,
+    sites,
+    toolRegistry,
+    taskService,
+    broadcast: broadcastFn,
+    sendVoiceEvent: broadcastFn,
+    resolvePageContext,
+    collectKnownCookies,
+    chrome: api as VoiceChromeApiLike | undefined,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    now
+  });
 
   const configureSidePanel = async (): Promise<void> => {
     if (!api?.sidePanel?.setPanelBehavior) {
@@ -432,6 +572,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   };
 
   const restoreBackgroundState = async (): Promise<void> => {
+    await refreshCachedSecrets();
     if (!canUseIdb) {
       return;
     }
@@ -444,6 +585,11 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       await watchScheduler.restore();
     } catch (error: unknown) {
       console.warn('WukongMind: failed to restore watch scheduler state', error);
+    }
+    try {
+      await m4Handle.restoreRegisteredScripts();
+    } catch (error: unknown) {
+      console.warn('WukongMind: failed to restore registered userScripts', error);
     }
   };
 
@@ -480,12 +626,36 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         await watchScheduler.handleAlarm(alarm);
         return;
       }
+      if (alarm.name === SCRIPT_UPDATE_CHECK_ALARM) {
+        if (canUseIdb) {
+          await m4Handle.handleAlarm(alarm);
+        }
+        return;
+      }
       const handledByTasks = await taskService.handleAlarm(alarm);
       if (!handledByTasks) {
-        await watchScheduler.handleAlarm(alarm);
+        const handledByWatch = await watchScheduler.handleAlarm(alarm);
+        if (!handledByWatch && canUseIdb) {
+          await m4Handle.handleAlarm(alarm);
+        }
       }
     } catch (error: unknown) {
       console.warn('WukongMind: alarm handler failed', error);
+    }
+  };
+
+  const handleStorageChanged = async (changes: Record<string, unknown>, areaName: string): Promise<void> => {
+    if (areaName === 'local' && Object.hasOwn(changes, LOCAL_STORAGE_KEYS.secrets)) {
+      await refreshCachedSecrets();
+      await syncDnr();
+      return;
+    }
+    if (canUseIdb && areaName === 'sync' && Object.hasOwn(changes, SYNC_KEYS.SAFETY)) {
+      try {
+        await m4Handle.handleStorageChanged(changes, areaName);
+      } catch (error: unknown) {
+        console.warn('WukongMind: failed to handle M4 safety storage change', error);
+      }
     }
   };
 
@@ -505,7 +675,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     sender: chrome.runtime.MessageSender,
     sendResponse: (response?: unknown) => void
   ): boolean | undefined => {
-    return runJsBridge.handleUserScriptMessage(message, sender, sendResponse);
+    if (runJsBridge.handleUserScriptMessage(message, sender, sendResponse)) {
+      return true;
+    }
+    return m4Handle.handleUserScriptMessage(message, sender, sendResponse);
   };
 
   const resolveWatchMetadata = async (payload: Record<string, unknown>) => {
@@ -630,7 +803,21 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         await configStore.updateVoice(payload.voice as Partial<SyncVoiceConfig>);
       }
       await configStore.flushSync();
-      return await configStore.loadPublicConfig();
+      const publicConfig = await configStore.loadPublicConfig();
+      if (isPlainRecord(payload.safety) && Object.hasOwn(payload.safety, 'browserScriptsEnabled') && canUseIdb) {
+        try {
+          await m4Handle.syncKillSwitch(publicConfig.safety.browserScriptsEnabled);
+        } catch (error: unknown) {
+          console.warn('WukongMind: failed to sync browserScriptsEnabled kill-switch', error);
+        }
+      } else if (isPlainRecord(payload.safety) && Object.hasOwn(payload.safety, 'agentPageToolsEnabled') && canUseIdb) {
+        try {
+          await m4Handle.siteLearningService.syncPersistentShims();
+        } catch (error: unknown) {
+          console.warn('WukongMind: failed to sync persistent WebMCP shims', error);
+        }
+      }
+      return publicConfig;
     },
     updateLocalSecrets: async request => {
       const payload = isPlainRecord(request.payload) ? request.payload : {};
@@ -644,6 +831,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         throw createCodedError('INVALID_ARGUMENT', 'secret must be an object or null.');
       }
       await providers.invalidateModelCatalog(providerId);
+      await refreshCachedSecrets();
       await syncDnr();
       return await configStore.loadPublicConfig();
     },
@@ -680,7 +868,15 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const raw = Object.hasOwn(payload, 'payload') ? payload.payload : request.payload;
       const options = isPlainRecord(payload.options) ? (payload.options as ImportBackupOptions) : undefined;
       const result = await importBackup({ configStore, db, extensionVersion: manifestVersion, now }, raw, options);
+      await refreshCachedSecrets();
       await syncDnr();
+      if (canUseIdb) {
+        try {
+          await m4Handle.restoreRegisteredScripts();
+        } catch (error: unknown) {
+          console.warn('WukongMind: failed to restore scripts after backup import', error);
+        }
+      }
       return result;
     },
     listModels: async request => {
@@ -698,9 +894,6 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     clearAuditLog: async () => {
       await db.clearStore('auditLog');
       return { cleared: true };
-    },
-    spaNavigated: () => {
-      return { ok: true };
     },
 
     // --- Page Context & Agent Runs ---
@@ -730,6 +923,53 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const origin: AgentRunOrigin | undefined =
         payload.origin === 'typed' || payload.origin === 'voice' || payload.origin === 'shortcut' ? payload.origin : undefined;
 
+      let m4Context: TaskM4ContextEnrichment | undefined;
+      if (canUseIdb) {
+        try {
+          m4Context = await m4Handle.buildTaskM4Context(effectivePageContext, resolvedTabId);
+        } catch {
+          // Best-effort M4 context enrichment; never block task start.
+        }
+      }
+
+      let repairTarget: ScriptRepairTarget | undefined;
+      if (
+        isPlainRecord(payload.repairTarget)
+        && typeof payload.repairTarget.scriptId === 'string'
+        && payload.repairTarget.scriptId.trim().length > 0
+      ) {
+        const targetScriptId = payload.repairTarget.scriptId.trim();
+        let targetScriptName = typeof payload.repairTarget.scriptName === 'string' ? payload.repairTarget.scriptName.trim() : '';
+        let preRepairVersion =
+          typeof payload.repairTarget.preRepairVersion === 'number' && Number.isFinite(payload.repairTarget.preRepairVersion)
+            ? Math.trunc(payload.repairTarget.preRepairVersion)
+            : undefined;
+        let preRepairEnabled =
+          typeof payload.repairTarget.preRepairEnabled === 'boolean' ? payload.repairTarget.preRepairEnabled : undefined;
+
+        if (canUseIdb && (!targetScriptName || preRepairVersion === undefined || preRepairEnabled === undefined)) {
+          try {
+            const existingScript = await m4Handle.scriptManager.getScript(targetScriptId);
+            if (existingScript) {
+              targetScriptName = targetScriptName || existingScript.name;
+              preRepairVersion = preRepairVersion ?? existingScript.version;
+              preRepairEnabled = preRepairEnabled ?? existingScript.enabled;
+            }
+          } catch {
+            // Fall back to supplied values.
+          }
+        }
+
+        if (targetScriptName) {
+          repairTarget = {
+            scriptId: targetScriptId,
+            scriptName: targetScriptName,
+            preRepairVersion: preRepairVersion ?? 1,
+            preRepairEnabled: preRepairEnabled ?? false
+          };
+        }
+      }
+
       const startInput: StartTaskInput = {
         prompt,
         ...(typeof payload.conversationId === 'string' && payload.conversationId.trim()
@@ -745,6 +985,11 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
           : {}),
         ...(typeof payload.modelId === 'string' && payload.modelId.trim() ? { modelId: payload.modelId.trim() } : {}),
         ...(typeof payload.supportsImageInput === 'boolean' ? { supportsImageInput: payload.supportsImageInput } : {}),
+        ...(m4Context?.siteReadingStateLines ? { siteReadingStateLines: m4Context.siteReadingStateLines } : {}),
+        ...(m4Context?.matchingScripts ? { matchingScripts: m4Context.matchingScripts } : {}),
+        ...(m4Context?.hasSiteNotes !== undefined ? { hasSiteNotes: m4Context.hasSiteNotes } : {}),
+        ...(m4Context?.pageToolsSummary ? { pageToolsSummary: m4Context.pageToolsSummary } : {}),
+        ...(repairTarget ? { repairTarget: { scriptId: repairTarget.scriptId, scriptName: repairTarget.scriptName } } : {}),
         pageContext: effectivePageContext,
         ...(resolvedTabId !== undefined
           ? {
@@ -755,6 +1000,9 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       };
 
       const task = await taskService.startTask(startInput);
+      if (repairTarget && task.status !== 'completed' && task.status !== 'failed' && task.status !== 'cancelled') {
+        repairTargetsByTaskId.set(task.id, repairTarget);
+      }
       return {
         taskId: task.id,
         task,
@@ -768,6 +1016,9 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
           ? request.payload.reason.trim()
           : undefined;
       const stopped = await taskService.stopTask(taskId, reason);
+      if (stopped) {
+        repairTargetsByTaskId.delete(taskId);
+      }
       return { stopped };
     },
     getTask: async request => {
@@ -783,6 +1034,14 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     deleteTask: async request => {
       const taskId = requireNonEmptyString(request.payload, 'taskId');
       const deleted = await taskService.deleteTask(taskId);
+      repairTargetsByTaskId.delete(taskId);
+      if (canUseIdb) {
+        try {
+          await m4Handle.finishRun(taskId);
+        } catch {
+          // Best-effort cleanup for deleted tasks.
+        }
+      }
       return { deleted };
     },
 
@@ -946,10 +1205,16 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const path = requireNonEmptyString(request.payload, 'path');
       const deleted = await workspace.deleteFile(path);
       return { deleted };
-    }
+    },
+
+    // --- M4 Userscripts, WebMCP & Site Learning Routes (27 routes, includes real spaNavigated) ---
+    ...m4Handle.routes,
+
+    // --- M5 Gemini Live Voice & TTS Routes (9 routes) ---
+    ...m5.messageRoutes
   });
 
-  // Register all 9 Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
+  // Register all 10 Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
   api?.runtime?.onInstalled?.addListener(details => {
     void handleInstalled(details);
   });
@@ -963,9 +1228,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     void syncDnr();
   });
   api?.storage?.onChanged?.addListener((changes, areaName) => {
-    if (areaName === 'local' && Object.hasOwn(changes, LOCAL_STORAGE_KEYS.secrets)) {
-      void syncDnr();
-    }
+    void handleStorageChanged(changes, areaName);
   });
   api?.runtime?.onMessage?.addListener(router);
   api?.alarms?.onAlarm?.addListener(alarm => {
@@ -975,11 +1238,21 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     void handleNotificationClicked(notificationId);
   });
   api?.runtime?.onUserScriptMessage?.addListener(handleUserScriptMessage);
+  api?.tabs?.onRemoved?.addListener(tabId => {
+    m4Handle.scriptManager.retireTabMenuCommands(tabId);
+  });
 
   // Kick off idempotent boot configuration without blocking listener registration.
   void configureSidePanel();
   void syncDnr();
   void restoreBackgroundState();
+
+  const dispose = (): void => {
+    repairTargetsByTaskId.clear();
+    m5.dispose();
+    m4Handle.dispose();
+    configStore.dispose();
+  };
 
   return {
     configureSidePanel,
@@ -996,7 +1269,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     workspace,
     providers,
     sites,
-    runJsBridge
+    runJsBridge,
+    m4: m4Handle,
+    m5,
+    dispose
   };
 }
 

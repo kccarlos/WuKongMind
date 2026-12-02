@@ -19,7 +19,8 @@ export default defineConfig(({ mode }) => ({
         'src/worklets/pcm-capture-worklet.ts',
         'src/content/page-bridge.ts',
         'src/content/network-hook.ts',
-        'src/content/spa-observer.ts'
+        'src/content/spa-observer.ts',
+        'src/content/webmcp-shim.ts'
       ],
       // web-ext-run is stubbed (tools/stubs/web-ext-run); never launch a browser.
       disableAutoLaunch: true,

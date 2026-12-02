@@ -133,9 +133,9 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
     expect(env.listeners.notificationClicked).toHaveLength(1);
     expect(env.listeners.userScriptMessage).toHaveLength(1);
 
-    // All 22 M3 tools registered in ToolRegistry.
+    // All 22 M3 tools + 8 M4 tools registered in ToolRegistry (30 text tools total).
     const registeredNames = controller.toolRegistry.listHandlers('text').map(h => h.name);
-    expect(registeredNames).toHaveLength(22);
+    expect(registeredNames).toHaveLength(30);
     expect(registeredNames).toEqual(
       expect.arrayContaining([
         'read_page',
