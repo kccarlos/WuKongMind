@@ -228,9 +228,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const settingsBtn = doc.getElementById('settings-btn') as HTMLButtonElement | null;
   const overflowBtn = doc.getElementById('overflow-menu-btn') as HTMLButtonElement | null;
   const thisPageBtn = doc.getElementById('this-page-btn') as HTMLButtonElement | null;
-  historyBtn?.replaceChildren(createIcon('history', doc, 18));
-  settingsBtn?.replaceChildren(createIcon('settings', doc, 18));
-  overflowBtn?.replaceChildren(createIcon('more', doc, 18));
+  historyBtn?.replaceChildren(createIcon('history', doc, 16));
+  settingsBtn?.replaceChildren(createIcon('settings', doc, 16));
+  overflowBtn?.replaceChildren(createIcon('more', doc, 16));
 
   // Initial synchronous localization before async storage hydration so #status is immediately Ready.
   localizeDocument(doc);

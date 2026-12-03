@@ -322,6 +322,42 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await harness.close();
     }
   });
+
+  test('T1-F21-07: Desktop density: 13px text, 12px secondary, 14px answers, 32px controls, 28px compact and icon buttons', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+      await expect(ui.suggestionRow).toBeVisible();
+
+      const measure = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { width: rect.width, height: rect.height, fontSize: cs.fontSize, minHeight: cs.minHeight, radius: cs.borderTopLeftRadius };
+      };
+
+      expect((await ui.root.evaluate(measure)).fontSize).toBe('13px');
+      expect((await sp.locator('#status').evaluate(measure)).fontSize).toBe('12px');
+      expect((await ui.composerInput.evaluate(measure)).minHeight).toBe('32px');
+      expect((await ui.suggestionRow.getByRole('button').first().evaluate(measure)).height).toBe(32);
+
+      const iconButton = await ui.settingsBtn.evaluate(measure);
+      expect(iconButton).toMatchObject({ width: 28, height: 28, radius: '10px' });
+      const icon = await ui.settingsBtn.locator('svg').evaluate(measure);
+      expect(icon).toMatchObject({ width: 16, height: 16 });
+
+      suite.ai.enqueueTurn({ textChunks: ['A short answer at reading size.'] });
+      await askAndWaitForDone(sp, 'Answer briefly');
+      const answer = sp.locator('.wk-answer-card').last();
+      expect((await answer.locator('.wk-markdown').evaluate(measure)).fontSize).toBe('14px');
+      expect((await answer.locator('.wk-card-actions .wk-btn').first().evaluate(measure)).height).toBe(28);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });
 
 test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer Mode UI', () => {

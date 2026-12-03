@@ -10,6 +10,11 @@
     background-color: var(--ground);
     color: var(--ink);
     overflow: hidden;
+    /* Chrome injects an unlayered `body { font-size: 75% }` into extension pages, which beats the
+       layered base styles, so the panel root sets its own type. */
+    font-family: var(--font-sans);
+    font-size: var(--type-subheadline-size);
+    line-height: var(--type-subheadline-line-height);
   }
 
   .wk-sp-header {
@@ -47,9 +52,11 @@
   }
 
   .wk-btn-icon {
-    min-inline-size: 36px;
-    min-block-size: 36px;
-    padding: var(--space-2);
+    inline-size: var(--icon-button-size);
+    block-size: var(--icon-button-size);
+    min-inline-size: var(--icon-button-size);
+    min-block-size: var(--icon-button-size);
+    padding: 0;
     color: var(--ink);
   }
 
@@ -58,7 +65,7 @@
   }
 
   .wk-btn-compact {
-    min-block-size: 34px;
+    min-block-size: var(--control-height-compact);
     min-inline-size: auto;
     padding-block: var(--space-1);
     padding-inline: var(--space-3);
@@ -166,6 +173,8 @@
   }
 
   .wk-markdown {
+    font-size: var(--type-answer-size);
+    line-height: var(--type-answer-line-height);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -421,10 +430,10 @@
   }
 
   .wk-listen-play-btn {
-    inline-size: 36px;
-    block-size: 36px;
-    min-inline-size: 36px;
-    min-block-size: 36px;
+    inline-size: var(--control-height);
+    block-size: var(--control-height);
+    min-inline-size: var(--control-height);
+    min-block-size: var(--control-height);
     padding: 0;
     border-radius: var(--radius-full);
     background-color: var(--ink);
@@ -446,7 +455,7 @@
   }
 
   .wk-listen-speed {
-    min-block-size: 34px;
+    min-block-size: var(--control-height-compact);
     padding-inline: var(--space-2);
     border-radius: var(--radius-md);
     border: var(--hairline-width) solid var(--border-strong);
@@ -485,7 +494,7 @@
 
   .wk-suggestion-chip {
     flex-shrink: 0;
-    min-block-size: 36px;
+    min-block-size: var(--control-height);
     padding-block: var(--space-1);
     padding-inline: var(--space-3);
     border-radius: var(--radius-md);
@@ -803,7 +812,7 @@
 
   .wk-tab {
     position: relative;
-    min-block-size: 38px;
+    min-block-size: var(--control-height);
     padding-block: var(--space-1);
     padding-inline: var(--space-3);
     border: 0;
