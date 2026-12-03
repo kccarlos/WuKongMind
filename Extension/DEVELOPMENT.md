@@ -75,7 +75,7 @@ Each spec starts a fresh profile through `test/e2e/helpers/extension-harness.ts`
 
 ## CI
 
-`.github/workflows/extension-ci.yml` runs on changes under `Extension/`: Biome, typecheck, the manifest/package version check, unit tests, build, package, and uploads `dist/` and the ZIP as artifacts. A separate job runs the E2E smoke tier.
+`.github/workflows/extension-ci.yml` runs on changes under `Extension/`, with Node and pnpm from `mise.toml`: Biome, typecheck, the manifest/package version check, unit tests, build, package, and uploads `dist/` and the ZIP as artifacts. A separate job runs the E2E smoke tier.
 
 ## Release
 

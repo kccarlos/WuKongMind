@@ -30,15 +30,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
+      - uses: jdx/mise-action@v2
         with:
-          version: 12.21.0
+          working_directory: Extension
 
-      - uses: actions/setup-node@v7
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: Extension/pnpm-lock.yaml
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('Extension/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -59,20 +64,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
+      - uses: jdx/mise-action@v2
         with:
-          version: 12.21.0
+          working_directory: Extension
 
-      - uses: actions/setup-node@v7
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: Extension/pnpm-lock.yaml
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('Extension/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check manifest.json / package.json versions match
+      - name: Check manifest, package.json, and mise.toml versions match
         run: |
           # shellcheck disable=SC2016
           node -e '
@@ -84,6 +94,12 @@ jobs:
               process.exit(1);
             }
             console.log(`Version ${m} is consistent`);
+            const pm = JSON.parse(fs.readFileSync("package.json", "utf8")).packageManager.split("@")[1];
+            const mise = (fs.readFileSync("mise.toml", "utf8").match(/^pnpm\s*=\s*"([^"]+)"/m) || [])[1];
+            if (pm !== mise) {
+              console.error(`::error::pnpm version mismatch: package.json=${pm} mise.toml=${mise}`);
+              process.exit(1);
+            }
           '
 
       - name: Unit tests
@@ -127,15 +143,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
+      - uses: jdx/mise-action@v2
         with:
-          version: 12.21.0
+          working_directory: Extension
 
-      - uses: actions/setup-node@v7
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: Extension/pnpm-lock.yaml
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('Extension/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
