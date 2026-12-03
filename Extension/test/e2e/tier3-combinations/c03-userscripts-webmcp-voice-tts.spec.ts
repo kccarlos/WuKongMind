@@ -1371,8 +1371,20 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 3: Userscrip
         timeout: 10_000
       });
 
-      const auditRes = await harness.sendMessage<SwResponse<{ entries: AuditEntrySnapshot[] }>>('getAuditLog', { limit: 50 }, spComm);
-      expect((auditRes.data?.entries ?? []).some(e => e.kind === 'toolTrial')).toBe(true);
+      const activeHarness = harness;
+      await expect
+        .poll(
+          async () => {
+            const auditRes = await activeHarness.sendMessage<SwResponse<{ entries: AuditEntrySnapshot[] }>>(
+              'getAuditLog',
+              { limit: 50 },
+              spComm
+            );
+            return (auditRes.data?.entries ?? []).map(e => e.kind);
+          },
+          { timeout: 10_000 }
+        )
+        .toContain('toolTrial');
 
       assertNoHarnessErrors(harness);
     } finally {
