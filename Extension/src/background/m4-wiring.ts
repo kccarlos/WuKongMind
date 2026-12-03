@@ -284,6 +284,8 @@ export function registerM4Extensions(deps: M4WiringDeps): M4ExtensionsHandle {
     const config = await deps.configStore.loadConfig();
     await scriptManager.syncKillSwitch(config.safety.browserScriptsEnabled);
     await syncAllShims();
+    // The update-check alarm is no longer re-synced on every service-worker wake, so follow the toggle here.
+    await scriptManager.syncUpdateCheckAlarm();
   };
 
   const countMatchingScripts = async (url: string): Promise<number> => await scriptManager.countMatchingScripts(url);

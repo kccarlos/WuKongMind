@@ -8,7 +8,8 @@ import {
   getToolMessagesFromRequest,
   readIdbStore,
   requireUserScriptsEnabled,
-  seedConfiguredAgent
+  seedConfiguredAgent,
+  waitForNetworkHookRegistration
 } from '../helpers/scenario-helpers';
 import { goldRingLocator, sidepanelLocators } from '../helpers/selectors';
 
@@ -478,7 +479,9 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await requireUserScriptsEnabled(harness);
-      await seedConfiguredAgent(harness, suite);
+      // Capture from page load needs the document-start hook, which is registered only in Developer Mode.
+      await seedConfiguredAgent(harness, suite, { general: { developerMode: true } });
+      await waitForNetworkHookRegistration(harness, true);
 
       // Part A: network_log on /spa
       const spaTab = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });

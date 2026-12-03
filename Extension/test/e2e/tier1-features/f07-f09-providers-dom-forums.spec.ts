@@ -9,7 +9,8 @@ import {
   getToolMessagesFromRequest,
   requireUserScriptsEnabled,
   routeExternalForumHostToMock,
-  seedConfiguredAgent
+  seedConfiguredAgent,
+  waitForNetworkHookRegistration
 } from '../helpers/scenario-helpers';
 import { EXTENSION_PAGE_PATHS, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
 
@@ -634,7 +635,9 @@ test.describe('F8 — Content Scripts & DOM Page Bridges', () => {
   test('T1-F08-05: MAIN-world network_log captures page fetch traffic into ring buffer while excluding request headers and Set-Cookie', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
-      await seedConfiguredAgent(harness, suite);
+      // Capture from page load needs the document-start hook, which is registered only in Developer Mode.
+      await seedConfiguredAgent(harness, suite, { general: { developerMode: true } });
+      await waitForNetworkHookRegistration(harness, true);
       const tab = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
 
@@ -669,6 +672,53 @@ test.describe('F8 — Content Scripts & DOM Page Bridges', () => {
       expect(req3).not.toContain('wk_resp_secret');
       expect(req3).not.toContain('never_expose_me');
       await expect(sidepanelLocators(sp).conversationList).toContainText('Network log verified.');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F08-07: without Developer Mode the network hook is not registered or present on pages; network_log attaches it on demand and captures from then on', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      await waitForNetworkHookRegistration(harness, false);
+      const tab = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      // Ordinary browsing: fetch is the browser's own function, untouched by WukongMind.
+      const fetchIsNative = async (): Promise<boolean> =>
+        await tab.page.evaluate(() => Function.prototype.toString.call(window.fetch).includes('[native code]'));
+      expect(await fetchIsNative()).toBe(true);
+
+      await tab.page.click('#trigger-fetch');
+      await expect(tab.page.locator('#fetch-result')).toContainText('alpha');
+
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'nl-od-1', name: 'network_log', arguments: { url_filter: 'spa-data', include_bodies: true } }]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Attached.'] });
+      await askAndWaitForDone(sp, 'Check network traffic');
+
+      // Earlier traffic was not recorded; the tool says capture is attached from now on.
+      const firstToolText = getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n');
+      expect(firstToolText).toContain('Network capture is now attached');
+      expect(firstToolText).toContain('Developer Mode');
+      expect(firstToolText).not.toContain('alpha');
+      expect(await fetchIsNative()).toBe(false);
+
+      // Traffic after attaching is captured.
+      await tab.page.click('#trigger-fetch');
+      await expect(tab.page.locator('#fetch-result')).toContainText('alpha');
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'nl-od-2', name: 'network_log', arguments: { url_filter: 'spa-data', include_bodies: true } }]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Captured.'] });
+      await askAndWaitForDone(sp, 'Check network traffic again');
+
+      const secondToolText = getToolMessagesFromRequest(suite.ai.requests[3]?.json).join('\n');
+      expect(secondToolText).toContain('/api/spa-data');
+      expect(secondToolText).toContain('alpha');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

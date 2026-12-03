@@ -31,8 +31,13 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: 'dist',
     target: 'esnext',
-    // Unminified output for Chrome Web Store review transparency.
-    minify: false,
+    // Production builds are minified (plain Oxc minification: whitespace, syntax and local-name
+    // mangling, no obfuscation) so the service worker parses fast on every MV3 cold start.
+    // `pnpm dev` (development mode) stays unminified for debugging.
+    minify: mode !== 'development',
+    // CSS stays unminified: it is small, and minifiers rewrite design-token values (`180ms` -> `.18s`)
+    // that pages and tests read back through getComputedStyle.
+    cssMinify: false,
     sourcemap: false
   },
   resolve: {

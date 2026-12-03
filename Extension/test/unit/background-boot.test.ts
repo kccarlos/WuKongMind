@@ -1,6 +1,12 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type BackgroundChromeLike, initBackground, ONBOARDING_PAGE_PATH, SIDE_PANEL_BEHAVIOR } from '@/background/background';
+import {
+  type BackgroundChromeLike,
+  initBackground,
+  ONBOARDING_PAGE_PATH,
+  SIDE_PANEL_BEHAVIOR,
+  USER_SCRIPTS_AVAILABILITY_SESSION_KEY
+} from '@/background/background';
 import { LOCAL_MODEL_RULE_ID } from '@/background/dnr-headers';
 import { ConfigStore } from '@/services/storage/config-store';
 import { listAuditEntries, WukongDatabase } from '@/services/storage/db';
@@ -294,6 +300,68 @@ describe('MV3 Background Service Worker Boot', () => {
     expect(noopSend).not.toHaveBeenCalled();
 
     configStore.dispose();
+    await db.close();
+  });
+
+  it('restores only wake state on a service-worker wake and leaves persistent registrations to onInstalled/onStartup', async () => {
+    const env = createFakeChrome({ extensionId: 'wake-id' });
+    let userScriptsAvailable = false;
+    const userScriptsRegister = vi.fn(async () => undefined);
+    Object.defineProperty(env.fakeChrome, 'userScripts', {
+      configurable: true,
+      get() {
+        if (!userScriptsAvailable) {
+          throw new Error('Allow User Scripts is off');
+        }
+        return { getScripts: vi.fn(async () => []), register: userScriptsRegister, unregister: vi.fn(async () => undefined) };
+      }
+    });
+    const registerContentScripts = vi.fn(async () => undefined);
+    const alarmsCreate = vi.fn(async () => undefined);
+    const fakeChrome = env.fakeChrome as BackgroundChromeLike;
+    fakeChrome.scripting = {
+      executeScript: vi.fn(async () => []),
+      getRegisteredContentScripts: vi.fn(async () => []),
+      registerContentScripts,
+      unregisterContentScripts: vi.fn(async () => undefined)
+    } as unknown as BackgroundChromeLike['scripting'];
+    fakeChrome.alarms = {
+      create: alarmsCreate,
+      clear: vi.fn(async () => true),
+      get: vi.fn(async () => undefined),
+      onAlarm: { addListener: vi.fn() }
+    } as unknown as BackgroundChromeLike['alarms'];
+
+    const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    const controller = initBackground({ chrome: fakeChrome, db, loadSecrets: async () => ({}) });
+
+    // Wake: the session flag records that userScripts are unavailable; nothing is (re-)registered.
+    await vi.waitFor(async () => {
+      const stored = await env.storage.session.get(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+      expect(stored[USER_SCRIPTS_AVAILABILITY_SESSION_KEY]).toBe(false);
+    });
+    expect(registerContentScripts).not.toHaveBeenCalled();
+    expect(alarmsCreate).not.toHaveBeenCalled();
+    expect(userScriptsRegister).not.toHaveBeenCalled();
+
+    // Browser startup re-syncs registrations (SPA observer content script, update-check alarm).
+    await controller.handleStartup();
+    expect(registerContentScripts).toHaveBeenCalled();
+    expect(alarmsCreate).toHaveBeenCalledWith('wukongmind-script-update-check', expect.objectContaining({ periodInMinutes: 1440 }));
+    controller.dispose();
+
+    // The user turns on "Allow User Scripts" (no event reaches the extension); the next wake notices the
+    // flip recorded in session storage and re-syncs registrations once.
+    userScriptsAvailable = true;
+    registerContentScripts.mockClear();
+    const woken = initBackground({ chrome: fakeChrome, db, loadSecrets: async () => ({}) });
+    await vi.waitFor(async () => {
+      const stored = await env.storage.session.get(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+      expect(stored[USER_SCRIPTS_AVAILABILITY_SESSION_KEY]).toBe(true);
+      expect(registerContentScripts).toHaveBeenCalled();
+    });
+
+    woken.dispose();
     await db.close();
   });
 });

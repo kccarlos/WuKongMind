@@ -378,8 +378,29 @@ export async function fetchTabPageFacts(tabId: number, keys: PageFactKeys, chrom
   return null;
 }
 
+/**
+ * Page errors and unhandled rejections fire in the page (MAIN) world, where the network hook counts them.
+ * The hook is registered at document start only in Developer Mode, so before the agent's page-feedback
+ * snapshots attach it on demand to the tab being worked on (idempotent; ordinary tabs are never touched).
+ */
+async function ensurePageErrorCounter(tabId: number, chromeApi?: ChromeToolsApi): Promise<void> {
+  try {
+    const status = await sendPageBridgeMessage<{ available?: boolean }>(
+      tabId,
+      { action: 'pageBridge.networkLog', payload: { limit: 1 } },
+      chromeApi
+    );
+    if (status?.available === false) {
+      await ensureNetworkHook(tabId, chromeApi);
+    }
+  } catch {
+    // Best effort: the snapshot falls back to the isolated-world error count.
+  }
+}
+
 export async function captureTabSnapshot(tabId: number, chromeApi?: ChromeToolsApi): Promise<PageStateSnapshot | null> {
   try {
+    await ensurePageErrorCounter(tabId, chromeApi);
     return await sendPageBridgeMessage<PageStateSnapshot>(tabId, { action: 'pageBridge.snapshot' }, chromeApi);
   } catch {
     return null;

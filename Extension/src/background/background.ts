@@ -86,6 +86,9 @@ export const SIDE_PANEL_BEHAVIOR: Readonly<chrome.sidePanel.PanelBehavior> = Obj
 
 export const NETWORK_HOOK_CONTENT_SCRIPT_ID = 'wk-network-hook-main' as const;
 
+/** chrome.storage.session key holding the last observed "Allow User Scripts" availability. */
+export const USER_SCRIPTS_AVAILABILITY_SESSION_KEY = 'wk_session_userscripts_available' as const;
+
 const PROVIDER_ID_SET: ReadonlySet<string> = new Set(PROVIDER_IDS);
 const VOICE_ENDPOINTS: ReadonlySet<string> = new Set(['aistudio', 'vertex']);
 
@@ -711,21 +714,33 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     }
   };
 
-  let networkHookSyncInFlight: Promise<void> | null = null;
-  const syncNetworkHookContentScript = async (): Promise<void> => {
-    const scripting = api?.scripting as ChromeScriptingContentRegistrationApiLike | undefined;
-    const getRegistered = scripting?.getRegisteredContentScripts;
-    const registerScripts = scripting?.registerContentScripts;
-    if (!getRegistered || !registerScripts) {
-      return;
+  // The MAIN-world network hook wraps fetch/XHR on every matching page, so it is registered only while
+  // Developer Mode is on. With Developer Mode off, `network_log` injects it into the agent's tab on demand.
+  const isDeveloperModeOn = async (): Promise<boolean> => {
+    try {
+      const config = await configStore.loadConfig();
+      return config.general.developerMode === true;
+    } catch {
+      return false;
     }
-    if (networkHookSyncInFlight) {
-      return await networkHookSyncInFlight;
-    }
-    networkHookSyncInFlight = (async () => {
+  };
+
+  // Serialized so a config change during an in-flight sync always re-reads the latest Developer Mode value.
+  let networkHookSyncChain: Promise<void> = Promise.resolve();
+  const syncNetworkHookContentScript = (): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const scripting = api?.scripting as ChromeScriptingContentRegistrationApiLike | undefined;
+      const getRegistered = scripting?.getRegisteredContentScripts;
+      const registerScripts = scripting?.registerContentScripts;
+      const unregisterScripts = scripting?.unregisterContentScripts;
+      if (!getRegistered || !registerScripts) {
+        return;
+      }
       try {
+        const wanted = await isDeveloperModeOn();
         const existing = await getRegistered.call(scripting, { ids: [NETWORK_HOOK_CONTENT_SCRIPT_ID] });
-        if (!existing.some(item => item.id === NETWORK_HOOK_CONTENT_SCRIPT_ID)) {
+        const registered = existing.some(item => item.id === NETWORK_HOOK_CONTENT_SCRIPT_ID);
+        if (wanted && !registered) {
           await registerScripts.call(scripting, [
             {
               id: NETWORK_HOOK_CONTENT_SCRIPT_ID,
@@ -736,28 +751,62 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
               persistAcrossSessions: true
             }
           ]);
+        } else if (!wanted && registered && unregisterScripts) {
+          await unregisterScripts.call(scripting, { ids: [NETWORK_HOOK_CONTENT_SCRIPT_ID] });
         }
       } catch {
         // Ignore duplicate registration races or missing host permissions.
       }
-    })();
+    };
+    networkHookSyncChain = networkHookSyncChain.then(run, run);
+    return networkHookSyncChain;
+  };
+
+  // "Allow User Scripts" can be switched on in chrome://extensions without any event reaching the
+  // extension. Remember the last seen availability for this browser session and re-register the
+  // userscripts once it flips from unavailable to available.
+  const resyncUserScriptsIfNewlyAvailable = async (): Promise<void> => {
+    const session = api?.storage?.session;
+    if (!session?.get || !session.set) {
+      return;
+    }
     try {
-      await networkHookSyncInFlight;
-    } finally {
-      networkHookSyncInFlight = null;
+      const available = await checkUserScriptsFn();
+      const stored = (await session.get(USER_SCRIPTS_AVAILABILITY_SESSION_KEY)) as Record<string, unknown> | undefined;
+      const previous = stored?.[USER_SCRIPTS_AVAILABILITY_SESSION_KEY];
+      if (previous !== available) {
+        await session.set({ [USER_SCRIPTS_AVAILABILITY_SESSION_KEY]: available });
+      }
+      if (available && previous === false) {
+        await m4Handle.restoreRegisteredScripts();
+      }
+    } catch (error: unknown) {
+      console.warn('WukongMind: failed to re-check userScripts availability', error);
     }
   };
 
-  const restoreBackgroundState = async (): Promise<void> => {
+  // Every service-worker wake: only what message handlers and alarms need. Registrations made with
+  // `chrome.userScripts.register` / `registerContentScripts({ persistAcrossSessions: true })` and alarms
+  // persist across service-worker restarts, so they are re-synced only on install, update, browser
+  // startup, host-permission grants and config changes (`syncPersistentRegistrations`).
+  const restoreWakeState = async (): Promise<void> => {
     await refreshCachedSecrets();
-    await syncNetworkHookContentScript();
     if (!canUseIdb) {
       return;
     }
     try {
+      // Reconciles and resumes tasks that were running when the previous worker was stopped.
       await taskService.initialize();
     } catch (error: unknown) {
       console.warn('WukongMind: failed to restore task service state', error);
+    }
+    await resyncUserScriptsIfNewlyAvailable();
+  };
+
+  const syncPersistentRegistrations = async (): Promise<void> => {
+    await syncNetworkHookContentScript();
+    if (!canUseIdb) {
+      return;
     }
     try {
       await watchScheduler.restore();
@@ -769,6 +818,17 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     } catch (error: unknown) {
       console.warn('WukongMind: failed to restore registered userScripts', error);
     }
+    try {
+      await api?.storage?.session?.set?.({ [USER_SCRIPTS_AVAILABILITY_SESSION_KEY]: await checkUserScriptsFn() });
+    } catch {
+      // Best-effort availability bookkeeping.
+    }
+  };
+
+  // Install, update and browser startup: wake state plus a full registration re-sync.
+  const restoreBackgroundState = async (): Promise<void> => {
+    await restoreWakeState();
+    await syncPersistentRegistrations();
   };
 
   const handleInstalled = async (details: chrome.runtime.InstalledDetails): Promise<void> => {
@@ -828,6 +888,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       await refreshCachedSecrets();
       await syncDnr();
       return;
+    }
+    if (areaName === 'sync' && Object.hasOwn(changes, SYNC_KEYS.GENERAL)) {
+      // Developer Mode toggles register or unregister the always-on network hook.
+      await syncNetworkHookContentScript();
     }
     if (canUseIdb && areaName === 'sync' && Object.hasOwn(changes, SYNC_KEYS.SAFETY)) {
       try {
@@ -1429,7 +1493,8 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   });
   api?.permissions?.onAdded?.addListener(() => {
     void syncDnr();
-    void syncNetworkHookContentScript();
+    // New host access: re-sync content-script and userscript registrations that may have failed without it.
+    void syncPersistentRegistrations();
   });
   api?.permissions?.onRemoved?.addListener(() => {
     void syncDnr();
@@ -1454,11 +1519,14 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     }
   });
 
-  // Kick off idempotent boot configuration without blocking listener registration.
+  // Every service-worker wake, without blocking listener registration: cheap idempotent boot configuration
+  // (the DNR sync compares before writing) and the state message handlers need. Content scripts, userscripts
+  // and alarms persist across worker restarts, so `onInstalled` / `onStartup` and the config and
+  // permission listeners above re-sync them instead of every wake.
   void configureSidePanel();
   void syncDnr();
   void clearDnrRedirectSessionRules({ dnr: api?.declarativeNetRequest, extensionId: api?.runtime?.id });
-  void restoreBackgroundState();
+  void restoreWakeState();
 
   const dispose = (): void => {
     repairTargetsByTaskId.clear();

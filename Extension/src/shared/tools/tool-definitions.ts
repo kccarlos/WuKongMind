@@ -348,7 +348,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'network_log',
     description:
-      'Read recent fetch and XMLHttpRequest traffic captured in the current page, newest first, as JSON lines (up to 200 entries per page load). Request headers and response cookie headers are never recorded.',
+      'Read recent fetch and XMLHttpRequest traffic captured in the current page, newest first, as JSON lines (up to 200 entries per page load). Request headers and response cookie headers are never recorded. Unless the user turned on Developer Mode, capture on a page starts only once you work on it (the first call of this tool there, or your first page action) and ends when the page reloads or navigates, so call it once before triggering the traffic you want to inspect.',
     parameters: [
       {
         name: 'url_filter',

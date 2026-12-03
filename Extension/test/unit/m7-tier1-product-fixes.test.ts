@@ -447,7 +447,7 @@ describe('M7 Tier 1 Product Fixes (P1–P21)', () => {
     expect(redditUrls[0]).toContain('https://www.reddit.com:45678/svc/shreddit/r/testing/search/');
   });
 
-  it('P5, P8, P9, P18, P20: background registers network-hook, decodes Reddit topicId, refreshes live tab on startTask, forwards voiceContextLines, and invalidates syncCache', async () => {
+  it('P5, P8, P9, P18, P20: background registers network-hook only in Developer Mode, decodes Reddit topicId, refreshes live tab on startTask, forwards voiceContextLines, and invalidates syncCache', async () => {
     const syncArea = makeMemoryStorageArea({
       wk_sync_general: { termsVersionAccepted: 1, locale: 'en', theme: 'system', readingLanguage: 'auto', developerMode: false }
     });
@@ -511,8 +511,21 @@ describe('M7 Tier 1 Product Fixes (P1–P21)', () => {
     });
 
     await controller.handleStartup();
-    // P5: network-hook registered in MAIN world at document_start
-    expect(registeredContentScripts.some(s => s.id === NETWORK_HOOK_CONTENT_SCRIPT_ID && s.world === 'MAIN')).toBe(true);
+    // P5: the MAIN-world network hook is registered only while Developer Mode is on (ordinary browsing pays nothing).
+    expect(registeredContentScripts.some(s => s.id === NETWORK_HOOK_CONTENT_SCRIPT_ID)).toBe(false);
+
+    const general = syncArea.store.wk_sync_general as Record<string, unknown>;
+    syncArea.store.wk_sync_general = { ...general, developerMode: true };
+    storageChangedListener?.({ wk_sync_general: { newValue: syncArea.store.wk_sync_general } }, 'sync');
+    await vi.waitFor(() => {
+      expect(registeredContentScripts.some(s => s.id === NETWORK_HOOK_CONTENT_SCRIPT_ID && s.world === 'MAIN')).toBe(true);
+    });
+
+    syncArea.store.wk_sync_general = { ...general, developerMode: false };
+    storageChangedListener?.({ wk_sync_general: { newValue: syncArea.store.wk_sync_general } }, 'sync');
+    await vi.waitFor(() => {
+      expect(registeredContentScripts.some(s => s.id === NETWORK_HOOK_CONTENT_SCRIPT_ID)).toBe(false);
+    });
 
     // P8: Reddit base36 topicId decoded to decimal number
     const ctxRes = await invokeRouter(controller.router, { action: 'getPageContext', payload: { tabId: 7 } });

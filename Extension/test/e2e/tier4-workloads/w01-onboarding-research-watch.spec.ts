@@ -14,7 +14,8 @@ import {
   readConsentRecord,
   readIdbStore,
   routeExternalForumHostToMock,
-  seedConfiguredAgent
+  seedConfiguredAgent,
+  waitForNetworkHookRegistration
 } from '../helpers/scenario-helpers';
 import {
   EXTENSION_PAGE_PATHS,
@@ -730,7 +731,9 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
         extraPermissions: ['cookies']
       });
 
+      // Capture from page load needs the document-start hook, which is registered only in Developer Mode.
       await seedConfiguredAgent(harness, suite, {
+        general: { developerMode: true },
         roles: {
           agent: { providerId: 'openai', modelId: 'gpt-4o-mini' },
           summary: { providerId: 'openai', modelId: 'gpt-4o-mini' },
@@ -740,6 +743,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
         },
         safety: { agentConfirmBeforeWrites: true, agentShareCookieValues: false }
       });
+      await waitForNetworkHookRegistration(harness, true);
 
       // Seed browser cookies, navigate to /spa, trigger MAIN-world fetches into network_log ring buffer.
       const tabA = await harness.openTargetTab(suite.web.url('/cookies/set'), { waitUntil: 'load' });

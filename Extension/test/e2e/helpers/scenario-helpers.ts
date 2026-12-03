@@ -4,6 +4,28 @@ import type { MockForumServer, MockSuite } from '../fixtures';
 import type { ExtensionHarness } from './extension-harness';
 import { goldRingLocator, sidepanelLocators } from './selectors';
 
+export const NETWORK_HOOK_CONTENT_SCRIPT_ID = 'wk-network-hook-main';
+
+/**
+ * Waits until the always-on MAIN-world network hook is registered (`registered: true`, Developer Mode on)
+ * or unregistered (`registered: false`). Seed `general.developerMode` first; the service worker follows
+ * the storage change asynchronously, so tabs opened before this resolves may miss document-start capture.
+ */
+export async function waitForNetworkHookRegistration(harness: ExtensionHarness, registered: boolean, timeoutMs = 10_000): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const sw = await harness.getServiceWorker();
+        return sw.evaluate(async id => {
+          const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: [id] });
+          return scripts.some(script => script.id === id);
+        }, NETWORK_HOOK_CONTENT_SCRIPT_ID);
+      },
+      { timeout: timeoutMs }
+    )
+    .toBe(registered);
+}
+
 export interface SwResponse<T = unknown> {
   readonly success: boolean;
   readonly data?: T;
