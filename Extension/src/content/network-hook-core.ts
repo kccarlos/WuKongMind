@@ -8,6 +8,13 @@ export const NETWORK_LOG_DEFAULT_LIMIT = 50;
 export const NETWORK_LOG_MAX_PREVIEW_CHARS = 2_000;
 export const NETWORK_LOG_CLONE_MAX_BYTES = 65_536;
 export const NETWORK_LOG_CLONE_TIMEOUT_MS = 150;
+/** Responses declaring a larger Content-Length are logged without cloning their body for a preview. */
+export const NETWORK_LOG_CLONE_SKIP_BYTES = 1_048_576;
+/**
+ * Only this many leading characters are decoded and redacted to build the 2,000-character preview,
+ * leaving headroom so a secret that starts inside the preview is still matched whole.
+ */
+export const NETWORK_LOG_PREVIEW_SCAN_CHARS = 16_384;
 
 export const NETWORK_BRIDGE_REQ_EVENT = '__wukong_network_bridge_req__';
 export const NETWORK_BRIDGE_RES_EVENT = '__wukong_network_bridge_res__';
@@ -661,9 +668,16 @@ type NetworkBridgeResponseEnvelope =
 const INSTALLED_HOOKS = new WeakMap<object, NetworkHookHandle>();
 const NETWORK_HOOK_INSTALLED_SYMBOL = Symbol.for('wukongmind.networkHook.v1');
 
+// Streaming formats are never cloned: teeing a long-lived stream would buffer it for the page.
+const STREAMING_CONTENT_TYPE_MARKERS = ['text/event-stream', 'ndjson', 'jsonl', 'json-seq', 'multipart/'] as const;
+
+function isStreamingContentType(lower: string): boolean {
+  return STREAMING_CONTENT_TYPE_MARKERS.some(marker => lower.includes(marker));
+}
+
 function isTextualContentType(contentType: string): boolean {
   const lower = contentType.toLowerCase();
-  if (!lower || lower.includes('text/event-stream')) {
+  if (!lower || isStreamingContentType(lower)) {
     return false;
   }
   return (
@@ -687,6 +701,24 @@ function parseContentLength(raw: string | null | undefined): number | null {
   }
   const parsed = Number.parseInt(trimmed, 10);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function buildPreview(text: string): string {
+  return redactNetworkText(text.slice(0, NETWORK_LOG_PREVIEW_SCAN_CHARS)).slice(0, NETWORK_LOG_MAX_PREVIEW_CHARS);
+}
+
+/** Whether a fetch response is worth teeing for a size/preview estimate. */
+function shouldInspectFetchBody(response: Response, contentType: string, headerLength: number | null): boolean {
+  if (!isTextualContentType(contentType)) {
+    return false;
+  }
+  if (response.type === 'opaque' || response.type === 'opaqueredirect') {
+    return false;
+  }
+  if (response.body === null) {
+    return false;
+  }
+  return headerLength === null || (headerLength > 0 && headerLength <= NETWORK_LOG_CLONE_SKIP_BYTES);
 }
 
 function formatCaughtError(error: unknown): string {
@@ -767,10 +799,14 @@ async function readBoundedClonePreview(
         const remaining = NETWORK_LOG_CLONE_MAX_BYTES - totalBytes;
         const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
         totalBytes += slice.byteLength;
-        text += decoder.decode(slice, { stream: true });
+        if (text.length < NETWORK_LOG_PREVIEW_SCAN_CHARS) {
+          text += decoder.decode(slice, { stream: true });
+        }
       }
     }
-    text += decoder.decode();
+    if (text.length < NETWORK_LOG_PREVIEW_SCAN_CHARS) {
+      text += decoder.decode();
+    }
     try {
       await reader.cancel();
     } catch {
@@ -782,8 +818,7 @@ async function readBoundedClonePreview(
     clearTimeout(timer);
   }
 
-  const scrubbed = redactNetworkText(text).slice(0, NETWORK_LOG_MAX_PREVIEW_CHARS);
-  return { sizeBytes: totalBytes, preview: scrubbed };
+  return { sizeBytes: totalBytes, preview: buildPreview(text) };
 }
 
 interface XhrMeta {
@@ -858,7 +893,8 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
         });
 
         // Estimate size/preview asynchronously from a bounded clone without consuming the caller's stream.
-        if (isTextualContentType(contentType)) {
+        // Non-textual, opaque, streaming, empty and very large bodies are never teed.
+        if (shouldInspectFetchBody(response, contentType, headerLength)) {
           void (async () => {
             const inspected = await readBoundedClonePreview(response, NativeTextDecoder);
             if (!inspected) {
@@ -933,14 +969,19 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
             sizeBytes = computeUtf8Bytes(text, NativeTextEncoder);
           }
           if (text && (isTextualContentType(contentType) || !contentType)) {
-            responsePreview = redactNetworkText(text).slice(0, NETWORK_LOG_MAX_PREVIEW_CHARS);
+            responsePreview = buildPreview(text);
           }
-        } else if (rType === 'json' && xhr.response !== undefined && xhr.response !== null) {
+        } else if (
+          rType === 'json'
+          && xhr.response !== undefined
+          && xhr.response !== null
+          && (headerSize === null || headerSize <= NETWORK_LOG_CLONE_SKIP_BYTES)
+        ) {
           const serialized = nativeJsonStringify(xhr.response);
           if (headerSize === null) {
             sizeBytes = computeUtf8Bytes(serialized, NativeTextEncoder);
           }
-          responsePreview = redactNetworkText(serialized).slice(0, NETWORK_LOG_MAX_PREVIEW_CHARS);
+          responsePreview = buildPreview(serialized);
         } else if (rType === 'arraybuffer' && xhr.response instanceof ArrayBuffer) {
           if (headerSize === null) {
             sizeBytes = xhr.response.byteLength;

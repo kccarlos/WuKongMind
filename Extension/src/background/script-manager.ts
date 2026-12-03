@@ -157,6 +157,7 @@ export interface ChromeUserScriptsManagerApiLike {
 export interface ChromeAlarmsApiLike {
   create?: (name: string, alarmInfo: { delayInMinutes?: number; periodInMinutes?: number }) => Promise<void> | undefined;
   clear?: (name: string) => Promise<boolean> | undefined;
+  get?: (name: string) => Promise<{ name: string; periodInMinutes?: number } | undefined> | undefined;
 }
 
 export const SPA_OBSERVER_CONTENT_SCRIPT_ID = 'wk-spa-observer-isolated' as const;
@@ -1870,17 +1871,42 @@ export class ScriptManager {
 
   async restoreRegisteredScripts(): Promise<{ restored: number; available: boolean }> {
     const result = await this.syncAllRegisteredScripts();
+    await this.syncUpdateCheckAlarm();
+    return result;
+  }
+
+  /**
+   * Creates the daily update-check alarm only when it is missing or has a different period, and clears
+   * it when update checks are off. Re-creating an existing alarm would restart its 24-hour countdown, so
+   * an alarm re-created on every service-worker wake might never fire.
+   */
+  async syncUpdateCheckAlarm(): Promise<void> {
     const config = await this.configStore.loadConfig();
     const alarms = this.getChromeApi()?.alarms;
-    if (alarms?.create && config.safety.checkScriptUpdatesEnabled) {
-      await alarms.create(SCRIPT_UPDATE_CHECK_ALARM, {
-        delayInMinutes: SCRIPT_UPDATE_INTERVAL_MINUTES,
-        periodInMinutes: SCRIPT_UPDATE_INTERVAL_MINUTES
-      });
-    } else if (alarms?.clear && !config.safety.checkScriptUpdatesEnabled) {
-      await alarms.clear(SCRIPT_UPDATE_CHECK_ALARM);
+    if (!config.safety.checkScriptUpdatesEnabled) {
+      if (alarms?.clear) {
+        await alarms.clear(SCRIPT_UPDATE_CHECK_ALARM);
+      }
+      return;
     }
-    return result;
+    if (!alarms?.create) {
+      return;
+    }
+    if (alarms.get) {
+      let existing: { periodInMinutes?: number } | undefined;
+      try {
+        existing = await alarms.get(SCRIPT_UPDATE_CHECK_ALARM);
+      } catch {
+        existing = undefined;
+      }
+      if (existing && existing.periodInMinutes === SCRIPT_UPDATE_INTERVAL_MINUTES) {
+        return;
+      }
+    }
+    await alarms.create(SCRIPT_UPDATE_CHECK_ALARM, {
+      delayInMinutes: SCRIPT_UPDATE_INTERVAL_MINUTES,
+      periodInMinutes: SCRIPT_UPDATE_INTERVAL_MINUTES
+    });
   }
 
   async restoreAll(): Promise<{ restored: number; available: boolean }> {

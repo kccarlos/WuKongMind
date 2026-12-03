@@ -13,7 +13,8 @@ import {
   getToolMessageByCallId,
   requireUserScriptsEnabled,
   routeExternalForumHostToMock,
-  seedConfiguredAgent
+  seedConfiguredAgent,
+  waitForNetworkHookRegistration
 } from '../helpers/scenario-helpers';
 import { EXTENSION_PAGE_PATHS, TEST_IDS, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
 
@@ -651,7 +652,9 @@ test.describe('F8 — Boundary & Security: Content Scripts & DOM Page Bridges', 
   test('T2-F08-04: network_log caps ring buffer at 200 entries, evicts oldest traffic, redacts URL secrets, and never captures request headers or Set-Cookie', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
-      await seedConfiguredAgent(harness, suite);
+      // Capture from page load needs the document-start hook, which is registered only in Developer Mode.
+      await seedConfiguredAgent(harness, suite, { general: { developerMode: true } });
+      await waitForNetworkHookRegistration(harness, true);
 
       const tab = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);

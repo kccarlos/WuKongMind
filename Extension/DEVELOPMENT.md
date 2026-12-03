@@ -35,6 +35,8 @@ pnpm check         # lint + typecheck + unit
 
 After `pnpm build`, load `dist/` from `chrome://extensions` (Developer mode, Load unpacked). Reload the extension there after each rebuild.
 
+The service worker is stopped after about 30 seconds idle and re-evaluates `background.js` on every wake. A wake only restores what message handlers need (cached secrets, task state); content-script, userscript and alarm registrations persist, so they are re-synced on `onInstalled`, `onStartup`, host-permission grants and the matching config changes. The MAIN-world network hook (`network_log`) is registered on all granted sites only while Developer Mode is on; otherwise it is attached on demand to the agent's tab only (by `network_log`, or by the page-feedback snapshot that counts page errors), capturing from then on.
+
 ## End-to-end tests
 
 The E2E suite loads `dist/` into real Chromium with `--load-extension` and drives it against local mock servers (web pages, the four forum platforms, OpenAI / Anthropic / Gemini / Ollama endpoints, and a Gemini Live WebSocket). Nothing reaches the network, and no API key is needed.
@@ -68,4 +70,4 @@ Each spec starts a fresh profile through `test/e2e/helpers/extension-harness.ts`
 3. `pnpm check && pnpm test:e2e && pnpm package`.
 4. Work through the pre-publish checklist in `CHROMEWEBSTORE.md`, then upload `release/wukongmind-extension-<version>.zip`.
 
-Bundles are not minified so store review can read them. The package script ships `dist/` only and leaves out source maps, tests, and the Markdown docs.
+`pnpm build` minifies the bundles (plain Oxc minification, no obfuscation) so the MV3 service worker starts fast after each idle shutdown; `pnpm dev` builds unminified. The package script ships `dist/` only and leaves out source maps, tests, and the Markdown docs.

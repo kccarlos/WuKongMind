@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   NETWORK_BRIDGE_REQ_EVENT,
   NETWORK_BRIDGE_RES_EVENT,
+  NETWORK_LOG_CLONE_SKIP_BYTES,
   NETWORK_LOG_MAX_ENTRIES,
   type NetworkHookWindowLike,
   type XhrLike,
@@ -102,6 +103,72 @@ describe('content/network-hook-core', () => {
     expect(filtered.every(e => e.method === 'POST' && e.url.includes('/items/24'))).toBe(true);
     expect(ring.clear()).toBe(200);
     expect(ring.size()).toBe(0);
+  });
+
+  it('never clones opaque, streaming, non-textual, empty, or very large fetch responses but still logs them', async () => {
+    let cloneCalls = 0;
+    const makeResponse = (body: string | null, headers: Record<string, string>, type?: ResponseType): Response => {
+      const res = new Response(body, { status: 200, headers });
+      if (type) {
+        Object.defineProperty(res, 'type', { value: type });
+      }
+      const originalClone = res.clone.bind(res);
+      Object.defineProperty(res, 'clone', {
+        value: () => {
+          cloneCalls += 1;
+          return originalClone();
+        }
+      });
+      return res;
+    };
+    const mockFetch: typeof fetch = async input => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/opaque')) {
+        return makeResponse(null, {}, 'opaque');
+      }
+      if (url.includes('/ndjson')) {
+        return makeResponse('{"a":1}\n', { 'content-type': 'application/x-ndjson' });
+      }
+      if (url.includes('/image')) {
+        return makeResponse('PNG', { 'content-type': 'image/png' });
+      }
+      if (url.includes('/huge')) {
+        return makeResponse('{"big":true}', {
+          'content-type': 'application/json',
+          'content-length': String(NETWORK_LOG_CLONE_SKIP_BYTES + 1)
+        });
+      }
+      return makeResponse('{"small":"ok"}', { 'content-type': 'application/json' });
+    };
+    const fakeWin: NetworkHookWindowLike = {
+      location: { href: 'https://app.example.com/page' },
+      document,
+      fetch: mockFetch,
+      CustomEvent,
+      URL,
+      TextEncoder,
+      TextDecoder,
+      addEventListener: window.addEventListener.bind(window),
+      removeEventListener: window.removeEventListener.bind(window)
+    };
+    const hook = installNetworkHook(fakeWin);
+    disposers.push(() => hook.dispose());
+
+    for (const path of ['/opaque', '/ndjson', '/image', '/huge']) {
+      await fakeWin.fetch?.(`https://app.example.com${path}`);
+    }
+    expect(cloneCalls).toBe(0);
+
+    const small = await fakeWin.fetch?.('https://app.example.com/small');
+    expect(await small?.json()).toEqual({ small: 'ok' });
+    expect(cloneCalls).toBe(1);
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    const entries = hook.getEntries({ includeBodies: true });
+    expect(entries).toHaveLength(5);
+    expect(entries.find(e => e.url.endsWith('/huge'))).toMatchObject({ sizeBytes: NETWORK_LOG_CLONE_SKIP_BYTES + 1 });
+    expect(entries.find(e => e.url.endsWith('/huge'))?.responsePreview).toBeUndefined();
+    expect(entries.find(e => e.url.endsWith('/small'))?.responsePreview).toBe('{"small":"ok"}');
   });
 
   it('installs idempotently, wraps fetch without consuming caller stream or capturing auth/cookie headers, and skips SSE streams', async () => {

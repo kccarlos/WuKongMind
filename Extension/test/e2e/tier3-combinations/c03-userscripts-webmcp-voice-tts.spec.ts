@@ -15,7 +15,8 @@ import {
   getToolMessageByCallId,
   readIdbStore,
   requireUserScriptsEnabled,
-  seedConfiguredAgent
+  seedConfiguredAgent,
+  waitForNetworkHookRegistration
 } from '../helpers/scenario-helpers';
 import {
   EXPECTED_LOCALIZED_COPY,
@@ -498,9 +499,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 3: Userscrip
       harness = await launchExtensionContext({ dismissOnboarding: true });
       await requireUserScriptsEnabled(harness);
 
+      // Capture from page load needs the document-start hook, which is registered only in Developer Mode.
       await seedConfiguredAgent(harness, suite, {
+        general: { developerMode: true },
         safety: { agentSaveScriptsWithoutAsking: true, browserScriptsEnabled: true }
       });
+      await waitForNetworkHookRegistration(harness, true);
 
       const tab = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);

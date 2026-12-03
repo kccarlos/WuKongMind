@@ -4,7 +4,13 @@
 import vm from 'node:vm';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ChromeUserScriptsManagerApiLike, ScriptManager, type ScriptManagerChromeApi } from '@/background/script-manager';
+import {
+  type ChromeUserScriptsManagerApiLike,
+  SCRIPT_UPDATE_CHECK_ALARM,
+  SCRIPT_UPDATE_INTERVAL_MINUTES,
+  ScriptManager,
+  type ScriptManagerChromeApi
+} from '@/background/script-manager';
 import { ProviderRegistry } from '@/services/ai/provider-registry';
 import { ConfigStore, sha256Hex, utf8ByteLength } from '@/services/storage/config-store';
 import { WukongDatabase } from '@/services/storage/db';
@@ -273,6 +279,47 @@ describe('ScriptManager: Chrome 138+ userScripts lifecycle, RPC auth, GM storage
     expect(avail.settingsUrl).toBe('chrome://extensions/?id=test-ext-id');
     const restoreRes = await disabledHarness.manager.restoreRegisteredScripts();
     expect(restoreRes).toEqual({ restored: 0, available: false });
+  });
+
+  it('creates the daily update-check alarm only when missing or mis-scheduled, so restores never reset its countdown', async () => {
+    const h = createHarness();
+    const alarmStore = new Map<string, { name: string; periodInMinutes?: number; scheduledTime: number }>();
+    const create = vi.fn(async (name: string, info: { delayInMinutes?: number; periodInMinutes?: number }) => {
+      alarmStore.set(name, {
+        name,
+        periodInMinutes: info.periodInMinutes,
+        scheduledTime: Date.now() + (info.delayInMinutes ?? 0) * 60_000
+      });
+    });
+    const clear = vi.fn(async (name: string) => alarmStore.delete(name));
+    h.chromeApi.alarms = { create, clear, get: async (name: string) => alarmStore.get(name) };
+
+    // First restore (alarm missing) creates it with a 24-hour period.
+    await h.manager.restoreRegisteredScripts();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(SCRIPT_UPDATE_CHECK_ALARM, {
+      delayInMinutes: SCRIPT_UPDATE_INTERVAL_MINUTES,
+      periodInMinutes: SCRIPT_UPDATE_INTERVAL_MINUTES
+    });
+    const firstScheduled = alarmStore.get(SCRIPT_UPDATE_CHECK_ALARM)?.scheduledTime;
+
+    // Repeated restores and syncs (service-worker wakes, startup) leave the existing alarm untouched.
+    await h.manager.restoreRegisteredScripts();
+    await h.manager.syncUpdateCheckAlarm();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(alarmStore.get(SCRIPT_UPDATE_CHECK_ALARM)?.scheduledTime).toBe(firstScheduled);
+
+    // A stale alarm with a different period is re-created.
+    alarmStore.set(SCRIPT_UPDATE_CHECK_ALARM, { name: SCRIPT_UPDATE_CHECK_ALARM, periodInMinutes: 60, scheduledTime: 0 });
+    await h.manager.syncUpdateCheckAlarm();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(alarmStore.get(SCRIPT_UPDATE_CHECK_ALARM)?.periodInMinutes).toBe(SCRIPT_UPDATE_INTERVAL_MINUTES);
+
+    // Turning update checks off clears it.
+    await h.configStore.updateSafety({ checkScriptUpdatesEnabled: false });
+    await h.manager.syncUpdateCheckAlarm();
+    expect(clear).toHaveBeenCalledWith(SCRIPT_UPDATE_CHECK_ALARM);
+    expect(alarmStore.has(SCRIPT_UPDATE_CHECK_ALARM)).toBe(false);
   });
 
   it('authenticates gm_rpc nonces across Service Worker restarts via IDB, rejects forged/ungranted calls, and enforces 100KB/256KB GM value quotas', async () => {

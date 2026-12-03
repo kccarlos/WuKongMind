@@ -844,7 +844,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         if (newlyAttached) {
           return {
             content:
-              'Network capture is now attached to this page (0 requests recorded so far; subsequent fetch/XHR traffic will be captured).',
+              'Network capture is now attached to this page (0 requests recorded so far). Requests made before this call were not recorded because WukongMind records network traffic from page load only in Developer Mode; fetch/XHR traffic from now on will be captured. Trigger the traffic again on this page, then call network_log to inspect it.',
             summary: '0 (hook attached)',
             touchedUrls
           };
