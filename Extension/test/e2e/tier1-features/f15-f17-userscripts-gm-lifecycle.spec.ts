@@ -301,18 +301,17 @@ test.describe('F15 — Userscript Engine & .user.js Lifecycle (Chrome 138+ chrom
       await expect(tab.page.locator('#wk-spa-log .wk-spa-hit').first()).toHaveText('/spa');
 
       const spaHttpCountAfterReload = suite.web.requests.filter(r => r.pathname.startsWith('/spa')).length;
+      // The re-run goes through the service worker, so each route only gets its run while it stays current: wait for it
+      // before navigating on (a run that lands after the tab moved on is skipped; the newer route runs on its own).
+      const hits = tab.page.locator('#wk-spa-log .wk-spa-hit');
       await tab.page.click('#nav-thread-1');
+      await expect(hits).toHaveText(['/spa', '/spa/thread-1']);
       await tab.page.click('#nav-thread-2');
+      await expect(hits).toHaveText(['/spa', '/spa/thread-1', '/spa/thread-2']);
       await tab.page.click('#nav-replace');
+      await expect(hits).toHaveText(['/spa', '/spa/thread-1', '/spa/thread-2', '/spa/replaced']);
       await tab.page.goBack();
-
-      await expect
-        .poll(() => tab.page.locator('#wk-spa-log .wk-spa-hit').allTextContents())
-        .toEqual(expect.arrayContaining(['/spa', '/spa/thread-1', '/spa/thread-2', '/spa/replaced']));
-
-      const hits = await tab.page.locator('#wk-spa-log .wk-spa-hit').allTextContents();
-      expect(hits.length).toBeGreaterThanOrEqual(5);
-      expect(hits.at(-1)).toBe('/spa/thread-1');
+      await expect(hits).toHaveText(['/spa', '/spa/thread-1', '/spa/thread-2', '/spa/replaced', '/spa/thread-1']);
       expect(suite.web.requests.filter(r => r.pathname.startsWith('/spa')).length).toBe(spaHttpCountAfterReload);
       assertNoHarnessErrors(harness);
     } finally {
