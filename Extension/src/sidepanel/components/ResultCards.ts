@@ -7,7 +7,7 @@ import { t } from '@/shared/locales/i18n';
 import type { AgentTaskStepRecord, AgentTokenUsage, SourceCitation, StoredTaskRecord } from '@/shared/types/agent';
 import type { OutputReportTarget } from '@/shared/types/safety';
 import type { UserScriptRecord } from '@/shared/types/scripts';
-import { createIcon } from './icons';
+import { createIcon, type IconName } from './icons';
 import { type CitationReference, isAllowedHref, renderSafeMarkdown } from './markdown';
 
 export function createSourcesListElement(sources: readonly SourceCitation[], doc: Document = document): HTMLElement | null {
@@ -94,6 +94,17 @@ export interface AnswerCardOptions {
   readonly onExportTask?: () => void;
 }
 
+function createActionButton(doc: Document, icon: IconName, label: string, onClick: () => void): HTMLButtonElement {
+  const btn = doc.createElement('button');
+  btn.type = 'button';
+  btn.className = 'wk-btn wk-btn-quiet wk-btn-icon';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.appendChild(createIcon(icon, doc, 16));
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
 export function createAnswerCardElement(options: AnswerCardOptions, doc: Document = document): HTMLElement {
   const article = doc.createElement('article');
   article.className = 'wk-answer-card';
@@ -117,45 +128,19 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
   footer.className = 'wk-card-actions';
 
   if (options.onCopy) {
-    const copyBtn = doc.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-    copyBtn.appendChild(createIcon('copy', doc, 15));
-    const span = doc.createElement('span');
-    span.textContent = t('common.copy');
-    copyBtn.appendChild(span);
-    copyBtn.addEventListener('click', () => {
-      options.onCopy?.(options.answer);
-    });
-    footer.appendChild(copyBtn);
+    footer.appendChild(createActionButton(doc, 'copy', t('common.copy'), () => options.onCopy?.(options.answer)));
   }
 
   if (options.onReadAloud) {
-    const readBtn = doc.createElement('button');
-    readBtn.type = 'button';
-    readBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-    readBtn.appendChild(createIcon('play', doc, 15));
-    const span = doc.createElement('span');
-    span.textContent = t('sidepanel.suggestion.readAloud');
-    readBtn.appendChild(span);
-    readBtn.addEventListener('click', () => {
-      options.onReadAloud?.(options.answer, options.reportTarget.pageTitle);
-    });
-    footer.appendChild(readBtn);
+    footer.appendChild(
+      createActionButton(doc, 'play', t('sidepanel.suggestion.readAloud'), () =>
+        options.onReadAloud?.(options.answer, options.reportTarget.pageTitle)
+      )
+    );
   }
 
   if (options.onReport) {
-    const reportBtn = doc.createElement('button');
-    reportBtn.type = 'button';
-    reportBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-    reportBtn.appendChild(createIcon('flag', doc, 15));
-    const span = doc.createElement('span');
-    span.textContent = t('report.title.answer');
-    reportBtn.appendChild(span);
-    reportBtn.addEventListener('click', () => {
-      options.onReport?.(options.reportTarget);
-    });
-    footer.appendChild(reportBtn);
+    footer.appendChild(createActionButton(doc, 'flag', t('report.title.answer'), () => options.onReport?.(options.reportTarget)));
   }
 
   if (options.developerMode) {
@@ -173,25 +158,11 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
     }
 
     if (options.onInspectWire) {
-      const wireBtn = doc.createElement('button');
-      wireBtn.type = 'button';
-      wireBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-      wireBtn.textContent = t('sidepanel.tool.rawWire');
-      wireBtn.addEventListener('click', () => {
-        options.onInspectWire?.();
-      });
-      footer.appendChild(wireBtn);
+      footer.appendChild(createActionButton(doc, 'code', t('sidepanel.tool.rawWire'), () => options.onInspectWire?.()));
     }
 
     if (options.onExportTask) {
-      const exportBtn = doc.createElement('button');
-      exportBtn.type = 'button';
-      exportBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-      exportBtn.textContent = t('sidepanel.exportTask');
-      exportBtn.addEventListener('click', () => {
-        options.onExportTask?.();
-      });
-      footer.appendChild(exportBtn);
+      footer.appendChild(createActionButton(doc, 'export', t('sidepanel.exportTask'), () => options.onExportTask?.()));
     }
   }
 
@@ -244,36 +215,19 @@ export function createSummaryCardElement(options: SummaryCardOptions, doc: Docum
   actions.className = 'wk-card-actions';
 
   if (options.onCopy) {
-    const copyBtn = doc.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-    copyBtn.textContent = t('common.copy');
-    copyBtn.addEventListener('click', () => {
-      options.onCopy?.(options.summaryMarkdown);
-    });
-    actions.appendChild(copyBtn);
+    actions.appendChild(createActionButton(doc, 'copy', t('common.copy'), () => options.onCopy?.(options.summaryMarkdown)));
   }
 
   if (options.onReadAloud) {
-    const listenBtn = doc.createElement('button');
-    listenBtn.type = 'button';
-    listenBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-    listenBtn.textContent = t('sidepanel.suggestion.readAloud');
-    listenBtn.addEventListener('click', () => {
-      options.onReadAloud?.(options.summaryMarkdown, options.title || options.reportTarget.pageTitle);
-    });
-    actions.appendChild(listenBtn);
+    actions.appendChild(
+      createActionButton(doc, 'play', t('sidepanel.suggestion.readAloud'), () =>
+        options.onReadAloud?.(options.summaryMarkdown, options.title || options.reportTarget.pageTitle)
+      )
+    );
   }
 
   if (options.onReport) {
-    const reportBtn = doc.createElement('button');
-    reportBtn.type = 'button';
-    reportBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-    reportBtn.textContent = t('report.title.summary');
-    reportBtn.addEventListener('click', () => {
-      options.onReport?.(options.reportTarget);
-    });
-    actions.appendChild(reportBtn);
+    actions.appendChild(createActionButton(doc, 'flag', t('report.title.summary'), () => options.onReport?.(options.reportTarget)));
   }
 
   card.appendChild(actions);

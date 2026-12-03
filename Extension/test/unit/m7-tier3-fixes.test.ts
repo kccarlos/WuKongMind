@@ -549,7 +549,7 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
 
       const listExportButtons = () =>
         Array.from(doc.querySelectorAll('#conversation-list button')).filter(btn =>
-          /export task/i.test(btn.textContent ?? '')
+          /export task/i.test(btn.getAttribute('aria-label') ?? '')
         ) as HTMLButtonElement[];
 
       // Hydrated non-dev-mode task (wireExchanges: []) must NOT render a card-level Export task button
