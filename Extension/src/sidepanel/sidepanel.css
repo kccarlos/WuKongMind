@@ -26,29 +26,94 @@
     flex-shrink: 0;
   }
 
-  .wk-sp-brand {
+  .wk-sp-site-heading {
     display: flex;
-    align-items: center;
-    gap: var(--space-2);
+    flex: 1;
+    min-inline-size: 0;
+    margin: 0;
+    font: inherit;
+  }
+
+  .wk-sp-site {
+    display: flex;
+    flex: 1;
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .wk-sp-site:hover .wk-sp-site-name {
+    text-decoration: underline;
+  }
+
+  .wk-sp-site-block,
+  .wk-sp-site-text {
+    display: flex;
     min-inline-size: 0;
   }
+
+  .wk-sp-site-block {
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .wk-sp-site-text {
+    flex-direction: column;
+  }
+
+  .wk-sp-site-name {
+    font-weight: 600;
+  }
+
+  .wk-sp-site-host {
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--type-footnote-size);
+    line-height: var(--type-footnote-line-height);
+  }
+
+  .wk-sp-site-host:empty {
+    display: none;
+  }
+
+  /* Site tile: neutral ink with the host's first letter; a matched forum gets its forumPalette colour. */
+  .wk-sp-site-tile {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    inline-size: 24px;
+    block-size: 24px;
+    border-radius: var(--radius-sm);
+    background-color: var(--ink);
+    color: var(--ground);
+    font-size: var(--type-footnote-size);
+    font-weight: 700;
+  }
+
+  .wk-sp-site-tile[data-tint] {
+    color: light-dark(#ffffff, #1a1612);
+  }
+
+  .wk-sp-site-tile[data-tint="0"] { background-color: light-dark(#3a5be0, #6f88ff); }
+  .wk-sp-site-tile[data-tint="1"] { background-color: light-dark(#8e2db5, #c77deb); }
+  .wk-sp-site-tile[data-tint="2"] { background-color: light-dark(#0e8a7e, #3cc4b3); }
+  .wk-sp-site-tile[data-tint="3"] { background-color: light-dark(#c2410c, #fb8a4c); }
+  .wk-sp-site-tile[data-tint="4"] { background-color: light-dark(#b42363, #f06a9f); }
+  .wk-sp-site-tile[data-tint="5"] { background-color: light-dark(#2f7a2f, #6bcb6b); }
+  .wk-sp-site-tile[data-tint="6"] { background-color: light-dark(#5b4bc4, #9c8fff); }
+  .wk-sp-site-tile[data-tint="7"] { background-color: light-dark(#9a6700, #e7b43a); }
 
   .wk-sp-header-actions {
     display: flex;
     align-items: center;
     gap: var(--space-1);
     flex-shrink: 0;
-  }
-
-  .wk-header-seal-btn {
-    cursor: pointer;
-    min-block-size: 32px;
-    padding-inline: var(--space-2);
-    transition: opacity var(--motion-quick) var(--motion-ease-out);
-  }
-
-  .wk-header-seal-btn:hover {
-    opacity: 0.88;
   }
 
   .wk-btn-icon {
@@ -135,8 +200,8 @@
   }
 
   .wk-empty-mascot {
-    inline-size: 120px;
-    block-size: 120px;
+    inline-size: 64px;
+    block-size: 64px;
     object-fit: contain;
   }
 
@@ -659,8 +724,8 @@
     max-block-size: 75vh;
     overflow-y: auto;
     inset-block-start: 56px;
-    inset-inline-end: var(--space-3);
-    inset-inline-start: auto;
+    inset-inline-start: var(--space-3);
+    inset-inline-end: auto;
   }
 
   .wk-this-page-popover:popover-open,

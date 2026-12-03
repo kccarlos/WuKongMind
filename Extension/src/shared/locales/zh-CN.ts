@@ -68,7 +68,6 @@ export const zhCN = {
   'sidepanel.modelSwitcher': '模型',
   'sidepanel.modelsEllipsis': '模型…',
   'sidepanel.empty.heading': '询问关于当前页面的任何问题',
-  'sidepanel.empty.body': '总结讨论、搜索网站内容，或将页面修改保存为脚本。',
   'sidepanel.composer.label': '发送给 WukongMind 的消息',
   'sidepanel.composer.placeholder': '询问关于当前页面的任何问题…',
   'sidepanel.composer.send': '发送',

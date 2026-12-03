@@ -75,7 +75,6 @@ export const en = {
   'sidepanel.modelSwitcher': 'Model',
   'sidepanel.modelsEllipsis': 'Models…',
   'sidepanel.empty.heading': 'Ask anything about this page',
-  'sidepanel.empty.body': 'Summarize discussions, search a site, or save page changes as scripts.',
   'sidepanel.composer.label': 'Message to WukongMind',
   'sidepanel.composer.placeholder': 'Ask anything about this page…',
   'sidepanel.composer.send': 'Send',

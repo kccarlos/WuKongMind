@@ -68,7 +68,6 @@ export const zhTW = {
   'sidepanel.modelSwitcher': '模型',
   'sidepanel.modelsEllipsis': '模型…',
   'sidepanel.empty.heading': '詢問關於目前頁面的任何問題',
-  'sidepanel.empty.body': '整理討論摘要、搜尋網站內容，或將頁面修改儲存為腳本。',
   'sidepanel.composer.label': '傳送給 WukongMind 的訊息',
   'sidepanel.composer.placeholder': '詢問關於目前頁面的任何問題…',
   'sidepanel.composer.send': '傳送',

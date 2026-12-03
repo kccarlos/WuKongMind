@@ -104,6 +104,21 @@ interface TranscriptTurn {
   repairRollback?: PendingRepairInfo;
 }
 
+/** Index into the 8 `forumPalette` site tile colours: FNV-1a over the site host, as `DCTheme.forumTint` on iOS. */
+function forumTintIndex(siteUrl: string): number {
+  let host = siteUrl;
+  try {
+    host = new URL(siteUrl).hostname.toLowerCase();
+  } catch {
+    // Hash the raw string.
+  }
+  let hash = 2_166_136_261;
+  for (const byte of new TextEncoder().encode(host)) {
+    hash = Math.imul(hash ^ byte, 16_777_619) >>> 0;
+  }
+  return hash % 8;
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -1743,6 +1758,24 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
   doc.defaultView?.addEventListener?.('message', onWindowMessage);
 
+  // Header: names the page (site tile, site name, host) instead of the app.
+  const siteTileEl = doc.getElementById('site-tile');
+  const siteNameEl = doc.getElementById('site-name');
+  const siteHostEl = doc.getElementById('site-host');
+  const renderPageHeader = (): void => {
+    const host = pageContext?.host ?? '';
+    const name = pageContext?.siteName || pageContext?.title || host || t('sidepanel.thisPage');
+    if (siteNameEl) siteNameEl.textContent = name;
+    if (siteHostEl) siteHostEl.textContent = host === name ? '' : host;
+    if (siteTileEl) {
+      // shortcut: letter tiles only, no favicon (would need the favicon permission); upgrade when the page card (PR5) lands.
+      siteTileEl.textContent = (pageContext?.siteName || host.replace(/^www\./, '') || name).charAt(0).toUpperCase();
+      const tint = pageContext?.siteUrl ? forumTintIndex(pageContext.siteUrl) : undefined;
+      if (tint === undefined) delete siteTileEl.dataset.tint;
+      else siteTileEl.dataset.tint = String(tint);
+    }
+  };
+
   // Data refresh helpers
   const renderThisPagePopoverData = (): void => {
     thisPagePopover.render({
@@ -1787,9 +1820,24 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
 
     suggestionRow.update(pageContext, allScripts);
+    renderPageHeader();
     renderThisPagePopoverData();
     renderNotices();
   };
+
+  // Follow the panel's tab: switching tabs (unbound panel) or a finished navigation / title change on it.
+  const onTabActivated = (): void => {
+    if (explicitTabId === undefined) void refreshPageData();
+  };
+  const onTabUpdated = (tabId: number, info: { status?: string; title?: string }): void => {
+    if (tabId === pageContext?.tabId && (info.status === 'complete' || info.title !== undefined)) void refreshPageData();
+  };
+  try {
+    chromeApi?.tabs?.onActivated?.addListener(onTabActivated);
+    chromeApi?.tabs?.onUpdated?.addListener(onTabUpdated);
+  } catch {
+    // Ignore invalidated context errors.
+  }
 
   const hydrateResumableState = async (): Promise<void> => {
     const tabId = await getTabId();
@@ -2113,6 +2161,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           }
         }
         suggestionRow.update(pageContext, allScripts);
+        renderPageHeader();
         renderThisPagePopoverData();
         renderNotices();
         renderOverflowMenu();
@@ -2164,6 +2213,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
     try {
       chromeApi?.runtime?.onMessage?.removeListener(onBroadcastMessage);
+      chromeApi?.tabs?.onActivated?.removeListener(onTabActivated);
+      chromeApi?.tabs?.onUpdated?.removeListener(onTabUpdated);
     } catch {
       // Ignore invalidated context errors.
     }

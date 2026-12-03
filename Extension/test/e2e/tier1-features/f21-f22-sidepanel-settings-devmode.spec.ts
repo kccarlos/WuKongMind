@@ -434,6 +434,46 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await harness.close();
     }
   });
+
+  test('T1-F21-09: Header names the page (tile, site name, host) instead of the app, follows navigation, and the empty-state mascot is 64px', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.forum.url('/t/mock-discourse-discussion-on-caching/101'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId, { viewport: { width: 320, height: 640 } });
+      const ui = sidepanelLocators(sp);
+      const site = sp.getByTestId('page-header-site');
+      const host = site.locator('.wk-sp-site-host');
+      const name = site.locator('.wk-sp-site-name');
+
+      await expect(host).toHaveText('127.0.0.1');
+      await expect(name).not.toHaveText('');
+      await expect(name).not.toHaveText('127.0.0.1');
+      await expect(sp.getByRole('heading', { name: 'WukongMind' })).toHaveCount(0);
+      await expect(sp.getByRole('heading', { level: 1 })).toContainText('127.0.0.1');
+      await expect(ui.goldRing).toHaveAttribute('aria-label', 'WukongMind');
+      await expect(sp).toHaveTitle('WukongMind');
+      for (const control of [ui.goldRing, ui.historyBtn, ui.settingsBtn, ui.thisPageBtn]) {
+        await expect(control).toBeVisible();
+      }
+      const header = await sp.locator('header').evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(header.scroll).toBeLessThanOrEqual(header.client);
+
+      const mascot = await sp.locator('#empty-mascot').evaluate(el => el.getBoundingClientRect().toJSON() as DOMRect);
+      expect(mascot).toMatchObject({ width: 64, height: 64 });
+
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover).toBeVisible();
+      await sp.keyboard.press('Escape');
+
+      await tab.page.goto(`http://localhost:${suite.web.port}/article`, { waitUntil: 'load' });
+      await expect(host).toHaveText('localhost', { timeout: 10_000 });
+      await expect(name).not.toHaveText('');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });
 
 test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer Mode UI', () => {
