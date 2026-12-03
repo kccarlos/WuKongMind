@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { broadcast, createMessageRouter, respondAsync, sanitizeErrorMessage } from '@/background/message-router';
+import {
+  broadcast,
+  CONTENT_SCRIPT_ROUTES,
+  classifyMessageSender,
+  createMessageRouter,
+  respondAsync,
+  sanitizeErrorMessage
+} from '@/background/message-router';
 import type { MessageResponse } from '@/shared/types/messages';
+import { contentScriptSender, EXTENSION_PAGE_SENDER, TEST_EXTENSION_ID } from './_helpers/senders';
 
-const DUMMY_SENDER = {} as chrome.runtime.MessageSender;
+const DUMMY_SENDER = EXTENSION_PAGE_SENDER;
 
 describe('MV3 message-router.ts', () => {
   it('dispatches known async routes, returns true synchronously, and preserves sync turn before first await', async () => {
@@ -166,5 +174,50 @@ describe('MV3 message-router.ts', () => {
 
     // Undefined runtime safely no-ops.
     await broadcast({ action: 'userScriptsUpdated' }, undefined);
+  });
+});
+
+describe('message-router sender checks', () => {
+  const OTHER_ID = 'otherextensionidotherextensionid';
+
+  it('classifies extension pages, content scripts and foreign senders', () => {
+    expect(classifyMessageSender(EXTENSION_PAGE_SENDER, TEST_EXTENSION_ID)).toBe('extensionPage');
+    expect(classifyMessageSender(contentScriptSender(3, 'https://example.com/a'), TEST_EXTENSION_ID)).toBe('contentScript');
+    // An extension page opened in a tab is still an extension page.
+    expect(classifyMessageSender({ ...EXTENSION_PAGE_SENDER, tab: { id: 4 } as chrome.tabs.Tab }, TEST_EXTENSION_ID)).toBe('extensionPage');
+    expect(classifyMessageSender({ id: OTHER_ID, url: `chrome-extension://${OTHER_ID}/x.html` }, TEST_EXTENSION_ID)).toBe('foreign');
+    expect(classifyMessageSender({}, TEST_EXTENSION_ID)).toBe('foreign');
+    expect(
+      classifyMessageSender({ id: TEST_EXTENSION_ID, url: `chrome-extension://${TEST_EXTENSION_ID}.evil.test/` }, TEST_EXTENSION_ID)
+    ).toBe('contentScript');
+  });
+
+  it('ignores messages from other extensions and lets extension pages call every route', async () => {
+    const getConfig = vi.fn(() => ({ ok: true }));
+    const router = createMessageRouter({ getConfig }, { extensionId: TEST_EXTENSION_ID });
+    const sendResponse = vi.fn();
+    expect(router({ action: 'getConfig' }, { id: OTHER_ID }, sendResponse)).toBe(false);
+    expect(sendResponse).not.toHaveBeenCalled();
+    expect(getConfig).not.toHaveBeenCalled();
+    const response = await new Promise<MessageResponse>(resolve => {
+      expect(router({ action: 'getConfig' }, EXTENSION_PAGE_SENDER, resolve)).toBe(true);
+    });
+    expect(response.success).toBe(true);
+  });
+
+  it('limits content scripts to CONTENT_SCRIPT_ROUTES', async () => {
+    expect([...CONTENT_SCRIPT_ROUTES]).toEqual(['spaNavigated']);
+    const getConfig = vi.fn(() => ({ ok: true }));
+    const spaNavigated = vi.fn(() => ({ ok: true }));
+    const router = createMessageRouter({ getConfig, spaNavigated }, { extensionId: TEST_EXTENSION_ID });
+    const sendResponse = vi.fn();
+    expect(router({ action: 'getConfig' }, contentScriptSender(5), sendResponse)).toBe(false);
+    expect(getConfig).not.toHaveBeenCalled();
+    expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'FORBIDDEN' }));
+    const spa = await new Promise<MessageResponse>(resolve => {
+      expect(router({ action: 'spaNavigated', payload: {} }, contentScriptSender(5), resolve)).toBe(true);
+    });
+    expect(spa.success).toBe(true);
+    expect(spaNavigated).toHaveBeenCalledTimes(1);
   });
 });

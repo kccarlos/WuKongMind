@@ -51,6 +51,7 @@ import {
 import { mountListenRow } from '@/sidepanel/components/ListenRow';
 import { mountScriptReviewSheet } from '@/sidepanel/views/ScriptReviewSheet';
 import { VoiceController } from '@/sidepanel/voice-controller';
+import { EXTENSION_PAGE_SENDER } from './_helpers/senders';
 
 function makeDefaultConfig(): ExtensionConfig {
   return {
@@ -118,7 +119,7 @@ async function invokeRouter(
   msg: Record<string, unknown>
 ): Promise<{ success: boolean; data?: unknown; error?: string }> {
   return await new Promise(resolve => {
-    router(msg, { id: 'ext-test' } as chrome.runtime.MessageSender, res => {
+    router(msg, EXTENSION_PAGE_SENDER, res => {
       resolve(res as { success: boolean; data?: unknown; error?: string });
     });
   });

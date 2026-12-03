@@ -105,7 +105,45 @@ export function respondAsync<T>(handler: () => Promise<T> | T, sendResponse: (re
   return true;
 }
 
-export function createMessageRouter(routes: MessageRouteMap): RuntimeMessageListener {
+/** Routes a content script of this extension may call; every other route is for extension pages only. */
+export const CONTENT_SCRIPT_ROUTES: ReadonlySet<string> = new Set(['spaNavigated']);
+
+export type MessageSenderKind = 'extensionPage' | 'contentScript' | 'foreign';
+
+/**
+ * Classifies a runtime.onMessage sender. Anything not sent by this extension is `foreign`. Extension pages (side
+ * panel, settings, onboarding, offscreen, permission pages) have a `chrome-extension://<id>/` URL; everything else
+ * from this extension (content scripts in web pages) is `contentScript`, which page code can influence.
+ */
+export function classifyMessageSender(
+  sender: chrome.runtime.MessageSender | undefined,
+  extensionId: string | undefined
+): MessageSenderKind {
+  if (!sender || typeof sender !== 'object') {
+    return 'foreign';
+  }
+  const id = extensionId ?? sender.id;
+  if (!id || sender.id !== id) {
+    return 'foreign';
+  }
+  const extensionOrigin = `chrome-extension://${id}`;
+  const url = typeof sender.url === 'string' ? sender.url : '';
+  const isExtensionUrl = url === extensionOrigin || url.startsWith(`${extensionOrigin}/`);
+  if (isExtensionUrl && (sender.origin === undefined || sender.origin === extensionOrigin)) {
+    return 'extensionPage';
+  }
+  return 'contentScript';
+}
+
+export interface MessageRouterOptions {
+  /** This extension's id; messages from any other sender id are ignored. Defaults to chrome.runtime.id. */
+  readonly extensionId?: string;
+  /** Routes content scripts may call. Defaults to CONTENT_SCRIPT_ROUTES. */
+  readonly contentScriptRoutes?: ReadonlySet<string>;
+}
+
+export function createMessageRouter(routes: MessageRouteMap, options: MessageRouterOptions = {}): RuntimeMessageListener {
+  const contentScriptRoutes = options.contentScriptRoutes ?? CONTENT_SCRIPT_ROUTES;
   return (request, sender, sendResponse) => {
     if (!isPlainObject(request)) {
       return false;
@@ -122,6 +160,15 @@ export function createMessageRouter(routes: MessageRouteMap): RuntimeMessageList
     }
     const handler = routes[action];
     if (typeof handler !== 'function') {
+      return false;
+    }
+    const extensionId = options.extensionId ?? (typeof chrome !== 'undefined' ? chrome.runtime?.id : undefined);
+    const senderKind = classifyMessageSender(sender, extensionId);
+    if (senderKind === 'foreign') {
+      return false;
+    }
+    if (senderKind === 'contentScript' && !contentScriptRoutes.has(action)) {
+      safeSendResponse(sendResponse, { success: false, error: 'This action is not available to web pages.', code: 'FORBIDDEN' });
       return false;
     }
     return respondAsync(() => handler(request as unknown as MessageRequest, sender), sendResponse);

@@ -13,6 +13,7 @@ import { listAuditEntries, WukongDatabase } from '@/services/storage/db';
 import { createTaskStartAuditEntry } from '@/shared/safety/audit';
 import { LOCAL_STORAGE_KEYS, type MessageResponse } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
+import { EXTENSION_PAGE_SENDER } from './_helpers/senders';
 
 function createFakeChrome(options?: {
   extensionId?: string;
@@ -260,7 +261,7 @@ describe('MV3 Background Service Worker Boot', () => {
 
     const invoke = (req: unknown) =>
       new Promise<MessageResponse>(resolve => {
-        const keepOpen = controller.router(req, {} as chrome.runtime.MessageSender, resolve);
+        const keepOpen = controller.router(req, EXTENSION_PAGE_SENDER, resolve);
         expect(keepOpen).toBe(true);
       });
 
@@ -295,8 +296,8 @@ describe('MV3 Background Service Worker Boot', () => {
 
     // Prototype keys return false synchronously.
     const noopSend = vi.fn();
-    expect(controller.router({ action: '__proto__' }, {} as chrome.runtime.MessageSender, noopSend)).toBe(false);
-    expect(controller.router({ action: 'toString' }, {} as chrome.runtime.MessageSender, noopSend)).toBe(false);
+    expect(controller.router({ action: '__proto__' }, EXTENSION_PAGE_SENDER, noopSend)).toBe(false);
+    expect(controller.router({ action: 'toString' }, EXTENSION_PAGE_SENDER, noopSend)).toBe(false);
     expect(noopSend).not.toHaveBeenCalled();
 
     configStore.dispose();

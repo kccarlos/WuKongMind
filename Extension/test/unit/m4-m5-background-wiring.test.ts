@@ -28,6 +28,7 @@ import type {
   StoredTaskRecord
 } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
+import { contentScriptSender, EXTENSION_PAGE_SENDER } from './_helpers/senders';
 
 const EXTENSION_ROOT = resolve(import.meta.dirname, '../..');
 
@@ -340,7 +341,7 @@ function createWiredFakeChrome(options: FakeChromeOptions = {}) {
 function invokeRoute(
   router: (message: unknown, sender: chrome.runtime.MessageSender, sendResponse: (response?: unknown) => void) => boolean | undefined,
   request: unknown,
-  sender: chrome.runtime.MessageSender = {} as chrome.runtime.MessageSender
+  sender: chrome.runtime.MessageSender = EXTENSION_PAGE_SENDER
 ): Promise<MessageResponse> {
   return new Promise<MessageResponse>(resolve => {
     const keepOpen = router(request, sender, response => {
@@ -891,7 +892,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       fetchImpl: probeFetch
     });
     try {
-      const probeSender = {} as chrome.runtime.MessageSender;
+      const probeSender = EXTENSION_PAGE_SENDER;
       const pendingResponses: Array<Promise<void>> = [];
       for (const action of expectedActions) {
         let resolveResp!: () => void;
@@ -959,7 +960,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
           source: 'pushState'
         }
       },
-      { tab: { id: 10 }, frameId: 0 } as chrome.runtime.MessageSender
+      contentScriptSender(10, 'https://forum.custom.example/topic/102')
     );
     expect(spaRes.success).toBe(true);
     expect(spaSpy).toHaveBeenCalledTimes(1);

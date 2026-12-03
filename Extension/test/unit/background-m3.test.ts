@@ -10,6 +10,7 @@ import { WukongDatabase } from '@/services/storage/db';
 import { createStepAuditEntry } from '@/shared/safety/audit';
 import type { AIStreamEvent, AuditLogEntry, MessageResponse } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
+import { EXTENSION_PAGE_SENDER } from './_helpers/senders';
 
 function createFullFakeChrome() {
   const storage = createFakeStorageHarness();
@@ -99,7 +100,7 @@ function invokeRoute(
   request: unknown
 ): Promise<MessageResponse> {
   return new Promise<MessageResponse>(resolve => {
-    const keepOpen = router(request, {} as chrome.runtime.MessageSender, response => {
+    const keepOpen = router(request, EXTENSION_PAGE_SENDER, response => {
       resolve(response as MessageResponse);
     });
     expect(keepOpen).toBe(true);
@@ -385,7 +386,7 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
     // 8. M1 ping & prototype pollution guard remain intact
     const ping = await invokeRoute(controller.router, { action: 'ping' });
     expect(ping).toEqual({ success: true, data: { ready: true, version: '0.1.0', extensionId: 'm3-test-ext' } });
-    expect(controller.router({ action: 'constructor' }, {} as chrome.runtime.MessageSender, vi.fn())).toBe(false);
+    expect(controller.router({ action: 'constructor' }, EXTENSION_PAGE_SENDER, vi.fn())).toBe(false);
 
     // 9. workspaceWrite rejects NUL bytes and lone UTF-16 surrogates (matching file_write)
     const badNul = await invokeRoute(controller.router, {
