@@ -2,7 +2,7 @@
 // clickable Jade Seal citation chips ([S1], #1, [1]), and rAF-batched streaming MarkdownScheduler.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
-import { marked } from 'marked';
+import { Marked } from 'marked';
 
 const ALLOWED_TAGS: ReadonlySet<string> = new Set([
   'A',
@@ -165,6 +165,72 @@ function sanitizeNode(sourceNode: Node, targetDoc: Document): Node | null {
   return out;
 }
 
+// Raw HTML embedded in model output never reaches the HTML parser with its original attributes: Chromium checks
+// inline event handler attributes (onerror, onclick, ...) against the page CSP as soon as the parser sets them,
+// even inside an inert detached document, so parsing them logs CSP violations in the side panel. Allowlisted
+// tags are rebuilt with only the attributes the sanitizer keeps; every other tag (img, script, iframe, comments,
+// ...) is escaped and rendered as literal text.
+const RAW_HTML_TAG_REGEX = /<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g;
+const RAW_HTML_ATTR_REGEX = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const RAW_HTML_KEPT_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
+  A: new Set(['href', 'title']),
+  TD: new Set(['align']),
+  TH: new Set(['align'])
+};
+
+function escapeHtmlText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function escapeHtmlAttributeValue(value: string): string {
+  // Keep existing entities (e.g. &amp; in hrefs); only neutralize characters that could break out of the quotes.
+  return value.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function rebuildAllowedRawTag(tag: string, isClosing: boolean, rawAttributes: string): string {
+  const lower = tag.toLowerCase();
+  if (isClosing) {
+    return `</${lower}>`;
+  }
+  const kept = RAW_HTML_KEPT_ATTRIBUTES[tag];
+  let attributes = '';
+  if (kept) {
+    for (const match of rawAttributes.matchAll(RAW_HTML_ATTR_REGEX)) {
+      const name = (match[1] ?? '').toLowerCase();
+      const value = match[2] ?? match[3] ?? match[4];
+      if (kept.has(name) && value !== undefined) {
+        attributes += ` ${name}="${escapeHtmlAttributeValue(value)}"`;
+      }
+    }
+  }
+  return `<${lower}${attributes}>`;
+}
+
+export function neutralizeRawHtml(rawHtml: string): string {
+  let output = '';
+  let lastIndex = 0;
+  for (const match of rawHtml.matchAll(RAW_HTML_TAG_REGEX)) {
+    const index = match.index ?? 0;
+    output += rawHtml.slice(lastIndex, index).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const tag = (match[2] ?? '').toUpperCase();
+    output += ALLOWED_TAGS.has(tag) ? rebuildAllowedRawTag(tag, match[1] === '/', match[3] ?? '') : escapeHtmlText(match[0]);
+    lastIndex = index + match[0].length;
+  }
+  output += rawHtml.slice(lastIndex).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return output;
+}
+
+const safeMarked = new Marked({
+  gfm: true,
+  breaks: false,
+  async: false,
+  renderer: {
+    html({ text }) {
+      return neutralizeRawHtml(text);
+    }
+  }
+});
+
 function parseInertHtmlBody(rawHtml: string, doc: Document): Node | null {
   // Parsing inside an inert detached HTMLDocument ensures scripts/img/event handlers never execute.
   if (doc.implementation && typeof doc.implementation.createHTMLDocument === 'function') {
@@ -271,7 +337,7 @@ export function renderSafeMarkdown(container: HTMLElement, markdown: string, opt
     container.replaceChildren();
     return;
   }
-  const rawHtml = marked.parse(trimmed, { gfm: true, breaks: false, async: false });
+  const rawHtml = safeMarked.parse(trimmed, { async: false });
   const fragment = sanitizeHtmlToFragment(typeof rawHtml === 'string' ? rawHtml : '', doc, options);
   container.replaceChildren(fragment);
 }

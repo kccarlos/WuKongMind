@@ -16,7 +16,7 @@ import type { AgentTaskStepRecord, PageContext, StoredTaskRecord } from '@/share
 import type { UserScriptRecord } from '@/shared/types/scripts';
 import { createComposer } from '@/sidepanel/components/Composer';
 import { isAgentConfigAvailable, mountGoldRing } from '@/sidepanel/components/GoldRing';
-import { isAllowedHref, isNearBottom, MarkdownScheduler, renderSafeMarkdown } from '@/sidepanel/components/markdown';
+import { isAllowedHref, isNearBottom, MarkdownScheduler, neutralizeRawHtml, renderSafeMarkdown } from '@/sidepanel/components/markdown';
 import {
   createAnswerCardElement,
   createForumListingCardElement,
@@ -191,6 +191,29 @@ describe('M6b Safe Markdown sanitizer, citations & rAF scheduler', () => {
     expect(isAllowedHref('//evil.com/x')).toBe(false);
     expect(isAllowedHref('data:image/svg+xml,<svg/>')).toBe(false);
 
+    void win.close();
+  });
+
+  it('renders disallowed raw HTML as literal text and never hands event-handler attributes to the HTML parser', () => {
+    const payload = '<img src=x onerror="window.__xss=2"><script>window.__xss=3</script><p onclick="x()">Safe reply</p>';
+    const neutralized = neutralizeRawHtml(payload);
+    expect(neutralized).not.toMatch(/<img|<script|<p [^>]/i);
+    expect(neutralized).toContain('<p>Safe reply</p>');
+    expect(neutralizeRawHtml('<a href="https://example.com/?a=1&amp;b=2" onclick="x()" title="T">L</a>')).toBe(
+      '<a href="https://example.com/?a=1&amp;b=2" title="T">L</a>'
+    );
+    expect(neutralizeRawHtml('<a href="data:text/html,<script>alert(1)</script>">D</a>')).toBe(
+      '<a href="data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;">D</a>'
+    );
+
+    const { win, doc } = createDoc('<!DOCTYPE html><html><body><div id="out"></div></body></html>');
+    const out = doc.getElementById('out') as HTMLElement;
+    renderSafeMarkdown(out, `${payload}\n\nInline <img src=y onerror="alert(1)"> text`);
+    expect(out.querySelector('img, script, [onerror], [onclick]')).toBeNull();
+    expect(out.textContent).toContain('<img src=x onerror="window.__xss=2">');
+    expect(out.textContent).toContain('<script>window.__xss=3</script>');
+    expect(out.textContent).toContain('Safe reply');
+    expect(out.textContent).toContain('Inline <img src=y onerror="alert(1)"> text');
     void win.close();
   });
 
