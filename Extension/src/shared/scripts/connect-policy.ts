@@ -2,7 +2,8 @@
 // same-site registrable domain helper, and per-hop redirect validator.
 // Layer: shared (pure, zero DOM/chrome side effects).
 
-const SECOND_LEVEL_CCTLD_LABELS = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gob', 'nom', 'mil']);
+import { registrableDomainOf } from '../public-suffix';
+
 const BARE_HOSTNAME_REGEX = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 
 export interface ParsedIPv6 {
@@ -368,7 +369,7 @@ export function isLocalOrPrivateHost(rawHost: string): boolean {
   return false;
 }
 
-/** Computes the registrable domain (eTLD+1 approximation matching WukongMind AgentSite) for same-site checks. */
+/** Computes the registrable domain (eTLD+1 from the bundled Public Suffix List) for same-site checks; IPs stay exact. */
 export function scriptRegistrableDomain(rawHost: string): string {
   const host = normalizeConnectHost(rawHost);
   if (!host) {
@@ -392,16 +393,7 @@ export function scriptRegistrableDomain(rawHost: string): string {
     const v4 = parseIPv4ToUint32(host);
     return v4 !== null ? formatIPv4Uint32(v4) : host;
   }
-  const labels = host.split('.').filter(Boolean);
-  if (labels.length <= 2) {
-    return labels.join('.');
-  }
-  const tld = labels[labels.length - 1] ?? '';
-  const sld = labels[labels.length - 2] ?? '';
-  if (tld.length === 2 && SECOND_LEVEL_CCTLD_LABELS.has(sld) && labels.length >= 3) {
-    return labels.slice(-3).join('.');
-  }
-  return labels.slice(-2).join('.');
+  return registrableDomainOf(host);
 }
 
 export function isSameSiteHost(hostA: string, hostB: string): boolean {

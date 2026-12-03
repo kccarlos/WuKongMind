@@ -4,41 +4,24 @@
 
 import { buildHttpClientRedirectRules, hasDnrSessionSupport, withDnrSessionRules } from '../dnr-redirect-guard';
 import { createAbortError, isAbortLikeError } from './page-bridge-client';
+import { registrableDomainOf } from '@/shared/public-suffix';
 
 export const MAX_HTTP_RESPONSE_BYTES = 20 * 1024 * 1024;
 export const MAX_HTTP_REDIRECTS = 10;
 export const DEFAULT_HTTP_TIMEOUT_SECONDS = 30;
 export const DEFAULT_SCRIPT_FETCH_TIMEOUT_MS = 15_000;
 
-const SECOND_LEVEL_CCTLD_LABELS = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'gob', 'nom', 'mil']);
-const IPV4_REGEX = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 const CRLF_REGEX = /[\r\n]/;
 const RFC7230_TOKEN_REGEX = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CROSS_SITE_SCRIPT_FETCH_ERROR =
   "wukong.fetch can't reach another site while Confirm before writes is on. Use http_request, which can ask first.";
 
+/**
+ * Registrable domain (eTLD+1) from the bundled Public Suffix List, so `victim.vercel.app` and `attacker.vercel.app`
+ * are different sites. IP literals and `localhost` compare as exact hosts.
+ */
 export function registrableDomain(rawHost: string): string {
-  const host = rawHost
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, '')
-    .replace(/\.+$/, '');
-  if (!host) {
-    return '';
-  }
-  if (host === 'localhost' || IPV4_REGEX.test(host) || host.includes(':')) {
-    return host;
-  }
-  const labels = host.split('.').filter(Boolean);
-  if (labels.length <= 2) {
-    return labels.join('.');
-  }
-  const tld = labels[labels.length - 1] ?? '';
-  const sld = labels[labels.length - 2] ?? '';
-  if (tld.length === 2 && SECOND_LEVEL_CCTLD_LABELS.has(sld) && labels.length >= 3) {
-    return labels.slice(-3).join('.');
-  }
-  return labels.slice(-2).join('.');
+  return registrableDomainOf(rawHost);
 }
 
 export function siteOfUrl(url: URL | string | null | undefined): string {
