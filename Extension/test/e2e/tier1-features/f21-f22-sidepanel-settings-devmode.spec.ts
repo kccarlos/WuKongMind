@@ -352,7 +352,28 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await askAndWaitForDone(sp, 'Answer briefly');
       const answer = sp.locator('.wk-answer-card').last();
       expect((await answer.locator('.wk-markdown').evaluate(measure)).fontSize).toBe('14px');
-      expect((await answer.locator('.wk-card-actions .wk-btn').first().evaluate(measure)).height).toBe(28);
+      const actionButtons = answer.locator('.wk-card-actions button');
+      expect(await actionButtons.count()).toBeGreaterThanOrEqual(3);
+      const rows = await actionButtons.evaluateAll(btns =>
+        btns.map(b => {
+          const r = b.getBoundingClientRect();
+          return {
+            top: Math.round(r.top),
+            width: r.width,
+            height: r.height,
+            text: (b.textContent ?? '').trim(),
+            label: b.getAttribute('aria-label') ?? '',
+            title: b.getAttribute('title') ?? '',
+            icon: b.querySelector('svg')?.getAttribute('width')
+          };
+        })
+      );
+      expect(new Set(rows.map(r => r.top)).size).toBe(1);
+      for (const r of rows) {
+        expect(r).toMatchObject({ width: 28, height: 28, text: '', icon: '16' });
+        expect(r.label).not.toBe('');
+        expect(r.title).toBe(r.label);
+      }
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

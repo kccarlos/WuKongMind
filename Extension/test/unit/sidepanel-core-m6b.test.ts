@@ -518,7 +518,7 @@ describe('M6b GoldRing, Composer, SuggestionRow, ToolRow, ResultCards & UndoToas
     );
     expect(summaryCard.textContent).toContain('Caching Discussion');
     expect(summaryCard.querySelectorAll('.wk-citation-chip').length).toBe(2);
-    expect(summaryCard.textContent).toContain('Report this summary');
+    expect(summaryCard.querySelector('button[aria-label="Report this summary"]')).not.toBeNull();
 
     const answerCard = createAnswerCardElement(
       {
