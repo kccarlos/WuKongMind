@@ -1,0 +1,71 @@
+# Developing the WukongMind Chrome extension
+
+Everything here runs on Linux or macOS with Node 22.12+ and pnpm (the version is pinned in `package.json`). No Mac mini, simulator, or iPhone is involved: the `scripts/remote-test.sh` and `scripts/device-check.sh` rules in the root `CLAUDE.md` apply to the iOS app only.
+
+## Layout
+
+| Path | What lives there |
+|---|---|
+| `manifest.json` | MV3 manifest (Chrome 138+). Its `version` must match `package.json`; CI checks this. |
+| `src/background/` | Service worker: message router, `BrowserAgent` loop, task service and job queue, tool registry and `tools/`, script manager, site learning, voice bridge, watch scheduler, DNR rules. |
+| `src/content/` | Content scripts (`page-bridge`, `network-hook`, `spa-observer`, `webmcp-shim`). Each `*.ts` entry is a thin wrapper over a testable `*-core.ts`, built as a self-contained IIFE. |
+| `src/services/` | `ai/` (12 providers, consent gate, model catalog, wire capture), `sites/` (forum adapters), `storage/` (sync/local config, IndexedDB, backup), `voice/`, `export/`. |
+| `src/sidepanel/`, `src/settings/`, `src/onboarding/`, `src/permissions/` | Extension pages. `sidepanel.html?tabId=<id>` targets a tab; `settings.html?embedded=1` is the in-panel variant. |
+| `src/worklets/` | AudioWorklet processors, bundled as static files. |
+| `src/shared/` | Types and message contracts, design tokens and theme, locales and i18n, safety and consent rules, userscript and match-pattern parsing, forum page parsers. |
+| `public/` | Icons, brand SVGs, `_locales/{en,zh_CN,zh_TW}`. |
+| `test/unit/` | Vitest (happy-dom, fake-indexeddb), including layering and manifest contract tests. |
+| `test/e2e/` | Playwright against real Chromium with the built extension loaded; see below. |
+| `tools/` | `package-zip.mjs` (Chrome Web Store ZIP), Biome GritQL rules in `lint/`. |
+
+The design system tokens mirror `docs/wukongmind/design/design-system/tokens.json`. No gradients; motion is 250 ms or less and honors reduced motion.
+
+## Commands
+
+```bash
+pnpm install --frozen-lockfile
+pnpm lint          # Biome, including the GritQL MV3 rules
+pnpm typecheck     # tsc --noEmit
+pnpm test:unit     # Vitest
+pnpm build         # vite build -> dist/
+pnpm dev           # rebuild dist/ on change
+pnpm package       # dist/ -> release/wukongmind-extension-<version>.zip
+pnpm check         # lint + typecheck + unit
+```
+
+After `pnpm build`, load `dist/` from `chrome://extensions` (Developer mode, Load unpacked). Reload the extension there after each rebuild.
+
+## End-to-end tests
+
+The E2E suite loads `dist/` into real Chromium with `--load-extension` and drives it against local mock servers (web pages, the four forum platforms, OpenAI / Anthropic / Gemini / Ollama endpoints, and a Gemini Live WebSocket). Nothing reaches the network, and no API key is needed.
+
+| Project | Folder | Tests | Covers |
+|---|---|---|---|
+| `smoke` | `tier0-smoke/` | 6 | Service worker boot, DNR, surfaces, locales, mock servers |
+| `tier1` | `tier1-features/` | 127 | Happy paths for features F01–F22 |
+| `tier2` | `tier2-boundaries/` | 118 | Edge cases, failures, and security boundaries |
+| `tier3` | `tier3-combinations/` | 26 | Pairwise feature combinations |
+| `tier4` | `tier4-workloads/` | 12 | Multi-step real-world journeys |
+
+```bash
+pnpm test:e2e                  # build, then all 289 tests
+pnpm test:e2e:smoke            # build, then smoke only
+pnpm exec playwright test --project=tier2   # one tier against the current dist/
+```
+
+Playwright uses `channel: 'chromium'` (Chrome for Testing; install it with `pnpm exec playwright install chromium`). Branded Google Chrome no longer accepts `--load-extension`, so don't point the suite at it. To use another Chromium build, set `CHROMIUM_PATH=/path/to/chrome`. Tests run serially (one worker); the full run takes several minutes. Pass `--trace on` to record a trace when debugging a failure.
+
+Each spec starts a fresh profile through `test/e2e/helpers/extension-harness.ts`, which also provides helpers to open each page, seed and read storage, send router messages, and turn on **Allow User Scripts** on `chrome://extensions`. Selectors live in `test/e2e/helpers/selectors.ts`; keep the `data-testid` attributes there stable.
+
+## CI
+
+`.github/workflows/extension-ci.yml` runs on changes under `Extension/`: Biome, typecheck, the manifest/package version check, unit tests, build, package, and uploads `dist/` and the ZIP as artifacts. A separate job runs the E2E smoke tier.
+
+## Release
+
+1. Bump `version` in both `manifest.json` and `package.json`.
+2. Add a row to the version history in `CHROMEWEBSTORE.md`.
+3. `pnpm check && pnpm test:e2e && pnpm package`.
+4. Work through the pre-publish checklist in `CHROMEWEBSTORE.md`, then upload `release/wukongmind-extension-<version>.zip`.
+
+Bundles are not minified so store review can read them. The package script ships `dist/` only and leaves out source maps, tests, and the Markdown docs.

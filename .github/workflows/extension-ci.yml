@@ -116,3 +116,41 @@ jobs:
           path: Extension/release/wukongmind-extension-*.zip
           retention-days: 7
           if-no-files-found: error
+
+  e2e-smoke:
+    name: E2E smoke (real Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Extension
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.21.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: Extension/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Build and run smoke tier
+        run: pnpm test:e2e:smoke
+
+      - name: Upload test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-e2e-results-${{ github.sha }}
+          path: Extension/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

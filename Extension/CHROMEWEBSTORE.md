@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — WukongMind
 
-> Last Updated: 2026-12-01
+> Last Updated: 2026-12-03
 
 ## Store Listing
 
@@ -252,7 +252,7 @@ https://kccarlos.github.io/WuKongMind/
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 0.1.0 | 2026-12-01 | Initial Manifest V3 Chrome 138+ scaffold, Option A permissions, WukongMind design system tokens and assets, privacy and CWS compliance documentation. | Draft |
+| 0.1.0 | 2026-12-03 | First complete build: side panel agent with 12 providers, forum adapters (Discourse, WordPress, Hacker News, Reddit), page and site tools, per-site userscripts (`chrome.userScripts`, `GM_*`, `GM_ai`), WebMCP learn on ask, Gemini Live voice and read aloud, Settings and onboarding in three languages. | Draft |
 
 ## Review Notes
 
@@ -276,6 +276,6 @@ Forumind (and DiscourseCopilot) is a focused reader for specific forum platforms
 - [x] `chrome.storage.sync` off-device sync and local-only API key storage are disclosed consistently in both `CHROMEWEBSTORE.md` and `PRIVACY.md`
 - [x] Store icon `public/icons/icon-128.png` is a real 128×128 PNG
 - [x] Packaging script excludes dev files, source maps, tests, `CHROMEWEBSTORE.md`, and `PRIVACY.md`
-- [ ] Capture 5 current screenshots (`1280×800`) and promo tiles after M6 UI completion
+- [ ] Capture 5 current screenshots (`1280×800`) and promo tiles
 - [ ] Fill monitored Contact Email before submission
 - [ ] Verify live Privacy Policy URL (`https://kccarlos.github.io/WuKongMind/privacy/`) before submission

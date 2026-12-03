@@ -15,6 +15,8 @@
     "format:check": "biome format .",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
+    "test:e2e": "pnpm build && playwright test",
+    "test:e2e:smoke": "pnpm build && playwright test --project=smoke",
     "check": "biome check . && pnpm typecheck && pnpm test:unit"
   },
   "license": "Apache-2.0",
