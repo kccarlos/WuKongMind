@@ -20,6 +20,7 @@ import type {
 import {
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
+  TOOL_DECLINED_MESSAGE,
   type ToolExecutionContext,
   type ToolGroupRegistration,
   type ToolHandler
@@ -38,11 +39,12 @@ import {
   stripDataUrlPrefix,
   uint8ArrayToBase64
 } from './page-bridge-client';
-import { buildRunJsWrapper, isPageWorldCspError, RUN_JS_WORLD_ID, RunJsBridge } from './run-js-bridge';
+import { buildRunJsWrapper, isPageWorldCspError, RUN_JS_WORLD_CSP, RUN_JS_WORLD_ID, RunJsBridge } from './run-js-bridge';
 
 export const MAX_FULL_PAGE_SCREENS = 8;
 export const DEFAULT_CAPTURE_PACING_MS = 550;
 const RUN_JS_MAX_ARG_BYTES = 512 * 1024;
+const RUN_JS_CONFIRM_PREVIEW_CHARS = 600;
 const INJECT_CSS_MAX_ARG_BYTES = 512 * 1024;
 
 export interface InPageToolsDeps {
@@ -309,6 +311,29 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         };
       }
 
+      // Exfiltration guard: page-injected instructions could make the agent read another tab or site and then run code
+      // here that sends it away (navigation, forms, images, or any network call in the page world). With Confirm
+      // before writes on, ask before running code once the task has read anything beyond this tab's site.
+      if (ctx.limits.agentConfirmBeforeWrites && tabUrl && ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: tabUrl })) {
+        let targetHost = tabUrl;
+        try {
+          targetHost = new URL(tabUrl).host || tabUrl;
+        } catch {
+          // Keep the raw URL in the prompt.
+        }
+        const allowed = await ctx.askConfirmation({
+          kind: 'write',
+          toolName: 'run_js',
+          title: `Run JavaScript on ${targetHost}? This task has read content from another tab or site.`,
+          detail: rawCode.length > RUN_JS_CONFIRM_PREVIEW_CHARS ? `${rawCode.slice(0, RUN_JS_CONFIRM_PREVIEW_CHARS)}…` : rawCode,
+          pageUrl: tabUrl,
+          targetUrl: tabUrl
+        });
+        if (!allowed) {
+          return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, touchedUrls: [tabUrl] };
+        }
+      }
+
       const environment = args.environment === 'page' ? 'page' : 'isolated';
       const timeoutSeconds = typeof args.timeout === 'number' && Number.isFinite(args.timeout) ? args.timeout : 10;
       const timeoutMs = Math.max(100, Math.round(timeoutSeconds * 1000));
@@ -324,7 +349,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
       if (environment === 'isolated') {
         if (typeof api.userScripts.configureWorld === 'function') {
-          await api.userScripts.configureWorld({ worldId: RUN_JS_WORLD_ID, messaging: true });
+          await api.userScripts.configureWorld({ worldId: RUN_JS_WORLD_ID, messaging: true, csp: RUN_JS_WORLD_CSP });
         }
         const session = runJsBridge.createSession({
           tabId: ctx.tabId,

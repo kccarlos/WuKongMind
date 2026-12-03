@@ -1722,6 +1722,10 @@ export class ScriptManager {
       return false;
     }
 
+    // Deliberately no `csp` here (unlike the agent's run_js world): saved userscripts routinely call the site's own
+    // APIs with native fetch/XHR, often on sibling hosts, and a connect-src limit would break them. Their native
+    // network access is approved by the user when the script is reviewed and saved (the review sheet says so);
+    // @connect governs only GM_xmlhttpRequest.
     if (!built.isPageWorld && userScripts.configureWorld) {
       await userScripts.configureWorld({
         worldId: record.worldId,

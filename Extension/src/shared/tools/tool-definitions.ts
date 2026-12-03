@@ -267,7 +267,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'run_js',
     description:
-      "Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval/connect-src CSP, invisible to page scripts). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
+      "Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval CSP, invisible to page scripts; its own fetch/XHR are blocked, so use await wukong.fetch(url) for network requests). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
     parameters: [
       {
         name: 'code',

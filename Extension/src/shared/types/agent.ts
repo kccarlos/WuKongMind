@@ -207,6 +207,8 @@ export interface AgentCheckpoint {
     requestId: string;
     allow: boolean;
   };
+  /** Sites (and tabs) whose content the task had read when the checkpoint was taken; see TaskContentSources. */
+  contentSources?: Array<{ site: string; tabId?: number }>;
 }
 
 export interface StoredTaskRecord {

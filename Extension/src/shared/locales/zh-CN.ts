@@ -220,6 +220,8 @@ export const zhCN = {
   'scriptReview.matchesLabel': '运行范围',
   'scriptReview.grantsLabel': '权限',
   'scriptReview.connectsLabel': '网络主机',
+  'scriptReview.networkNote':
+    '脚本也可以用自己的请求把页面上看到的内容发送到其他网站，不会再次询问。上方的网络主机只限制 GM_xmlhttpRequest。请只添加你信任的脚本。',
   'scriptReview.requiresLabel': '外部库',
   'scriptReview.codeLabel': '脚本代码',
   'scriptReview.diffLabel': '变更内容',

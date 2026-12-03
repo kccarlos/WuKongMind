@@ -12,6 +12,17 @@ import type { AgentHttpClient } from './http-client';
 export const RUN_JS_WORLD_ID = 'wk-agent-runjs';
 export const RUN_JS_RPC_TYPE = 'wukong_runjs_rpc';
 
+/**
+ * CSP for the isolated run_js USER_SCRIPT world. `connect-src 'none'` stops code there from opening network
+ * connections of its own (fetch, XHR, WebSocket, EventSource, sendBeacon), so page-injected instructions can't turn
+ * run_js into a silent exfiltration channel; network access goes through `wukong.fetch`, which is relayed over
+ * extension messaging to the service worker and keeps its same-site / Confirm-before-writes rules.
+ * Deliberately no `default-src`: in this world it also blocks images and style attributes the code adds to the page
+ * (verified in Chromium), which breaks ordinary page edits. Images, frames, form posts and navigation can still carry
+ * data out, so run_js also asks first when a task has read another site (see the agent loop's run_js gate).
+ */
+export const RUN_JS_WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none'; connect-src 'none'";
+
 const CSP_ERROR_PATTERN = /EvalError|Load failed|Content Security Policy|unsafe-eval|CSP/i;
 
 export interface RunJsBridgeSession {

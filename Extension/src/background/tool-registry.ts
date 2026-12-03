@@ -129,6 +129,11 @@ export interface ToolExecutionContext {
   registerKnownCookies?(cookies: readonly KnownCookie[]): void;
   capturePageSnapshot?(): Promise<PageStateSnapshot | null>;
   captureScreenshot?(): Promise<AgentImage | null>;
+  /**
+   * True when this task has already read content from another site or another tab than `target`. Tools that can
+   * carry data out of a page (run_js) ask first in that case while Confirm before writes is on.
+   */
+  hasReadContentBeyond?(target: { readonly tabId?: number; readonly url: string }): boolean;
 }
 
 export interface ToolHandlerOutput {

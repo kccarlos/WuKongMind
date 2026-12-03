@@ -220,6 +220,8 @@ export const zhTW = {
   'scriptReview.matchesLabel': '執行範圍',
   'scriptReview.grantsLabel': '權限',
   'scriptReview.connectsLabel': '網路主機',
+  'scriptReview.networkNote':
+    '腳本也可以用自己的請求把頁面上看到的內容傳送到其他網站，不會再次詢問。上方的網路主機只限制 GM_xmlhttpRequest。請只新增你信任的腳本。',
   'scriptReview.requiresLabel': '外部程式庫',
   'scriptReview.codeLabel': '腳本程式碼',
   'scriptReview.diffLabel': '變更內容',

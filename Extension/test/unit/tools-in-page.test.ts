@@ -8,6 +8,7 @@ import {
   NETWORK_HOOK_SCRIPT_FILE,
   PAGE_BRIDGE_SCRIPT_FILE,
   RUN_JS_RPC_TYPE,
+  RUN_JS_WORLD_CSP,
   RUN_JS_WORLD_ID,
   RunJsBridge
 } from '@/background/tools';
@@ -324,7 +325,7 @@ describe('F11 In-Page Agent Tools', () => {
     const dispatched = await h.registry.dispatch(makeCall('run_js', { code: 'return { done: true }; // trailing comment' }), h.ctx);
 
     expect(dispatched.result.isError).toBe(false);
-    expect(configureWorld).toHaveBeenCalledWith({ worldId: RUN_JS_WORLD_ID, messaging: true });
+    expect(configureWorld).toHaveBeenCalledWith({ worldId: RUN_JS_WORLD_ID, messaging: true, csp: RUN_JS_WORLD_CSP });
     expect(dispatched.result.content).toContain('{"done":true}');
     expect(dispatched.result.content).toContain('Console:\n[log] ok');
 

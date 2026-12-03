@@ -324,6 +324,13 @@ export function mountSettingsScriptReviewSheet(dialog: HTMLDialogElement): Setti
 
     appendSectionList(frag, t('scriptReview.connectsLabel'), connectHosts, host => connectHostRisk(host) !== null);
 
+    // Saved scripts run without a connect-src limit (see ScriptManager.registerScriptInChrome), so say it plainly.
+    const networkNote = doc.createElement('p');
+    networkNote.className = 'wk-type-caption wk-muted';
+    networkNote.dataset.testid = 'script-review-network-note';
+    networkNote.textContent = t('scriptReview.networkNote');
+    frag.appendChild(networkNote);
+
     if (preview.requires.length > 0) {
       const reqItems = preview.requires.map(r => `${r.url} (${formatBytes(r.sizeBytes)})`);
       appendSectionList(frag, t('scriptReview.requiresLabel'), reqItems);

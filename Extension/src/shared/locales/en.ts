@@ -227,6 +227,8 @@ export const en = {
   'scriptReview.matchesLabel': 'Runs on',
   'scriptReview.grantsLabel': 'Permissions',
   'scriptReview.connectsLabel': 'Network hosts',
+  'scriptReview.networkNote':
+    'Scripts can also send what they see on a page to other sites with their own requests, without asking again. Network hosts above only limit GM_xmlhttpRequest. Add only scripts you trust.',
   'scriptReview.requiresLabel': 'External libraries',
   'scriptReview.codeLabel': 'Script code',
   'scriptReview.diffLabel': 'Changes',

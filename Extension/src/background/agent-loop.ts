@@ -47,6 +47,7 @@ import type {
   ToolDefinition,
   ToolResult
 } from '@/shared/types';
+import { TaskContentSources } from './task-content-sources';
 import {
   TOOL_DECLINED_MESSAGE,
   type ToolConfirmationInput,
@@ -823,6 +824,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   const wireExchanges: AIWireExchange[] = [];
   const traceTurns: TaskExportTurn[] = [];
   const touchedHosts = new Set<string>();
+  // Sites and tabs whose content this task has read; run_js asks first after reading beyond its target tab.
+  const contentSources = new TaskContentSources(options.checkpoint?.contentSources);
   const readThreadSources: Array<{ title: string; url: string }> = [];
   const readThreadUrlSet = new Set<string>();
   let firstForumThreadSiteUrl: string | undefined;
@@ -1084,8 +1087,13 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     collectKnownCookies: collectKnownCookiesMerged,
     registerKnownCookies,
     capturePageSnapshot: currentTabId === options.tabId ? options.capturePageSnapshot : undefined,
-    captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined
+    captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined,
+    hasReadContentBeyond: target => contentSources.hasReadBeyond(target)
   });
+
+  const recordContentSources = (call: ToolCall, toolResult: ToolResult, at: ToolExecutionContext): void => {
+    contentSources.record(call.name, call.arguments, toolResult, { tabId: at.tabId, pageUrl: at.pageContext.url });
+  };
 
   // D13: Always collect page cookies for persistent audit & trace redaction, regardless of agentShareCookieValues
   // (which applies ONLY to model-facing inputs/outputs).
@@ -1281,9 +1289,11 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               return options.askConfirmation(confirmInput);
             };
             try {
-              const dispatched = await options.toolRegistry.dispatch(pendingCall, createToolContext(resumeStepNumber, preApprovedAsk));
+              const resumeCtx = createToolContext(resumeStepNumber, preApprovedAsk);
+              const dispatched = await options.toolRegistry.dispatch(pendingCall, resumeCtx);
               const toolResult = dispatched.result;
               const stepFinishedAt = now();
+              recordContentSources(pendingCall, toolResult, resumeCtx);
               await refreshPageContextAfterTool(pendingCall, toolResult);
               if (!dispatched.cookiesScrubbed) {
                 cookiesScrubbed = false;
@@ -1663,13 +1673,15 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               messages: structuredClone(messages),
               stepCount,
               usage: { ...usage },
-              pendingToolCall: call
+              pendingToolCall: call,
+              contentSources: contentSources.snapshot()
             });
           }
 
           const dispatched = await options.toolRegistry.dispatch(call, toolCtx);
           const toolResult = dispatched.result;
           const stepFinishedAt = now();
+          recordContentSources(call, toolResult, toolCtx);
           await refreshPageContextAfterTool(call, toolResult);
 
           if (!dispatched.cookiesScrubbed) {
