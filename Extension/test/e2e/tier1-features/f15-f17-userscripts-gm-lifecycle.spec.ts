@@ -385,6 +385,9 @@ test.describe('F15 — Userscript Engine & .user.js Lifecycle (Chrome 138+ chrom
       const restoreBtn = settings.getByRole('button', { name: /restore|rollback/i }).first();
       await expect(restoreBtn).toBeVisible();
       await restoreBtn.click();
+      // The Restore click handler is fire-and-forget: wait until rollbackScript has resolved (it persists the
+      // restored revision and re-registers it with chrome.userScripts before replying) before reloading.
+      await expect(settings.locator('#section-scripts').getByRole('status')).toHaveText('Done');
 
       await tab.page.reload({ waitUntil: 'load' });
       await expect(tab.page.locator('#wk-ver-banner')).toHaveText('Version One');
