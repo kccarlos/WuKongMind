@@ -390,7 +390,9 @@ test.describe('F2 — WukongMind Design System & Visual Assets', () => {
         expect(audit.radiusFull).toBe(DESIGN_RADII.full);
       }
 
-      const composerRadius = await sidepanelLocators(sidepanel).composerInput.evaluate(el => getComputedStyle(el).borderRadius);
+      const composerRadius = await sidepanelLocators(sidepanel).composerInput.evaluate(
+        el => getComputedStyle(el.closest('form') as Element).borderRadius
+      );
       expect(composerRadius).toBe(DESIGN_RADII.md);
 
       const ringRadius = await sidepanelLocators(sidepanel).goldRing.evaluate(el => getComputedStyle(el).borderRadius);

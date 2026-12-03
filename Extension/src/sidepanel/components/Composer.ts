@@ -55,12 +55,12 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
 
   const micButton = doc.createElement('button');
   micButton.type = 'button';
-  micButton.className = 'wk-btn wk-composer-ring-btn wk-composer-mic-btn';
+  micButton.className = 'wk-btn wk-btn-icon wk-composer-mic-btn';
   micButton.setAttribute('data-testid', 'composer-mic');
   micButton.setAttribute('aria-label', t('sidepanel.composer.mic'));
   micButton.setAttribute('title', t('sidepanel.composer.mic'));
   micButton.setAttribute('data-i18n-attr', 'aria-label:sidepanel.composer.mic;title:sidepanel.composer.mic');
-  micButton.appendChild(createIcon('mic', doc, 18));
+  micButton.appendChild(createIcon('mic', doc, 16));
 
   const sendButton = doc.createElement('button');
   sendButton.type = 'submit';
@@ -69,7 +69,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   sendButton.setAttribute('aria-label', t('sidepanel.composer.send'));
   sendButton.setAttribute('title', t('sidepanel.composer.send'));
   sendButton.setAttribute('data-i18n-attr', 'aria-label:sidepanel.composer.send;title:sidepanel.composer.send');
-  sendButton.appendChild(createIcon('send', doc, 18));
+  sendButton.appendChild(createIcon('send', doc, 16));
 
   const stopButton = doc.createElement('button');
   stopButton.type = 'button';
@@ -79,7 +79,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   stopButton.setAttribute('title', t('sidepanel.composer.stop'));
   stopButton.setAttribute('data-i18n-attr', 'aria-label:sidepanel.composer.stop;title:sidepanel.composer.stop');
   stopButton.hidden = true;
-  stopButton.appendChild(createIcon('stop', doc, 18));
+  stopButton.appendChild(createIcon('stop', doc, 16));
 
   actions.appendChild(micButton);
   actions.appendChild(sendButton);
@@ -128,7 +128,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
 
   const autoResize = (): void => {
     input.style.blockSize = 'auto';
-    const nextHeight = Math.min(160, Math.max(44, input.scrollHeight || 44));
+    const nextHeight = Math.min(160, Math.max(32, input.scrollHeight || 32));
     input.style.blockSize = `${nextHeight}px`;
   };
 

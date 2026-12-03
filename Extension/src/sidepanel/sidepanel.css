@@ -516,7 +516,16 @@
   .wk-composer-form {
     display: flex;
     align-items: flex-end;
-    gap: var(--space-2);
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border-radius: var(--radius-md);
+    border: var(--hairline-width) solid var(--border-strong);
+    background-color: var(--surface);
+  }
+
+  .wk-composer-form:has(.wk-composer-input:focus-visible) {
+    outline: var(--ring-width) solid var(--gold-ink);
+    outline-offset: 2px;
   }
 
   .wk-composer-input {
@@ -524,10 +533,10 @@
     min-block-size: var(--control-height);
     max-block-size: 160px;
     padding-block: var(--space-2);
-    padding-inline: var(--space-3);
-    border-radius: var(--radius-md);
-    border: var(--hairline-width) solid var(--border-strong);
-    background-color: var(--surface);
+    padding-inline: var(--space-2);
+    border: 0;
+    outline: none;
+    background: transparent;
     color: var(--ink);
     resize: none;
     line-height: var(--type-subheadline-line-height);
@@ -538,25 +547,21 @@
     align-items: center;
     gap: var(--space-1);
     flex-shrink: 0;
+    padding-block-end: 2px;
   }
 
   .wk-composer-ring-btn {
-    inline-size: var(--control-height);
-    block-size: var(--control-height);
-    min-inline-size: var(--control-height);
-    min-block-size: var(--control-height);
+    inline-size: var(--icon-button-size);
+    block-size: var(--icon-button-size);
+    min-inline-size: var(--icon-button-size);
+    min-block-size: var(--icon-button-size);
     padding: 0;
     border-radius: var(--radius-full);
   }
 
   .wk-composer-mic-btn {
-    background-color: var(--surface);
-    color: var(--gold-ink);
-    border: 2px solid var(--gold);
-  }
-
-  .wk-composer-mic-btn:hover:not(:disabled) {
-    background-color: var(--gold-wash);
+    background-color: transparent;
+    border-radius: var(--radius-full);
   }
 
   .wk-composer-send-btn[hidden],
