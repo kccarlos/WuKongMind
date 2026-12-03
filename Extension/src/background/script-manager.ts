@@ -84,7 +84,7 @@ import type {
 } from '@/shared/types';
 import { AIProviderError, WEBMCP_SHIM_SCRIPT_FILE } from '@/shared/types';
 import type { DnrApiLike } from './dnr-headers';
-import { buildGmXhrRedirectRules, hasDnrSessionSupport, withDnrSessionRules } from './dnr-redirect-guard';
+import { buildGmXhrRedirectRules, fetchWithRedirectGuard, hasDnrSessionSupport } from './dnr-redirect-guard';
 import { validateRequestHeaders } from './tools/http-client';
 import {
   abortableDelay,
@@ -2875,9 +2875,15 @@ ${freshBundle}
 
             let response: Response;
             try {
-              // Wrap ONLY fetchImpl so ephemeral session rules are removed immediately after headers arrive
+              // Session rules (if needed at all) wrap ONLY the fetch, so they are removed as soon as headers arrive
               // (before streaming the response body).
-              response = await withDnrSessionRules(built.rules, () => this.fetchImpl(startUrl.href, fetchInit), dnrSupport);
+              response = await fetchWithRedirectGuard({
+                method: currentMethod,
+                rules: built.rules,
+                signal: controller.signal,
+                ...dnrSupport,
+                fetchOnce: (redirect, signal) => this.fetchImpl(startUrl.href, { ...fetchInit, redirect, ...(signal ? { signal } : {}) })
+              });
             } catch (fetchErr: unknown) {
               if (timedOut) {
                 throw new Error(`GM_xmlhttpRequest timed out after ${timeoutMs} ms.`);

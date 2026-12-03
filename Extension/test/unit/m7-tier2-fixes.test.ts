@@ -911,6 +911,11 @@ describe('M7 Tier 2 Product Fixes', () => {
         }
       };
       globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        // Real fetch with redirect: 'error' rejects with a TypeError on a 3xx; the guard then retries under DNR rules.
+        if (init?.redirect === 'error') {
+          order.push('direct-attempt');
+          throw new TypeError('Failed to fetch');
+        }
         expect(init?.redirect).toBe('follow');
         order.push('fetch-headers');
         const stream = new ReadableStream<Uint8Array>(
@@ -932,6 +937,8 @@ describe('M7 Tier 2 Product Fixes', () => {
       const res = await nativeClient.send({ url: 'http://site-a.test/cookies/redirect', sendCookies: true });
       expect(res.status).toBe(200);
       expect(res.url).toBe('http://site-b.test/cookies/echo');
+      expect(order[0]).toBe('direct-attempt');
+      expect(order.indexOf('dnr-add')).toBeGreaterThan(order.indexOf('direct-attempt'));
       expect(order.indexOf('dnr-remove')).toBeGreaterThan(order.indexOf('fetch-headers'));
       expect(order.indexOf('dnr-remove')).toBeLessThan(order.indexOf('body-read'));
     } finally {
@@ -1173,15 +1180,20 @@ describe('M7 Tier 2 Product Fixes', () => {
     const cancelSpy = vi.fn(async () => undefined);
     const origFetch = globalThis.fetch;
     try {
-      globalThis.fetch = vi.fn(async () => ({
-        type: 'basic',
-        status: 200,
-        statusText: 'OK',
-        redirected: true,
-        url: 'http://blocked.test/api/spa-data',
-        headers: new Headers(),
-        body: { cancel: cancelSpy }
-      })) as unknown as typeof fetch;
+      globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.redirect === 'error') {
+          throw new TypeError('Failed to fetch');
+        }
+        return {
+          type: 'basic',
+          status: 200,
+          statusText: 'OK',
+          redirected: true,
+          url: 'http://blocked.test/api/spa-data',
+          headers: new Headers(),
+          body: { cancel: cancelSpy }
+        };
+      }) as unknown as typeof fetch;
 
       const dnrManager = new ScriptManager({
         db,

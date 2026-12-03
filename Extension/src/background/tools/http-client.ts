@@ -2,7 +2,7 @@
 // for `http_request`, `navigate`, `tabs`, `cookies_get`, and `run_js` `wukong.fetch`.
 // Layer: background (zero DOM globals, zero .then() chains).
 
-import { buildHttpClientRedirectRules, hasDnrSessionSupport, withDnrSessionRules } from '../dnr-redirect-guard';
+import { buildHttpClientRedirectRules, fetchWithRedirectGuard, hasDnrSessionSupport } from '../dnr-redirect-guard';
 import { createAbortError, isAbortLikeError } from './page-bridge-client';
 import { registrableDomainOf } from '@/shared/public-suffix';
 
@@ -393,35 +393,39 @@ export class AgentHttpClient {
       // stripping and optional same-site restriction via ephemeral DNR session rules with redirect: 'follow'.
       const dnrSupport = this.usesNativeFetch && maxRedirects > 0 ? hasDnrSessionSupport() : null;
       if (dnrSupport) {
-        const hasSensitiveHeader = Object.keys(headers).some(k => {
+        const hasAuthorizationHeader = Object.keys(headers).some(k => {
           const lower = k.toLowerCase();
-          return lower === 'cookie' || lower === 'authorization' || lower === 'proxy-authorization';
+          return lower === 'authorization' || lower === 'proxy-authorization';
         });
+        const hasSensitiveHeader = hasAuthorizationHeader || Object.keys(headers).some(k => k.toLowerCase() === 'cookie');
         const built = buildHttpClientRedirectRules({
           extensionId: dnrSupport.extensionId,
           startUrl: currentUrl,
           startSiteDomain: registrableDomain(currentUrl.hostname),
           stripCredentials: credentials === 'include' || hasSensitiveHeader,
+          stripAuthorization: hasAuthorizationHeader,
           ...(options.sameSiteOnlyDomain !== undefined ? { sameSiteOnlyDomain: options.sameSiteOnlyDomain } : {})
         });
         if (built.ok) {
           let response: Response;
           try {
-            // Wrap ONLY fetchImpl so ephemeral session rules are removed immediately after headers arrive
+            // Session rules (if needed at all) wrap ONLY the fetch, so they are removed as soon as headers arrive
             // (before streaming the response body).
-            response = await withDnrSessionRules(
-              built.rules,
-              () =>
+            response = await fetchWithRedirectGuard({
+              method,
+              rules: built.rules,
+              signal: timeoutController.signal,
+              ...dnrSupport,
+              fetchOnce: (redirect, signal) =>
                 this.fetchImpl(currentUrl.href, {
                   method,
                   headers: { ...headers },
                   ...(body !== undefined ? { body } : {}),
                   credentials,
-                  redirect: 'follow',
-                  signal: timeoutController.signal
-                }),
-              dnrSupport
-            );
+                  redirect,
+                  ...(signal ? { signal } : {})
+                })
+            });
           } catch (dnrFetchErr: unknown) {
             if (options.sameSiteOnlyDomain !== undefined && dnrFetchErr instanceof TypeError) {
               throw new Error(CROSS_SITE_SCRIPT_FETCH_ERROR);

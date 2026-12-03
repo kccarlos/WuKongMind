@@ -1,6 +1,12 @@
 // Ephemeral MV3 Declarative Net Request session-rule redirect guard for Service Worker fetches.
 // Uses dedicated session rule IDs (200_001..200_020, completely separate from dynamic Rule 1)
 // with a serialized async mutex so concurrent fetches never collide on session rules.
+//
+// Scope: DNR has no request-header condition (Chrome 138-145), so a redirect hop can't be told apart from any other
+// request the extension makes, and while the rules are installed they also apply to e.g. AI provider calls.
+// fetchWithRedirectGuard() keeps that window small: GET/HEAD are tried first with redirect: 'error' and no rules,
+// the rules are installed only for requests that actually redirect (or can't be sent directly), the window is capped
+// at GUARDED_REDIRECT_WINDOW_MS, and Authorization is only stripped when the guarded request carries one.
 // Layer: background (ZERO DOM globals, ZERO .then() chains).
 
 import {
@@ -188,13 +194,78 @@ export function withDnrSessionRules<T>(
   });
 }
 
-function buildRemoveCredentialsAction(): chrome.declarativeNetRequest.RuleAction {
+/** Longest time the guard rules may stay installed while waiting for a redirecting request's final headers. */
+export const GUARDED_REDIRECT_WINDOW_MS = 10_000;
+
+export const GUARDED_REDIRECT_TIMEOUT_MESSAGE = `The site took longer than ${GUARDED_REDIRECT_WINDOW_MS / 1000} seconds to finish redirecting.`;
+
+export interface FetchWithRedirectGuardOptions extends WithDnrSessionRulesOptions {
+  readonly method: string;
+  readonly rules: readonly chrome.declarativeNetRequest.Rule[];
+  readonly signal?: AbortSignal;
+  readonly windowMs?: number;
+  /** Sends the request once with the given redirect mode and abort signal. */
+  readonly fetchOnce: (redirect: RequestRedirect, signal: AbortSignal | undefined) => Promise<Response>;
+}
+
+/**
+ * Sends a request whose redirects must be checked hop by hop. GET and HEAD are first sent with redirect: 'error' and
+ * no session rules, so a direct answer never touches other extension traffic. If that fails (a redirect, or a network
+ * error fetch reports the same way), or for other methods (which must not reach the server twice), the request is
+ * sent with redirect: 'follow' while the guard rules are installed, for at most `windowMs` until headers arrive.
+ */
+export async function fetchWithRedirectGuard(options: FetchWithRedirectGuardOptions): Promise<Response> {
+  const method = options.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD') {
+    try {
+      return await options.fetchOnce('error', options.signal);
+    } catch (error: unknown) {
+      if (options.signal?.aborted || !(error instanceof TypeError)) {
+        throw error;
+      }
+      // Redirect (or an indistinguishable network error): repeat under the guard rules below.
+    }
+  }
+
+  const guarded = new AbortController();
+  if (options.signal) {
+    if (options.signal.aborted) {
+      guarded.abort(options.signal.reason);
+    } else {
+      // Stays linked after headers arrive so the caller's timeout and cancel still stop the body stream.
+      options.signal.addEventListener('abort', () => guarded.abort(options.signal?.reason), { once: true });
+    }
+  }
+  const timer = setTimeout(
+    () => guarded.abort(new Error(GUARDED_REDIRECT_TIMEOUT_MESSAGE)),
+    options.windowMs ?? GUARDED_REDIRECT_WINDOW_MS
+  );
+  try {
+    return await withDnrSessionRules(options.rules, () => options.fetchOnce('follow', guarded.signal), options);
+  } catch (error: unknown) {
+    const reason: unknown = guarded.signal.reason;
+    if (!options.signal?.aborted && reason instanceof Error && reason.message === GUARDED_REDIRECT_TIMEOUT_MESSAGE) {
+      throw reason;
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildRemoveCredentialsAction(stripAuthorization: boolean): chrome.declarativeNetRequest.RuleAction {
+  // Only strip Authorization when the guarded request carries one: the rule also matches unrelated extension requests
+  // (AI provider calls send their keys in Authorization) during the guard window.
   return {
     type: 'modifyHeaders',
     requestHeaders: [
       { header: 'cookie', operation: 'remove' },
-      { header: 'authorization', operation: 'remove' },
-      { header: 'proxy-authorization', operation: 'remove' }
+      ...(stripAuthorization
+        ? ([
+            { header: 'authorization', operation: 'remove' },
+            { header: 'proxy-authorization', operation: 'remove' }
+          ] as const)
+        : [])
     ]
   };
 }
@@ -204,6 +275,8 @@ export interface BuildHttpClientRedirectRulesInput {
   readonly startUrl: URL;
   readonly startSiteDomain: string;
   readonly stripCredentials: boolean;
+  /** Also strip Authorization/Proxy-Authorization on cross-site hops. Defaults to `stripCredentials`. */
+  readonly stripAuthorization?: boolean;
   readonly sameSiteOnlyDomain?: string;
 }
 
@@ -224,12 +297,13 @@ export function buildHttpClientRedirectRules(
   }
 
   const rules: chrome.declarativeNetRequest.Rule[] = [];
+  const stripAuthorization = input.stripAuthorization ?? input.stripCredentials;
 
   if (input.stripCredentials) {
     rules.push({
       id: HTTP_CLIENT_STRIP_CROSS_SITE_RULE_ID,
       priority: 30,
-      action: buildRemoveCredentialsAction(),
+      action: buildRemoveCredentialsAction(stripAuthorization),
       condition: {
         initiatorDomains: [input.extensionId],
         excludedRequestDomains: [startDomain],
@@ -241,7 +315,7 @@ export function buildHttpClientRedirectRules(
       rules.push({
         id: HTTP_CLIENT_STRIP_DOWNGRADE_RULE_ID,
         priority: 31,
-        action: buildRemoveCredentialsAction(),
+        action: buildRemoveCredentialsAction(stripAuthorization),
         condition: {
           initiatorDomains: [input.extensionId],
           urlFilter: '|http://',
@@ -462,7 +536,7 @@ export function buildGmXhrRedirectRules(
     rules.push({
       id: GM_XHR_STRIP_CROSS_SITE_RULE_ID,
       priority: 30,
-      action: buildRemoveCredentialsAction(),
+      action: buildRemoveCredentialsAction(input.hasAuthorizationHeader),
       condition: {
         initiatorDomains: [input.extensionId],
         excludedRequestDomains: [startDomain],
@@ -473,7 +547,7 @@ export function buildGmXhrRedirectRules(
       rules.push({
         id: GM_XHR_STRIP_DOWNGRADE_RULE_ID,
         priority: 31,
-        action: buildRemoveCredentialsAction(),
+        action: buildRemoveCredentialsAction(input.hasAuthorizationHeader),
         condition: {
           initiatorDomains: [input.extensionId],
           urlFilter: '|http://',
