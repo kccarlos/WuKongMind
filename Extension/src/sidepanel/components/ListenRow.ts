@@ -33,7 +33,7 @@ export function mountListenRow(container: HTMLElement, callbacks: ListenRowCallb
   const doc = container.ownerDocument ?? document;
 
   container.classList.add('wk-card', 'wk-listen-row');
-  container.setAttribute('data-testid', 'listen-row');
+  container.removeAttribute('data-testid');
   container.hidden = true;
 
   const topRow = doc.createElement('div');
@@ -159,6 +159,7 @@ export function mountListenRow(container: HTMLElement, callbacks: ListenRowCallb
     currentProgress = 0;
     seekSlider.value = '0';
     stopProgressTimer();
+    container.removeAttribute('data-testid');
     container.hidden = true;
     updateLabels();
   };
@@ -177,6 +178,7 @@ export function mountListenRow(container: HTMLElement, callbacks: ListenRowCallb
     if (opts.playbackId) {
       container.dataset.playbackId = opts.playbackId;
     }
+    container.setAttribute('data-testid', 'listen-row');
     container.hidden = false;
     updateLabels();
     startProgressTimer();
@@ -188,10 +190,16 @@ export function mountListenRow(container: HTMLElement, callbacks: ListenRowCallb
     }
     if (paused) {
       paused = false;
+      if (currentProgress >= 100) {
+        currentProgress = 0;
+        seekSlider.value = '0';
+      }
       renderPlayPause();
+      startProgressTimer();
       callbacks.onResume();
     } else {
       paused = true;
+      stopProgressTimer();
       renderPlayPause();
       callbacks.onPause();
     }
@@ -252,6 +260,14 @@ export function mountListenRow(container: HTMLElement, callbacks: ListenRowCallb
           }
           break;
         case 'ended':
+          if (visible) {
+            paused = true;
+            currentProgress = 100;
+            seekSlider.value = '100';
+            stopProgressTimer();
+            renderPlayPause();
+          }
+          break;
         case 'stopped':
         case 'error':
           hide();

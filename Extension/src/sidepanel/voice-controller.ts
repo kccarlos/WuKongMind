@@ -727,13 +727,67 @@ export class VoiceController {
     this.dictation.stop();
   }
 
+  private lastGoogleTtsPlaybackId: string | null = null;
+  private lastGoogleTtsChunks: Array<{ pcm16Base64: string; sampleRate: number }> = [];
+  private lastOnDeviceTtsPlaybackId: string | null = null;
+  private lastOnDeviceTtsChunks: string[] = [];
+
+  private startOnDevicePlayback(playbackId: string, chunks: readonly string[]): void {
+    this.webSpeechTts.setRate(this.ttsRate);
+    const res = this.webSpeechTts.speak(chunks, {
+      callbacks: {
+        onStart: () => {
+          this.emit({ type: 'ttsState', playbackId, status: 'playing', engine: 'ondevice' });
+        },
+        onEnd: () => {
+          if (this.activeTtsPlaybackId === playbackId) {
+            this.activeTtsPlaybackId = null;
+            this.activeTtsEngine = null;
+            this.ttsPaused = false;
+          }
+          this.emit({ type: 'ttsState', playbackId, status: 'ended', engine: 'ondevice' });
+        },
+        onError: err => {
+          if (this.activeTtsPlaybackId === playbackId) {
+            this.activeTtsPlaybackId = null;
+            this.activeTtsEngine = null;
+            this.lastOnDeviceTtsPlaybackId = null;
+            this.lastOnDeviceTtsChunks = [];
+            this.ttsPaused = false;
+          }
+          this.emit({ type: 'ttsState', playbackId, status: 'error', engine: 'ondevice', error: err });
+        }
+      }
+    });
+    if (!res.ok) {
+      if (this.activeTtsPlaybackId === playbackId) {
+        this.activeTtsPlaybackId = null;
+        this.activeTtsEngine = null;
+        this.lastOnDeviceTtsPlaybackId = null;
+        this.lastOnDeviceTtsChunks = [];
+        this.ttsPaused = false;
+      }
+      this.emit({
+        type: 'ttsState',
+        playbackId,
+        status: 'error',
+        engine: 'ondevice',
+        error: res.message
+      });
+    }
+  }
+
   /** Stops any active Side Panel TTS playback (Gemini 24kHz audio or Web Speech synthesis). */
   stopTtsPlayback(): void {
     this.ttsPlaybackQueue?.flush();
     this.webSpeechTts.stop();
-    const id = this.activeTtsPlaybackId ?? undefined;
+    const id = this.activeTtsPlaybackId ?? this.lastGoogleTtsPlaybackId ?? this.lastOnDeviceTtsPlaybackId ?? undefined;
     this.activeTtsPlaybackId = null;
     this.activeTtsEngine = null;
+    this.lastGoogleTtsPlaybackId = null;
+    this.lastGoogleTtsChunks = [];
+    this.lastOnDeviceTtsPlaybackId = null;
+    this.lastOnDeviceTtsChunks = [];
     this.ttsSynthesisDone = false;
     this.ttsPaused = false;
     this.emit({ type: 'ttsState', playbackId: id, status: 'stopped' });
@@ -764,6 +818,39 @@ export class VoiceController {
     if (this.activeTtsEngine === 'google' && (this.ttsAudioCtx || wasPaused)) {
       void this.ttsAudioCtx?.resume?.();
       this.emit({ type: 'ttsState', playbackId: this.activeTtsPlaybackId ?? undefined, status: 'playing', engine: 'google' });
+      return;
+    }
+    // Replay retained Google TTS audio if playback ended naturally and user clicks Play again.
+    if (!this.activeTtsPlaybackId && this.lastGoogleTtsPlaybackId && this.lastGoogleTtsChunks.length > 0) {
+      const replayId = this.lastGoogleTtsPlaybackId;
+      const firstSampleRate = this.lastGoogleTtsChunks[0]?.sampleRate || GEMINI_LIVE_PCM_OUTPUT_RATE;
+      if (!this.ttsAudioCtx) {
+        this.ttsAudioCtx = this.createAudioContext({ sampleRate: firstSampleRate });
+        this.ttsPlaybackQueue = new Pcm24kPlaybackQueue(this.ttsAudioCtx, firstSampleRate, () => {
+          if (this.activeTtsPlaybackId) {
+            this.completeGoogleTtsIfDrained(this.activeTtsPlaybackId);
+          }
+        });
+      }
+      this.ttsPlaybackQueue?.setPlaybackRate(this.ttsRate);
+      this.activeTtsPlaybackId = replayId;
+      this.activeTtsEngine = 'google';
+      this.ttsSynthesisDone = true;
+      void this.ttsAudioCtx.resume?.();
+      for (const chunk of this.lastGoogleTtsChunks) {
+        this.ttsPlaybackQueue?.enqueueBase64(chunk.pcm16Base64, chunk.sampleRate);
+      }
+      this.emit({ type: 'ttsState', playbackId: replayId, status: 'playing', engine: 'google' });
+      return;
+    }
+    // Replay retained on-device TTS chunks if playback ended naturally and user clicks Play again.
+    if (!this.activeTtsPlaybackId && this.lastOnDeviceTtsPlaybackId && this.lastOnDeviceTtsChunks.length > 0) {
+      const replayId = this.lastOnDeviceTtsPlaybackId;
+      this.activeTtsPlaybackId = replayId;
+      this.activeTtsEngine = 'ondevice';
+      this.ttsPaused = false;
+      this.webSpeechTts.stop();
+      this.startOnDevicePlayback(replayId, this.lastOnDeviceTtsChunks);
     }
   }
 
@@ -817,6 +904,10 @@ export class VoiceController {
       case 'ttsPlaybackStarted': {
         this.activeTtsPlaybackId = event.playbackId;
         this.activeTtsEngine = event.engine;
+        this.lastGoogleTtsPlaybackId = event.engine === 'google' ? event.playbackId : null;
+        this.lastGoogleTtsChunks = [];
+        this.lastOnDeviceTtsPlaybackId = null;
+        this.lastOnDeviceTtsChunks = [];
         this.ttsSynthesisDone = false;
         this.ttsPaused = false;
         this.ttsPlaybackQueue?.flush();
@@ -835,33 +926,9 @@ export class VoiceController {
         if (event.engine === 'ondevice') {
           const chunks = event.chunks && event.chunks.length > 0 ? event.chunks : event.text ? [event.text] : [];
           if (chunks.length > 0) {
-            const res = this.webSpeechTts.speak(chunks, {
-              callbacks: {
-                onStart: () => {
-                  this.emit({ type: 'ttsState', playbackId: event.playbackId, status: 'playing', engine: 'ondevice' });
-                },
-                onEnd: () => {
-                  if (this.activeTtsPlaybackId === event.playbackId) {
-                    this.activeTtsPlaybackId = null;
-                    this.activeTtsEngine = null;
-                    this.ttsPaused = false;
-                  }
-                  this.emit({ type: 'ttsState', playbackId: event.playbackId, status: 'ended', engine: 'ondevice' });
-                },
-                onError: err => {
-                  this.emit({ type: 'ttsState', playbackId: event.playbackId, status: 'error', engine: 'ondevice', error: err });
-                }
-              }
-            });
-            if (!res.ok) {
-              this.emit({
-                type: 'ttsState',
-                playbackId: event.playbackId,
-                status: 'error',
-                engine: 'ondevice',
-                error: res.message
-              });
-            }
+            this.lastOnDeviceTtsPlaybackId = event.playbackId;
+            this.lastOnDeviceTtsChunks = [...chunks];
+            this.startOnDevicePlayback(event.playbackId, this.lastOnDeviceTtsChunks);
           }
         }
         break;
@@ -886,6 +953,10 @@ export class VoiceController {
         if (!this.ttsPaused) {
           void this.ttsAudioCtx.resume?.();
         }
+        this.lastGoogleTtsChunks.push({
+          pcm16Base64: event.chunk.pcm16Base64,
+          sampleRate: event.chunk.sampleRate || GEMINI_LIVE_PCM_OUTPUT_RATE
+        });
         this.ttsPlaybackQueue?.enqueueBase64(event.chunk.pcm16Base64, event.chunk.sampleRate);
         if (!this.ttsPaused) {
           this.emit({ type: 'ttsState', playbackId: event.playbackId, status: 'playing', engine: 'google' });
@@ -909,9 +980,15 @@ export class VoiceController {
         break;
       }
       case 'ttsPlaybackError': {
-        if (this.activeTtsPlaybackId === event.playbackId) {
+        if (this.activeTtsPlaybackId === event.playbackId || !event.playbackId) {
+          this.ttsPlaybackQueue?.flush();
+          this.webSpeechTts.stop();
           this.activeTtsPlaybackId = null;
           this.activeTtsEngine = null;
+          this.lastGoogleTtsPlaybackId = null;
+          this.lastGoogleTtsChunks = [];
+          this.lastOnDeviceTtsPlaybackId = null;
+          this.lastOnDeviceTtsChunks = [];
           this.ttsSynthesisDone = false;
           this.ttsPaused = false;
         }

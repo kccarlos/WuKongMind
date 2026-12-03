@@ -96,8 +96,14 @@ export function resolveVertexBaseUrl(credentials: ProviderCredentials): string {
     return rawBase.replace(/\/publishers\/google$/i, '');
   }
 
+  const defaultVertexBase = PROVIDER_DEFAULTS.vertexai.defaultBaseUrl.replace(/\/+$/, '');
+
   if (project) {
     const loc = (region || 'global').toLowerCase();
+    if (rawBase && rawBase.toLowerCase() !== defaultVertexBase.toLowerCase()) {
+      const stripped = rawBase.replace(/\/publishers\/google$/i, '');
+      return `${stripped}/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(loc)}`;
+    }
     const host = loc === 'global' ? 'https://aiplatform.googleapis.com' : `https://${encodeURIComponent(loc)}-aiplatform.googleapis.com`;
     return `${host}/v1/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(loc)}`;
   }

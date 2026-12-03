@@ -184,7 +184,20 @@ export function isLoginRedirect(snapshot: Pick<ForumResponseSnapshot, 'url' | 'r
   if (siteUrl) {
     const site = parseSiteUrl(siteUrl);
     if (site) {
-      if (finalUrl.origin !== site.origin) {
+      let sameOriginOrTlsUpgrade = finalUrl.origin === site.origin;
+      if (!sameOriginOrTlsUpgrade) {
+        try {
+          const siteParsed = new URL(site.origin);
+          sameOriginOrTlsUpgrade =
+            siteParsed.protocol === 'http:'
+            && finalUrl.protocol === 'https:'
+            && finalUrl.hostname.toLowerCase() === siteParsed.hostname.toLowerCase()
+            && finalUrl.port === siteParsed.port;
+        } catch {
+          sameOriginOrTlsUpgrade = false;
+        }
+      }
+      if (!sameOriginOrTlsUpgrade) {
         return true;
       }
       const relPath = hasBasePathPrefix(finalUrl.pathname, site.basePath)
@@ -296,7 +309,7 @@ export class ForumRequestGovernor {
     this.enabled = options.enabled ?? true;
     this.maxConcurrency = finiteInt(options.maxConcurrency, preset.maxConcurrency, 1);
     this.minIntervalMs = finiteInt(options.minIntervalMs, preset.minIntervalMs, 0);
-    this.maxRateLimitRetries = finiteInt(options.maxRateLimitRetries, 6, 0);
+    this.maxRateLimitRetries = finiteInt(options.maxRateLimitRetries, 5, 0);
     this.maxServerRetries = finiteInt(options.maxServerRetries, 3, 0);
     this.baseDelayMs = finiteInt(options.baseDelayMs, 2_000, 0);
     this.baseServerDelayMs = finiteInt(options.baseServerDelayMs, 1_000, 0);

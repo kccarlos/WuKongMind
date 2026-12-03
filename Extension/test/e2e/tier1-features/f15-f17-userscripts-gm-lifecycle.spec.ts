@@ -4,6 +4,7 @@ import { launchExtensionContext } from '../helpers/extension-harness';
 import {
   type SwResponse,
   actOnScriptReviewSheet,
+  approveConfirmationCard,
   askAndWaitForDone,
   askInSidePanel,
   assertNoHarnessErrors,
@@ -182,7 +183,9 @@ test.describe('F15 — Userscript Engine & .user.js Lifecycle (Chrome 138+ chrom
       // 3. script_delete
       suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-crud-del', name: 'script_delete', arguments: { script_id: savedId } }] });
       suite.ai.enqueueTurn({ textChunks: ['Deleted CRUD Banner.'] });
-      await askAndWaitForDone(sp, 'Delete CRUD Banner');
+      await askInSidePanel(sp, 'Delete CRUD Banner');
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       expect(await readIdbStore(sp, 'scripts')).toHaveLength(0);
       const sw = await harness.getServiceWorker();
@@ -777,9 +780,12 @@ test.describe('F16 — Tampermonkey GM_* / GM.* Subset & GM_ai / GM_ai.map', () 
       expect(suite.ai.requests.length).toBe(aiCallsAfterFirstLoad);
 
       const audit = await harness.sendMessage<
-        SwResponse<{ entries: Array<{ kind?: string; itemsFromCache?: number; itemsAsked?: number }> }>
+        SwResponse<{ entries: Array<{ kind?: string; timestamp?: number; itemsFromCache?: number; itemsAsked?: number }> }>
       >('getAuditLog', { limit: 50 }, sp);
-      const latestAi = (audit.data?.entries ?? []).filter(e => e.kind === 'scriptAI').at(-1);
+      const latestAi = (audit.data?.entries ?? [])
+        .filter(e => e.kind === 'scriptAI')
+        .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))
+        .at(-1);
       expect(latestAi).toBeDefined();
       expect((latestAi?.itemsFromCache ?? 0) >= 2 || latestAi?.itemsAsked === 0).toBe(true);
       assertNoHarnessErrors(harness);
@@ -1019,8 +1025,17 @@ test.describe('F17 — Script Error Capture, Auto-Disable, Repair & URL Import/U
       expect(v1).toBeDefined();
       expect(v2).toBeDefined();
 
-      const pins = Object.values(v1?.metadata?.requirePins ?? {});
-      expect(pins.some(digest => /^[a-f0-9]{64}$/i.test(digest))).toBe(true);
+      const rawPins = v1?.metadata?.requirePins as unknown;
+      const pinDigests: string[] = Array.isArray(rawPins)
+        ? rawPins.map(entry =>
+            typeof entry === 'string'
+              ? entry
+              : typeof (entry as { sha256?: unknown } | null)?.sha256 === 'string'
+                ? String((entry as { sha256: string }).sha256)
+                : ''
+          )
+        : Object.values((rawPins ?? {}) as Record<string, unknown>).map(entry => (typeof entry === 'string' ? entry : ''));
+      expect(pinDigests.some(digest => /^[a-f0-9]{64}$/i.test(digest))).toBe(true);
       expect(JSON.stringify(v1)).toContain('mock-preserved-header');
       assertNoHarnessErrors(harness);
     } finally {

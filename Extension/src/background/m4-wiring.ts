@@ -423,7 +423,12 @@ export function registerM4Extensions(deps: M4WiringDeps): M4ExtensionsHandle {
         ...(domain ? { domain } : {}),
         ...(enabledOnly !== undefined ? { enabledOnly } : {})
       });
-      return { scripts };
+      return {
+        scripts: scripts.map(script => ({
+          ...script,
+          ...(script.metadata.authorVersion ? { authorVersion: script.metadata.authorVersion } : {})
+        }))
+      };
     },
 
     toggleScript: async request => {
@@ -464,6 +469,11 @@ export function registerM4Extensions(deps: M4WiringDeps): M4ExtensionsHandle {
         });
         await syncAllShims();
         return { script, preview };
+      }
+      try {
+        await deps.broadcast?.({ action: 'scriptImportRequested', url, preview });
+      } catch {
+        // Best-effort UI broadcast; still return preview to caller.
       }
       return { preview };
     },

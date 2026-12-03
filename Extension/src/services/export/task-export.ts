@@ -105,6 +105,33 @@ export interface TaskExportTurn {
   tool_results: TaskExportToolResult[];
 }
 
+export interface TaskExportSummary {
+  taskId: string;
+  prompt: string;
+  providerId?: ProviderId;
+  modelId?: string;
+  startedAt: string;
+  turnCount: number;
+  stepCount: number;
+}
+
+export interface TaskExportStepSummary {
+  turn: number;
+  callId: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  summary: string;
+  isError: boolean;
+  durationMs?: number;
+}
+
+export interface TaskExportWireExchangeSummary {
+  turn: number;
+  method: string;
+  url: string;
+  status?: number;
+}
+
 export interface TaskExportDocument {
   format: typeof TASK_EXPORT_FORMAT;
   version: typeof TASK_EXPORT_VERSION;
@@ -122,6 +149,9 @@ export interface TaskExportDocument {
   history: AIMessage[];
   turns: TaskExportTurn[];
   omitted_raw_requests: number[];
+  summary: TaskExportSummary;
+  steps: TaskExportStepSummary[];
+  wireExchanges: TaskExportWireExchangeSummary[];
 }
 
 export interface TaskExportTraceInput {
@@ -211,7 +241,16 @@ function expandExportSecrets(secrets: readonly string[]): string[] {
   return [...expanded].sort((a, b) => b.length - a.length);
 }
 
-function scrubStringValue(value: string, expandedSecrets: readonly string[], cookies: readonly KnownCookie[], depth: number): string {
+const MAX_DEEP_SCRUB_TRAVERSAL_DEPTH = 32;
+const MAX_DEEP_SCRUB_JSON_PARSE_DEPTH = 4;
+
+function scrubStringValue(
+  value: string,
+  expandedSecrets: readonly string[],
+  cookies: readonly KnownCookie[],
+  depth: number,
+  jsonParseDepth: number
+): string {
   if (!value) {
     return value;
   }
@@ -219,10 +258,14 @@ function scrubStringValue(value: string, expandedSecrets: readonly string[], coo
   // If the string itself encodes JSON (e.g., raw wire body or serialized tool arguments),
   // recursively scrub its parsed JSON structure so nested cookie keys / {name, value} objects are scrubbed too.
   const trimmed = value.trim();
-  if (depth < 4 && ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']')))) {
+  if (
+    depth < MAX_DEEP_SCRUB_TRAVERSAL_DEPTH
+    && jsonParseDepth < MAX_DEEP_SCRUB_JSON_PARSE_DEPTH
+    && ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']')))
+  ) {
     try {
       const parsed: unknown = JSON.parse(trimmed);
-      const scrubbedParsed = deepScrubValue(parsed, expandedSecrets, cookies, depth + 1);
+      const scrubbedParsed = deepScrubValue(parsed, expandedSecrets, cookies, depth + 1, jsonParseDepth + 1);
       const reserialized = JSON.stringify(scrubbedParsed);
       return scrubPlainString(reserialized, expandedSecrets, cookies);
     } catch {
@@ -255,15 +298,24 @@ function looksLikeCookieEntryObject(record: Record<string, unknown>): boolean {
   return cookieHints.some(hint => Object.hasOwn(record, hint));
 }
 
-function deepScrubValue(value: unknown, expandedSecrets: readonly string[], cookies: readonly KnownCookie[], depth = 0): unknown {
+function deepScrubValue(
+  value: unknown,
+  expandedSecrets: readonly string[],
+  cookies: readonly KnownCookie[],
+  depth = 0,
+  jsonParseDepth = 0
+): unknown {
   if (typeof value === 'string') {
-    return scrubStringValue(value, expandedSecrets, cookies, depth);
+    return scrubStringValue(value, expandedSecrets, cookies, depth, jsonParseDepth);
   }
   if (value === null || typeof value !== 'object') {
     return value;
   }
+  if (depth >= MAX_DEEP_SCRUB_TRAVERSAL_DEPTH) {
+    return value;
+  }
   if (Array.isArray(value)) {
-    return value.map(item => deepScrubValue(item, expandedSecrets, cookies, depth + 1));
+    return value.map(item => deepScrubValue(item, expandedSecrets, cookies, depth + 1, jsonParseDepth));
   }
   if (!isPlainObject(value)) {
     return value;
@@ -297,7 +349,7 @@ function deepScrubValue(value: unknown, expandedSecrets: readonly string[], cook
         ? scrubPlainString(redactWireUrl(redactUrlQuerySecrets(rawChild, expandedSecrets), expandedSecrets), expandedSecrets, cookies)
         : lowerKey === 'headers' && isPlainObject(rawChild)
           ? scrubHeadersObject(rawChild, expandedSecrets, cookies)
-          : deepScrubValue(rawChild, expandedSecrets, cookies, depth + 1);
+          : deepScrubValue(rawChild, expandedSecrets, cookies, depth + 1, jsonParseDepth);
 
     Object.defineProperty(clean, key, {
       value: scrubbedChild,
@@ -506,28 +558,67 @@ export function buildTaskExport(trace: TaskExportTraceInput, options: BuildTaskE
 
   const history = reconstructReplayHistory(trace.startHistory, scrubbedTurns, expandedSecrets, cookies);
 
-  const buildDocument = (turnsForDoc: TaskExportTurn[], omittedRawRequests: number[]): TaskExportDocument => ({
-    format: TASK_EXPORT_FORMAT,
-    version: TASK_EXPORT_VERSION,
-    app: {
-      version: options.app.version,
-      ...(options.app.build ? { build: options.app.build } : {}),
-      platform: options.app.platform
-    },
-    exported_at: nowDate.toISOString(),
-    task_id: trace.taskId,
-    prompt: scrubbedPrompt,
-    ...(trace.provider ? { provider: trace.provider } : {}),
-    ...(trace.model ? { model: trace.model } : {}),
-    ...(trace.stepLimit !== undefined ? { step_limit: trace.stepLimit } : {}),
-    ...(trace.truncationLimit !== undefined ? { truncation_limit: trace.truncationLimit } : {}),
-    ...(scrubbedStartPageUrl ? { start_page_url: scrubbedStartPageUrl } : {}),
-    systems: scrubbedSystems,
-    tool_sets: scrubbedToolSets,
-    history,
-    turns: turnsForDoc,
-    omitted_raw_requests: omittedRawRequests
-  });
+  const flattenedSteps: TaskExportStepSummary[] = scrubbedTurns.flatMap(turn =>
+    turn.tool_results.map(result => ({
+      turn: turn.turn,
+      callId: result.callId,
+      toolName: result.name,
+      arguments: result.arguments,
+      summary: result.resultSummary,
+      isError: result.isError,
+      ...(result.durationMs !== undefined ? { durationMs: result.durationMs } : {})
+    }))
+  );
+
+  const buildDocument = (turnsForDoc: TaskExportTurn[], omittedRawRequests: number[]): TaskExportDocument => {
+    const wireExchanges: TaskExportWireExchangeSummary[] = turnsForDoc.flatMap(turn => {
+      if (turn.raw_request === undefined) {
+        return [];
+      }
+      return [
+        {
+          turn: turn.turn,
+          method: turn.raw_request.method,
+          url: turn.raw_request.url,
+          ...(turn.raw_response?.status !== undefined ? { status: turn.raw_response.status } : {})
+        }
+      ];
+    });
+
+    return {
+      format: TASK_EXPORT_FORMAT,
+      version: TASK_EXPORT_VERSION,
+      app: {
+        version: options.app.version,
+        ...(options.app.build ? { build: options.app.build } : {}),
+        platform: options.app.platform
+      },
+      exported_at: nowDate.toISOString(),
+      task_id: trace.taskId,
+      prompt: scrubbedPrompt,
+      ...(trace.provider ? { provider: trace.provider } : {}),
+      ...(trace.model ? { model: trace.model } : {}),
+      ...(trace.stepLimit !== undefined ? { step_limit: trace.stepLimit } : {}),
+      ...(trace.truncationLimit !== undefined ? { truncation_limit: trace.truncationLimit } : {}),
+      ...(scrubbedStartPageUrl ? { start_page_url: scrubbedStartPageUrl } : {}),
+      systems: scrubbedSystems,
+      tool_sets: scrubbedToolSets,
+      history,
+      turns: turnsForDoc,
+      omitted_raw_requests: omittedRawRequests,
+      summary: {
+        taskId: trace.taskId,
+        prompt: scrubbedPrompt,
+        ...(trace.provider ? { providerId: trace.provider } : {}),
+        ...(trace.model ? { modelId: trace.model } : {}),
+        startedAt: trace.startedAt,
+        turnCount: scrubbedTurns.length,
+        stepCount: flattenedSteps.length
+      },
+      steps: flattenedSteps,
+      wireExchanges
+    };
+  };
 
   let document = sortJsonValue(buildDocument(scrubbedTurns, []));
   let json = JSON.stringify(document, null, 2);

@@ -3373,8 +3373,15 @@ export function validateStrictLearnedEnvelope(raw: unknown, slot: SiteToolSlot):
     if (typeof shapeObj.url !== 'string') {
       return { ok: false, error: "missing or invalid required string field 'shape.url'." };
     }
-    if (shapeObj.id !== undefined && shapeObj.id !== null && typeof shapeObj.id !== 'string') {
-      return { ok: false, error: "field 'shape.id' must be a string." };
+    let normalizedShapeId: string | undefined;
+    if (shapeObj.id !== undefined && shapeObj.id !== null) {
+      if (typeof shapeObj.id === 'string') {
+        normalizedShapeId = shapeObj.id;
+      } else if (typeof shapeObj.id === 'number' && Number.isSafeInteger(shapeObj.id) && shapeObj.id >= 0) {
+        normalizedShapeId = String(shapeObj.id);
+      } else {
+        return { ok: false, error: "field 'shape.id' must be a string." };
+      }
     }
     const rawTotalPosts = shapeObj.total_posts ?? shapeObj.totalPosts;
     if (rawTotalPosts !== undefined && rawTotalPosts !== null && !isStrictInteger(rawTotalPosts)) {
@@ -3425,7 +3432,7 @@ export function validateStrictLearnedEnvelope(raw: unknown, slot: SiteToolSlot):
       title: shapeObj.title,
       url: shapeObj.url,
       posts,
-      ...(typeof shapeObj.id === 'string' ? { id: shapeObj.id } : {}),
+      ...(normalizedShapeId !== undefined ? { id: normalizedShapeId } : {}),
       ...(typeof rawTotalPosts === 'number' ? { totalPosts: rawTotalPosts } : {}),
       ...(page !== undefined ? { page } : {}),
       ...(nextPage !== undefined || (page !== undefined && totalPages !== undefined && page < totalPages) ? { hasMore: true } : {})
@@ -3458,8 +3465,15 @@ export function validateStrictLearnedEnvelope(raw: unknown, slot: SiteToolSlot):
     if (typeof item.url !== 'string') {
       return { ok: false, error: `missing required string field 'shape.items[${i}].url'.` };
     }
-    if (item.id !== undefined && item.id !== null && typeof item.id !== 'string') {
-      return { ok: false, error: `field 'shape.items[${i}].id' must be a string.` };
+    let normalizedItemId: string | undefined;
+    if (item.id !== undefined && item.id !== null) {
+      if (typeof item.id === 'string') {
+        normalizedItemId = item.id;
+      } else if (typeof item.id === 'number' && Number.isSafeInteger(item.id) && item.id >= 0) {
+        normalizedItemId = String(item.id);
+      } else {
+        return { ok: false, error: `field 'shape.items[${i}].id' must be a string.` };
+      }
     }
     const rawLastActivity = item.last_activity ?? item.lastActivity;
     if (rawLastActivity !== undefined && rawLastActivity !== null && typeof rawLastActivity !== 'string') {
@@ -3507,7 +3521,7 @@ export function validateStrictLearnedEnvelope(raw: unknown, slot: SiteToolSlot):
     items.push({
       title: item.title,
       url: item.url,
-      ...(typeof item.id === 'string' ? { id: item.id } : {}),
+      ...(normalizedItemId !== undefined ? { id: normalizedItemId } : {}),
       ...(typeof rawLastActivity === 'string' ? { lastActivity: rawLastActivity } : {}),
       ...(typeof item.excerpt === 'string' ? { excerpt: item.excerpt } : {}),
       ...(typeof item.author === 'string' ? { author: item.author } : {}),

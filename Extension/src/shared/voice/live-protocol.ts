@@ -274,11 +274,13 @@ interface LongestStringRef {
   readonly value: string;
 }
 
+const TOP_LEVEL_PROTECTED_METADATA_KEYS = new Set(['scheduling', 'status', 'kind', 'handOffCallId']);
+
 function findLongestString(node: unknown, minLen: number): LongestStringRef | null {
   let best: LongestStringRef | null = null;
   let bestLen = minLen;
 
-  const visit = (current: unknown): void => {
+  const visit = (current: unknown, isRoot: boolean): void => {
     if (Array.isArray(current)) {
       for (let i = 0; i < current.length; i += 1) {
         const item = current[i];
@@ -288,26 +290,29 @@ function findLongestString(node: unknown, minLen: number): LongestStringRef | nu
             best = { container: current, key: i, value: item };
           }
         } else if (item && typeof item === 'object') {
-          visit(item);
+          visit(item, false);
         }
       }
       return;
     }
     if (isRecord(current)) {
       for (const [key, val] of Object.entries(current)) {
+        if (isRoot && TOP_LEVEL_PROTECTED_METADATA_KEYS.has(key)) {
+          continue;
+        }
         if (typeof val === 'string') {
           if (val.length > bestLen) {
             bestLen = val.length;
             best = { container: current, key, value: val };
           }
         } else if (val && typeof val === 'object') {
-          visit(val);
+          visit(val, false);
         }
       }
     }
   };
 
-  visit(node);
+  visit(node, true);
   return best;
 }
 
@@ -341,7 +346,7 @@ function findLargestArray(node: unknown): unknown[] | null {
   return best;
 }
 
-const PROTECTED_SPOKEN_KEYS = new Set(['scheduling', 'status', 'kind', 'about_this', 'spokenResult']);
+const PROTECTED_SPOKEN_KEYS = new Set(['scheduling', 'status', 'kind', 'handOffCallId', 'about_this', 'spokenResult']);
 
 /**
  * Caps a voice tool response object's compact JSON serialization strictly to `<= limit` characters (default 8,000):
@@ -430,15 +435,35 @@ export function capSpokenResult(facts: Record<string, unknown>, limit: number = 
   if (typeof facts.kind === 'string') {
     fallback.kind = sliceSurrogateSafe(facts.kind, 32);
   }
+  if (typeof facts.handOffCallId === 'string') {
+    fallback.handOffCallId = sliceSurrogateSafe(facts.handOffCallId, 128);
+  }
   const baseOverhead = JSON.stringify({ ...fallback, spokenResult: '' }).length;
   const maxSpokenChars = Math.max(16, safeLimit - baseOverhead - 8);
   const rawSpoken =
     typeof facts.spokenResult === 'string' && facts.spokenResult.length > 0 ? facts.spokenResult : 'Result truncated due to size limit.';
   fallback.spokenResult = truncateSurrogateSafe(rawSpoken, maxSpokenChars);
   // Final safety check in case JSON escaping (quotes/control chars) expanded length beyond safeLimit.
-  while (JSON.stringify(fallback).length > safeLimit && typeof fallback.spokenResult === 'string' && fallback.spokenResult.length > 16) {
-    fallback.spokenResult = truncateSurrogateSafe(fallback.spokenResult, Math.floor(fallback.spokenResult.length * 0.6));
+  while (JSON.stringify(fallback).length > safeLimit && typeof fallback.spokenResult === 'string' && fallback.spokenResult.length > 0) {
+    const current = fallback.spokenResult;
+    const nextLen = Math.floor(current.length * 0.6);
+    fallback.spokenResult = current.length > 16 ? truncateSurrogateSafe(current, nextLen) : sliceSurrogateSafe(current, nextLen);
   }
+  const shrinkKeyToFit = (key: 'handOffCallId' | 'kind' | 'scheduling' | 'status'): void => {
+    while (JSON.stringify(fallback).length > safeLimit && typeof fallback[key] === 'string') {
+      const current = fallback[key] as string;
+      const next = sliceSurrogateSafe(current, Math.floor(current.length * 0.6));
+      if (next.length === 0) {
+        delete fallback[key];
+        break;
+      }
+      fallback[key] = next;
+    }
+  };
+  shrinkKeyToFit('handOffCallId');
+  shrinkKeyToFit('kind');
+  shrinkKeyToFit('scheduling');
+  shrinkKeyToFit('status');
   return fallback;
 }
 

@@ -31,8 +31,16 @@ const BEARER_PATTERN = /\b(Bearer\s+)(?!\[REDACTED)[A-Za-z0-9._~+/=-]{6,}/gi;
 const AUTH_HEADER_PATTERN = /\b(authorization\s*:\s*(?:(?:bearer|basic|token|digest|apikey)\s+)?)(?!\[REDACTED)[^\r\n,;"'\s]+/gi;
 const API_KEY_HEADER_PATTERN = /\b(x-(?:goog-)?api-key\s*:\s*)(?!\[REDACTED)([^\s,;"']+)/gi;
 const JSON_AUTH_HEADER_PATTERN =
-  /("(?:authorization|proxy-authorization)"\s*:\s*"(?:(?:bearer|basic|token|digest|apikey)\s+)?)(?!\[REDACTED)((?:\\[\s\S]|[^"\\])+)"/gi;
-const JSON_API_KEY_HEADER_PATTERN = /("(?:x-(?:goog-)?api-key|api[_-]?key)"\s*:\s*")(?!\[REDACTED)((?:\\[\s\S]|[^"\\])+)"/gi;
+  /("(?:authorization|proxy-authorization)"\s*:\s*"(?!(?:(?:bearer|basic|token|digest|apikey)\s+)?\[REDACTED(?:_API_KEY)?\]")(?:(?:bearer|basic|token|digest|apikey)\s+)?)((?:\\[\s\S]|[^"\\])+)"/gi;
+const JSON_API_KEY_HEADER_PATTERN =
+  /("(?:x-(?:goog-)?api-key|api[_-]?key)"\s*:\s*")(?!\[REDACTED(?:_API_KEY)?\]")((?:\\[\s\S]|[^"\\])+)"/gi;
+const JSON_COOKIE_HEADER_PATTERN = /("(?:set-)?cookie"\s*:\s*")(?!\[(?:REDACTED(?:_API_KEY|_COOKIE)?|cookie)\]")((?:\\[\s\S]|[^"\\])+)"/gi;
+const ESCAPED_JSON_AUTH_HEADER_PATTERN =
+  /(\\"(?:authorization|proxy-authorization)\\"\s*:\s*\\"(?!(?:(?:bearer|basic|token|digest|apikey)\s+)?\[REDACTED(?:_API_KEY)?\]\\")(?:(?:bearer|basic|token|digest|apikey)\s+)?)((?:[^\\]|\\\\\\\\|\\\\\\"|\\\\(?![\\"])|\\(?![\\"]))+)\\"/gi;
+const ESCAPED_JSON_API_KEY_HEADER_PATTERN =
+  /(\\"(?:x-(?:goog-)?api-key|api[_-]?key)\\"\s*:\s*\\")(?!\[REDACTED(?:_API_KEY)?\]\\")((?:[^\\]|\\\\\\\\|\\\\\\"|\\\\(?![\\"])|\\(?![\\"]))+)\\"/gi;
+const ESCAPED_JSON_COOKIE_HEADER_PATTERN =
+  /(\\"(?:set-)?cookie\\"\s*:\s*\\")(?!\[(?:REDACTED(?:_API_KEY|_COOKIE)?|cookie)\]\\")((?:[^\\]|\\\\\\\\|\\\\\\"|\\\\(?![\\"])|\\(?![\\"]))+)\\"/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
 const PROVIDER_KEY_PREFIX_PATTERN =
   /\b(?:sk-ant-[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|sk-svcacct-[A-Za-z0-9_-]{16,}|sk-admin-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{20,})\b/g;
@@ -113,6 +121,10 @@ export function redactSecrets(text: string, secrets: readonly string[] = [], opt
   if (options.scrubPatterns === true) {
     output = output.replace(JSON_AUTH_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}"`);
     output = output.replace(JSON_API_KEY_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}"`);
+    output = output.replace(JSON_COOKIE_HEADER_PATTERN, `$1${REDACTED_COOKIE_MARKER}"`);
+    output = output.replace(ESCAPED_JSON_AUTH_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}\\"`);
+    output = output.replace(ESCAPED_JSON_API_KEY_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}\\"`);
+    output = output.replace(ESCAPED_JSON_COOKIE_HEADER_PATTERN, `$1${REDACTED_COOKIE_MARKER}\\"`);
     output = output.replace(AUTH_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}`);
     output = output.replace(BEARER_PATTERN, `$1${REDACTED_API_KEY_MARKER}`);
     output = output.replace(API_KEY_HEADER_PATTERN, `$1${REDACTED_API_KEY_MARKER}`);
@@ -305,7 +317,11 @@ export const TOOL_NOTES = Object.freeze({
   unnumberedHits(): ToolNote {
     return createToolNote(UNNUMBERED_HITS_NOTE);
   },
-  readSavedFile(): ToolNote {
+  readSavedFile(path?: string): ToolNote {
+    const trimmedPath = path?.trim();
+    if (trimmedPath) {
+      return createToolNote(`The full result is in the workspace file ${trimmedPath}; read any part with file_read(path, offset).`);
+    }
     return createToolNote('The full result is in the workspace file named in the result; read any part with file_read(path, offset).');
   },
   explorationNudge(): ToolNote {

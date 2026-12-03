@@ -238,6 +238,19 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   // Locate core DOM anchors.
   const goldRingEl = doc.getElementById('gold-ring') ?? doc.createElement('span');
   const conversationListEl = doc.getElementById('conversation-list') ?? doc.createElement('section');
+  const conversationListAnchor = doc.createComment('wk-conversation-list-anchor');
+  const detachConversationList = (): void => {
+    conversationListEl.hidden = true;
+    if (conversationListEl.parentNode) {
+      conversationListEl.replaceWith(conversationListAnchor);
+    }
+  };
+  const restoreConversationList = (): void => {
+    if (conversationListAnchor.parentNode) {
+      conversationListAnchor.replaceWith(conversationListEl);
+    }
+    conversationListEl.hidden = false;
+  };
   const statusEl = doc.getElementById('status');
   const emptyStateEl = doc.getElementById('empty-state');
   const messagesSlotEl = doc.getElementById('messages-slot') ?? doc.createElement('div');
@@ -552,6 +565,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
         // Render ToolRows
         let renderedSummaryMarkdown = '';
+        const hasWireExchanges = Array.isArray(task.wireExchanges) && task.wireExchanges.length > 0;
         if (Array.isArray(task.steps) && task.steps.length > 0) {
           for (const step of task.steps) {
             const row = createToolRowElement(
@@ -559,7 +573,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               {
                 developerMode: devMode,
                 isActive: false,
-                onInspectWire: devMode ? () => wireModal.open(task.wireExchanges ?? []) : undefined
+                onInspectWire: devMode && hasWireExchanges ? () => wireModal.open(task.wireExchanges ?? []) : undefined
               },
               doc
             );
@@ -685,8 +699,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   void startReadAloud(txt, title);
                 },
                 onReport: target => reportDialog.open(target),
-                onInspectWire: devMode ? () => wireModal.open(task.wireExchanges ?? []) : undefined,
-                onExportTask: devMode ? () => taskExportDialog.open(task.id) : undefined
+                onInspectWire: devMode && hasWireExchanges ? () => wireModal.open(task.wireExchanges ?? []) : undefined,
+                onExportTask: devMode && hasWireExchanges ? () => taskExportDialog.open(task.id) : undefined
               },
               doc
             );
@@ -709,10 +723,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   // Task export confirmation dialog
   const taskExportDialog = mountTaskExportDialog(taskExportEl, {
     onConfirmExport: async taskId => {
-      const res = await sendSidePanelMessage<{ json?: string; document?: unknown }>('exportTask', { taskId }, chromeApi);
+      const res = await sendSidePanelMessage<{ filename?: string; json?: string; document?: unknown }>('exportTask', { taskId }, chromeApi);
       if (res.success && res.data) {
         const jsonText = typeof res.data.json === 'string' ? res.data.json : JSON.stringify(res.data.document ?? res.data, null, 2);
-        const filename = `wukongmind-task-${taskId}.json`;
+        const filename = typeof res.data.filename === 'string' && res.data.filename ? res.data.filename : `wukongmind-task-${taskId}.json`;
         if (opts.triggerDownloadFn) {
           opts.triggerDownloadFn(filename, jsonText);
         } else {
@@ -724,6 +738,14 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // ToolTrialDialog + SiteInspectorView
   const toolTrialDialog = mountToolTrialDialog(toolTrialEl, {
+    onOpenChange: open => {
+      siteInspectorDrawerEl.inert = open;
+      if (open) {
+        siteInspectorDrawerEl.setAttribute('aria-hidden', 'true');
+      } else {
+        siteInspectorDrawerEl.removeAttribute('aria-hidden');
+      }
+    },
     onRunTrial: async (toolName, args, checkShape) => {
       const tabId = await getTabId();
       const res = await sendSidePanelMessage<ToolTrialResult>(
@@ -842,9 +864,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   // HistoryView & deferred 8s Undo deletion for Saved Answers / Conversations
   const historyView = mountHistoryView(historyDrawerEl, {
     onClose: () => {
+      restoreConversationList();
       historyBtn?.focus();
     },
     onOpenConversation: convo => {
+      restoreConversationList();
       activeConversationId = convo.id;
       stoppedExplicitly = false;
       turns.length = 0;
@@ -966,11 +990,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           return;
         }
         if (repairRes.success && repairRes.data?.repairContext) {
-          finalPrompt = repairRes.data.repairContext.prompt;
-          repairTargetPayload = repairRes.data.repairContext.target;
+          const repairCtx = repairRes.data.repairContext;
+          finalPrompt = repairCtx.contextText ? `${repairCtx.prompt}\n\n${repairCtx.contextText}` : repairCtx.prompt;
+          repairTargetPayload = repairCtx.target;
           pendingRepairInfo = {
-            scriptId: repairRes.data.repairContext.target.scriptId,
-            preRepairVersion: repairRes.data.repairContext.target.preRepairVersion
+            scriptId: repairCtx.target.scriptId,
+            preRepairVersion: repairCtx.target.preRepairVersion
           };
         }
       }
@@ -984,6 +1009,37 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         return;
       }
 
+      // P9: Refresh bound tab's live pageContext before each turn so <page_context> reflects recent navigations.
+      const freshCtxRes = await sendSidePanelMessage<PageContext & { adapter?: string | null }>(
+        'getPageContext',
+        tabId !== undefined ? { tabId } : {},
+        chromeApi
+      );
+      if (activeStartAttempt !== attemptId) {
+        return;
+      }
+      if (freshCtxRes.success && freshCtxRes.data) {
+        pageContext = freshCtxRes.data;
+      }
+
+      // P18: Collect recent finished voice transcript turns since the last Agent task turn.
+      const voiceContextLines: string[] = [];
+      let lastTaskTurnIdx = -1;
+      for (let i = turns.length - 1; i >= 0; i -= 1) {
+        if (turns[i]?.kind === 'task') {
+          lastTaskTurnIdx = i;
+          break;
+        }
+      }
+      for (let i = lastTaskTurnIdx + 1; i < turns.length; i += 1) {
+        const turn = turns[i];
+        const voiceText = typeof turn?.text === 'string' ? turn.text.trim() : '';
+        if (turn?.kind === 'voice' && turn.id.startsWith('voice-') && voiceText) {
+          const speakerLabel = turn.speaker === 'user' ? 'User (voice)' : 'Assistant (voice)';
+          voiceContextLines.push(`${speakerLabel}: ${voiceText}`);
+        }
+      }
+
       const clientRequestId = typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `req_${Date.now()}`;
 
       const res = await sendSidePanelMessage<{ taskId: string; task: StoredTaskRecord; summary: AgentRunSummary }>(
@@ -994,6 +1050,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(activeConversationId ? { conversationId: activeConversationId } : {}),
           ...(tabId !== undefined ? { tabId } : {}),
           ...(pageContext ? { pageContext } : {}),
+          ...(voiceContextLines.length > 0 ? { voiceContextLines } : {}),
           ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
         },
         chromeApi
@@ -1309,7 +1366,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(pageContext?.title ? { title: pageContext.title } : {}),
           ...(pageContext?.siteId ? { siteId: pageContext.siteId } : {}),
           ...(pageContext?.siteUrl ? { siteUrl: pageContext.siteUrl } : {}),
-          ...(pageContext?.topicId ? { topicId: pageContext.topicId } : {})
+          ...(pageContext?.topicId !== undefined ? { topicId: pageContext.topicId } : {})
         },
         chromeApi
       );
@@ -1604,7 +1661,23 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   overflowMenuEl.addEventListener('toggle', onOverflowToggle);
 
   // Header button listeners
+  // Native popover="auto" light-dismisses on pointerdown before click fires on the trigger button.
+  // Record open state on pointerdown so clicking This page while open cleanly closes it instead of re-opening.
+  let suppressNextThisPageOpen = false;
+  const onThisPagePointerDown = (): void => {
+    suppressNextThisPageOpen = thisPagePopover.isOpen();
+  };
+  const onThisPagePointerCancelOrBlur = (): void => {
+    suppressNextThisPageOpen = false;
+  };
   const onThisPageClick = (): void => {
+    if (suppressNextThisPageOpen) {
+      suppressNextThisPageOpen = false;
+      if (thisPagePopover.isOpen()) {
+        thisPagePopover.close();
+      }
+      return;
+    }
     void (async () => {
       await refreshPageData();
       thisPagePopover.toggle(thisPageBtn);
@@ -1621,6 +1694,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
       watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
+      detachConversationList();
       historyView.open(
         {
           savedAnswers: savedAnswersCache,
@@ -1640,6 +1714,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     toggleOverflowMenu();
   };
 
+  thisPageBtn?.addEventListener('pointerdown', onThisPagePointerDown);
+  thisPageBtn?.addEventListener('pointercancel', onThisPagePointerCancelOrBlur);
+  thisPageBtn?.addEventListener('blur', onThisPagePointerCancelOrBlur);
   thisPageBtn?.addEventListener('click', onThisPageClick);
   historyBtn?.addEventListener('click', onHistoryClick);
   settingsBtn?.addEventListener('click', onSettingsClick);
@@ -1907,7 +1984,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       case 'scriptImportRequested': {
         const url = typeof message.url === 'string' ? message.url : '';
-        if (url) {
+        if (isPlainRecord(message.preview)) {
+          hasPendingGate = true;
+          scriptReviewSheet.showImportPreview(message.preview as unknown as ScriptImportPreview);
+          syncRingAndComposer();
+        } else if (url) {
           void (async () => {
             const previewRes = await sendSidePanelMessage<{ preview: ScriptImportPreview }>('previewScriptImport', { url }, chromeApi);
             if (previewRes.success && previewRes.data?.preview) {
@@ -2055,6 +2136,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     siteInspectorView.dispose();
     void voiceController.dispose();
 
+    restoreConversationList();
+    thisPageBtn?.removeEventListener('pointerdown', onThisPagePointerDown);
+    thisPageBtn?.removeEventListener('pointercancel', onThisPagePointerCancelOrBlur);
+    thisPageBtn?.removeEventListener('blur', onThisPagePointerCancelOrBlur);
     thisPageBtn?.removeEventListener('click', onThisPageClick);
     historyBtn?.removeEventListener('click', onHistoryClick);
     settingsBtn?.removeEventListener('click', onSettingsClick);

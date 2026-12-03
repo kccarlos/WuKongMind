@@ -6,6 +6,7 @@ import {
   askAndWaitForDone,
   askInSidePanel,
   assertNoHarnessErrors,
+  getToolMessagesFromRequest,
   putIdbRecord,
   readIdbStore,
   routeExternalForumHostToMock,
@@ -143,10 +144,10 @@ test.describe('F12 — Outside-Page & Workspace Tools (navigate, reload_page, ta
       expect(recorded).toBeDefined();
       expect(recorded?.body).toBe('{"probe":1}');
 
-      const req2 = suite.ai.requests[1]?.body ?? '';
-      expect(req2).toContain('<untrusted_web_content tool="http_request">');
-      expect(req2).toContain('alpha');
-      expect(req2).toContain('beta');
+      const req2Tools = getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n');
+      expect(req2Tools).toContain('<untrusted_web_content tool="http_request">');
+      expect(req2Tools).toContain('alpha');
+      expect(req2Tools).toContain('beta');
 
       const auditRows = await readIdbStore<{ kind?: string; url?: string }>(sp, 'auditLog');
       expect(auditRows.some(e => e.kind === 'fetch' && String(e.url ?? '').includes('/api/spa-data'))).toBe(true);
@@ -160,7 +161,8 @@ test.describe('F12 — Outside-Page & Workspace Tools (navigate, reload_page, ta
   test('T1-F12-04: cookies_get confirmation gate and safe value redaction when agentShareCookieValues is OFF', async () => {
     const harness = await launchExtensionContext({
       dismissOnboarding: true,
-      extraHostPermissions: ['http://127.0.0.1/*']
+      extraHostPermissions: ['http://127.0.0.1/*'],
+      extraPermissions: ['cookies']
     });
     try {
       await seedConfiguredAgent(harness, suite, {
@@ -281,13 +283,13 @@ test.describe('F13 — Forum Tool Wrappers (search_forum, search_comments, list_
       expect(suite.forum.requests.some(r => r.pathname === '/latest.json')).toBe(true);
       expect(suite.forum.requests.some(r => r.pathname === '/t/101.json')).toBe(true);
 
-      const req2 = suite.ai.requests[1]?.body ?? '';
-      expect(req2).toContain('<untrusted_web_content tool="search_forum">');
-      expect(req2).toContain('<untrusted_web_content tool="list_latest">');
-      expect(req2).toContain('<untrusted_web_content tool="read_topic">');
-      expect(req2).toContain('Mock Discourse Discussion on Caching');
-      expect(req2).toContain('MV3 User Scripts Isolation Tips');
-      expect(req2).toContain('Tool note (from WukongMind, trusted):');
+      const req2Tools = getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n');
+      expect(req2Tools).toContain('<untrusted_web_content tool="search_forum">');
+      expect(req2Tools).toContain('<untrusted_web_content tool="list_latest">');
+      expect(req2Tools).toContain('<untrusted_web_content tool="read_topic">');
+      expect(req2Tools).toContain('Mock Discourse Discussion on Caching');
+      expect(req2Tools).toContain('MV3 User Scripts Isolation Tips');
+      expect(req2Tools).toContain('Tool note (from WukongMind, trusted):');
       expect(await sidepanelLocators(sp).toolRows.count()).toBeGreaterThanOrEqual(3);
       assertNoHarnessErrors(harness);
     } finally {

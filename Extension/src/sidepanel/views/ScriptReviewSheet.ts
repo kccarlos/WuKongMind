@@ -49,6 +49,7 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
 
   let activeMode: { kind: 'approval'; requestId: string } | { kind: 'import'; url: string; existingScriptId?: string } | null = null;
   let settled = false;
+  let openGeneration = 0;
 
   const openNativeDialog = (): void => {
     if (dialog.open) {
@@ -84,20 +85,33 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
       return;
     }
     settled = true;
+    openGeneration += 1;
     const mode = activeMode;
     activeMode = null;
     closeNativeDialog();
-    if (mode.kind === 'approval') {
-      void callbacks.onDecision({ kind: 'approval', requestId: mode.requestId, approved: false, turnOn: false });
-    } else {
-      void callbacks.onDecision({
-        kind: 'import',
-        url: mode.url,
-        ...(mode.existingScriptId ? { existingScriptId: mode.existingScriptId } : {}),
-        confirmed: false,
-        enable: false
-      });
+    const decision: ScriptReviewDecision =
+      mode.kind === 'approval'
+        ? { kind: 'approval', requestId: mode.requestId, approved: false, turnOn: false }
+        : {
+            kind: 'import',
+            url: mode.url,
+            ...(mode.existingScriptId ? { existingScriptId: mode.existingScriptId } : {}),
+            confirmed: false,
+            enable: false
+          };
+    let decisionPromise: Promise<void> | void;
+    try {
+      decisionPromise = callbacks.onDecision(decision);
+    } catch {
+      return;
     }
+    void (async () => {
+      try {
+        await decisionPromise;
+      } catch {
+        // Handled by caller; swallow here to prevent unhandledRejection.
+      }
+    })();
   };
 
   const onCancel = (event: Event): void => {
@@ -321,6 +335,7 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
   };
 
   const showApproval = (request: ScriptApprovalRequest): void => {
+    openGeneration += 1;
     activeMode = { kind: 'approval', requestId: request.requestId };
     settled = false;
 
@@ -330,14 +345,48 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
       }
       settled = true;
       activeMode = null;
-      closeNativeDialog();
-      void callbacks.onDecision({ kind: 'approval', requestId: request.requestId, approved, turnOn });
+      const gen = openGeneration;
+      for (const btn of dialog.querySelectorAll('button')) {
+        btn.disabled = true;
+      }
+      let decisionPromise: Promise<void> | void;
+      try {
+        decisionPromise = callbacks.onDecision({ kind: 'approval', requestId: request.requestId, approved, turnOn });
+      } catch {
+        if (openGeneration === gen) {
+          closeNativeDialog();
+        }
+        return;
+      }
+      void (async () => {
+        try {
+          await decisionPromise;
+        } catch {
+          // Handled by caller; prevent unhandledRejection.
+        } finally {
+          if (openGeneration === gen) {
+            closeNativeDialog();
+          }
+        }
+      })();
     };
 
     const codeParts = [request.js, request.css ? `/* CSS */\n${request.css}` : ''].filter(Boolean);
 
+    const isUpdate = request.mode === 'update';
+    const buttons = isUpdate
+      ? ([
+          { label: t('common.cancel'), variant: 'secondary', onClick: () => resolveApproval(false, false) },
+          { label: t('scriptReview.approveUpdate'), variant: 'primary', onClick: () => resolveApproval(true, true) }
+        ] as const)
+      : ([
+          { label: t('common.cancel'), variant: 'secondary', onClick: () => resolveApproval(false, false) },
+          { label: t('scriptReview.addKeepOff'), variant: 'secondary', onClick: () => resolveApproval(true, false) },
+          { label: t('scriptReview.addAndTurnOn'), variant: 'primary', onClick: () => resolveApproval(true, true) }
+        ] as const);
+
     renderCommonBody({
-      title: request.mode === 'update' ? t('scriptReview.titleUpdate') : t('scriptReview.titleAgent'),
+      title: isUpdate ? t('scriptReview.titleUpdate') : t('scriptReview.titleAgent'),
       scriptName: request.name,
       sourceText: request.sourceHost || 'Agent',
       matchRules: request.matchRules,
@@ -347,19 +396,12 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
       requires: request.requireSizes ?? [],
       extraWarnings: request.warnings,
       codeText: codeParts.join('\n\n'),
-      buttons: [
-        { label: t('common.cancel'), variant: 'secondary', onClick: () => resolveApproval(false, false) },
-        { label: t('scriptReview.addKeepOff'), variant: 'secondary', onClick: () => resolveApproval(true, false) },
-        {
-          label: request.mode === 'update' ? t('scriptReview.save') : t('scriptReview.addAndTurnOn'),
-          variant: 'primary',
-          onClick: () => resolveApproval(true, true)
-        }
-      ]
+      buttons
     });
   };
 
   const showImportPreview = (preview: ScriptImportPreview): void => {
+    openGeneration += 1;
     activeMode = {
       kind: 'import',
       url: preview.installUrl,
@@ -373,14 +415,36 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
       }
       settled = true;
       activeMode = null;
-      closeNativeDialog();
-      void callbacks.onDecision({
-        kind: 'import',
-        url: preview.installUrl,
-        ...(preview.existingScriptId ? { existingScriptId: preview.existingScriptId } : {}),
-        confirmed,
-        enable
-      });
+      const gen = openGeneration;
+      for (const btn of dialog.querySelectorAll('button')) {
+        btn.disabled = true;
+      }
+      let decisionPromise: Promise<void> | void;
+      try {
+        decisionPromise = callbacks.onDecision({
+          kind: 'import',
+          url: preview.installUrl,
+          ...(preview.existingScriptId ? { existingScriptId: preview.existingScriptId } : {}),
+          confirmed,
+          enable
+        });
+      } catch {
+        if (openGeneration === gen) {
+          closeNativeDialog();
+        }
+        return;
+      }
+      void (async () => {
+        try {
+          await decisionPromise;
+        } catch {
+          // Handled by caller; prevent unhandledRejection.
+        } finally {
+          if (openGeneration === gen) {
+            closeNativeDialog();
+          }
+        }
+      })();
     };
 
     const unsupportedGrants = preview.unsupportedItems.filter(item => item.kind === 'grant').map(item => item.value);
@@ -426,12 +490,16 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
     showApproval,
     showImportPreview,
     close() {
+      openGeneration += 1;
       activeMode = null;
       settled = true;
       closeNativeDialog();
     },
     isOpen: () => dialog.open || dialog.hasAttribute('open'),
     dispose() {
+      openGeneration += 1;
+      activeMode = null;
+      settled = true;
       dialog.removeEventListener('cancel', onCancel);
     }
   };

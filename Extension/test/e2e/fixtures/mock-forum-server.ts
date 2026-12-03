@@ -1,5 +1,10 @@
-import { type ServerResponse, createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { type IncomingMessage, type ServerResponse, createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { type AddressInfo, type Socket, createServer as createNetServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   type RecordedRequest,
   closeHttpServerCleanly,
@@ -8,6 +13,52 @@ import {
   parseJsonSafe,
   readRequestBody
 } from './mock-web-server';
+
+interface CachedSelfSignedCert {
+  readonly key: string;
+  readonly cert: string;
+}
+
+let cachedSelfSignedCert: CachedSelfSignedCert | null = null;
+
+function getMockForumTlsCert(): CachedSelfSignedCert {
+  if (cachedSelfSignedCert) {
+    return cachedSelfSignedCert;
+  }
+  const certDir = mkdtempSync(join(tmpdir(), 'wk-mock-forum-cert-'));
+  try {
+    const keyPath = join(certDir, 'key.pem');
+    const certPath = join(certDir, 'cert.pem');
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        keyPath,
+        '-out',
+        certPath,
+        '-days',
+        '2',
+        '-subj',
+        '/CN=localhost',
+        '-addext',
+        'subjectAltName=DNS:www.reddit.com,DNS:old.reddit.com,DNS:hn.algolia.com,DNS:news.ycombinator.com,DNS:localhost,IP:127.0.0.1'
+      ],
+      { stdio: 'ignore' }
+    );
+    cachedSelfSignedCert = {
+      key: readFileSync(keyPath, 'utf8'),
+      cert: readFileSync(certPath, 'utf8')
+    };
+    return cachedSelfSignedCert;
+  } finally {
+    rmSync(certDir, { recursive: true, force: true });
+  }
+}
 
 export interface ForumFaultRule {
   readonly pathPattern: RegExp | string;
@@ -438,9 +489,11 @@ export async function startMockForumServer(): Promise<MockForumServer> {
     return false;
   };
 
-  const server = createServer(async (req, res) => {
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const rawUrl = req.url ?? '/';
-    const parsedUrl = new URL(rawUrl, origin || 'http://127.0.0.1');
+    const isTls = Boolean((req.socket as { encrypted?: boolean }).encrypted);
+    const fallbackOrigin = origin ? (isTls ? origin.replace(/^http:/, 'https:') : origin) : `${isTls ? 'https' : 'http'}://127.0.0.1`;
+    const parsedUrl = new URL(rawUrl, fallbackOrigin);
     const pathname = parsedUrl.pathname;
     const body = await readRequestBody(req);
 
@@ -857,7 +910,7 @@ export async function startMockForumServer(): Promise<MockForumServer> {
       return;
     }
 
-    if (pathname === '/new.json' || /^\/r\/[^/]+\/new\.json$/i.test(pathname)) {
+    if (/^\/(?:new|hot|top|rising)\.json$/i.test(pathname) || /^\/r\/[^/]+\/(?:new|hot|top|rising)\.json$/i.test(pathname)) {
       if (checkRedditGate(res)) {
         return;
       }
@@ -876,17 +929,48 @@ export async function startMockForumServer(): Promise<MockForumServer> {
     }
 
     sendJson(res, 404, { error: `Mock forum route not found: ${pathname}` });
+  };
+
+  const tlsCert = getMockForumTlsCert();
+  const httpServer = createHttpServer((req, res) => {
+    void handleRequest(req, res);
+  });
+  const httpsServer = createHttpsServer(tlsCert, (req, res) => {
+    void handleRequest(req, res);
+  });
+  const activeSockets = new Set<Socket>();
+
+  const tcpServer = createNetServer(socket => {
+    activeSockets.add(socket);
+    socket.once('close', () => {
+      activeSockets.delete(socket);
+    });
+    socket.on('error', () => {
+      // Ignore transient client disconnects during test teardown.
+    });
+    socket.once('readable', () => {
+      const firstByte = socket.read(1) as Buffer | null;
+      if (!firstByte || firstByte.length === 0) {
+        return;
+      }
+      socket.unshift(firstByte);
+      if (firstByte[0] === 0x16) {
+        httpsServer.emit('connection', socket);
+      } else {
+        httpServer.emit('connection', socket);
+      }
+    });
   });
 
   await new Promise<void>((resolveListen, rejectListen) => {
-    server.once('error', rejectListen);
-    server.listen(0, '127.0.0.1', () => {
-      server.removeListener('error', rejectListen);
+    tcpServer.once('error', rejectListen);
+    tcpServer.listen(0, '127.0.0.1', () => {
+      tcpServer.removeListener('error', rejectListen);
       resolveListen();
     });
   });
 
-  const address = server.address() as AddressInfo;
+  const address = tcpServer.address() as AddressInfo;
   const port = address.port;
   origin = `http://127.0.0.1:${port}`;
 
@@ -917,7 +1001,31 @@ export async function startMockForumServer(): Promise<MockForumServer> {
       responseDelayMs = 0;
     },
     async close(): Promise<void> {
-      await closeHttpServerCleanly(server);
+      for (const socket of activeSockets) {
+        socket.destroy();
+      }
+      activeSockets.clear();
+      httpServer.closeIdleConnections?.();
+      httpServer.closeAllConnections?.();
+      httpsServer.closeIdleConnections?.();
+      httpsServer.closeAllConnections?.();
+      await Promise.all([
+        new Promise<void>((resolveClose, rejectClose) => {
+          if (!tcpServer.listening) {
+            resolveClose();
+            return;
+          }
+          tcpServer.close(err => {
+            if (err && (err as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') {
+              rejectClose(err);
+            } else {
+              resolveClose();
+            }
+          });
+        }),
+        closeHttpServerCleanly(httpServer),
+        closeHttpServerCleanly(httpsServer)
+      ]);
     }
   };
 }

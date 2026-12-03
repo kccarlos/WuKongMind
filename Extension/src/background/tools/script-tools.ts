@@ -5,6 +5,7 @@ import {
   buildScriptWorldId,
   createEmptyMetadata,
   isBroadEverySiteRule,
+  KNOWN_UNSUPPORTED_GM_GRANTS,
   parseMatchPattern,
   replaceMetadataLines,
   type ScriptApprovalDecision,
@@ -99,7 +100,7 @@ function validateScriptParameters(input: {
   matchRules?: readonly string[];
   grants?: readonly string[];
   connectHosts?: readonly string[];
-}): { matchRules?: string[]; grants?: string[]; connectHosts?: string[] } {
+}): { matchRules?: string[]; grants?: string[]; unsupportedGrants?: string[]; connectHosts?: string[] } {
   let matchRules: string[] | undefined;
   if (input.matchRules !== undefined) {
     matchRules = input.matchRules.map(r => r.trim()).filter(Boolean);
@@ -112,20 +113,27 @@ function validateScriptParameters(input: {
   }
 
   let grants: string[] | undefined;
+  let unsupportedGrants: string[] | undefined;
   if (input.grants !== undefined) {
     grants = [];
+    unsupportedGrants = [];
     const seen = new Set<string>();
     for (const raw of input.grants) {
       const trimmed = raw.trim();
       if (!trimmed || trimmed.toLowerCase() === 'none') {
         continue;
       }
-      if (!SUPPORTED_GM_GRANTS.has(trimmed)) {
+      const isSupported = SUPPORTED_GM_GRANTS.has(trimmed);
+      const isKnownUnsupported = KNOWN_UNSUPPORTED_GM_GRANTS.has(trimmed);
+      if (!isSupported && !isKnownUnsupported) {
         throw new Error(`${trimmed} is not supported in WukongMind`);
       }
       if (!seen.has(trimmed)) {
         seen.add(trimmed);
         grants.push(trimmed);
+        if (!isSupported) {
+          unsupportedGrants.push(trimmed);
+        }
       }
     }
   }
@@ -146,7 +154,7 @@ function validateScriptParameters(input: {
     }
   }
 
-  return { matchRules, grants, connectHosts };
+  return { matchRules, grants, unsupportedGrants, connectHosts };
 }
 
 function buildApprovalWarnings(candidate: {
@@ -255,8 +263,27 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
         const environment = (readOptionalString(args, 'environment') ?? 'isolated') as ScriptExecutionEnvironment;
         const confirmChange = readOptionalBoolean(args, 'confirm_change') ?? false;
         const provides = parseSiteSlots(readOptionalStringArray(args, 'provides')) ?? [];
-        const threadMatch = readOptionalString(args, 'thread_match');
-        const listMatch = readOptionalString(args, 'list_match');
+        const parseMatchList = (key: string): string[] | undefined => {
+          if (!Object.hasOwn(args, key) || args[key] === undefined) {
+            return undefined;
+          }
+          const rawVal = args[key];
+          if (Array.isArray(rawVal)) {
+            return rawVal
+              .filter((v): v is string => typeof v === 'string')
+              .map(v => v.trim())
+              .filter(Boolean);
+          }
+          if (typeof rawVal === 'string') {
+            return rawVal
+              .split(/\r?\n/)
+              .map(v => v.trim())
+              .filter(Boolean);
+          }
+          return undefined;
+        };
+        const threadMatches = parseMatchList('thread_match') ?? [];
+        const listMatches = parseMatchList('list_match') ?? [];
         const testUrls = readOptionalStringArray(args, 'test_urls') ?? [];
 
         const validated = validateScriptParameters({
@@ -266,9 +293,8 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
         });
         const matchRules = validated.matchRules ?? [];
         const grants = validated.grants ?? [];
+        const unsupportedGrants = validated.unsupportedGrants ?? [];
         const connectHosts = validated.connectHosts ?? [];
-        const threadMatches = threadMatch ? [threadMatch.trim()] : [];
-        const listMatches = listMatch ? [listMatch.trim()] : [];
 
         const nowIso = new Date().toISOString();
         const draftSlug =
@@ -309,7 +335,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
               matchRules,
               grants,
               connectHosts,
-              unsupportedGrants: [],
+              unsupportedGrants,
               provides,
               js,
               css,
@@ -581,8 +607,27 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
         const rawGrants = readOptionalStringArray(args, 'grants');
         const rawConnect = readOptionalStringArray(args, 'connect');
         const provides = parseSiteSlots(readOptionalStringArray(args, 'provides'));
-        const threadMatch = readOptionalString(args, 'thread_match');
-        const listMatch = readOptionalString(args, 'list_match');
+        const parseUpdateMatchList = (key: string): string[] | undefined => {
+          if (!Object.hasOwn(args, key) || args[key] === undefined) {
+            return undefined;
+          }
+          const rawVal = args[key];
+          if (Array.isArray(rawVal)) {
+            return rawVal
+              .filter((v): v is string => typeof v === 'string')
+              .map(v => v.trim())
+              .filter(Boolean);
+          }
+          if (typeof rawVal === 'string') {
+            return rawVal
+              .split(/\r?\n/)
+              .map(v => v.trim())
+              .filter(Boolean);
+          }
+          return undefined;
+        };
+        const threadMatches = parseUpdateMatchList('thread_match');
+        const listMatches = parseUpdateMatchList('list_match');
         const testUrls = readOptionalStringArray(args, 'test_urls');
 
         const hasMutableField =
@@ -596,8 +641,8 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
           || rawGrants !== undefined
           || rawConnect !== undefined
           || provides !== undefined
-          || threadMatch !== undefined
-          || listMatch !== undefined
+          || threadMatches !== undefined
+          || listMatches !== undefined
           || testUrls !== undefined;
         if (!hasMutableField) {
           return {
@@ -637,8 +682,8 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
           ...(validated.grants !== undefined ? { grants: validated.grants } : {}),
           ...(validated.connectHosts !== undefined ? { connectHosts: validated.connectHosts } : {}),
           ...(provides !== undefined ? { provides } : {}),
-          ...(threadMatch !== undefined ? { threadMatches: [threadMatch.trim()] } : {}),
-          ...(listMatch !== undefined ? { listMatches: [listMatch.trim()] } : {}),
+          ...(threadMatches !== undefined ? { threadMatches } : {}),
+          ...(listMatches !== undefined ? { listMatches } : {}),
           ...(testUrls !== undefined ? { testUrls } : {}),
           origin: { kind: 'changed-by-agent' } as const
         };
@@ -680,7 +725,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
               matchRules: candidate.matchRules,
               grants: candidate.metadata.grants,
               connectHosts: candidate.metadata.connectHosts,
-              unsupportedGrants: [],
+              unsupportedGrants: candidate.metadata.grants.filter(g => !SUPPORTED_GM_GRANTS.has(g)),
               provides: candidate.metadata.provides,
               js: candidate.js,
               css: candidate.css,

@@ -846,6 +846,8 @@ export async function listOpenAICompatModels(
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const knownSecrets = collectCredentialSecrets(credentials, options.knownSecrets);
   const baseUrl = normalizeOpenAIBaseUrl(providerId, credentials.baseUrl);
+  const isDefaultOpenAIEndpoint =
+    providerId === 'openai' && baseUrl.toLowerCase() === PROVIDER_DEFAULTS.openai.defaultBaseUrl.replace(/\/+$/, '').toLowerCase();
   const url = `${baseUrl}/models`;
   const headers = buildOpenAICompatHeaders(providerId, credentials, false);
   const combined = createCombinedAbortSignal(options.signal, options.timeoutMs);
@@ -895,7 +897,7 @@ export async function listOpenAICompatModels(
         continue;
       }
 
-      if (providerId === 'openai') {
+      if (isDefaultOpenAIEndpoint) {
         if (!/^(?:gpt-|o\d|chatgpt-)/i.test(id) || /instruct/i.test(id)) {
           continue;
         }

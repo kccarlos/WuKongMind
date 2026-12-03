@@ -90,9 +90,41 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   form.appendChild(actions);
   container.replaceChildren(form);
 
+  const STOP_SWAP_GUARD_MS = 300;
+
   let working = false;
   let blocked = false;
   let submitLock = false;
+  let pendingTrustedSendClick = false;
+  let pendingClickResetTimer: ReturnType<typeof setTimeout> | null = null;
+  let stopGuardActive = false;
+  let stopGuardTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearPendingClickReset = (): void => {
+    if (pendingClickResetTimer !== null) {
+      clearTimeout(pendingClickResetTimer);
+      pendingClickResetTimer = null;
+    }
+    pendingTrustedSendClick = false;
+  };
+
+  const clearStopGuard = (): void => {
+    if (stopGuardTimer !== null) {
+      clearTimeout(stopGuardTimer);
+      stopGuardTimer = null;
+    }
+    stopGuardActive = false;
+  };
+
+  const armStopSwapGuard = (): void => {
+    clearStopGuard();
+    stopGuardActive = true;
+    stopGuardTimer = setTimeout(() => {
+      stopGuardTimer = null;
+      stopGuardActive = false;
+      syncControlState();
+    }, STOP_SWAP_GUARD_MS);
+  };
 
   const autoResize = (): void => {
     input.style.blockSize = 'auto';
@@ -102,21 +134,53 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
 
   const syncControlState = (): void => {
     stopButton.hidden = !working;
+    stopButton.disabled = stopGuardActive;
     sendButton.hidden = working;
     sendButton.disabled = blocked || submitLock || working;
     micButton.disabled = blocked;
   };
 
+  const markTrustedSendPointer = (): void => {
+    pendingTrustedSendClick = true;
+    if (pendingClickResetTimer !== null) {
+      clearTimeout(pendingClickResetTimer);
+    }
+    // Use a macrotask (not microtask): Chromium runs a microtask checkpoint after click listeners
+    // BEFORE dispatching the button's default form `submit` event in the same task.
+    pendingClickResetTimer = setTimeout(() => {
+      pendingClickResetTimer = null;
+      pendingTrustedSendClick = false;
+    }, 0);
+  };
+
+  const onSendPointerDown = (event: Event): void => {
+    if (event.isTrusted) {
+      markTrustedSendPointer();
+    }
+  };
+
+  const onSendClick = (event: Event): void => {
+    if (event.isTrusted) {
+      markTrustedSendPointer();
+    }
+  };
+
   const attemptSubmit = (): void => {
     // Synchronous guard BEFORE any await prevents duplicate-run race on rapid double-clicks (T2-F21-05).
     if (submitLock || working || blocked) {
+      clearPendingClickReset();
       return;
     }
     const text = input.value.trim();
     if (!text) {
+      clearPendingClickReset();
       return;
     }
     submitLock = true;
+    if (pendingTrustedSendClick) {
+      clearPendingClickReset();
+      armStopSwapGuard();
+    }
     input.value = '';
     autoResize();
     callbacks.onInputChange?.('');
@@ -128,6 +192,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
       } finally {
         if (!working) {
           submitLock = false;
+          clearStopGuard();
           syncControlState();
         }
       }
@@ -156,7 +221,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   };
 
   const onStopClick = (): void => {
-    if (!working) {
+    if (!working || stopButton.disabled) {
       return;
     }
     void (async () => {
@@ -184,6 +249,8 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   form.addEventListener('submit', onFormSubmit);
   input.addEventListener('keydown', onKeyDown);
   input.addEventListener('input', onInput);
+  sendButton.addEventListener('pointerdown', onSendPointerDown);
+  sendButton.addEventListener('click', onSendClick);
   stopButton.addEventListener('click', onStopClick);
   micButton.addEventListener('click', onMicButtonClick);
 
@@ -219,6 +286,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
       working = nextWorking;
       if (!nextWorking) {
         submitLock = false;
+        clearStopGuard();
       }
       syncControlState();
     },
@@ -263,9 +331,13 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
       stopButton.setAttribute('title', t('sidepanel.composer.stop'));
     },
     dispose() {
+      clearStopGuard();
+      clearPendingClickReset();
       form.removeEventListener('submit', onFormSubmit);
       input.removeEventListener('keydown', onKeyDown);
       input.removeEventListener('input', onInput);
+      sendButton.removeEventListener('pointerdown', onSendPointerDown);
+      sendButton.removeEventListener('click', onSendClick);
       stopButton.removeEventListener('click', onStopClick);
       micButton.removeEventListener('click', onMicButtonClick);
       resizeObserver?.disconnect();

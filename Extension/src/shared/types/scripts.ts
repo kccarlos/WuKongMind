@@ -18,6 +18,7 @@ export interface ScriptErrorRecord {
   line?: number;
   stack?: string;
   afterLoad: boolean;
+  loadId?: string;
   url?: string;
   occurredAt: string;
   count: number;

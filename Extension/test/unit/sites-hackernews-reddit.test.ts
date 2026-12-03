@@ -11,6 +11,13 @@ function jsonRes(body: unknown, status = 200): Response {
   });
 }
 
+function htmlRes(body: string, status = 200): Response {
+  return new Response(body, {
+    status,
+    headers: { 'content-type': 'text/html; charset=utf-8' }
+  });
+}
+
 describe('services/sites/hackernews-api', () => {
   const hnSite: RecognizedSite = {
     siteId: 'hackernews',
@@ -24,41 +31,93 @@ describe('services/sites/hackernews-api', () => {
     listKind: 'top'
   };
 
-  it('lists latest stories skipping dead/deleted items and reads bounded BFS/DFS comment trees', async () => {
-    const items = new Map<number, Record<string, unknown>>([
-      [
-        100,
+  it('lists latest stories via Algolia search_by_date and reads bounded Algolia item comment trees', async () => {
+    const algoliaItem100 = {
+      id: 100,
+      type: 'story',
+      author: 'pg',
+      created_at_i: 1_750_000_000,
+      title: 'Show HN: Test',
+      url: 'https://demo.example',
+      text: '<p>Hello</p>',
+      points: 120,
+      children: [
         {
-          id: 100,
-          type: 'story',
-          by: 'pg',
-          time: 1_750_000_000,
-          title: 'Show HN: Test',
-          url: 'https://demo.example',
-          text: '<p>Hello</p>',
-          score: 120,
-          descendants: 4,
-          kids: [101, 102]
+          id: 101,
+          type: 'comment',
+          author: 'alice',
+          created_at_i: 1_750_000_100,
+          parent_id: 100,
+          text: '<p>Top comment 1</p>',
+          children: [
+            {
+              id: 103,
+              type: 'comment',
+              author: 'bob',
+              created_at_i: 1_750_000_200,
+              parent_id: 101,
+              text: '<p>Nested reply</p>',
+              children: [
+                {
+                  id: 105,
+                  type: 'comment',
+                  author: 'deep',
+                  created_at_i: 1_750_000_400,
+                  parent_id: 103,
+                  text: '<p>Too deep</p>',
+                  children: []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          id: 102,
+          type: 'comment',
+          deleted: true,
+          parent_id: 100,
+          children: [
+            {
+              id: 104,
+              type: 'comment',
+              author: 'carol',
+              created_at_i: 1_750_000_300,
+              parent_id: 102,
+              text: '<p>Live child under deleted</p>',
+              children: []
+            }
+          ]
         }
-      ],
-      [101, { id: 101, type: 'comment', by: 'alice', time: 1_750_000_100, parent: 100, text: '<p>Top comment 1</p>', kids: [103] }],
-      [102, { id: 102, type: 'comment', deleted: true, parent: 100, kids: [104] }],
-      [103, { id: 103, type: 'comment', by: 'bob', time: 1_750_000_200, parent: 101, text: '<p>Nested reply</p>', kids: [105] }],
-      [104, { id: 104, type: 'comment', by: 'carol', time: 1_750_000_300, parent: 102, text: '<p>Live child under deleted</p>' }],
-      [105, { id: 105, type: 'comment', by: 'deep', time: 1_750_000_400, parent: 103, text: '<p>Too deep</p>' }],
-      [200, { id: 200, type: 'story', dead: true, title: 'Dead story' }]
-    ]);
+      ]
+    };
 
+    const requestedUrls: string[] = [];
     const governor = new ForumRequestGovernor({
       minIntervalMs: 0,
       fetchImpl: async input => {
         const url = String(input);
-        if (url.endsWith('/topstories.json')) {
-          return jsonRes([100, 200]);
+        requestedUrls.push(url);
+        if (url.includes('/api/v1/search_by_date')) {
+          return jsonRes({
+            hits: [
+              {
+                objectID: '100',
+                title: 'Show HN: Test',
+                author: 'pg',
+                points: 120,
+                num_comments: 4,
+                url: 'https://demo.example',
+                created_at_i: 1_750_000_000
+              },
+              {
+                objectID: 'invalid-non-numeric',
+                title: 'Skipped invalid item'
+              }
+            ]
+          });
         }
-        const match = /\/item\/(\d+)\.json$/.exec(url);
-        if (match?.[1]) {
-          return jsonRes(items.get(Number(match[1])) ?? null);
+        if (url.endsWith('/api/v1/items/100')) {
+          return jsonRes(algoliaItem100);
         }
         return new Response('Not found', { status: 404 });
       }
@@ -66,6 +125,7 @@ describe('services/sites/hackernews-api', () => {
 
     const adapter = createHackerNewsAdapter({ governor });
     const latest = await adapter.listLatest(hnSite);
+    expect(requestedUrls[0]).toContain('https://hn.algolia.com/api/v1/search_by_date?tags=story');
     expect(latest.items).toHaveLength(1);
     expect(latest.items[0]).toMatchObject({ id: '100', title: 'Show HN: Test', postsCount: 5, score: 120 });
 
@@ -140,7 +200,7 @@ describe('services/sites/reddit-api', () => {
     isList: false
   };
 
-  it('fetches listings, searchForum, and searchComments with raw_json=1', async () => {
+  it('fetches listings with raw_json=1 and searchForum/searchComments via /svc/shreddit/ HTML', async () => {
     const requestedUrls: string[] = [];
     const governor = new ForumRequestGovernor({
       minIntervalMs: 0,
@@ -172,33 +232,23 @@ describe('services/sites/reddit-api', () => {
             }
           });
         }
-        if (url.includes('type=comment')) {
-          return jsonRes({
-            kind: 'Listing',
-            data: {
-              children: [
-                {
-                  kind: 't1',
-                  data: {
-                    id: 'c1',
-                    link_id: 't3_abc123',
-                    link_title: 'TS 6 &amp; Strict Mode',
-                    permalink: '/r/typescript/comments/abc123/ts_6/c1/',
-                    author: 'bob',
-                    body: 'Strict mode helps &gt; everything',
-                    created_utc: 1_750_000_100
-                  }
-                }
-              ]
-            }
-          });
+        if (url.includes('/svc/shreddit/') && url.includes('type=comments')) {
+          return htmlRes(`<div data-testid="search-sdui-comment-unit" data-faceplate-tracking-context="{&quot;comment&quot;:{&quot;id&quot;:&quot;t1_c1&quot;},&quot;post&quot;:{&quot;id&quot;:&quot;t3_abc123&quot;,&quot;title&quot;:&quot;TS 6 &amp; Strict Mode&quot;},&quot;subreddit&quot;:{&quot;name&quot;:&quot;typescript&quot;}}">
+  <div data-testid="search-comment-content">
+    <a label="bob details" href="/user/bob">bob</a>
+    <faceplate-timeago ts="2026-06-15T15:11:00.000000+0000"></faceplate-timeago>
+    <a href="/r/typescript/comments/abc123/ts_6/c1/">permalink</a>
+    <div id="search-comment-c1-post-rtjson-content"><p>Strict mode helps &gt; everything</p></div>
+  </div>
+</div>`);
         }
-        return jsonRes({
-          kind: 'Listing',
-          data: {
-            children: [{ kind: 't3', data: { id: 'abc123', title: 'Search Match', permalink: '/r/typescript/comments/abc123/search/' } }]
-          }
-        });
+        if (url.includes('/svc/shreddit/') && url.includes('type=posts')) {
+          return htmlRes(`<div data-testid="search-post-unit" data-faceplate-tracking-context="{&quot;post&quot;:{&quot;id&quot;:&quot;t3_abc123&quot;,&quot;title&quot;:&quot;Search Match&quot;,&quot;score&quot;:42,&quot;number_of_comments&quot;:10},&quot;subreddit&quot;:{&quot;name&quot;:&quot;typescript&quot;},&quot;profile&quot;:{&quot;name&quot;:&quot;alice&quot;}}">
+  <a data-testid="post-title" href="/r/typescript/comments/abc123/search/">Search Match</a>
+  <faceplate-timeago ts="2026-06-15T15:06:00.000000+0000"></faceplate-timeago>
+</div><faceplate-partial src="/svc/shreddit/r/typescript/search/?q=strict&amp;type=posts&amp;sort=relevance&amp;cursor=p2"></faceplate-partial>`);
+        }
+        return new Response('Not found', { status: 404 });
       }
     });
 
@@ -209,9 +259,13 @@ describe('services/sites/reddit-api', () => {
     expect(latest.nextCursor).toBe('t3_next');
 
     const searched = await adapter.searchForum(redditSite, { query: 'strict' });
-    expect(searched.items[0]?.id).toBe('abc123');
+    expect(requestedUrls[1]).toContain('/svc/shreddit/r/typescript/search/?');
+    expect(searched.items[0]).toMatchObject({ id: 'abc123', title: 'Search Match', score: 42, postsCount: 11 });
+    expect(searched.hasMore).toBe(true);
+    expect(searched.nextCursor).toBe('p2');
 
     const commentSearch = await adapter.searchComments?.(redditSite, { query: 'strict' });
+    expect(requestedUrls[2]).toContain('/svc/shreddit/r/typescript/search/?');
     expect(commentSearch?.items[0]?.hits?.[0]).toEqual({ author: 'bob', blurb: 'Strict mode helps > everything' });
   });
 
@@ -334,12 +388,41 @@ describe('services/sites/reddit-api', () => {
 
   it('rejects cross-origin args.url in HN & Reddit (D1), redacts/skips HN dead comments (D8), prunes Reddit maxDepth subtrees (D4), avoids searchComments double-decoding (D6), deduplicates alternating morechildren (D16), and guards NaN args (D15)', async () => {
     const requestedUrls: string[] = [];
-    const hnItems = new Map<number, Record<string, unknown>>([
-      [42, { id: 42, type: 'story', by: 'pg', title: 'Story', kids: [5, 10] }],
-      [5, { id: 5, type: 'comment', dead: true, by: 'spammer', parent: 42, text: 'SPAM DEAD TEXT' }],
-      [10, { id: 10, type: 'comment', dead: true, by: 'troll', parent: 42, text: 'HIDDEN FLAGGED TEXT', kids: [11] }],
-      [11, { id: 11, type: 'comment', by: 'good', parent: 10, text: '<p>Live child</p>' }]
-    ]);
+    const algoliaItem42 = {
+      id: 42,
+      type: 'story',
+      author: 'pg',
+      title: 'Story',
+      children: [
+        {
+          id: 5,
+          type: 'comment',
+          dead: true,
+          author: 'spammer',
+          parent_id: 42,
+          text: 'SPAM DEAD TEXT',
+          children: []
+        },
+        {
+          id: 10,
+          type: 'comment',
+          dead: true,
+          author: 'troll',
+          parent_id: 42,
+          text: 'HIDDEN FLAGGED TEXT',
+          children: [
+            {
+              id: 11,
+              type: 'comment',
+              author: 'good',
+              parent_id: 10,
+              text: '<p>Live child</p>',
+              children: []
+            }
+          ]
+        }
+      ]
+    };
 
     let moreCalls = 0;
     const governor = new ForumRequestGovernor({
@@ -347,9 +430,8 @@ describe('services/sites/reddit-api', () => {
       fetchImpl: async input => {
         const url = String(input);
         requestedUrls.push(url);
-        if (url.includes('hacker-news.firebaseio.com')) {
-          const match = /\/item\/(\d+)\.json$/.exec(url);
-          return jsonRes(match?.[1] ? (hnItems.get(Number(match[1])) ?? null) : null);
+        if (url.endsWith('/api/v1/items/42')) {
+          return jsonRes(algoliaItem42);
         }
         if (url.includes('hn.algolia.com')) {
           return jsonRes({ nbPages: 1, hits: [] });
@@ -408,25 +490,17 @@ describe('services/sites/reddit-api', () => {
           }
           return jsonRes({ json: { data: { things: [{ kind: 'more', data: { parent_id: 't3_abc123', children: ['a1'] } }] } } });
         }
-        if (url.includes('type=comment')) {
-          return jsonRes({
-            kind: 'Listing',
-            data: {
-              children: [
-                {
-                  kind: 't1',
-                  data: {
-                    id: 'c10',
-                    link_id: 't3_abc123',
-                    link_title: 'Test',
-                    permalink: '/r/typescript/comments/abc123/test/c10/',
-                    author: 'alice',
-                    body: 'Literal &amp;lt;script&amp;gt; example'
-                  }
-                }
-              ]
-            }
-          });
+        if (url.includes('/svc/shreddit/') && url.includes('type=comments')) {
+          return htmlRes(`<div data-testid="search-sdui-comment-unit" data-faceplate-tracking-context="{&quot;comment&quot;:{&quot;id&quot;:&quot;t1_c10&quot;},&quot;post&quot;:{&quot;id&quot;:&quot;t3_abc123&quot;,&quot;title&quot;:&quot;Test&quot;},&quot;subreddit&quot;:{&quot;name&quot;:&quot;typescript&quot;}}">
+  <div data-testid="search-comment-content">
+    <a label="alice details" href="/user/alice">alice</a>
+    <a href="/r/typescript/comments/abc123/test/c10/">permalink</a>
+    <div id="search-comment-c10-post-rtjson-content"><p>Literal &amp;lt;script&amp;gt; example</p></div>
+  </div>
+</div>`);
+        }
+        if (url.includes('/svc/shreddit/')) {
+          return htmlRes('<div data-testid="search-empty">No results</div>');
         }
         return jsonRes({ kind: 'Listing', data: { children: [] } });
       }
@@ -477,9 +551,31 @@ describe('services/sites/reddit-api', () => {
   it('rejects explicit invalid args.topicId (W2-2), rejects HN dead root items (W2-3), and orders Reddit out-of-order orphan subtrees properly (W2-7)', async () => {
     const requestedUrls: string[] = [];
     const hnItems = new Map<number, Record<string, unknown>>([
-      [99, { id: 99, type: 'story', dead: true, by: 'spammer', title: 'Spam Story', text: 'SPAM ROOT TEXT', url: 'https://spam.example' }],
-      [100, { id: 100, type: 'story', dead: true, by: 'troll', title: 'Dead With Kid', text: 'FLAGGED ROOT TEXT', kids: [101] }],
-      [101, { id: 101, type: 'comment', by: 'good', parent: 100, text: '<p>Live kid</p>' }]
+      [
+        99,
+        {
+          id: 99,
+          type: 'story',
+          dead: true,
+          author: 'spammer',
+          title: 'Spam Story',
+          text: 'SPAM ROOT TEXT',
+          url: 'https://spam.example',
+          children: []
+        }
+      ],
+      [
+        100,
+        {
+          id: 100,
+          type: 'story',
+          dead: true,
+          author: 'troll',
+          title: 'Dead With Kid',
+          text: 'FLAGGED ROOT TEXT',
+          children: [{ id: 101, type: 'comment', author: 'good', parent_id: 100, text: '<p>Live kid</p>', children: [] }]
+        }
+      ]
     ]);
 
     const governor = new ForumRequestGovernor({
@@ -487,8 +583,8 @@ describe('services/sites/reddit-api', () => {
       fetchImpl: async input => {
         const url = String(input);
         requestedUrls.push(url);
-        if (url.includes('hacker-news.firebaseio.com')) {
-          const match = /\/item\/(\d+)\.json$/.exec(url);
+        if (url.includes('/api/v1/items/')) {
+          const match = /\/api\/v1\/items\/(\d+)$/.exec(url);
           return jsonRes(match?.[1] ? (hnItems.get(Number(match[1])) ?? null) : null);
         }
         if (url.includes('/comments/orph1.json')) {

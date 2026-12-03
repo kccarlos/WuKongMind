@@ -3,7 +3,7 @@
 
 import { buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { comparePageSnapshots } from '@/shared/tools/page-feedback';
-import { getBuiltInToolDefinition } from '@/shared/tools/tool-definitions';
+import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { redactCookieValues, redactSecrets, TOOL_NOTES } from '@/shared/tools/untrusted-content';
 import type {
   AgentImage,
@@ -583,7 +583,13 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       }
 
       return {
-        content: `Timed out after ${result.elapsedMs} ms waiting for selector '${selector}'.`,
+        content: stableSerializeToolValue({
+          elapsedMs: result.elapsedMs,
+          matched: false,
+          message: `Timeout after ${result.elapsedMs} ms: selector '${selector}' not found.`,
+          selector,
+          timedOut: true
+        }),
         summary: `Timed out waiting for '${selector}'`,
         isError: true
       };
@@ -615,14 +621,49 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const tab = await assertTabAccessible(ctx.tabId, api);
       const tabUrl = tab.url ?? ctx.pageContext.url ?? '';
 
+      let temporarilyActivated = false;
+      let previousActiveTabId: number | undefined;
+
+      const ensureTargetTabActiveForCapture = async (): Promise<void> => {
+        if (tab.active || temporarilyActivated) {
+          return;
+        }
+        if (!api?.tabs?.update || ctx.tabId === undefined) {
+          return;
+        }
+        if (ctx.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        try {
+          if (api.tabs.query) {
+            const activeTabs = await api.tabs.query(
+              tab.windowId !== undefined ? { windowId: tab.windowId, active: true } : { active: true, lastFocusedWindow: true }
+            );
+            const activeTab = activeTabs.find(t => typeof t.id === 'number' && t.id !== ctx.tabId);
+            previousActiveTabId = activeTab?.id;
+          }
+          await api.tabs.update(ctx.tabId, { active: true });
+          temporarilyActivated = true;
+        } catch {
+          temporarilyActivated = false;
+          previousActiveTabId = undefined;
+        }
+        if (temporarilyActivated) {
+          await abortableDelay(120, ctx.signal);
+        }
+      };
+
       const captureSingleVisible = async (): Promise<AgentImage> => {
-        if (ctx.captureScreenshot) {
+        if (ctx.captureScreenshot && !temporarilyActivated) {
           const img = await ctx.captureScreenshot();
           if (img) {
             return img;
           }
         }
-        if (!tab.active) {
+        if (!tab.active && !temporarilyActivated) {
+          await ensureTargetTabActiveForCapture();
+        }
+        if (!tab.active && !temporarilyActivated) {
           throw new Error('Cannot capture screenshot because the target tab is not currently visible (active in its window).');
         }
         if (!api?.tabs?.captureVisibleTab) {
@@ -639,110 +680,120 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         };
       };
 
-      if (area === 'visible') {
-        const image = await captureSingleVisible();
-        return {
-          content: `Screenshot of ${tabUrl}, visible`,
-          summary: 'Captured visible screenshot',
-          images: [image],
-          touchedUrls: tabUrl ? [tabUrl] : []
-        };
-      }
-
-      // Full-page capture: query metrics, scroll up to 8 screens, stitch, and always restore scroll position.
-      if (!api?.scripting?.executeScript) {
-        const fallback = await captureSingleVisible();
-        return {
-          content: `Screenshot of ${tabUrl}, visible (full-page capture unavailable without scripting API)`,
-          summary: 'Captured visible screenshot',
-          images: [fallback],
-          touchedUrls: tabUrl ? [tabUrl] : []
-        };
-      }
-
-      const metricsRun = await api.scripting.executeScript({
-        target: { tabId: ctx.tabId },
-        func: readScrollMetricsInPage
-      });
-      const metrics = metricsRun[0]?.result as ScrollMetrics | undefined;
-      if (!metrics || metrics.scrollHeight <= metrics.viewportHeight) {
-        const image = await captureSingleVisible();
-        return {
-          content: `Screenshot of ${tabUrl}, ${metrics?.viewportWidth ?? 0}×${metrics?.viewportHeight ?? 0} pt, full page`,
-          summary: 'Captured full-page screenshot',
-          images: [image],
-          touchedUrls: tabUrl ? [tabUrl] : []
-        };
-      }
-
-      const maxHeight = metrics.viewportHeight * MAX_FULL_PAGE_SCREENS;
-      const wasCapped = metrics.scrollHeight > maxHeight;
-      const targetHeight = Math.min(metrics.scrollHeight, maxHeight);
-      const offsets: number[] = [];
-      for (let y = 0; y < targetHeight; y += metrics.viewportHeight) {
-        offsets.push(y);
-        if (offsets.length >= MAX_FULL_PAGE_SCREENS) {
-          break;
-        }
-      }
-
-      const tiles: Array<{ image: AgentImage; yOffsetCss: number }> = [];
-      let lastActualY = -1;
       try {
-        for (let i = 0; i < offsets.length; i += 1) {
-          if (ctx.signal.aborted) {
-            throw new DOMException('Aborted', 'AbortError');
-          }
-          const y = offsets[i] ?? 0;
-          const scrollRun = await api.scripting.executeScript({
-            target: { tabId: ctx.tabId },
-            func: scrollPageToInPage as (...fnArgs: unknown[]) => unknown,
-            args: [metrics.scrollX, y]
-          });
-          const scrollRes = scrollRun[0]?.result as { scrollX?: number; scrollY?: number } | undefined;
-          const actualY =
-            typeof scrollRes?.scrollY === 'number' && Number.isFinite(scrollRes.scrollY) ? Math.max(0, Math.round(scrollRes.scrollY)) : y;
-          if (i > 0 && actualY <= lastActualY) {
+        if (area === 'visible') {
+          const image = await captureSingleVisible();
+          return {
+            content: `Screenshot of ${tabUrl}, visible`,
+            summary: 'Captured visible screenshot',
+            images: [image],
+            touchedUrls: tabUrl ? [tabUrl] : []
+          };
+        }
+
+        // Full-page capture: query metrics, scroll up to 8 screens, stitch, and always restore scroll position.
+        if (!api?.scripting?.executeScript) {
+          const fallback = await captureSingleVisible();
+          return {
+            content: `Screenshot of ${tabUrl}, visible (full-page capture unavailable without scripting API)`,
+            summary: 'Captured visible screenshot',
+            images: [fallback],
+            touchedUrls: tabUrl ? [tabUrl] : []
+          };
+        }
+
+        const metricsRun = await api.scripting.executeScript({
+          target: { tabId: ctx.tabId },
+          func: readScrollMetricsInPage
+        });
+        const metrics = metricsRun[0]?.result as ScrollMetrics | undefined;
+        if (!metrics || metrics.scrollHeight <= metrics.viewportHeight) {
+          const image = await captureSingleVisible();
+          return {
+            content: `Screenshot of ${tabUrl}, ${metrics?.viewportWidth ?? 0}×${metrics?.viewportHeight ?? 0} pt, full page`,
+            summary: 'Captured full-page screenshot',
+            images: [image],
+            touchedUrls: tabUrl ? [tabUrl] : []
+          };
+        }
+
+        const maxHeight = metrics.viewportHeight * MAX_FULL_PAGE_SCREENS;
+        const wasCapped = metrics.scrollHeight > maxHeight;
+        const targetHeight = Math.min(metrics.scrollHeight, maxHeight);
+        const offsets: number[] = [];
+        for (let y = 0; y < targetHeight; y += metrics.viewportHeight) {
+          offsets.push(y);
+          if (offsets.length >= MAX_FULL_PAGE_SCREENS) {
             break;
           }
-          if (i > 0 && captureDelayMs > 0) {
-            await abortableDelay(captureDelayMs, ctx.signal);
-          }
-          const tileImage = await captureSingleVisible();
-          tiles.push({ image: tileImage, yOffsetCss: actualY });
-          lastActualY = actualY;
         }
-      } finally {
-        try {
-          await api.scripting.executeScript({
-            target: { tabId: ctx.tabId },
-            func: scrollPageToInPage as (...fnArgs: unknown[]) => unknown,
-            args: [metrics.scrollX, metrics.scrollY]
-          });
-        } catch {
-          // Best-effort scroll restoration if tab navigated or closed.
-        }
-      }
 
-      const stitched = await stitchScreenshotTiles(tiles, targetHeight, metrics.viewportHeight);
-      const finalImage = stitched ?? tiles[0]?.image;
-      if (!finalImage) {
+        const tiles: Array<{ image: AgentImage; yOffsetCss: number }> = [];
+        let lastActualY = -1;
+        try {
+          for (let i = 0; i < offsets.length; i += 1) {
+            if (ctx.signal.aborted) {
+              throw new DOMException('Aborted', 'AbortError');
+            }
+            const y = offsets[i] ?? 0;
+            const scrollRun = await api.scripting.executeScript({
+              target: { tabId: ctx.tabId },
+              func: scrollPageToInPage as (...fnArgs: unknown[]) => unknown,
+              args: [metrics.scrollX, y]
+            });
+            const scrollRes = scrollRun[0]?.result as { scrollX?: number; scrollY?: number } | undefined;
+            const actualY =
+              typeof scrollRes?.scrollY === 'number' && Number.isFinite(scrollRes.scrollY) ? Math.max(0, Math.round(scrollRes.scrollY)) : y;
+            if (i > 0 && actualY <= lastActualY) {
+              break;
+            }
+            if (i > 0 && captureDelayMs > 0) {
+              await abortableDelay(captureDelayMs, ctx.signal);
+            }
+            const tileImage = await captureSingleVisible();
+            tiles.push({ image: tileImage, yOffsetCss: actualY });
+            lastActualY = actualY;
+          }
+        } finally {
+          try {
+            await api.scripting.executeScript({
+              target: { tabId: ctx.tabId },
+              func: scrollPageToInPage as (...fnArgs: unknown[]) => unknown,
+              args: [metrics.scrollX, metrics.scrollY]
+            });
+          } catch {
+            // Best-effort scroll restoration if tab navigated or closed.
+          }
+        }
+
+        const stitched = await stitchScreenshotTiles(tiles, targetHeight, metrics.viewportHeight);
+        const finalImage = stitched ?? tiles[0]?.image;
+        if (!finalImage) {
+          return {
+            content: 'Error: Failed to capture any screenshot tiles.',
+            summary: 'Screenshot failed',
+            isError: true,
+            touchedUrls: tabUrl ? [tabUrl] : []
+          };
+        }
+
+        const capNote = wasCapped ? ` (capped at ${MAX_FULL_PAGE_SCREENS} screen heights)` : '';
+        const stitchNote = stitched ? '' : ' (returned top viewport frame; canvas stitching unavailable)';
         return {
-          content: 'Error: Failed to capture any screenshot tiles.',
-          summary: 'Screenshot failed',
-          isError: true,
+          content: `Screenshot of ${tabUrl}, ${metrics.viewportWidth}×${targetHeight} pt, full page${capNote}${stitchNote}`,
+          summary: wasCapped ? 'Captured full-page screenshot (capped)' : 'Captured full-page screenshot',
+          images: [finalImage],
           touchedUrls: tabUrl ? [tabUrl] : []
         };
+      } finally {
+        if (temporarilyActivated && previousActiveTabId !== undefined && api?.tabs?.update) {
+          try {
+            await api.tabs.update(previousActiveTabId, { active: true });
+          } catch {
+            // Best-effort restoration of previously active tab.
+          }
+        }
       }
-
-      const capNote = wasCapped ? ` (capped at ${MAX_FULL_PAGE_SCREENS} screen heights)` : '';
-      const stitchNote = stitched ? '' : ' (returned top viewport frame; canvas stitching unavailable)';
-      return {
-        content: `Screenshot of ${tabUrl}, ${metrics.viewportWidth}×${targetHeight} pt, full page${capNote}${stitchNote}`,
-        summary: wasCapped ? 'Captured full-page screenshot (capped)' : 'Captured full-page screenshot',
-        images: [finalImage],
-        touchedUrls: tabUrl ? [tabUrl] : []
-      };
     }
   };
 

@@ -143,7 +143,8 @@ export async function checkBuiltInAvailability(options: BuiltInAIAvailabilityOpt
     } catch {
       summarizer = 'unavailable';
     }
-  } else if (options.probeDocumentSummarizer) {
+  }
+  if (summarizer === 'unavailable' && options.probeDocumentSummarizer) {
     try {
       summarizer = normalizeAvailability(await options.probeDocumentSummarizer());
     } catch {
@@ -522,12 +523,71 @@ export class BuiltInAIAdapter {
     this.options = options;
   }
 
+  private resolveRuntime(): BuiltInRuntimeMessaging | null {
+    if (this.options.runtime !== undefined) {
+      return this.options.runtime;
+    }
+    return typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function'
+      ? { sendMessage: msg => chrome.runtime.sendMessage(msg) }
+      : null;
+  }
+
   async checkAvailability(overrides?: BuiltInAIAvailabilityOptions): Promise<BuiltInAIStatus> {
+    const globals = overrides?.globals ?? this.options.globals;
+    const resolvedGlobals = resolveBuiltInAIGlobals(globals);
+    let probeDocumentSummarizer = overrides?.probeDocumentSummarizer;
+
+    const hasExplicitSummarizerOverride = Boolean(overrides?.globals?.Summarizer || this.options.globals?.Summarizer);
+    if ((!resolvedGlobals.Summarizer || !hasExplicitSummarizerOverride) && !probeDocumentSummarizer) {
+      const runtime = this.resolveRuntime();
+      if (runtime) {
+        const probeTimeoutMs = Math.min(2_500, this.options.summarizeTimeoutMs ?? DEFAULT_SUMMARIZE_TIMEOUT_MS);
+        probeDocumentSummarizer = async (): Promise<BuiltInAIAvailability> => {
+          let timer: ReturnType<typeof setTimeout> | null = null;
+          try {
+            const response = await Promise.race<unknown>([
+              (async () => {
+                try {
+                  return await runtime.sendMessage({
+                    action: 'builtinSummarizerAvailability',
+                    ...(overrides?.summarizerOptions ? { options: overrides.summarizerOptions } : {})
+                  });
+                } catch {
+                  return undefined;
+                }
+              })(),
+              new Promise<undefined>(resolve => {
+                timer = setTimeout(() => resolve(undefined), probeTimeoutMs);
+              })
+            ]);
+            if (isRecord(response)) {
+              const rawStatus =
+                typeof response.status === 'string'
+                  ? response.status
+                  : typeof response.availability === 'string'
+                    ? response.availability
+                    : undefined;
+              if (rawStatus !== undefined) {
+                return normalizeAvailability(rawStatus);
+              }
+            }
+            return 'unavailable';
+          } catch {
+            return 'unavailable';
+          } finally {
+            if (timer !== null) {
+              clearTimeout(timer);
+            }
+          }
+        };
+      }
+    }
+
     return checkBuiltInAvailability({
-      globals: overrides?.globals ?? this.options.globals,
+      globals,
       summarizerOptions: overrides?.summarizerOptions,
       languageModelOptions: overrides?.languageModelOptions,
-      probeDocumentSummarizer: overrides?.probeDocumentSummarizer
+      probeDocumentSummarizer
     });
   }
 
@@ -567,8 +627,26 @@ export class BuiltInAIAdapter {
 
     const globals = resolveBuiltInAIGlobals(this.options.globals);
     if (globals.Summarizer) {
-      yield* this.runDirectSummarizer(globals.Summarizer, text, summarizeOptions, signal);
-      return;
+      let emitted = false;
+      try {
+        for await (const ev of this.runDirectSummarizer(globals.Summarizer, text, summarizeOptions, signal)) {
+          if (ev.type === 'text_delta') {
+            emitted = true;
+          }
+          yield ev;
+        }
+        return;
+      } catch (error: unknown) {
+        const canDelegateToDocument =
+          !emitted
+          && !this.options.globals?.Summarizer
+          && error instanceof AIProviderError
+          && error.code === 'BUILTIN_AI_UNAVAILABLE'
+          && this.resolveRuntime() !== null;
+        if (!canDelegateToDocument) {
+          throw error;
+        }
+      }
     }
 
     const summary = await this.requestDocumentSummary(text, summarizeOptions, signal);
@@ -667,12 +745,7 @@ export class BuiltInAIAdapter {
       });
     }
 
-    const runtime: BuiltInRuntimeMessaging | null =
-      this.options.runtime !== undefined
-        ? this.options.runtime
-        : typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function'
-          ? { sendMessage: msg => chrome.runtime.sendMessage(msg) }
-          : null;
+    const runtime = this.resolveRuntime();
 
     if (!runtime) {
       throw new AIProviderError('Chrome Built-in Summarizer requires an open extension page (Side Panel).', {
@@ -904,7 +977,7 @@ export class BuiltInAIAdapter {
     const summaryText = request.messages.map(extractMessageText).filter(Boolean).join('\n\n');
     const sharedContext = request.systemPrompt.trim() || undefined;
 
-    if (modelId === 'summarizer') {
+    if (modelId === 'summarizer' || modelId === 'builtin-summarizer') {
       if (request.jsonSchema) {
         throw new AIProviderError('Chrome Built-in Summarizer does not support structured JSON schemas.', {
           code: 'UNSUPPORTED_CAPABILITY',

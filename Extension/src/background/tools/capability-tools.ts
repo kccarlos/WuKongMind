@@ -94,6 +94,10 @@ function parseSingleStringArg<K extends string>(
   for (const key of allowedKeys) {
     if (Object.hasOwn(args, key) && args[key] !== undefined) {
       const raw = args[key];
+      if (key === 'topic_id' && typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0) {
+        provided.push({ key, value: String(raw) });
+        continue;
+      }
       if (typeof raw !== 'string' || raw.trim().length === 0) {
         return {
           ok: false,
@@ -874,7 +878,8 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
           title: safeTitle,
           text: speakable,
           sourceUrl: safeSourceUrl,
-          signal: ctx.signal
+          signal: ctx.signal,
+          authorizeProvider: ctx.authorizeProvider
         });
         const minutes =
           Number.isFinite(ttsResult.estimatedMinutes) && ttsResult.estimatedMinutes > 0

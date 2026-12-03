@@ -1392,8 +1392,12 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(JSON.stringify(aiResponse)).not.toContain(customSecret);
 
     // 3. During verifyScriptOnTab, verification.serviceFailures must also store redacted errors.
-    env.userScriptsExecute.mockImplementationOnce(async (injection?: unknown) => {
-      const inj = injection as { worldId?: string; js?: Array<{ code?: string }> } | undefined;
+    const originalExecImpl = env.userScriptsExecute.getMockImplementation();
+    env.userScriptsExecute.mockImplementation(async (injection?: unknown) => {
+      const inj = injection as { worldId?: string; js?: Array<{ code?: string; file?: string }> } | undefined;
+      if (inj?.js?.[0]?.file && !inj?.js?.[0]?.code) {
+        return [{ result: { ok: true } }];
+      }
       const code = inj?.js?.[0]?.code ?? '';
       const nonceMatch = /"nonce"\s*:\s*"([^"]+)"/.exec(code);
       if (nonceMatch?.[1] && inj?.worldId) {
@@ -1434,6 +1438,11 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     const verifyRes = await controller.m4.scriptManager.verifyScriptOnTab(saved, {
       tabId: 10
     });
+    if (originalExecImpl) {
+      env.userScriptsExecute.mockImplementation(originalExecImpl);
+    } else {
+      env.userScriptsExecute.mockReset();
+    }
     expect(verifyRes.serviceFailure).toBeDefined();
     expect(verifyRes.serviceFailure).not.toContain(skSecret);
     expect(verifyRes.serviceFailure).not.toContain(customSecret);
@@ -3213,34 +3222,32 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
 
     const mockFetch: typeof fetch = vi.fn(async (input: RequestInfo | URL) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (urlStr.includes('/item/12345.json')) {
+      if (urlStr.includes('/api/v1/items/12345')) {
         return new Response(
           JSON.stringify({
             id: 12345,
             type: 'story',
-            by: 'alice',
-            time: 1_733_000_000,
+            author: 'alice',
+            created_at_i: 1_733_000_000,
             title: `HN Discussion ${hnCookie} ${hnEncUrl} ${hnShortPair} ${openaiSecret}`,
             text: 'Clean HN story text for topic reading.',
-            score: 42,
-            descendants: 0,
-            kids: []
+            points: 42,
+            children: []
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
-      if (urlStr.includes('/item/67890.json')) {
+      if (urlStr.includes('/api/v1/items/67890')) {
         return new Response(
           JSON.stringify({
             id: 67890,
             type: 'story',
-            by: 'bob',
-            time: 1_733_000_100,
+            author: 'bob',
+            created_at_i: 1_733_000_100,
             title: `HN Thread ${hnCookie} ${hnEncUrl} ${hnShortPair}`,
             text: 'Clean HN story text for read aloud.',
-            score: 99,
-            descendants: 0,
-            kids: []
+            points: 99,
+            children: []
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );

@@ -33,23 +33,30 @@ test.afterAll(async () => {
 
 test.describe('F1 — Boundary & Security: MV3 Manifest, Option A Permissions & Extension Lifecycle', () => {
   test('T2-F01-01: Restricted browser URLs (chrome://, about:blank, Chrome Web Store) are refused cleanly by page tools and navigate without crashes', async () => {
-    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    const harness = await launchExtensionContext({
+      dismissOnboarding: true,
+      hostResolverRules: ['MAP chromewebstore.google.com 127.0.0.1']
+    });
     try {
       await seedConfiguredAgent(harness, suite);
 
-      await harness.context.route('https://chromewebstore.google.com/**', async route => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'text/html; charset=utf-8',
-          body: '<!doctype html><html><head><title>Chrome Web Store Mock</title></head><body><h1>Store</h1></body></html>'
-        });
-      });
-
       const blankTab = await harness.openTargetTab('about:blank');
       const chromeTab = await harness.openTargetTab('chrome://version');
-      const cwsTab = await harness.openTargetTab('https://chromewebstore.google.com/detail/mock/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {
-        waitUntil: 'domcontentloaded'
-      });
+      const cwsUrl = 'https://chromewebstore.google.com/detail/mock/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      const sw = await harness.getServiceWorker();
+      const cwsTabId = await sw.evaluate(async url => {
+        const created = await chrome.tabs.create({ url, active: false });
+        return created.id ?? null;
+      }, cwsUrl);
+      expect(typeof cwsTabId).toBe('number');
+      await expect
+        .poll(async () =>
+          sw.evaluate(async id => {
+            const t = await chrome.tabs.get(id);
+            return t.url ?? t.pendingUrl ?? '';
+          }, cwsTabId as number)
+        )
+        .toContain('chromewebstore.google.com');
 
       // 1. Side Panel mounts cleanly on chrome://version without extension crashes
       const spChrome = await harness.openSidePanel(chromeTab.tabId);
@@ -69,7 +76,7 @@ test.describe('F1 — Boundary & Security: MV3 Manifest, Option A Permissions & 
       expect(blankToolMsg ?? '').toMatch(/restricted|cannot|unavailable|about:blank|permission|empty|refused/i);
 
       // 3. read_page on Chrome Web Store URL is refused cleanly
-      const spCws = await harness.openSidePanel(cwsTab.tabId);
+      const spCws = await harness.openSidePanel(cwsTabId as number);
       await expect(sidepanelLocators(spCws).root).toBeVisible();
       suite.ai.enqueueTurn({
         toolCalls: [{ id: 'tc-f01-cws-read', name: 'read_page', arguments: { mode: 'structure' } }]

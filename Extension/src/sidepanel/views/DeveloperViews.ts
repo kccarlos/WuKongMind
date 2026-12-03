@@ -62,6 +62,7 @@ function attachNativeCloseCleanup(dialog: HTMLDialogElement): () => void {
 
 export interface ToolTrialCallbacks {
   readonly onRunTrial: (toolName: string, args: Record<string, unknown>, checkShape?: SiteToolSlot | boolean) => Promise<ToolTrialResult>;
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 export interface ToolTrialDialogView {
@@ -79,7 +80,29 @@ export function mountToolTrialDialog(dialog: HTMLDialogElement, callbacks: ToolT
   dialog.setAttribute('data-testid', 'tool-trial-dialog');
   dialog.setAttribute('aria-labelledby', 'wk-tool-trial-title');
 
-  const detachNativeClose = attachNativeCloseCleanup(dialog);
+  let openNotified = false;
+  const notifyOpenChange = (nextOpen: boolean): void => {
+    if (openNotified === nextOpen) {
+      return;
+    }
+    openNotified = nextOpen;
+    callbacks.onOpenChange?.(nextOpen);
+  };
+
+  const closeDialog = (): void => {
+    closeNativeDialog(dialog);
+    notifyOpenChange(false);
+  };
+
+  const handleNativeClose = (): void => {
+    if (dialog.open || dialog.hasAttribute('open')) {
+      return;
+    }
+    dialog.returnValue = '';
+    dialog.replaceChildren();
+    notifyOpenChange(false);
+  };
+  dialog.addEventListener('close', handleNativeClose);
 
   const open = (tool: SiteInspectorDiscoveredTool): void => {
     const frag = doc.createDocumentFragment();
@@ -96,7 +119,7 @@ export function mountToolTrialDialog(dialog: HTMLDialogElement, callbacks: ToolT
     closeBtn.type = 'button';
     closeBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
     closeBtn.textContent = t('common.close');
-    closeBtn.addEventListener('click', () => closeNativeDialog(dialog));
+    closeBtn.addEventListener('click', () => closeDialog());
 
     header.appendChild(title);
     header.appendChild(closeBtn);
@@ -151,7 +174,7 @@ export function mountToolTrialDialog(dialog: HTMLDialogElement, callbacks: ToolT
     backBtn.type = 'button';
     backBtn.className = 'wk-btn wk-btn-secondary';
     backBtn.textContent = t('common.back');
-    backBtn.addEventListener('click', () => closeNativeDialog(dialog));
+    backBtn.addEventListener('click', () => closeDialog());
 
     const runBtn = doc.createElement('button');
     runBtn.type = 'button';
@@ -224,16 +247,17 @@ export function mountToolTrialDialog(dialog: HTMLDialogElement, callbacks: ToolT
 
     dialog.replaceChildren(frag);
     openNativeDialog(dialog);
+    notifyOpenChange(true);
   };
 
   return {
     dialog,
     open,
-    close: () => closeNativeDialog(dialog),
+    close: () => closeDialog(),
     isOpen: () => dialog.open || dialog.hasAttribute('open'),
     dispose() {
-      detachNativeClose();
-      closeNativeDialog(dialog);
+      dialog.removeEventListener('close', handleNativeClose);
+      closeDialog();
     }
   };
 }
@@ -268,7 +292,7 @@ export function mountSiteInspectorView(container: HTMLElement, callbacks: SiteIn
   let confirmingForget = false;
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (container.hidden) {
+    if (container.hidden || container.inert || container.getAttribute('aria-hidden') === 'true' || doc.querySelector('dialog[open]')) {
       return;
     }
     if (event.key === 'Escape') {
@@ -320,7 +344,7 @@ export function mountSiteInspectorView(container: HTMLElement, callbacks: SiteIn
     body.className = 'wk-drawer-body';
 
     // Discovered site.*/script.* tools
-    const toolsSec = doc.createElement('section');
+    const toolsSec = doc.createElement('div');
     toolsSec.className = 'wk-inspector-section';
     const toolsHeading = doc.createElement('h3');
     toolsHeading.className = 'wk-type-subheadline';
@@ -372,7 +396,7 @@ export function mountSiteInspectorView(container: HTMLElement, callbacks: SiteIn
     body.appendChild(toolsSec);
 
     // 3 Learned reader slots (read_topic, list_latest, search_forum)
-    const slotsSec = doc.createElement('section');
+    const slotsSec = doc.createElement('div');
     slotsSec.className = 'wk-inspector-section';
     const slotsHeading = doc.createElement('h3');
     slotsHeading.className = 'wk-type-subheadline';
@@ -418,7 +442,7 @@ export function mountSiteInspectorView(container: HTMLElement, callbacks: SiteIn
     body.appendChild(slotsSec);
 
     // Learning log
-    const logSec = doc.createElement('section');
+    const logSec = doc.createElement('div');
     logSec.className = 'wk-inspector-section';
     const logHeading = doc.createElement('h3');
     logHeading.className = 'wk-type-subheadline';
@@ -444,7 +468,7 @@ export function mountSiteInspectorView(container: HTMLElement, callbacks: SiteIn
     body.appendChild(logSec);
 
     // Forget this site (inline confirmation — zero window.confirm)
-    const forgetSec = doc.createElement('section');
+    const forgetSec = doc.createElement('div');
     forgetSec.className = 'wk-inspector-section';
 
     if (!confirmingForget) {

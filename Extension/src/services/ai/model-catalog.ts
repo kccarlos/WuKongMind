@@ -640,7 +640,7 @@ export function resolveRoleModel(
     const { summarizer, languageModel } = options.builtInStatus;
     const modelId = selection.modelId.trim().toLowerCase();
     const isUnavailable =
-      modelId === 'summarizer'
+      modelId === 'summarizer' || modelId === 'builtin-summarizer'
         ? summarizer === 'unavailable'
         : modelId === 'language-model'
           ? languageModel === 'unavailable'

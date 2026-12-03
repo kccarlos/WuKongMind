@@ -74,14 +74,29 @@ export function createSpaObserver(options: SpaObserverOptions = {}): SpaObserver
   const nav = win.navigation;
   const usingNavigationApi = Boolean(nav && typeof nav.addEventListener === 'function' && typeof nav.removeEventListener === 'function');
 
-  let disposed = false;
-  let lastUrl = String(win.location?.href ?? nav?.currentEntry?.url ?? '');
+  const readCurrentUrl = (preferNavEntry: boolean): string => {
+    if (preferNavEntry) {
+      const navUrl = nav?.currentEntry?.url;
+      if (typeof navUrl === 'string' && navUrl.length > 0) {
+        return navUrl;
+      }
+    }
+    const locUrl = win.location?.href;
+    if (typeof locUrl === 'string' && locUrl.length > 0) {
+      return locUrl;
+    }
+    const navUrl = nav?.currentEntry?.url;
+    return typeof navUrl === 'string' ? navUrl : '';
+  };
 
-  const emitIfChanged = (source: SpaNavigationSource): boolean => {
+  let disposed = false;
+  let lastUrl = readCurrentUrl(false);
+
+  const emitIfChanged = (source: SpaNavigationSource, preferNavEntry = false): boolean => {
     if (disposed) {
       return false;
     }
-    const nextUrl = String(win.location?.href ?? nav?.currentEntry?.url ?? '');
+    const nextUrl = readCurrentUrl(preferNavEntry);
     if (!nextUrl || nextUrl === lastUrl) {
       return false;
     }
@@ -110,7 +125,7 @@ export function createSpaObserver(options: SpaObserverOptions = {}): SpaObserver
   };
 
   const onNavigationEvent = (): void => {
-    emitIfChanged('navigation');
+    emitIfChanged('navigation', true);
   };
   const onPopState = (): void => {
     emitIfChanged('popstate');

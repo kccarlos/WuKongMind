@@ -754,6 +754,7 @@ export interface AgentLoopRunOptions {
   registerKnownCookies?(cookies: readonly KnownCookie[]): void;
   capturePageSnapshot?(): Promise<PageStateSnapshot | null>;
   captureScreenshot?(): Promise<AgentImage | null>;
+  resolvePageContext?(tabId?: number): Promise<PageContext>;
   onTextDelta?(delta: string, stepIndex: number): Promise<void> | void;
   onStepCompleted?(step: AgentTaskStepRecord, usage: AgentTokenUsage): Promise<void> | void;
   onCheckpoint?(checkpoint: AgentCheckpoint): Promise<void> | void;
@@ -937,6 +938,114 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     return mergeKnownCookies(queried, observedCookies);
   };
 
+  let currentPageContext: PageContext = options.pageContext;
+  let currentTabId: number | undefined = options.tabId;
+
+  const parsePositiveIntArg = (raw: unknown): number | undefined => {
+    if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) {
+      return raw;
+    }
+    if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+      const parsed = Number(raw.trim());
+      if (Number.isSafeInteger(parsed) && parsed > 0) {
+        return parsed;
+      }
+    }
+    return undefined;
+  };
+
+  const buildFallbackPageContext = (rawUrl: string | undefined, tabId: number | undefined): PageContext | null => {
+    if (!rawUrl) {
+      return null;
+    }
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return null;
+      }
+      const host = parsed.hostname.toLowerCase();
+      return {
+        ...(tabId !== undefined ? { tabId } : {}),
+        url: parsed.href,
+        title: '',
+        host,
+        siteUrl: parsed.origin,
+        kind: 'ordinaryPage'
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const refreshPageContextAfterTool = async (call: ToolCall, toolResult: ToolResult): Promise<void> => {
+    if (toolResult.isError) {
+      return;
+    }
+    const previousTabId = currentTabId;
+    let shouldRefresh = false;
+    let fallbackUrl: string | undefined;
+
+    if (call.name === 'navigate' || call.name === 'reload_page') {
+      shouldRefresh = true;
+      fallbackUrl = toolResult.touchedUrls?.[0] ?? (typeof call.arguments.url === 'string' ? call.arguments.url : undefined);
+    } else if (call.name === 'tabs') {
+      const action = typeof call.arguments.action === 'string' ? call.arguments.action : '';
+      if (action === 'switch') {
+        const switchedId = parsePositiveIntArg(call.arguments.tab_id);
+        if (switchedId !== undefined) {
+          currentTabId = switchedId;
+          shouldRefresh = true;
+          fallbackUrl = toolResult.touchedUrls?.[0];
+        }
+      } else if (action === 'open' && call.arguments.background === false) {
+        const openedId = parsePositiveIntArg(toolResult.openedTabId);
+        if (openedId !== undefined) {
+          currentTabId = openedId;
+          shouldRefresh = true;
+          fallbackUrl = toolResult.touchedUrls?.[0] ?? (typeof call.arguments.url === 'string' ? call.arguments.url : undefined);
+        }
+      }
+    }
+
+    if (!shouldRefresh) {
+      return;
+    }
+
+    if (options.resolvePageContext) {
+      try {
+        const refreshed = await options.resolvePageContext(currentTabId);
+        if (refreshed?.url) {
+          currentPageContext = refreshed;
+          if (refreshed.host) {
+            touchedHosts.add(refreshed.host.toLowerCase());
+          }
+          return;
+        }
+      } catch {
+        // Fall through to URL fallback below.
+      }
+    }
+
+    const fallback = buildFallbackPageContext(fallbackUrl, currentTabId);
+    if (fallback) {
+      currentPageContext = fallback;
+      if (fallback.host) {
+        touchedHosts.add(fallback.host.toLowerCase());
+      }
+      return;
+    }
+
+    if (currentTabId !== previousTabId) {
+      currentPageContext = {
+        ...(currentTabId !== undefined ? { tabId: currentTabId } : {}),
+        url: '',
+        title: '',
+        host: '',
+        kind: 'ordinaryPage'
+      };
+    }
+  };
+
   const createToolContext = (
     currentStepNumber: number,
     askConfirmationOverride?: (input: ToolConfirmationInput) => Promise<boolean>
@@ -944,9 +1053,9 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     taskId: options.taskId,
     conversationId: options.conversationId,
     stepNumber: currentStepNumber,
-    tabId: options.tabId,
+    tabId: currentTabId,
     origin: options.origin,
-    pageContext: options.pageContext,
+    pageContext: currentPageContext,
     config: options.config,
     limits: options.limits,
     signal: options.signal,
@@ -974,8 +1083,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     collectKnownSecrets: options.collectKnownSecrets,
     collectKnownCookies: collectKnownCookiesMerged,
     registerKnownCookies,
-    capturePageSnapshot: options.capturePageSnapshot,
-    captureScreenshot: options.captureScreenshot
+    capturePageSnapshot: currentTabId === options.tabId ? options.capturePageSnapshot : undefined,
+    captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined
   });
 
   // D13: Always collect page cookies for persistent audit & trace redaction, regardless of agentShareCookieValues
@@ -1175,6 +1284,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               const dispatched = await options.toolRegistry.dispatch(pendingCall, createToolContext(resumeStepNumber, preApprovedAsk));
               const toolResult = dispatched.result;
               const stepFinishedAt = now();
+              await refreshPageContextAfterTool(pendingCall, toolResult);
               if (!dispatched.cookiesScrubbed) {
                 cookiesScrubbed = false;
               }
@@ -1560,6 +1670,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           const dispatched = await options.toolRegistry.dispatch(call, toolCtx);
           const toolResult = dispatched.result;
           const stepFinishedAt = now();
+          await refreshPageContextAfterTool(call, toolResult);
 
           if (!dispatched.cookiesScrubbed) {
             cookiesScrubbed = false;

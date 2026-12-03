@@ -119,8 +119,42 @@ function buildRecognizedFromPageContext(ctx: ToolExecutionContext): RecognizedSi
   };
 }
 
-export async function resolveCurrentSite(ctx: ToolExecutionContext, fetchFacts?: FetchPageFactsFn): Promise<RecognizedSite | null> {
-  const rawUrl = ctx.pageContext.url?.trim() ?? '';
+export async function resolveCurrentSite(
+  ctx: ToolExecutionContext,
+  fetchFacts?: FetchPageFactsFn,
+  chromeApi?: ChromeToolsApi
+): Promise<RecognizedSite | null> {
+  const ctxUrl = ctx.pageContext.url?.trim() ?? '';
+  let rawUrl = ctxUrl;
+  let urlChangedFromContext = false;
+
+  if (ctx.tabId !== undefined) {
+    const api = resolveChromeToolsApi(chromeApi);
+    if (api?.tabs?.get) {
+      try {
+        const liveTab = await api.tabs.get(ctx.tabId);
+        const liveUrl = liveTab?.url?.trim() ?? '';
+        if (liveUrl && liveUrl !== ctxUrl) {
+          let liveParsed: URL | null = null;
+          try {
+            liveParsed = new URL(liveUrl);
+          } catch {
+            liveParsed = null;
+          }
+          if (liveParsed) {
+            if (liveParsed.protocol !== 'http:' && liveParsed.protocol !== 'https:') {
+              return null;
+            }
+            rawUrl = liveUrl;
+            urlChangedFromContext = true;
+          }
+        }
+      } catch {
+        // Fall back to ctx.pageContext.url if live tab lookup fails.
+      }
+    }
+  }
+
   if (!rawUrl) {
     return null;
   }
@@ -155,7 +189,10 @@ export async function resolveCurrentSite(ctx: ToolExecutionContext, fetchFacts?:
     }
   }
 
-  // Step C: Reconstruct from pre-populated pageContext.siteId.
+  // Step C: Reconstruct from pre-populated pageContext.siteId (only if live tab URL did not change).
+  if (urlChangedFromContext) {
+    return null;
+  }
   return buildRecognizedFromPageContext(ctx);
 }
 
@@ -197,7 +234,8 @@ function toSiteOnlyPageFacts(targetUrl: URL, facts: PageFacts): PageFacts {
 export async function resolveSiteForUrl(
   targetUrl: string,
   ctx: ToolExecutionContext,
-  fetchFacts?: FetchPageFactsFn
+  fetchFacts?: FetchPageFactsFn,
+  chromeApi?: ChromeToolsApi
 ): Promise<RecognizedSite | null> {
   const trimmed = targetUrl.trim();
   if (!trimmed) {
@@ -220,7 +258,7 @@ export async function resolveSiteForUrl(
   }
 
   // Check if target URL belongs to the currently open recognized forum (Discourse / WordPress).
-  const openSite = await resolveCurrentSite(ctx, fetchFacts);
+  const openSite = await resolveCurrentSite(ctx, fetchFacts, chromeApi);
   if (openSite && isSameForumUrl(parsed, openSite.siteUrl)) {
     const sameUrlAsCurrent = isSameUrlIgnoringHash(ctx.pageContext.url, parsed);
 
@@ -307,7 +345,7 @@ function formatForumAdapterError(error: unknown, signal?: AbortSignal): ToolHand
   }
   if (error instanceof ForumAdapterError) {
     return {
-      content: `Error: ${error.message}`,
+      content: `Error [${error.code}]: ${error.message}`,
       summary: error.code,
       isError: true
     };
@@ -394,7 +432,7 @@ export function createForumToolGroup(deps: ForumToolsDeps = {}): ToolGroupRegist
         };
       }
 
-      const site = await resolveCurrentSite(ctx, fetchFacts);
+      const site = await resolveCurrentSite(ctx, fetchFacts, deps.chrome);
       if (site) {
         try {
           const list = await ctx.sites.searchForum(site, searchArgs, ctx.signal);
@@ -443,7 +481,7 @@ export function createForumToolGroup(deps: ForumToolsDeps = {}): ToolGroupRegist
         };
       }
 
-      const site = await resolveCurrentSite(ctx, fetchFacts);
+      const site = await resolveCurrentSite(ctx, fetchFacts, deps.chrome);
       if (!site) {
         return {
           content: "`search_comments` isn't available on this site; use `search_forum` or `read_topic` instead.",
@@ -485,7 +523,7 @@ export function createForumToolGroup(deps: ForumToolsDeps = {}): ToolGroupRegist
     surface: 'text',
     definition: requireBuiltInDefinition('list_latest'),
     async execute(_args, ctx) {
-      const site = await resolveCurrentSite(ctx, fetchFacts);
+      const site = await resolveCurrentSite(ctx, fetchFacts, deps.chrome);
       if (site) {
         try {
           const list = await ctx.sites.listLatest(site, ctx.signal);
@@ -525,21 +563,28 @@ export function createForumToolGroup(deps: ForumToolsDeps = {}): ToolGroupRegist
     surface: 'text',
     definition: requireBuiltInDefinition('read_topic'),
     async execute(args, ctx) {
-      const rawTopicId = typeof args.topic_id === 'string' ? args.topic_id.trim() : '';
+      const rawTopicId =
+        typeof args.topic_id === 'string'
+          ? args.topic_id.trim()
+          : typeof args.topic_id === 'number' && Number.isSafeInteger(args.topic_id) && args.topic_id >= 0
+            ? String(args.topic_id)
+            : '';
       const rawUrl = typeof args.url === 'string' ? args.url.trim() : '';
       const page = typeof args.page === 'number' && Number.isFinite(args.page) ? Math.trunc(args.page) : undefined;
       const query = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : undefined;
 
-      const site = rawUrl ? await resolveSiteForUrl(rawUrl, ctx, fetchFacts) : await resolveCurrentSite(ctx, fetchFacts);
-      const effectiveTopicId = rawTopicId || site?.topicId?.trim() || '';
-
-      if (!effectiveTopicId && !rawUrl) {
+      if (!rawTopicId && !rawUrl) {
         return {
-          content: "Error: Invalid arguments for 'read_topic': provide 'topic_id' or 'url' (or open a supported forum thread).",
+          content: "Error: Invalid arguments for 'read_topic': provide 'topic_id' or 'url'.",
           summary: 'Missing topic_id or url',
           isError: true
         };
       }
+
+      const site = rawUrl
+        ? await resolveSiteForUrl(rawUrl, ctx, fetchFacts, deps.chrome)
+        : await resolveCurrentSite(ctx, fetchFacts, deps.chrome);
+      const effectiveTopicId = rawTopicId || site?.topicId?.trim() || '';
 
       const seenTopics = getSeenTopicSet(ctx.budget);
 

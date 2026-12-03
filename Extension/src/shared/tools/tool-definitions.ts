@@ -348,7 +348,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'network_log',
     description:
-      'Read recent fetch and XMLHttpRequest traffic captured in the current page, newest first, as JSON lines (up to 200 entries per page load). Request headers and Set-Cookie are never recorded.',
+      'Read recent fetch and XMLHttpRequest traffic captured in the current page, newest first, as JSON lines (up to 200 entries per page load). Request headers and response cookie headers are never recorded.',
     parameters: [
       {
         name: 'url_filter',
@@ -455,7 +455,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'http_request',
     description:
-      'Send an HTTP request outside the page (bypasses page CORS). Returns {status, url, headers, body}. Set-Cookie headers are never returned or stored. Enforces a 20 MB response cap.',
+      'Send an HTTP request outside the page (bypasses page CORS). Returns {status, url, headers, body}. Response cookie headers are never returned or stored. Enforces a 20 MB response cap.',
     parameters: [
       {
         name: 'url',

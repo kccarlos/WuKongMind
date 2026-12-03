@@ -102,7 +102,7 @@ describe('shared/sites/shapes: entities, htmlToText, URLs, and formatters', () =
     const full = formatThreadShape(thread);
     expect(full).toContain('Topic: Best coffee grinders');
     expect(full).toContain('URL: https://forum.example.com/t/42');
-    expect(full).toContain('Alice_Smith | 2026-05-14 17:02:05 UTC | #1');
+    expect(full).toContain('Alice Smith | 2026-05-14 17:02:05 UTC | #1');
     expect(full).toContain('[Reply to #1]\nBurr grinders are great for espresso.');
     expect(full.split(BLOCK_SEPARATOR)).toHaveLength(4);
 

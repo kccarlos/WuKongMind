@@ -197,6 +197,7 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
   test('T2-F12-04: cookies_get returns "The user declined this action." when declined and hides cookie values when agentShareCookieValues=false', async () => {
     const harness = await launchExtensionContext({
       dismissOnboarding: true,
+      extraPermissions: ['cookies'],
       extraHostPermissions: ['http://127.0.0.1/*']
     });
     try {
@@ -593,7 +594,7 @@ test.describe('F14 — Boundary & Security: Capability Tools', () => {
       const sw = await harness.getServiceWorker();
       const watchAlarms = await sw.evaluate(async () => {
         const alarms = await chrome.alarms.getAll();
-        return alarms.filter(a => (a.periodInMinutes ?? 0) >= 30 || /watch/i.test(a.name));
+        return alarms.filter(a => a.name !== 'wukongmind-script-update-check' && ((a.periodInMinutes ?? 0) >= 30 || /watch/i.test(a.name)));
       });
       expect(watchAlarms).toHaveLength(0);
 

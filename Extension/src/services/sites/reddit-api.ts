@@ -3,8 +3,11 @@
 import {
   REDDIT_SITE_URL,
   REDDIT_SUBREDDIT_PATTERN,
+  isRedditHostname,
   normalizeRedditId,
   normalizeRedditPostId,
+  parseRedditShredditCommentSearch,
+  parseRedditShredditPostSearch,
   parseRedditUrl,
   recognizeReddit,
   stripRedditFullname
@@ -31,7 +34,7 @@ import type {
   ThreadPost,
   ThreadShape
 } from '../../shared/types/sites';
-import { ForumRequestGovernor } from './governor';
+import { ForumRequestGovernor, classifyForumResponse, isChallengeBody, parseRetryAfterMs } from './governor';
 
 const REDDIT_MORE_CHILDREN_BATCH = 100;
 const REDDIT_DEFAULT_MAX_MORE_REQUESTS = 10;
@@ -51,6 +54,14 @@ const REDDIT_JSON_INIT: RequestInit = {
   credentials: 'include',
   headers: {
     Accept: 'application/json',
+    'Cache-Control': 'no-cache'
+  }
+};
+
+const REDDIT_HTML_INIT: RequestInit = {
+  credentials: 'include',
+  headers: {
+    Accept: 'text/html,application/xhtml+xml',
     'Cache-Control': 'no-cache'
   }
 };
@@ -126,10 +137,143 @@ function resolveRedditOrigin(site: RecognizedSite): string {
     if (isLoopbackHost(parsed.hostname)) {
       return parsed.origin;
     }
+    const hasExplicitPort =
+      parsed.port !== ''
+      && ((parsed.protocol === 'https:' && parsed.port !== '443') || (parsed.protocol === 'http:' && parsed.port !== '80'));
+    if (isRedditHostname(parsed.hostname) && hasExplicitPort) {
+      return parsed.origin;
+    }
   } catch {
     // Fall back to canonical www.reddit.com.
   }
   return REDDIT_SITE_URL;
+}
+
+function isRedditLoginHtml(body: string): boolean {
+  if (
+    body.includes('data-testid="search-post-unit"')
+    || body.includes('data-testid="search-sdui-comment-unit"')
+    || body.includes('<faceplate-partial')
+  ) {
+    return false;
+  }
+  return (
+    /<form\b[^>]*\baction=["'][^"']*login/i.test(body)
+    || /<input\b[^>]*\btype=["']?password["']?/i.test(body)
+    || /\blog\s*in\s+to\s+reddit\b/i.test(body)
+  );
+}
+
+async function fetchShredditHtml(governor: ForumRequestGovernor, endpoint: string, origin: string, signal?: AbortSignal): Promise<string> {
+  const response = await governor.fetch(endpoint, {
+    ...REDDIT_HTML_INIT,
+    signal
+  });
+  const body = await response.text();
+  const contentType = response.headers.get('content-type') ?? '';
+  const classification = classifyForumResponse(
+    {
+      status: response.status,
+      ok: response.ok,
+      url: response.url || endpoint,
+      redirected: response.redirected,
+      contentType,
+      body
+    },
+    origin,
+    { expect: 'html' }
+  );
+
+  if (classification === 'rate_limited') {
+    const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'), Date.now()) ?? 0;
+    throw new ForumAdapterError('RATE_LIMITED', 'Forum rate limit reached (HTTP 429).', {
+      status: 429,
+      retryable: true,
+      retryAfterMs
+    });
+  }
+  if (classification === 'login_required') {
+    throw new ForumAdapterError('LOGIN_REQUIRED', 'Sign in to Reddit to access this content.', {
+      status: response.status,
+      retryable: false,
+      needsUserAction: true
+    });
+  }
+  if (classification === 'challenge') {
+    throw new ForumAdapterError('CHALLENGE', 'Reddit returned a bot protection challenge page.', {
+      status: response.status,
+      retryable: false,
+      needsUserAction: true
+    });
+  }
+  if (classification === 'not_found') {
+    throw new ForumAdapterError('NOT_FOUND', `Requested Reddit search endpoint was not found (HTTP ${response.status}).`, {
+      status: response.status,
+      retryable: false
+    });
+  }
+  if (classification === 'http_error') {
+    throw new ForumAdapterError('HTTP_ERROR', `Reddit search request failed with HTTP ${response.status}.`, {
+      status: response.status,
+      retryable: response.status >= 500
+    });
+  }
+  if (classification === 'empty') {
+    return '';
+  }
+
+  if (isChallengeBody(body)) {
+    throw new ForumAdapterError('CHALLENGE', 'Reddit returned a bot protection challenge page.', {
+      status: response.status,
+      retryable: false,
+      needsUserAction: true
+    });
+  }
+  if (isRedditLoginHtml(body)) {
+    throw new ForumAdapterError('LOGIN_REQUIRED', 'Sign in to Reddit to access this content.', {
+      status: response.status,
+      retryable: false,
+      needsUserAction: true
+    });
+  }
+
+  return body;
+}
+
+async function fetchRedditJson<T>(
+  governor: ForumRequestGovernor,
+  endpoint: string,
+  origin: string,
+  signal?: AbortSignal
+): Promise<{ data: T }> {
+  try {
+    return await governor.fetchJson<T>(endpoint, origin, {
+      ...REDDIT_JSON_INIT,
+      signal
+    });
+  } catch (err: unknown) {
+    if (err instanceof ForumAdapterError && err.code === 'LOGIN_REQUIRED') {
+      throw new ForumAdapterError('LOGIN_REQUIRED', 'Sign in to Reddit to access this content.', {
+        status: err.status,
+        retryable: false,
+        needsUserAction: true,
+        cause: err
+      });
+    }
+    throw err;
+  }
+}
+
+function extractShredditCursor(nextUrl: string): string | undefined {
+  if (!nextUrl) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(nextUrl, REDDIT_SITE_URL);
+    return parsed.searchParams.get('cursor')?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function cleanSubreddit(raw: string | undefined): string | undefined {
@@ -410,10 +554,7 @@ export function createRedditAdapter(options: RedditAdapterOptions = {}): SiteAda
       });
       const endpoint = `${origin}${sub ? `/r/${sub}` : ''}/${sort}.json?${params.toString()}`;
 
-      const { data } = await governor.fetchJson<RawRedditListing>(endpoint, origin, {
-        ...REDDIT_JSON_INIT,
-        signal
-      });
+      const { data } = await fetchRedditJson<RawRedditListing>(governor, endpoint, origin, signal);
 
       const children = Array.isArray(data?.data?.children) ? data.data.children : [];
       const items: ListItem[] = [];
@@ -444,52 +585,49 @@ export function createRedditAdapter(options: RedditAdapterOptions = {}): SiteAda
       const sort = args.sort && REDDIT_ALLOWED_SEARCH_SORTS.has(args.sort) ? args.sort : 'relevance';
       const targetPage = clampFiniteInt(args.page, 1, 1, REDDIT_MAX_SEARCH_PAGE);
 
-      let afterCursor: string | undefined;
-      let lastListing: RawRedditListing | undefined;
+      const initialParams = new URLSearchParams({
+        q: query,
+        type: 'posts',
+        sort
+      });
+      let nextPath = `/svc/shreddit/${sub ? `r/${sub}/` : ''}search/?${initialParams.toString()}`;
+      let parsed = { items: [] as ReturnType<typeof parseRedditShredditPostSearch>['items'], nextUrl: '' };
 
       for (let currentPage = 1; currentPage <= targetPage; currentPage += 1) {
-        const params = new URLSearchParams({
-          q: query,
-          raw_json: '1',
-          limit: String(REDDIT_SEARCH_LIMIT),
-          sort,
-          type: 'link'
-        });
-        if (sub) {
-          params.set('restrict_sr', '1');
-        }
-        if (afterCursor) {
-          params.set('after', afterCursor);
-        }
-        const endpoint = `${origin}${sub ? `/r/${sub}` : ''}/search.json?${params.toString()}`;
-        const { data } = await governor.fetchJson<RawRedditListing>(endpoint, origin, {
-          ...REDDIT_JSON_INIT,
-          signal
-        });
-        lastListing = data;
-        const nextAfter = typeof data?.data?.after === 'string' && data.data.after ? data.data.after : undefined;
-        afterCursor = nextAfter;
-        if (currentPage < targetPage && !afterCursor) {
-          return { items: [], page: targetPage, hasMore: false };
+        const html = await fetchShredditHtml(governor, `${origin}${nextPath}`, origin, signal);
+        parsed = parseRedditShredditPostSearch(html);
+        if (currentPage < targetPage) {
+          if (!parsed.nextUrl) {
+            return { items: [], page: targetPage, hasMore: false };
+          }
+          nextPath = parsed.nextUrl;
         }
       }
 
-      const children = Array.isArray(lastListing?.data?.children) ? lastListing.data.children : [];
-      const items: ListItem[] = [];
-      for (const thing of children) {
-        if (thing?.kind !== 't3' || !thing.data) {
-          continue;
-        }
-        const mapped = mapListingPost(thing.data as RawRedditPostData, origin);
-        if (mapped) {
-          items.push(mapped);
-        }
-      }
+      const collapsePlain = (raw: string, maxLen?: number): string => {
+        const collapsed = raw.replace(/\s+/g, ' ').trim();
+        return maxLen !== undefined && collapsed.length > maxLen ? collapsed.slice(0, maxLen) : collapsed;
+      };
 
+      const items: ListItem[] = parsed.items.slice(0, REDDIT_SEARCH_LIMIT).map(hit => {
+        const subredditName = hit.subreddit || sub;
+        return {
+          id: hit.redditId,
+          title: collapsePlain(hit.title) || `Post ${hit.redditId}`,
+          url: buildRedditPermalink(origin, hit.url, `/comments/${hit.redditId}`),
+          ...(hit.commentCount !== null ? { postsCount: hit.commentCount + 1 } : {}),
+          ...(hit.date ? { lastActivity: hit.date } : {}),
+          ...(hit.author ? { author: normalizeRedditAuthor(hit.author) } : {}),
+          ...(hit.score !== null ? { score: hit.score } : {}),
+          ...(subredditName ? { category: subredditName } : {})
+        };
+      });
+
+      const nextCursor = extractShredditCursor(parsed.nextUrl);
       return {
         items,
         page: targetPage,
-        ...(afterCursor ? { nextCursor: afterCursor, hasMore: true } : { hasMore: false })
+        ...(parsed.nextUrl ? { ...(nextCursor ? { nextCursor } : {}), hasMore: true } : { hasMore: false })
       };
     },
 
@@ -503,60 +641,45 @@ export function createRedditAdapter(options: RedditAdapterOptions = {}): SiteAda
       const sort = args.sort && REDDIT_ALLOWED_SEARCH_SORTS.has(args.sort) ? args.sort : 'relevance';
       const targetPage = clampFiniteInt(args.page, 1, 1, REDDIT_MAX_SEARCH_PAGE);
 
-      let afterCursor: string | undefined;
-      let lastListing: RawRedditListing | undefined;
+      const initialParams = new URLSearchParams({
+        q: query,
+        type: 'comments',
+        sort
+      });
+      let nextPath = `/svc/shreddit/${sub ? `r/${sub}/` : ''}search/?${initialParams.toString()}`;
+      let parsed = { items: [] as ReturnType<typeof parseRedditShredditCommentSearch>['items'], nextUrl: '' };
 
       for (let currentPage = 1; currentPage <= targetPage; currentPage += 1) {
-        const params = new URLSearchParams({
-          q: query,
-          raw_json: '1',
-          limit: String(REDDIT_SEARCH_LIMIT),
-          sort,
-          type: 'comment'
-        });
-        if (sub) {
-          params.set('restrict_sr', '1');
-        }
-        if (afterCursor) {
-          params.set('after', afterCursor);
-        }
-        const endpoint = `${origin}${sub ? `/r/${sub}` : ''}/search.json?${params.toString()}`;
-        const { data } = await governor.fetchJson<RawRedditListing>(endpoint, origin, {
-          ...REDDIT_JSON_INIT,
-          signal
-        });
-        lastListing = data;
-        afterCursor = typeof data?.data?.after === 'string' && data.data.after ? data.data.after : undefined;
-        if (currentPage < targetPage && !afterCursor) {
-          return { items: [], page: targetPage, hasMore: false };
+        const html = await fetchShredditHtml(governor, `${origin}${nextPath}`, origin, signal);
+        parsed = parseRedditShredditCommentSearch(html);
+        if (currentPage < targetPage) {
+          if (!parsed.nextUrl) {
+            return { items: [], page: targetPage, hasMore: false };
+          }
+          nextPath = parsed.nextUrl;
         }
       }
 
-      const grouped = new Map<string, { title: string; url: string; lastActivity?: string; hits: ListHit[] }>();
-      const children = Array.isArray(lastListing?.data?.children) ? lastListing.data.children : [];
+      const collapsePlain = (raw: string, maxLen?: number): string => {
+        const collapsed = raw.replace(/\s+/g, ' ').trim();
+        return maxLen !== undefined && collapsed.length > maxLen ? collapsed.slice(0, maxLen) : collapsed;
+      };
 
-      for (const thing of children) {
-        if (thing?.kind !== 't1' || !thing.data) {
-          continue;
-        }
-        const comment = thing.data as RawRedditCommentData;
-        const postId = normalizeRedditId(stripRedditFullname(comment.link_id, 't3_'));
-        if (!postId) {
-          continue;
-        }
-        const hit: ListHit = {
-          author: normalizeRedditAuthor(comment.author),
-          blurb: oneLineText(comment.body, 500) || '(no text)'
+      const grouped = new Map<string, { title: string; url: string; lastActivity?: string; hits: ListHit[] }>();
+      for (const hit of parsed.items.slice(0, REDDIT_SEARCH_LIMIT)) {
+        const listHit: ListHit = {
+          author: normalizeRedditAuthor(hit.author),
+          blurb: collapsePlain(hit.text, 500) || '(no text)'
         };
-        const existing = grouped.get(postId);
+        const existing = grouped.get(hit.postRedditId);
         if (existing) {
-          existing.hits.push(hit);
+          existing.hits.push(listHit);
         } else {
-          grouped.set(postId, {
-            title: oneLineText(comment.link_title) || `Post ${postId}`,
-            url: buildRedditPermalink(origin, comment.permalink, `/comments/${postId}`),
-            lastActivity: unixSecondsToIso(comment.created_utc),
-            hits: [hit]
+          grouped.set(hit.postRedditId, {
+            title: collapsePlain(hit.postTitle) || `Post ${hit.postRedditId}`,
+            url: buildRedditPermalink(origin, hit.url, `/comments/${hit.postRedditId}`),
+            lastActivity: hit.date || undefined,
+            hits: [listHit]
           });
         }
       }
@@ -572,10 +695,11 @@ export function createRedditAdapter(options: RedditAdapterOptions = {}): SiteAda
         });
       }
 
+      const nextCursor = extractShredditCursor(parsed.nextUrl);
       return {
         items,
         page: targetPage,
-        ...(afterCursor ? { nextCursor: afterCursor, hasMore: true } : { hasMore: false })
+        ...(parsed.nextUrl ? { ...(nextCursor ? { nextCursor } : {}), hasMore: true } : { hasMore: false })
       };
     },
 
@@ -592,10 +716,7 @@ export function createRedditAdapter(options: RedditAdapterOptions = {}): SiteAda
         sort: 'confidence'
       });
       const threadEndpoint = `${origin}/comments/${redditId}.json?${params.toString()}`;
-      const { data: payload } = await governor.fetchJson<unknown>(threadEndpoint, origin, {
-        ...REDDIT_JSON_INIT,
-        signal
-      });
+      const { data: payload } = await fetchRedditJson<unknown>(governor, threadEndpoint, origin, signal);
 
       if (!Array.isArray(payload) || payload.length < 2) {
         throw new ForumAdapterError('INVALID_RESPONSE', 'Reddit thread response did not contain post and comment listings.');
@@ -640,10 +761,7 @@ export function createRedditAdapter(options: RedditAdapterOptions = {}): SiteAda
             children: batch.join(',')
           });
           const moreEndpoint = `${origin}/api/morechildren.json?${moreParams.toString()}`;
-          const { data: moreData } = await governor.fetchJson<RawRedditMoreChildrenResponse>(moreEndpoint, origin, {
-            ...REDDIT_JSON_INIT,
-            signal
-          });
+          const { data: moreData } = await fetchRedditJson<RawRedditMoreChildrenResponse>(governor, moreEndpoint, origin, signal);
           tree.add(moreData?.json?.data?.things, rootFullname);
 
           // Always remove already-requested IDs from pendingIds even if Reddit omitted or re-emitted them.
@@ -664,10 +782,7 @@ export function createRedditAdapter(options: RedditAdapterOptions = {}): SiteAda
             sort: 'confidence'
           });
           const subEndpoint = `${origin}/comments/${redditId}/_/${nextContinue}.json?${subParams.toString()}`;
-          const { data: subPayload } = await governor.fetchJson<unknown>(subEndpoint, origin, {
-            ...REDDIT_JSON_INIT,
-            signal
-          });
+          const { data: subPayload } = await fetchRedditJson<unknown>(governor, subEndpoint, origin, signal);
           if (Array.isArray(subPayload) && subPayload.length >= 2) {
             const subComments = subPayload[1] as RawRedditListing | undefined;
             const firstSub = subComments?.data?.children?.[0];

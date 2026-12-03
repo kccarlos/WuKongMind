@@ -28,6 +28,8 @@ export interface PermissionsApiLike {
 export interface DnrApiLike {
   getDynamicRules?: (filter?: chrome.declarativeNetRequest.GetRulesFilter) => Promise<chrome.declarativeNetRequest.Rule[]>;
   updateDynamicRules: (options: chrome.declarativeNetRequest.UpdateRuleOptions) => Promise<void>;
+  getSessionRules?: (filter?: chrome.declarativeNetRequest.GetRulesFilter) => Promise<chrome.declarativeNetRequest.Rule[]>;
+  updateSessionRules?: (options: chrome.declarativeNetRequest.UpdateRuleOptions) => Promise<void>;
 }
 
 export interface SyncLocalModelDnrOptions {

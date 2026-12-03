@@ -258,8 +258,8 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await expect(sp.locator('body')).not.toContainText('Done, dark mode applied.');
 
       await sp.getByText('Explain prompt caching with sources').first().click();
-      await expect(sp.getByRole('link', { name: 'Prompt Caching Guide' })).toBeVisible();
-      await expect(sp.getByRole('link', { name: 'Extension Architecture' })).toBeVisible();
+      await expect(sp.getByRole('link', { name: 'Prompt Caching Guide' }).first()).toBeVisible();
+      await expect(sp.getByRole('link', { name: 'Extension Architecture' }).first()).toBeVisible();
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
@@ -607,6 +607,8 @@ test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer 
 
       await ui.thisPageBtn.click();
       await expect(ui.thisPagePopover.getByRole('button', { name: /site inspector/i }).first()).toBeVisible();
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover).toBeHidden();
 
       const wireBtn = sp.getByRole('button', { name: /wire|raw request|inspect request/i }).first();
       await expect(wireBtn).toBeVisible();
@@ -659,13 +661,18 @@ test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer 
       expect(text).not.toContain('Set-Cookie');
 
       const parsed = JSON.parse(text) as {
-        summary?: { prompt?: string; status?: string };
-        steps?: Array<{ toolName?: string }>;
-        wireExchanges?: unknown[];
+        format?: string;
+        version?: number;
+        prompt?: string;
+        turns?: Array<{
+          raw_request?: unknown;
+          tool_results?: Array<{ name?: string }>;
+        }>;
       };
-      expect(parsed.summary?.prompt).toContain('Read the article structure');
-      expect(parsed.steps?.some(s => s.toolName === 'read_page')).toBe(true);
-      expect(parsed.wireExchanges?.length ?? 0).toBeGreaterThanOrEqual(2);
+      expect(parsed.format).toBe('wukongmind-task');
+      expect(parsed.prompt).toContain('Read the article structure');
+      expect(parsed.turns?.some(t => t.tool_results?.some(r => r.name === 'read_page'))).toBe(true);
+      expect(parsed.turns?.filter(t => t.raw_request !== undefined).length ?? 0).toBeGreaterThanOrEqual(2);
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

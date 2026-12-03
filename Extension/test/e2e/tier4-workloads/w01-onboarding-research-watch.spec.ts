@@ -726,7 +726,8 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
     try {
       harness = await launchExtensionContext({
         dismissOnboarding: true,
-        extraHostPermissions: ['http://127.0.0.1/*']
+        extraHostPermissions: ['<all_urls>'],
+        extraPermissions: ['cookies']
       });
 
       await seedConfiguredAgent(harness, suite, {

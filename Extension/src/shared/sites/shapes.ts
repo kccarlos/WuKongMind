@@ -1087,7 +1087,7 @@ export function sanitizeBody(body: string | null | undefined): string {
 export function formatAuthorToken(name: string | null | undefined): string {
   const cleaned = String(name ?? '')
     .trim()
-    .replace(/\s+/g, '_');
+    .replace(/\s+/g, ' ');
   return cleaned || 'anonymous';
 }
 

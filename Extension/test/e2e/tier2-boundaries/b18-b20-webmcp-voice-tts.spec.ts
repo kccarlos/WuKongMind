@@ -414,6 +414,9 @@ test.describe('F18 — Boundary & Security: WebMCP Shim & Learn-on-Ask System', 
               match_rules: [`${suite.web.origin}/community/*`],
               environment: 'isolated',
               provides: ['read_topic', 'list_latest', 'search_forum'],
+              thread_match: [`${suite.web.origin}/community/thread-*`],
+              list_match: [`${suite.web.origin}/community/list`],
+              test_urls: [suite.web.url('/community/thread-101'), suite.web.url('/community/thread-102'), suite.web.url('/community/list')],
               js: inlineFailReaderJs
             }
           }

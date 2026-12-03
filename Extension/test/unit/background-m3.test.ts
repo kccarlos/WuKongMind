@@ -293,9 +293,9 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
     const pageCtx = await invokeRoute(controller.router, { action: 'getPageContext', payload: { tabId: 1 } });
     expect(pageCtx.success).toBe(true);
     if (pageCtx.success) {
-      const data = pageCtx.data as { adapter: string | null; siteId?: string; topicId?: string };
+      const data = pageCtx.data as { adapter: string | null; siteId?: string; topicId?: number };
       expect(data.adapter).toBe('hackernews');
-      expect(data.topicId).toBe('42');
+      expect(data.topicId).toBe(42);
     }
 
     // 2. Workspace routes (write -> read -> list -> delete)
@@ -542,10 +542,10 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
     const ctxRes = await invokeRoute(controller.router, { action: 'getPageContext', payload: { tabId: 12 } });
     expect(ctxRes.success).toBe(true);
     if (ctxRes.success) {
-      const data = ctxRes.data as { siteId?: string; siteUrl?: string; topicId?: string; isFollowing?: boolean };
+      const data = ctxRes.data as { siteId?: string; siteUrl?: string; topicId?: number; isFollowing?: boolean };
       expect(data.siteId).toBe('discourse');
       expect(data.siteUrl).toBe('https://meta.discourse.org');
-      expect(data.topicId).toBe('42');
+      expect(data.topicId).toBe(42);
       expect(data.isFollowing).toBe(true);
     }
 

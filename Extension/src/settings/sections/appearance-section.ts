@@ -22,7 +22,7 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
   section.id = 'section-appearance';
   section.dataset.section = 'appearance';
   section.className = 'wk-settings-section';
-  section.setAttribute('aria-labelledby', 'wk-heading-appearance');
+  section.setAttribute('aria-label', 'Appearance');
 
   const head = doc.createElement('div');
   head.className = 'wk-settings-section-head';

@@ -6,6 +6,7 @@ import {
   askAndWaitForDone,
   askInSidePanel,
   assertNoHarnessErrors,
+  getToolMessagesFromRequest,
   requireUserScriptsEnabled,
   routeExternalForumHostToMock,
   seedConfiguredAgent
@@ -495,12 +496,15 @@ test.describe('F8 — Content Scripts & DOM Page Bridges', () => {
       await askAndWaitForDone(sp, 'Inspect this article');
 
       expect(suite.ai.requests).toHaveLength(4);
-      expect(suite.ai.requests[1]?.body).toContain('<untrusted_web_content tool="read_page">');
-      expect(suite.ai.requests[1]?.body).toContain('Designing Reliable Local-First Browser Extensions');
-      expect(suite.ai.requests[2]?.body).toContain('Designing Reliable Local-First Browser Extensions');
-      expect(suite.ai.requests[2]?.body).not.toContain('Sponsored sidebar distraction unit.');
-      expect(suite.ai.requests[3]?.body).toContain('<form');
-      expect(suite.ai.requests[3]?.body).toContain('id="search-input"');
+      const turn1Tools = getToolMessagesFromRequest(suite.ai.requests[1]?.json).at(-1) ?? '';
+      const turn2Tools = getToolMessagesFromRequest(suite.ai.requests[2]?.json).at(-1) ?? '';
+      const turn3Tools = getToolMessagesFromRequest(suite.ai.requests[3]?.json).at(-1) ?? '';
+      expect(turn1Tools).toContain('<untrusted_web_content tool="read_page">');
+      expect(turn1Tools).toContain('Designing Reliable Local-First Browser Extensions');
+      expect(turn2Tools).toContain('Designing Reliable Local-First Browser Extensions');
+      expect(turn2Tools).not.toContain('Sponsored sidebar distraction unit.');
+      expect(turn3Tools).toContain('<form');
+      expect(turn3Tools).toContain('id="search-input"');
 
       await expect(sidepanelLocators(sp).conversationList).toContainText('Read structure, text, and html.');
       expect(await sidepanelLocators(sp).toolRows.count()).toBeGreaterThanOrEqual(3);
@@ -581,14 +585,14 @@ test.describe('F8 — Content Scripts & DOM Page Bridges', () => {
 
       await askAndWaitForDone(sp, 'Test destructive CSS');
 
-      const turn2Body = suite.ai.requests[1]?.body ?? '';
-      const noteIdx = turn2Body.indexOf('Tool note (from WukongMind, trusted):');
+      const turn2ToolOutput = getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n');
+      const noteIdx = turn2ToolOutput.indexOf('Tool note (from WukongMind, trusted):');
       expect(noteIdx).toBeGreaterThan(-1);
-      const untrustedIdx = turn2Body.indexOf('<untrusted_web_content');
+      const untrustedIdx = turn2ToolOutput.indexOf('<untrusted_web_content');
       if (untrustedIdx !== -1) {
         expect(noteIdx).toBeLessThan(untrustedIdx);
       }
-      expect(turn2Body).toMatch(/broken|dropped|hidden|text|height|scroll/i);
+      expect(turn2ToolOutput).toMatch(/broken|dropped|hidden|text|height|scroll/i);
       await expect(sidepanelLocators(sp).conversationList).toContainText('Detected broken layout warning.');
       assertNoHarnessErrors(harness);
     } finally {
@@ -682,6 +686,7 @@ test.describe('F8 — Content Scripts & DOM Page Bridges', () => {
       await askAndWaitForDone(sp, 'Which route am I on?');
 
       await tab.page.click('#nav-thread-1');
+      await tab.page.click('#nav-thread-2');
       await tab.page.click('#nav-replace');
       await tab.page.goBack();
       await expect(tab.page.locator('#spa-route')).toHaveText('thread-1');

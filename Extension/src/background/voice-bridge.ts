@@ -31,12 +31,14 @@ import {
   sendPageBridgeMessage
 } from '@/background/tools/page-bridge-client';
 import { ConsentGate } from '@/services/ai/consent-gate';
+import { isAbortError } from '@/services/ai/errors';
+import { resolveEffectiveBaseUrl } from '@/services/ai/model-catalog';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
 import type { SiteRegistry } from '@/services/sites/site-registry';
 import type { ConfigStore } from '@/services/storage/config-store';
 import type { WukongDatabase } from '@/services/storage/db';
 import type { WorkspaceStore } from '@/services/storage/workspace-store';
-import { TtsNeedsKeyError, TtsService } from '@/services/voice/tts-service';
+import { resolveConsentedGoogleTtsCandidates, TtsNeedsKeyError, TtsService } from '@/services/voice/tts-service';
 import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
 import { redactUrlQuerySecrets } from '@/shared/safety/audit';
 import { needsTermsAcceptance } from '@/shared/safety/terms';
@@ -47,6 +49,7 @@ import type {
   ExtensionConfig,
   ListShape,
   PageContext,
+  ProviderCredentials,
   ProviderId,
   ReadPageResult,
   StoredTaskRecord,
@@ -668,11 +671,12 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
   // --- 1. TtsDelegate backed by TtsService (gemini-3.8-flash-tts + on-device fallback) ---
   const ttsDelegate: TtsDelegate = {
     async speak(request: TtsSpeakRequest): Promise<TtsSpeakResult> {
-      const [config, secrets, consent] = await Promise.all([
+      const [config, secrets, initialConsent] = await Promise.all([
         deps.configStore.loadConfig(),
         deps.configStore.getSecrets(),
         deps.configStore.getConsent()
       ]);
+      let consent = initialConsent;
 
       const voiceSettings = normalizeVoiceSettings(config.voice);
       const playbackId =
@@ -691,6 +695,52 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       let startedEventSent = false;
 
       try {
+        if (
+          voiceSettings.ttsEngine !== 'ondevice'
+          && typeof request.authorizeProvider === 'function'
+          && resolveConsentedGoogleTtsCandidates(secrets, consent, voiceSettings.provider).length === 0
+        ) {
+          const orderedProviders: readonly ('gemini' | 'vertexai')[] =
+            voiceSettings.provider === 'vertex' ? ['vertexai', 'gemini'] : ['gemini', 'vertexai'];
+          for (const aiProviderId of orderedProviders) {
+            const creds: ProviderCredentials | undefined = secrets[aiProviderId];
+            const hasKey = Boolean(
+              creds && ((creds.apiKey && creds.apiKey.trim().length > 0) || (creds.accessToken && creds.accessToken.trim().length > 0))
+            );
+            if (!hasKey || !creds) {
+              continue;
+            }
+            const effectiveBaseUrl = resolveEffectiveBaseUrl(aiProviderId, creds);
+            const status = evaluateProviderConsent(aiProviderId, consent, effectiveBaseUrl);
+            if (status === 'declined' || status === 'allowed' || status === 'not_needed') {
+              continue;
+            }
+            try {
+              await request.authorizeProvider(aiProviderId, effectiveBaseUrl || undefined, 'Read aloud with Google voice');
+              consent = await deps.configStore.getConsent();
+              break;
+            } catch (authError: unknown) {
+              const aborted =
+                request.signal?.aborted
+                || controller.signal.aborted
+                || isAbortError(authError)
+                || (authError instanceof DOMException && authError.name === 'AbortError');
+              if (aborted) {
+                throw authError;
+              }
+              if (voiceSettings.ttsEngine === 'google') {
+                throw authError;
+              }
+              const errCode = authError instanceof Error && 'code' in authError ? (authError as { code?: unknown }).code : undefined;
+              if (errCode === 'CONSENT_DECLINED' || errCode === 'CONSENT_REQUIRED') {
+                consent = await deps.configStore.getConsent();
+                break;
+              }
+              throw authError;
+            }
+          }
+        }
+
         const result = await ttsService.synthesize({
           text: safeText,
           engine: voiceSettings.ttsEngine,
@@ -1007,8 +1057,11 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
     taskId: string,
     requestPrompt: string,
     pageUrl: string | undefined,
-    watcherSignal: AbortSignal
+    watcherSignal: AbortSignal,
+    handOffCallId?: string
   ): Promise<void> => {
+    const cleanHandOffCallId = handOffCallId?.trim() || undefined;
+    const callIdMeta = cleanHandOffCallId ? { handOffCallId: cleanHandOffCallId } : {};
     try {
       const waitFn = (deps.taskService as { waitForTaskSettled?: (id: string) => Promise<void> }).waitForTaskSettled;
       if (typeof waitFn === 'function') {
@@ -1036,6 +1089,9 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         let lastProgressAt = startedAt;
         while (!watcherSignal.aborted && now() - startedAt < HAND_OFF_MAX_WAIT_MS) {
           const task = await deps.taskService.getTask(taskId);
+          if (watcherSignal.aborted) {
+            return;
+          }
           if (!task || isTerminalTaskStatus(task.status)) {
             break;
           }
@@ -1043,12 +1099,16 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           if (currentNow - lastProgressAt >= HAND_OFF_PROGRESS_INTERVAL_MS) {
             lastProgressAt = currentNow;
             const safeProgressRequest = await scrubVoiceOutput(requestPrompt, [pageUrl], false);
+            if (watcherSignal.aborted) {
+              return;
+            }
             await sendVoiceEvent({
               action: 'voiceBriefing',
               sessionId,
               kind: 'agent progress',
               scheduling: 'SILENT',
               payload: {
+                ...callIdMeta,
                 status: task.status,
                 phase: task.phase,
                 stepCount: task.summary?.stepCount ?? 0,
@@ -1065,6 +1125,9 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       }
 
       const finalTask: StoredTaskRecord | undefined = await deps.taskService.getTask(taskId);
+      if (watcherSignal.aborted) {
+        return;
+      }
       const state = browseStates.get(sessionId);
       if (state?.activeHandOffTaskId === taskId) {
         state.activeHandOffTaskId = undefined;
@@ -1077,14 +1140,21 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         ...(finalTask?.summary?.sources?.map(s => s.url) ?? [])
       ];
       const safeRequestPrompt = await scrubVoiceOutput(requestPrompt, briefingUrls, false);
+      if (watcherSignal.aborted) {
+        return;
+      }
 
       if (!finalTask || finalTask.status === 'cancelled' || (finalTask.status as string) === 'stopped') {
+        if (watcherSignal.aborted) {
+          return;
+        }
         await sendVoiceEvent({
           action: 'voiceBriefing',
           sessionId,
           kind: 'agent ended',
           scheduling: 'SILENT',
           payload: {
+            ...callIdMeta,
             status: 'cancelled',
             request: safeRequestPrompt,
             message: 'The handed-off Agent task was cancelled.'
@@ -1095,12 +1165,16 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
 
       if (finalTask.status === 'failed') {
         const safeErr = await scrubVoiceOutput(finalTask.error || finalTask.summary.error || 'The Agent task failed.', briefingUrls, false);
+        if (watcherSignal.aborted) {
+          return;
+        }
         await sendVoiceEvent({
           action: 'voiceBriefing',
           sessionId,
           kind: 'agent ended',
           scheduling: 'WHEN_IDLE',
           payload: {
+            ...callIdMeta,
             status: 'failed',
             request: safeRequestPrompt,
             shown: safeErr,
@@ -1112,12 +1186,16 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
 
       // Guard strictly on status === 'completed': NEVER emit 'answered' while a task is still running/queued/waiting.
       if (finalTask.status !== 'completed') {
+        if (watcherSignal.aborted) {
+          return;
+        }
         await sendVoiceEvent({
           action: 'voiceBriefing',
           sessionId,
           kind: 'agent ended',
           scheduling: 'WHEN_IDLE',
           payload: {
+            ...callIdMeta,
             status: 'timed_out',
             request: safeRequestPrompt,
             message: 'The handed-off Agent task is still running in the panel; let the user know they can check its progress there.'
@@ -1131,12 +1209,16 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       const preScrubbed = await scrubVoiceOutput(rawAnswer, briefingUrls, false);
       const stripped = stripTextForReadAloud(preScrubbed);
       const spokenAnswer = await scrubVoiceOutput(stripped || 'Completed the task in the panel.', briefingUrls, false);
+      if (watcherSignal.aborted) {
+        return;
+      }
       await sendVoiceEvent({
         action: 'voiceBriefing',
         sessionId,
         kind: 'agent answer',
         scheduling: 'WHEN_IDLE',
         payload: {
+          ...callIdMeta,
           status: 'answered',
           request: safeRequestPrompt,
           answer: spokenAnswer,
@@ -1147,7 +1229,9 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
     } catch {
       // Never throw unhandled rejections from background watcher.
     } finally {
-      activeHandOffWatchers.delete(sessionId);
+      if (activeHandOffWatchers.get(sessionId)?.signal === watcherSignal) {
+        activeHandOffWatchers.delete(sessionId);
+      }
     }
   };
 
@@ -1659,12 +1743,22 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         return { spokenResult: TYPED_AGENT_BUSY_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
       }
 
-      if (state.activeHandOffTaskId) {
-        const prevWatcher = activeHandOffWatchers.get(voiceCtx.sessionId);
-        prevWatcher?.abort();
+      const prevWatcher = activeHandOffWatchers.get(voiceCtx.sessionId);
+      if (prevWatcher) {
+        prevWatcher.abort();
         activeHandOffWatchers.delete(voiceCtx.sessionId);
-        await deps.taskService.stopTask(state.activeHandOffTaskId);
+      }
+      if (state.activeHandOffTaskId) {
+        const prevTaskId = state.activeHandOffTaskId;
         state.activeHandOffTaskId = undefined;
+        await deps.taskService.stopTask(prevTaskId);
+      }
+
+      if (browseStates.get(voiceCtx.sessionId) !== state) {
+        return {
+          spokenResult: 'The voice session ended before the Agent task could start.',
+          scheduling: 'SILENT'
+        };
       }
 
       const chromeApi = resolveChromeToolsApi(api);
@@ -1710,10 +1804,49 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         taskId = enqueued.taskId;
       }
 
+      while (true) {
+        if (browseStates.get(voiceCtx.sessionId) !== state) {
+          try {
+            await deps.taskService.stopTask(taskId);
+          } catch {
+            // Best-effort cleanup when the voice session closed while task startup was in flight.
+          }
+          return {
+            spokenResult: 'The voice session ended before the Agent task could start.',
+            scheduling: 'SILENT'
+          };
+        }
+
+        const concurrentWatcher = activeHandOffWatchers.get(voiceCtx.sessionId);
+        if (concurrentWatcher) {
+          concurrentWatcher.abort();
+          activeHandOffWatchers.delete(voiceCtx.sessionId);
+        }
+
+        const supersededTaskId = state.activeHandOffTaskId;
+        if (supersededTaskId && supersededTaskId !== taskId) {
+          state.activeHandOffTaskId = undefined;
+          try {
+            await deps.taskService.stopTask(supersededTaskId);
+          } catch {
+            // Best-effort cleanup of a concurrently-started hand-off task.
+          }
+          continue;
+        }
+        break;
+      }
+
       state.activeHandOffTaskId = taskId;
       const watcherController = new AbortController();
       activeHandOffWatchers.set(voiceCtx.sessionId, watcherController);
-      void watchVoiceHandOffTask(voiceCtx.sessionId, taskId, requestText, voiceCtx.pageContext.url, watcherController.signal);
+      void watchVoiceHandOffTask(
+        voiceCtx.sessionId,
+        taskId,
+        requestText,
+        voiceCtx.pageContext.url,
+        watcherController.signal,
+        voiceCtx.callId
+      );
 
       return {
         spokenResult:
@@ -1724,6 +1857,11 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
 
     makeVoiceOnlyHandler('end', async (_args, voiceCtx) => {
       browseStates.delete(voiceCtx.sessionId);
+      const watcher = activeHandOffWatchers.get(voiceCtx.sessionId);
+      if (watcher) {
+        watcher.abort();
+        activeHandOffWatchers.delete(voiceCtx.sessionId);
+      }
       await deps.configStore.setActiveVoiceSession(null);
       return {
         spokenResult: 'The conversation ends once your goodbye has played. Say nothing more.',
@@ -1928,6 +2066,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
 
       const out = await deps.toolRegistry.dispatchVoice(payload.name, args, {
         sessionId,
+        callId,
         tabId: payload.tabId,
         pageContext,
         signal: controller.signal,

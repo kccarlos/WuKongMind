@@ -191,6 +191,7 @@ export interface TtsSpeakRequest {
   readonly text: string;
   readonly sourceUrl?: string;
   readonly signal?: AbortSignal;
+  readonly authorizeProvider?: (providerId: ProviderId, baseUrl?: string, reason?: string) => Promise<void>;
 }
 
 export interface TtsSpeakResult {
@@ -207,6 +208,7 @@ export interface TtsDelegate {
 
 export interface VoiceToolExecutionContext {
   readonly sessionId: string;
+  readonly callId?: string;
   readonly tabId?: number;
   readonly pageContext: PageContext;
   readonly signal: AbortSignal;
@@ -494,8 +496,43 @@ export class ToolRegistry {
       };
     }
 
+    // Normalize LLM-friendly integer IDs (topic_id, tab_id) and array match rules (thread_match, list_match)
+    // while strictly rejecting negative numbers, floats, booleans, empty arrays, and non-string items.
+    let rawArgsForValidation: unknown = call.arguments;
+    if (typeof call.arguments === 'object' && call.arguments !== null && !Array.isArray(call.arguments)) {
+      const src = call.arguments as Record<string, unknown>;
+      let cloned: Record<string, unknown> | null = null;
+      const ensureClone = (): Record<string, unknown> => {
+        if (!cloned) {
+          cloned = { ...src };
+        }
+        return cloned;
+      };
+      for (const idKey of ['topic_id', 'tab_id'] as const) {
+        if (Object.hasOwn(src, idKey)) {
+          const val = src[idKey];
+          if (typeof val === 'number' && Number.isSafeInteger(val) && val >= 0) {
+            ensureClone()[idKey] = String(val);
+          }
+        }
+      }
+      if (call.name === 'script_save' || call.name === 'script_update') {
+        for (const matchKey of ['thread_match', 'list_match'] as const) {
+          if (Object.hasOwn(src, matchKey) && Array.isArray(src[matchKey])) {
+            const arr = src[matchKey] as unknown[];
+            if (arr.length > 0 && arr.every(item => typeof item === 'string' && item.trim().length > 0)) {
+              ensureClone()[matchKey] = arr.map(item => (item as string).trim()).join('\n');
+            }
+          }
+        }
+      }
+      if (cloned) {
+        rawArgsForValidation = cloned;
+      }
+    }
+
     // Strict runtime JSON Schema validation before handler execution.
-    const validation = validateToolArguments(call.arguments, handler.definition.inputSchema, {
+    const validation = validateToolArguments(rawArgsForValidation, handler.definition.inputSchema, {
       maxPayloadBytes: handler.maxArgumentBytes,
       rootPath: call.name
     });
@@ -633,7 +670,7 @@ export class ToolRegistry {
     }
 
     if (savedPath) {
-      const readSavedNote = TOOL_NOTES.readSavedFile();
+      const readSavedNote = TOOL_NOTES.readSavedFile(savedPath);
       if (!notes.some(n => n.text === readSavedNote.text)) {
         notes.push(readSavedNote);
       }

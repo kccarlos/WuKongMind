@@ -2,7 +2,7 @@
 
 import type { AgentRunSummary, ConfirmationRequest, PageStateSnapshot } from './agent';
 import type { ConsentRequest } from './safety';
-import type { GmMethod, ScriptApprovalRequest } from './scripts';
+import type { GmMethod, ScriptApprovalRequest, ScriptImportPreview } from './scripts';
 import type { PageFactKeys } from './sites';
 import type { VoiceRuntimeEvent } from './voice';
 
@@ -111,7 +111,7 @@ export type BroadcastEvent =
   | { action: 'confirmationRequested'; request: ConfirmationRequest }
   | { action: 'consentRequested'; request: ConsentRequest }
   | { action: 'scriptApprovalRequested'; request: ScriptApprovalRequest }
-  | { action: 'scriptImportRequested'; url: string }
+  | { action: 'scriptImportRequested'; url: string; preview?: ScriptImportPreview }
   | { action: 'userScriptsUpdated'; host?: string }
   | { action: 'watchUpdated'; watchedId: string }
   | { action: 'builtinSummarizeRequest'; requestId: string; text: string; options: BuiltinSummarizeOptions }

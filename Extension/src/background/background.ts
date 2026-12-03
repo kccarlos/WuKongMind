@@ -20,8 +20,9 @@ import {
 } from '@/services/storage/config-store';
 import { getDefaultDatabase, listAuditEntries, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
-import { isUserScriptsAvailable } from '@/shared/permissions';
+import { isRestrictedBrowserUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { needsTermsAcceptance } from '@/shared/safety/terms';
+import { redditIdFromTopicId } from '@/shared/sites/reddit';
 import type { KnownCookie } from '@/shared/tools/untrusted-content';
 import type {
   AgentRunOrigin,
@@ -50,6 +51,7 @@ import {
   type SyncLocalModelDnrResult,
   syncLocalModelDnrRule
 } from './dnr-headers';
+import { clearDnrRedirectSessionRules } from './dnr-redirect-guard';
 import { TASK_WAKE_ALARM } from './job-queue';
 import { type M4ExtensionsHandle, registerM4Extensions, type TaskM4ContextEnrichment } from './m4-wiring';
 import { broadcast as defaultBroadcast, createMessageRouter, type RuntimeMessageListener } from './message-router';
@@ -65,8 +67,10 @@ import {
   type ChromeToolsApi,
   type ChromeUserScriptsApiLike,
   type ChromeWindowsApiLike,
+  cookieDomainMatches,
   fetchTabPageFacts,
   hasInvalidUtf8Content,
+  NETWORK_HOOK_SCRIPT_FILE,
   registerAllM3Tools,
   type RunJsBridge
 } from './tools';
@@ -80,8 +84,86 @@ export const SIDE_PANEL_BEHAVIOR: Readonly<chrome.sidePanel.PanelBehavior> = Obj
   openPanelOnActionClick: true
 });
 
+export const NETWORK_HOOK_CONTENT_SCRIPT_ID = 'wk-network-hook-main' as const;
+
 const PROVIDER_ID_SET: ReadonlySet<string> = new Set(PROVIDER_IDS);
 const VOICE_ENDPOINTS: ReadonlySet<string> = new Set(['aistudio', 'vertex']);
+
+function formatRpcTopicId(siteId: SiteId | undefined, topicId: string | undefined): number | string | undefined {
+  if (!topicId) {
+    return undefined;
+  }
+  if (siteId === 'reddit') {
+    const decoded = Number.parseInt(topicId, 36);
+    if (Number.isSafeInteger(decoded) && decoded > 0) {
+      return decoded;
+    }
+    return topicId;
+  }
+  if (/^\d+$/.test(topicId)) {
+    const numeric = Number(topicId);
+    if (Number.isSafeInteger(numeric) && numeric >= 0) {
+      return numeric;
+    }
+  }
+  return topicId;
+}
+
+function normalizeTopicIdForSite(siteId: SiteId | undefined, rawTopicId: unknown): string | undefined {
+  if (typeof rawTopicId === 'number') {
+    if (!Number.isSafeInteger(rawTopicId) || rawTopicId < 0) {
+      return undefined;
+    }
+    if (siteId === 'reddit') {
+      return redditIdFromTopicId(String(rawTopicId)) ?? String(rawTopicId);
+    }
+    return String(rawTopicId);
+  }
+  if (typeof rawTopicId === 'string') {
+    const trimmed = rawTopicId.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    if (siteId === 'reddit' && /^[1-9]\d{0,15}$/.test(trimmed)) {
+      return redditIdFromTopicId(trimmed) ?? trimmed;
+    }
+    return trimmed;
+  }
+  return undefined;
+}
+
+export function parseDocumentCookieHeader(raw: string): KnownCookie[] {
+  if (!raw || typeof raw !== 'string') {
+    return [];
+  }
+  const cookies: KnownCookie[] = [];
+  for (const part of raw.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const eqIndex = trimmed.indexOf('=');
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const name = trimmed.slice(0, eqIndex).trim();
+    const value = trimmed.slice(eqIndex + 1).trim();
+    if (!name || !value) {
+      continue;
+    }
+    cookies.push({ name, value });
+  }
+  return cookies;
+}
+
+function readDocumentCookieInPage(): string {
+  try {
+    const g = globalThis as unknown as { document?: { cookie?: string } };
+    return typeof g.document?.cookie === 'string' ? g.document.cookie : '';
+  } catch {
+    return '';
+  }
+}
 
 export interface BackgroundChromeLike {
   runtime?: {
@@ -111,10 +193,14 @@ export interface BackgroundChromeLike {
     session?: StorageAreaLike;
     onChanged?: { addListener: (cb: (changes: Record<string, unknown>, areaName: string) => void) => void };
   };
-  tabs?: Omit<ChromeTabsApiLike, 'onRemoved'> & {
+  tabs?: Omit<ChromeTabsApiLike, 'onRemoved' | 'onUpdated'> & {
     onRemoved?: {
       addListener: (cb: (tabId: number) => void) => void;
       removeListener?: (cb: (tabId: number) => void) => void;
+    };
+    onUpdated?: {
+      addListener: (cb: (tabId: number, changeInfo: { status?: string; url?: string }, tab?: chrome.tabs.Tab) => void) => void;
+      removeListener?: (cb: (tabId: number, changeInfo: { status?: string; url?: string }, tab?: chrome.tabs.Tab) => void) => void;
     };
   };
   windows?: ChromeWindowsApiLike;
@@ -370,33 +456,87 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   const collectKnownCookies =
     deps.collectKnownCookies
     ?? (async (hosts: readonly string[]): Promise<readonly KnownCookie[]> => {
-      if (!api?.permissions?.contains || typeof api?.cookies?.getAll !== 'function') {
+      const normalizedHosts = [...new Set(hosts.map(host => host.trim().toLowerCase()).filter(host => host.length > 0))];
+      if (normalizedHosts.length === 0) {
         return [];
       }
-      const hasCookiesPerm = await api.permissions.contains({ permissions: ['cookies'] });
-      if (!hasCookiesPerm) {
-        return [];
-      }
+
       const collected: KnownCookie[] = [];
       const seen = new Set<string>();
-      for (const host of hosts) {
-        const trimmed = host.trim().toLowerCase();
-        if (!trimmed) {
+      const appendCookie = (name: string, value: string): void => {
+        if (!name || !value) {
+          return;
+        }
+        const key = `${name}\u0000${value}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          collected.push({ name, value });
+        }
+      };
+
+      const hasCookiesPerm =
+        api?.permissions?.contains && typeof api?.cookies?.getAll === 'function'
+          ? await api.permissions.contains({ permissions: ['cookies'] })
+          : false;
+
+      if (hasCookiesPerm && typeof api?.cookies?.getAll === 'function') {
+        for (const host of normalizedHosts) {
+          // Do NOT swallow errors when cookies permission is granted so TaskExport fails closed.
+          const list = await api.cookies.getAll({ domain: host });
+          for (const cookie of list) {
+            if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || cookie.value.length === 0) {
+              continue;
+            }
+            appendCookie(cookie.name, cookie.value);
+          }
+        }
+        return collected;
+      }
+
+      // Option A fallback: when optional `cookies` permission is ungranted, inspect non-HttpOnly
+      // `document.cookie` on matching open tabs in the ISOLATED world strictly as a redaction blocklist.
+      if (typeof api?.tabs?.query !== 'function' || typeof api?.scripting?.executeScript !== 'function') {
+        return [];
+      }
+
+      let openTabs: Array<{ id?: number; url?: string }> = [];
+      try {
+        openTabs = await api.tabs.query({});
+      } catch {
+        return [];
+      }
+
+      for (const tab of openTabs) {
+        if (typeof tab.id !== 'number' || typeof tab.url !== 'string' || !tab.url || isRestrictedBrowserUrl(tab.url)) {
           continue;
         }
-        // Do NOT swallow errors when cookies permission is granted so TaskExport fails closed.
-        const list = await api.cookies.getAll({ domain: trimmed });
-        for (const cookie of list) {
-          if (!cookie || typeof cookie.name !== 'string' || typeof cookie.value !== 'string' || cookie.value.length === 0) {
-            continue;
+        let tabHost = '';
+        try {
+          tabHost = new URL(tab.url).hostname.toLowerCase();
+        } catch {
+          continue;
+        }
+        if (!tabHost || !normalizedHosts.some(host => cookieDomainMatches(tabHost, host))) {
+          continue;
+        }
+        try {
+          const results = await api.scripting.executeScript({
+            target: { tabId: tab.id },
+            world: 'ISOLATED',
+            func: readDocumentCookieInPage
+          });
+          for (const frame of results) {
+            if (typeof frame?.result === 'string' && frame.result.length > 0) {
+              for (const cookie of parseDocumentCookieHeader(frame.result)) {
+                appendCookie(cookie.name, cookie.value);
+              }
+            }
           }
-          const key = `${cookie.name}\u0000${cookie.value}`;
-          if (!seen.has(key)) {
-            seen.add(key);
-            collected.push({ name: cookie.name, value: cookie.value });
-          }
+        } catch {
+          // Skip tabs without host access, closed tabs, or still-loading targets.
         }
       }
+
       return collected;
     });
 
@@ -571,8 +711,46 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     }
   };
 
+  let networkHookSyncInFlight: Promise<void> | null = null;
+  const syncNetworkHookContentScript = async (): Promise<void> => {
+    const scripting = api?.scripting as ChromeScriptingContentRegistrationApiLike | undefined;
+    const getRegistered = scripting?.getRegisteredContentScripts;
+    const registerScripts = scripting?.registerContentScripts;
+    if (!getRegistered || !registerScripts) {
+      return;
+    }
+    if (networkHookSyncInFlight) {
+      return await networkHookSyncInFlight;
+    }
+    networkHookSyncInFlight = (async () => {
+      try {
+        const existing = await getRegistered.call(scripting, { ids: [NETWORK_HOOK_CONTENT_SCRIPT_ID] });
+        if (!existing.some(item => item.id === NETWORK_HOOK_CONTENT_SCRIPT_ID)) {
+          await registerScripts.call(scripting, [
+            {
+              id: NETWORK_HOOK_CONTENT_SCRIPT_ID,
+              matches: ['http://*/*', 'https://*/*'],
+              js: [NETWORK_HOOK_SCRIPT_FILE],
+              runAt: 'document_start',
+              world: 'MAIN',
+              persistAcrossSessions: true
+            }
+          ]);
+        }
+      } catch {
+        // Ignore duplicate registration races or missing host permissions.
+      }
+    })();
+    try {
+      await networkHookSyncInFlight;
+    } finally {
+      networkHookSyncInFlight = null;
+    }
+  };
+
   const restoreBackgroundState = async (): Promise<void> => {
     await refreshCachedSecrets();
+    await syncNetworkHookContentScript();
     if (!canUseIdb) {
       return;
     }
@@ -645,6 +823,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   };
 
   const handleStorageChanged = async (changes: Record<string, unknown>, areaName: string): Promise<void> => {
+    configStore.handleExternalStorageChange(changes as Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName);
     if (areaName === 'local' && Object.hasOwn(changes, LOCAL_STORAGE_KEYS.secrets)) {
       await refreshCachedSecrets();
       await syncDnr();
@@ -684,15 +863,15 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   const resolveWatchMetadata = async (payload: Record<string, unknown>) => {
     let siteId = typeof payload.siteId === 'string' ? (payload.siteId as SiteId) : undefined;
     let siteUrl = typeof payload.siteUrl === 'string' && payload.siteUrl.trim() ? payload.siteUrl.trim() : undefined;
-    let topicId = typeof payload.topicId === 'string' && payload.topicId.trim() ? payload.topicId.trim() : undefined;
+    let topicId = normalizeTopicIdForSite(siteId, payload.topicId);
     const url = typeof payload.url === 'string' && payload.url.trim() ? payload.url.trim() : undefined;
     const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : undefined;
     const autoRefreshSummary = typeof payload.autoRefreshSummary === 'boolean' ? payload.autoRefreshSummary : undefined;
     const payloadTabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
 
-    if (url && (!siteId || !siteUrl || !topicId)) {
+    if (url) {
       let recognized = sites.recognize(url);
-      if (!recognized) {
+      if (!recognized && (!siteId || !siteUrl || !topicId)) {
         let factTabId = payloadTabId;
         if (factTabId === undefined && api?.tabs?.query) {
           try {
@@ -728,7 +907,11 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       if (recognized) {
         siteId = siteId ?? recognized.siteId;
         siteUrl = siteUrl ?? recognized.siteUrl;
-        topicId = topicId ?? recognized.topicId;
+        if (recognized.topicId) {
+          topicId = recognized.topicId;
+        } else {
+          topicId = normalizeTopicIdForSite(siteId, payload.topicId) ?? topicId;
+        }
       }
     }
 
@@ -901,8 +1084,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const payload = isPlainRecord(request.payload) ? request.payload : {};
       const tabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
       const pageContext = await resolvePageContext(tabId);
+      const rpcTopicId = formatRpcTopicId(pageContext.siteId, pageContext.topicId);
       return {
         ...pageContext,
+        ...(rpcTopicId !== undefined ? { topicId: rpcTopicId } : {}),
         adapter: pageContext.siteId ?? null
       };
     },
@@ -918,8 +1103,21 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
 
       const tabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
       const providedPageContext = isPlainRecord(payload.pageContext) ? (payload.pageContext as unknown as PageContext) : undefined;
-      const effectivePageContext = providedPageContext ?? (await resolvePageContext(tabId));
-      const resolvedTabId = tabId ?? effectivePageContext.tabId;
+      const lookupTabId = tabId ?? (typeof providedPageContext?.tabId === 'number' ? providedPageContext.tabId : undefined);
+      const livePageContext = await resolvePageContext(lookupTabId);
+      const normalizedProvidedTopicId = providedPageContext
+        ? ((providedPageContext.url ? sites.recognize(providedPageContext.url)?.topicId : undefined)
+          ?? normalizeTopicIdForSite(providedPageContext.siteId, providedPageContext.topicId))
+        : undefined;
+      const effectivePageContext: PageContext = livePageContext.url
+        ? livePageContext
+        : providedPageContext
+          ? {
+              ...providedPageContext,
+              ...(normalizedProvidedTopicId !== undefined ? { topicId: normalizedProvidedTopicId } : {})
+            }
+          : livePageContext;
+      const resolvedTabId = lookupTabId ?? effectivePageContext.tabId;
       const origin: AgentRunOrigin | undefined =
         payload.origin === 'typed' || payload.origin === 'voice' || payload.origin === 'shortcut' ? payload.origin : undefined;
 
@@ -970,6 +1168,13 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         }
       }
 
+      const voiceContextLines = Array.isArray(payload.voiceContextLines)
+        ? payload.voiceContextLines
+            .filter((line): line is string => typeof line === 'string' && line.trim().length > 0)
+            .map(line => line.trim().slice(0, 1_000))
+            .slice(-20)
+        : undefined;
+
       const startInput: StartTaskInput = {
         prompt,
         ...(typeof payload.conversationId === 'string' && payload.conversationId.trim()
@@ -985,6 +1190,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
           : {}),
         ...(typeof payload.modelId === 'string' && payload.modelId.trim() ? { modelId: payload.modelId.trim() } : {}),
         ...(typeof payload.supportsImageInput === 'boolean' ? { supportsImageInput: payload.supportsImageInput } : {}),
+        ...(voiceContextLines && voiceContextLines.length > 0 ? { voiceContextLines } : {}),
         ...(m4Context?.siteReadingStateLines ? { siteReadingStateLines: m4Context.siteReadingStateLines } : {}),
         ...(m4Context?.matchingScripts ? { matchingScripts: m4Context.matchingScripts } : {}),
         ...(m4Context?.hasSiteNotes !== undefined ? { hasSiteNotes: m4Context.hasSiteNotes } : {}),
@@ -1223,6 +1429,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   });
   api?.permissions?.onAdded?.addListener(() => {
     void syncDnr();
+    void syncNetworkHookContentScript();
   });
   api?.permissions?.onRemoved?.addListener(() => {
     void syncDnr();
@@ -1241,10 +1448,16 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   api?.tabs?.onRemoved?.addListener(tabId => {
     m4Handle.scriptManager.retireTabMenuCommands(tabId);
   });
+  api?.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
+    if (changeInfo.status === 'loading') {
+      m4Handle.scriptManager.retireTabMenuCommands(tabId);
+    }
+  });
 
   // Kick off idempotent boot configuration without blocking listener registration.
   void configureSidePanel();
   void syncDnr();
+  void clearDnrRedirectSessionRules({ dnr: api?.declarativeNetRequest, extensionId: api?.runtime?.id });
   void restoreBackgroundState();
 
   const dispose = (): void => {

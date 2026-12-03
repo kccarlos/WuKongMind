@@ -34,6 +34,7 @@ import {
   isMethodGranted,
   isSameSiteUrl,
   isWukongRegisteredScriptId,
+  KNOWN_UNSUPPORTED_GM_GRANTS,
   matchesDomainFilter,
   matchesUrlRules,
   measureSchemaDepth,
@@ -81,22 +82,32 @@ import type {
   UserScriptRecord,
   UserScriptVersion
 } from '@/shared/types';
-import { AIProviderError } from '@/shared/types';
+import { AIProviderError, WEBMCP_SHIM_SCRIPT_FILE } from '@/shared/types';
+import type { DnrApiLike } from './dnr-headers';
+import { buildGmXhrRedirectRules, hasDnrSessionSupport, withDnrSessionRules } from './dnr-redirect-guard';
 import { validateRequestHeaders } from './tools/http-client';
 import {
   abortableDelay,
+  beginTabLoadWait,
   type ChromeToolsApi,
   captureTabSnapshot,
   createAbortError,
   isAbortLikeError,
   raceWithSignal,
-  resolveChromeToolsApi
+  resolveChromeToolsApi,
+  SPA_OBSERVER_SCRIPT_FILE
 } from './tools/page-bridge-client';
+import type { ChromeScriptingContentRegistrationApiLike } from './tools/page-tools';
 
 export const SCRIPT_UPDATE_CHECK_ALARM = 'wukongmind-script-update-check';
 export const SCRIPT_UPDATE_INTERVAL_MINUTES = 24 * 60;
 
 export const MAX_STORED_ERRORS_PER_SCRIPT = 5;
+const MAX_LOAD_ID_CHARS = 256;
+
+function normalizeLoadId(raw?: string): string | undefined {
+  return raw?.trim().slice(0, MAX_LOAD_ID_CHARS) || undefined;
+}
 export const AUTO_DISABLE_ERROR_LOAD_LIMIT = 3;
 export const MAX_REPAIR_REFUSALS_PER_SCRIPT = 3;
 export const MAX_INLINE_REPAIR_SOURCE_CHARS = 20_000;
@@ -148,9 +159,27 @@ export interface ChromeAlarmsApiLike {
   clear?: (name: string) => Promise<boolean> | undefined;
 }
 
-export interface ScriptManagerChromeApi extends Omit<ChromeToolsApi, 'userScripts'> {
+export const SPA_OBSERVER_CONTENT_SCRIPT_ID = 'wk-spa-observer-isolated' as const;
+
+function isExplicitPortLoopbackHttpUrl(url: URL): boolean {
+  if (url.protocol !== 'http:') {
+    return false;
+  }
+  if (url.username || url.password) {
+    return false;
+  }
+  if (!url.port || url.port === '80') {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  return host === '127.0.0.1' || host === 'localhost';
+}
+
+export interface ScriptManagerChromeApi extends Omit<ChromeToolsApi, 'userScripts' | 'scripting'> {
   userScripts?: ChromeUserScriptsManagerApiLike;
   alarms?: ChromeAlarmsApiLike;
+  scripting?: ChromeToolsApi['scripting'] & ChromeScriptingContentRegistrationApiLike;
+  declarativeNetRequest?: DnrApiLike;
 }
 
 export interface LearnedScriptVerificationOutcome {
@@ -712,6 +741,7 @@ export class ScriptManager {
   private readonly providers?: ProviderRegistry;
   private readonly chromeOverride?: ScriptManagerChromeApi;
   private readonly fetchImpl: typeof fetch;
+  private readonly usesNativeFetch: boolean;
   private readonly broadcastFn?: (event: BroadcastEvent) => Promise<void> | void;
   private readonly recordAuditFn?: (entry: AuditLogEntry) => Promise<void> | void;
   private readonly collectKnownSecretsFn?: () => readonly string[];
@@ -744,7 +774,6 @@ export class ScriptManager {
 
   // Error deduplication per distinct loadId
   private readonly scriptErrorLoadIds = new Map<string, Set<string>>();
-  private readonly serviceErrorLoadIds = new Map<string, Set<string>>();
 
   // Repair guardrail refusal tracking keyed by `${repairRunId}:${scriptId}`
   private readonly repairRefusalCounts = new Map<string, number>();
@@ -770,6 +799,7 @@ export class ScriptManager {
     this.configStore = deps.configStore;
     this.providers = deps.providers;
     this.chromeOverride = deps.chrome;
+    this.usesNativeFetch = deps.fetchImpl === undefined;
     this.fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.broadcastFn = deps.broadcast;
     this.recordAuditFn = deps.recordAudit;
@@ -950,7 +980,7 @@ export class ScriptManager {
       if (!trimmed || trimmed.toLowerCase() === 'none') {
         continue;
       }
-      if (!SUPPORTED_GM_GRANTS.has(trimmed)) {
+      if (!SUPPORTED_GM_GRANTS.has(trimmed) && !KNOWN_UNSUPPORTED_GM_GRANTS.has(trimmed)) {
         throw new Error(`${trimmed} is not supported in WukongMind`);
       }
       if (!seen.has(trimmed)) {
@@ -1356,6 +1386,9 @@ export class ScriptManager {
       if (!nextRecord.enabled) {
         this.clearMenuCommandsForScript(scriptId);
       }
+      if (existing.enabled && (!nextRecord.enabled || touchesVersionedFields)) {
+        await this.cleanupScriptInOpenTabs(existing);
+      }
       await this.syncSingleScriptInChrome(nextRecord, rpcNonce);
       return nextRecord;
     });
@@ -1481,8 +1514,10 @@ export class ScriptManager {
 
       this.clearMenuCommandsForScript(scriptId);
       this.scriptErrorLoadIds.delete(scriptId);
-      this.serviceErrorLoadIds.delete(scriptId);
 
+      if (loaded.record.enabled) {
+        await this.cleanupScriptInOpenTabs(loaded.record);
+      }
       await this.unregisterScriptInChrome(scriptId);
       return { deleted: true as const, undoToken };
     });
@@ -1531,7 +1566,6 @@ export class ScriptManager {
         return null;
       }
       this.scriptErrorLoadIds.delete(scriptId);
-      this.serviceErrorLoadIds.delete(scriptId);
       const updated: UserScriptRecord = {
         ...loaded.record,
         errors: [],
@@ -1731,13 +1765,79 @@ export class ScriptManager {
     }
   }
 
+  private async syncSpaObserverContentScript(enabled: boolean): Promise<void> {
+    const scripting = this.getChromeApi()?.scripting;
+    if (!scripting?.getRegisteredContentScripts || !scripting.registerContentScripts || !scripting.unregisterContentScripts) {
+      return;
+    }
+    try {
+      const existing = await scripting.getRegisteredContentScripts({ ids: [SPA_OBSERVER_CONTENT_SCRIPT_ID] });
+      const hasObserver = existing.some(item => item.id === SPA_OBSERVER_CONTENT_SCRIPT_ID);
+      if (!enabled) {
+        if (hasObserver) {
+          await scripting.unregisterContentScripts({ ids: [SPA_OBSERVER_CONTENT_SCRIPT_ID] });
+        }
+      } else if (!hasObserver) {
+        await scripting.registerContentScripts([
+          {
+            id: SPA_OBSERVER_CONTENT_SCRIPT_ID,
+            matches: ['http://*/*', 'https://*/*'],
+            js: [SPA_OBSERVER_SCRIPT_FILE],
+            runAt: 'document_start',
+            world: 'ISOLATED',
+            persistAcrossSessions: true
+          }
+        ]);
+      }
+    } catch {
+      // Ignore missing host permissions or duplicate registration races.
+    }
+  }
+
+  private async cleanupScriptInOpenTabs(record: UserScriptRecord): Promise<void> {
+    const userScripts = await this.getUserScriptsApiOrNull();
+    const chromeApi = this.getChromeApi();
+    if (!userScripts?.execute || !chromeApi?.tabs?.query) {
+      return;
+    }
+    let tabs: Array<{ id?: number; url?: string }>;
+    try {
+      tabs = await chromeApi.tabs.query({});
+    } catch {
+      return;
+    }
+    const isPageWorld = resolvesToPageWorld(record);
+    const stateKey = `__wukongScriptRuntime_${record.id}`;
+    const cleanupCode = `(function(){try{const rt=globalThis[${JSON.stringify(stateKey)}];if(rt&&typeof rt.cleanup==='function'){rt.cleanup();}}catch{}})();`;
+    for (const tab of tabs) {
+      if (typeof tab.id !== 'number' || !tab.url) {
+        continue;
+      }
+      if (!matchesUrlRules(tab.url, record.matchRules, record.metadata.excludePatterns)) {
+        continue;
+      }
+      try {
+        await userScripts.execute({
+          target: { tabId: tab.id, frameIds: [0] },
+          world: isPageWorld ? 'MAIN' : 'USER_SCRIPT',
+          ...(!isPageWorld ? { worldId: record.worldId } : {}),
+          js: [{ code: cleanupCode }]
+        });
+      } catch {
+        // Best-effort cleanup on open matching tabs.
+      }
+    }
+  }
+
   async syncAllRegisteredScripts(): Promise<{ restored: number; available: boolean }> {
+    const config = await this.configStore.loadConfig();
+    await this.syncSpaObserverContentScript(config.safety.browserScriptsEnabled);
+
     const userScripts = await this.getUserScriptsApiOrNull();
     if (!userScripts?.getScripts) {
       return { restored: 0, available: false };
     }
 
-    const config = await this.configStore.loadConfig();
     const existing = await userScripts.getScripts();
     const existingWukongIds = existing.map(s => s.id).filter(isWukongRegisteredScriptId);
 
@@ -1788,9 +1888,16 @@ export class ScriptManager {
   }
 
   async syncKillSwitch(enabled: boolean): Promise<void> {
+    await this.syncSpaObserverContentScript(enabled);
     const userScripts = await this.getUserScriptsApiOrNull();
     if (!enabled) {
       this.menuCommandsByTab.clear();
+      const allRaw = await this.db.getAllRecords('scripts');
+      for (const { record } of allRaw.map(fromStoredScriptRecord)) {
+        if (record.enabled) {
+          await this.cleanupScriptInOpenTabs(record);
+        }
+      }
       if (userScripts?.getScripts && userScripts.unregister) {
         const existing = await userScripts.getScripts();
         const ids = existing.map(s => s.id).filter(isWukongRegisteredScriptId);
@@ -1999,6 +2106,7 @@ ${freshBundle}
       nonce: string;
       method: Parameters<typeof isMethodGranted>[1];
       args: unknown[];
+      loadId?: string;
     },
     sender: chrome.runtime.MessageSender,
     sendResponse: (response?: unknown) => void
@@ -2007,6 +2115,7 @@ ${freshBundle}
     if (verification) {
       verification.inFlightGmCalls += 1;
     }
+    let authenticated: { scriptId: string; pageUrl: string; isVerification: boolean } | null = null;
 
     try {
       const auth = await this.authenticateUserScriptSender(message.scriptId, message.worldId, message.nonce, sender);
@@ -2019,6 +2128,11 @@ ${freshBundle}
         });
         return;
       }
+      authenticated = {
+        scriptId: auth.record.id,
+        pageUrl: auth.pageUrl,
+        isVerification: auth.isVerification
+      };
 
       if (!isMethodGranted(auth.record.metadata.grants, message.method)) {
         const displayName = message.method === 'GM_ai_map' ? 'GM_ai' : message.method;
@@ -2042,9 +2156,23 @@ ${freshBundle}
       sendResponse({ ok: true, value });
     } catch (err: unknown) {
       if (err instanceof GMAiError) {
-        const safeError = redactSecrets(err.message, this.getKnownSecrets(), { scrubPatterns: true });
+        const safeError = redactSecrets(err.message, this.getKnownSecrets(), { scrubPatterns: true }) || 'AI service error';
         if (verification) {
           verification.serviceFailures.push(safeError);
+        } else if (authenticated && !authenticated.isVerification) {
+          const rpcLoadId = normalizeLoadId(message.loadId);
+          try {
+            await this.recordRuntimeError({
+              scriptId: authenticated.scriptId,
+              kind: 'service',
+              message: safeError,
+              afterLoad: true,
+              ...(rpcLoadId ? { loadId: rpcLoadId } : {}),
+              url: authenticated.pageUrl
+            });
+          } catch {
+            // Never fail the RPC error response if error logging fails.
+          }
         }
         sendResponse({
           ok: false,
@@ -2084,7 +2212,7 @@ ${freshBundle}
 
       const { record, tabId, pageUrl, verificationSession } = auth;
       const payload = message.payload;
-      const loadId = typeof payload.loadId === 'string' ? payload.loadId : '';
+      const loadId = normalizeLoadId(typeof payload.loadId === 'string' ? payload.loadId : undefined);
       const docToken = typeof payload.docToken === 'string' ? payload.docToken : '';
 
       switch (message.event) {
@@ -2113,7 +2241,7 @@ ${freshBundle}
               line,
               stack,
               afterLoad,
-              loadId,
+              ...(loadId ? { loadId } : {}),
               url
             });
           }
@@ -2121,7 +2249,14 @@ ${freshBundle}
         }
         case 'load': {
           if (!verificationSession) {
+            const pruned =
+              docToken && tabId !== undefined && !this.retiredDocTokens.has(docToken)
+                ? this.retireStaleScriptMenuCommandsForTab(tabId, record.id, docToken)
+                : false;
             await this.recordCleanPageLoad(record.id, loadId);
+            if (pruned) {
+              await this.emitBroadcast({ action: 'userScriptsUpdated' });
+            }
           }
           break;
         }
@@ -2136,6 +2271,9 @@ ${freshBundle}
           const commandId = typeof payload.commandId === 'string' ? payload.commandId : '';
           const title = typeof payload.title === 'string' ? payload.title.trim() : '';
           if (commandId && title && tabId !== undefined && (!docToken || !this.retiredDocTokens.has(docToken))) {
+            if (docToken) {
+              this.retireStaleScriptMenuCommandsForTab(tabId, record.id, docToken);
+            }
             const tabMap = this.menuCommandsByTab.get(tabId) ?? new Map<string, ScriptMenuCommand>();
             tabMap.set(commandId, {
               commandId,
@@ -2147,13 +2285,16 @@ ${freshBundle}
               registeredAt: this.now()
             });
             this.menuCommandsByTab.set(tabId, tabMap);
+            await this.emitBroadcast({ action: 'userScriptsUpdated' });
           }
           break;
         }
         case 'menu_unregister': {
           const commandId = typeof payload.commandId === 'string' ? payload.commandId : '';
           if (commandId && tabId !== undefined && !verificationSession) {
-            this.menuCommandsByTab.get(tabId)?.delete(commandId);
+            if (this.menuCommandsByTab.get(tabId)?.delete(commandId)) {
+              await this.emitBroadcast({ action: 'userScriptsUpdated' });
+            }
           }
           break;
         }
@@ -2371,6 +2512,43 @@ ${freshBundle}
     return all;
   }
 
+  private recordRetiredDocToken(docToken: string): void {
+    if (!docToken) {
+      return;
+    }
+    this.retiredDocTokens.add(docToken);
+    // Cap retired token set at 256 entries (FIFO eviction)
+    while (this.retiredDocTokens.size > 256) {
+      const first = this.retiredDocTokens.values().next().value;
+      if (first !== undefined) {
+        this.retiredDocTokens.delete(first);
+      } else {
+        break;
+      }
+    }
+  }
+
+  private retireStaleScriptMenuCommandsForTab(tabId: number, scriptId: string, activeDocToken: string): boolean {
+    const tabMap = this.menuCommandsByTab.get(tabId);
+    if (!tabMap || !activeDocToken) {
+      return false;
+    }
+    let pruned = false;
+    for (const [cmdId, cmd] of tabMap.entries()) {
+      if (cmd.scriptId === scriptId && cmd.docToken !== activeDocToken) {
+        if (cmd.docToken) {
+          this.recordRetiredDocToken(cmd.docToken);
+        }
+        tabMap.delete(cmdId);
+        pruned = true;
+      }
+    }
+    if (tabMap.size === 0) {
+      this.menuCommandsByTab.delete(tabId);
+    }
+    return pruned;
+  }
+
   retireTabMenuCommands(tabId: number): void {
     const tabMap = this.menuCommandsByTab.get(tabId);
     if (!tabMap) {
@@ -2378,16 +2556,7 @@ ${freshBundle}
     }
     for (const cmd of tabMap.values()) {
       if (cmd.docToken) {
-        this.retiredDocTokens.add(cmd.docToken);
-      }
-    }
-    // Cap retired token set at 256 entries
-    while (this.retiredDocTokens.size > 256) {
-      const first = this.retiredDocTokens.values().next().value;
-      if (first !== undefined) {
-        this.retiredDocTokens.delete(first);
-      } else {
-        break;
+        this.recordRetiredDocToken(cmd.docToken);
       }
     }
     this.menuCommandsByTab.delete(tabId);
@@ -2398,7 +2567,7 @@ ${freshBundle}
       for (const [cmdId, cmd] of map.entries()) {
         if (cmd.scriptId === scriptId) {
           if (cmd.docToken) {
-            this.retiredDocTokens.add(cmd.docToken);
+            this.recordRetiredDocToken(cmd.docToken);
           }
           map.delete(cmdId);
         }
@@ -2592,6 +2761,131 @@ ${freshBundle}
       let sendCookies = !req.anonymous && !initialSchemeDowngrade && isSameSiteUrl(currentUrl, pageUrl);
 
       try {
+        const finalizeGmXhrResponse = async (response: Response, finalUrlHref: string): Promise<GmXhrResponse> => {
+          // Final response: stream with strict 5 MB fail-on-overflow
+          const bytes = await readResponseBytesWithLimit(response, SCRIPT_XHR_MAX_BYTES, 'Response exceeds the 5 MB script limit.');
+          const responseHeaders = formatResponseHeadersWithoutSetCookie(response.headers);
+
+          let responseText = '';
+          let parsedResponse: unknown = '';
+          let responseArrayBufferBase64: string | undefined;
+
+          if (responseType === 'arraybuffer') {
+            responseArrayBufferBase64 = encodeBase64(bytes);
+            parsedResponse = null;
+          } else {
+            responseText = new TextDecoder('utf-8').decode(bytes);
+            if (responseType === 'json') {
+              try {
+                parsedResponse = JSON.parse(responseText);
+              } catch {
+                parsedResponse = null;
+              }
+            } else {
+              parsedResponse = responseText;
+            }
+          }
+
+          await this.emitAudit(
+            createScriptRequestAuditEntry({
+              scriptId: record.id,
+              scriptName: record.name,
+              method: currentMethod,
+              url: finalUrlHref,
+              status: response.status,
+              pageUrl,
+              durationMs: Math.max(0, this.now() - startedAt),
+              isError: response.status >= 400,
+              summary: `${response.status} ${response.statusText}`.trim(),
+              time: new Date(this.now()),
+              secrets: this.getKnownSecrets()
+            })
+          );
+
+          return {
+            status: response.status,
+            statusText: response.statusText,
+            responseText,
+            response: parsedResponse,
+            responseHeaders,
+            finalUrl: finalUrlHref,
+            readyState: 4,
+            ...(responseArrayBufferBase64 !== undefined ? { responseArrayBufferBase64 } : {})
+          };
+        };
+
+        // In real Chromium MV3 Service Workers, fetch(..., { redirect: 'manual' }) yields opaqueredirect.
+        // Enforce @connect, SSRF, confirmBeforeWrites, and cross-site/downgrade credential stripping via
+        // ephemeral DNR session rules with redirect: 'follow', plus a mandatory post-fetch validateConnectHop backstop.
+        const chromeRuntimeId = (this.chromeOverride?.runtime as { id?: string } | undefined)?.id;
+        const dnrSupport = this.usesNativeFetch ? hasDnrSessionSupport(this.chromeOverride?.declarativeNetRequest, chromeRuntimeId) : null;
+        if (dnrSupport) {
+          const hasAuthorizationHeader = Object.keys(currentHeaders).some(k => {
+            const lower = k.toLowerCase();
+            return lower === 'authorization' || lower === 'proxy-authorization';
+          });
+          const built = buildGmXhrRedirectRules({
+            extensionId: dnrSupport.extensionId,
+            startUrl,
+            pageUrl,
+            connectHosts: record.metadata.connectHosts,
+            confirmBeforeWrites,
+            sendCookies,
+            hasAuthorizationHeader
+          });
+          if (built.ok) {
+            const fetchInit: RequestInit = {
+              method: currentMethod,
+              headers: currentHeaders,
+              redirect: 'follow',
+              credentials: sendCookies ? 'include' : 'omit',
+              signal: controller.signal,
+              ...(currentBody !== undefined && currentMethod !== 'GET' && currentMethod !== 'HEAD' ? { body: currentBody } : {})
+            };
+
+            let response: Response;
+            try {
+              // Wrap ONLY fetchImpl so ephemeral session rules are removed immediately after headers arrive
+              // (before streaming the response body).
+              response = await withDnrSessionRules(built.rules, () => this.fetchImpl(startUrl.href, fetchInit), dnrSupport);
+            } catch (fetchErr: unknown) {
+              if (timedOut) {
+                throw new Error(`GM_xmlhttpRequest timed out after ${timeoutMs} ms.`);
+              }
+              if (fetchErr instanceof TypeError) {
+                const err = new Error(`Redirect or request blocked by @connect policy (${fetchErr.message}).`);
+                (err as unknown as Record<string, unknown>).__wukongErrorKind = 'api';
+                throw err;
+              }
+              throw fetchErr;
+            }
+
+            const finalUrlStr = response.url || startUrl.href;
+            if (response.redirected || finalUrlStr !== startUrl.href) {
+              const postCheck = validateConnectHop({
+                targetUrl: finalUrlStr,
+                method: currentMethod,
+                pageUrl,
+                connectHosts: record.metadata.connectHosts,
+                confirmBeforeWrites,
+                isRedirect: true
+              });
+              if (!postCheck.allowed) {
+                try {
+                  await response.body?.cancel();
+                } catch {
+                  // Ignore cancel errors on disallowed redirect bodies.
+                }
+                const err = new Error(postCheck.reason ?? 'Redirect blocked by @connect policy.');
+                (err as unknown as Record<string, unknown>).__wukongErrorKind = 'api';
+                throw err;
+              }
+            }
+
+            return await finalizeGmXhrResponse(response, finalUrlStr);
+          }
+        }
+
         for (let hop = 0; hop <= SCRIPT_XHR_MAX_REDIRECTS; hop += 1) {
           const fetchInit: RequestInit = {
             method: currentMethod,
@@ -2610,6 +2904,12 @@ ${freshBundle}
               throw new Error(`GM_xmlhttpRequest timed out after ${timeoutMs} ms.`);
             }
             throw fetchErr;
+          }
+
+          if (response.type === 'opaqueredirect') {
+            const err = new Error('Redirect blocked: unable to verify redirect target against @connect policy.');
+            (err as unknown as Record<string, unknown>).__wukongErrorKind = 'api';
+            throw err;
           }
 
           const isRedirect = response.status >= 300 && response.status < 400 && response.headers.has('location');
@@ -2679,56 +2979,7 @@ ${freshBundle}
             continue;
           }
 
-          // Final response: stream with strict 5 MB fail-on-overflow
-          const bytes = await readResponseBytesWithLimit(response, SCRIPT_XHR_MAX_BYTES, 'Response exceeds the 5 MB script limit.');
-          const responseHeaders = formatResponseHeadersWithoutSetCookie(response.headers);
-
-          let responseText = '';
-          let parsedResponse: unknown = '';
-          let responseArrayBufferBase64: string | undefined;
-
-          if (responseType === 'arraybuffer') {
-            responseArrayBufferBase64 = encodeBase64(bytes);
-            parsedResponse = null;
-          } else {
-            responseText = new TextDecoder('utf-8').decode(bytes);
-            if (responseType === 'json') {
-              try {
-                parsedResponse = JSON.parse(responseText);
-              } catch {
-                parsedResponse = null;
-              }
-            } else {
-              parsedResponse = responseText;
-            }
-          }
-
-          await this.emitAudit(
-            createScriptRequestAuditEntry({
-              scriptId: record.id,
-              scriptName: record.name,
-              method: currentMethod,
-              url: currentUrl.href,
-              status: response.status,
-              pageUrl,
-              durationMs: Math.max(0, this.now() - startedAt),
-              isError: response.status >= 400,
-              summary: `${response.status} ${response.statusText}`.trim(),
-              time: new Date(this.now()),
-              secrets: this.getKnownSecrets()
-            })
-          );
-
-          return {
-            status: response.status,
-            statusText: response.statusText,
-            responseText,
-            response: parsedResponse,
-            responseHeaders,
-            finalUrl: currentUrl.href,
-            readyState: 4,
-            ...(responseArrayBufferBase64 !== undefined ? { responseArrayBufferBase64 } : {})
-          };
+          return await finalizeGmXhrResponse(response, currentUrl.href);
         }
 
         throw new Error(`Too many redirects (more than ${SCRIPT_XHR_MAX_REDIRECTS}).`);
@@ -3525,16 +3776,34 @@ ${freshBundle}
       const cleanMessage = input.message.trim() || 'Unknown script error';
       const clippedStack = input.stack ? input.stack.trim().slice(0, SCRIPT_ERROR_STACK_MAX_CHARS) : undefined;
 
+      const normalizedLoadId = normalizeLoadId(input.loadId);
+      const alreadySeenPersisted =
+        normalizedLoadId !== undefined && record.errors.some(e => e.kind !== 'service' && e.loadId === normalizedLoadId);
       const errors = [...record.errors];
-      const head = errors[0];
-      if (head && head.kind === input.kind && head.message === cleanMessage && head.line === input.line) {
-        errors[0] = {
-          ...head,
-          count: head.count + 1,
+      const sameLoad = (existing: ScriptErrorRecord): boolean =>
+        normalizedLoadId !== undefined ? existing.loadId === normalizedLoadId : !existing.loadId;
+      const matchIndex = errors.findIndex(existing => {
+        if (existing.kind !== input.kind || existing.message !== cleanMessage || !sameLoad(existing)) {
+          return false;
+        }
+        if (input.kind === 'service' && normalizedLoadId !== undefined) {
+          return true;
+        }
+        return existing.line === input.line;
+      });
+
+      const existing = matchIndex !== -1 ? errors[matchIndex] : undefined;
+      if (existing) {
+        const merged: ScriptErrorRecord = {
+          ...existing,
+          count: existing.count + 1,
           occurredAt: nowIso,
-          ...(input.url ? { url: input.url } : {}),
-          ...(clippedStack ? { stack: clippedStack } : {})
+          ...(existing.line === undefined && input.line !== undefined ? { line: input.line } : {}),
+          ...(existing.stack === undefined && clippedStack ? { stack: clippedStack } : {}),
+          ...(input.url ? { url: input.url } : {})
         };
+        errors.splice(matchIndex, 1);
+        errors.unshift(merged);
       } else {
         errors.unshift({
           scriptId: record.id,
@@ -3544,6 +3813,7 @@ ${freshBundle}
           ...(input.line !== undefined ? { line: input.line } : {}),
           ...(clippedStack ? { stack: clippedStack } : {}),
           afterLoad: input.afterLoad,
+          ...(normalizedLoadId !== undefined ? { loadId: normalizedLoadId } : {}),
           ...(input.url ? { url: input.url } : {}),
           occurredAt: nowIso,
           count: 1
@@ -3555,11 +3825,6 @@ ${freshBundle}
 
       // Service errors (including ALL GMAiError codes) NEVER increment consecutiveLoadErrors or auto-disable!
       if (input.kind === 'service') {
-        if (input.loadId) {
-          const set = this.serviceErrorLoadIds.get(record.id) ?? new Set<string>();
-          set.add(input.loadId);
-          this.serviceErrorLoadIds.set(record.id, set);
-        }
         const updated: UserScriptRecord = {
           ...record,
           errors
@@ -3576,19 +3841,21 @@ ${freshBundle}
 
       if (record.enabled) {
         const seenLoads = this.scriptErrorLoadIds.get(record.id) ?? new Set<string>();
-        const isNewLoad = !input.loadId || !seenLoads.has(input.loadId);
+        const isNewLoad = !normalizedLoadId || (!seenLoads.has(normalizedLoadId) && !alreadySeenPersisted);
         if (isNewLoad) {
-          if (input.loadId) {
-            seenLoads.add(input.loadId);
+          if (normalizedLoadId) {
+            seenLoads.add(normalizedLoadId);
             this.scriptErrorLoadIds.set(record.id, seenLoads);
           }
           consecutive += 1;
+        } else if (normalizedLoadId) {
+          seenLoads.add(normalizedLoadId);
+          this.scriptErrorLoadIds.set(record.id, seenLoads);
         }
 
         if (consecutive >= AUTO_DISABLE_ERROR_LOAD_LIMIT) {
           enabled = false;
           disabledReason = `Turned off after errors on ${AUTO_DISABLE_ERROR_LOAD_LIMIT} page loads in a row: ${cleanMessage}`;
-          consecutive = 0;
           this.scriptErrorLoadIds.delete(record.id);
           autoDisabled = true;
         }
@@ -3613,13 +3880,17 @@ ${freshBundle}
   }
 
   async recordCleanPageLoad(scriptId: string, loadId?: string): Promise<void> {
+    const normalizedLoadId = normalizeLoadId(loadId);
     await this.withScriptLock(scriptId, async () => {
-      const seenLoads = this.scriptErrorLoadIds.get(scriptId);
-      if (loadId && seenLoads?.has(loadId)) {
-        return;
-      }
       const loaded = await this.loadScriptWithNonce(scriptId);
       if (!loaded) {
+        return;
+      }
+      const seenLoads = this.scriptErrorLoadIds.get(scriptId);
+      if (
+        normalizedLoadId
+        && (seenLoads?.has(normalizedLoadId) || loaded.record.errors.some(e => e.kind !== 'service' && e.loadId === normalizedLoadId))
+      ) {
         return;
       }
       if (loaded.record.consecutiveLoadErrors === 0) {
@@ -3713,7 +3984,8 @@ ${freshBundle}
   private async fetchHttpsTextNoCookies(
     rawUrl: string,
     maxBytes: number,
-    overflowMessage: string
+    overflowMessage: string,
+    options: { allowExplicitPortLoopbackHttp?: boolean } = {}
   ): Promise<{ text: string; bytes: Uint8Array; finalUrl: string; sha256: string }> {
     let currentUrl: URL;
     try {
@@ -3721,11 +3993,18 @@ ${freshBundle}
     } catch {
       throw new Error('Only HTTPS links can be imported.');
     }
-    if (currentUrl.protocol !== 'https:') {
-      throw new Error('Only HTTPS links can be imported.');
+    if (currentUrl.username || currentUrl.password) {
+      throw new Error('URLs with embedded credentials cannot be imported.');
     }
-    if (isLocalOrPrivateHost(currentUrl.hostname)) {
-      throw new Error(`Refused to fetch local or private network host "${currentUrl.hostname}".`);
+    const allowLoopbackHttp = options.allowExplicitPortLoopbackHttp === true;
+    const initialIsLoopbackHttp = allowLoopbackHttp && isExplicitPortLoopbackHttpUrl(currentUrl);
+    if (!initialIsLoopbackHttp) {
+      if (currentUrl.protocol !== 'https:') {
+        throw new Error('Only HTTPS links can be imported.');
+      }
+      if (isLocalOrPrivateHost(currentUrl.hostname)) {
+        throw new Error(`Refused to fetch local or private network host "${currentUrl.hostname}".`);
+      }
     }
 
     const controller = new AbortController();
@@ -3759,11 +4038,22 @@ ${freshBundle}
           }
           const location = response.headers.get('location') ?? '';
           const nextUrl = new URL(location, currentUrl);
-          if (nextUrl.protocol !== 'https:') {
-            throw new Error('Redirected to a non-HTTPS address.');
+          if (nextUrl.username || nextUrl.password) {
+            throw new Error('Redirected to a URL with embedded credentials.');
           }
-          if (isLocalOrPrivateHost(nextUrl.hostname)) {
-            throw new Error(`Refused redirect to local or private network host "${nextUrl.hostname}".`);
+          // Public HTTPS URLs MUST NEVER redirect to HTTP or loopback/private addresses (SSRF protection).
+          // Loopback HTTP URLs may only redirect within the exact same loopback origin (no cross-port pivots
+          // and no ping-pong bounce back from public HTTPS into loopback).
+          const currentIsLoopbackHttp = allowLoopbackHttp && isExplicitPortLoopbackHttpUrl(currentUrl);
+          const nextIsAllowedLoopbackHttp =
+            currentIsLoopbackHttp && isExplicitPortLoopbackHttpUrl(nextUrl) && nextUrl.origin === currentUrl.origin;
+          if (!nextIsAllowedLoopbackHttp) {
+            if (nextUrl.protocol !== 'https:') {
+              throw new Error('Redirected to a non-HTTPS address.');
+            }
+            if (isLocalOrPrivateHost(nextUrl.hostname)) {
+              throw new Error(`Refused redirect to local or private network host "${nextUrl.hostname}".`);
+            }
           }
           currentUrl = nextUrl;
           continue;
@@ -3789,16 +4079,20 @@ ${freshBundle}
   }
 
   async previewUrlImport(rawUrl: string, options: { existingScriptId?: string } = {}): Promise<ScriptImportPreview> {
-    const downloaded = await this.fetchHttpsTextNoCookies(rawUrl, SCRIPT_IMPORT_MAX_BYTES, 'The script file is larger than 2 MB.');
+    const downloaded = await this.fetchHttpsTextNoCookies(rawUrl, SCRIPT_IMPORT_MAX_BYTES, 'The script file is larger than 2 MB.', {
+      allowExplicitPortLoopbackHttp: true
+    });
     const canonicalInstall = canonicalizeInstallUrl(rawUrl);
     const finalParsed = new URL(downloaded.finalUrl);
     const sourceHost = finalParsed.hostname.toLowerCase();
+    const parentIsLoopbackHttp = isExplicitPortLoopbackHttpUrl(finalParsed);
 
     // Parse with stripUntrustedWukongLines!
     const parsed = parseExternalUserScript(downloaded.text);
     const unsupportedItems = collectUnsupportedItems(parsed, SUPPORTED_GM_GRANTS);
 
-    // Fetch & validate all @require libraries (HTTPS-only, no cookies, <= 2 MB each, <= 5 MB total, optional SRI check)
+    // Fetch & validate all @require libraries (HTTPS-only unless parent script itself is explicit-port loopback HTTP,
+    // no cookies, <= 2 MB each, <= 5 MB total, optional SRI check)
     const requires: ScriptRequireFetched[] = [];
     let totalRequireBytes = 0;
     for (const reqUrl of parsed.metadata.requireUrls) {
@@ -3806,7 +4100,8 @@ ${freshBundle}
       const fetched = await this.fetchHttpsTextNoCookies(
         reqUrl,
         REQUIRE_FILE_MAX_BYTES,
-        `Required library "${reqUrl}" is larger than 2 MB.`
+        `Required library "${reqUrl}" is larger than 2 MB.`,
+        { allowExplicitPortLoopbackHttp: parentIsLoopbackHttp }
       );
       totalRequireBytes += fetched.bytes.byteLength;
       if (totalRequireBytes > REQUIRE_TOTAL_MAX_BYTES) {
@@ -4072,16 +4367,29 @@ ${freshBundle}
       if (script.source.kind !== 'imported') {
         continue;
       }
-      const checkCandidates = [script.metadata.updateUrl, script.metadata.downloadUrl, script.metadata.installUrl].filter(
-        (u): u is string => Boolean(u?.trim())
-      );
-      const checkUrl = checkCandidates.find(u => {
+      const installedFromLoopbackHttp = (() => {
+        if (!script.metadata.installUrl) {
+          return false;
+        }
         try {
-          return new URL(u).protocol === 'https:';
+          return isExplicitPortLoopbackHttpUrl(new URL(script.metadata.installUrl));
         } catch {
           return false;
         }
-      });
+      })();
+      const isAllowedUpdateCandidate = (u: string): boolean => {
+        try {
+          const parsedUrl = new URL(u);
+          return parsedUrl.protocol === 'https:' || (installedFromLoopbackHttp && isExplicitPortLoopbackHttpUrl(parsedUrl));
+        } catch {
+          return false;
+        }
+      };
+
+      const checkCandidates = [script.metadata.updateUrl, script.metadata.downloadUrl, script.metadata.installUrl].filter(
+        (u): u is string => Boolean(u?.trim())
+      );
+      const checkUrl = checkCandidates.find(isAllowedUpdateCandidate);
       if (!checkUrl) {
         continue;
       }
@@ -4089,17 +4397,12 @@ ${freshBundle}
       const downloadCandidates = [script.metadata.downloadUrl, script.metadata.updateUrl, script.metadata.installUrl].filter(
         (u): u is string => Boolean(u?.trim())
       );
-      const downloadUrl =
-        downloadCandidates.find(u => {
-          try {
-            return new URL(u).protocol === 'https:';
-          } catch {
-            return false;
-          }
-        }) ?? checkUrl;
+      const downloadUrl = downloadCandidates.find(isAllowedUpdateCandidate) ?? checkUrl;
 
       try {
-        const downloaded = await this.fetchHttpsTextNoCookies(checkUrl, SCRIPT_IMPORT_MAX_BYTES, 'The script file is larger than 2 MB.');
+        const downloaded = await this.fetchHttpsTextNoCookies(checkUrl, SCRIPT_IMPORT_MAX_BYTES, 'The script file is larger than 2 MB.', {
+          allowExplicitPortLoopbackHttp: installedFromLoopbackHttp
+        });
         const parsed = parseExternalUserScript(downloaded.text, { strictMatchRules: false });
         const remoteVersion = parsed.metadata.authorVersion;
         const localVersion = script.metadata.authorVersion;
@@ -4270,8 +4573,40 @@ ${freshBundle}
         };
       }
 
+      const chromeApi = this.getChromeApi();
+      // P13: Cleanly reload the target tab when tabs.reload + tabs.onUpdated are available so draft verification runs
+      // against an untainted document rather than DOM state left over from prior run_js drafts.
+      if (chromeApi?.tabs?.reload && chromeApi.tabs.onUpdated) {
+        const loadWaiter = beginTabLoadWait(tabId, chromeApi as ChromeToolsApi, {
+          timeoutMs: 10_000,
+          requireEvent: true
+        });
+        try {
+          await chromeApi.tabs.reload(tabId);
+          await loadWaiter.wait();
+        } catch {
+          loadWaiter.cancel();
+        }
+      }
+
       if (!isPageWorld && userScripts.configureWorld) {
         await userScripts.configureWorld({ worldId: candidate.worldId, messaging: true });
+      }
+
+      // P17: Inject WebMCP shim into the draft isolated world before executing the draft script so scripts calling
+      // document.modelContext / navigator.modelContext verify cleanly when agentPageToolsEnabled is on.
+      const verifyConfig = await this.configStore.loadConfig();
+      if (!isPageWorld && verifyConfig.safety.agentPageToolsEnabled) {
+        try {
+          await userScripts.execute({
+            target: { tabId, frameIds: [0] },
+            world: 'USER_SCRIPT',
+            worldId: candidate.worldId,
+            js: [{ file: WEBMCP_SHIM_SCRIPT_FILE }]
+          });
+        } catch {
+          // Best-effort shim injection for draft verification world.
+        }
       }
 
       const bundleCode = buildUserScriptBundle({

@@ -2498,6 +2498,7 @@ export class TaskService {
         },
         capturePageSnapshot: runtime?.capturePageSnapshot,
         captureScreenshot: runtime?.captureScreenshot,
+        resolvePageContext: this.resolvePageContextFn,
         onTextDelta: async (delta, stepIndex) => {
           if (this.deletedTaskIds.has(task.id)) {
             return;

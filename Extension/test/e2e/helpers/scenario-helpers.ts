@@ -208,7 +208,7 @@ export async function approveConfirmationCard(sidepanel: Page, timeoutMs = 15_00
   const ui = sidepanelLocators(sidepanel);
   await expect(ui.confirmationCard).toBeVisible({ timeout: timeoutMs });
   await expect(goldRingLocator(sidepanel, 'needsYou')).toBeVisible({ timeout: timeoutMs });
-  const allowBtn = ui.confirmationCard.getByRole('button', { name: /allow|approve|confirm|continue|send|run/i }).first();
+  const allowBtn = ui.confirmationCard.getByRole('button', { name: /^(?:allow|approve|confirm|continue|send|run)$/i }).first();
   await expect(allowBtn).toBeVisible();
   await allowBtn.click();
 }
@@ -216,7 +216,7 @@ export async function approveConfirmationCard(sidepanel: Page, timeoutMs = 15_00
 export async function approveConsentDialog(sidepanel: Page, timeoutMs = 15_000): Promise<void> {
   const ui = sidepanelLocators(sidepanel);
   await expect(ui.consentDialog).toBeVisible({ timeout: timeoutMs });
-  const allowBtn = ui.consentDialog.getByRole('button', { name: /allow|accept|continue|agree/i }).first();
+  const allowBtn = ui.consentDialog.getByRole('button', { name: /^(?:allow|accept|continue|agree)$/i }).first();
   await expect(allowBtn).toBeVisible();
   await allowBtn.click();
 }
@@ -239,6 +239,7 @@ export async function actOnScriptReviewSheet(
   const btn = ui.scriptReviewSheet.getByRole('button', { name: pattern }).first();
   await expect(btn).toBeVisible();
   await btn.click();
+  await expect(ui.scriptReviewSheet).toBeHidden({ timeout: timeoutMs });
 }
 
 export async function requireUserScriptsEnabled(harness: ExtensionHarness): Promise<void> {

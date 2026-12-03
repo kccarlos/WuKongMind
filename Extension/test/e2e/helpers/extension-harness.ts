@@ -13,6 +13,7 @@ export interface LaunchExtensionOptions {
   readonly headless?: boolean;
   readonly hostResolverRules?: readonly string[];
   readonly extraHostPermissions?: readonly string[];
+  readonly extraPermissions?: readonly string[];
   readonly extraArgs?: readonly string[];
   readonly fakeMediaStream?: boolean;
   readonly locale?: string;
@@ -116,14 +117,17 @@ function delay(ms: number): Promise<void> {
 
 function prepareDistDirectory(
   sourceDistDir: string,
-  extraHostPermissions?: readonly string[]
+  extraHostPermissions?: readonly string[],
+  extraPermissions?: readonly string[]
 ): { readonly activeDistDir: string; readonly tempDistDir: string | null } {
   const manifestPath = join(sourceDistDir, 'manifest.json');
   if (!existsSync(manifestPath)) {
     throw new Error(`Extension dist/manifest.json not found at ${manifestPath}. Build the extension before running E2E tests.`);
   }
 
-  if (!extraHostPermissions || extraHostPermissions.length === 0) {
+  const hasExtraHosts = Boolean(extraHostPermissions && extraHostPermissions.length > 0);
+  const hasExtraPerms = Boolean(extraPermissions && extraPermissions.length > 0);
+  if (!hasExtraHosts && !hasExtraPerms) {
     return { activeDistDir: sourceDistDir, tempDistDir: null };
   }
 
@@ -133,12 +137,18 @@ function prepareDistDirectory(
 
     const copyManifestPath = join(tempDistDir, 'manifest.json');
     const parsed = JSON.parse(readFileSync(copyManifestPath, 'utf8')) as {
+      permissions?: string[];
       host_permissions?: string[];
       [key: string]: unknown;
     };
-    const existing = Array.isArray(parsed.host_permissions) ? parsed.host_permissions : [];
-    const merged = Array.from(new Set([...existing, ...extraHostPermissions]));
-    parsed.host_permissions = merged;
+    if (hasExtraHosts && extraHostPermissions) {
+      const existingHosts = Array.isArray(parsed.host_permissions) ? parsed.host_permissions : [];
+      parsed.host_permissions = Array.from(new Set([...existingHosts, ...extraHostPermissions]));
+    }
+    if (hasExtraPerms && extraPermissions) {
+      const existingPerms = Array.isArray(parsed.permissions) ? parsed.permissions : [];
+      parsed.permissions = Array.from(new Set([...existingPerms, ...extraPermissions]));
+    }
     writeFileSync(copyManifestPath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
 
     return { activeDistDir: tempDistDir, tempDistDir };
@@ -198,7 +208,7 @@ export async function launchExtensionContext(options: LaunchExtensionOptions = {
   };
 
   try {
-    const prepared = prepareDistDirectory(sourceDistDir, options.extraHostPermissions);
+    const prepared = prepareDistDirectory(sourceDistDir, options.extraHostPermissions, options.extraPermissions);
     const activeDistDir = prepared.activeDistDir;
     tempDistDir = prepared.tempDistDir;
     const createdUserDataDir = mkdtempSync(join(tmpdir(), 'wk-e2e-profile-'));
@@ -211,7 +221,7 @@ export async function launchExtensionContext(options: LaunchExtensionOptions = {
     ];
 
     if (options.hostResolverRules && options.hostResolverRules.length > 0) {
-      args.push(`--host-resolver-rules=${options.hostResolverRules.join(', ')}`);
+      args.push(`--host-resolver-rules=${options.hostResolverRules.join(', ')}`, '--ignore-certificate-errors');
     }
 
     if (options.fakeMediaStream) {

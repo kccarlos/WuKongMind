@@ -639,6 +639,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 1: Providers
     try {
       harness = await launchExtensionContext({
         dismissOnboarding: true,
+        extraPermissions: ['cookies'],
         extraHostPermissions: ['http://127.0.0.1/*']
       });
       const wireAuditKey = 'sk-wire-audit-c0106-secret';
@@ -764,7 +765,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 1: Providers
   test('T3-C01-07: tabs (open/switch/read) + screenshot (vision-capable model vs non-vision omission) + PageFeedback', async () => {
     let harness: ExtensionHarness | null = null;
     try {
-      harness = await launchExtensionContext({ dismissOnboarding: true });
+      harness = await launchExtensionContext({
+        dismissOnboarding: true,
+        extraHostPermissions: ['<all_urls>']
+      });
       await requireUserScriptsEnabled(harness);
 
       const articleTab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });

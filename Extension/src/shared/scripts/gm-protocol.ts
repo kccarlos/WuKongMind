@@ -51,6 +51,32 @@ export const UNSUPPORTED_GM_FUNCTIONS = [
   'GM_getTabs'
 ] as const;
 
+export const UNSUPPORTED_GM_OBJECT_METHODS = [
+  'notification',
+  'openInTab',
+  'setClipboard',
+  'getResourceText',
+  'getResourceUrl',
+  'getResourceURL',
+  'download',
+  'cookie',
+  'addElement',
+  'addValueChangeListener',
+  'removeValueChangeListener',
+  'getTab',
+  'saveTab',
+  'getTabs'
+] as const;
+
+export const KNOWN_UNSUPPORTED_GM_GRANTS: ReadonlySet<string> = new Set<string>([
+  ...UNSUPPORTED_GM_FUNCTIONS,
+  'unsafeWindow',
+  'window.close',
+  'window.focus',
+  'window.onurlchange',
+  ...UNSUPPORTED_GM_OBJECT_METHODS.map(method => `GM.${method}`)
+]);
+
 const GM_METHOD_SET = new Set<string>(GM_METHODS);
 const GM_AI_ERROR_CODE_SET = new Set<string>(GM_AI_ERROR_CODES);
 
@@ -167,6 +193,7 @@ export interface GmRpcEnvelope {
   readonly nonce: string;
   readonly method: GmMethod;
   readonly args: unknown[];
+  readonly loadId?: string;
 }
 
 export type GmLifecycleEventType = 'error' | 'load' | 'settled' | 'menu_register' | 'menu_unregister' | 'gm_ai_started';
@@ -220,6 +247,7 @@ export function isGmRpcEnvelope(value: unknown): value is GmRpcEnvelope {
     && typeof value.method === 'string'
     && GM_METHOD_SET.has(value.method)
     && Array.isArray(value.args)
+    && (value.loadId === undefined || (typeof value.loadId === 'string' && value.loadId.length <= 256))
   );
 }
 
@@ -580,12 +608,14 @@ export function buildUserScriptBundle(options: BuildUserScriptBundleOptions): st
 
   const requirePrefix = requireCodes.length > 0 ? `${requireCodes.join('\n;\n')}\n;\n` : '';
   const unsupportedNamesLiteral = safeJsonEmbed(UNSUPPORTED_GM_FUNCTIONS);
+  const unsupportedGmObjectMethodsLiteral = safeJsonEmbed(UNSUPPORTED_GM_OBJECT_METHODS);
 
   // Build pure template-literal IIFE wrapper. Always terminates interpolated user JS with a literal newline!
   return `(function() {
   'use strict';
   const __CFG = ${configLiteral};
   const __UNSUPPORTED_NAMES = ${unsupportedNamesLiteral};
+  const __UNSUPPORTED_GM_OBJECT_METHODS = ${unsupportedGmObjectMethodsLiteral};
   const __STATE_KEY = '__wukongScriptRuntime_' + __CFG.scriptId;
 
   function __collapseStars(pat) {
@@ -869,7 +899,8 @@ export function buildUserScriptBundle(options: BuildUserScriptBundleOptions): st
       worldId: __CFG.worldId,
       nonce: __CFG.nonce,
       method,
-      args
+      args,
+      loadId: __loadId
     });
     if (!res || res.ok !== true) {
       if (res && res.errorKind === 'service' && res.errorCode && __serviceCodes.has(res.errorCode)) {
@@ -1199,7 +1230,7 @@ export function buildUserScriptBundle(options: BuildUserScriptBundleOptions): st
     return __callRpc('GM_ai_map', [items, String(instruction == null ? '' : instruction), format === undefined ? null : format]);
   };
 
-  const GM = Object.freeze({
+  const __gmApi = {
     info: GM_info,
     addStyle: async cssText => GM_addStyle(cssText),
     getValue: async (key, defaultValue) => {
@@ -1247,7 +1278,14 @@ export function buildUserScriptBundle(options: BuildUserScriptBundleOptions): st
       return Array.from(__values.keys());
     },
     xmlHttpRequest: details => __executeXhr(details, true)
-  });
+  };
+  for (let i = 0; i < __UNSUPPORTED_GM_OBJECT_METHODS.length; i += 1) {
+    const mName = __UNSUPPORTED_GM_OBJECT_METHODS[i];
+    __gmApi[mName] = function() {
+      throw __makeApiError('GM.' + mName + ' is not supported in WukongMind');
+    };
+  }
+  const GM = Object.freeze(__gmApi);
 
   // Unsupported GM_* stubs throwing exact error message.
   const __unsupportedStubs = {};
@@ -1272,6 +1310,17 @@ export function buildUserScriptBundle(options: BuildUserScriptBundleOptions): st
     GM_saveTab,
     GM_getTabs
   } = __unsupportedStubs;
+
+  if (!__CFG.isPageWorld) {
+    try {
+      Object.defineProperty(globalThis, 'unsafeWindow', {
+        configurable: true,
+        get() {
+          throw __makeApiError('unsafeWindow is not supported in WukongMind');
+        }
+      });
+    } catch {}
+  }
 
   // Isolated-world error capture wrapping (does NOT intercept page errors or other scripts).
   if (!__CFG.isPageWorld && typeof window !== 'undefined' && !globalThis.__wukongWorldWrapped) {

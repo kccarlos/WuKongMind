@@ -2,6 +2,7 @@
 // for `http_request`, `navigate`, `tabs`, `cookies_get`, and `run_js` `wukong.fetch`.
 // Layer: background (zero DOM globals, zero .then() chains).
 
+import { buildHttpClientRedirectRules, hasDnrSessionSupport, withDnrSessionRules } from '../dnr-redirect-guard';
 import { createAbortError, isAbortLikeError } from './page-bridge-client';
 
 export const MAX_HTTP_RESPONSE_BYTES = 20 * 1024 * 1024;
@@ -146,6 +147,7 @@ export interface AgentHttpRequestOptions {
   readonly maxBodyBytes?: number;
   readonly maxRedirects?: number;
   readonly validateRedirect?: (nextUrl: URL, hop: number) => void;
+  readonly sameSiteOnlyDomain?: string;
 }
 
 export interface AgentHttpResponse {
@@ -312,10 +314,12 @@ export function validateRequestHeaders(raw: unknown): { ok: true; headers: Recor
 
 export class AgentHttpClient {
   private readonly fetchImpl: typeof fetch;
+  private readonly usesNativeFetch: boolean;
   private readonly defaultMaxBodyBytes: number;
   private readonly defaultMaxRedirects: number;
 
   constructor(options: AgentHttpClientOptions = {}) {
+    this.usesNativeFetch = options.fetchImpl === undefined;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
     this.defaultMaxBodyBytes = options.maxBodyBytes ?? MAX_HTTP_RESPONSE_BYTES;
     this.defaultMaxRedirects = options.maxRedirects ?? MAX_HTTP_REDIRECTS;
@@ -358,6 +362,128 @@ export class AgentHttpClient {
     }
 
     try {
+      const finalizeResponse = async (
+        response: Response,
+        finalHref: string,
+        hopsVisited: readonly string[]
+      ): Promise<AgentHttpResponse> => {
+        const safeHeaders = sanitizeResponseHeaders(response.headers);
+        const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
+
+        if (method === 'HEAD') {
+          try {
+            await response.body?.cancel();
+          } catch {
+            // Ignore cancel errors on HEAD responses.
+          }
+          return {
+            status: response.status,
+            url: finalHref,
+            visitedUrls: hopsVisited,
+            headers: safeHeaders,
+            isBinary: false,
+            contentType,
+            byteLength: 0,
+            textBody: '',
+            truncated: false
+          };
+        }
+
+        const { bytes, truncated } = await readResponseWithCap(response, maxBodyBytes, timeoutController.signal);
+        const decoded = decodeBodyBytes(bytes);
+
+        return {
+          status: response.status,
+          url: finalHref,
+          visitedUrls: hopsVisited,
+          headers: safeHeaders,
+          isBinary: decoded.isBinary,
+          contentType,
+          byteLength: bytes.byteLength,
+          ...(decoded.text !== undefined ? { textBody: decoded.text } : {}),
+          truncated
+        };
+      };
+
+      // In real Chromium MV3 Service Workers, fetch(..., { redirect: 'manual' }) always yields an
+      // opaque-redirect response (status 0, Location hidden). Enforce cross-site/downgrade credential
+      // stripping and optional same-site restriction via ephemeral DNR session rules with redirect: 'follow'.
+      const dnrSupport = this.usesNativeFetch && maxRedirects > 0 ? hasDnrSessionSupport() : null;
+      if (dnrSupport) {
+        const hasSensitiveHeader = Object.keys(headers).some(k => {
+          const lower = k.toLowerCase();
+          return lower === 'cookie' || lower === 'authorization' || lower === 'proxy-authorization';
+        });
+        const built = buildHttpClientRedirectRules({
+          extensionId: dnrSupport.extensionId,
+          startUrl: currentUrl,
+          startSiteDomain: registrableDomain(currentUrl.hostname),
+          stripCredentials: credentials === 'include' || hasSensitiveHeader,
+          ...(options.sameSiteOnlyDomain !== undefined ? { sameSiteOnlyDomain: options.sameSiteOnlyDomain } : {})
+        });
+        if (built.ok) {
+          let response: Response;
+          try {
+            // Wrap ONLY fetchImpl so ephemeral session rules are removed immediately after headers arrive
+            // (before streaming the response body).
+            response = await withDnrSessionRules(
+              built.rules,
+              () =>
+                this.fetchImpl(currentUrl.href, {
+                  method,
+                  headers: { ...headers },
+                  ...(body !== undefined ? { body } : {}),
+                  credentials,
+                  redirect: 'follow',
+                  signal: timeoutController.signal
+                }),
+              dnrSupport
+            );
+          } catch (dnrFetchErr: unknown) {
+            if (options.sameSiteOnlyDomain !== undefined && dnrFetchErr instanceof TypeError) {
+              throw new Error(CROSS_SITE_SCRIPT_FETCH_ERROR);
+            }
+            throw dnrFetchErr;
+          }
+
+          const finalUrlStr = response.url || currentUrl.href;
+          let finalUrl: URL;
+          try {
+            finalUrl = new URL(finalUrlStr);
+          } catch {
+            try {
+              await response.body?.cancel();
+            } catch {
+              // Ignore cancel errors.
+            }
+            throw new Error(`Invalid redirect target: "${finalUrlStr}".`);
+          }
+          if ((finalUrl.protocol !== 'http:' && finalUrl.protocol !== 'https:') || !finalUrl.hostname) {
+            try {
+              await response.body?.cancel();
+            } catch {
+              // Ignore cancel errors.
+            }
+            throw new Error('Redirect target must be an http or https URL.');
+          }
+          if (options.validateRedirect && finalUrl.href !== currentUrl.href) {
+            try {
+              options.validateRedirect(finalUrl, 1);
+            } catch (validationErr: unknown) {
+              try {
+                await response.body?.cancel();
+              } catch {
+                // Ignore cancel errors.
+              }
+              throw validationErr;
+            }
+          }
+
+          const finalVisited = finalUrl.href !== currentUrl.href ? [currentUrl.href, finalUrl.href] : [currentUrl.href];
+          return await finalizeResponse(response, finalUrl.href, finalVisited);
+        }
+      }
+
       for (let hop = 0; hop <= maxRedirects; hop += 1) {
         const response = await this.fetchImpl(currentUrl.href, {
           method,
@@ -367,6 +493,10 @@ export class AgentHttpClient {
           redirect: 'manual',
           signal: timeoutController.signal
         });
+
+        if (response.type === 'opaqueredirect') {
+          throw new Error('Redirect could not be verified without Declarative Net Request support.');
+        }
 
         const location = response.headers.get('location');
         if (isRedirectStatus(response.status) && location) {
@@ -421,42 +551,7 @@ export class AgentHttpClient {
           continue;
         }
 
-        const safeHeaders = sanitizeResponseHeaders(response.headers);
-        const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
-
-        if (method === 'HEAD') {
-          try {
-            await response.body?.cancel();
-          } catch {
-            // Ignore cancel errors on HEAD responses.
-          }
-          return {
-            status: response.status,
-            url: currentUrl.href,
-            visitedUrls,
-            headers: safeHeaders,
-            isBinary: false,
-            contentType,
-            byteLength: 0,
-            textBody: '',
-            truncated: false
-          };
-        }
-
-        const { bytes, truncated } = await readResponseWithCap(response, maxBodyBytes, timeoutController.signal);
-        const decoded = decodeBodyBytes(bytes);
-
-        return {
-          status: response.status,
-          url: currentUrl.href,
-          visitedUrls,
-          headers: safeHeaders,
-          isBinary: decoded.isBinary,
-          contentType,
-          byteLength: bytes.byteLength,
-          ...(decoded.text !== undefined ? { textBody: decoded.text } : {}),
-          truncated
-        };
+        return await finalizeResponse(response, currentUrl.href, visitedUrls);
       }
 
       throw new Error(`Too many redirects (more than ${maxRedirects}).`);
@@ -494,6 +589,15 @@ export class AgentHttpClient {
       throw new Error(CROSS_SITE_SCRIPT_FETCH_ERROR);
     }
 
+    let pageSameSiteDomain: string | undefined;
+    if (context.confirmBeforeWrites) {
+      try {
+        pageSameSiteDomain = registrableDomain(new URL(context.pageUrl).hostname) || undefined;
+      } catch {
+        pageSameSiteDomain = undefined;
+      }
+    }
+
     const res = await this.send({
       url: validated.url.href,
       method: 'GET',
@@ -502,6 +606,7 @@ export class AgentHttpClient {
       signal: context.signal,
       ...(context.confirmBeforeWrites
         ? {
+            ...(pageSameSiteDomain ? { sameSiteOnlyDomain: pageSameSiteDomain } : {}),
             validateRedirect: nextUrl => {
               if (!sameSite(nextUrl, context.pageUrl)) {
                 throw new Error(CROSS_SITE_SCRIPT_FETCH_ERROR);

@@ -218,6 +218,11 @@ export function createStepAuditEntry(input: {
 export function createFetchAuditEntry(input: {
   taskId: string;
   url: string;
+  tool?: string;
+  method?: string;
+  status?: number;
+  isError?: boolean;
+  summary?: string;
   pageUrl?: string;
   time?: Date;
   secrets?: readonly string[];
@@ -231,9 +236,19 @@ export function createFetchAuditEntry(input: {
     time: now.toISOString(),
     dayKey: formatAuditDayKey(now),
     taskId: input.taskId,
-    tool: 'wukong.fetch',
-    method: 'GET',
+    tool: input.tool ?? 'wukong.fetch',
+    method: (input.method ?? 'GET').trim().toUpperCase() || 'GET',
     url: redactUrlQuerySecrets(input.url, input.secrets, input.cookies),
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    ...(input.isError !== undefined ? { isError: input.isError } : {}),
+    ...(input.summary
+      ? {
+          resultSummary: clipAuditText(
+            redactAuditText(input.summary, { secrets: input.secrets, cookies: input.cookies }),
+            AUDIT_LIMITS.maxSummaryChars
+          )
+        }
+      : {}),
     ...(input.pageUrl ? { pageUrl: redactUrlQuerySecrets(input.pageUrl, input.secrets, input.cookies) } : {})
   };
 }

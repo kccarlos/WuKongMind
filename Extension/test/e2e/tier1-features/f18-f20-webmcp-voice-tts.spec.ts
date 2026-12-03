@@ -9,6 +9,7 @@ import {
   askInSidePanel,
   assertNoHarnessErrors,
   findInvalidGeminiSchemaViolations,
+  getToolMessagesFromRequest,
   requireUserScriptsEnabled,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
@@ -116,7 +117,7 @@ test.describe('F18 — WebMCP Shim & Learn-on-Ask System (1.5.0)', () => {
       suite.ai.enqueueTurn({ textChunks: ['Found site.lookup_order and script cart tool.'] });
       await askAndWaitForDone(sp, 'What page tools are available here?');
 
-      const listToolReq = suite.ai.requests.at(-1)?.body ?? '';
+      const listToolReq = getToolMessagesFromRequest(suite.ai.requests.at(-1)?.json).join('\n');
       expect(listToolReq).toContain('<untrusted_web_content tool="page_tools_list">');
       expect(listToolReq).toContain('site.lookup_order');
       expect(listToolReq).toContain('site.submit_refund');
@@ -363,6 +364,13 @@ test.describe('F18 — WebMCP Shim & Learn-on-Ask System (1.5.0)', () => {
         sp
       );
       expect((audit.data?.entries ?? []).some(e => e.kind === 'toolTrial')).toBe(true);
+
+      const trialDialog = sp.getByTestId('tool-trial-dialog');
+      if (await trialDialog.isVisible().catch(() => false)) {
+        const closeTrialBtn = trialDialog.getByRole('button', { name: /close/i }).first();
+        await closeTrialBtn.click();
+        await expect(trialDialog).toBeHidden();
+      }
 
       const forgetBtn = sp.getByRole('button', { name: /forget this site/i }).first();
       if (await forgetBtn.isVisible().catch(() => false)) {

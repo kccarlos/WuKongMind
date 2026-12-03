@@ -35,6 +35,19 @@ export function isValidHackerNewsId(raw: string | null | undefined): raw is stri
   return HN_ID_PATTERN.test(trimmed);
 }
 
+function hasExplicitNonDefaultPort(url: URL): boolean {
+  if (!url.port) {
+    return false;
+  }
+  if (url.protocol === 'https:') {
+    return url.port !== '443';
+  }
+  if (url.protocol === 'http:') {
+    return url.port !== '80';
+  }
+  return false;
+}
+
 export function isHackerNewsUrl(url: URL): boolean {
   if (url.hostname.toLowerCase() !== HACKERNEWS_HOST) {
     return false;
@@ -42,13 +55,7 @@ export function isHackerNewsUrl(url: URL): boolean {
   if (url.username || url.password) {
     return false;
   }
-  if (url.protocol === 'https:') {
-    return url.port === '' || url.port === '443';
-  }
-  if (url.protocol === 'http:') {
-    return url.port === '' || url.port === '80';
-  }
-  return false;
+  return url.protocol === 'https:' || url.protocol === 'http:';
 }
 
 export function parseHackerNewsUrl(url: URL): ParsedHackerNewsRoute {
@@ -78,9 +85,10 @@ export function recognizeHackerNews(url: URL, _facts: PageFacts): RecognizedSite
   }
 
   const parsed = parseHackerNewsUrl(url);
+  const siteUrl = hasExplicitNonDefaultPort(url) ? url.origin : HACKERNEWS_SITE_URL;
   const site: RecognizedSite = {
     siteId: 'hackernews',
-    siteUrl: HACKERNEWS_SITE_URL,
+    siteUrl,
     host: HACKERNEWS_HOST,
     basePath: '',
     name: 'Hacker News',

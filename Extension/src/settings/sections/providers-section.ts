@@ -17,9 +17,15 @@ export interface ProviderSecretEditPlan {
   readonly secretPatch: ProviderSecrets | null;
 }
 
+export interface SavedProviderSecretReceipt {
+  readonly providerId: ProviderId;
+  readonly apiKey?: string;
+  readonly baseUrl?: string;
+}
+
 export interface ProvidersSectionHandle extends SettingsSectionHandle {
   validateAndReadSecretEdit(): ProviderSecretEditPlan;
-  markSavedFeedback(ok: boolean, detail?: string): void;
+  markSavedFeedback(ok: boolean, detail?: string, receipt?: SavedProviderSecretReceipt): void;
   refreshDiscoveredFavorites(): void;
 }
 
@@ -47,7 +53,6 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
   section.id = 'section-providers';
   section.dataset.section = 'providers';
   section.className = 'wk-settings-section';
-  section.setAttribute('aria-labelledby', 'wk-heading-providers');
 
   const head = doc.createElement('div');
   head.className = 'wk-settings-section-head';
@@ -606,11 +611,19 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
     return { valid: true, providerId: pid, secretPatch: hasEdit ? patch : null };
   };
 
-  const markSavedFeedback = (ok: boolean, detail?: string): void => {
+  const markSavedFeedback = (ok: boolean, detail?: string, receipt?: SavedProviderSecretReceipt): void => {
     if (ok) {
-      baseUrlDirty = false;
-      vertexDirty = false;
-      apiKeyInput.value = '';
+      const sameProvider = !receipt || selectedProvider === receipt.providerId;
+      if (sameProvider) {
+        if (!receipt || receipt.baseUrl === undefined || baseUrlInput.value.trim() === receipt.baseUrl) {
+          baseUrlDirty = false;
+        }
+        vertexDirty = false;
+        // Never wipe an API key typed for a different provider or edited after Save was clicked.
+        if (!receipt || (receipt.apiKey !== undefined && apiKeyInput.value.trim() === receipt.apiKey)) {
+          apiKeyInput.value = '';
+        }
+      }
       const hasSavedKey = Boolean(ctx.getConfig().providers[selectedProvider]?.hasApiKey);
       clearKeyBtn.hidden = !hasSavedKey;
       apiKeyStatusHint.textContent = hasSavedKey ? t('settings.providers.keySaved') : t('settings.providers.keyNotSet');

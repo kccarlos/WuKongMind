@@ -11,6 +11,7 @@ import type { SettingsContext, SettingsSectionHandle } from '../types';
 export interface ModelsSectionHandle extends SettingsSectionHandle {
   readRolesPatch(): SyncRolesConfig;
   refreshModelLists(): void;
+  syncFavoritesFromConfig(): void;
 }
 
 function isProviderId(value: string): value is ProviderId {
@@ -24,7 +25,6 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   section.id = 'section-models';
   section.dataset.section = 'models';
   section.className = 'wk-settings-section';
-  section.setAttribute('aria-labelledby', 'wk-heading-models');
 
   const head = doc.createElement('div');
   head.className = 'wk-settings-section-head';
@@ -458,9 +458,18 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     updateLabels,
     readRolesPatch,
     refreshModelLists() {
+      refreshDatalists();
+    },
+    syncFavoritesFromConfig() {
       const latest = ctx.getConfig();
       currentFavorites = latest.roles.favorites.map(f => ({ ...f }));
-      currentCustomModels = { ...latest.roles.customModels };
+      currentCustomModels = {};
+      for (const pid of PROVIDER_IDS) {
+        const list = latest.roles.customModels[pid];
+        if (Array.isArray(list) && list.length > 0) {
+          currentCustomModels[pid] = [...list];
+        }
+      }
       refreshDatalists();
       renderFavorites();
       renderCustomModels();

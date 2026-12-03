@@ -9,14 +9,15 @@ import './settings.css';
 
 import { applyThemeToDocument, hydrateSurfaceThemeAndLocale, parseThemeParam } from '@/shared/design/theme';
 import { getLocale, localizeDocument, setLocale, t } from '@/shared/locales/i18n';
-import type { ModelInfo, ProviderId, PublicConfigSnapshot } from '@/shared/types';
+import type { ModelInfo, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
 import {
   DEFAULT_LOCAL_CONSENT_STATE,
   DEFAULT_LOCAL_FLAGS_STATE,
   DEFAULT_SYNC_GENERAL_CONFIG,
   DEFAULT_SYNC_ROLES_CONFIG,
   DEFAULT_SYNC_SAFETY_CONFIG,
-  DEFAULT_SYNC_VOICE_CONFIG
+  DEFAULT_SYNC_VOICE_CONFIG,
+  PROVIDER_DEFAULTS
 } from '@/shared/types';
 import { mountSettingsScriptReviewSheet } from './components/ScriptReviewSheet';
 import { mountSettingsUndoToast } from './components/UndoToast';
@@ -218,8 +219,41 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
     reviewSheet.sweepIfClosed();
   };
 
+  let hydratedSyncPatches: {
+    general: string;
+    roles: string;
+    safety: string;
+    voice: string;
+  } | null = null;
+
+  const readCurrentSyncPatches = () => {
+    const devPatches = developerSection.readDeveloperPatches();
+    const general = {
+      ...appearanceSection.readGeneralPatch(),
+      developerMode: devPatches.developerMode
+    };
+    const roles = modelsSection.readRolesPatch();
+    const safety = {
+      ...safetySection.readSafetyPatch(),
+      saveFailedTasksForFeedback: devPatches.saveFailedTasksForFeedback
+    };
+    const voice = voiceSection.readVoicePatch();
+    return { general, roles, safety, voice };
+  };
+
+  const snapshotHydratedSyncPatches = (): void => {
+    const patches = readCurrentSyncPatches();
+    hydratedSyncPatches = {
+      general: JSON.stringify(patches.general),
+      roles: JSON.stringify(patches.roles),
+      safety: JSON.stringify(patches.safety),
+      voice: JSON.stringify(patches.voice)
+    };
+  };
+
   const hydrateAllSections = async (cfg: PublicConfigSnapshot): Promise<void> => {
     await Promise.all(sections.map(sec => Promise.resolve(sec.hydrate(cfg))));
+    snapshotHydratedSyncPatches();
   };
 
   const reloadAll = async (): Promise<void> => {
@@ -260,42 +294,75 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
       }
     }
 
-    // 3. Persist bounded sync sections (roles, safety, voice, general).
-    const devPatches = developerSection.readDeveloperPatches();
-    const generalPatch = {
-      ...appearanceSection.readGeneralPatch(),
-      developerMode: devPatches.developerMode
-    };
-    const rolesPatch = modelsSection.readRolesPatch();
-    const safetyPatch = {
-      ...safetySection.readSafetyPatch(),
-      saveFailedTasksForFeedback: devPatches.saveFailedTasksForFeedback
-    };
-    const voicePatch = voiceSection.readVoicePatch();
+    // 3. Persist ONLY modified sync sections so saving credentials never clobbers untouched wk_sync_roles/safety/voice/general.
+    const patches = readCurrentSyncPatches();
+    const rolesWasDirty = !hydratedSyncPatches || JSON.stringify(patches.roles) !== hydratedSyncPatches.roles;
+    const providerMeta = PROVIDER_DEFAULTS[secretPlan.providerId];
+    const savedUsableProvider =
+      secretPlan.secretPatch !== null
+      && (!providerMeta.requiresApiKey
+        || Boolean(secretPlan.secretPatch.apiKey?.trim())
+        || Boolean(currentConfig.providers[secretPlan.providerId]?.hasApiKey));
+    const autoAssignedRoles: SyncRolesConfig | null =
+      savedUsableProvider && currentConfig.roles.agent === null && patches.roles.agent === null && !rolesWasDirty
+        ? {
+            ...currentConfig.roles,
+            agent: {
+              providerId: secretPlan.providerId,
+              modelId: providerMeta.defaultModel
+            }
+          }
+        : null;
 
-    const syncRes = await sendSettingsMessage<PublicConfigSnapshot>(
-      'updateSyncConfig',
-      {
-        general: generalPatch,
-        roles: rolesPatch,
-        safety: safetyPatch,
-        voice: voicePatch
-      },
-      chromeApi
-    );
-    if (!syncRes.success) {
-      providersSection.markSavedFeedback(false, syncRes.error);
-      return false;
+    const syncPayload: Record<string, unknown> = {};
+    if (!hydratedSyncPatches || JSON.stringify(patches.general) !== hydratedSyncPatches.general) {
+      syncPayload.general = patches.general;
     }
-    if (syncRes.data) {
-      currentConfig = syncRes.data;
+    if (rolesWasDirty) {
+      syncPayload.roles = patches.roles;
+    } else if (autoAssignedRoles) {
+      syncPayload.roles = autoAssignedRoles;
+    }
+    if (!hydratedSyncPatches || JSON.stringify(patches.safety) !== hydratedSyncPatches.safety) {
+      syncPayload.safety = patches.safety;
+    }
+    if (!hydratedSyncPatches || JSON.stringify(patches.voice) !== hydratedSyncPatches.voice) {
+      syncPayload.voice = patches.voice;
+    }
+
+    if (Object.keys(syncPayload).length > 0) {
+      const syncRes = await sendSettingsMessage<PublicConfigSnapshot>('updateSyncConfig', syncPayload, chromeApi);
+      if (!syncRes.success) {
+        providersSection.markSavedFeedback(false, syncRes.error);
+        return false;
+      }
+      if (syncRes.data) {
+        currentConfig = syncRes.data;
+      } else if (autoAssignedRoles) {
+        currentConfig = { ...currentConfig, roles: autoAssignedRoles };
+      }
+      snapshotHydratedSyncPatches();
     }
 
     // 4. Trigger DNR rule sync for Ollama/LM Studio/custom hosts.
     await sendSettingsMessage('syncDnrRules', undefined, chromeApi);
 
-    providersSection.markSavedFeedback(true);
-    modelsSection.refreshModelLists();
+    providersSection.markSavedFeedback(true, undefined, {
+      providerId: secretPlan.providerId,
+      ...(secretPlan.secretPatch?.apiKey !== undefined ? { apiKey: secretPlan.secretPatch.apiKey } : {}),
+      ...(secretPlan.secretPatch?.baseUrl !== undefined ? { baseUrl: secretPlan.secretPatch.baseUrl } : {})
+    });
+    if (!rolesWasDirty) {
+      modelsSection.hydrate(currentConfig);
+      if (hydratedSyncPatches) {
+        hydratedSyncPatches = {
+          ...hydratedSyncPatches,
+          roles: JSON.stringify(modelsSection.readRolesPatch())
+        };
+      }
+    } else {
+      modelsSection.refreshModelLists();
+    }
     return true;
   };
 
@@ -327,7 +394,29 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
     },
     getDiscoveredModels: providerId => discoveredModels.get(providerId) ?? [],
     notifyFavoritesChanged: () => {
-      modelsSection.refreshModelLists();
+      let roleSelectionsUnmodified = false;
+      if (hydratedSyncPatches) {
+        try {
+          const prevRoles = JSON.parse(hydratedSyncPatches.roles) as {
+            agent?: unknown;
+            summary?: unknown;
+            scripts?: unknown;
+          };
+          const currentRoles = modelsSection.readRolesPatch();
+          roleSelectionsUnmodified =
+            JSON.stringify({ agent: currentRoles.agent, summary: currentRoles.summary, scripts: currentRoles.scripts })
+            === JSON.stringify({ agent: prevRoles.agent, summary: prevRoles.summary, scripts: prevRoles.scripts });
+        } catch {
+          roleSelectionsUnmodified = false;
+        }
+      }
+      modelsSection.syncFavoritesFromConfig();
+      if (roleSelectionsUnmodified && hydratedSyncPatches) {
+        hydratedSyncPatches = {
+          ...hydratedSyncPatches,
+          roles: JSON.stringify(modelsSection.readRolesPatch())
+        };
+      }
       providersSection.refreshDiscoveredFavorites();
     },
     onLocaleUpdatedLocally: () => {

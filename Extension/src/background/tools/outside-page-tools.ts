@@ -2,8 +2,9 @@
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { isRestrictedBrowserUrl } from '@/shared/permissions';
+import { createFetchAuditEntry } from '@/shared/safety/audit';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
-import { redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
+import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
 import type { ReadPageMode, ReadPageResult, ToolDefinition } from '@/shared/types';
 import {
   formatSavedOutputNotice,
@@ -69,6 +70,9 @@ function requireBuiltInDefinition(name: string): ToolDefinition {
 }
 
 function parseTabId(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
+  }
   if (typeof raw !== 'string') {
     return null;
   }
@@ -122,6 +126,34 @@ function formatCookieRow(cookie: ChromeCookieLike, includeValues: boolean): Reco
     secure: cookie.secure === true,
     ...(includeValues ? { value: cookie.value } : {})
   };
+}
+
+async function collectAuditCookiesForUrls(urls: readonly string[], ctx: ToolExecutionContext): Promise<readonly KnownCookie[]> {
+  const hosts = new Set<string>();
+  if (ctx.pageContext.host) {
+    hosts.add(ctx.pageContext.host.toLowerCase());
+  }
+  for (const rawUrl of urls) {
+    if (!rawUrl) {
+      continue;
+    }
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.hostname) {
+        hosts.add(parsed.hostname.toLowerCase());
+      }
+    } catch {
+      // Ignore invalid URLs.
+    }
+  }
+  if (hosts.size === 0) {
+    return [];
+  }
+  try {
+    return await ctx.collectKnownCookies([...hosts]);
+  } catch {
+    return [];
+  }
 }
 
 async function scrubForWorkspaceSave(text: string, urls: readonly string[], ctx: ToolExecutionContext): Promise<string> {
@@ -467,9 +499,12 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         }
 
         const updatedTabs = await api.tabs.query({});
+        const switchedTab = updatedTabs.find(t => t.id === targetId);
+        const switchedUrl = switchedTab?.url ?? switchedTab?.pendingUrl ?? target.url ?? target.pendingUrl;
         return {
           content: serializeTabsList(updatedTabs),
-          summary: `Switched to tab ${targetId}`
+          summary: `Switched to tab ${targetId}`,
+          touchedUrls: switchedUrl ? [switchedUrl] : []
         };
       }
 
@@ -597,15 +632,61 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         }
       }
 
-      const response = await httpClient.send({
-        url: validatedUrl.url.href,
-        method,
-        headers: headersValidation.headers,
-        body,
-        sendCookies,
-        timeoutMs: timeoutSeconds * 1000,
-        signal: ctx.signal
-      });
+      const knownSecrets = ctx.collectKnownSecrets();
+      let response: Awaited<ReturnType<AgentHttpClient['send']>>;
+      try {
+        response = await httpClient.send({
+          url: validatedUrl.url.href,
+          method,
+          headers: headersValidation.headers,
+          body,
+          sendCookies,
+          timeoutMs: timeoutSeconds * 1000,
+          signal: ctx.signal
+        });
+      } catch (error: unknown) {
+        try {
+          const auditCookies = await collectAuditCookiesForUrls([ctx.pageContext.url, validatedUrl.url.href], ctx);
+          await ctx.recordAudit(
+            createFetchAuditEntry({
+              taskId: ctx.taskId,
+              tool: 'http_request',
+              method,
+              url: validatedUrl.url.href,
+              isError: true,
+              summary: error instanceof Error ? error.message : String(error),
+              pageUrl: ctx.pageContext.url || undefined,
+              secrets: knownSecrets,
+              cookies: auditCookies.length > 0 ? auditCookies : undefined
+            })
+          );
+        } catch {
+          // Best-effort audit persistence must not obscure HTTP errors.
+        }
+        throw error;
+      }
+
+      try {
+        const auditCookies = await collectAuditCookiesForUrls(
+          [ctx.pageContext.url, validatedUrl.url.href, response.url, ...response.visitedUrls],
+          ctx
+        );
+        await ctx.recordAudit(
+          createFetchAuditEntry({
+            taskId: ctx.taskId,
+            tool: 'http_request',
+            method,
+            url: response.url || validatedUrl.url.href,
+            status: response.status,
+            isError: response.status >= 400,
+            pageUrl: ctx.pageContext.url || undefined,
+            secrets: knownSecrets,
+            cookies: auditCookies.length > 0 ? auditCookies : undefined
+          })
+        );
+      } catch {
+        // Best-effort audit persistence must not fail completed HTTP requests.
+      }
 
       if (response.isBinary) {
         const binaryDesc = `binary, ${response.byteLength} bytes, ${response.contentType}`;

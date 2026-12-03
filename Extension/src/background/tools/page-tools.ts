@@ -267,6 +267,7 @@ function sanitizeWorldRegistrationId(scriptId: string): string {
 
 export class PageToolClient implements PageToolClientLike {
   private readonly chromeOverride?: PageToolChromeApi;
+  private cachedShimCode: string | null = null;
 
   constructor(options: { chrome?: PageToolChromeApi } = {}) {
     this.chromeOverride = options.chrome;
@@ -274,6 +275,36 @@ export class PageToolClient implements PageToolClientLike {
 
   private getApi(): PageToolChromeApi | undefined {
     return resolveChromeToolsApi(this.chromeOverride as ChromeToolsApi | undefined) as PageToolChromeApi | undefined;
+  }
+
+  /**
+   * Loads the built extension-local `webmcp-shim.js` bundle as inline `code` for `chrome.userScripts.register`
+   * at `document_start`, avoiding Chromium's async `{ file }` race on fast local/cached loads in custom
+   * `USER_SCRIPT` worlds. Falls back to `{ file: WEBMCP_SHIM_SCRIPT_FILE }` when asset fetch is unavailable.
+   */
+  private async resolveUserScriptShimSource(api: PageToolChromeApi | undefined): Promise<{ code: string } | { file: string }> {
+    if (this.cachedShimCode) {
+      return { code: this.cachedShimCode };
+    }
+    const getUrl = api?.runtime?.getURL;
+    if (typeof getUrl === 'function' && typeof globalThis.fetch === 'function') {
+      try {
+        const assetUrl = getUrl(WEBMCP_SHIM_SCRIPT_FILE);
+        if (typeof assetUrl === 'string' && assetUrl.startsWith('chrome-extension://')) {
+          const resp = await globalThis.fetch(assetUrl);
+          if (resp.ok) {
+            const text = await resp.text();
+            if (text.trim().length > 0) {
+              this.cachedShimCode = text;
+              return { code: text };
+            }
+          }
+        }
+      } catch {
+        // Fall back to extension file reference if asset fetch is unavailable.
+      }
+    }
+    return { file: WEBMCP_SHIM_SCRIPT_FILE };
   }
 
   async getTabMeta(tabId: number): Promise<{ url: string; title: string }> {
@@ -371,6 +402,8 @@ export class PageToolClient implements PageToolClientLike {
           return;
         }
 
+        const shimSource = await this.resolveUserScriptShimSource(api);
+
         const desired = new Map<
           string,
           {
@@ -397,7 +430,7 @@ export class PageToolClient implements PageToolClientLike {
             ...(excludeMatches.length > 0 ? { excludeMatches } : {}),
             ...(includeGlobs.length > 0 ? { includeGlobs } : {}),
             ...(excludeGlobs.length > 0 ? { excludeGlobs } : {}),
-            js: [{ file: WEBMCP_SHIM_SCRIPT_FILE }],
+            js: [shimSource],
             runAt: 'document_start',
             world: 'USER_SCRIPT',
             worldId: script.worldId
@@ -408,7 +441,7 @@ export class PageToolClient implements PageToolClientLike {
             excludeMatches,
             includeGlobs,
             excludeGlobs,
-            js: [{ file: WEBMCP_SHIM_SCRIPT_FILE }],
+            js: [shimSource],
             runAt: 'document_start',
             world: 'USER_SCRIPT',
             worldId: script.worldId

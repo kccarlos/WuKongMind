@@ -5,6 +5,7 @@ import {
   askAndWaitForDone,
   askInSidePanel,
   assertNoHarnessErrors,
+  getToolMessagesFromRequest,
   readIdbStore,
   requireUserScriptsEnabled,
   seedConfiguredAgent
@@ -133,7 +134,8 @@ test.describe('F10 — Single Native Tool-Calling Agent Loop & Resumable TaskSer
       await askAndWaitForDone(sp, 'Read the text on this page');
 
       const req2Body = suite.ai.requests[1]?.body ?? '';
-      expect(req2Body).toContain('<untrusted_web_content tool="read_page">');
+      const req2Tools = getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n');
+      expect(req2Tools).toContain('<untrusted_web_content tool="read_page">');
       expect(req2Body).not.toContain('sk-ant-api03-MOCKTESTKEY1234567890ABCDEF');
       expect(req2Body).toContain('[REDACTED_API_KEY]');
 
@@ -284,11 +286,11 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
 
       await askAndWaitForDone(sp, 'Read structure, form text, and banner HTML');
 
-      const req2 = suite.ai.requests[1]?.body ?? '';
-      expect(req2).toContain('Designing Reliable Local-First Browser Extensions');
-      expect(req2).toContain('1. Deterministic Verification Against Real Browsers');
-      expect(req2).toContain('Search notes');
-      expect(req2).toContain('data-role="banner-ad"');
+      const req2Tools = getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n');
+      expect(req2Tools).toContain('Designing Reliable Local-First Browser Extensions');
+      expect(req2Tools).toContain('1. Deterministic Verification Against Real Browsers');
+      expect(req2Tools).toContain('Search notes');
+      expect(req2Tools).toContain('data-role="banner-ad"');
       expect(await sidepanelLocators(sp).toolRows.count()).toBeGreaterThanOrEqual(3);
       await expect(sidepanelLocators(sp).conversationList).toContainText('Read structure, form text, and banner HTML from /article.');
       assertNoHarnessErrors(harness);
@@ -435,7 +437,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
   });
 
   test('T1-F11-05: screenshot (visible & full_page) on vision-capable model sends image parts to LLM', async () => {
-    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    const harness = await launchExtensionContext({ dismissOnboarding: true, extraHostPermissions: ['<all_urls>'] });
     try {
       await seedConfiguredAgent(harness, suite, {
         roles: {
@@ -515,10 +517,10 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       suite.ai.enqueueTurn({ textChunks: ['Detected page feedback warning after hiding main content.'] });
       await askAndWaitForDone(spArticle, 'Hide the main target');
 
-      const partBBody = suite.ai.requests[3]?.body ?? '';
-      const noteIdx = partBBody.indexOf('Tool note (from WukongMind, trusted):');
+      const partBToolOutput = getToolMessagesFromRequest(suite.ai.requests[3]?.json).join('\n');
+      const noteIdx = partBToolOutput.indexOf('Tool note (from WukongMind, trusted):');
       expect(noteIdx).toBeGreaterThan(-1);
-      const untrustedIdx = partBBody.indexOf('<untrusted_web_content');
+      const untrustedIdx = partBToolOutput.indexOf('<untrusted_web_content');
       if (untrustedIdx !== -1) {
         expect(noteIdx).toBeLessThan(untrustedIdx);
       }

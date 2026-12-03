@@ -42,6 +42,7 @@ export function mountSettingsScriptReviewSheet(dialog: HTMLDialogElement): Setti
   let activePreview: ScriptImportPreview | null = null;
   let activeCallback: ((decision: SettingsScriptReviewDecision) => Promise<void> | void) | null = null;
   let settled = false;
+  let openGeneration = 0;
 
   const isOpen = (): boolean => dialog.open || dialog.hasAttribute('open');
 
@@ -88,18 +89,31 @@ export function mountSettingsScriptReviewSheet(dialog: HTMLDialogElement): Setti
       return;
     }
     settled = true;
+    openGeneration += 1;
     const preview = activePreview;
     const callback = activeCallback;
     activePreview = null;
     activeCallback = null;
     closeNativeDialog();
     if (callback) {
-      void callback({
-        url: preview.installUrl,
-        ...(preview.existingScriptId ? { existingScriptId: preview.existingScriptId } : {}),
-        confirmed: false,
-        enable: false
-      });
+      let decisionPromise: Promise<void> | void;
+      try {
+        decisionPromise = callback({
+          url: preview.installUrl,
+          ...(preview.existingScriptId ? { existingScriptId: preview.existingScriptId } : {}),
+          confirmed: false,
+          enable: false
+        });
+      } catch {
+        return;
+      }
+      void (async () => {
+        try {
+          await decisionPromise;
+        } catch {
+          // Handled by caller; swallow here to prevent unhandledRejection.
+        }
+      })();
     }
   };
 
@@ -168,6 +182,7 @@ export function mountSettingsScriptReviewSheet(dialog: HTMLDialogElement): Setti
     preview: ScriptImportPreview,
     onDecision: (decision: SettingsScriptReviewDecision) => Promise<void> | void
   ): void => {
+    openGeneration += 1;
     activePreview = preview;
     activeCallback = onDecision;
     settled = false;
@@ -177,18 +192,44 @@ export function mountSettingsScriptReviewSheet(dialog: HTMLDialogElement): Setti
         return;
       }
       settled = true;
+      const gen = openGeneration;
       const callback = activeCallback;
       activePreview = null;
       activeCallback = null;
-      closeNativeDialog();
-      if (callback) {
-        void callback({
+      for (const btn of dialog.querySelectorAll('button')) {
+        btn.disabled = true;
+      }
+      if (!callback) {
+        if (openGeneration === gen) {
+          closeNativeDialog();
+        }
+        return;
+      }
+      let decisionPromise: Promise<void> | void;
+      try {
+        decisionPromise = callback({
           url: preview.installUrl,
           ...(preview.existingScriptId ? { existingScriptId: preview.existingScriptId } : {}),
           confirmed,
           enable
         });
+      } catch {
+        if (openGeneration === gen) {
+          closeNativeDialog();
+        }
+        return;
       }
+      void (async () => {
+        try {
+          await decisionPromise;
+        } catch {
+          // Handled by caller; prevent unhandledRejection.
+        } finally {
+          if (openGeneration === gen) {
+            closeNativeDialog();
+          }
+        }
+      })();
     };
 
     const frag = doc.createDocumentFragment();
@@ -370,6 +411,7 @@ export function mountSettingsScriptReviewSheet(dialog: HTMLDialogElement): Setti
     dialog,
     showImportPreview,
     close() {
+      openGeneration += 1;
       activePreview = null;
       activeCallback = null;
       settled = true;
@@ -380,6 +422,7 @@ export function mountSettingsScriptReviewSheet(dialog: HTMLDialogElement): Setti
       cleanupClosedDialog();
     },
     dispose() {
+      openGeneration += 1;
       dialog.removeEventListener('cancel', onCancel);
       dialog.removeEventListener('close', onClose);
       activePreview = null;

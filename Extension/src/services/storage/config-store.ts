@@ -1512,42 +1512,46 @@ export class ConfigStore {
 
   // --- Cross-context subscription ---
 
+  handleExternalStorageChange(changes: Record<string, StorageChangeLike>, areaName: string): void {
+    if (areaName !== 'sync' && areaName !== 'local' && areaName !== 'session') {
+      return;
+    }
+    const allowedSet = areaName === 'sync' ? SYNC_KEY_SET : areaName === 'local' ? LOCAL_KEY_SET : SESSION_KEY_SET;
+    const relevantKeys = Object.keys(changes).filter(k => allowedSet.has(k));
+    if (relevantKeys.length === 0) {
+      return;
+    }
+    if (areaName === 'sync') {
+      const changedSyncKeys = relevantKeys as SyncStorageKey[];
+      for (const key of changedSyncKeys) {
+        delete this.syncCache[key];
+      }
+      this.bumpSyncEpoch(changedSyncKeys);
+    }
+    const filteredChanges: Record<string, StorageChangeLike> = {};
+    for (const key of relevantKeys) {
+      const ch = changes[key];
+      if (ch !== undefined) {
+        filteredChanges[key] = ch;
+      }
+    }
+    const event: ConfigChangeEvent = {
+      areaName,
+      keys: relevantKeys,
+      changes: filteredChanges
+    };
+    for (const sub of this.subscribers) {
+      sub(event);
+    }
+  }
+
   subscribe(listener: (event: ConfigChangeEvent) => void): () => void {
     this.subscribers.add(listener);
     if (this.subscribers.size === 1 && !this.boundStorageListener) {
       const onChanged = this.getOnChanged();
       if (onChanged) {
         this.boundStorageListener = (changes, areaName) => {
-          if (areaName !== 'sync' && areaName !== 'local' && areaName !== 'session') {
-            return;
-          }
-          const allowedSet = areaName === 'sync' ? SYNC_KEY_SET : areaName === 'local' ? LOCAL_KEY_SET : SESSION_KEY_SET;
-          const relevantKeys = Object.keys(changes).filter(k => allowedSet.has(k));
-          if (relevantKeys.length === 0) {
-            return;
-          }
-          if (areaName === 'sync') {
-            const changedSyncKeys = relevantKeys as SyncStorageKey[];
-            for (const key of changedSyncKeys) {
-              delete this.syncCache[key];
-            }
-            this.bumpSyncEpoch(changedSyncKeys);
-          }
-          const filteredChanges: Record<string, StorageChangeLike> = {};
-          for (const key of relevantKeys) {
-            const ch = changes[key];
-            if (ch !== undefined) {
-              filteredChanges[key] = ch;
-            }
-          }
-          const event: ConfigChangeEvent = {
-            areaName,
-            keys: relevantKeys,
-            changes: filteredChanges
-          };
-          for (const sub of this.subscribers) {
-            sub(event);
-          }
+          this.handleExternalStorageChange(changes, areaName);
         };
         onChanged.addListener(this.boundStorageListener);
       }

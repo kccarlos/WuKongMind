@@ -78,6 +78,7 @@ export {
   isGmRpcEnvelope,
   isMethodGranted,
   isWukongRegisteredScriptId,
+  KNOWN_UNSUPPORTED_GM_GRANTS,
   measureSchemaDepth,
   REGISTERED_SCRIPT_ID_PREFIX,
   resolvesToPageWorld,
@@ -86,6 +87,7 @@ export {
   stripCodeFences,
   SUPPORTED_GM_GRANTS,
   UNSUPPORTED_GM_FUNCTIONS,
+  UNSUPPORTED_GM_OBJECT_METHODS,
   validateGMAiSchema
 } from './gm-protocol';
 
