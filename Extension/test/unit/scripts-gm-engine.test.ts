@@ -568,6 +568,31 @@ describe('ScriptManager: Chrome 138+ userScripts lifecycle, RPC auth, GM storage
     expect(h.manager.listMenuCommands(7)).toHaveLength(0);
   });
 
+  it('skips an SPA re-run that lands after the page has already moved to another route', async () => {
+    const h = createHarness();
+    const script = await h.manager.saveScript({ name: 'Route Script', matchRules: ['https://example.com/*'], js: 'void 0;' });
+    await h.manager.handleSpaNavigation(7, {
+      fromUrl: 'https://example.com/a',
+      toUrl: 'https://example.com/b',
+      title: 'Page B',
+      source: 'replaceState',
+      timestamp: Date.now()
+    });
+    const code = String(h.fakeUserScripts.executions.at(-1)?.js[0]?.code);
+
+    const runInTabAt = (href: string): number => {
+      let reruns = 0;
+      const context: Record<string, unknown> = { location: { href } };
+      context[`__wukongScriptRuntime_${script.id}`] = { reexecuteForSpa: () => (reruns += 1) };
+      vm.runInNewContext(code, context);
+      return reruns;
+    };
+
+    expect(runInTabAt('https://example.com/b')).toBe(1);
+    // The tab moved on (e.g. history.back()) before the injection landed: the newer route's own event re-runs the script.
+    expect(runInTabAt('https://example.com/a')).toBe(0);
+  });
+
   it('enforces GM_ai & GM_ai.map non-asking consent backstop, SHA-256 disk cache, full-text key before 2000-char clip, retry-once, and all error codes', async () => {
     const consentPromptSpy = vi.fn(async () => 'allowed' as const);
     const streamCalls: AIRequest[] = [];

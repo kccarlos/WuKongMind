@@ -1974,7 +1974,8 @@ export class ScriptManager {
         requireCodes: reqResult.codes,
         isPageWorld
       });
-      const spaTriggerCode = `(function(){const rt=globalThis[${stateKey}];if(rt&&typeof rt.reexecuteForSpa==='function'){rt.reexecuteForSpa();return;}
+      // A tab that already left event.toUrl gets its own spaNavigated for the newer route; running here would run twice there.
+      const spaTriggerCode = `(function(){if(location.href!==${JSON.stringify(event.toUrl)})return;const rt=globalThis[${stateKey}];if(rt&&typeof rt.reexecuteForSpa==='function'){rt.reexecuteForSpa();return;}
 ${freshBundle}
 })();`;
 
