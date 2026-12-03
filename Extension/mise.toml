@@ -1,0 +1,45 @@
+# Toolchain for the Chrome extension. Run `mise install` in this folder, then `mise run <task>`.
+# Scoped to Extension/ so it does not affect the iOS project.
+
+[tools]
+node = "22"
+pnpm = "12.21.0" # keep in step with "packageManager" in package.json
+
+# Machine-specific settings, such as CHROMIUM_PATH for a custom Chromium build, go in an
+# uncommitted mise.local.toml next to this file:
+#   [env]
+#   CHROMIUM_PATH = "/path/to/chrome"
+
+[tasks.install]
+description = "Install dependencies from the lockfile"
+run = "pnpm install --frozen-lockfile"
+
+[tasks.check]
+description = "Lint, typecheck, and unit tests"
+depends = ["install"]
+run = "pnpm check"
+
+[tasks.build]
+description = "Build dist/"
+depends = ["install"]
+run = "pnpm build"
+
+[tasks."test:e2e"]
+description = "Build, then run all Playwright E2E tests"
+depends = ["install"]
+run = "pnpm test:e2e"
+
+[tasks."test:e2e:smoke"]
+description = "Build, then run the E2E smoke tier"
+depends = ["install"]
+run = "pnpm test:e2e:smoke"
+
+[tasks.chromium]
+description = "Install Chrome for Testing for the E2E suite"
+depends = ["install"]
+run = "pnpm exec playwright install chromium"
+
+[tasks.package]
+description = "Build and package the Chrome Web Store ZIP"
+depends = ["build"]
+run = "pnpm package"

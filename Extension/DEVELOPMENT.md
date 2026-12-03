@@ -20,6 +20,20 @@ Everything here runs on Linux or macOS with Node 22.12+ and pnpm (the version is
 
 The design system tokens mirror `docs/wukongmind/design/design-system/tokens.json`. No gradients; motion is 250 ms or less and honors reduced motion.
 
+## Toolchain with mise
+
+`mise.toml` in this folder pins Node 22 and the pnpm version from `package.json`, and wraps the common commands:
+
+```bash
+mise install              # install Node and pnpm for this folder
+mise run check            # install deps, lint, typecheck, unit tests
+mise run test:e2e         # build, then all E2E tests
+mise run chromium         # install Chrome for Testing for E2E
+mise run package          # build and make the store ZIP
+```
+
+Put machine-specific settings, such as `CHROMIUM_PATH`, in an uncommitted `mise.local.toml`. Plain `pnpm` works the same without mise.
+
 ## Commands
 
 ```bash
