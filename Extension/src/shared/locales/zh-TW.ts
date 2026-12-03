@@ -224,7 +224,10 @@ export const zhTW = {
   'scriptReview.codeLabel': '腳本程式碼',
   'scriptReview.diffLabel': '變更內容',
   'scriptReview.warningAllSites': '警告：此腳本請求存取所有網站。',
-  'scriptReview.warningAnyConnect': '警告：此腳本可連線至任意網站。',
+  'scriptReview.warningAnyConnect':
+    '警告：此腳本可連線至任意網站。私人網路位址會被封鎖，但指向你本機或區域網路的公開網域（DNS 重新綁定）無法透過主機檢查封鎖。',
+  'scriptReview.warningLocalConnect': '警告：此腳本可連線至你的本機或區域網路（{hosts}）。',
+  'scriptReview.warningIgnoredConnect': '以下網路主機範圍過廣或無效，將被忽略：{hosts}。',
   'scriptReview.warningHostChanged': '警告：更新來源主機已從 {previousHost} 變更為 {nextHost}。',
   'scriptReview.warningUnsupportedGrants': '警告：請求了不支援的權限（{grants}）。',
   'scriptReview.warningMainWorld': '警告：此腳本將直接在頁面主環境中執行。',

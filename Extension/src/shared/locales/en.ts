@@ -231,7 +231,10 @@ export const en = {
   'scriptReview.codeLabel': 'Script code',
   'scriptReview.diffLabel': 'Changes',
   'scriptReview.warningAllSites': 'Warning: this script requests access to every site.',
-  'scriptReview.warningAnyConnect': 'Warning: this script can connect to any site.',
+  'scriptReview.warningAnyConnect':
+    "Warning: this script can connect to any site. Private network addresses are blocked, but a public name that points to your own computer or network (DNS rebinding) can't be blocked by host checks.",
+  'scriptReview.warningLocalConnect': 'Warning: this script can connect to your own computer or local network ({hosts}).',
+  'scriptReview.warningIgnoredConnect': 'These network hosts are too broad or invalid and will be ignored: {hosts}.',
   'scriptReview.warningHostChanged': 'Warning: update source host changed from {previousHost} to {nextHost}.',
   'scriptReview.warningUnsupportedGrants': 'Warning: unsupported permissions requested ({grants}).',
   'scriptReview.warningMainWorld': 'Warning: this script runs directly in the page world.',

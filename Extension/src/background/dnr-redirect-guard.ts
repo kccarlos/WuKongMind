@@ -3,7 +3,13 @@
 // with a serialized async mutex so concurrent fetches never collide on session rules.
 // Layer: background (ZERO DOM globals, ZERO .then() chains).
 
-import { isLocalOrPrivateHost, normalizeConnectHost, scriptRegistrableDomain } from '@/shared/scripts';
+import {
+  isLocalOrPrivateHost,
+  normalizeConnectHost,
+  scriptRegistrableDomain,
+  validateConnectHostEntry,
+  WELL_KNOWN_LOOPBACK_DNS_SUFFIXES
+} from '@/shared/scripts';
 import type { DnrApiLike } from './dnr-headers';
 
 export const HTTP_CLIENT_STRIP_CROSS_SITE_RULE_ID = 200_001;
@@ -42,8 +48,9 @@ export const SSRF_LOCAL_REQUEST_DOMAINS = Object.freeze([
   '0.0.0.0',
   '169.254.169.254',
   'local',
-  'internal'
-] as const);
+  'internal',
+  ...WELL_KNOWN_LOOPBACK_DNS_SUFFIXES
+]);
 
 // Compact RE2-compliant IPv4 SSRF filter: allows optional userinfo, anchors numeric dotted octets to an authority delimiter
 // (preventing false positives on public domains like 0.gravatar.com or 10.example.com), and covers loopback, RFC 1918,
@@ -318,6 +325,10 @@ export function buildGmXhrRedirectRules(
       } else {
         if (isRawIpv6Host(entry)) {
           return { ok: false };
+        }
+        // Bare public suffixes (`com`) and single labels are never honoured by evaluateConnectPolicy: don't widen DNR.
+        if (validateConnectHostEntry(entry) === null) {
+          continue;
         }
         const dnrHost = toDnrDomain(normalizeConnectHost(entry));
         if (!dnrHost) {

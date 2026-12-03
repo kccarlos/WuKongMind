@@ -1,10 +1,10 @@
 // Native <dialog> ScriptReviewSheet (`data-testid="script-review-sheet"`).
 // Handles BOTH Agent `scriptApprovalRequested` and URL import `ScriptImportPreview`.
-// Highlights *://*/*, @connect *, unsupported grants, and upstream host changes in cinnabar.
+// Highlights *://*/*, @connect * and local/ignored @connect hosts, unsupported grants, and upstream host changes in cinnabar.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
-import { isBroadEverySiteRule } from '@/shared/scripts';
+import { connectHostRisk, isBroadEverySiteRule } from '@/shared/scripts';
 import type { ScriptApprovalRequest, ScriptImportPreview } from '@/shared/types/scripts';
 
 export type ScriptReviewDecision =
@@ -224,8 +224,18 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
       appendRiskBanner(frag, t('scriptReview.warningAllSites'));
     }
 
-    if (opts.connectHosts.some(host => host.trim() === '*')) {
+    if (opts.connectHosts.some(host => connectHostRisk(host) === 'any')) {
       appendRiskBanner(frag, t('scriptReview.warningAnyConnect'));
+    }
+
+    const localConnects = opts.connectHosts.filter(host => connectHostRisk(host) === 'local');
+    if (localConnects.length > 0) {
+      appendRiskBanner(frag, t('scriptReview.warningLocalConnect', { hosts: localConnects.join(', ') }));
+    }
+
+    const ignoredConnects = opts.connectHosts.filter(host => connectHostRisk(host) === 'invalid');
+    if (ignoredConnects.length > 0) {
+      appendRiskBanner(frag, t('scriptReview.warningIgnoredConnect', { hosts: ignoredConnects.join(', ') }));
     }
 
     if (opts.unsupportedGrants.length > 0) {
@@ -260,7 +270,7 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
     const allGrants = [...opts.grants, ...opts.unsupportedGrants.filter(g => !opts.grants.includes(g))];
     appendSectionList(frag, t('scriptReview.grantsLabel'), allGrants, grant => unsupportedSet.has(grant));
 
-    appendSectionList(frag, t('scriptReview.connectsLabel'), opts.connectHosts, host => host.trim() === '*');
+    appendSectionList(frag, t('scriptReview.connectsLabel'), opts.connectHosts, host => connectHostRisk(host) !== null);
 
     if (opts.requires.length > 0) {
       const reqItems = opts.requires.map(r => `${r.url} (${formatBytes(r.sizeBytes)})`);

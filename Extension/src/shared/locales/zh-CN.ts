@@ -224,7 +224,10 @@ export const zhCN = {
   'scriptReview.codeLabel': '脚本代码',
   'scriptReview.diffLabel': '变更内容',
   'scriptReview.warningAllSites': '警告：此脚本请求访问所有网站。',
-  'scriptReview.warningAnyConnect': '警告：此脚本可以连接任意网站。',
+  'scriptReview.warningAnyConnect':
+    '警告：此脚本可以连接任意网站。私有网络地址会被拦截，但指向你本机或局域网的公共域名（DNS 重绑定）无法通过主机检查拦截。',
+  'scriptReview.warningLocalConnect': '警告：此脚本可以连接你的本机或局域网（{hosts}）。',
+  'scriptReview.warningIgnoredConnect': '以下网络主机范围过广或无效，将被忽略：{hosts}。',
   'scriptReview.warningHostChanged': '警告：更新来源主机已从 {previousHost} 变更为 {nextHost}。',
   'scriptReview.warningUnsupportedGrants': '警告：请求了不支持的权限（{grants}）。',
   'scriptReview.warningMainWorld': '警告：此脚本将直接在页面主环境中运行。',

@@ -2,9 +2,24 @@
 // same-site registrable domain helper, and per-hop redirect validator.
 // Layer: shared (pure, zero DOM/chrome side effects).
 
-import { registrableDomainOf } from '../public-suffix';
+import { isPublicSuffix, registrableDomainOf } from '../public-suffix';
 
 const BARE_HOSTNAME_REGEX = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+
+/**
+ * Public DNS names that resolve to loopback (or to any IP embedded in the name). They are treated like `localhost`.
+ * Host checks cannot stop DNS rebinding in general: any other public name can still resolve to a private address,
+ * so `@connect *` is only as safe as the sites a script talks to. This list only covers the well-known helpers.
+ */
+export const WELL_KNOWN_LOOPBACK_DNS_SUFFIXES: readonly string[] = Object.freeze([
+  'localtest.me',
+  'lvh.me',
+  'vcap.me',
+  'localhost.direct',
+  'nip.io',
+  'sslip.io',
+  'xip.io'
+]);
 
 export interface ParsedIPv6 {
   readonly bytes: Uint8Array;
@@ -346,6 +361,7 @@ export function isLocalOrPrivateHost(rawHost: string): boolean {
     || host.endsWith('.local')
     || host === 'internal'
     || host.endsWith('.internal')
+    || WELL_KNOWN_LOOPBACK_DNS_SUFFIXES.some(suffix => host === suffix || host.endsWith(`.${suffix}`))
   ) {
     return true;
   }
@@ -422,8 +438,9 @@ export function isSameSiteUrl(urlA: string | URL | null | undefined, urlB: strin
 
 /**
  * Validates a single `@connect` host entry supplied by the Agent or user.
- * Accepts: `*`, `self`, `localhost`, valid bare hostname, valid IPv4, or valid IPv6 literal.
- * Rejects schemes, paths, ports, wildcard prefixes (`*.example.com`), and whitespace.
+ * Accepts: `*`, `self`, `localhost`, a hostname with at least two labels that is not itself a public suffix
+ * (so `com`, `co.uk` and `vercel.app` are rejected: they would match every site under them), a valid IPv4, or a
+ * valid IPv6 literal. Rejects schemes, paths, ports, wildcard prefixes (`*.example.com`), and whitespace.
  */
 export function validateConnectHostEntry(rawEntry: string): string | null {
   const trimmed = rawEntry.trim().toLowerCase();
@@ -444,10 +461,33 @@ export function validateConnectHostEntry(rawEntry: string): string | null {
     const v4 = parseIPv4ToUint32(stripped);
     return v4 !== null ? formatIPv4Uint32(v4) : null;
   }
-  if (BARE_HOSTNAME_REGEX.test(stripped)) {
-    return stripped;
+  const hostname = stripped.replace(/\.+$/, '');
+  if (BARE_HOSTNAME_REGEX.test(hostname) && hostname.includes('.') && !isPublicSuffix(hostname)) {
+    return hostname;
   }
   return null;
+}
+
+export type ConnectHostRisk = 'any' | 'local' | 'invalid';
+
+/**
+ * Classifies a `@connect` entry for review UIs: `any` for `*`, `local` for loopback/private/LAN hosts (and the
+ * well-known loopback DNS names), `invalid` for entries that are never honoured (bare public suffixes such as `com`,
+ * single labels, malformed values). Returns null for an ordinary host or `self`.
+ */
+export function connectHostRisk(rawEntry: string): ConnectHostRisk | null {
+  const trimmed = rawEntry.trim().toLowerCase();
+  if (trimmed === '*') {
+    return 'any';
+  }
+  if (trimmed === 'self') {
+    return null;
+  }
+  const validated = validateConnectHostEntry(trimmed);
+  if (!validated) {
+    return 'invalid';
+  }
+  return isLocalOrPrivateHost(validated) ? 'local' : null;
 }
 
 function extractRawHostnameFromUrlString(rawUrl: string): string | null {
@@ -509,6 +549,12 @@ function matchConnectRule(rule: string, targetHost: string, rawTargetHost: strin
 
   // Hostname rule: NEVER matches an IP literal!
   if (targetHost.includes(':') || looksLikeNumericIPv4Attempt(targetHost)) {
+    return false;
+  }
+
+  // A bare public suffix (`com`, `co.uk`, `github.io`) or a single label would match every site under it: ignore it,
+  // even when it came from a parsed userscript header instead of validateConnectHostEntry().
+  if (normalizedRule !== 'localhost' && validateConnectHostEntry(normalizedRule) === null) {
     return false;
   }
 

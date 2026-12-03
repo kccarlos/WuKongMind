@@ -33,8 +33,9 @@ export type {
 } from '../types/scripts';
 export { GM_AI_ERROR_CODES, GM_METHODS } from '../types/scripts';
 
-export type { ConnectEvaluationResult, ParsedIPv6 } from './connect-policy';
+export type { ConnectEvaluationResult, ConnectHostRisk, ParsedIPv6 } from './connect-policy';
 export {
+  connectHostRisk,
   evaluateConnectPolicy,
   formatIPv4Uint32,
   isLocalOrPrivateHost,
@@ -47,7 +48,8 @@ export {
   parseIPv6,
   scriptRegistrableDomain,
   validateConnectHop,
-  validateConnectHostEntry
+  validateConnectHostEntry,
+  WELL_KNOWN_LOOPBACK_DNS_SUFFIXES
 } from './connect-policy';
 
 export type {
