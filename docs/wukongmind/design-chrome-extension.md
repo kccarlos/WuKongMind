@@ -130,13 +130,36 @@ Keep the full-page Settings but make it a desktop page: a left nav column at ≥
 - **The run card names its tabs.** "Working on: Hacker News · GitHub" as small seals in the card's meta line; clicking one switches to that tab.
 - **Several runs at once** (each in its own group) come after the first two; today one run at a time per panel is fine.
 
+## Borrowed from page-agent
+
+[page-agent](https://github.com/alibaba/page-agent) (MIT; its DOM extraction and prompt come from browser-use, also MIT) is an agent a website embeds with one script tag. Its safety layer is thin, so we take its page reading and acting, not its loop. It gives section A above a concrete implementation:
+
+- **An `interactive` mode for `read_page`.** One line per element, `[35]<button aria-label=Submit>Submit />`, indented by nesting. An element counts as interactive by tag and ARIA role, and also by computed `cursor: pointer` and a top-layer hit test, so `div` buttons are found (today's structure summary lists controls by CSS selector and misses them). Elements that appeared since the previous read are marked `*[36]`, which shows the model what its last action changed. Attributes are a short allow-list, values cut to about 20 characters, repeats dropped. Header and footer say "2 pages above, 5 below" and which containers scroll. The numbers are the refs from section A.
+- **Its event sequences** for `click` (scroll into view, hit-test the centre for the innermost target, then pointer and mouse events in W3C order, then `click()`), `type` (native value setter plus `input`; for `contenteditable`, synthetic `beforeinput`/`input`, verified by reading the text back, with `execCommand('insertText')` as the fallback) and `select_option` (match by visible text).
+- **Status lines from the loop**, marked as WukongMind notes rather than page content: "Page navigated to …", "5 steps left", "2 steps left", and a warning after long waits. Today the step limit is mentioned only after it is reached.
+- **A short self-check each step** in the system prompt: did the last step work, what to remember, what to do next. As prompt text only: we keep native multi-tool calling and prompt caching instead of its single forced "macro tool" with one action per step.
+- **Show the target before acting.** A brief gold outline on the element about to be clicked or typed into (and on the confirmation card's target when a write needs approval), so the user sees what will be touched. We do not take its full-page overlay that blocks the user's input.
+
+## Site scripts: lessons from Violentmonkey
+
+[Violentmonkey](https://github.com/violentmonkey/violentmonkey) (MIT) is the reference open-source userscript manager, with an MV3 build on `chrome.userScripts`. Our design already does several things better: one registration per script, so `document-start` timing is reliable (Violentmonkey races per navigation); `@require` pinned with integrity checks; strict `@connect` with local-network guards; updates queued for review instead of installed silently; error capture with auto-disable. Keep those. Gaps that real scripts from Greasy Fork will hit:
+
+1. **Values are snapshots.** Every `GM_setValue` re-registers the whole script so the next page load sees the new value; tabs already open never see other tabs' writes. Keep values in the service worker, push changes to matching tabs, re-register at most on a debounce, and then implement `GM_addValueChangeListener` and `GM_getValues` / `GM_setValues`. Effort M.
+2. **Page-world scripts get no GM API.** A script that needs both `unsafeWindow` and `GM_*` (the most common pattern) cannot run today. Add a relay: a small `USER_SCRIPT`-world helper that talks to the script in the page world over a private channel, as Violentmonkey's bridge does, with the per-script token kept out of the page. Needs a security review. Effort L.
+3. **`GM_xmlhttpRequest` coverage.** Add `responseType` `blob` and `document`, `FormData` and binary bodies, progress events, `context` and `overrideMimeType`. Effort M.
+4. **Metadata.** Glob and `/regex/` `@include` (common on Greasy Fork; today they are dropped), `@resource` pinned like `@require` (enables `GM_getResourceText` / `GM_getResourceURL`), `@noframes` with an opt-in to run in frames, localized `@name:xx`, and distinct `document-idle`. Effort M.
+5. **The user's overrides survive the agent.** Per script: extra match and exclude rules (keeping the original), run-at, updates on or off, stored apart from the code so an agent rewrite does not wipe them. "Don't run on this site" in the This page popover; a Values tab in Settings. Effort M.
+6. **This page popover polish.** Menu commands nested under their script, a "Reload to apply" prompt after a toggle, scripts grouped as on, off and failed. Effort S.
+
+Not taken: Violentmonkey's per-navigation pre-injection machinery, silent auto-update, its loose world CSP, cloud sync providers, and CSP nonce sniffing (the `MAIN` world through `userScripts` already bypasses page CSP).
+
 ## Phases
 
 1. **Density and calm** (no new features): desktop tokens, composer layout (send ring inside, mic secondary), icon-button answer actions, smaller mascot, page header and page card, banners moved to the flows that need them, keyboard behaviour and hint. Update E2E selectors only where structure changes; keep every `data-testid`.
 2. **Desktop entry points**: `commands` shortcut, context menus for selection and links, selection as context, scope and model seals in the composer, `/` command menu.
 3. **Point and compare**: element picker, `@` tabs, citation scroll-and-highlight, Activity view, in-panel first-run setup, Settings layout.
 
-The nanobrowser items run alongside: B (modes, classes, site rules) and C (gold edge) with phase 2; A (action layer) as its own track, starting with refs, checks and receipts for `click` and `type`, then the rest; tab groups with phase 3.
+The nanobrowser items run alongside: B (modes, classes, site rules) and C (gold edge) with phase 2; A (action layer) as its own track, starting with refs, checks and receipts for `click` and `type`, then the rest; tab groups with phase 3. The page-agent items land with A. The Violentmonkey items are a separate site-scripts track: 6 first (small), then 1 and 3, then 4 and 5, then 2 after a security review.
 
 Each phase ships with screenshots at 360px and 480px, light and dark, and passes the existing E2E suite plus new tests for its features.
 
