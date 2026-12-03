@@ -388,19 +388,33 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       acceptBtn.addEventListener('click', () => {
         acceptBtn.disabled = true;
         void (async () => {
-          const syncRes = await sendSidePanelMessage<PublicConfigSnapshot>(
-            'updateSyncConfig',
-            { general: { termsVersionAccepted: TERMS_VERSION } },
-            chromeApi
-          );
-          await sendSidePanelMessage('updateFlags', { onboardingCompleted: true }, chromeApi);
-          if (syncRes.success && syncRes.data) {
-            config = syncRes.data;
-          } else if (config) {
-            config = { ...config, general: { ...config.general, termsVersionAccepted: TERMS_VERSION } };
+          let accepted = false;
+          try {
+            const syncRes = await sendSidePanelMessage<PublicConfigSnapshot>(
+              'updateSyncConfig',
+              { general: { termsVersionAccepted: TERMS_VERSION } },
+              chromeApi
+            );
+            if (syncRes.success && syncRes.data) {
+              config = syncRes.data;
+              accepted = true;
+            } else if (syncRes.success && config) {
+              config = { ...config, general: { ...config.general, termsVersionAccepted: TERMS_VERSION } };
+              accepted = true;
+            }
+            // Unblock the composer as soon as the acceptance is saved; the onboarding flag is secondary.
+            renderNotices();
+            syncRingAndComposer();
+            if (accepted) {
+              await sendSidePanelMessage('updateFlags', { onboardingCompleted: true }, chromeApi);
+            }
+          } catch {
+            // Fall through: keep the banner so the user can try again.
+          } finally {
+            if (!accepted) {
+              acceptBtn.disabled = false;
+            }
           }
-          renderNotices();
-          syncRingAndComposer();
         })();
       });
       banner.appendChild(acceptBtn);
@@ -1855,6 +1869,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       renderTranscript();
     }
     renderOverflowMenu();
+    renderNotices();
     syncRingAndComposer();
   };
 

@@ -11,7 +11,7 @@ import {
   requireUserScriptsEnabled,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
-import { EXPECTED_LOCALIZED_COPY, goldRingLocator, onboardingLocators, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import { EXPECTED_LOCALIZED_COPY, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
 
 const RAW_KEY_PATTERN = /__MSG_|\[missing:|\b(?:sidepanel|settings|onboarding|report|ring)\.[a-z]+\.[a-z]+/;
 
@@ -530,30 +530,19 @@ test.describe('F6 — Boundary & Security: Safety Defaults, Terms v1, AI Consent
       const sp = await harness.openSidePanel(tab.tabId);
       const ui = sidepanelLocators(sp);
 
-      // Attempt sending while Terms are unaccepted
-      if (await ui.composerInput.isVisible().catch(() => false)) {
-        const disabled = await ui.composerInput.isDisabled().catch(() => false);
-        if (!disabled) {
-          await ui.composerInput.fill('Should be blocked before Terms');
-          if (await ui.composerSend.isEnabled().catch(() => false)) {
-            await ui.composerSend.click();
-          }
-        }
-      }
+      // The side panel shows the Terms banner and keeps Send disabled until the user accepts.
+      const inlineTermsBtn = sp.getByTestId('terms-accept-btn');
+      await expect(inlineTermsBtn).toBeVisible();
+      await expect(ui.composerInput).toBeVisible();
+      await ui.composerInput.fill('Should be blocked before Terms');
+      await expect(ui.composerSend).toBeDisabled();
+      await ui.composerInput.press('Enter');
       await sp.waitForTimeout(400);
       expect(suite.ai.requests).toHaveLength(0);
 
-      // Accept Terms via inline button if present, otherwise via Onboarding page
-      const inlineTermsBtn = sp.getByTestId('terms-accept-btn');
-      if (await inlineTermsBtn.isVisible().catch(() => false)) {
-        await inlineTermsBtn.click();
-      } else {
-        const onboarding = await harness.openOnboarding({ reuseAutoOpened: false });
-        await expect(onboardingLocators(onboarding).termsAcceptBtn).toBeVisible();
-        await onboardingLocators(onboarding).termsAcceptBtn.click();
-        await onboarding.close();
-        await sp.reload({ waitUntil: 'domcontentloaded' });
-      }
+      await inlineTermsBtn.click();
+      await expect(inlineTermsBtn).toBeHidden();
+      await expect(ui.composerSend).toBeEnabled();
 
       await expect
         .poll(async () => {

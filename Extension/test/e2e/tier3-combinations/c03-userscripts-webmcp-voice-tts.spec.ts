@@ -1215,33 +1215,45 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 3: Userscrip
       await expect(sp.locator('body')).toContainText('site.lookup_order');
       await expect(sp.locator('body')).toContainText('get_cart_count');
 
-      const lookupRowBtn = sp
-        .locator('li, tr, [role="listitem"], article, section')
-        .filter({ hasText: 'site.lookup_order' })
-        .getByRole('button', { name: /trial|test|try|run/i })
-        .first();
-      const trialBtn = (await lookupRowBtn.count()) > 0 ? lookupRowBtn : sp.getByRole('button', { name: /trial|test|try|run/i }).first();
+      // Each tool row's Trial button is labelled "Trial <tool name>"; target the lookup tool exactly, because the
+      // order in which the page registers its tools is not fixed.
+      const trialBtn = sp.getByRole('button', { name: 'Trial site.lookup_order', exact: true });
       await expect(trialBtn).toBeVisible();
       await trialBtn.click();
 
-      const argsInput = sp.locator('textarea:not([readonly]):not([data-testid="composer-input"])').first();
+      const trialDialog = sp.getByTestId('tool-trial-dialog');
+      await expect(trialDialog).toBeVisible();
+      await expect(trialDialog).toContainText('site.lookup_order');
+      const argsInput = trialDialog.locator('textarea:not([readonly])').first();
       await expect(argsInput).toBeVisible();
       await argsInput.fill('{"orderId":"INSP-42"}');
-      await sp
+      await trialDialog
         .getByRole('button', { name: /^run$|execute|run trial/i })
         .first()
         .click();
 
-      await expect(sp.locator('body')).toContainText('INSP-42', { timeout: 10_000 });
-      await expect(sp.locator('body')).toContainText('MockPost');
+      await expect(trialDialog).toContainText('INSP-42', { timeout: 10_000 });
+      await expect(trialDialog).toContainText('MockPost');
 
       const trialCalls = await tab.page.evaluate(
         () => (window as unknown as { __webmcpCalls?: Array<{ name: string; input: Record<string, unknown> }> }).__webmcpCalls ?? []
       );
       expect(JSON.stringify(trialCalls)).toContain('INSP-42');
 
-      const auditRes = await harness.sendMessage<SwResponse<{ entries: AuditEntrySnapshot[] }>>('getAuditLog', { limit: 50 }, sp);
-      expect((auditRes.data?.entries ?? []).some(e => e.kind === 'toolTrial')).toBe(true);
+      const activeHarness = harness;
+      await expect
+        .poll(
+          async () => {
+            const auditRes = await activeHarness.sendMessage<SwResponse<{ entries: AuditEntrySnapshot[] }>>(
+              'getAuditLog',
+              { limit: 50 },
+              sp
+            );
+            return (auditRes.data?.entries ?? []).map(e => e.kind);
+          },
+          { timeout: 10_000 }
+        )
+        .toContain('toolTrial');
 
       assertNoHarnessErrors(harness);
     } finally {
