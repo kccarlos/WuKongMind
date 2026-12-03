@@ -84,11 +84,59 @@ DiscourseCopilot's Activity view fits well: tabs for Tasks and Saved, site filte
 
 Keep the full-page Settings but make it a desktop page: a left nav column at ≥ 900px (top tabs below), 32px fields, provider rows as a radio list with status seals instead of six selects in a grid.
 
+## Borrowed from nanobrowser
+
+[nanobrowser](https://github.com/nanobrowser/nanobrowser) (Apache-2.0) is a general web-automation agent: it clicks, types and moves between tabs to finish a task. WukongMind's focus is different (reading with citations, forum adapters, saved site scripts, Learn on ask, voice), and those stay. Three of its ideas fit us directly. If we copy code rather than ideas, credit it in `NOTICE`.
+
+### A. Reliable page actions
+
+**Today.** `read_page` returns the page's structure, and every action goes through `run_js`: the model writes code that finds an element by selector and calls `el.click()` or sets `value`. Nothing checks that the element is visible or covered, events are synthetic (`isTrusted: false`), and the result only says the code ran, not whether the page responded. On complex apps this is where runs go wrong.
+
+**Proposal: a deterministic action layer in the page bridge** (`src/content/page-bridge-core.ts`, tools in `src/background/tools/in-page-tools.ts`). No model inside it; same input, same result.
+
+1. **Refs bound to nodes.** `read_page` in `structure` mode tags each interactive element with a short ref (`e12`). The bridge keeps a ref → node map (held by `WeakRef`) scoped to the document it was read from.
+2. **Refs fail closed.** A ref from an older document, a detached node, or a ref the model was never shown returns a typed error (`STALE_REF`, `UNKNOWN_REF`) and the instruction to read again. The layer never guesses a different element.
+3. **Action tools on refs:** `click`, `type`, `select_option`, `press_key`, `scroll_to`, `hover`. `run_js` stays for what these cannot do, but the prompt prefers the tools.
+4. **Actionability checks before dispatch:** connected, visible (non-zero box, scrolled into view), enabled, not covered (`elementFromPoint` at the target point hits the node or a descendant), and stable (same box over two animation frames). A failed check is a typed error that says which check failed, sent before anything happens.
+5. **Input that frameworks accept.** Click sends the full pointer sequence (`pointerdown`, `mousedown`, `pointerup`, `mouseup`, `click`) at the element's centre. Typing focuses the field, sets the value through the native setter (so React and Vue see it), and fires `beforeinput`, `input` and `change`.
+6. **Retries only before dispatch.** Once an event is sent, the layer does not send it again on its own.
+7. **Receipts in three parts:** `dispatched` (the event went out), `reacted` (DOM mutation, focus change or navigation within a short window), and `reached` (an optional `expect` argument held: URL contains, text appears, element gone). The model sees all three, so "clicked but nothing happened" is visible instead of silent.
+8. **Fixture pages and tests** for each check: a covered button, a moving element, a disabled control, a React-controlled input, an SPA route change, a cross-origin iframe (reported as not reachable, not guessed).
+
+**Later, optional: precise input.** nanobrowser drives pages through `chrome.debugger`, which gives trusted input events and frame tracking but shows Chrome's "started debugging this browser" bar and a stronger permission warning. We stay with content scripts by default. If sites keep rejecting synthetic events, add a "Precise input" switch that requests `debugger` at runtime (to be verified: that Chrome lets `debugger` be an optional permission), used only for the action tools.
+
+### B. Who decides what the agent may do
+
+**Today.** Global switches in Settings: `agentConfirmBeforeWrites`, `agentSaveScriptsWithoutAsking`, `agentShareCookieValues`, plus the `run_js` confirmation after a cross-tab or cross-site read.
+
+**Proposal: two modes, three action classes, per-site rules, all enforced outside the model** (in `src/background/tool-registry.ts`, before dispatch; no tool call or page text can change them).
+
+| Action class | Examples | Ask mode (default) | Auto mode |
+|---|---|---|---|
+| Read and move | read, scroll, open a link, switch tabs, summarize | Goes ahead | Goes ahead |
+| Write | submit a form, send, delete, upload, save or update a site script, non-GET `http_request`, sending cookies | Asks first (the existing confirmation card) | Goes ahead |
+| Your step | pay or check out, a password or one-time-code field, granting a permission or OAuth consent, a page `prompt()` | Hands over | Hands over |
+
+- **Your step** has no Approve button. The agent stops and shows a card: "Your turn: enter your password on the page, then press Continue." The agent never types into those fields.
+- **Per-site rules** in Settings → Sites and in the This page popover: Allow (goes ahead in both modes), Ask (asks in both modes), Block (the agent does not read or act on the site).
+- **Classification is deterministic and best effort; enforcement is strict.** Signals: the target element (submit buttons, `type=password`, `autocomplete` values `cc-*` and `one-time-code`, `form` with a payment `action`), button and link text in all three UI languages ("Pay", "Buy", "Delete", "Send", "支付", "购买", "删除", "发送", …), checkout-like URLs, and the tool itself (`http_request` method, `script_save`). When unsure between read and write, treat it as write.
+- **Migration:** `agentConfirmBeforeWrites: true` becomes Ask mode, `false` becomes Auto. `agentSaveScriptsWithoutAsking` becomes a per-site Allow for script saves, or stays as a separate switch if that reads clearer in Settings.
+- The mode lives in the composer's model menu ("Ask before changes / Act on its own") and in Settings, so it is visible while working.
+
+### C. Show which tabs the agent is working on
+
+- **Gold edge.** While the agent acts on a tab, a 2px `gold` inset border is drawn around that page by the page bridge: `pointer-events: none`, removed for screenshots, no pulsing (the panel's ring already shows that work is in progress, per the motion rules). A setting turns it off. This also gives the brand's gold band a natural place on the page.
+- **Tab groups for tasks that open tabs.** When a run opens tabs, they go into one Chrome tab group titled with the task, in yellow (the closest group colour to gold). When the run ends the group stays until the user closes it, with a "Close tabs" action on the result card. Needs the `tabGroups` permission, requested the first time it is used.
+- **The run card names its tabs.** "Working on: Hacker News · GitHub" as small seals in the card's meta line; clicking one switches to that tab.
+- **Several runs at once** (each in its own group) come after the first two; today one run at a time per panel is fine.
+
 ## Phases
 
 1. **Density and calm** (no new features): desktop tokens, composer layout (send ring inside, mic secondary), icon-button answer actions, smaller mascot, page header and page card, banners moved to the flows that need them, keyboard behaviour and hint. Update E2E selectors only where structure changes; keep every `data-testid`.
 2. **Desktop entry points**: `commands` shortcut, context menus for selection and links, selection as context, scope and model seals in the composer, `/` command menu.
 3. **Point and compare**: element picker, `@` tabs, citation scroll-and-highlight, Activity view, in-panel first-run setup, Settings layout.
+
+The nanobrowser items run alongside: B (modes, classes, site rules) and C (gold edge) with phase 2; A (action layer) as its own track, starting with refs, checks and receipts for `click` and `type`, then the rest; tab groups with phase 3.
 
 Each phase ships with screenshots at 360px and 480px, light and dark, and passes the existing E2E suite plus new tests for its features.
 
