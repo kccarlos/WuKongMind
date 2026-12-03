@@ -6,7 +6,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runAgentLoop } from '@/background/agent-loop';
 import { OTHER_TABS_SITE, TaskContentSources } from '@/background/task-content-sources';
 import { TOOL_DECLINED_MESSAGE, type ToolConfirmationInput, type ToolExecutionContext, ToolRegistry } from '@/background/tool-registry';
-import { type ChromeToolsApi, createInPageToolGroup, RUN_JS_WORLD_CSP, RunJsBridge } from '@/background/tools';
+import {
+  buildRunJsWorldCsp,
+  type ChromeToolsApi,
+  createInPageToolGroup,
+  RUN_JS_MAX_ORIGIN_WORLDS,
+  RUN_JS_OPAQUE_WORLD_ID,
+  RunJsBridge,
+  runJsWorldIdFor
+} from '@/background/tools';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
 import { createSiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
@@ -140,9 +148,59 @@ describe('run_js world and confirmation gate', () => {
 
   const okResult = [{ result: { ok: true, isString: false, valueJson: '1', consoleLines: [] } }];
 
-  it('configures the isolated run_js world with a CSP that blocks direct network access', async () => {
-    expect(RUN_JS_WORLD_CSP).toContain("connect-src 'none'");
-    expect(RUN_JS_WORLD_CSP).not.toContain('default-src');
+  it('builds a per-origin run_js world CSP that allows only the page origin', async () => {
+    // 'self' is not the page origin in a USER_SCRIPT world (verified in Chromium), so the origin is spelled out.
+    expect(buildRunJsWorldCsp('https://example.com/article?q=1')).toMatch(/; connect-src https:\/\/example\.com$/);
+    expect(buildRunJsWorldCsp('http://127.0.0.1:8080/x')).toMatch(/; connect-src http:\/\/127\.0\.0\.1:8080$/);
+    expect(buildRunJsWorldCsp('https://bücher.example/')).toMatch(/connect-src https:\/\/xn--bcher-kva\.example$/);
+    for (const opaque of ['file:///tmp/a.html', 'about:blank', 'data:text/html,hi', 'not a url', '']) {
+      expect(buildRunJsWorldCsp(opaque)).toMatch(/connect-src 'none'$/);
+      expect(await runJsWorldIdFor(opaque)).toBe(RUN_JS_OPAQUE_WORLD_ID);
+    }
+    for (const csp of [buildRunJsWorldCsp('https://example.com/'), buildRunJsWorldCsp('about:blank')]) {
+      expect(csp).not.toContain("'self';");
+      expect(csp).not.toContain('connect-src *');
+      expect(csp).not.toContain('default-src');
+    }
+    // One world per origin: same origin → same world (path and query don't matter); other origins → other worlds.
+    const a = await runJsWorldIdFor('https://example.com/a');
+    expect(a).toMatch(/^wk-agent-runjs-[0-9a-f]{24}$/);
+    expect(await runJsWorldIdFor('https://example.com/b?x=1')).toBe(a);
+    expect(await runJsWorldIdFor('http://example.com/a')).not.toBe(a);
+    expect(await runJsWorldIdFor('https://example.com:8443/a')).not.toBe(a);
+    expect(await runJsWorldIdFor('https://api.example.com/a')).not.toBe(a);
+  });
+
+  it('keeps run_js worlds within the cap and never resets a world that is in use', async () => {
+    const configured = new Map<string, string>();
+    const userScripts = {
+      configureWorld: vi.fn(async (props: { worldId?: string; csp?: string }) => {
+        configured.set(props.worldId ?? '', props.csp ?? '');
+      }),
+      getWorldConfigurations: vi.fn(async () => [...configured.keys()].map(worldId => ({ worldId }))),
+      resetWorldConfiguration: vi.fn(async (worldId?: string) => {
+        configured.delete(worldId ?? '');
+      })
+    };
+    configured.set('wk-script-saved-1', ''); // saved user script world: never touched
+    configured.set('wk-agent-runjs', "connect-src 'none'"); // legacy single world: pruned like the others
+    const bridge = new RunJsBridge();
+    const held = await bridge.acquireWorld(userScripts, 'https://held.example/');
+    for (let i = 0; i < RUN_JS_MAX_ORIGIN_WORLDS + 4; i++) {
+      const lease = await bridge.acquireWorld(userScripts, `https://site${i}.example/`);
+      expect(configured.get(lease.worldId)).toBe(buildRunJsWorldCsp(`https://site${i}.example/`));
+      lease.release();
+    }
+    const runJsWorlds = [...configured.keys()].filter(id => id.startsWith('wk-agent-runjs'));
+    expect(runJsWorlds.length).toBeLessThanOrEqual(RUN_JS_MAX_ORIGIN_WORLDS);
+    expect(configured.has(held.worldId)).toBe(true);
+    expect(configured.has('wk-script-saved-1')).toBe(true);
+    expect(configured.has('wk-agent-runjs')).toBe(false);
+    held.release();
+    held.release(); // idempotent
+  });
+
+  it('configures the isolated run_js world with a CSP that blocks network access beyond the page origin', async () => {
     const execute = vi.fn(async () => okResult);
     const configureWorld = vi.fn(async () => undefined);
     const registry = new ToolRegistry();
@@ -150,7 +208,12 @@ describe('run_js world and confirmation gate', () => {
     const { ctx } = await makeCtx({ confirmBeforeWrites: true, readBeyond: false, allow: true });
     const dispatched = await registry.dispatch({ id: 'c1', name: 'run_js', arguments: { code: 'return 1;' } }, ctx);
     expect(dispatched.result.isError).toBe(false);
-    expect(configureWorld).toHaveBeenCalledWith(expect.objectContaining({ csp: RUN_JS_WORLD_CSP, messaging: true }));
+    expect(configureWorld).toHaveBeenCalledWith({
+      worldId: await runJsWorldIdFor('https://example.com/article'),
+      csp: buildRunJsWorldCsp('https://example.com/article'),
+      messaging: true
+    });
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ worldId: await runJsWorldIdFor('https://example.com/article') }));
   });
 
   it('asks before running code after the task read another tab or site, and does not run it when declined', async () => {

@@ -39,7 +39,7 @@ import {
   stripDataUrlPrefix,
   uint8ArrayToBase64
 } from './page-bridge-client';
-import { buildRunJsWrapper, isPageWorldCspError, RUN_JS_WORLD_CSP, RUN_JS_WORLD_ID, RunJsBridge } from './run-js-bridge';
+import { buildRunJsWrapper, isPageWorldCspError, RunJsBridge } from './run-js-bridge';
 
 export const MAX_FULL_PAGE_SCREENS = 8;
 export const DEFAULT_CAPTURE_PACING_MS = 550;
@@ -346,11 +346,10 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
       let sessionToken: string | undefined;
       let sessionTouchedUrls: string[] = [];
+      let isolatedWorld: { worldId: string; release: () => void } | undefined;
 
       if (environment === 'isolated') {
-        if (typeof api.userScripts.configureWorld === 'function') {
-          await api.userScripts.configureWorld({ worldId: RUN_JS_WORLD_ID, messaging: true, csp: RUN_JS_WORLD_CSP });
-        }
+        isolatedWorld = await runJsBridge.acquireWorld(api.userScripts, tabUrl);
         const session = runJsBridge.createSession({
           tabId: ctx.tabId,
           taskId: ctx.taskId,
@@ -376,7 +375,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
             ? api.userScripts.execute({
                 target: { tabId: ctx.tabId },
                 world: 'USER_SCRIPT',
-                worldId: RUN_JS_WORLD_ID,
+                worldId: isolatedWorld?.worldId,
                 js: [{ code: wrapped }]
               })
             : api.userScripts.execute({
@@ -410,6 +409,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         if (sessionToken) {
           runJsBridge.disposeSession(sessionToken);
         }
+        isolatedWorld?.release();
       }
 
       const touchedUrls = [...new Set([tabUrl, ...sessionTouchedUrls].filter(Boolean))];

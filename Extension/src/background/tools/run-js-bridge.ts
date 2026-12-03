@@ -8,20 +8,71 @@ import { redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-cont
 import type { AuditLogEntry } from '@/shared/types';
 import type { AgentHttpClient } from './http-client';
 
-/** Non-underscore worldId per Chrome 138+ `chrome.userScripts` constraint. */
-export const RUN_JS_WORLD_ID = 'wk-agent-runjs';
+/**
+ * Prefix of the isolated run_js USER_SCRIPT worlds (non-underscore worldId per Chrome 138+ `chrome.userScripts`).
+ * Each page origin gets its own world, `wk-agent-runjs-<hash of origin>`, so a world's CSP never changes.
+ */
+export const RUN_JS_WORLD_ID_PREFIX = 'wk-agent-runjs';
+/** World for pages without an http(s) origin (file:, data:, about:blank …): no network connections at all. */
+export const RUN_JS_OPAQUE_WORLD_ID = `${RUN_JS_WORLD_ID_PREFIX}-opaque`;
+/**
+ * Most run_js worlds kept configured at once. Chrome allows 100 configured worlds per extension, shared with saved
+ * user scripts (one world each), so idle run_js worlds are reset beyond this.
+ */
+export const RUN_JS_MAX_ORIGIN_WORLDS = 8;
 export const RUN_JS_RPC_TYPE = 'wukong_runjs_rpc';
 
+const RUN_JS_WORLD_CSP_BASE = "script-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none'";
+
 /**
- * CSP for the isolated run_js USER_SCRIPT world. `connect-src 'none'` stops code there from opening network
- * connections of its own (fetch, XHR, WebSocket, EventSource, sendBeacon), so page-injected instructions can't turn
- * run_js into a silent exfiltration channel; network access goes through `wukong.fetch`, which is relayed over
- * extension messaging to the service worker and keeps its same-site / Confirm-before-writes rules.
- * Deliberately no `default-src`: in this world it also blocks images and style attributes the code adds to the page
- * (verified in Chromium), which breaks ordinary page edits. Images, frames, form posts and navigation can still carry
- * data out, so run_js also asks first when a task has read another site (see the agent loop's run_js gate).
+ * CSP for the isolated run_js USER_SCRIPT world of a page. `connect-src <page origin>` lets code there call the
+ * site's own APIs (learning a site reader probes them), while connections anywhere else (fetch, XHR, WebSocket,
+ * EventSource, sendBeacon) are refused, so page-injected instructions can't turn run_js into a silent exfiltration
+ * channel to another server; cross-origin requests go through `wukong.fetch`, which is relayed over extension
+ * messaging to the service worker and keeps its same-site / Confirm-before-writes rules.
+ * Chromium behavior this relies on (checked in Chromium with chrome.userScripts):
+ * - `'self'` in a USER_SCRIPT world CSP is not the page origin (same-origin fetches are refused), so the origin is
+ *   spelled out.
+ * - Changing an existing world's CSP does not reliably reach documents that already used that world, hence one
+ *   world per origin whose CSP never changes.
+ * - No `default-src`: in this world it also blocks images and style attributes the code adds to the page.
+ * Images, frames, form posts, navigation and the page's own origin can still carry data out, so run_js also asks
+ * first when a task has read another site (see the run_js gate in in-page-tools).
  */
-export const RUN_JS_WORLD_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval'; object-src 'none'; connect-src 'none'";
+export function buildRunJsWorldCsp(pageUrl: string): string {
+  const origin = httpOriginOf(pageUrl);
+  return `${RUN_JS_WORLD_CSP_BASE}; connect-src ${origin ?? "'none'"}`;
+}
+
+/** The run_js world for a page: one per http(s) origin, one shared world (no connections) for everything else. */
+export async function runJsWorldIdFor(pageUrl: string): Promise<string> {
+  const origin = httpOriginOf(pageUrl);
+  if (!origin) {
+    return RUN_JS_OPAQUE_WORLD_ID;
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(origin)));
+  const hex = Array.from(digest.slice(0, 12), byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${RUN_JS_WORLD_ID_PREFIX}-${hex}`;
+}
+
+function httpOriginOf(pageUrl: string): string | null {
+  try {
+    const parsed = new URL(pageUrl);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.host) {
+      return null;
+    }
+    // URL.origin is scheme://host[:port] with a punycode host: no spaces, quotes or semicolons to escape.
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export interface RunJsWorldUserScriptsApi {
+  configureWorld?: (properties: { worldId?: string; messaging?: boolean; csp?: string }) => Promise<void>;
+  getWorldConfigurations?: () => Promise<Array<{ worldId?: string }>>;
+  resetWorldConfiguration?: (worldId?: string) => Promise<void>;
+}
 
 const CSP_ERROR_PATTERN = /EvalError|Load failed|Content Security Policy|unsafe-eval|CSP/i;
 
@@ -185,6 +236,71 @@ function isRunJsRpcMessage(value: unknown): value is RunJsRpcMessage {
 
 export class RunJsBridge {
   private readonly sessions = new Map<string, RunJsBridgeSession>();
+  /** run_js worlds with an execution in flight (worldId → count); never reset while in use. */
+  private readonly worldsInUse = new Map<string, number>();
+
+  /**
+   * Configures the page's run_js world (its own origin as the only connect-src) and marks it in use until `release`.
+   * Resets other idle run_js worlds once more than RUN_JS_MAX_ORIGIN_WORLDS would be configured.
+   */
+  async acquireWorld(userScripts: RunJsWorldUserScriptsApi, pageUrl: string): Promise<{ worldId: string; release: () => void }> {
+    const worldId = await runJsWorldIdFor(pageUrl);
+    this.worldsInUse.set(worldId, (this.worldsInUse.get(worldId) ?? 0) + 1);
+    let released = false;
+    const release = (): void => {
+      if (released) {
+        return;
+      }
+      released = true;
+      const count = (this.worldsInUse.get(worldId) ?? 1) - 1;
+      if (count <= 0) {
+        this.worldsInUse.delete(worldId);
+      } else {
+        this.worldsInUse.set(worldId, count);
+      }
+    };
+    try {
+      await this.pruneIdleWorlds(userScripts, worldId);
+      if (typeof userScripts.configureWorld === 'function') {
+        await userScripts.configureWorld({ worldId, messaging: true, csp: buildRunJsWorldCsp(pageUrl) });
+      }
+    } catch (error: unknown) {
+      release();
+      throw error;
+    }
+    return { worldId, release };
+  }
+
+  private async pruneIdleWorlds(userScripts: RunJsWorldUserScriptsApi, keepWorldId: string): Promise<void> {
+    if (typeof userScripts.getWorldConfigurations !== 'function' || typeof userScripts.resetWorldConfiguration !== 'function') {
+      return;
+    }
+    let configured: Array<{ worldId?: string }>;
+    try {
+      configured = await userScripts.getWorldConfigurations();
+    } catch {
+      return;
+    }
+    const others = configured
+      .map(world => world.worldId ?? '')
+      .filter(id => (id === RUN_JS_WORLD_ID_PREFIX || id.startsWith(`${RUN_JS_WORLD_ID_PREFIX}-`)) && id !== keepWorldId);
+    // Leave room for keepWorldId itself.
+    let excess = others.length + 1 - RUN_JS_MAX_ORIGIN_WORLDS;
+    for (const id of others) {
+      if (excess <= 0) {
+        break;
+      }
+      if (this.worldsInUse.has(id)) {
+        continue;
+      }
+      try {
+        await userScripts.resetWorldConfiguration(id);
+        excess -= 1;
+      } catch {
+        // A world that can't be reset keeps its slot.
+      }
+    }
+  }
 
   createSession(input: Omit<RunJsBridgeSession, 'token' | 'touchedUrls'>): RunJsBridgeSession {
     const token = crypto.randomUUID();

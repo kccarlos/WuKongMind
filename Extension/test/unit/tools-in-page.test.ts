@@ -7,10 +7,10 @@ import {
   createInPageToolGroup,
   NETWORK_HOOK_SCRIPT_FILE,
   PAGE_BRIDGE_SCRIPT_FILE,
+  buildRunJsWorldCsp,
   RUN_JS_RPC_TYPE,
-  RUN_JS_WORLD_CSP,
-  RUN_JS_WORLD_ID,
-  RunJsBridge
+  RunJsBridge,
+  runJsWorldIdFor
 } from '@/background/tools';
 import { ProviderRegistry } from '@/services/ai/provider-registry';
 import { createSiteRegistry } from '@/services/sites/site-registry';
@@ -264,7 +264,7 @@ describe('F11 In-Page Agent Tools', () => {
 
     const execute = vi.fn(async (injection: { world?: string; worldId?: string; js?: Array<{ code?: string; file?: string }> }) => {
       expect(injection.world).toBe('USER_SCRIPT');
-      expect(injection.worldId).toBe(RUN_JS_WORLD_ID);
+      expect(injection.worldId).toBe(await runJsWorldIdFor('https://example.com/article'));
       const firstJs = injection.js?.[0];
       const wrapped = firstJs && 'code' in firstJs ? (firstJs.code ?? '') : '';
       // Trailing // comment safety check: code must be followed by a newline before closing brace.
@@ -325,7 +325,11 @@ describe('F11 In-Page Agent Tools', () => {
     const dispatched = await h.registry.dispatch(makeCall('run_js', { code: 'return { done: true }; // trailing comment' }), h.ctx);
 
     expect(dispatched.result.isError).toBe(false);
-    expect(configureWorld).toHaveBeenCalledWith({ worldId: RUN_JS_WORLD_ID, messaging: true, csp: RUN_JS_WORLD_CSP });
+    expect(configureWorld).toHaveBeenCalledWith({
+      worldId: await runJsWorldIdFor('https://example.com/article'),
+      messaging: true,
+      csp: buildRunJsWorldCsp('https://example.com/article')
+    });
     expect(dispatched.result.content).toContain('{"done":true}');
     expect(dispatched.result.content).toContain('Console:\n[log] ok');
 

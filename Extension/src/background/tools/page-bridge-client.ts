@@ -43,6 +43,8 @@ export interface ChromeUserScriptsExecuteResult {
 export interface ChromeUserScriptsApiLike {
   getScripts?: () => Promise<unknown[]>;
   configureWorld?: (properties: { worldId?: string; messaging?: boolean; csp?: string }) => Promise<void>;
+  getWorldConfigurations?: () => Promise<Array<{ worldId?: string }>>;
+  resetWorldConfiguration?: (worldId?: string) => Promise<void>;
   execute?: (injection: {
     target: { tabId: number; allFrames?: boolean; frameIds?: number[] };
     world?: 'MAIN' | 'USER_SCRIPT';
