@@ -51,6 +51,7 @@ import {
   extractSummaryCardData,
   findExportToolResultForStep
 } from './components/ResultCards';
+import { mountPageCard } from './components/PageCard';
 import { mountSuggestionRow } from './components/SuggestionRow';
 import { createToolRowElement } from './components/ToolRow';
 import { mountUndoToast } from './components/UndoToast';
@@ -272,6 +273,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const noticesSlotEl = doc.getElementById('notices-slot') ?? doc.createElement('div');
   const composerHostEl = doc.getElementById('composer-host') ?? doc.createElement('div');
   const suggestionRowEl = doc.getElementById('suggestion-row') ?? doc.createElement('section');
+  const pageCardEl = doc.getElementById('page-card') ?? doc.createElement('section');
   const listenRowEl = doc.getElementById('listen-row') ?? doc.createElement('section');
   const voiceOverlayEl = doc.getElementById('voice-overlay') ?? doc.createElement('section');
   const undoToastEl = doc.getElementById('undo-toast') ?? doc.createElement('div');
@@ -366,6 +368,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     composer.setWorking(isWorking);
     composer.setBlocked(isTermsBlocked(), isTermsBlocked() ? t('error.termsNotAccepted') : undefined);
     suggestionRow.setWorking(isWorking);
+    pageCardEl.hidden = isWorking || turns.length > 0;
 
     if (nextRingState === 'idle' && stoppedExplicitly) {
       setStatusText(t('sidepanel.status.stopped'));
@@ -547,6 +550,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (emptyStateEl) {
       emptyStateEl.hidden = turns.length > 0;
     }
+    pageCardEl.hidden = isWorking || turns.length > 0;
 
     const frag = doc.createDocumentFragment();
     const devMode = isDevMode();
@@ -1373,14 +1377,16 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   });
 
-  const suggestionRow = mountSuggestionRow(suggestionRowEl, {
-    onFillComposer: text => {
+  const suggestionCallbacks = {
+    onFillComposer: (text: string) => {
       composer.setValue(text, { focus: true });
     },
-    onSubmitPrompt: (prompt, extra) => {
+    onSubmitPrompt: (prompt: string, extra?: { repairScriptId?: string }) => {
       void submitTaskPrompt(prompt, extra);
     }
-  });
+  };
+  const suggestionRow = mountSuggestionRow(suggestionRowEl, suggestionCallbacks);
+  const pageCard = mountPageCard(pageCardEl, suggestionCallbacks);
 
   // ThisPagePopover
   const thisPagePopover = mountThisPagePopover(thisPagePopoverEl, {
@@ -1764,11 +1770,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const siteHostEl = doc.getElementById('site-host');
   const renderPageHeader = (): void => {
     const host = pageContext?.host ?? '';
-    const name = pageContext?.siteName || pageContext?.title || host || t('sidepanel.thisPage');
+    const name = pageContext?.siteName || host || t('sidepanel.thisPage');
     if (siteNameEl) siteNameEl.textContent = name;
     if (siteHostEl) siteHostEl.textContent = host === name ? '' : host;
     if (siteTileEl) {
-      // shortcut: letter tiles only, no favicon (would need the favicon permission); upgrade when the page card (PR5) lands.
+      // shortcut: letter tiles only, no favicon (would need the favicon permission); upgrade if the favicon permission is ever added.
       siteTileEl.textContent = (pageContext?.siteName || host.replace(/^www\./, '') || name).charAt(0).toUpperCase();
       const tint = pageContext?.siteUrl ? forumTintIndex(pageContext.siteUrl) : undefined;
       if (tint === undefined) delete siteTileEl.dataset.tint;
@@ -1820,6 +1826,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
 
     suggestionRow.update(pageContext, allScripts);
+    pageCard.update(pageContext, allScripts);
     renderPageHeader();
     renderThisPagePopoverData();
     renderNotices();
@@ -1830,7 +1837,15 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (explicitTabId === undefined) void refreshPageData();
   };
   const onTabUpdated = (tabId: number, info: { status?: string; title?: string }): void => {
-    if (tabId === pageContext?.tabId && (info.status === 'complete' || info.title !== undefined)) void refreshPageData();
+    if (!pageContext || tabId !== pageContext.tabId) return;
+    if (info.status === 'complete') {
+      void refreshPageData();
+    } else if (info.title !== undefined) {
+      // A title-only change: no scripts, menu commands or access check to reload.
+      pageContext = { ...pageContext, title: info.title };
+      pageCard.update(pageContext, allScripts);
+      renderPageHeader();
+    }
   };
   try {
     chromeApi?.tabs?.onActivated?.addListener(onTabActivated);
@@ -2161,6 +2176,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           }
         }
         suggestionRow.update(pageContext, allScripts);
+        pageCard.update(pageContext, allScripts);
         renderPageHeader();
         renderThisPagePopoverData();
         renderNotices();

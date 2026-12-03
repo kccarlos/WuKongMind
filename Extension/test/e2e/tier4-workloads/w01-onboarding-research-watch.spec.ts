@@ -211,7 +211,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
       expect(syncCheck).not.toContain(openAiKey);
       expect(syncCheck).not.toContain(geminiKey);
 
-      // 3. Open Discourse thread & verify page recognition + SuggestionRow <= 4 chips.
+      // 3. Open Discourse thread & verify page recognition + page card <= 2 actions.
       const topicUrl = suite.forum.url('/t/mock-discourse-discussion-on-caching/101');
       const tab = await harness.openTargetTab(topicUrl, { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
@@ -222,10 +222,10 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
       expect(pageCtx.data?.siteId ?? pageCtx.data?.adapter).toBe('discourse');
       expect(String(pageCtx.data?.topicId)).toBe('101');
 
-      await expect(ui.suggestionRow).toBeVisible();
-      const chipCount = await ui.suggestionRow.getByRole('button').count();
+      await expect(ui.pageCard).toBeVisible();
+      const chipCount = await ui.pageCard.getByTestId('page-card-action').count();
       expect(chipCount).toBeGreaterThanOrEqual(1);
-      expect(chipCount).toBeLessThanOrEqual(4);
+      expect(chipCount).toBeLessThanOrEqual(2);
 
       suite.ai.enqueueTurn({
         toolCalls: [

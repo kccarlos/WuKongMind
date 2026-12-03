@@ -831,7 +831,7 @@ test.describe('F17 — Script Error Capture, Auto-Disable, Repair & URL Import/U
       await expect(sidepanelLocators(sp).thisPagePopover).toContainText('Broken Mock Script');
       await expect(sidepanelLocators(sp).thisPagePopover).toContainText(/Mock script failure on missing selector/i);
 
-      await expect(sidepanelLocators(sp).suggestionRow).toContainText(/looks broken/i);
+      await expect(sidepanelLocators(sp).pageCard.getByTestId('page-card-action').first()).toContainText(/looks broken/i);
       const extErrors = getExtensionOnlyErrors(harness);
       expect(extErrors.consoleErrors).toEqual([]);
       expect(extErrors.pageErrors).toEqual([]);

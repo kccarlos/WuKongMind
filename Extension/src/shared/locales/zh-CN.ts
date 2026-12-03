@@ -96,6 +96,12 @@ export const zhCN = {
   'sidepanel.suggestion.hideDistractions': '隐藏干扰元素',
   'sidepanel.suggestion.askAbout': '询问关于…',
   'sidepanel.suggestion.fixBrokenScript': '修复似乎出错的脚本',
+  // Side Panel — page card
+  'sidepanel.pageCard.kind.topic': '{site} 上的主题',
+  'sidepanel.pageCard.kind.article': '文章',
+  'sidepanel.pageCard.kind.hnStory': 'Hacker News 帖子',
+  'sidepanel.pageCard.kind.page': '页面',
+  'sidepanel.pageCard.note': '在后台运行，你可以继续浏览。',
 
   // Side Panel — ToolRow
   'sidepanel.tool.stepsCount': '步骤（{count}）',

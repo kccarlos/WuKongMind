@@ -103,6 +103,12 @@ export const en = {
   'sidepanel.suggestion.hideDistractions': 'Hide distractions',
   'sidepanel.suggestion.askAbout': 'Ask about…',
   'sidepanel.suggestion.fixBrokenScript': 'Fix script that looks broken',
+  // Side Panel — page card
+  'sidepanel.pageCard.kind.topic': 'Topic on {site}',
+  'sidepanel.pageCard.kind.article': 'Article',
+  'sidepanel.pageCard.kind.hnStory': 'Hacker News story',
+  'sidepanel.pageCard.kind.page': 'Page',
+  'sidepanel.pageCard.note': 'Runs in the background. You can keep browsing.',
 
   // Side Panel — ToolRow (human-friendly verbs when Dev Mode is off)
   'sidepanel.tool.stepsCount': 'Steps ({count})',

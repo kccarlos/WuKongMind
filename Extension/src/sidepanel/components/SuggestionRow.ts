@@ -143,11 +143,12 @@ export function computeSuggestions(
       isPrefix: isEllipsisLabel(askAboutLabel)
     });
   } else {
-    const darkLabel = t('sidepanel.suggestion.makeDark');
+    // Page card order: Summarize, then Make it readable (hide distractions).
+    const summarizePageLabel = t('sidepanel.suggestion.summarizePage');
     chips.push({
-      id: 'make-dark',
-      label: darkLabel,
-      prompt: darkLabel,
+      id: 'summarize-page',
+      label: summarizePageLabel,
+      prompt: summarizePageLabel,
       isPrefix: false
     });
 
@@ -159,11 +160,11 @@ export function computeSuggestions(
       isPrefix: false
     });
 
-    const summarizePageLabel = t('sidepanel.suggestion.summarizePage');
+    const darkLabel = t('sidepanel.suggestion.makeDark');
     chips.push({
-      id: 'summarize-page',
-      label: summarizePageLabel,
-      prompt: summarizePageLabel,
+      id: 'make-dark',
+      label: darkLabel,
+      prompt: darkLabel,
       isPrefix: false
     });
 
@@ -183,6 +184,15 @@ export function computeSuggestions(
 export interface SuggestionRowCallbacks {
   readonly onFillComposer: (text: string) => void;
   readonly onSubmitPrompt: (prompt: string, options?: { repairScriptId?: string }) => void;
+}
+
+// One click path for a chip, shared by the row and the page card.
+export function runSuggestion(chip: SuggestionChip, callbacks: SuggestionRowCallbacks): void {
+  if (chip.isPrefix || isEllipsisLabel(chip.label)) {
+    callbacks.onFillComposer(chip.prompt || prefixTextFromLabel(chip.label));
+  } else {
+    callbacks.onSubmitPrompt(chip.prompt, chip.repairScriptId ? { repairScriptId: chip.repairScriptId } : undefined);
+  }
 }
 
 export interface SuggestionRowView {
@@ -213,13 +223,7 @@ export function mountSuggestionRow(container: HTMLElement, callbacks: Suggestion
       btn.className = 'wk-suggestion-chip';
       btn.textContent = chip.label;
       btn.dataset.suggestionId = chip.id;
-      btn.addEventListener('click', () => {
-        if (chip.isPrefix || isEllipsisLabel(chip.label)) {
-          callbacks.onFillComposer(chip.prompt || prefixTextFromLabel(chip.label));
-        } else {
-          callbacks.onSubmitPrompt(chip.prompt, chip.repairScriptId ? { repairScriptId: chip.repairScriptId } : undefined);
-        }
-      });
+      btn.addEventListener('click', () => runSuggestion(chip, callbacks));
       container.appendChild(btn);
     }
   };

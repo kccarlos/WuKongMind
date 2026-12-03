@@ -544,6 +544,46 @@
     border-block-start: var(--hairline-width) solid var(--hairline);
   }
 
+  /* Page card: kind, title, up to two actions; replaces the suggestion row as the main entry. */
+  .wk-page-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+
+  .wk-page-card[hidden],
+  .wk-page-card:empty {
+    display: none;
+  }
+
+  .wk-page-card-kind,
+  .wk-page-card-title,
+  .wk-page-card-note {
+    margin: 0;
+  }
+
+  .wk-page-card-title {
+    font-weight: 600;
+  }
+
+  .wk-page-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  /* Desktop control height (32px), like the suggestion chips. */
+  .wk-page-card-actions .wk-btn {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+  }
+
+  /* The row comes back once the card is gone (after the first ask). */
+  .wk-sidepanel:has(.wk-page-card:not([hidden]) [data-testid="page-card-action"]) .wk-suggestions {
+    display: none;
+  }
+
   /* SuggestionRow */
   .wk-suggestions {
     display: flex;

@@ -96,6 +96,12 @@ export const zhTW = {
   'sidepanel.suggestion.hideDistractions': '隱藏干擾元素',
   'sidepanel.suggestion.askAbout': '詢問關於…',
   'sidepanel.suggestion.fixBrokenScript': '修復似乎異常的腳本',
+  // Side Panel — page card
+  'sidepanel.pageCard.kind.topic': '{site} 上的主題',
+  'sidepanel.pageCard.kind.article': '文章',
+  'sidepanel.pageCard.kind.hnStory': 'Hacker News 貼文',
+  'sidepanel.pageCard.kind.page': '頁面',
+  'sidepanel.pageCard.note': '在背景執行，你可以繼續瀏覽。',
 
   // Side Panel — ToolRow
   'sidepanel.tool.stepsCount': '步驟（{count}）',
