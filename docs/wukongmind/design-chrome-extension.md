@@ -40,7 +40,7 @@ Add a desktop token layer (`--wk-desktop-*` or a `[data-density="desktop"]` scop
 
 Borrowed from DiscourseCopilot. The top row shows where you are: a site tile (the existing `forumPalette` tile colours, or the favicon), the site name, and the host. On the right: the ring (Agent state), history, settings. Remove the large "WukongMind" wordmark from the working panel; the brand lives in the ring, the colours, onboarding and the store listing.
 
-Below the header, a compact page card: kind of page ("Topic on Discourse Meta", "Article", "Hacker News story"), the page title, and at most two actions that fit this page (for a thread: Summarize, Ask the forum; for an article: Summarize, Make it readable). The primary one is gold, the other secondary. One line under them: "Runs in the background. You can keep browsing." This replaces the horizontally scrolling suggestion row as the main entry. How the actions are chosen is in [Suggestions](#suggestions).
+Below the header, a compact page card: kind of page ("Topic on Discourse Meta", "Article", "Hacker News story"), the page title, and at most two actions that fit this page (for a thread: Summarize, Ask the forum; for an article: Summarize, Make it readable). The primary one is gold, the other secondary. One line under them: "Runs in the background. You can keep browsing." This replaces the horizontally scrolling suggestion row as the main entry. How the actions are chosen is in [Suggestions](#9-suggestions).
 
 ### 3. Setup and permission states own the panel, once
 
@@ -186,4 +186,4 @@ Each phase ships with screenshots at 360px and 480px, light and dark, and passes
 
 - Keyboard shortcut: declared in `commands` with no default key; onboarding and Settings explain how to set one.
 - New permissions: `contextMenus` and `commands` are added (and `tabGroups` as an optional permission for section C). Each gets a justification in `CHROMEWEBSTORE.md`, and the permission list in `PRIVACY.md` is updated.
-- Page card actions: rules by page kind; the model suggests next steps after each answer (see [Suggestions](#suggestions)).
+- Page card actions: rules by page kind; the model suggests next steps after each answer (see [Suggestions](#9-suggestions)).
