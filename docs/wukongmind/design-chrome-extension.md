@@ -40,7 +40,7 @@ Add a desktop token layer (`--wk-desktop-*` or a `[data-density="desktop"]` scop
 
 Borrowed from DiscourseCopilot. The top row shows where you are: a site tile (the existing `forumPalette` tile colours, or the favicon), the site name, and the host. On the right: the ring (Agent state), history, settings. Remove the large "WukongMind" wordmark from the working panel; the brand lives in the ring, the colours, onboarding and the store listing.
 
-Below the header, a compact page card: kind of page ("Topic on Discourse Meta", "Article", "Hacker News story"), the page title, and at most two actions that fit this page (for a thread: Summarize, Ask the forum; for an article: Summarize, Make it readable). The primary one is gold, the other secondary. One line under them: "Runs in the background. You can keep browsing." This replaces the horizontally scrolling suggestion row as the main entry.
+Below the header, a compact page card: kind of page ("Topic on Discourse Meta", "Article", "Hacker News story"), the page title, and at most two actions that fit this page (for a thread: Summarize, Ask the forum; for an article: Summarize, Make it readable). The primary one is gold, the other secondary. One line under them: "Runs in the background. You can keep browsing." This replaces the horizontally scrolling suggestion row as the main entry. How the actions are chosen is in [Suggestions](#suggestions).
 
 ### 3. Setup and permission states own the panel, once
 
@@ -69,7 +69,7 @@ Borrowed from DiscourseCopilot's agent answer:
 
 | Entry | Behaviour | Needs |
 |---|---|---|
-| Keyboard shortcut | Opens the panel and focuses the composer (suggested Alt+J / ⌥J; user can change it in `chrome://extensions/shortcuts`) | `commands` in the manifest |
+| Keyboard shortcut | Opens the panel and focuses the composer. No default key (fixed keys clash with sites' own shortcuts); onboarding and Settings show how to set one in `chrome://extensions/shortcuts` | `commands` in the manifest |
 | Right-click on a selection | "Ask WukongMind", "Explain", "Summarize", "Translate". Opens the panel with the selection as context | `contextMenus` permission |
 | Right-click on a link | "Summarize this link" (reads it in the background) | `contextMenus` |
 | Selection as context | When the page has a selection, the scope seal switches to "Selection (120 words)" | already possible with page-bridge |
@@ -83,6 +83,25 @@ DiscourseCopilot's Activity view fits well: tabs for Tasks and Saved, site filte
 ### 8. Settings
 
 Keep the full-page Settings but make it a desktop page: a left nav column at ≥ 900px (top tabs below), 32px fields, provider rows as a radio list with status seals instead of six selects in a grid.
+
+### 9. Suggestions
+
+Suggestions come from different sources at different moments, so each is both cheap and useful.
+
+| Moment | Source | Cost |
+|---|---|---|
+| Page opened, nothing asked yet (page card) | Rules by page kind, extending today's `computeSuggestions` in `src/sidepanel/components/SuggestionRow.ts` (thread: Summarize, Ask the forum; article: Summarize, Make it readable; a broken script: Fix it). Optional: when Chrome built-in AI is available, it refines them in the background, cached per URL | None; no cloud model call per page |
+| After each answer (under the answer card) | The model suggests 2 or 3 next steps in the same response | Nearly none; no extra call |
+| Any time, `/` | Command menu: rule suggestions, the user's saved prompts, common actions | None |
+
+**Next steps from the model.** The agent gets a `suggest_next` tool it may call once at the end of an answer, with at most three items: `label` (40 characters or fewer, in the user's voice, e.g. "Compare with the HN thread"), `prompt` (the full request sent on click) and `kind` (`ask` or `act`). They show as seals under the answer card; a click sends the prompt, or fills the composer when the label ends with "…". The tool is not shown to the user as a step.
+
+Suggestions are written by a model that has read the page, so a page can try to steer them. Rules:
+
+- A click is the same as the user typing that text. Every permission rule (Ask mode, your step, site Block) still applies to what follows.
+- The label is shown in full and the prompt on hover. Nothing runs without a click.
+- Suggestions that contain a URL not on the current page, or ask to send data somewhere, are dropped before display.
+- `act` suggestions are drawn as secondary seals with an icon, so asking and acting look different.
 
 ## Borrowed from nanobrowser
 
@@ -156,15 +175,15 @@ Not taken: Violentmonkey's per-navigation pre-injection machinery, silent auto-u
 ## Phases
 
 1. **Density and calm** (no new features): desktop tokens, composer layout (send ring inside, mic secondary), icon-button answer actions, smaller mascot, page header and page card, banners moved to the flows that need them, keyboard behaviour and hint. Update E2E selectors only where structure changes; keep every `data-testid`.
-2. **Desktop entry points**: `commands` shortcut, context menus for selection and links, selection as context, scope and model seals in the composer, `/` command menu.
+2. **Desktop entry points**: `commands` shortcut (no default key), context menus for selection and links, selection as context, scope and model seals in the composer, `/` command menu, model-suggested next steps.
 3. **Point and compare**: element picker, `@` tabs, citation scroll-and-highlight, Activity view, in-panel first-run setup, Settings layout.
 
 The nanobrowser items run alongside: B (modes, classes, site rules) and C (gold edge) with phase 2; A (action layer) as its own track, starting with refs, checks and receipts for `click` and `type`, then the rest; tab groups with phase 3. The page-agent items land with A. The Violentmonkey items are a separate site-scripts track: 6 first (small), then 1 and 3, then 4 and 5, then 2 after a security review.
 
 Each phase ships with screenshots at 360px and 480px, light and dark, and passes the existing E2E suite plus new tests for its features.
 
-## Open questions
+## Decisions
 
-- Shortcut default: Alt+J conflicts with some sites' shortcuts. Leave it unassigned and suggest it in onboarding?
-- Adding `contextMenus` and `commands` changes the Chrome Web Store permission list. Both are low-risk and need a justification line in `CHROMEWEBSTORE.md`.
-- Should the page card's two actions be fixed per page kind (predictable) or picked by the suggestion engine (smarter)? Proposal: fixed per page kind, with the engine feeding the `/` menu.
+- Keyboard shortcut: declared in `commands` with no default key; onboarding and Settings explain how to set one.
+- New permissions: `contextMenus` and `commands` are added (and `tabGroups` as an optional permission for section C). Each gets a justification in `CHROMEWEBSTORE.md`, and the permission list in `PRIVACY.md` is updated.
+- Page card actions: rules by page kind; the model suggests next steps after each answer (see [Suggestions](#suggestions)).
