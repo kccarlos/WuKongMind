@@ -358,6 +358,61 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await harness.close();
     }
   });
+
+  test('T1-F21-08: Composer is one bordered box holding a 28px send ring and a quiet 16px mic; stop takes send place while running', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+      await expect(ui.composerInput).toBeVisible();
+
+      const measure = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return {
+          x: rect.x,
+          y: rect.y,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+          radius: cs.borderTopLeftRadius,
+          border: cs.borderTopWidth,
+          background: cs.backgroundColor
+        };
+      };
+      const box = await sp.locator('.wk-composer-form').evaluate(measure);
+      const input = await ui.composerInput.evaluate(measure);
+      const send = await ui.composerSend.evaluate(measure);
+      const mic = await ui.composerMic.evaluate(measure);
+
+      expect(box).toMatchObject({ radius: '10px', border: '1px' });
+      expect(input.border).toBe('0px');
+      for (const button of [send, mic]) {
+        expect(button.x).toBeGreaterThanOrEqual(box.x);
+        expect(button.right).toBeLessThanOrEqual(box.right);
+        expect(button.bottom).toBeLessThanOrEqual(box.bottom);
+      }
+      expect(send).toMatchObject({ width: 28, height: 28 });
+      expect(send.right).toBeGreaterThan(mic.right);
+      expect(mic).toMatchObject({ width: 28, height: 28, border: '1px', background: 'rgba(0, 0, 0, 0)' });
+      expect(await ui.composerMic.locator('svg').evaluate(measure)).toMatchObject({ width: 16, height: 16 });
+
+      suite.ai.enqueueTurn({ chunkDelayMs: 300, textChunks: Array.from({ length: 12 }, (_, idx) => `Chunk-${idx + 1} `) });
+      await askInSidePanel(sp, 'Stream slowly to check the composer');
+      await expect(ui.composerStop).toBeVisible({ timeout: 10_000 });
+      await expect(ui.composerSend).toBeHidden();
+      const stop = await ui.composerStop.evaluate(measure);
+      expect(stop).toMatchObject({ x: send.x, y: send.y, width: 28, height: 28 });
+      await ui.composerStop.click();
+      await expect(ui.composerSend).toBeVisible({ timeout: 15_000 });
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });
 
 test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer Mode UI', () => {
