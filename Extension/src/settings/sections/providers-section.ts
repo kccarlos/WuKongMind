@@ -726,8 +726,12 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
           ...(credentials ? { credentials } : {})
         });
         modelsStatusEl.hidden = true;
+        // Only a check of the saved key or server says anything about the row's status.
+        const checksSaved = !credentials;
         if (!res.success) {
-          checks.set(providerId, { ok: false, reason: res.error });
+          if (checksSaved) {
+            checks.set(providerId, { ok: false, reason: res.error });
+          }
           modelsErrorEl.textContent = `${t('settings.providers.modelsFetchError')} ${res.error}`;
           modelsErrorEl.hidden = false;
           ctx.announceAlert(modelsErrorEl.textContent);
@@ -735,7 +739,7 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
         }
         const data = res.data;
         const check = checkFromCatalog(res);
-        if (check) {
+        if (check && checksSaved) {
           checks.set(providerId, check);
         }
         const models: readonly ModelInfo[] = Array.isArray(data?.models) ? data.models : [];

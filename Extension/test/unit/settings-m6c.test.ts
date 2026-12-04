@@ -1941,6 +1941,33 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Not added');
   });
 
+  it("Refresh with a typed, unsaved key does not change the saved key's status", async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} }
+      },
+      modelsByProvider: { openai: { models: [{ id: 'gpt-4o-mini' }] } }
+    });
+    cleanups.push(env.cleanup);
+    const status = () =>
+      mustQuery(env.doc, '[data-testid="provider-row"][data-provider-id="openai"] [data-testid="provider-status"]').textContent;
+    const refresh = getButtonByText(mustById(env.doc, 'section-providers'), /Refresh models/);
+    const keyInput = mustQuery<HTMLInputElement>(env.doc, '[data-testid="api-key-input"]');
+
+    keyInput.value = 'sk-typed-not-saved';
+    refresh.click();
+    await flushMicrotasks(20);
+    const typedCall = env.calls.filter(c => c.action === 'listModels').at(-1);
+    expect((typedCall?.payload as { credentials?: { apiKey?: string } } | undefined)?.credentials?.apiKey).toBe('sk-typed-not-saved');
+    expect(status()).toBe('Key not checked');
+
+    keyInput.value = '';
+    refresh.click();
+    await flushMicrotasks(20);
+    expect(status()).toBe('Connected');
+  });
+
   it('a provider whose key lists models live is Connected', async () => {
     const env = await mountSettingsEnv({
       config: {
