@@ -7,7 +7,7 @@ import { buildOpenAICompatRequestBody } from '@/services/ai/openai-compat';
 import { getBuiltInToolDefinition } from '@/shared/tools/tool-definitions';
 import type { AIRequest, ToolDefinition } from '@/shared/types';
 
-const ACTION_TOOLS = ['click', 'press_key', 'hover'] as const;
+const ACTION_TOOLS = ['click', 'type', 'press_key', 'hover'] as const;
 const AGENT_TOOLS = ['read_page', 'run_js', 'inject_css', 'wait_for', ...ACTION_TOOLS];
 
 function definition(name: string): ToolDefinition {
@@ -23,7 +23,7 @@ describe('the agent acts with the action tools and keeps run_js as the fallback'
 
   it('tells the model to act on refs from read_page with the action tools', () => {
     expect(prompt).toContain(
-      "To act on an element, take its ref from `read_page` mode 'interactive' and use `click`, `press_key` or `hover`"
+      "To act on an element, take its ref from `read_page` mode 'interactive' and use `click`, `type`, `press_key` or `hover`"
     );
     expect(prompt).toContain('Use `run_js` only for what no action tool can do');
     // run_js is no longer the suggested way to look at or verify a page.
@@ -51,7 +51,9 @@ describe('the agent acts with the action tools and keeps run_js as the fallback'
       expect(text, name).toContain("by its ref from read_page mode 'interactive'");
       expect(text, name).toMatch(/The receipt says/);
     }
-    expect(definition('run_js').description).toMatch(/^Fallback: use only for what no action tool \(click, press_key, hover\) can do/);
+    expect(definition('run_js').description).toMatch(
+      /^Fallback: use only for what no action tool \(click, type, press_key, hover\) can do/
+    );
   });
 
   it('reaches every provider adapter unchanged (none builds its own prompt or tool descriptions)', () => {
