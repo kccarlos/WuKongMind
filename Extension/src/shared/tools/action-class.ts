@@ -316,8 +316,20 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
   return isRead && !context.readBeyondPage && sameSite(url, context.pageUrl) ? 'read' : 'write';
 }
 
-// What a button, link or form in `target` would do: pay, grant consent, or lead to a checkout, consent or sign-in page.
-// Shared by click, press_key and type's submit.
+// The target as click, press_key and type judge it: Hangul recomposed, fillers as blanks, zero-widths dropped, and the
+// raw text plus a copy with look-alike letters folded to Latin (only in words with a Latin letter or only look-alikes).
+function judgedTarget(text: string): string {
+  const raw = text
+    .normalize('NFKC')
+    .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  return `${raw} ${raw
+    .split(/([\s\p{P}]+)/u)
+    .map(foldLookalikes)
+    .join('')}`;
+}
+
+// What a button, link or form in `target` would do: pay, consent, or lead to a checkout, consent or sign-in page.
 function triggerStep(target: string): YourStepKind | undefined {
   const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
   const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
@@ -372,25 +384,14 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
   // press_key: the focused element, plus the form Enter would submit (its fields and submit button).
   if (toolName === 'click' || toolName === 'press_key') {
-    // NFKC recomposes Hangul the page bridge decomposed (NFKD). Look-alike letters are folded to Latin only in words
-    // that contain a Latin letter or are made only of look-alikes, so real Cyrillic or Greek words stay themselves; the
-    // raw text is judged too.
-    // Hangul fillers draw as a blank and so separate words; other default-ignorables (zero-width) draw nothing.
-    const raw = (context.target ?? '')
-      .normalize('NFKC')
-      .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
-      .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
-    const target = `${raw} ${raw
-      .split(/([\s\p{P}]+)/u)
-      .map(foldLookalikes)
-      .join('')}`;
+    const target = judgedTarget(context.target ?? '');
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
     return field ?? triggerStep(target) ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   // Typing: private fields (the same signals that mask read_page values, judged on the field's own description), and a
   // submit to a checkout, consent or sign-in form, are the user's step; any write on those pages too.
   if (toolName === 'type') {
-    const target = context.target ?? '';
+    const target = judgedTarget(context.target ?? '');
     const field = isSensitiveFieldText(target) ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
     const submit = args.submit === true ? triggerStep(target) : undefined;
     return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);

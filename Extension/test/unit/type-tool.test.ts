@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type ToolConfirmationInput, type ToolExecutionContext, ToolRegistry } from '@/background/tool-registry';
 import { type ChromeToolsApi, createInPageToolGroup } from '@/background/tools';
+import { classifyToolAction } from '@/shared/tools/action-class';
 import type { AgentMode, SiteRule } from '@/shared/types';
 
 const PAGE_URL = 'https://shop.example.com/products';
@@ -243,5 +244,13 @@ describe('type tool', () => {
       expect(t.ask).not.toHaveBeenCalled();
       expect(t.acts()).toHaveLength(1);
     });
+  });
+});
+
+describe('type classification on look-alike text', () => {
+  it('folds look-alike letters like click does: a Cyrillic-spelled password field is the user’s step', () => {
+    // р and а below are Cyrillic.
+    const target = 'input text p1 Раssword';
+    expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
   });
 });
