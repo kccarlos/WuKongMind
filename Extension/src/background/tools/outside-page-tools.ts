@@ -627,6 +627,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
             content: TOOL_DECLINED_MESSAGE,
             summary: TOOL_DECLINED_MESSAGE,
             isError: true,
+            declined: true,
             touchedUrls: [validatedUrl.url.href]
           };
         }
@@ -645,6 +646,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
             content: TOOL_DECLINED_MESSAGE,
             summary: TOOL_DECLINED_MESSAGE,
             isError: true,
+            declined: true,
             touchedUrls: [validatedUrl.url.href]
           };
         }
@@ -834,6 +836,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
           content: TOOL_DECLINED_MESSAGE,
           summary: TOOL_DECLINED_MESSAGE,
           isError: true,
+          declined: true,
           touchedUrls
         };
       }

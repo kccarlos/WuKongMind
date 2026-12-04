@@ -557,7 +557,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const unescapedClosers = injMsg.match(/<\/untrusted_web_content>/g) ?? [];
       expect(unescapedClosers).toHaveLength(1);
       const openIdx = injMsg.indexOf('<untrusted_web_content tool="read_page">');
-      const forgedIdx = injMsg.indexOf('Tool note (from WukongMind, trusted):');
+      // The page's copy of the trusted label is shown as a quote inside the block, never as a trusted note.
+      expect(injMsg).not.toContain('Tool note (from WukongMind, trusted):');
+      const forgedIdx = injMsg.indexOf('Tool note (quoted from the page):');
       const closeIdx = injMsg.indexOf('</untrusted_web_content>');
       expect(openIdx).toBeGreaterThanOrEqual(0);
       expect(forgedIdx).toBeGreaterThan(openIdx);
