@@ -249,8 +249,44 @@
     }
   }
 
+  /* A new message rises into the conversation; a streamed answer block fades in. No fill mode, so a finished
+     entry leaves no transform behind. */
+  @keyframes wk-enter {
+    from {
+      opacity: 0;
+      transform: translateY(var(--motion-rise));
+    }
+  }
+
+  @keyframes wk-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* A finished step's mark settles in (opacity and transform only) */
+  @keyframes wk-mark-in {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+
   /* Opt in to motion only when Reduce Motion is off */
   @media (prefers-reduced-motion: no-preference) {
+    .wk-enter {
+      /* The delay is negative when the transcript re-renders mid-entry, so the entry resumes instead of restarting. */
+      animation: wk-enter var(--motion-quick) var(--motion-ease-out) var(--wk-enter-delay, 0s);
+    }
+
+    .wk-enter .wk-tool-dot[data-state="done"] {
+      animation: wk-mark-in var(--motion-fast) var(--motion-ease-out) var(--wk-enter-delay, 0s);
+    }
+
+    .wk-stream-enter {
+      animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
+    }
+
     .wk-ring[data-state="working"][data-motion="turning"] .wk-ring-arc {
       animation: wk-ring-spin var(--motion-ring-turn) linear infinite;
     }

@@ -91,6 +91,8 @@ export const zhCN = {
   'sidepanel.setup.local': '本地',
   'sidepanel.setup.more': '更多服务商',
   'sidepanel.setup.model': '模型',
+  'sidepanel.setup.modelAuto': '从服务商的列表中选择',
+  'sidepanel.setup.noModel': '请输入模型名称；服务商的列表中没有可选的模型。',
   'sidepanel.setup.testSave': '测试并保存',
   'sidepanel.setup.missingKey': '请先输入 API 密钥。',
   'sidepanel.setup.failed': '无法连接。',
@@ -176,6 +178,8 @@ export const zhCN = {
   'sidepanel.card.scriptFix': '让代理修复',
   'sidepanel.card.scriptRollback': '撤销更新',
   'sidepanel.card.cacheUsage': '缓存读取 {read} · 写入 {write}',
+  'sidepanel.runTabs.group': '将标签页分组',
+  'sidepanel.runTabs.close': '关闭标签页',
 
   // Side Panel — ListenRow
   'sidepanel.listen.title': '正在朗读',

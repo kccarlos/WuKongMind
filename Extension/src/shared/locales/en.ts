@@ -99,6 +99,8 @@ export const en = {
   'sidepanel.setup.local': 'Local',
   'sidepanel.setup.more': 'More providers',
   'sidepanel.setup.model': 'Model',
+  'sidepanel.setup.modelAuto': "Picked from the provider's list",
+  'sidepanel.setup.noModel': 'Type a model name; the list had none to pick.',
   'sidepanel.setup.testSave': 'Test & save',
   'sidepanel.setup.missingKey': 'Enter an API key first.',
   'sidepanel.setup.failed': 'Could not connect.',
@@ -184,6 +186,8 @@ export const en = {
   'sidepanel.card.scriptFix': 'Let the Agent fix it',
   'sidepanel.card.scriptRollback': 'Undo update',
   'sidepanel.card.cacheUsage': 'Cache read {read} · write {write}',
+  'sidepanel.runTabs.group': 'Group tabs',
+  'sidepanel.runTabs.close': 'Close tabs',
 
   // Side Panel — ListenRow (read_aloud player)
   'sidepanel.listen.title': 'Reading aloud',

@@ -220,6 +220,33 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
   return article;
 }
 
+export interface RunTabsOptions {
+  /** The run's tabs are in its tab group; otherwise "Group tabs" is offered (it asks Chrome for `tabGroups`). */
+  readonly grouped: boolean;
+  readonly onGroup: () => void;
+  readonly onClose: () => void;
+}
+
+/** Actions for the tabs a finished run opened. */
+export function createRunTabsElement(options: RunTabsOptions, doc: Document = document): HTMLElement {
+  const row = doc.createElement('div');
+  row.className = 'wk-card-actions';
+  const add = (testId: string, label: string, onClick: () => void): void => {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
+    btn.dataset.testid = testId;
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    row.appendChild(btn);
+  };
+  if (!options.grouped) {
+    add('run-group-tabs', t('sidepanel.runTabs.group'), options.onGroup);
+  }
+  add('run-close-tabs', t('sidepanel.runTabs.close'), options.onClose);
+  return row;
+}
+
 export interface SummaryCardOptions {
   readonly title?: string;
   readonly summaryMarkdown: string;
