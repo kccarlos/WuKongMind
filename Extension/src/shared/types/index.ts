@@ -38,6 +38,7 @@ export {
   DEFAULT_SYNC_SAFETY_CONFIG,
   DEFAULT_SYNC_VOICE_CONFIG,
   LOCAL_STORAGE_KEYS,
+  MAX_SITE_RULES,
   SESSION_STORAGE_KEYS,
   SUPPORTED_LOCALES,
   SYNC_STORAGE_KEYS
@@ -58,6 +59,7 @@ export type {
   PublicConfigSnapshot,
   PublicProviderStatus,
   SessionStorageKey,
+  SiteRule,
   SupportedLocale,
   SyncGeneralConfig,
   SyncRolesConfig,

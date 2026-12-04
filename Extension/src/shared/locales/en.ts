@@ -435,6 +435,22 @@ export const en = {
   'settings.sites.learnedSites': 'Learned sites',
   'settings.sites.noLearnedSites': 'No learned sites yet.',
   'settings.sites.forget': 'Forget',
+  'settings.sites.rules': 'Agent rules by site',
+  'settings.sites.rulesHint':
+    'Allow: changes go ahead without asking. Ask: changes always ask first. Block: the agent does not read or act on the site.',
+  'settings.sites.ruleHost': 'Site, for example example.com',
+  'settings.sites.ruleFor': 'Rule for',
+  'settings.sites.ruleAdd': 'Add',
+  'settings.sites.ruleRemove': 'Remove',
+  'settings.sites.ruleInvalid': 'Enter a site name such as example.com.',
+  'settings.sites.ruleSaveFailed': 'The rule was not saved. Remove a rule and try again.',
+  'settings.sites.ruleAppliesTo': 'Applies to all of {site}.',
+  'settings.sites.rulePublicSuffix': '{site} is shared by many sites. Enter one site, such as yourname.{site}.',
+  'settings.sites.ruleLimit': 'You can keep up to {max} site rules. Remove one to add another.',
+  'settings.sites.noRules': 'No site rules yet. Every site follows the mode.',
+  'siteRule.allow': 'Allow',
+  'siteRule.ask': 'Ask',
+  'siteRule.block': 'Block',
 
   // Settings — Audit Log
   'settings.audit.filterAll': 'All events',

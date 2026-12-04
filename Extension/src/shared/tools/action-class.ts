@@ -2,7 +2,8 @@
 // class. Best effort by design; the tool registry enforces the result strictly. When unsure, the answer is 'write'.
 // Layer: shared (zero DOM globals, zero chrome.* calls).
 
-import { registrableDomainOf } from '@/shared/public-suffix';
+import { isPublicSuffix, registrableDomainOf } from '@/shared/public-suffix';
+import type { SiteRule } from '@/shared/types';
 
 /** B3 adds 'yourStep' (payment, password and one-time-code fields, permission prompts): handed over in both modes. */
 export type ToolActionClass = 'read' | 'write';
@@ -45,24 +46,46 @@ const READ_TOOLS = new Set([
 const WRITE_WORDS_EN = /\b(submit|send|delete|post|publish|reply|pay|buy|purchase|checkout|upload|unsubscribe|transfer)\b/i;
 const WRITE_WORDS_ZH = /提交|发送|發送|送出|删除|刪除|发布|發布|發佈|回复|回覆|支付|付款|购买|購買|结账|結帳|上传|上傳|转账|轉帳|确认|確認/;
 
-// Page APIs that submit, send data away, upload, or change what the site stores.
-const WRITE_APIS = [
+// Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
+// windows).
+const SEND_APIS = [
   /\.(submit|requestSubmit)\s*\(/,
   /type\s*=\s*["']?submit/i,
   /(?<!wukong\.)\bfetch\s*\(/,
-  /\b(XMLHttpRequest|sendBeacon|WebSocket|DataTransfer)\b/,
-  /document\.cookie\s*=(?!=)/,
-  /\.setItem\s*\(/,
-  // Clicks, typed values, synthetic events, navigation and new requests (images, links, windows) change the page or
-  // send data away.
-  /\.click\s*\(/,
-  /\.value\s*=(?!=)/,
-  /\bdispatchEvent\b/,
+  /\b(XMLHttpRequest|sendBeacon|WebSocket|EventSource)\b/,
   /\blocation\s*=(?!=)/,
   /\blocation\.(href\s*=(?!=)|assign\s*\(|replace\s*\()/,
   /\bopen\s*\(/,
-  /\.(src|href)\s*=(?!=)/
+  /\.(src|href|action)\s*=(?!=)/,
+  /setAttribute\s*\(\s*["'](src|href|action)/i,
+  // A click or synthetic event can follow a link or submit a form to another site.
+  /\.click\s*\(/,
+  /\bdispatchEvent\b/
 ];
+
+// Page APIs that submit, send data away, upload, or change what the site stores.
+const WRITE_APIS = [
+  ...SEND_APIS,
+  /\bDataTransfer\b/,
+  /document\.cookie\s*=(?!=)/,
+  /\.setItem\s*\(/,
+  // Typed values change the page.
+  /\.value\s*=(?!=)/
+];
+
+/** True when run_js code may send data off the page (network, navigation, forms), so Allow must not skip the card. */
+export function codeMaySendOffPage(code: unknown): boolean {
+  return typeof code !== 'string' || SEND_APIS.some(pattern => pattern.test(code));
+}
+
+/** Same scheme, port and registrable domain: a request that stays on the page's own site. */
+export function sameSiteAndPort(a: string, b: string): boolean {
+  try {
+    return sameSite(a, b) && new URL(a).port === new URL(b).port;
+  } catch {
+    return false;
+  }
+}
 
 function sameSite(a: string, b: string): boolean {
   try {
@@ -117,4 +140,114 @@ export function classifyToolAction(toolName: string, args: Record<string, unknow
   }
   // script_save, script_update, script_delete, notify, page_tool_call (page claims are unverified), unknown tools.
   return 'write';
+}
+
+// Tools that never read or act on the current page: the sites they touch come from their arguments only.
+const PAGE_FREE_TOOLS = new Set([
+  'file_read',
+  'file_write',
+  'file_list',
+  'notify',
+  'script_list',
+  'script_read',
+  'script_save',
+  'script_update',
+  'script_delete',
+  'navigate',
+  'tabs',
+  'http_request',
+  'cookies_get'
+]);
+
+/** The key site rules use: the registrable domain of a URL or bare host, or '' when there is none. */
+export function siteRuleKey(urlOrHost: string): string {
+  const raw = urlOrHost.trim().replace(/^\.+/, '');
+  try {
+    const site = registrableDomainOf(new URL(raw.includes('://') ? raw : `http://${raw}`).hostname);
+    return /^[a-z0-9.:-]+$/.test(site) ? site : '';
+  } catch {
+    return '';
+  }
+}
+
+/** True for multi-label public suffixes (co.uk, github.io), which name no one site. Single labels (intranet) are hosts. */
+export function isSharedSuffix(host: string): boolean {
+  return host.includes('.') && isPublicSuffix(host);
+}
+
+/** The key a stored or typed rule uses: like siteRuleKey, but '' for multi-label public suffixes. */
+export function storedSiteRuleKey(input: string): string {
+  const key = siteRuleKey(input);
+  return key && !isSharedSuffix(key) ? key : '';
+}
+
+/** Stands for every site, for scripts that match all URLs or connect anywhere. */
+export const EVERY_SITE = '*';
+
+// The host of a userscript @match pattern or @connect entry; EVERY_SITE when it is a wildcard.
+// shortcut: only saving is checked; a script saved before its site was blocked keeps running there. Skip blocked sites
+// in the script injector if users report it.
+function scriptTargetHost(pattern: string): string {
+  const trimmed = pattern.trim();
+  const host = (/^[^:/]*:\/\/([^/]*)/.exec(trimmed)?.[1] ?? trimmed.split('/')[0] ?? '').replace(/^\*\./, '');
+  return trimmed === '<all_urls>' || host.includes('*') ? EVERY_SITE : host;
+}
+
+/**
+ * URLs and hosts a tool call reads or acts on, apart from another tab named by `tab_id` (the registry resolves that
+ * one). EVERY_SITE means the call reaches every site.
+ */
+export function siteTargetsOfToolCall(toolName: string, args: Record<string, unknown>, pageUrls: readonly string[]): string[] {
+  const targets = PAGE_FREE_TOOLS.has(toolName) ? [] : [...pageUrls];
+  for (const value of [args.url, toolName === 'cookies_get' ? args.domain : undefined]) {
+    if (typeof value === 'string') {
+      targets.push(value);
+    }
+  }
+  if (toolName === 'script_save' || toolName === 'script_update') {
+    for (const list of [args.match_rules, args.connect, args.test_urls]) {
+      for (const item of Array.isArray(list) ? list : []) {
+        if (typeof item === 'string') {
+          targets.push(scriptTargetHost(item));
+        }
+      }
+    }
+  }
+  return targets.filter(Boolean);
+}
+
+const RULE_STRICTNESS: Record<SiteRule | 'none', number> = { allow: 0, none: 1, ask: 2, block: 3 };
+
+/** The stricter of two rules. */
+export function stricterSiteRule(a: SiteRule | undefined, b: SiteRule): SiteRule {
+  return a !== undefined && RULE_STRICTNESS[a] > RULE_STRICTNESS[b] ? a : b;
+}
+
+/** The strictest rule over `sites`: Allow only when every site is Allowed; undefined when none applies. */
+export function strictestSiteRule(sites: readonly string[], rules: Readonly<Record<string, SiteRule>> = {}): SiteRule | undefined {
+  let strictest: SiteRule | 'none' | undefined;
+  for (const site of sites) {
+    const rule = Object.hasOwn(rules, site) ? rules[site] : undefined;
+    const candidate = rule ?? 'none';
+    if (strictest === undefined || RULE_STRICTNESS[candidate] > RULE_STRICTNESS[strictest]) {
+      strictest = candidate;
+    }
+  }
+  return strictest === 'none' ? undefined : strictest;
+}
+
+/** The first blocked site a userscript's @match patterns and @connect hosts reach, if any. */
+export function blockedSiteOfScript(patterns: readonly string[], rules: Readonly<Record<string, SiteRule>> = {}): string | undefined {
+  const hosts = patterns.map(scriptTargetHost);
+  return hosts.includes(EVERY_SITE) ? Object.keys(rules).find(site => rules[site] === 'block') : blockedSiteOf(hosts, rules);
+}
+
+/** The first blocked site among `urls` (URLs or bare hosts), if any. */
+export function blockedSiteOf(urls: readonly string[], rules: Readonly<Record<string, SiteRule>> = {}): string | undefined {
+  return urls.map(siteRuleKey).find(site => site && Object.hasOwn(rules, site) && rules[site] === 'block');
+}
+
+/** Why a call that touches a blocked site was refused, in plain language for the model. */
+export function siteBlockedReason(site: string): string {
+  return `The user has blocked the agent on ${site} in WukongMind (Settings > Sites). Do not read or act on this site; tell the user if the task needs it.`;
 }

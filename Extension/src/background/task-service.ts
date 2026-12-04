@@ -223,6 +223,7 @@ function snapshotLimits(config: ExtensionConfig): TaskLimitsSnapshot {
     forumContextLimit: config.safety.forumContextLimit,
     summaryBatchLimit: config.safety.summaryBatchLimit,
     agentMode: config.safety.agentMode,
+    siteRules: { ...config.safety.siteRules },
     agentSaveScriptsWithoutAsking: config.safety.agentSaveScriptsWithoutAsking,
     agentShareCookieValues: config.safety.agentShareCookieValues,
     agentPageToolsEnabled: config.safety.agentPageToolsEnabled,

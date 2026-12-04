@@ -15,6 +15,7 @@ import {
   validateConnectHostEntry
 } from '@/shared/scripts';
 import { USER_SCRIPTS_REQUIRED_SUMMARY } from '@/shared/permissions';
+import { blockedSiteOfScript, siteBlockedReason } from '@/shared/tools/action-class';
 import { buildPageFeedbackNotes, prefixSummaryWithPageFeedback } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { createToolNote } from '@/shared/tools/untrusted-content';
@@ -597,6 +598,11 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
         const existing = await scriptManager.getScript(scriptId);
         if (!existing) {
           return { content: `Error: Script "${scriptId}" not found.`, summary: 'Script not found', isError: true };
+        }
+        // The registry sees only the new arguments; the script may already run on or connect to a blocked site.
+        const blocked = blockedSiteOfScript([...existing.matchRules, ...existing.metadata.connectHosts], ctx.limits.siteRules);
+        if (blocked !== undefined) {
+          return { content: `Error: ${siteBlockedReason(blocked)}`, summary: `Blocked on ${blocked}`, isError: true };
         }
 
         const name = readOptionalString(args, 'name');

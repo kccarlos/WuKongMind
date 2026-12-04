@@ -5,7 +5,7 @@ import type { WorkspaceStore } from '@/services/storage/workspace-store';
 import { createFetchAuditEntry } from '@/shared/safety/audit';
 import type { KnownCookie } from '@/shared/tools/untrusted-content';
 import { redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
-import type { AuditLogEntry } from '@/shared/types';
+import type { AuditLogEntry, SiteRule } from '@/shared/types';
 import type { AgentHttpClient } from './http-client';
 
 /**
@@ -82,6 +82,7 @@ export interface RunJsBridgeSession {
   readonly taskId: string;
   readonly pageUrl: string;
   readonly confirmBeforeWrites: boolean;
+  readonly siteRules?: Readonly<Record<string, SiteRule>>;
   readonly shareCookieValues: boolean;
   readonly workspace: WorkspaceStore;
   readonly httpClient: AgentHttpClient;
@@ -386,6 +387,7 @@ export class RunJsBridge {
         const result = await session.httpClient.scriptFetch(rawUrl, {
           pageUrl: session.pageUrl,
           confirmBeforeWrites: session.confirmBeforeWrites,
+          siteRules: session.siteRules,
           signal: session.signal
         });
         for (const visited of result.visitedUrls) {

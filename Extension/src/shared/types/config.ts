@@ -60,8 +60,18 @@ export interface SyncRolesConfig {
 /** Ask: changes (the 'write' action class) ask first. Auto: the agent acts on its own. */
 export type AgentMode = 'ask' | 'auto';
 
+/** Per-site rule, keyed by registrable domain. Allow: changes on the site go ahead. Ask: they ask first. Block: no access. */
+export type SiteRule = 'allow' | 'ask' | 'block';
+
+/**
+ * Most site rules kept. 30 rules of registrable domains up to about 38 characters fit the 2048-byte safety sync item
+ * next to the other safety settings; a save that still does not fit fails with the visible "not saved" error.
+ */
+export const MAX_SITE_RULES = 30;
+
 export interface SyncSafetyConfig {
   agentMode: AgentMode;
+  siteRules: Record<string, SiteRule>;
   agentSaveScriptsWithoutAsking: boolean;
   agentShareCookieValues: boolean;
   agentPageToolsEnabled: boolean;
@@ -196,6 +206,7 @@ export const DEFAULT_SYNC_ROLES_CONFIG: Readonly<SyncRolesConfig> = Object.freez
 
 export const DEFAULT_SYNC_SAFETY_CONFIG: Readonly<SyncSafetyConfig> = Object.freeze({
   agentMode: 'ask',
+  siteRules: Object.freeze({}) as Record<string, SiteRule>,
   agentSaveScriptsWithoutAsking: false,
   agentShareCookieValues: false,
   agentPageToolsEnabled: true,

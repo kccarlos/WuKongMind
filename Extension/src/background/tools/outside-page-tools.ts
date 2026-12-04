@@ -2,6 +2,7 @@
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { isRestrictedBrowserUrl } from '@/shared/permissions';
+import { blockedSiteOf, isSharedSuffix, siteBlockedReason } from '@/shared/tools/action-class';
 import { createFetchAuditEntry } from '@/shared/safety/audit';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
@@ -361,6 +362,8 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
       const action = typeof args.action === 'string' ? args.action : '';
 
       if (action === 'list') {
+        // shortcut: the list still shows titles and URLs of tabs on blocked sites (Block refuses reading or acting on them);
+        // hide those rows when a title alone is shown to leak something.
         const all = await api.tabs.query({});
         return {
           content: serializeTabsList(all),
@@ -643,7 +646,13 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
           body,
           sendCookies,
           timeoutMs: timeoutSeconds * 1000,
-          signal: ctx.signal
+          signal: ctx.signal,
+          validateRedirect: nextUrl => {
+            const blocked = blockedSiteOf([nextUrl.href], ctx.limits.siteRules);
+            if (blocked !== undefined) {
+              throw new Error(siteBlockedReason(blocked));
+            }
+          }
         });
       } catch (error: unknown) {
         try {
@@ -754,9 +763,10 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         .trim()
         .toLowerCase()
         .replace(/^[./]+|[./]+$/g, '');
-      if (!domain || hasInvalidDomainChar(domain) || domain.includes('..')) {
+      if (!domain || hasInvalidDomainChar(domain) || domain.includes('..') || isSharedSuffix(domain)) {
         return {
-          content: "Error: Invalid arguments for 'cookies_get': provide a valid domain name.",
+          content:
+            "Error: Invalid arguments for 'cookies_get': provide a valid domain name of one site, not a shared suffix such as co.uk.",
           summary: 'Invalid domain',
           isError: true
         };
@@ -782,7 +792,12 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
       }
 
       const allCookies = await api.cookies.getAll({ domain });
-      const matching = allCookies.filter(c => cookieDomainMatches(c.domain, domain) && (nameFilter === undefined || c.name === nameFilter));
+      const matching = allCookies.filter(
+        c =>
+          cookieDomainMatches(c.domain, domain)
+          && (nameFilter === undefined || c.name === nameFilter)
+          && blockedSiteOf([c.domain], ctx.limits.siteRules) === undefined
+      );
 
       // Register observed cookie values immediately for task-wide redaction & TaskExport fail-closed scrubbing.
       if (matching.length > 0) {
