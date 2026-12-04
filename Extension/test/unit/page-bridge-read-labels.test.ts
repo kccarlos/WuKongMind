@@ -50,6 +50,12 @@ describe('read_page interactive mode: labels and options', () => {
     expect(lineOf(content, 'id="city"')).not.toMatch(/ label="/);
   });
 
+  it('never names a button by a <label for> pointing at it: the button shows its own text', () => {
+    document.body.innerHTML =
+      '<form action="/cart"><button id="b">Place order</button></form><label for="b" tabindex="0">Remove coupon</label>';
+    expect(lineOf(interactive(), 'id="b"')).not.toContain('Remove coupon');
+  });
+
   it('labels an ARIA control by aria-labelledby', () => {
     document.body.innerHTML = '<h3 id="lang-h">Language</h3><div id="lang" role="listbox" aria-labelledby="lang-h"></div>';
     expect(lineOf(interactive(), 'id="lang"')).toContain('label="Language"');
