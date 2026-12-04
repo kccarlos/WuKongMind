@@ -43,16 +43,12 @@ describe('Your step classification', () => {
     ['zh-TW 結帳', 'run_js', { code: "findButton('結帳').click()" }, 'payment'],
     ['submit a checkout form', 'run_js', { code: 'document.querySelector(\'form[action="/checkout"]\').requestSubmit();' }, 'payment'],
     ['grant a browser permission', 'run_js', { code: 'Notification.requestPermission();' }, 'permission'],
+    ['ask for the position', 'run_js', { code: 'navigator.geolocation.getCurrentPosition(cb);' }, 'permission'],
     ['camera access', 'run_js', { code: 'navigator.mediaDevices.getUserMedia({ video: true });' }, 'permission'],
     ['click Authorize on a consent screen', 'run_js', { code: "document.querySelector('#authorize').click();" }, 'permission'],
     ['zh 授权', 'run_js', { code: "findButton('授权').click()" }, 'permission'],
     ['answer a page prompt', 'run_js', { code: "window.prompt = () => 'yes'; button.click();" }, 'prompt'],
     ['call prompt', 'run_js', { code: "return prompt('Name?');" }, 'prompt'],
-    ['navigate to checkout', 'navigate', { url: 'https://shop.example.com/checkout' }, 'payment'],
-    ['open a payment page', 'tabs', { action: 'open', url: 'https://www.paypal.com/signin' }, 'payment'],
-    ['navigate to Google OAuth', 'navigate', { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=1' }, 'permission'],
-    ['navigate to an OAuth authorize page', 'navigate', { url: 'https://github.com/login/oauth/authorize?client_id=1' }, 'permission'],
-    ['generic /oauth/authorize', 'navigate', { url: 'https://id.example.com/oauth/authorize?response_type=code' }, 'permission'],
     ['POST to a payment API', 'http_request', { url: 'https://shop.example.com/api/pay', method: 'POST', body: '{}' }, 'payment']
   ];
 
@@ -83,6 +79,18 @@ describe('Your step classification', () => {
     ['read a checkout link', 'run_js', { code: "return document.querySelector('a[href*=checkout]')?.href;" }, 'read'],
     ['read an Authorize label', 'run_js', { code: "return document.querySelector('#authorize').textContent;" }, 'read'],
     ['read a 授权 notice', 'run_js', { code: "return document.body.innerText.includes('授权');" }, 'read'],
+    ['navigate to checkout', 'navigate', { url: 'https://shop.example.com/checkout' }, 'read'],
+    ['open a payment page', 'tabs', { action: 'open', url: 'https://www.paypal.com/signin' }, 'read'],
+    ['navigate to Google OAuth', 'navigate', { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=1' }, 'read'],
+    ['navigate to an OAuth authorize page', 'navigate', { url: 'https://github.com/login/oauth/authorize?client_id=1' }, 'read'],
+    ['generic /oauth/authorize', 'navigate', { url: 'https://id.example.com/oauth/authorize?response_type=code' }, 'read'],
+    ['navigate to Stripe docs', 'navigate', { url: 'https://docs.stripe.com/payments' }, 'read'],
+    ['navigate to PayPal docs', 'navigate', { url: 'https://developer.paypal.com/docs/' }, 'read'],
+    ['navigate to a privacy consent page', 'navigate', { url: 'https://example.com/privacy/consent' }, 'read'],
+    ['close a checkout tab', 'tabs', { action: 'close', tab_id: '4', url: 'https://shop.example.com/checkout' }, 'write'],
+    ['check for geolocation support', 'run_js', { code: "return 'geolocation' in navigator;" }, 'read'],
+    ['query a permission state', 'run_js', { code: "return navigator.permissions.query({ name: 'camera' });" }, 'read'],
+    ['a regex that mentions prompt', 'run_js', { code: 'return /prompt (now)/.test(document.title);' }, 'read'],
     ['words inside longer words', 'run_js', { code: 'return document.querySelectorAll(".payload, .buyer-note").length;' }, 'read']
   ];
 
@@ -107,6 +115,33 @@ function limits(agentMode: AgentMode): TaskLimitsSnapshot {
     developerMode: false
   };
 }
+
+describe('Your step from the page the call acts on', () => {
+  const CHECKOUT = { pageUrl: 'https://shop.example/checkout' };
+  const CONSENT = { pageUrl: 'https://id.example.com/oauth/consent?client_id=1' };
+  const LOGIN = { pageUrl: 'https://example.com/login' };
+  const steps: Array<[string, string, Record<string, unknown>, { pageUrl: string }, string]> = [
+    ['submit a form on a checkout page', 'run_js', { code: "document.querySelector('form').submit();" }, CHECKOUT, 'payment'],
+    ['click a button on a checkout page', 'run_js', { code: "document.querySelector('button.primary').click();" }, CHECKOUT, 'payment'],
+    ['page tool on a checkout page', 'page_tool_call', { name: 'shop.placeOrder' }, CHECKOUT, 'payment'],
+    ['click on a consent page', 'run_js', { code: "document.querySelector('button').click();" }, CONSENT, 'permission'],
+    ['type into a login page field', 'run_js', { code: "document.querySelectorAll('input')[1].value = 'hunter2';" }, LOGIN, 'password']
+  ];
+  it.each(steps)('%s', (_label, tool, args, context, step) => {
+    expect(yourStepOf(tool, args, context)).toBe(step);
+    expect(classifyToolAction(tool, args, context)).toBe('yourStep');
+  });
+
+  const others: Array<[string, string, Record<string, unknown>, { pageUrl: string }, 'read' | 'write']> = [
+    ['read a checkout page', 'run_js', { code: 'return document.title;' }, CHECKOUT, 'read'],
+    ['read the cart', 'read_page', { mode: 'text' }, CHECKOUT, 'read'],
+    ['click a help link on a login page', 'run_js', { code: "document.querySelector('a.help').click();" }, LOGIN, 'write']
+  ];
+  it.each(others)('%s', (_label, tool, args, context, expected) => {
+    expect(yourStepOf(tool, args, context)).toBeUndefined();
+    expect(classifyToolAction(tool, args, context)).toBe(expected);
+  });
+});
 
 describe('decideToolAction for Your step', () => {
   it('hands over in both modes, under Allow and Ask rules', () => {
