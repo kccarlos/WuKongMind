@@ -1404,10 +1404,17 @@ function optionOwner(el: Element, win: Window | null): Element | null {
   return shown ? popup : null;
 }
 
-// Saved cards, account emails and addresses sit in plain selects: digit runs of 4 or more (but a lone year) and email
-// addresses are masked in option text and values.
+// Saved cards, account emails and phone numbers sit in plain selects and listboxes: emails, card-like runs (12+ digits),
+// phone-like runs (7+ digits, not a date or year range) and last-four forms ("ending 4242", "**** 4242", "x4242") are
+// masked. Sizes, prices, zip codes and other short numbers stay, so choices remain distinct. Fullwidth digits count.
+const DATE_OR_RANGE = /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(19|20)\d\d\s?[-–/]\s?(19|20)\d\d)$/;
 function maskPersonal(text: string): string {
-  return /^(19|20)\d\d$/.test(text.trim()) ? text : text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '…@…').replace(/\d{4,}/g, '••••');
+  return text
+    .normalize('NFKC')
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '…@…')
+    .replace(/\d(?:[ -]?\d){11,}/g, '••••')
+    .replace(/\+?\(?\d(?:[ ().-]{0,2}\d){6,}/g, run => (DATE_OR_RANGE.test(run) ? run : '••••'))
+    .replace(/(\bending(?:\s+in)?\s+|(?<!\w)[x×]|[•*]{2,}\s?)\d{4}\b/gi, '$1••••');
 }
 
 // The first options of a select, listbox or open combobox as "text" (value when it differs), then how many more.
@@ -1453,8 +1460,12 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
       parts.push(`${name}="${value}"`);
     }
   };
+  // An option-like line is a choice: its text and names are masked as option lists are.
+  const choice = /^(option|menuitemradio|treeitem)$/.test(el.getAttribute('role') ?? '');
+  const shown = (text: string): string => (choice ? maskPersonal(text) : text);
   for (const name of INTERACTIVE_ATTRS) {
-    add(name, el.getAttribute(name));
+    const value = el.getAttribute(name);
+    add(name, value && (name === 'aria-label' || name === 'title') ? shown(value) : value);
   }
   const field = el as HTMLInputElement;
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -1480,7 +1491,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   if (!interactive) {
     return `<${parts.join(' ')}>${scroll}`;
   }
-  const text = (sensitive ? '' : describeOptions(el)) || (sensitive ? '' : cutValue(raw, INTERACTIVE_TEXT_LIMIT));
+  const text = (sensitive ? '' : describeOptions(el)) || (sensitive ? '' : cutValue(shown(raw), INTERACTIVE_TEXT_LIMIT));
   return `${text ? `<${parts.join(' ')}>${text} />` : `<${parts.join(' ')} />`}${scroll}`;
 }
 
@@ -2426,7 +2437,9 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     (o: Element) => optionText(o) === wanted,
     (o: Element) => loose(optionText(o)) === loose(wanted),
     (o: Element) => native && (o as HTMLOptionElement).value === wanted,
-    (o: Element) => native && loose((o as HTMLOptionElement).value) === loose(wanted)
+    (o: Element) => native && loose((o as HTMLOptionElement).value) === loose(wanted),
+    // read_page shows personal numbers masked; the masked text picks its option when it is unique.
+    (o: Element) => loose(maskPersonal(optionText(o))) === loose(wanted)
   ];
   const tier = tiers.findIndex(test => shown.some(test));
   const matched = tier < 0 ? [] : shown.filter(tiers[tier] as (o: Element) => boolean);
@@ -2449,8 +2462,8 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   if (!native) {
     refuseOtherReceiver(option, SELECT_WORDS);
   }
-  const selected = optionText(option).slice(0, 200);
-  const result = { selected, ...(tier >= 2 ? { byValue: true as const } : {}) };
+  const selected = maskPersonal(optionText(option)).slice(0, 200);
+  const result = { selected, ...(tier === 2 || tier === 3 ? { byValue: true as const } : {}) };
   const value = (option as HTMLOptionElement).value;
   const text = optionText(option);
   const sameOption = (): boolean => optionText(option) === text && (option as HTMLOptionElement).value === value;
@@ -2481,7 +2494,7 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
         throw targetChanged(request.ref, SELECT_WORDS);
       }
       rejudge();
-      result.selected = optionText(option).slice(0, 200);
+      result.selected = maskPersonal(optionText(option)).slice(0, 200);
       // A multiple select keeps its other choices.
       const set = select.multiple ? setNatively(option, 'selected', true, select) : setNatively(select, 'selectedIndex', index, select);
       if (!set) {
