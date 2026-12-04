@@ -58,6 +58,9 @@ const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|�
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|geolocation|requestStorageAccess)\b|credentials\s*\.\s*(get|create)\b/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
+// A call to a function named for acting (`clickByText(`, `page.press(`, `helpers.confirm(`), not `querySelector(`.
+const ACTING_CALL =
+  /(?:^|[^\w$])(click|press|tap|submit|confirm|choose|select|buy|pay|purchase|checkout|order|authori[sz]e|grant|allow)\w*\s*\(/i;
 const PAGE_PROMPT = /\b(window|self|globalThis)\s*\.\s*prompt\b|(?<!\.)\bprompt\s*\(/;
 // Checkout, payment and OAuth consent URLs.
 const PAYMENT_URL = /\/(checkout|pay|payment|payments|purchase)\b|\bpaypal\.com|checkout\.stripe\.com|\bpay\.google\.com|\balipay\.com/i;
@@ -179,7 +182,7 @@ function urlStep(text: string): YourStepKind | undefined {
 // writes, so reading a pricing table or a notice stays a read. Calling a permission or prompt API is always acting.
 function codeStep(code: string): YourStepKind | undefined {
   const text = decodeEscapes(code);
-  const writes = classifyCode(code) === 'write';
+  const writes = codeWrites(code);
   const field = STEP_FIELDS.find(([, pattern]) => pattern.test(text))?.[0];
   if (field && (writes || /\.value\b/.test(text))) {
     return field;
@@ -198,7 +201,7 @@ function codeStep(code: string): YourStepKind | undefined {
  * shortcut: judged from the tool name and arguments only. Missed: page_tool_call and unknown tools, fields named in
  * ways the text does not show (a variable selector, `form.elements[2]`), payment and consent pages on URLs without a
  * telltale path or host, a click whose target only the page knows, and payment or consent words in code that shows
- * no write API (a page helper such as `clickByText('Pay')` reads as a read). Upgrade when the action layer (section A)
+ * no write API (a page helper such as `clickByText('Pay')` is a write, not Your step). Upgrade when the action layer (section A)
  * reports the resolved target element (type, autocomplete, form action, text).
  */
 export function yourStepOf(toolName: string, args: Record<string, unknown>, context: ToolActionContext): YourStepKind | undefined {
@@ -210,6 +213,10 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     return urlStep(url);
   }
   return toolName === 'http_request' && classifyHttpRequest(args, context) === 'write' ? urlStep(url) : undefined;
+}
+
+function codeWrites(code: string): boolean {
+  return WRITE_WORDS_EN.test(code) || WRITE_WORDS_ZH.test(code) || matchesAny(code, WRITE_APIS);
 }
 
 function classifyCode(code: unknown): ToolActionClass {
@@ -225,8 +232,9 @@ function classifyCode(code: unknown): ToolActionClass {
   // assigned on an element (`el[k] = url`), CSS or markup assembled from fragments (`'ur' + 'l('`), and anything else
   // the text hides. Upgrade when the action layer (section A) reports the resolved target element and its text, or
   // run_js gets a send-blocking world in both environments.
-  const writes = WRITE_WORDS_EN.test(code) || WRITE_WORDS_ZH.test(code) || matchesAny(code, WRITE_APIS);
-  return writes ? 'write' : 'read';
+  // A page helper named for acting on a payment or consent word may pay or grant: ask first.
+  const helperActs = (PAY_WORDS.test(code) || CONSENT_WORDS.test(code)) && ACTING_CALL.test(decodeEscapes(code));
+  return codeWrites(code) || helperActs ? 'write' : 'read';
 }
 
 export function classifyToolAction(toolName: string, args: Record<string, unknown>, context: ToolActionContext): ToolActionClass {

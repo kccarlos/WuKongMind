@@ -64,6 +64,9 @@ describe('Your step classification', () => {
   const others: Array<[string, string, Record<string, unknown>, 'read' | 'write']> = [
     ['plain value write', 'run_js', { code: "document.querySelector('#search').value = 'cats';" }, 'write'],
     ['plain submit', 'run_js', { code: "document.querySelector('form').submit();" }, 'write'],
+    ['a page helper clicks Pay (asks first)', 'run_js', { code: "clickByText('Pay')" }, 'write'],
+    ['a page helper presses Buy now (asks first)', 'run_js', { code: "page.press('Buy now')" }, 'write'],
+    ['a helper confirms 授权 (asks first)', 'run_js', { code: "helpers.confirm('授权')" }, 'write'],
     ['send a reply', 'run_js', { code: "clickByText('Send')" }, 'write'],
     ['check that a login form exists', 'run_js', { code: "return !!document.querySelector('input[type=password]');" }, 'read'],
     ['read page title', 'run_js', { code: 'return document.title;' }, 'read'],
