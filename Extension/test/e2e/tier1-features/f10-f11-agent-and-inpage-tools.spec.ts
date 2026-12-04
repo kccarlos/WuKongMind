@@ -356,7 +356,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       await askAndWaitForDone(sp, 'What can I click?');
       const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
       const ref = (label: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<button[^>]*>${label} />`))?.[1]);
-      const linkRef = Number(read.match(/\[(\d+)\]<a id=article-link[^>]*>Read the article \/>/)?.[1]);
+      const linkRef = Number(read.match(/\[(\d+)\]<a id="article-link"[^>]*>Read the article \/>/)?.[1]);
       expect(ref('Add one')).toBeGreaterThan(0);
       expect(linkRef).toBeGreaterThan(0);
 

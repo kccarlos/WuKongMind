@@ -146,7 +146,7 @@ describe('click on a ref', () => {
   it('describes the target with its tag, type, name, autocomplete, labels, text and form action', async () => {
     document.body.innerHTML =
       '<form action="/checkout/pay"><input type="text" name="card" autocomplete="cc-number" aria-label="Card number"><button type="submit">Place order</button></form>';
-    const field = await prepare('name=card');
+    const field = await prepare('name="card"');
     expect(field.target).toContain('input');
     expect(field.target).toContain('cc-number');
     expect(field.target).toContain('Card number');
@@ -188,21 +188,28 @@ describe('click on a ref', () => {
       expect(scroll).toHaveBeenCalled();
     });
 
-    // A read already leaves out inert content, so the inert container appears after the read (a modal opening).
     it.each([
-      ['disabled', '<button data-target disabled>Send</button>', () => undefined],
-      ['aria-disabled', '<div role="button" data-target aria-disabled="true">Send</div>', () => undefined],
-      [
-        'inert ancestor',
-        '<div id="wrap"><button data-target>Send</button></div>',
-        () => document.getElementById('wrap')?.setAttribute('inert', '')
-      ]
-    ])('enabled: %s fails', async (_label, html, after) => {
+      ['disabled', '<button data-target disabled>Send</button>'],
+      ['aria-disabled', '<div role="button" data-target aria-disabled="true">Send</div>']
+    ])('enabled: %s fails', async (_label, html) => {
       await expectCheckFails(html, 'Send', 'NOT_ENABLED', 'enabled', el => {
-        after();
         setBox(el, BOX);
         hitTest(() => el);
       });
+    });
+
+    it('a container that turns inert after the read fails closed, nothing dispatched', async () => {
+      document.body.innerHTML = '<div id="wrap"><button data-target>Send</button></div>';
+      const el = document.querySelector('[data-target]') as HTMLElement;
+      const prepared = await prepare('Send');
+      document.getElementById('wrap')?.setAttribute('inert', '');
+      setBox(el, BOX);
+      hitTest(() => el);
+      const seen = recordEvents(el);
+      const res = await click(prepared);
+      expect(res.success).toBe(false);
+      expect(['STALE_REF', 'NOT_ENABLED']).toContain((res as { code: string }).code);
+      expect(seen).toHaveLength(0);
     });
 
     it('not covered: elementFromPoint at the centre hits an overlay', async () => {

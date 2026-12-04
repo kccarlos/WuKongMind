@@ -1186,7 +1186,7 @@ function dispatchPointerSequence(el: Element, { x, y, hit }: ClickPoint): Elemen
 
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
-  const el = resolveRef(request.ref, doc, String(request.scope ?? ''));
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   if (describeClickTarget(el) !== request.target) {
     throw new PageBridgeError(
       'TARGET_CHANGED',
@@ -2132,7 +2132,7 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   },
   'pageBridge.describeRef': (payload, doc) => {
     const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
-    return describeClickTarget(resolveRef(ref, doc, String(scope ?? '')));
+    return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
