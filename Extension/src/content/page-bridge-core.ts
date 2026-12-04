@@ -7,12 +7,15 @@ import type {
   ClickExpect,
   ClickRequest,
   ClickResult,
+  HoverResult,
   InjectCssRequest,
   InjectCssResult,
   NetworkLogEntry,
   NetworkLogQuery,
   PageBridgeAction,
   PageBridgeResponse,
+  PressKeyRequest,
+  PressKeyResult,
   ReadPageMode,
   ReadPageRequest,
   ReadPageResult,
@@ -39,7 +42,7 @@ export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-type ClickRefusal = 'TARGET_CHANGED' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'COVERED' | 'NOT_STABLE';
+type ClickRefusal = 'UNSUPPORTED_KEY' | 'TARGET_CHANGED' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'COVERED' | 'NOT_STABLE';
 export type PageBridgeErrorCode =
   | 'invalidSelector'
   | 'notFound'
@@ -1184,14 +1187,28 @@ function dispatchPointerSequence(el: Element, { x, y, hit }: ClickPoint): Elemen
   return focused;
 }
 
-/** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
-export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
+// Words for one action's refusals: 'Click not sent … Nothing was clicked'.
+type ActionWords = { noun: string; past: string };
+const CLICK_WORDS: ActionWords = { noun: 'Click', past: 'clicked' };
+
+function targetChanged(ref: unknown, words: ActionWords): PageBridgeError {
+  return new PageBridgeError(
+    'TARGET_CHANGED',
+    `Ref ${String(ref)} changed since it was checked. Nothing was ${words.past}; call read_page with mode 'interactive' again.`
+  );
+}
+
+/** Resolves a ref, refuses an element other than the one judged (`target`, null to skip) and runs the click checks. */
+async function actionableRef(
+  request: { ref?: unknown; scope?: string },
+  target: string | null,
+  doc: Document,
+  words: ActionWords,
+  describe: (el: Element) => string = describeClickTarget
+): Promise<{ el: Element; point: ClickPoint }> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  if (describeClickTarget(el) !== request.target) {
-    throw new PageBridgeError(
-      'TARGET_CHANGED',
-      `Ref ${String(request.ref)} changed since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
-    );
+  if (target !== null && describe(el) !== target) {
+    throw targetChanged(request.ref, words);
   }
   let checked = await checkClickable(el, doc);
   for (let attempt = 1; attempt < CLICK_ATTEMPTS && Array.isArray(checked); attempt += 1) {
@@ -1202,9 +1219,14 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     const [check, detail] = checked;
     throw new PageBridgeError(
       CLICK_CHECK_CODES[check],
-      `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
+      `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
     );
   }
+  return { el, point: checked };
+}
+
+// Watches for the page's reaction from now on: navigation, a DOM mutation, or focus moving away from `focused`.
+function watchReaction(doc: Document) {
   const win = doc.defaultView;
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
@@ -1213,6 +1235,28 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     mutated = true;
   });
   observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const reacted = (focused: Element | null): ClickResult['reacted'] => {
+    mutated = mutated || observer.takeRecords().length > 0;
+    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+  };
+  /** Waits up to half a second for a reaction, then stops watching. */
+  const settle = async (focused: Element | null): Promise<ClickResult['reacted']> => {
+    const deadline = Date.now() + CLICK_REACT_MS;
+    while (Date.now() < deadline && reacted(focused) === 'none') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    observer.disconnect();
+    return reacted(focused);
+  };
+  return { href, reacted, settle, stop: () => observer.disconnect() };
+}
+
+/** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
+export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
+  const { el, point: checked } = await actionableRef(request, request.target ?? '', doc, CLICK_WORDS);
+  const win = doc.defaultView;
+  const watch = watchReaction(doc);
+  const href = watch.href;
   const focused = dispatchPointerSequence(el, checked);
   const expect: ClickExpect = request.expect ?? {};
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
@@ -1225,21 +1269,125 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
     ];
   };
-  const reacted = (): ClickResult['reacted'] => {
-    mutated = mutated || observer.takeRecords().length > 0;
-    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
-  };
+  const reacted = (): ClickResult['reacted'] => watch.reacted(focused);
   const deadline = Date.now() + (hasExpect ? CLICK_EXPECT_MS : CLICK_REACT_MS);
   while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   const result: ClickResult = { dispatched: true, reacted: reacted(), url: href(), x: checked.x, y: checked.y };
-  observer.disconnect();
+  watch.stop();
   if (hasExpect) {
     const miss = missing();
     return { ...result, reached: miss.length === 0, missing: miss };
   }
   return result;
+}
+
+// press_key: a fixed allow-list of keys; code equals key for the named ones.
+const NAMED_KEYS = new Set('Enter Escape Tab ArrowUp ArrowDown ArrowLeft ArrowRight Home End PageUp PageDown Backspace Delete'.split(' '));
+const MODIFIER_FLAGS: Readonly<Record<string, string>> = { ctrl: 'ctrlKey', shift: 'shiftKey', alt: 'altKey', meta: 'metaKey' };
+const KEY_WORDS: ActionWords = { noun: 'Key press', past: 'pressed' };
+// Input types that never submit their form on Enter.
+const NO_IMPLICIT_SUBMIT = /^(button|submit|reset|image|checkbox|radio|file|hidden|range|color)$/;
+
+function keyOf(raw: unknown): { key: string; code: string; printable: boolean } {
+  const name = typeof raw === 'string' ? raw : '';
+  if (name === 'Space' || name === ' ') return { key: ' ', code: 'Space', printable: true };
+  if (NAMED_KEYS.has(name)) return { key: name, code: name, printable: false };
+  if ([...name].length === 1 && /^\P{C}$/u.test(name)) {
+    const code = /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : /^\d$/.test(name) ? `Digit${name}` : '';
+    return { key: name, code, printable: true };
+  }
+  throw new PageBridgeError(
+    'UNSUPPORTED_KEY',
+    `Key ${JSON.stringify(name)} is not supported. Use one of ${[...NAMED_KEYS].join(', ')}, Space or a single printable character.`
+  );
+}
+
+function modifiersOf(raw: unknown): Record<string, boolean> {
+  const names = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+  const unknown = names.find(name => typeof name !== 'string' || !Object.hasOwn(MODIFIER_FLAGS, name));
+  if (unknown !== undefined) {
+    throw new PageBridgeError('UNSUPPORTED_KEY', `Modifier ${JSON.stringify(unknown)} is not supported. Use ctrl, shift, alt or meta.`);
+  }
+  return Object.fromEntries(names.map(name => [MODIFIER_FLAGS[name as string], true]));
+}
+
+/** The form Enter in `el` would submit, and its default button, following HTML's implicit submission rules. */
+function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: HTMLElement } | null {
+  const form = el.tagName === 'INPUT' && !NO_IMPLICIT_SUBMIT.test((el as HTMLInputElement).type) ? (el as HTMLInputElement).form : null;
+  if (!form) {
+    return null;
+  }
+  const fields = Array.from(form.elements) as HTMLInputElement[];
+  const submitter = fields.find(field => field.type === 'submit' || field.type === 'image');
+  const blocking = fields.filter(field => field.tagName === 'INPUT' && !NO_IMPLICIT_SUBMIT.test(field.type)).length;
+  if (submitter ? submitter.matches(':disabled') : blocking > 1) {
+    return null;
+  }
+  return submitter ? { form, submitter } : { form };
+}
+
+/** The focused element as the Your step check judges a key press; for Enter, also the form it would submit. */
+export function describeKeyTarget(el: Element, submit: boolean): string {
+  if (el === el.ownerDocument.body || el === el.ownerDocument.documentElement) {
+    return el.tagName.toLowerCase();
+  }
+  const implicit = submit ? implicitSubmission(el) : null;
+  if (!implicit) {
+    return describeClickTarget(el);
+  }
+  const fields = [implicit.submitter, ...Array.from(implicit.form.elements)].filter(field => field && field !== el) as Element[];
+  return collapseSpaces([el, ...fields].map(field => describeClickTarget(field).slice(0, 100)).join(' ')).slice(0, 800);
+}
+
+/** Presses one key on a ref (after the click checks) or on the focused element. Enter in a form field submits it. */
+export async function pressKey(request: PressKeyRequest, doc: Document = document): Promise<PressKeyResult> {
+  const { key, code, printable } = keyOf(request.key);
+  const modifiers = modifiersOf(request.modifiers);
+  const submit = key === 'Enter';
+  const describe = (node: Element): string => describeKeyTarget(node, submit);
+  let el = doc.activeElement ?? doc.documentElement;
+  if (request.ref === undefined) {
+    if (describe(el) !== request.target) {
+      throw targetChanged('(focused element)', KEY_WORDS);
+    }
+  } else {
+    el = (await actionableRef(request, request.target ?? '', doc, KEY_WORDS, describe)).el;
+    (el as HTMLElement).focus?.({ preventScroll: true });
+  }
+  const watch = watchReaction(doc);
+  const focused = doc.activeElement;
+  const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
+  const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
+  const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
+  if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
+  // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
+  const implicit = proceed && submit ? implicitSubmission(el) : null;
+  implicit?.form.requestSubmit(implicit.submitter);
+  el.dispatchEvent(new KeyboardEvent('keyup', init));
+  const reacted = await watch.settle(focused);
+  return { dispatched: true, events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), reacted, url: watch.href() };
+}
+
+/** Moves the pointer onto a ref after the click checks: over, enter (on every ancestor, outermost first) and move. */
+// shortcut: CSS :hover never matches synthetic events, only script-driven menus open. Upgrade with Precise input.
+export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<HoverResult> {
+  const { point } = await actionableRef(request, null, doc, { noun: 'Hover', past: 'hovered' });
+  const { x, y, hit } = point;
+  const watch = watchReaction(doc);
+  const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+  const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
+  const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  const chain: Element[] = [];
+  for (let node: Element | null = hit; node; node = node.parentElement) chain.unshift(node);
+  hit.dispatchEvent(new Pointer('pointerover', pointer));
+  for (const node of chain) node.dispatchEvent(new Pointer('pointerenter', { ...pointer, bubbles: false, cancelable: false }));
+  hit.dispatchEvent(new MouseEvent('mouseover', init));
+  for (const node of chain) node.dispatchEvent(new MouseEvent('mouseenter', { ...init, bubbles: false, cancelable: false }));
+  hit.dispatchEvent(new Pointer('pointermove', pointer));
+  hit.dispatchEvent(new MouseEvent('mousemove', init));
+  return { dispatched: true, reacted: await watch.settle(doc.activeElement), url: watch.href(), x, y };
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
@@ -2131,10 +2279,17 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     return pickElement(doc);
   },
   'pageBridge.describeRef': (payload, doc) => {
-    const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
-    return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
+    // press_key sends `submit`, and may leave out the ref to act on the focused element.
+    const { ref, scope, submit } = (payload ?? {}) as { ref?: unknown; scope?: unknown; submit?: unknown };
+    if (typeof submit !== 'boolean') {
+      return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
+    }
+    const el = ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc);
+    return describeKeyTarget(el, submit);
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
+  'pageBridge.pressKey': (payload, doc) => pressKey((payload ?? {}) as PressKeyRequest, doc),
+  'pageBridge.hover': (payload, doc) => hoverRef((payload ?? {}) as { ref?: unknown; scope?: string }, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
     const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
     return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);
