@@ -111,3 +111,17 @@ export async function putConversationKeepingFlag(db: WukongDatabase, record: Con
     await requestResult(store.put(isConversationKept(stored) ? { ...rest, kept: true } : rest));
   });
 }
+
+/** Sets or clears the kept flag; false when the conversation does not exist. Leaves `updatedAt` alone. */
+export async function setConversationKept(db: WukongDatabase, conversationId: string, kept: boolean): Promise<boolean> {
+  return db.runTransaction('conversations', 'readwrite', async tx => {
+    const store = tx.objectStore('conversations');
+    const record = (await requestResult(store.get(conversationId))) as StoreRecordMap['conversations'] | undefined;
+    if (!record) {
+      return false;
+    }
+    const { kept: _previous, ...rest } = record;
+    await requestResult(store.put(kept ? { ...rest, kept: true } : rest));
+    return true;
+  });
+}

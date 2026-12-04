@@ -1603,6 +1603,11 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       await taskService.deleteConversation(conversationId);
       return { deleted: true };
     },
+    setConversationKept: async request => {
+      const conversationId = requireNonEmptyString(request.payload, 'conversationId');
+      const kept = (request.payload as { kept?: unknown } | undefined)?.kept === true;
+      return { updated: await taskService.setConversationKept(conversationId, kept), kept };
+    },
     markConversationOpen: async request => {
       await markConversationOpen(requireNonEmptyString(request.payload, 'conversationId'));
       return { marked: true };

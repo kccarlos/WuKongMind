@@ -27,6 +27,8 @@ export interface HistoryViewCallbacks {
   readonly onOpenConversation: (conversation: ConversationRecord) => void;
   readonly onDeleteSavedAnswer: (answer: SavedAnswerRecord) => void;
   readonly onDeleteConversation: (conversation: ConversationRecord) => void;
+  /** Keeps or un-keeps a conversation; kept ones are never deleted by History cleanup. */
+  readonly onToggleKeepConversation?: (conversation: ConversationRecord, kept: boolean) => void;
   readonly onUnfollowTopic: (topic: WatchedTopic) => Promise<void> | void;
   readonly getCurrentHost?: () => string;
   readonly onReportAnswer?: (target: OutputReportTarget) => void;
@@ -42,6 +44,8 @@ export interface HistoryViewHandle {
   updateLabels(): void;
   close(): void;
   isOpen(): boolean;
+  /** A short polite note (e.g. after un-keeping); kept across re-renders until the drawer closes. */
+  announce(message: string): void;
   dispose(): void;
 }
 
@@ -177,6 +181,8 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     readonly open: () => void;
     readonly remove: () => void;
     readonly deleteLabel: string;
+    /** Conversations only: kept state and its toggle. */
+    readonly keep?: { readonly kept: boolean; readonly label: string; readonly toggle: () => void };
   }
 
   const textOf = (content: AIMessage['content']): string =>
@@ -220,7 +226,16 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
               });
             },
             remove: () => callbacks.onDeleteConversation(convo),
-            deleteLabel: `${t('common.delete')} ${title}`
+            deleteLabel: `${t('common.delete')} ${title}`,
+            ...(callbacks.onToggleKeepConversation
+              ? {
+                  keep: {
+                    kept: convo.kept === true,
+                    label: `${t('sidepanel.history.keep')} ${title.slice(0, 140)}`,
+                    toggle: () => callbacks.onToggleKeepConversation?.(convo, convo.kept !== true)
+                  }
+                }
+              : {})
           };
         });
 
@@ -330,7 +345,26 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
       p.textContent = text;
       openBtn.appendChild(p);
     }
+    if (item.keep?.kept) {
+      const mark = doc.createElement('span');
+      mark.className = 'wk-kept-mark';
+      mark.dataset.testid = 'activity-kept';
+      mark.append(createIcon('bookmark', doc, 12), t('sidepanel.history.kept'));
+      openBtn.children[1]?.append(' · ', mark);
+    }
     openBtn.addEventListener('click', item.open);
+
+    const keepBtn = doc.createElement('button');
+    if (item.keep) {
+      keepBtn.type = 'button';
+      keepBtn.className = 'wk-btn wk-btn-quiet wk-btn-icon wk-keep-btn';
+      keepBtn.dataset.testid = 'activity-keep';
+      keepBtn.title = t('sidepanel.history.keep');
+      keepBtn.setAttribute('aria-label', item.keep.label);
+      keepBtn.setAttribute('aria-pressed', String(item.keep.kept));
+      keepBtn.appendChild(createIcon('bookmark', doc, 16));
+      keepBtn.addEventListener('click', item.keep.toggle);
+    }
 
     const delBtn = doc.createElement('button');
     delBtn.type = 'button';
@@ -340,9 +374,14 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     delBtn.appendChild(createIcon('trash', doc, 16));
     delBtn.addEventListener('click', item.remove);
 
-    card.append(openBtn, delBtn);
+    card.append(openBtn, ...(item.keep ? [keepBtn] : []), delBtn);
     return card;
   };
+
+  const statusEl = doc.createElement('p');
+  statusEl.className = 'wk-type-footnote wk-muted';
+  statusEl.dataset.testid = 'history-status';
+  statusEl.setAttribute('role', 'status');
 
   const render = (): void => {
     if (selectedAnswer) {
@@ -488,6 +527,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     }
 
     frag.appendChild(panel);
+    frag.appendChild(statusEl);
     container.replaceChildren(frag);
   };
 
@@ -514,6 +554,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
       query = '';
       siteFilter = '';
       selectedAnswer = null;
+      statusEl.textContent = '';
       container.hidden = false;
       render();
     },
@@ -536,6 +577,9 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     },
     close,
     isOpen: () => !container.hidden,
+    announce(message: string) {
+      statusEl.textContent = message;
+    },
     dispose() {
       doc.removeEventListener('keydown', onKeyDown);
     }

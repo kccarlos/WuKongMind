@@ -13,7 +13,8 @@ import {
   planConversationCleanup,
   pruneConversations,
   putConversationKeepingFlag,
-  saveHistoryRetentionDays
+  saveHistoryRetentionDays,
+  setConversationKept
 } from '@/services/storage/conversation-retention';
 import { WukongDatabase } from '@/services/storage/db';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
@@ -125,6 +126,19 @@ describe('conversation records in IndexedDB', () => {
     expect(isConversationKept(record)).toBe(false);
     expect(isConversationKept({ ...record, kept: 'yes' })).toBe(false);
     expect(isConversationKept({ ...record, kept: true })).toBe(true);
+  });
+
+  it('setConversationKept toggles the flag without touching updatedAt or messages', async () => {
+    const original = convo('c1', 50);
+    await db.putRecord('conversations', original);
+    expect(await setConversationKept(db, 'c1', true)).toBe(true);
+    const kept = await db.getRecord('conversations', 'c1');
+    expect(kept?.kept).toBe(true);
+    expect(kept?.updatedAt).toBe(original.updatedAt);
+    expect(kept?.messages).toEqual(original.messages);
+    expect(await setConversationKept(db, 'c1', false)).toBe(true);
+    expect((await db.getRecord('conversations', 'c1'))?.kept).toBeUndefined();
+    expect(await setConversationKept(db, 'missing', true)).toBe(false);
   });
 
   it('pruneConversations deletes old records but keeps kept, protected and recent ones', async () => {
