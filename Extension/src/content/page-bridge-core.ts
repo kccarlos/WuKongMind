@@ -1198,7 +1198,7 @@ function targetChanged(ref: unknown, words: ActionWords): PageBridgeError {
   );
 }
 
-/** Resolves a ref, refuses an element other than the one judged (`target`, null to skip) and runs the click checks. */
+/** Resolves a ref, runs the click checks, then refuses an element other than the one judged (`target`, null to skip). */
 async function actionableRef(
   request: { ref?: unknown; scope?: string },
   target: string | null,
@@ -1207,9 +1207,6 @@ async function actionableRef(
   describe: (el: Element) => string = describeClickTarget
 ): Promise<{ el: Element; point: ClickPoint }> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  if (target !== null && describe(el) !== target) {
-    throw targetChanged(request.ref, words);
-  }
   let checked = await checkClickable(el, doc);
   for (let attempt = 1; attempt < CLICK_ATTEMPTS && Array.isArray(checked); attempt += 1) {
     await nextFrame(doc.defaultView);
@@ -1221,6 +1218,9 @@ async function actionableRef(
       CLICK_CHECK_CODES[check],
       `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
     );
+  }
+  if (target !== null && describe(el) !== target) {
+    throw targetChanged(request.ref, words);
   }
   return { el, point: checked };
 }
