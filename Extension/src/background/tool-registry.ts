@@ -25,7 +25,8 @@ import {
   siteRuleKey,
   siteTargetsOfToolCall,
   strictestSiteRule,
-  type ToolActionClass
+  type ToolActionClass,
+  yourStepOf
 } from '@/shared/tools/action-class';
 import { validateToolArguments } from '@/shared/tools/schema-validator';
 import {
@@ -66,12 +67,25 @@ import type {
   VoiceScheduling,
   VoiceToolDefinition
 } from '@/shared/types';
+import type { YourStepKind } from '@/shared/types/agent';
 
 export const AUTO_SAVE_PREVIEW_LENGTH = 2_000;
 export const SAVE_TO_PREVIEW_LENGTH = 500;
 export const RESULTS_FOLDER = 'results';
 export const VOICE_RESULT_MAX_CHARS = 8_000;
 export const TOOL_DECLINED_MESSAGE = 'The user declined this action.';
+
+/** What the model sees after the user did a Your step themselves and pressed Continue. */
+export const YOUR_STEP_DONE_MESSAGE =
+  'The user did this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see its new state.';
+
+const YOUR_STEP_WHAT: Record<YourStepKind, string> = {
+  password: 'enter your password',
+  code: 'enter the code',
+  payment: 'complete the payment',
+  permission: 'grant the permission',
+  prompt: "answer the page's prompt"
+};
 
 export type ToolGroupId =
   | 'in_page'
@@ -155,7 +169,7 @@ export interface ToolExecutionContext {
 }
 
 export type ToolWriteDecision = 'go' | 'ask';
-export type ToolDecision = ToolWriteDecision | 'block';
+export type ToolDecision = ToolWriteDecision | 'block' | 'yourStep';
 
 /** The site rule that applies to a call, and whether the call stays on the page's own site with nothing read beyond it. */
 export interface ToolSiteContext {
@@ -167,7 +181,7 @@ export interface ToolSiteContext {
  * The one decision point for whether a tool call goes ahead, asks first or is refused. Reads only the task's settings
  * snapshot and the sites the call touches, never page text. Block refuses reads too. Allow skips the card only when
  * every site the call touches is Allowed, it stays on the page's site and the task has read nothing from another site
- * or tab, so data never goes to a different site unasked. B3 adds the 'yourStep' class.
+ * or tab, so data never goes to a different site unasked. Your step is handed over in both modes, whatever the rule.
  */
 export function decideToolAction(
   toolName: string,
@@ -177,6 +191,9 @@ export function decideToolAction(
 ): ToolDecision {
   if (site.rule === 'block') {
     return 'block';
+  }
+  if (actionClass === 'yourStep') {
+    return 'yourStep';
   }
   if (actionClass === 'read') {
     return 'go';
@@ -601,13 +618,13 @@ export class ToolRegistry {
       tts: baseCtx.tts ?? this.tts
     };
 
-    const errorResult = (errorText: string, summary: string): DispatchedToolResult => ({
+    const errorResult = (errorText: string, summary: string, isError = true): DispatchedToolResult => ({
       result: {
         toolCallId: call.id,
         toolName: call.name,
         content: formatToolResultWithNotes(call.name, errorText, [], { secrets, scrubPatterns: true }),
         summary,
-        isError: true,
+        isError,
         durationMs: Math.max(0, this.now() - startMs)
       },
       rawScrubbedOutput: errorText,
@@ -669,14 +686,26 @@ export class ToolRegistry {
 
     const readBeyond = ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: ctx.pageContext.url }) === true;
     const site = await this.siteContextFor(call, validation.value, ctx, readBeyond);
-    const decision = decideToolAction(
-      call.name,
-      classifyToolAction(call.name, validation.value, { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond }),
-      ctx.limits,
-      site
-    );
+    // Your step is judged on the tab's live URL: a click or the page itself may have moved it since the task looked.
+    const liveUrls = ctx.tabId === undefined ? [] : await this.tabUrls(ctx.tabId);
+    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls };
+    const decision = decideToolAction(call.name, classifyToolAction(call.name, validation.value, actionContext), ctx.limits, site);
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
+    }
+    // Your step: the call never runs. The card has only Continue; the run waits until the user did the step.
+    if (decision === 'yourStep') {
+      const step = yourStepOf(call.name, validation.value, actionContext) ?? 'permission';
+      const continued = await ctx.askConfirmation({
+        kind: `your_step_${step}`,
+        toolName: call.name,
+        title: `Your turn: ${YOUR_STEP_WHAT[step]} on the page, then press Continue.`,
+        detail: '',
+        ...(ctx.pageContext.url ? { pageUrl: ctx.pageContext.url } : {})
+      });
+      return continued
+        ? errorResult(YOUR_STEP_DONE_MESSAGE, 'You did this step', false)
+        : errorResult(TOOL_DECLINED_MESSAGE, TOOL_DECLINED_MESSAGE);
     }
     const writeDecision: ToolWriteDecision = decision;
     // The page can change while a card is open: check the site again once the user allows, for every card.

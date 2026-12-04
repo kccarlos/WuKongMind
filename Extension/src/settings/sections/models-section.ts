@@ -2,7 +2,7 @@
 // Placed BEFORE Providers in DOM so first provider/model labels resolve to Agent role controls.
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
-import { getCuratedModels } from '@/services/ai/model-catalog';
+import { getCuratedModels, pickDefaultModel } from '@/services/ai/model-catalog';
 import { t } from '@/shared/locales/i18n';
 import type { FavoriteModel, ModelSelection, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
 import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
@@ -218,15 +218,12 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     if (!isProviderId(pid)) {
       return null;
     }
-    const modelId = modelInput.value.trim() || PROVIDER_DEFAULTS[pid].defaultModel;
-    return { providerId: pid, modelId };
+    const modelId = modelInput.value.trim() || pickDefaultModel(pid, ctx.getDiscoveredModels(pid));
+    return modelId ? { providerId: pid, modelId } : null;
   };
 
   const readRolesPatch = (): SyncRolesConfig => {
-    const summarySel = readSelection(summaryRow.providerSelect, summaryRow.modelInput) ?? {
-      providerId: 'openrouter',
-      modelId: PROVIDER_DEFAULTS.openrouter.defaultModel
-    };
+    const summarySel = readSelection(summaryRow.providerSelect, summaryRow.modelInput) ?? ctx.getConfig().roles.summary;
     const agentSel = readSelection(agentRow.providerSelect, agentRow.modelInput);
     const scriptsSel = scriptsRow.providerSelect.value ? readSelection(scriptsRow.providerSelect, scriptsRow.modelInput) : null;
 
@@ -361,7 +358,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     if (!pid) {
       agentRow.modelInput.value = '';
     } else if (isProviderId(pid) && !agentRow.modelInput.value.trim()) {
-      agentRow.modelInput.value = PROVIDER_DEFAULTS[pid].defaultModel;
+      agentRow.modelInput.value = pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '';
     }
   });
 
@@ -369,7 +366,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     const pid = summaryRow.providerSelect.value;
     populateDatalist(summaryRow.datalist, pid);
     if (isProviderId(pid) && !summaryRow.modelInput.value.trim()) {
-      summaryRow.modelInput.value = PROVIDER_DEFAULTS[pid].defaultModel;
+      summaryRow.modelInput.value = pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '';
     }
   });
 
@@ -379,7 +376,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     if (!pid) {
       scriptsRow.modelInput.value = '';
     } else if (isProviderId(pid) && !scriptsRow.modelInput.value.trim()) {
-      scriptsRow.modelInput.value = PROVIDER_DEFAULTS[pid].defaultModel;
+      scriptsRow.modelInput.value = pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '';
     }
   });
 
