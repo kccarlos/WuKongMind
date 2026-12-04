@@ -491,13 +491,16 @@ function fieldText(el: Element): string {
 // Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
 let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
 
-// Hidden, or drawn so nobody sees it: the sr-only / visually-hidden pattern (clipped to nothing, a 1px box, moved off
-// screen, indented away, zero font size, transparent text), judged by style or by a class name such as `sr-only`,
-// `visually-hidden` or a prefixed form (`govuk-visually-hidden`, `u-sr-only`).
+// Hidden, or clipped so nobody sees it: the sr-only / visually-hidden pattern (clipped to nothing, a 1px box, moved off
+// screen, indented away), judged by style or by a class name such as `sr-only`, `visually-hidden` or a prefixed form
+// (`govuk-visually-hidden`, `u-sr-only`), but not Tailwind's `not-sr-only`. Text drawn at size 0 or in a transparent
+// colour is left out by visibleSeparatorText instead.
 function isVisuallyHidden(el: Element, win: Window | null): boolean {
   if (
     isHiddenBySelf(el, win)
-    || /(?:^|\s)(?:[\w-]*-)?(?:sr-only|visually-?hidden|screen-reader-text)(?=\s|$)/i.test(el.getAttribute('class') ?? '')
+    || /(?:^|\s)(?!not-sr-only(?:\s|$))(?:[\w-]*-)?(?:sr-only|visually-?hidden|screen-reader-text)(?=\s|$)/i.test(
+      el.getAttribute('class') ?? ''
+    )
   ) {
     return true;
   }
@@ -509,9 +512,7 @@ function isVisuallyHidden(el: Element, win: Window | null): boolean {
   const rect = /^rect\(\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)/.exec(style.clip ?? '');
   const placed = style.position === 'absolute' || style.position === 'fixed';
   return (
-    px(style.fontSize) === 0
-    || px(style.textIndent) <= -999
-    || /^transparent$|^rgba\(.*,\s*0\)$/.test(style.color ?? '')
+    px(style.textIndent) <= -999
     || (placed
       && (Boolean(rect && (Number(rect[3]) <= Number(rect[1]) || Number(rect[2]) <= Number(rect[4])))
         || /^inset\((?:50|100)%\)$/.test(style.clipPath ?? '')
@@ -521,23 +522,70 @@ function isVisuallyHidden(el: Element, win: Window | null): boolean {
   );
 }
 
-// Text an element shows, without the title and description of an inline SVG icon.
-function visibleSeparatorText(node: Node): string {
+// Text drawn at font size 0, or in a transparent colour that no `background-clip: text` background image fills.
+function isTextUndrawn(el: Element, win: Window | null): boolean {
+  const style = getComputedStyleSafe(el, win);
+  if (!style) {
+    return false;
+  }
+  const clip = `${style.backgroundClip ?? ''} ${style.getPropertyValue('-webkit-background-clip')}`;
+  const filled = /\btext\b/.test(clip) && (style.backgroundImage || 'none') !== 'none';
+  return Number.parseFloat(style.fontSize) === 0 || (/^transparent$|^rgba\(.*,\s*0\)$/.test(style.color ?? '') && !filled);
+}
+
+// Text an element draws: without text at size 0 or in a transparent colour (judged on each text's own parent, so a
+// font-size 0 whitespace-hack wrapper around visible text still shows it), and without an inline SVG icon's title.
+function visibleSeparatorText(node: Node, win: Window | null): string {
   if (node.nodeType === 3) {
-    return node.textContent ?? '';
+    const text = node.textContent ?? '';
+    return text.trim() && node.parentElement && isTextUndrawn(node.parentElement, win) ? '' : text;
   }
   const el = node as Element;
   if (el.namespaceURI === 'http://www.w3.org/2000/svg' && ['title', 'desc'].includes(el.localName)) {
     return '';
   }
-  return Array.from(node.childNodes, visibleSeparatorText).join('');
+  return Array.from(node.childNodes, child => visibleSeparatorText(child, win)).join('');
 }
 
-// Sits between code boxes without ending their run: a hidden input, a label for one of the run's boxes, or an element
-// holding no form control whose visible text is at most 2 characters or has no letters or digits (a dash, a slash, a
-// row of dots, an icon, an empty spacer), or is hidden or screen-reader-only. A visible label for no box, or for a field
-// outside the run, or other visible text longer than that ends the run.
-function isCodeBoxSeparator(el: Element): boolean {
+// What one sibling in a row of code boxes holds: its box (itself, the only child of a wrapper, or the only visible
+// control of a label that wraps it with its text, directly or inside one more element), or else its label (itself or
+// a wrapper's only child).
+function codeBoxIn(peer: Element | null, wrapped: boolean): HTMLInputElement | null {
+  if (!wrapped || !peer) {
+    return isCodeBox(peer) ? peer : null;
+  }
+  if (peer.childElementCount === 1 && isCodeBox(peer.firstElementChild)) {
+    return peer.firstElementChild;
+  }
+  if (peer.tagName !== 'LABEL') {
+    return null;
+  }
+  const controls = Array.from(peer.querySelectorAll('input, select, textarea, button')).filter(
+    control => (control as HTMLInputElement).type !== 'hidden'
+  );
+  const only = controls.length === 1 ? (controls[0] ?? null) : null;
+  return isCodeBox(only) && (only.parentElement === peer || only.parentElement?.parentElement === peer) ? only : null;
+}
+
+function labelIn(peer: Element): HTMLLabelElement | null {
+  const el = peer.tagName === 'LABEL' || peer.childElementCount !== 1 ? peer : (peer.firstElementChild as Element);
+  return el.tagName === 'LABEL' ? (el as HTMLLabelElement) : null;
+}
+
+// A label's text with digits and spacing removed, so "Digit 1" and "Digit 2" share one key.
+function labelKey(label: HTMLLabelElement): string {
+  return (label.textContent ?? '')
+    .replace(/[\d\s]+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+// Sits between code boxes without ending their run: a hidden input, a label for one of the row's boxes (by `for` or
+// by aria-labelledby, on it or on an element inside it), or an element holding no form control whose drawn text is at
+// most 2 characters or has no letters or digits (a dash, a slash, a row of dots, an icon, an empty spacer), or is hidden
+// or screen-reader-only. A visible label for a field outside the run, or other visible text longer than that, ends the
+// run; a visible label for no field is judged with the other labels of its run (judgeCodeBoxSegment).
+function isCodeBoxSeparator(el: Element, labelledBy: Set<string>): boolean {
   if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden') {
     return true;
   }
@@ -547,43 +595,96 @@ function isCodeBoxSeparator(el: Element): boolean {
   if (el.querySelector('input, select, textarea, button, [contenteditable]')) {
     return false;
   }
-  const control = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  const control = labelIn(el)?.control ?? null;
   const parent = el.parentElement;
   if (isCodeBox(control) && parent && (control.parentElement === parent || control.parentElement?.parentElement === parent)) {
     return true;
   }
-  const text = visibleSeparatorText(el).trim();
-  return text.length <= 2 || !/[\p{L}\p{N}]/u.test(text) || isVisuallyHidden(el, el.ownerDocument.defaultView);
+  if (labelledBy.size > 0 && [el, ...Array.from(el.querySelectorAll('[id]'))].some(node => labelledBy.has(node.id))) {
+    return true;
+  }
+  const raw = (el.textContent ?? '').trim();
+  if (raw.length <= 2 || !/[\p{L}\p{N}]/u.test(raw)) {
+    return true;
+  }
+  const win = el.ownerDocument.defaultView;
+  const text = visibleSeparatorText(el, win).trim();
+  return text.length <= 2 || !/[\p{L}\p{N}]/u.test(text) || isVisuallyHidden(el, win);
 }
 
-// Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers, with
-// separators allowed between them) hold one code when any box is numeric or sensitive, or when there are four or
-// more of them: the whole run is masked. Another form control or real content ends the run.
-// shortcut: boxes nested deeper than one wrapper are not grouped; upgrade if sites nest them deeper.
+// Judges one stretch of a row between real run enders: its boxes and the keys of its visible labels for no field. A
+// label key is per-box ("Digit 1" ... "Digit 6") when it appears at least twice and once for every gap between the
+// stretch's boxes; those labels join the run, and any other label ends it (a lone "Quantity", or two "Initial N"
+// labels over four boxes). Records each run's verdict and returns whether `el` is in a masked run.
+function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInputElement): boolean {
+  const boxes = segment.filter(item => typeof item !== 'string').length;
+  const counts = new Map<string, number>();
+  for (const item of segment) {
+    if (typeof item === 'string') {
+      counts.set(item, (counts.get(item) ?? 0) + 1);
+    }
+  }
+  const perBox = (key: string): boolean => Boolean(key) && (counts.get(key) ?? 0) >= Math.max(2, boxes - 1);
+  let verdict = false;
+  let run: HTMLInputElement[] = [];
+  for (const item of [...segment, '']) {
+    if (typeof item !== 'string') {
+      run.push(item);
+      continue;
+    }
+    if (perBox(item)) {
+      continue;
+    }
+    const code = run.length >= 4 || (run.length >= 2 && run.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box))));
+    for (const box of run) {
+      codeBoxVerdicts?.set(box, code);
+      verdict ||= box === el && code;
+    }
+    run = [];
+  }
+  return verdict;
+}
+
+// Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers or the
+// only control of consecutive wrapping labels, with separators allowed between them) hold one code when any box is
+// numeric or sensitive, or when there are four or more of them: the whole run is masked. Another form control or real
+// content ends the run.
+// shortcut: boxes nested deeper than one wrapper (or a label and one element) are not grouped; upgrade if sites nest
+// them deeper.
 function isInCodeBoxGroup(el: HTMLInputElement): boolean {
   const cached = codeBoxVerdicts?.get(el);
   if (cached !== undefined) {
     return cached;
   }
-  const wrapped = el.parentElement?.childElementCount === 1;
-  const peers = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? []);
+  const outer = el.parentElement?.parentElement;
+  const wrapper =
+    outer?.tagName === 'LABEL' && codeBoxIn(outer, true) === el
+      ? outer
+      : el.parentElement && codeBoxIn(el.parentElement, true) === el
+        ? el.parentElement
+        : null;
+  const peers = Array.from((wrapper ? wrapper.parentElement : el.parentElement)?.children ?? []);
+  const labelledBy = new Set(
+    peers.flatMap(peer => (codeBoxIn(peer, Boolean(wrapper))?.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean))
+  );
   let verdict = false;
-  let run: HTMLInputElement[] = [];
+  let segment: (HTMLInputElement | string)[] = [];
   for (const peer of [...peers, null]) {
-    const box = wrapped ? (peer?.childElementCount === 1 ? peer.firstElementChild : null) : peer;
-    if (isCodeBox(box)) {
-      run.push(box);
+    const box = codeBoxIn(peer, Boolean(wrapper));
+    if (box) {
+      segment.push(box);
       continue;
     }
-    if (peer && isCodeBoxSeparator(peer)) {
+    if (peer && isCodeBoxSeparator(peer, labelledBy)) {
       continue;
     }
-    const code = run.length >= 4 || (run.length >= 2 && run.some(item => isNumericField(item) || isSensitiveFieldText(fieldText(item))));
-    for (const item of run) {
-      codeBoxVerdicts?.set(item, code);
-      verdict ||= item === el && code;
+    const label = peer ? labelIn(peer) : null;
+    if (label && !label.control) {
+      segment.push(labelKey(label));
+      continue;
     }
-    run = [];
+    verdict = judgeCodeBoxSegment(segment, el) || verdict;
+    segment = [];
   }
   return verdict;
 }
