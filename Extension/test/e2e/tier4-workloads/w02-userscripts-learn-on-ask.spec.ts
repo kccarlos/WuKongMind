@@ -633,8 +633,11 @@ test.describe('Tier 4 — Real-World Workloads (Part 2: Userscripts & Learn-on-A
         .getByRole('button', { name: /^run$|execute|run trial/i })
         .first()
         .click();
-      await expect(sp.locator('body')).toContainText('Prompt Caching Benchmarks in Production', { timeout: 10_000 });
-      await expect(sp.locator('body')).toContainText('alice');
+      // Scope to the dialog: the chat transcript behind it already contains these strings, so a body-wide
+      // wait passes before the trial (and its audit write) has finished.
+      const trialDialog = sp.getByTestId('tool-trial-dialog');
+      await expect(trialDialog).toContainText('Prompt Caching Benchmarks in Production', { timeout: 10_000 });
+      await expect(trialDialog).toContainText('alice');
 
       const auditRes = await harness.sendMessage<SwResponse<{ entries: Array<{ kind?: string }> }>>('getAuditLog', { limit: 50 }, sp);
       expect((auditRes.data?.entries ?? []).some(e => e.kind === 'toolTrial')).toBe(true);
