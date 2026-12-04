@@ -29,6 +29,8 @@ export interface HistoryViewCallbacks {
   readonly onUnfollowTopic: (topic: WatchedTopic) => Promise<void> | void;
   readonly getCurrentHost?: () => string;
   readonly onReportAnswer?: (target: OutputReportTarget) => void;
+  /** Runs a switch back to the chat view (a cross-fade); default runs it at once. */
+  readonly changeView?: (update: () => void) => void;
 }
 
 export interface HistoryViewHandle {
@@ -209,8 +211,10 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
             at: convo.updatedAt,
             status: t('sidepanel.history.statusMessages', { count: String(convo.messages.length) }),
             open: () => {
-              close();
-              callbacks.onOpenConversation(convo);
+              changeView(() => {
+                closeNow();
+                callbacks.onOpenConversation(convo);
+              });
             },
             remove: () => callbacks.onDeleteConversation(convo),
             deleteLabel: `${t('common.delete')} ${title}`
@@ -481,12 +485,19 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     container.replaceChildren(frag);
   };
 
-  const close = (): void => {
+  const changeView = callbacks.changeView ?? ((update: () => void) => update());
+
+  const closeNow = (): void => {
+    if (container.hidden) {
+      return;
+    }
     selectedAnswer = null;
     container.hidden = true;
     container.replaceChildren();
     callbacks.onClose();
   };
+
+  const close = (): void => changeView(closeNow);
 
   return {
     element: container,

@@ -86,6 +86,7 @@ import { mountConfirmationCard } from './views/ConfirmationCard';
 import { getProviderDisplayName, mountConsentDialog } from './views/ConsentDialog';
 import { mountDeveloperWireModal, mountSiteInspectorView, mountTaskExportDialog, mountToolTrialDialog } from './views/DeveloperViews';
 import { mountHistoryView } from './views/HistoryView';
+import { changeView } from './view-motion';
 import { mountReportDialog } from './views/ReportDialog';
 import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
 import { filterScriptsForPage, mountThisPagePopover } from './views/ThisPagePopover';
@@ -275,6 +276,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // Locate core DOM anchors.
   const goldRingEl = doc.getElementById('gold-ring') ?? doc.createElement('span');
+  // The whole panel: the view that fades in when a drawer closes back to the chat.
+  const appEl = doc.getElementById('app');
   const conversationListEl = doc.getElementById('conversation-list') ?? doc.createElement('section');
   const conversationListAnchor = doc.createComment('wk-conversation-list-anchor');
   const detachConversationList = (): void => {
@@ -865,6 +868,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   });
 
   const siteInspectorView = mountSiteInspectorView(siteInspectorDrawerEl, {
+    changeView: update => changeView(doc, update, () => appEl),
     onClose: () => {
       composer.input.focus();
     },
@@ -892,7 +896,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       chromeApi
     );
     if (res.success && res.data) {
-      siteInspectorView.open(res.data);
+      const snapshot = res.data;
+      changeView(doc, () => siteInspectorView.open(snapshot), () => siteInspectorDrawerEl);
     }
   };
 
@@ -953,6 +958,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // HistoryView & deferred 8s Undo deletion for Saved Answers / Conversations
   const historyView = mountHistoryView(historyDrawerEl, {
+    changeView: update => changeView(doc, update, () => appEl),
     getCurrentHost: () => pageContext?.host ?? '',
     onClose: () => {
       restoreConversationList();
@@ -1681,7 +1687,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
 
-  const closeEmbeddedSettings = (): void => {
+  const closeEmbeddedSettings = (): void => changeView(doc, closeEmbeddedSettingsNow, () => appEl);
+
+  const closeEmbeddedSettingsNow = (): void => {
+    if (settingsDrawerEl.hidden) {
+      return;
+    }
     if (settingsIframe) {
       settingsIframe.removeAttribute('src');
       settingsIframe = null;
@@ -1695,7 +1706,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     void refreshState();
   };
 
-  const openEmbeddedSettings = (section?: string): void => {
+  const openEmbeddedSettings = (section?: string): void =>
+    changeView(doc, () => openEmbeddedSettingsNow(section), () => settingsDrawerEl);
+
+  const openEmbeddedSettingsNow = (section?: string): void => {
     const frag = doc.createDocumentFragment();
 
     const header = doc.createElement('div');
@@ -1889,15 +1903,17 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
       watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
-      detachConversationList();
-      historyView.open(
-        {
-          savedAnswers: savedAnswersCache,
-          conversations: conversationsCache,
-          watched: watchedCache
-        },
-        'saved'
-      );
+      changeView(doc, () => {
+        detachConversationList();
+        historyView.open(
+          {
+            savedAnswers: savedAnswersCache,
+            conversations: conversationsCache,
+            watched: watchedCache
+          },
+          'saved'
+        );
+      }, () => historyDrawerEl);
     })();
   };
 

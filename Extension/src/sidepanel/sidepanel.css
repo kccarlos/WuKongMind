@@ -1371,6 +1371,68 @@
     display: none;
   }
 
+  /* View and popover motion */
+  /* A main view switch (chat, History/Activity, Site Inspector, Settings) fades the incoming view in from
+     view-motion.ts, honouring Reduce Motion there. */
+
+  /* Popovers grow from the control that opened them: header menus downward, composer menus upward. */
+  .wk-this-page-popover {
+    transform-origin: top left;
+  }
+
+  .wk-overflow-menu {
+    transform-origin: top right;
+  }
+
+  .wk-command-menu {
+    transform-origin: bottom center;
+  }
+
+  .wk-model-popover {
+    transform-origin: bottom left;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Popovers, menus and dialogs fade and scale in on open and fade out on close. Opacity and scale only, so the
+       menu is laid out and clickable from the first frame. */
+    [popover],
+    dialog,
+    dialog::backdrop {
+      transition:
+        opacity var(--motion-fast) var(--motion-ease-out),
+        scale var(--motion-fast) var(--motion-ease-out),
+        overlay var(--motion-fast) allow-discrete,
+        display var(--motion-fast) allow-discrete;
+    }
+
+    [popover]:not(:popover-open, [data-fallback-open="true"]),
+    dialog:not([open]) {
+      opacity: 0;
+      scale: 0.97;
+    }
+
+    dialog::backdrop {
+      opacity: 0;
+    }
+
+    dialog[open]::backdrop {
+      opacity: 1;
+    }
+
+    @starting-style {
+      [popover]:popover-open,
+      dialog[open] {
+        opacity: 0;
+        scale: 0.97;
+      }
+
+      dialog[open]::backdrop {
+        opacity: 0;
+      }
+    }
+  }
+  /* End view and popover motion */
+
   @media (prefers-reduced-motion: reduce) {
     .wk-header-seal-btn,
     .wk-suggestion-chip,
