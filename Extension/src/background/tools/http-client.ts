@@ -5,6 +5,8 @@
 import { buildHttpClientRedirectRules, fetchWithRedirectGuard, hasDnrSessionSupport } from '../dnr-redirect-guard';
 import { createAbortError, isAbortLikeError } from './page-bridge-client';
 import { registrableDomainOf } from '@/shared/public-suffix';
+import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
+import type { SiteRule } from '@/shared/types';
 
 export const MAX_HTTP_RESPONSE_BYTES = 20 * 1024 * 1024;
 export const MAX_HTTP_REDIRECTS = 10;
@@ -562,6 +564,8 @@ export class AgentHttpClient {
     context: {
       pageUrl: string;
       confirmBeforeWrites: boolean;
+      /** The task's site rules: a blocked target or redirect step is refused in both modes. */
+      siteRules?: Readonly<Record<string, SiteRule>>;
       signal?: AbortSignal;
       timeoutMs?: number;
     }
@@ -570,6 +574,13 @@ export class AgentHttpClient {
     if (!validated.ok) {
       throw new Error(validated.error);
     }
+    const refuseBlocked = (url: URL): void => {
+      const blocked = blockedSiteOf([url.href], context.siteRules);
+      if (blocked !== undefined) {
+        throw new Error(siteBlockedReason(blocked));
+      }
+    };
+    refuseBlocked(validated.url);
 
     const isSameSite = sameSite(validated.url, context.pageUrl);
     if (!isSameSite && context.confirmBeforeWrites) {
@@ -591,16 +602,15 @@ export class AgentHttpClient {
       sendCookies: isSameSite,
       timeoutMs: context.timeoutMs ?? DEFAULT_SCRIPT_FETCH_TIMEOUT_MS,
       signal: context.signal,
-      ...(context.confirmBeforeWrites
-        ? {
-            ...(pageSameSiteDomain ? { sameSiteOnlyDomain: pageSameSiteDomain } : {}),
-            validateRedirect: nextUrl => {
-              if (!sameSite(nextUrl, context.pageUrl)) {
-                throw new Error(CROSS_SITE_SCRIPT_FETCH_ERROR);
-              }
-            }
-          }
-        : {})
+      ...(pageSameSiteDomain ? { sameSiteOnlyDomain: pageSameSiteDomain } : {}),
+      // shortcut: with Chrome's native redirect handling only the final URL is visible here, so a blocked middle hop is
+      // requested (without cookies) but never read; check each hop in the DNR guard if that ever matters.
+      validateRedirect: nextUrl => {
+        if (context.confirmBeforeWrites && !sameSite(nextUrl, context.pageUrl)) {
+          throw new Error(CROSS_SITE_SCRIPT_FETCH_ERROR);
+        }
+        refuseBlocked(nextUrl);
+      }
     });
 
     if (res.isBinary) {

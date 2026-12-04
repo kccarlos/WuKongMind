@@ -234,6 +234,7 @@ function createBridgeTestHarness(options?: {
   const voiceEvents: VoiceRuntimeEvent[] = [];
   const broadcasts: unknown[] = [];
   const tabsCreated: Array<{ url: string }> = [];
+  const pageReads: number[] = [];
 
   const ext = registerM5VoiceExtensions({
     chrome: {
@@ -256,6 +257,7 @@ function createBridgeTestHarness(options?: {
                   return { success: true, data: { ready: true } };
                 }
                 if (action === 'pageBridge.readPage') {
+                  pageReads.push(_tabId);
                   return { success: true, data: { content: options.pageBridgeReadPageContent } };
                 }
                 return { success: false, error: 'Unsupported test message' };
@@ -313,6 +315,7 @@ function createBridgeTestHarness(options?: {
     voiceEvents,
     broadcasts,
     tabsCreated,
+    pageReads,
     tasks,
     taskSettledResolvers,
     taskService,
@@ -850,6 +853,47 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     expect(unknownRes.spokenResult).toContain(`sid=${REDACTED_COOKIE_MARKER}`);
     expect(unknownRes.spokenResult).not.toContain('AIzaSySECRET_PROBE_12345');
     expect(unknownRes.spokenResult).not.toContain('forum-title-cookie-555');
+
+    ext.dispose();
+  });
+
+  it('applies Block site rules to voice: the dispatch route, browse_open cards and the page-text fallback', async () => {
+    const siteRules = { 'blocked.test': 'block' } as const;
+    const config = makeBaseConfig({ safety: { ...DEFAULT_SYNC_SAFETY_CONFIG, siteRules: { ...siteRules } } });
+    const { registry, taskService, ext, sites, pageReads } = createBridgeTestHarness({
+      config,
+      pageBridgeReadPageContent: 'Private page text',
+      resolvePageContext: async () => makePageContext({ url: 'https://mail.blocked.test/inbox', host: 'mail.blocked.test' })
+    });
+
+    // 1. The route passes the stored rules, so a voice tool on a blocked page is refused.
+    const routed = (await ext.messageRoutes.voiceDispatchTool?.(
+      { action: 'voiceDispatchTool', payload: { sessionId: 's-block', callId: 'c1', tabId: 42, name: 'read_page', args: {} } } as never,
+      {} as chrome.runtime.MessageSender
+    )) as { isError: boolean; spokenResult: string };
+    expect(routed.isError).toBe(true);
+    expect(routed.spokenResult).toMatch(/blocked the agent on blocked\.test/);
+
+    // 2. browse_open refuses a search card that points to a blocked site.
+    const ctx = {
+      sessionId: 's-cards',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry,
+      siteRules
+    };
+    vi.mocked(sites.searchForum).mockResolvedValueOnce({ items: [{ id: '7', title: 'Inbox', url: 'https://blocked.test/t/7' }] } as never);
+    await registry.dispatchVoice('search_forum', { query: 'inbox' }, ctx);
+    const opened = await registry.dispatchVoice('browse_open', { card: 1 }, ctx);
+    expect(opened.isError).toBe(true);
+    expect(opened.spokenResult).toMatch(/blocked\.test/);
+
+    // 3. The page-text fallback never reads a blocked page, even when reached without the dispatch check.
+    const blockedPage = makePageContext({ url: 'https://blocked.test/a', host: 'blocked.test', topicId: undefined, kind: 'ordinaryPage' });
+    await registry.get('summarize_topic')?.executeVoice?.({}, { ...ctx, pageContext: blockedPage });
+    expect(pageReads).toEqual([]);
 
     ext.dispose();
   });

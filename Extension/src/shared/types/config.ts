@@ -62,6 +62,12 @@ export type AgentMode = 'ask' | 'auto';
 /** Per-site rule, keyed by registrable domain. Allow: changes on the site go ahead. Ask: they ask first. Block: no access. */
 export type SiteRule = 'allow' | 'ask' | 'block';
 
+/**
+ * Most site rules kept. 30 rules of registrable domains up to about 38 characters fit the 2048-byte safety sync item
+ * next to the other safety settings; a save that still does not fit fails with the visible "not saved" error.
+ */
+export const MAX_SITE_RULES = 30;
+
 export interface SyncSafetyConfig {
   agentMode: AgentMode;
   siteRules: Record<string, SiteRule>;

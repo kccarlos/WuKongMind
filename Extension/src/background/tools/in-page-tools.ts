@@ -358,6 +358,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
           taskId: ctx.taskId,
           pageUrl: tabUrl,
           confirmBeforeWrites: ctx.limits.agentMode !== 'auto',
+          siteRules: ctx.limits.siteRules,
           shareCookieValues: ctx.limits.agentShareCookieValues,
           workspace: ctx.workspace,
           httpClient,

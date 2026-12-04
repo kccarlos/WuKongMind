@@ -114,4 +114,27 @@ test.describe('F23 — Site rules (Allow / Ask / Block)', () => {
       await harness.close();
     }
   });
+
+  test('T1-F23-04: Settings shows the site a rule applies to and refuses a public suffix', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const settings = await harness.openSettings({ section: 'sites' });
+      const rules = settings.getByTestId('site-rules');
+      const input = rules.getByRole('textbox');
+
+      await input.fill('https://mail.google.com/inbox');
+      await expect(rules.getByTestId('site-rule-key')).toHaveText('Applies to all of google.com.');
+
+      await input.fill('github.io');
+      await settings.getByTestId('site-rule-add').click();
+      await expect(rules.getByRole('alert')).toContainText('github.io is shared by many sites');
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+      await expect(rules.getByTestId('site-rule-row')).toHaveCount(0);
+      expect(await readSiteRules(harness)).toEqual({});
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });

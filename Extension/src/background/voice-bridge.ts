@@ -43,6 +43,7 @@ import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
 import { redactUrlQuerySecrets } from '@/shared/safety/audit';
 import { needsTermsAcceptance } from '@/shared/safety/terms';
 import { formatListShape, formatPostBlock } from '@/shared/sites/shapes';
+import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
 import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
 import type {
   BroadcastEvent,
@@ -884,6 +885,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         forumContextLimit: config.safety.forumContextLimit,
         summaryBatchLimit: config.safety.summaryBatchLimit,
         agentMode: config.safety.agentMode,
+        siteRules: { ...config.safety.siteRules },
         agentSaveScriptsWithoutAsking: config.safety.agentSaveScriptsWithoutAsking,
         agentShareCookieValues: config.safety.agentShareCookieValues,
         agentPageToolsEnabled: config.safety.agentPageToolsEnabled,
@@ -955,7 +957,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
             if (!args.topic_id && !args.url && !args.path && !args.text) {
               if (voiceCtx.pageContext.topicId) {
                 normalizedArgs = { topic_id: voiceCtx.pageContext.topicId };
-              } else if (voiceCtx.tabId !== undefined) {
+              } else if (voiceCtx.tabId !== undefined && blockedSiteOf([voiceCtx.pageContext.url], voiceCtx.siteRules) === undefined) {
                 try {
                   const pageRead = await sendPageBridgeMessage<ReadPageResult>(
                     voiceCtx.tabId,
@@ -963,7 +965,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
                     resolveChromeToolsApi(api),
                     voiceCtx.signal
                   );
-                  if (pageRead.content.trim()) {
+                  if (pageRead.content.trim() && blockedSiteOf([pageRead.url ?? ''], voiceCtx.siteRules) === undefined) {
                     const safePageText = await scrubTextSecretsAndCookies(
                       pageRead.content,
                       [voiceCtx.pageContext.url, voiceCtx.pageContext.host],
@@ -1477,6 +1479,10 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         }
         topicId = item.id ?? '';
         targetUrl = item.url;
+        const blocked = blockedSiteOf([targetUrl ?? ''], voiceCtx.siteRules);
+        if (blocked !== undefined) {
+          return { spokenResult: siteBlockedReason(blocked), scheduling: 'WHEN_IDLE', isError: true };
+        }
       }
 
       const fetchFacts = (tabId: number, keys: Parameters<typeof fetchTabPageFacts>[1]) =>
@@ -2063,8 +2069,10 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       const args = isRecord(payload.args) ? payload.args : {};
       const pageContext = await deps.resolvePageContext(payload.tabId);
       const controller = new AbortController();
+      const { siteRules } = (await deps.configStore.loadConfig()).safety;
 
       const out = await deps.toolRegistry.dispatchVoice(payload.name, args, {
+        siteRules,
         sessionId,
         callId,
         tabId: payload.tabId,

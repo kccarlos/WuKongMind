@@ -5,8 +5,8 @@
 
 import { t } from '@/shared/locales/i18n';
 import { listGrantedSiteOrigins, OPTIONAL_HOST_PATTERNS, revokeHostPermission } from '@/shared/permissions';
-import { siteRuleKey } from '@/shared/tools/action-class';
-import type { PublicConfigSnapshot, SiteRule, SiteToolState, WatchedTopic } from '@/shared/types';
+import { siteRuleKey, storedSiteRuleKey } from '@/shared/tools/action-class';
+import { MAX_SITE_RULES, type PublicConfigSnapshot, type SiteRule, type SiteToolState, type WatchedTopic } from '@/shared/types';
 import type { SettingsContext, SettingsSectionHandle } from '../types';
 
 const SITE_RULES: readonly SiteRule[] = ['allow', 'ask', 'block'];
@@ -91,11 +91,18 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
   addBtn.className = 'wk-btn wk-btn-secondary';
   addBtn.setAttribute('data-testid', 'site-rule-add');
   addRow.append(addInput, addSelect, addBtn);
+  // The site a typed rule will apply to, shown before saving.
+  const keyHint = doc.createElement('p');
+  keyHint.className = 'wk-field-hint';
+  keyHint.id = 'wk-site-rule-key';
+  keyHint.setAttribute('data-testid', 'site-rule-key');
+  keyHint.setAttribute('aria-live', 'polite');
+  addInput.setAttribute('aria-describedby', keyHint.id);
   const rulesAlert = doc.createElement('p');
   rulesAlert.className = 'wk-field-error';
   rulesAlert.setAttribute('role', 'alert');
   rulesAlert.hidden = true;
-  rulesFieldset.append(rulesLegend, rulesHint, rulesList, addRow, rulesAlert);
+  rulesFieldset.append(rulesLegend, rulesHint, rulesList, addRow, keyHint, rulesAlert);
   section.appendChild(rulesFieldset);
 
   // Granted origins list
@@ -150,9 +157,11 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
     return res.success;
   };
 
+  // Handlers read the rules saved now, not those the list was drawn from.
+  const savedRules = (): Record<string, SiteRule> => ctx.getConfig().safety.siteRules ?? {};
+
   const renderRules = (): void => {
-    const current = ctx.getConfig().safety.siteRules ?? {};
-    const rows = Object.entries(current).map(([site, rule]) => {
+    const rows = Object.entries(savedRules()).map(([site, rule]) => {
       const li = doc.createElement('li');
       li.className = 'wk-list-row';
       li.setAttribute('data-testid', 'site-rule-row');
@@ -166,7 +175,7 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
       const select = makeRuleSelect(rule);
       select.setAttribute('aria-label', `${t('settings.sites.ruleFor')} ${site}`);
       select.addEventListener('change', () => {
-        void saveRules({ ...current, [site]: select.value as SiteRule });
+        void saveRules({ ...savedRules(), [site]: select.value as SiteRule });
       });
       const removeBtn = doc.createElement('button');
       removeBtn.type = 'button';
@@ -174,7 +183,7 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
       removeBtn.setAttribute('aria-label', `${t('settings.sites.ruleRemove')} ${site}`);
       removeBtn.textContent = t('settings.sites.ruleRemove');
       removeBtn.addEventListener('click', () => {
-        const { [site]: _removed, ...rest } = current;
+        const { [site]: _removed, ...rest } = savedRules();
         void saveRules(rest);
       });
       actions.append(select, removeBtn);
@@ -191,16 +200,38 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
     rulesList.replaceChildren(...rows);
   };
 
-  addBtn.addEventListener('click', () => {
-    const site = siteRuleKey(addInput.value);
-    addInput.setAttribute('aria-invalid', String(!site));
+  // '' when the input names no site; otherwise why it cannot be added, or '' for a site that can.
+  const ruleInputError = (typed: string, site: string): string => {
+    if (!siteRuleKey(typed)) {
+      return t('settings.sites.ruleInvalid');
+    }
     if (!site) {
-      showRulesAlert(t('settings.sites.ruleInvalid'));
+      return t('settings.sites.rulePublicSuffix', { site: siteRuleKey(typed) });
+    }
+    const rules = savedRules();
+    return !Object.hasOwn(rules, site) && Object.keys(rules).length >= MAX_SITE_RULES
+      ? t('settings.sites.ruleLimit', { max: MAX_SITE_RULES })
+      : '';
+  };
+
+  const updateKeyHint = (): void => {
+    const site = storedSiteRuleKey(addInput.value);
+    keyHint.textContent = site ? t('settings.sites.ruleAppliesTo', { site }) : '';
+  };
+  addInput.addEventListener('input', updateKeyHint);
+
+  addBtn.addEventListener('click', () => {
+    const site = storedSiteRuleKey(addInput.value);
+    const error = ruleInputError(addInput.value, site);
+    addInput.setAttribute('aria-invalid', String(Boolean(error)));
+    if (error) {
+      showRulesAlert(error);
       return;
     }
     void (async () => {
-      if (await saveRules({ ...(ctx.getConfig().safety.siteRules ?? {}), [site]: addSelect.value as SiteRule })) {
+      if (await saveRules({ ...savedRules(), [site]: addSelect.value as SiteRule })) {
         addInput.value = '';
+        updateKeyHint();
       }
     })();
   });
@@ -454,6 +485,7 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
       option.textContent = t(`siteRule.${option.value}`);
     }
     addBtn.textContent = t('settings.sites.ruleAdd');
+    updateKeyHint();
     renderRules();
     if (!sitesAlert.hidden) {
       sitesAlert.textContent = t('settings.sites.allSitesDenied');

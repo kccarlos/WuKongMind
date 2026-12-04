@@ -35,7 +35,7 @@ import type {
   VoiceEyesFree,
   VoiceProviderId
 } from '@/shared/types';
-import { siteRuleKey } from '@/shared/tools/action-class';
+import { storedSiteRuleKey, stricterSiteRule } from '@/shared/tools/action-class';
 import {
   CONFIG_LIMIT_RANGES,
   DEFAULT_LOCAL_FLAGS_STATE,
@@ -44,6 +44,7 @@ import {
   DEFAULT_SYNC_SAFETY_CONFIG,
   DEFAULT_SYNC_VOICE_CONFIG,
   LOCAL_STORAGE_KEYS,
+  MAX_SITE_RULES,
   PROVIDER_IDS,
   SESSION_STORAGE_KEYS,
   SYNC_STORAGE_KEYS
@@ -306,16 +307,15 @@ function readAgentMode(input: Record<string, unknown>): AgentMode {
   return input.agentMode === undefined && input.agentConfirmBeforeWrites === false ? 'auto' : DEFAULT_SYNC_SAFETY_CONFIG.agentMode;
 }
 
-/** Keeps the safety section within MAX_SYNC_ITEM_BYTES with room for long domains. */
-export const MAX_SITE_RULES = 40;
 const SITE_RULE_VALUES: ReadonlySet<unknown> = new Set<SiteRule>(['allow', 'ask', 'block']);
 
+/** Rules keyed by registrable domain; two entries for one site keep the stricter rule. Not capped. */
 function readSiteRules(raw: unknown): Record<string, SiteRule> {
   const rules: Record<string, SiteRule> = {};
   for (const [site, rule] of Object.entries(isRecord(raw) ? raw : {})) {
-    const key = siteRuleKey(site);
-    if (key && SITE_RULE_VALUES.has(rule) && Object.keys(rules).length < MAX_SITE_RULES) {
-      rules[key] = rule as SiteRule;
+    const key = storedSiteRuleKey(site);
+    if (key && SITE_RULE_VALUES.has(rule)) {
+      rules[key] = stricterSiteRule(Object.hasOwn(rules, key) ? rules[key] : undefined, rule as SiteRule);
     }
   }
   return rules;
@@ -330,7 +330,8 @@ export function serializeSyncSafety(raw: unknown): SyncSafetyConfig {
 
   return {
     agentMode: readAgentMode(input),
-    siteRules: readSiteRules(input.siteRules),
+    // Stored data past the cap is trimmed; updateSafety refuses it visibly instead.
+    siteRules: Object.fromEntries(Object.entries(readSiteRules(input.siteRules)).slice(0, MAX_SITE_RULES)),
     agentSaveScriptsWithoutAsking: readBool(input.agentSaveScriptsWithoutAsking, DEFAULT_SYNC_SAFETY_CONFIG.agentSaveScriptsWithoutAsking),
     agentShareCookieValues: readBool(input.agentShareCookieValues, DEFAULT_SYNC_SAFETY_CONFIG.agentShareCookieValues),
     agentPageToolsEnabled: readBool(input.agentPageToolsEnabled, DEFAULT_SYNC_SAFETY_CONFIG.agentPageToolsEnabled),
@@ -1100,6 +1101,9 @@ export class ConfigStore {
   }
 
   async updateSafety(patch: Partial<SyncSafetyConfig>): Promise<SyncSafetyConfig> {
+    if (patch.siteRules !== undefined && Object.keys(readSiteRules(patch.siteRules)).length > MAX_SITE_RULES) {
+      throw new Error(`At most ${MAX_SITE_RULES} site rules can be saved.`);
+    }
     return this.runSyncUpdateSerialized(async () => {
       const current = await this.getCurrentSyncSection(SYNC_STORAGE_KEYS.safety);
       return this.applySyncSection(SYNC_STORAGE_KEYS.safety, { ...current, ...patch });
