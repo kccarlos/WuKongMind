@@ -547,6 +547,14 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await expect(goldRingLocator(sp, 'working')).toBeVisible();
       await expect(ui.composerStop).toBeVisible();
 
+      // Esc with the history drawer open closes the drawer only.
+      await ui.historyBtn.click();
+      await expect(sp.locator('#history-drawer')).toBeVisible();
+      await sp.keyboard.press('Escape');
+      await expect(sp.locator('#history-drawer')).toBeHidden();
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(ui.composerStop).toBeVisible();
+
       await sp.keyboard.press('Escape');
       await expect(goldRingLocator(sp, 'working')).toBeHidden({ timeout: 3_000 });
       await expect(ui.composerStop).toBeHidden();
