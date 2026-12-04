@@ -591,6 +591,33 @@ test.describe('F2 — WukongMind Design System & Visual Assets', () => {
     }
   });
 
+  test('T1-F02-07: Body type on Settings, Onboarding and Mic Permission follows the tokens, not the Chrome extension-page default', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      const pages = [
+        await harness.openSettings({ viewport: { width: 960, height: 760 } }),
+        await harness.openOnboarding(),
+        await harness.openMicPermission()
+      ];
+      for (const page of pages) {
+        const type = await page.evaluate(() => {
+          const root = getComputedStyle(document.documentElement);
+          const body = getComputedStyle(document.body);
+          return {
+            token: root.getPropertyValue('--type-subheadline-size').trim(),
+            size: body.fontSize,
+            family: body.fontFamily
+          };
+        });
+        expect(type.size, page.url()).toBe(type.token);
+        expect(type.family.toLowerCase(), page.url()).not.toMatch(/^"?inter/);
+      }
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
   test('T1-F02-06: System font stack loads with zero webfont requests and prefers-contrast: more upgrades hairline to border-strong', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {

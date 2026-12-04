@@ -604,3 +604,11 @@
     white-space: nowrap;
   }
 }
+
+/* Unlayered on purpose: Chrome injects an unlayered `body { font-family: Inter, Arial; font-size: 75% }`
+   into extension pages, which beats every layered rule, so body type is restored outside the layers. */
+html body {
+  font-family: var(--font-sans);
+  font-size: var(--type-subheadline-size);
+  line-height: var(--type-subheadline-line-height);
+}
