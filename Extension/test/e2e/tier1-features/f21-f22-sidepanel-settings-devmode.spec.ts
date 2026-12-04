@@ -41,6 +41,8 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       const spArticle = await harness.openSidePanel(articleTab.tabId);
       const articleCard = sidepanelLocators(spArticle).pageCard;
       await expect(articleCard).toBeVisible();
+      // The card first renders before the page context arrives (kind "Page"); read actions once it describes this page.
+      await expect(articleCard.getByTestId('page-card-kind')).toHaveText('Article');
       await expect(sidepanelLocators(spArticle).suggestionRow).toBeHidden();
       const articleChips = await articleCard.getByTestId('page-card-action').allInnerTexts();
       expect(articleChips.length).toBeGreaterThanOrEqual(1);
@@ -51,6 +53,7 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       const spForum = await harness.openSidePanel(forumTab.tabId);
       const forumUi = sidepanelLocators(spForum);
       await expect(forumUi.pageCard).toBeVisible();
+      await expect(forumUi.pageCard.getByTestId('page-card-kind')).toHaveText(/^Topic on /);
       const forumChips = await forumUi.pageCard.getByTestId('page-card-action').allInnerTexts();
       expect(forumChips.length).toBeGreaterThanOrEqual(1);
       expect(forumChips.length).toBeLessThanOrEqual(2);

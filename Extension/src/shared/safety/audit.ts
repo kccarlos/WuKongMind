@@ -16,8 +16,29 @@ export const AUDIT_LIMITS = Object.freeze({
   retentionBytes: 20 * 1024 * 1024
 } as const);
 
-const SENSITIVE_QUERY_KEYS = new Set(['key', 'api_key', 'apikey', 'access_token', 'id_token', 'token', 'auth', 'secret']);
-const PARTIAL_URL_SECRET_PARAM = /([?&#](?:key|api_key|apikey|access_token|id_token|token|auth|secret)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+const SENSITIVE_QUERY_KEY_LIST = [
+  'key',
+  'api_key',
+  'apikey',
+  'access_token',
+  'id_token',
+  'refresh_token',
+  'token',
+  'auth',
+  'secret',
+  'client_secret',
+  'code',
+  'state',
+  'otp',
+  'password',
+  'session',
+  'sid',
+  'sig',
+  'signature',
+  'email'
+];
+const SENSITIVE_QUERY_KEYS = new Set(SENSITIVE_QUERY_KEY_LIST);
+const PARTIAL_URL_SECRET_PARAM = new RegExp(`([?&#](?:${SENSITIVE_QUERY_KEY_LIST.join('|')})=)(?!\\[REDACTED)([^&#\\s"'<>]+)`, 'gi');
 const PARTIAL_URL_USERINFO = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
