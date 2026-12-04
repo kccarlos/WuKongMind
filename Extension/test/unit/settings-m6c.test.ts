@@ -1910,7 +1910,11 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     const openai = row('openai');
     expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Key not checked');
     expect(getButtonByText(openai, /^Edit$/).getAttribute('aria-label')).toBe('Edit OpenAI');
-    expect(getButtonByText(openai, /^Remove$/).getAttribute('aria-label')).toBe('Remove OpenAI');
+    // Visible text is part of the accessible name (WCAG 2.5.3); Remove says what goes, since it can't be undone.
+    expect(getButtonByText(openai, /^Remove key$/).getAttribute('aria-label')).toBe('Remove key for OpenAI');
+    const ollamaAdd = mustQuery<HTMLButtonElement>(row('ollama'), '[data-testid="provider-add-key"]');
+    expect(ollamaAdd.textContent).toBe('Add server');
+    expect(ollamaAdd.getAttribute('aria-label')).toBe('Add server for Ollama');
     expect(openai.querySelector('[data-testid="provider-add-key"]')).toBeNull();
 
     const groq = row('groq');

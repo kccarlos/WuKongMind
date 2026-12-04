@@ -353,13 +353,26 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
       if (meta.isBuiltIn) {
         actions.replaceChildren();
       } else if (isProviderAdded(pid, cfg)) {
+        // Remove says what goes (a removed key can't be restored); each name starts with its visible text.
+        const server = meta.isLocalServer;
         actions.replaceChildren(
           actionButton('edit', t('common.edit'), t('settings.providers.editProvider', { provider })),
-          actionButton('remove', t('common.remove'), t('settings.providers.removeProvider', { provider }), true)
+          actionButton(
+            'remove',
+            t(server ? 'settings.providers.removeServer' : 'settings.providers.removeKey'),
+            t(server ? 'settings.providers.removeServerFor' : 'settings.providers.removeKeyFor', { provider }),
+            true
+          )
         );
       } else {
-        const label = t(meta.isLocalServer ? 'settings.providers.addServer' : 'settings.providers.addKey');
-        actions.replaceChildren(actionButton('add-key', label, t('settings.providers.addKeyFor', { provider })));
+        const server = meta.isLocalServer;
+        actions.replaceChildren(
+          actionButton(
+            'add-key',
+            t(server ? 'settings.providers.addServer' : 'settings.providers.addKey'),
+            t(server ? 'settings.providers.addServerFor' : 'settings.providers.addKeyFor', { provider })
+          )
+        );
       }
     }
   };
