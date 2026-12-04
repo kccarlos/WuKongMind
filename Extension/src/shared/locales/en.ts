@@ -163,6 +163,7 @@ export const en = {
   'sidepanel.card.summaryCheckNew': 'Check for new replies',
   'sidepanel.card.summaryExportTxt': 'Export .txt',
   'sidepanel.card.answerTitle': 'Answer',
+  'sidepanel.card.citationMissing': 'Could not find that passage on this page.',
   'sidepanel.card.sourcesTitle': 'Sources',
   'sidepanel.card.scriptTitle': 'Site script',
   'sidepanel.card.scriptViewCode': 'View code',

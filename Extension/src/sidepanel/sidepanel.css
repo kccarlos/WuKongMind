@@ -394,6 +394,14 @@
     background-color: var(--jade-wash);
   }
 
+  .wk-citation-status:empty {
+    display: none;
+  }
+
+  .wk-citation-status {
+    color: var(--ink-muted);
+  }
+
   .wk-source-link {
     color: var(--jade);
     font-size: var(--type-footnote-size);

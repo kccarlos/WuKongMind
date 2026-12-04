@@ -1181,6 +1181,26 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const text = await readTabSelection(tabId ?? (await resolvePageContext()).tabId);
       return { words: [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)].filter(part => part.isWordLike).length };
     },
+    highlightCitation: async request => {
+      const payload = isPlainRecord(request.payload) ? request.payload : {};
+      const tabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
+      try {
+        const data = await sendPageBridgeMessage<{ found?: boolean }>(
+          tabId ?? (await resolvePageContext()).tabId ?? -1,
+          {
+            action: 'pageBridge.highlightCitation',
+            payload: {
+              ...(typeof payload.quote === 'string' ? { quote: payload.quote } : {}),
+              ...(typeof payload.postNumber === 'number' ? { postNumber: payload.postNumber } : {})
+            }
+          },
+          api as ChromeToolsApi | undefined
+        );
+        return { found: data?.found === true };
+      } catch {
+        return { found: false };
+      }
+    },
     startTask: async request => {
       const payload = isPlainRecord(request.payload) ? request.payload : {};
       const prompt = requireNonEmptyString(payload, 'prompt');

@@ -59,6 +59,8 @@ export interface CitationReference {
   readonly label: string;
   readonly index: number;
   readonly postNumber?: number;
+  /** The quoted words (or else the sentence) just before the seal: what to look for on the cited page. */
+  readonly passage?: string;
 }
 
 export interface RenderMarkdownOptions {
@@ -243,6 +245,18 @@ function parseInertHtmlBody(rawHtml: string, doc: Document): Node | null {
   return tpl.content;
 }
 
+/** The last quoted span of the sentence ending at `end`, else that sentence; '' when there is none. */
+function passageBefore(text: string, end: number): string {
+  const sentence = (
+    text
+      .slice(0, end)
+      .split(/[.!?。！？\n]\s*(?=\S)/)
+      .pop() ?? ''
+  ).trim();
+  const quotes = [...sentence.matchAll(/[“"「]([^”"」]{8,})[”"」]/g)];
+  return (quotes.at(-1)?.[1] ?? sentence).trim();
+}
+
 function linkifyCitationsInTree(root: DocumentFragment, doc: Document, onCitationClick?: (ref: CitationReference) => void): void {
   const walk = (node: Node): void => {
     if (node.nodeType === 1) {
@@ -272,8 +286,10 @@ function linkifyCitationsInTree(root: DocumentFragment, doc: Document, onCitatio
           const fullLabel = match[0];
           const sourceNum = match[1] ?? match[3] ?? match[4] ?? '1';
           const postNum = match[2] ? Number.parseInt(match[2], 10) : match[4] ? Number.parseInt(match[4], 10) : undefined;
+          const passage = passageBefore(text, match.index);
           const ref: CitationReference = {
             label: fullLabel,
+            ...(passage ? { passage } : {}),
             index: Number.parseInt(sourceNum, 10),
             ...(postNum !== undefined && Number.isFinite(postNum) ? { postNumber: postNum } : {})
           };

@@ -1468,6 +1468,80 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
   doc.documentElement.appendChild(edge);
 }
 
+const CITATION_HIGHLIGHT = 'wukong-citation';
+const CITATION_HIGHLIGHT_MS = 3_000;
+let citationTimer: ReturnType<typeof setTimeout> | undefined;
+let citationSheet: CSSStyleSheet | undefined;
+
+// Finds `passage` in the page's visible text, ignoring whitespace differences, and returns its Range.
+function findPassageRange(doc: Document, passage: string): Range | null {
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+    acceptNode: n => (IGNORED_CONTENT_TAGS.has(n.parentElement?.tagName ?? '') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+  });
+  // One whitespace-collapsed string, with each character's node and offset kept so a match maps back to a Range.
+  let flat = '';
+  const origin: { node: Text; offset: number }[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const raw = n.textContent ?? '';
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = /\s/.test(raw[i] ?? '') ? ' ' : (raw[i] ?? '');
+      if (ch === ' ' && flat.endsWith(' ')) {
+        continue;
+      }
+      flat += ch;
+      origin.push({ node: n as Text, offset: i });
+    }
+  }
+  const wanted = passage.replace(/\s+/g, ' ').trim();
+  const length = flat.includes(wanted) ? wanted.length : 80;
+  const at = flat.indexOf(wanted.slice(0, length));
+  const first = origin[at];
+  const last = origin[at + Math.min(length, wanted.length) - 1];
+  if (!wanted || at < 0 || !first || !last) {
+    return null;
+  }
+  const range = doc.createRange();
+  range.setStart(first.node, first.offset);
+  range.setEnd(last.node, last.offset + 1);
+  return range;
+}
+
+// Scrolls a cited passage (or forum post) into view and marks it with the CSS Custom Highlight API, so the page DOM is
+// never mutated; the mark fades after a few seconds. Colour: design-system jade wash (tokens.css), dark variant by media.
+export function highlightCitation(quote: string | undefined, postNumber: number | undefined, doc: Document = document): { found: boolean } {
+  const view = doc.defaultView;
+  const post = postNumber === undefined ? null : doc.querySelector(`[data-post-number="${postNumber}"], #post_${postNumber}`);
+  let range: Range | null = null;
+  if (post) {
+    range = doc.createRange();
+    range.selectNodeContents(post);
+  } else if (quote && doc.body) {
+    range = findPassageRange(doc, quote);
+  }
+  const target = range?.startContainer.parentElement;
+  if (!range || !target || !view?.CSS?.highlights || typeof Highlight === 'undefined') {
+    return { found: false };
+  }
+  const reduced = view.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+  (post ?? target).scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+  if (!citationSheet) {
+    citationSheet = new CSSStyleSheet();
+    citationSheet.replaceSync(
+      `::highlight(${CITATION_HIGHLIGHT}) { background-color: #dcefeb; color: #1a1612; }
+      @media (prefers-color-scheme: dark) { ::highlight(${CITATION_HIGHLIGHT}) { background-color: #12302c; color: #f2ede4; } }`
+    );
+  }
+  const sheet = citationSheet;
+  doc.adoptedStyleSheets = [...doc.adoptedStyleSheets.filter(item => item !== sheet), sheet];
+  view.CSS.highlights.set(CITATION_HIGHLIGHT, new Highlight(range));
+  clearTimeout(citationTimer);
+  citationTimer = setTimeout(() => {
+    view.CSS.highlights.delete(CITATION_HIGHLIGHT);
+    doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(item => item !== sheet);
+  }, CITATION_HIGHLIGHT_MS);
+  return { found: true };
+}
+
 type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<unknown>;
 
 const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
@@ -1491,7 +1565,11 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   'pageBridge.networkLog': (payload, doc): { entries: NetworkLogEntry[]; available: boolean } =>
     queryNetworkLogFromBridge(doc, (payload as NetworkLogQuery | undefined) ?? {}),
   'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc),
-  'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc)
+  'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc),
+  'pageBridge.highlightCitation': (payload, doc) => {
+    const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
+    return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);
+  }
 });
 
 export function isPageBridgeAction(action: unknown): action is PageBridgeAction {

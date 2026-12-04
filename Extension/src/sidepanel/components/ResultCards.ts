@@ -22,7 +22,7 @@ export function createSourcesListElement(sources: readonly SourceCitation[], doc
 
   const heading = doc.createElement('p');
   heading.className = 'wk-type-caption wk-sources-heading';
-  heading.textContent = t('sidepanel.card.sourcesTitle');
+  heading.textContent = `${t('sidepanel.card.sourcesTitle')} · ${validSources.length}`;
   section.appendChild(heading);
 
   const list = doc.createElement('ol');
@@ -51,6 +51,7 @@ export function createSourcesListElement(sources: readonly SourceCitation[], doc
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = src.title || src.url;
+    link.appendChild(createIcon('external', doc, 12));
     li.appendChild(link);
 
     list.appendChild(li);
@@ -87,6 +88,8 @@ export interface AnswerCardOptions {
   readonly usage?: AgentTokenUsage;
   readonly developerMode: boolean;
   readonly reportTarget: OutputReportTarget;
+  /** Asks the page to scroll to and mark a cited passage; 'off-page' when the source is not the current page. */
+  readonly onCitationPassage?: (ref: CitationReference, source: SourceCitation | undefined) => Promise<'found' | 'missing' | 'off-page'>;
   readonly onCopy?: (text: string) => void;
   readonly onReadAloud?: (text: string, title?: string) => void;
   readonly onReport?: (target: OutputReportTarget) => void;
@@ -141,9 +144,21 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
   const body = doc.createElement('div');
   body.className = 'wk-markdown';
   renderSafeMarkdown(body, options.answer, {
-    onCitationClick: ref => highlightSourceForCitation(article, ref)
+    onCitationClick: ref => {
+      highlightSourceForCitation(article, ref);
+      const source = options.sources?.[ref.index - 1];
+      void (async () => {
+        const result = await options.onCitationPassage?.(ref, source);
+        status.textContent = result === 'missing' ? t('sidepanel.card.citationMissing') : '';
+      })();
+    }
   });
   article.appendChild(body);
+  const status = doc.createElement('p');
+  status.className = 'wk-type-caption wk-citation-status';
+  status.dataset.testid = 'citation-status';
+  status.setAttribute('role', 'status');
+  article.appendChild(status);
 
   if (options.sources && options.sources.length > 0) {
     const sourcesEl = createSourcesListElement(options.sources, doc);

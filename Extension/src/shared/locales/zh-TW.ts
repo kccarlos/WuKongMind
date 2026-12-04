@@ -155,6 +155,7 @@ export const zhTW = {
   'sidepanel.card.summaryCheckNew': '檢查新回覆',
   'sidepanel.card.summaryExportTxt': '匯出 .txt',
   'sidepanel.card.answerTitle': '回答',
+  'sidepanel.card.citationMissing': '在此頁面上找不到該段落。',
   'sidepanel.card.sourcesTitle': '來源',
   'sidepanel.card.scriptTitle': '網站腳本',
   'sidepanel.card.scriptViewCode': '檢視程式碼',

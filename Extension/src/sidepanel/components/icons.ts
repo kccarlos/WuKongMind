@@ -25,7 +25,8 @@ export type IconName =
   | 'wrench'
   | 'code'
   | 'export'
-  | 'chevron';
+  | 'chevron'
+  | 'external';
 
 interface PathSpec {
   readonly d: string;
@@ -33,6 +34,7 @@ interface PathSpec {
 }
 
 const ICON_PATHS: Readonly<Record<IconName, readonly PathSpec[]>> = {
+  external: [{ d: 'M14 4.5h5.5V10' }, { d: 'M19.5 4.5 11 13' }, { d: 'M17.5 14v5a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1h5' }],
   page: [{ d: 'M5 3.5h8.5L18.5 8.5v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-16a1 1 0 0 1 1-1Z' }, { d: 'M13.5 3.5v5h5' }],
   history: [{ d: 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.8' }, { d: 'M4.5 4.5v4.3h4.3' }, { d: 'M12 8.2v4.1l2.8 1.6' }],
   settings: [
