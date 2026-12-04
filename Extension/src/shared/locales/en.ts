@@ -444,6 +444,7 @@ export const en = {
   'settings.appearance.themeLight': 'Light',
   'settings.appearance.themeDark': 'Dark',
   'settings.appearance.readingLanguage': 'Reading language',
+  'settings.appearance.goldEdge': 'Mark the tab the agent is working on with a gold edge',
   'settings.appearance.systemPrompt': 'Custom instructions',
 
   // Settings — Developer Mode

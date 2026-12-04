@@ -237,7 +237,8 @@ export type PageBridgeAction =
   | 'pageBridge.injectCss'
   | 'pageBridge.waitFor'
   | 'pageBridge.networkLog'
-  | 'pageBridge.clearNetworkLog';
+  | 'pageBridge.clearNetworkLog'
+  | 'pageBridge.goldEdge';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -248,6 +249,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.injectCss'; payload: InjectCssRequest }
   | { action: 'pageBridge.waitFor'; payload: WaitForRequest }
   | { action: 'pageBridge.networkLog'; payload?: NetworkLogQuery }
-  | { action: 'pageBridge.clearNetworkLog'; payload?: undefined };
+  | { action: 'pageBridge.clearNetworkLog'; payload?: undefined }
+  | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

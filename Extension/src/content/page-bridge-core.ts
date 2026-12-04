@@ -1439,6 +1439,35 @@ export function extractPageFacts(doc: Document = document, keys: PageFactKeys = 
 
 // --- Runtime message dispatch ---
 
+const GOLD_EDGE_ATTR = 'data-wukong-gold-edge';
+
+// 2px gold inset border that marks the tab the agent works on. All styles are inline and !important so page CSS cannot
+// restyle or hide it. Colour is the design-system gold token (src/shared/design/tokens.css: --gold light, dark variant).
+export function setGoldEdge(visible: boolean, doc: Document = document): void {
+  doc.querySelector(`[${GOLD_EDGE_ATTR}]`)?.remove();
+  if (!visible || !doc.documentElement) {
+    return;
+  }
+  const dark = doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches === true;
+  const edge = doc.createElement('div');
+  edge.setAttribute(GOLD_EDGE_ATTR, '');
+  edge.setAttribute('aria-hidden', 'true');
+  const styles: Record<string, string> = {
+    all: 'initial',
+    position: 'fixed',
+    inset: '0',
+    'box-sizing': 'border-box',
+    border: `2px solid ${dark ? '#e0b040' : '#b07f0c'}`,
+    'pointer-events': 'none',
+    'z-index': '2147483647',
+    display: 'block'
+  };
+  for (const [name, value] of Object.entries(styles)) {
+    edge.style.setProperty(name, value, 'important');
+  }
+  doc.documentElement.appendChild(edge);
+}
+
 type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<unknown>;
 
 const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
@@ -1461,7 +1490,8 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   },
   'pageBridge.networkLog': (payload, doc): { entries: NetworkLogEntry[]; available: boolean } =>
     queryNetworkLogFromBridge(doc, (payload as NetworkLogQuery | undefined) ?? {}),
-  'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc)
+  'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc),
+  'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc)
 });
 
 export function isPageBridgeAction(action: unknown): action is PageBridgeAction {

@@ -42,6 +42,7 @@ import { AGENT_LOOP_LIMITS, redactMessagesForPersistence, runAgentLoop, shouldAu
 import type { AlarmsApiLike, JobRunHelpers, TransitionOptions } from './job-queue';
 import { JobQueue } from './job-queue';
 import { broadcast as defaultBroadcast } from './message-router';
+import { setGoldEdge } from './tools/page-bridge-client';
 import type { ToolConfirmationInput, ToolRegistry } from './tool-registry';
 
 export const PERSIST_THROTTLE_MS = 1_000;
@@ -2456,6 +2457,9 @@ export class TaskService {
           }
         });
 
+      if (config.general.agentGoldEdge && task.tabId !== undefined) {
+        await setGoldEdge(task.tabId, true);
+      }
       const result = await runAgentLoop({
         taskId: task.id,
         conversationId: task.conversationId,
@@ -2644,6 +2648,9 @@ export class TaskService {
         ...(safeError ? { error: safeError } : {})
       };
     } finally {
+      if (task.tabId !== undefined) {
+        await setGoldEdge(task.tabId, false);
+      }
       this.runtimePayloads.delete(task.id);
       this.runningExecutions.delete(task.id);
       executionDeferred.resolve();
