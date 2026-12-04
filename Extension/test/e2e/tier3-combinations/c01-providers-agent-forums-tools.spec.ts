@@ -17,7 +17,7 @@ import {
   requireUserScriptsEnabled,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
-import { EXTENSION_PAGE_PATHS, TEST_IDS, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import { EXTENSION_PAGE_PATHS, TEST_IDS, goldRingLocator, chooseProvider, settingsLocators, sidepanelLocators } from '../helpers/selectors';
 
 function extractDeclaredToolNames(requestJson: unknown): string[] {
   if (!requestJson || typeof requestJson !== 'object') {
@@ -458,8 +458,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 1: Providers
 
       // Live /api/tags catalog via Settings UI
       const settings = await harness.openSettings({ section: 'providers' });
-      const sUi = settingsLocators(settings);
-      await sUi.providerSelect.selectOption('ollama');
+      await chooseProvider(settings, 'ollama');
       const refreshBtn = settings.getByRole('button', { name: /refresh|fetch|models|load/i }).first();
       await expect(refreshBtn).toBeVisible();
       await refreshBtn.click();

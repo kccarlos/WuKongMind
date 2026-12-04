@@ -30,6 +30,26 @@ describe('content/page-bridge-core', () => {
     vi.unstubAllGlobals();
   });
 
+  it('marks cut structure text and keeps the target of a link inside a heading', () => {
+    const h2 = document.createElement('h2');
+    const link = document.createElement('a');
+    link.setAttribute('href', '/shop/terra-15');
+    link.textContent = 'Terra 15';
+    h2.appendChild(link);
+    const p = document.createElement('p');
+    p.textContent = `${'word '.repeat(60)}end`;
+    const short = document.createElement('p');
+    short.textContent = 'Short paragraph.';
+    document.body.append(h2, p, short);
+
+    const res = readPage({ mode: 'structure' }, document);
+    expect(res.content).toContain('[h2 h2] Terra 15 -> /shop/terra-15');
+    const cutLine = res.content.split('\n').find(line => line.includes('word word'));
+    expect(cutLine?.endsWith('…')).toBe(true);
+    expect(cutLine).not.toContain('end');
+    expect(res.content).toMatch(/\] Short paragraph\.$/m);
+  });
+
   it('reads page structure with landmarks, headings, links, password masking, open shadow DOM, scoping, and truncation', () => {
     const main = document.createElement('main');
     const h1 = document.createElement('h1');
