@@ -20,16 +20,16 @@ import {
 } from '@/shared/tools/tool-definitions';
 
 describe('tool-definitions.ts deterministic M3/M4 tool schemas', () => {
-  it('declares all 27 M3 text tools with additionalProperties: false and zero page-specific bytes', () => {
-    expect(M3_IN_PAGE_TOOL_NAMES).toHaveLength(11);
+  it('declares all 28 M3 text tools with additionalProperties: false and zero page-specific bytes', () => {
+    expect(M3_IN_PAGE_TOOL_NAMES).toHaveLength(12);
     expect(M3_OUTSIDE_PAGE_TOOL_NAMES).toHaveLength(8);
     expect(M3_FORUM_TOOL_NAMES).toHaveLength(4);
     expect(M3_CAPABILITY_TOOL_NAMES).toHaveLength(4);
-    expect(M3_TEXT_TOOL_NAMES).toHaveLength(27);
-    expect(M3_TOOL_DEFINITIONS).toHaveLength(27);
+    expect(M3_TEXT_TOOL_NAMES).toHaveLength(28);
+    expect(M3_TOOL_DEFINITIONS).toHaveLength(28);
 
     const names = M3_TOOL_DEFINITIONS.map(d => d.name);
-    expect(new Set(names).size).toBe(27);
+    expect(new Set(names).size).toBe(28);
     for (const expectedName of M3_TEXT_TOOL_NAMES) {
       expect(names).toContain(expectedName);
     }
