@@ -62,6 +62,7 @@ import { MarkdownScheduler, renderSafeMarkdown } from './components/markdown';
 import {
   createAnswerCardElement,
   createRunTabsElement,
+  fillRunTabSeals,
   createForumListingCardElement,
   createScriptCardElement,
   createSummaryCardElement,
@@ -593,6 +594,23 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     await sendSidePanelMessage('ttsSpeak', { text: clean, ...(title ? { title } : {}) }, chromeApi);
   };
 
+  const refreshRunTabSeals = async (): Promise<void> => {
+    if (messagesSlotEl.querySelector('[data-run-tab-id]')) {
+      fillRunTabSeals(messagesSlotEl, (await chromeApi?.tabs?.query?.({}).catch(() => [])) ?? []);
+    }
+  };
+
+  const switchToTab = async (tabId: number): Promise<void> => {
+    try {
+      const tab = await chromeApi?.tabs?.update?.(tabId, { active: true });
+      if (tab?.windowId !== undefined) {
+        await chromeApi?.windows?.update?.(tab.windowId, { focused: true });
+      }
+    } catch {
+      await refreshRunTabSeals(); // The tab was closed: drop its seal.
+    }
+  };
+
   const renderTranscript = (): void => {
     streamingBodyByTaskId.clear();
     if (emptyStateEl) {
@@ -817,11 +835,14 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         }
 
         const finished = task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled';
-        if (finished && task.summary.openedTabIds?.length) {
+        if (task.summary.openedTabIds?.length) {
           const taskId = task.id;
           taskWrap.appendChild(
             createRunTabsElement(
               {
+                tabIds: task.summary.openedTabIds,
+                finished,
+                onSwitch: tabId => void switchToTab(tabId),
                 grouped: task.summary.tabGroupId !== undefined,
                 onGroup: () => {
                   // MV3 Rule 20: permissions.request runs in the click turn, before any await.
@@ -844,6 +865,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
 
     messagesSlotEl.replaceChildren(frag);
+    void refreshRunTabSeals();
   };
 
   // Task export confirmation dialog
@@ -2070,6 +2092,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (explicitTabId === undefined) void refreshPageData();
   };
   const onTabUpdated = (tabId: number, info: { status?: string; title?: string }): void => {
+    if (info.title !== undefined) {
+      void refreshRunTabSeals();
+    }
     if (!pageContext || tabId !== pageContext.tabId) return;
     if (info.status === 'complete') {
       void refreshPageData();

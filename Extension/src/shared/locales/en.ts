@@ -188,6 +188,8 @@ export const en = {
   'sidepanel.card.cacheUsage': 'Cache read {read} · write {write}',
   'sidepanel.runTabs.group': 'Group tabs',
   'sidepanel.runTabs.close': 'Close tabs',
+  'sidepanel.runTabs.workingOn': 'Working on:',
+  'sidepanel.runTabs.switchTo': 'Switch to {title}',
 
   // Side Panel — ListenRow (read_aloud player)
   'sidepanel.listen.title': 'Reading aloud',
