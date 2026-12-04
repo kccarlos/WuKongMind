@@ -1055,6 +1055,10 @@ export async function startMockWebServer(): Promise<MockWebServer> {
       return;
     }
 
+    if (pathname === '/login') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildCommunityListHtml(origin, 'login-wall'));
+      return;
+    }
     if (pathname === '/community/list') {
       if (communityMode === 'http-403') {
         sendResponse(res, 403, 'text/html; charset=utf-8', '<h1>403 Forbidden</h1>');
