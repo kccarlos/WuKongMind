@@ -39,7 +39,9 @@ test.describe('F30 — First-run provider setup in the panel', () => {
       await expect(sp.getByTestId('setup-provider')).toHaveCount(5);
 
       await sp.getByTestId('setup-provider').and(sp.locator('[value="openai"]')).click();
-      await expect(sp.getByTestId('setup-model')).toHaveValue('gpt-4o-mini');
+      // No hardcoded ID: the field is empty and the model comes from the provider's live list on save.
+      await expect(sp.getByTestId('setup-model')).toHaveValue('');
+      await expect(sp.getByTestId('setup-model')).toHaveAttribute('placeholder', "Picked from the provider's list");
       await expect(sp.getByTestId('setup-key')).toHaveAttribute('type', 'password');
       await sp.getByTestId('setup-key-show').click();
       await expect(sp.getByTestId('setup-key')).toHaveAttribute('type', 'text');
@@ -55,6 +57,9 @@ test.describe('F30 — First-run provider setup in the panel', () => {
       await sp.getByTestId('setup-test-save').click();
       await expect(sp.getByTestId('setup-card')).toBeHidden();
       await expect(sp.getByTestId('header-not-set-up')).toBeHidden();
+      // The mock's list is newest-first; the newest chat model is saved as the agent model.
+      const roles = (await harness.readStorage('sync', 'wk_sync_roles')) as { agent?: { providerId: string; modelId: string } };
+      expect(roles.agent).toEqual({ providerId: 'openai', modelId: 'mock-vision-model' });
 
       suite.ai.enqueueTurn({ textChunks: ['Hello from the mock.'] });
       await ui.composerInput.fill('Hi');
@@ -80,6 +85,25 @@ test.describe('F30 — First-run provider setup in the panel', () => {
       await sp.getByTestId('setup-key').fill('sk-or-right');
       await sp.getByTestId('setup-test-save').click();
       await expect(sp.getByTestId('setup-card')).toBeHidden();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F30-04: a typed model wins over the provider list', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedFreshProfile(harness);
+      suite.ai.setRequiredApiKey('sk-right');
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      await sp.getByTestId('setup-provider').and(sp.locator('[value="openai"]')).click();
+      await sp.getByTestId('setup-key').fill('sk-right');
+      await sp.getByTestId('setup-model').fill('mock-text-only-model');
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-card')).toBeHidden();
+      const roles = (await harness.readStorage('sync', 'wk_sync_roles')) as { agent?: { modelId: string } };
+      expect(roles.agent?.modelId).toBe('mock-text-only-model');
     } finally {
       await harness.close();
     }

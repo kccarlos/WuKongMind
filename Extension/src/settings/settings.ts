@@ -7,6 +7,7 @@ import '../shared/design/tokens.css';
 import '../shared/design/base.css';
 import './settings.css';
 
+import { type ModelCatalogResult, pickDefaultModel } from '@/services/ai/model-catalog';
 import { applyThemeToDocument, hydrateSurfaceThemeAndLocale, parseThemeParam } from '@/shared/design/theme';
 import { getLocale, localizeDocument, setLocale, t } from '@/shared/locales/i18n';
 import type { ModelInfo, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
@@ -303,16 +304,15 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
       && (!providerMeta.requiresApiKey
         || Boolean(secretPlan.secretPatch.apiKey?.trim())
         || Boolean(currentConfig.providers[secretPlan.providerId]?.hasApiKey));
-    const autoAssignedRoles: SyncRolesConfig | null =
-      savedUsableProvider && currentConfig.roles.agent === null && patches.roles.agent === null && !rolesWasDirty
-        ? {
-            ...currentConfig.roles,
-            agent: {
-              providerId: secretPlan.providerId,
-              modelId: providerMeta.defaultModel
-            }
-          }
-        : null;
+    // First usable provider and no agent yet: use the model the provider's live list names, or leave the agent unset.
+    let autoAssignedRoles: SyncRolesConfig | null = null;
+    if (savedUsableProvider && currentConfig.roles.agent === null && patches.roles.agent === null && !rolesWasDirty) {
+      const listed = await sendSettingsMessage<ModelCatalogResult>('listModels', { providerId: secretPlan.providerId }, chromeApi);
+      const modelId = pickDefaultModel(secretPlan.providerId, listed.success ? (listed.data?.models ?? []) : []);
+      if (modelId) {
+        autoAssignedRoles = { ...currentConfig.roles, agent: { providerId: secretPlan.providerId, modelId } };
+      }
+    }
 
     const syncPayload: Record<string, unknown> = {};
     if (!hydratedSyncPatches || JSON.stringify(patches.general) !== hydratedSyncPatches.general) {
