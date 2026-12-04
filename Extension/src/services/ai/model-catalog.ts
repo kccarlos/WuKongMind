@@ -388,11 +388,13 @@ export class ModelCatalogService {
           retryable: false
         });
       }
+      // Say why the list is empty: a silent empty list made Refresh look like it did nothing.
       return {
         providerId,
         models: mergeCustomModels(providerId, getCuratedModels(providerId), options.customModels),
         source: 'curated',
-        fromCache: false
+        fromCache: false,
+        error: `${PROVIDER_DEFAULTS[providerId].displayName} API key is missing.`
       };
     }
 

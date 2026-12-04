@@ -38,6 +38,7 @@ const SCHEMES = ['light', 'dark'];
 // The harness cannot set deviceScaleFactor, so capture 2x through CDP (clip with scale 2).
 const shot = async (page, state, width, scheme) => {
   const cdp = await page.context().newCDPSession(page);
+  // The clip is in page coordinates, so follow the scroll position of a state that scrolled.
   const y = await page.evaluate(() => window.scrollY).catch(() => 0);
   const { data } = await cdp.send('Page.captureScreenshot', {
     format: 'png',
@@ -134,6 +135,24 @@ const STATES = {
 };
 
 const FRESH_STATES = new Set(['first-run', 'first-run-models', 'first-run-done']);
+// Settings states: the embedded Settings page, then an optional action before the shot.
+const SETTINGS_STATES = {
+  settings: null,
+  // Opened at Voice & speech (?section=voice).
+  'settings-voice': null,
+  // Providers › Google Gemini: a key typed (not saved), then Refresh models; Gemini's base URL points at the mock.
+  async 'settings-gemini-refresh'(page) {
+    await page.locator('#wk-provider-select').selectOption('gemini');
+    await page.locator('#wk-api-key-input').fill('AIza-mock');
+    await page.getByRole('button', { name: 'Refresh models' }).click();
+    await page
+      .getByTestId('models-refresh-status')
+      .waitFor({ state: 'visible' })
+      .catch(() => {});
+    await pause(800);
+    await page.locator('#wk-api-key-input').evaluate(el => el.scrollIntoView({ block: 'start' }));
+  }
+};
 const freshSeed = () => ({
   includeOpenAi: false,
   roles: { agent: null },
@@ -144,18 +163,19 @@ const only = process.env.SHOT_STATES?.split(',').filter(Boolean);
 try {
   for (const scheme of SCHEMES) {
     for (const width of WIDTHS) {
-      for (const state of [...Object.keys(STATES), 'settings', 'settings-voice'].filter(name => !only || only.includes(name))) {
+      for (const state of [...Object.keys(STATES), ...Object.keys(SETTINGS_STATES)].filter(name => !only || only.includes(name))) {
         suite.resetAll();
         const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
         try {
           await seedConfiguredAgent(harness, suite, {
             general: { theme: scheme },
             safety: { agentMode: 'ask' },
-            ...(FRESH_STATES.has(state) ? freshSeed() : {})
+            ...(FRESH_STATES.has(state) ? freshSeed() : {}),
+            ...(state === 'settings-gemini-refresh' ? { secrets: { gemini: { baseUrl: `${suite.ai.origin}/v1beta` } } } : {})
           });
           const viewport = { width, height: HEIGHT };
           const take = page => shot(page, state, width, scheme);
-          if (state === 'settings' || state === 'settings-voice') {
+          if (state in SETTINGS_STATES) {
             const settings = await harness.openSettings({
               embedded: true,
               theme: scheme,
@@ -163,6 +183,7 @@ try {
               ...(state === 'settings-voice' ? { section: 'voice' } : {})
             });
             await pause(1200);
+            await SETTINGS_STATES[state]?.(settings);
             await take(settings);
           } else if (state === 'voice-no-key') {
             const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
