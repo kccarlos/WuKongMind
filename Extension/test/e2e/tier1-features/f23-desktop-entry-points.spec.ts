@@ -35,6 +35,8 @@ test.describe('F23 — Desktop entry points (context menu and shortcut hand-over
       const sp = await harness.openSidePanel(tab.tabId);
       const ui = sidepanelLocators(sp);
       await expect(sp.locator('.wk-user-bubble')).toContainText('Explain this:');
+      await expect(sp.locator('.wk-user-bubble')).toContainText('> Selected words');
+      await expect(sp.locator('.wk-user-bubble')).not.toContainText('untrusted_web_content');
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       const chat = suite.ai.requests.find(r => r.body.includes('Selected words'));
       expect(chat?.body).toContain('<untrusted_web_content tool=\\"selection\\">');
@@ -44,7 +46,8 @@ test.describe('F23 — Desktop entry points (context menu and shortcut hand-over
       await harness.seedStorage({
         session: { [key]: { tabId: tab.tabId, kind: 'ask', selectionText: 'Quoted context', createdAt: Date.now() } }
       });
-      await expect(ui.composerInput).toHaveValue(/Quoted context/);
+      await expect(ui.composerInput).toHaveValue(/> Quoted context/);
+      await expect(ui.composerInput).not.toHaveValue(/untrusted_web_content/);
       await expect(ui.composerInput).toBeFocused();
       await expect(sp.locator('.wk-user-bubble')).toHaveCount(1);
       expect(await harness.readStorage('session', key)).toEqual({});

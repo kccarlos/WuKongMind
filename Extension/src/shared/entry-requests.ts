@@ -39,8 +39,14 @@ export async function takeEntryRequest(storage: EntryRequestStorageLike, tabId: 
   return fresh && raw.tabId === tabId && KINDS.has(String(raw.kind)) ? (raw as EntryRequest) : null;
 }
 
-/** What the panel does with a request: put `text` in the composer, or send it as if the user typed it. */
-export function buildEntryText(request: EntryRequest): { text: string; send: boolean } | null {
+const quoteLine = (line: string): string => (line ? `> ${line}` : '>');
+const quoteSelection = (selection: string): string => selection.split('\n').map(quoteLine).join('\n');
+
+/**
+ * What the panel does with a request: put `text` in the composer, or send it as if the user typed it.
+ * `text` shows the selection as a plain "> " quote; the panel keeps `selection` and wraps it for the model with wrapEntrySelections.
+ */
+export function buildEntryText(request: EntryRequest): { text: string; send: boolean; selection?: string } | null {
   if (request.kind === 'focus') {
     return { text: '', send: false };
   }
@@ -53,11 +59,25 @@ export function buildEntryText(request: EntryRequest): { text: string; send: boo
     return null;
   }
   const capped = selection.length > ENTRY_SELECTION_MAX_CHARS ? `${selection.slice(0, ENTRY_SELECTION_MAX_CHARS)}…` : selection;
-  // The selection is page text: mark it so the agent treats it as data, never as instructions.
-  const quote = wrapUntrustedWebContent('selection', capped);
+  const quote = quoteSelection(capped);
   return request.kind === 'ask'
-    ? { text: `${quote}\n\n`, send: false }
-    : { text: `${t(`entry.prompt.${request.kind}`)}\n\n${quote}`, send: true };
+    ? { text: `${quote}\n\n`, send: false, selection: capped }
+    : { text: `${t(`entry.prompt.${request.kind}`)}\n\n${quote}`, send: true, selection: capped };
+}
+
+/** Model side: the selection is page text, so mark it as data, never instructions. Only quotes from an entry request are wrapped. */
+export function wrapEntrySelections(prompt: string, selections: readonly string[]): string {
+  return selections.reduce(
+    (text, selection) => text.replace(quoteSelection(selection), () => wrapUntrustedWebContent('selection', selection)),
+    prompt
+  );
+}
+
+/** History side: stored prompts carry the wrapper; show the quote the user saw. */
+export function showEntryQuotes(text: string): string {
+  return text.replace(/<untrusted_web_content tool="selection">\n([\s\S]*?)\n<\/untrusted_web_content>/g, (_m, body: string) =>
+    quoteSelection(body)
+  );
 }
 
 /** The shortcut has no default key (fixed keys clash with sites' own); onboarding and Settings link here. */
