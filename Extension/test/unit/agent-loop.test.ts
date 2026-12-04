@@ -1519,4 +1519,90 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     expect(result.steps[1]?.argumentsJson).toContain('teapots');
     expect(JSON.stringify(result.exportTrace.turns[0]?.tool_results[0])).not.toContain('hunter2');
   });
+
+  // The export keeps a type call's text only once it was typed: the per-turn response is written before dispatch, and
+  // calls skipped at the step limit or stopped by the user never run.
+  async function runTypeCalls(options: { maxSteps?: number; abortOn?: string } = {}) {
+    const { db, configStore, workspace, sites, config } = await createEnv();
+    const ac = new AbortController();
+    const registry = new ToolRegistry();
+    registry.register({
+      name: 'type',
+      group: 'in_page',
+      surface: 'text',
+      definition: buildToolDefinition({
+        name: 'type',
+        description: 'Types',
+        parameters: [{ name: 'text', type: 'string', description: 'Text' }]
+      }),
+      execute: async args => {
+        if (args.text === options.abortOn) {
+          ac.abort();
+          throw new DOMException('Task aborted', 'AbortError');
+        }
+        return args.text === 'hunter2' ? { content: 'Your turn.', summary: 'You did this step' } : { content: 'ok', summary: 'Typed' };
+      }
+    });
+    const call = (id: string, text: string) => ({
+      type: 'tool_call' as const,
+      call: { id, name: 'type', arguments: { text }, rawArgumentsJson: JSON.stringify({ text }) }
+    });
+    return runAgentLoop({
+      taskId: 't-type-export',
+      prompt: 'Fill in',
+      origin: 'typed',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      supportsImageInput: false,
+      config,
+      limits: defaultLimits({ browserAgentMaxSteps: options.maxSteps ?? 30 }),
+      pageContext: { url: 'https://app.example.com', title: 'App', host: 'app.example.com', kind: 'ordinaryPage' },
+      signal: ac.signal,
+      db,
+      configStore,
+      workspace,
+      providers: {
+        streamChat: async function* () {
+          yield call('call_q', 'teapots');
+          yield call('call_pw', 'hunter2');
+          yield call('call_more', 'hunter3');
+          yield { type: 'done' as const };
+        }
+      } as unknown as ProviderRegistry,
+      sites,
+      toolRegistry: registry,
+      askConfirmation: async () => true,
+      recordAudit: async () => {},
+      broadcast: async () => {},
+      collectKnownSecrets: () => [],
+      collectKnownCookies: async () => []
+    });
+  }
+
+  it('withholds a handed-over type call’s text from the per-turn response export, and keeps typed text', async () => {
+    const result = await runTypeCalls();
+    const turn = JSON.stringify(result.exportTrace.turns[0]);
+    expect(turn).not.toContain('hunter2');
+    expect(turn).toContain('[withheld: 7 chars]');
+    expect(result.exportTrace.turns[0]?.response.toolCalls[0]?.arguments).toEqual({ text: 'teapots' });
+    expect(result.exportTrace.turns[0]?.response.toolCalls[0]?.rawArgumentsJson).toContain('teapots');
+  });
+
+  it('withholds the text of type calls skipped at the step limit from the export', async () => {
+    const result = await runTypeCalls({ maxSteps: 1 });
+    const turns = JSON.stringify(result.exportTrace.turns);
+    expect(result.exportTrace.turns[0]?.tool_results[1]?.output).toMatch(/Skipped because step limit/);
+    expect(turns).not.toContain('hunter2');
+    expect(turns).not.toContain('hunter3');
+    expect(turns).toContain('teapots');
+  });
+
+  it('withholds the text of type calls stopped by the user, while running or never run, from the export', async () => {
+    const result = await runTypeCalls({ abortOn: 'hunter2' });
+    const turns = JSON.stringify(result.exportTrace.turns);
+    expect(result.status).toBe('stopped');
+    expect(result.exportTrace.turns[0]?.tool_results.map(r => r.output)).toEqual(['ok', 'Stopped by user.', 'Stopped by user.']);
+    expect(turns).not.toContain('hunter2');
+    expect(turns).not.toContain('hunter3');
+  });
 });

@@ -1715,13 +1715,20 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         }
         return out;
       };
+      // A type call's text stays out of the export until it was typed: written before dispatch, or for a call that never ran.
+      const exportArgs = (call: (typeof turnToolCalls)[number], summary = '') => ({
+        arguments: redactUnknownValueForPersistence(
+          JSON.parse(withheldTypeArgs(call, summary, JSON.stringify(call.arguments))),
+          secrets,
+          turnAuditCookies
+        ) as Record<string, unknown>,
+        ...(call.rawArgumentsJson !== undefined
+          ? { rawArgumentsJson: scrubExportText(withheldTypeArgs(call, summary, call.rawArgumentsJson)) }
+          : {})
+      });
       const exportResponse: TaskExportTurnResponse = {
         text: scrubExportText(turnText),
-        toolCalls: turnToolCalls.map(call => ({
-          ...call,
-          arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-          ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {})
-        })),
+        toolCalls: turnToolCalls.map(call => ({ ...call, ...exportArgs(call) })),
         ...(turnStopReason ? { stopReason: turnStopReason } : {}),
         ...(turnUsage ? { usage: turnUsage } : {})
       };
@@ -1789,8 +1796,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             exportTurn.tool_results.push({
               callId: call.id,
               name: call.name,
-              arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-              ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
+              ...exportArgs(call),
               output: stopMsg,
               isError: true,
               wasTruncated: false,
@@ -1838,8 +1844,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             exportTurn.tool_results.push({
               callId: call.id,
               name: call.name,
-              arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-              ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
+              ...exportArgs(call),
               output: skipMsg,
               isError: true,
               wasTruncated: false,
@@ -1934,6 +1939,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           if (stepCookies.length > 0) {
             exportToolOutput = redactCookieValues(exportToolOutput, stepCookies, false);
           }
+          Object.assign(exportResponse.toolCalls.find(exported => exported.id === call.id) ?? {}, exportArgs(call, toolResult.summary));
           exportTurn.tool_results.push({
             callId: call.id,
             name: call.name,
@@ -2003,8 +2009,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               exportTurn.tool_results.push({
                 callId: call.id,
                 name: call.name,
-                arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-                ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
+                ...exportArgs(call),
                 output: stopMsg,
                 isError: true,
                 wasTruncated: false,
