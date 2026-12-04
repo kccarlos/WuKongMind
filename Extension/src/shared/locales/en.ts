@@ -154,6 +154,7 @@ export const en = {
   'sidepanel.tool.verb.select_option': 'Chose an option on page',
   'sidepanel.tool.verb.press_key': 'Pressed a key on page',
   'sidepanel.tool.verb.hover': 'Hovered on page',
+  'sidepanel.tool.verb.scroll': 'Scrolled the page',
   'sidepanel.tool.verb.screenshot': 'Captured page view',
   'sidepanel.tool.verb.network_log': 'Checked page network activity',
   'sidepanel.tool.verb.navigate': 'Opened page',

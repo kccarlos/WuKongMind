@@ -221,6 +221,25 @@ export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknow
 /** notSubmitted: why Enter did not submit although the form would have (keydown pointed it at a Your step page). */
 export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean; notSubmitted?: string };
 
+export type ScrollRequest = { ref?: unknown; scope?: string; direction?: unknown; amount?: unknown };
+
+/** Pixels moved, the box's height and what is left above and below; counts before and after the wait for loaded content. */
+export type ScrollResult = PageActionResult & {
+  moved: number;
+  direction: 'down' | 'up';
+  viewport: number;
+  above: number;
+  below: number;
+  atEnd: boolean;
+  newContent: boolean;
+  elementsBefore: number;
+  elementsAfter: number;
+  heightBefore: number;
+  heightAfter: number;
+  container?: true;
+  pageScrolls?: false;
+};
+
 export interface InjectCssRequest {
   id?: string;
   css?: string;
@@ -314,7 +333,8 @@ export type PageBridgeAction =
   | 'pageBridge.type'
   | 'pageBridge.selectOption'
   | 'pageBridge.pressKey'
-  | 'pageBridge.hover';
+  | 'pageBridge.hover'
+  | 'pageBridge.scroll';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -336,6 +356,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.type'; payload: TypeRequest }
   | { action: 'pageBridge.selectOption'; payload: SelectOptionRequest }
   | { action: 'pageBridge.pressKey'; payload: PressKeyRequest }
-  | { action: 'pageBridge.hover'; payload: { ref: unknown; scope: string } };
+  | { action: 'pageBridge.hover'; payload: { ref: unknown; scope: string } }
+  | { action: 'pageBridge.scroll'; payload: ScrollRequest };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

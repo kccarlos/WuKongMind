@@ -22,6 +22,7 @@ import {
   createToolTrialAuditEntry,
   isToolCallAuditKind,
   redactAuditText,
+  redactEmbeddedUrls,
   redactUrlQuerySecrets
 } from '@/shared/safety/audit';
 import {
@@ -367,5 +368,107 @@ describe('Audit Log (safety/audit.ts)', () => {
     expect(redactUrlQuerySecrets('wss://u:p@example.com/ws?api_key=k9#token=t8')).toBe(
       'wss://u:[REDACTED]@example.com/ws?api_key=[REDACTED]#token=[REDACTED]'
     );
+  });
+});
+
+describe('redactEmbeddedUrls: every URL in a tool result', () => {
+  it('keeps punctuation that ends a sentence or a bracket outside the redacted URL', () => {
+    expect(redactEmbeddedUrls('See (https://a.example/t?code=1).')).toBe('See (https://a.example/t?code=[REDACTED]).');
+    expect(redactEmbeddedUrls('Go to https://a.example/t?code=1, then [https://a.example/u?token=2]!')).toBe(
+      'Go to https://a.example/t?code=[REDACTED], then [https://a.example/u?token=[REDACTED]]!'
+    );
+  });
+
+  it('redacts passwords and codes in URL headers, receipt lines and JSON fields, keeping other query values', () => {
+    const text = [
+      'URL: https://bank.example/otp?user=dana&pw=S3cret-Hunter2%21&lang=en',
+      'url: https://bank.example/dashboard?code=481516',
+      '[{"tab_id":"1","title":"Bank","url":"https://bank.example/next?passcode=1234"}]',
+      'Navigated to https://bank.example/reset?token=tok-abcdef',
+      'A plain line without a URL: password=visible-in-page-text'
+    ].join('\n');
+    const out = redactEmbeddedUrls(text);
+    expect(out).toContain('URL: https://bank.example/otp?user=dana&pw=[REDACTED]&lang=en');
+    expect(out).toContain('url: https://bank.example/dashboard?code=[REDACTED]');
+    expect(out).toContain('"url":"https://bank.example/next?passcode=[REDACTED]"');
+    expect(out).toContain('Navigated to https://bank.example/reset?token=[REDACTED]');
+    expect(out).not.toMatch(/S3cret|481516|1234|tok-abcdef/);
+    expect(out).toContain('A plain line without a URL: password=visible-in-page-text');
+  });
+});
+
+describe('sensitive query keys are matched after normalising the name', () => {
+  it.each(['pw', 'pwd', 'pass', 'passwd', 'passcode', 'pin'])('treats the short key %s as sensitive', key => {
+    expect(redactUrlQuerySecrets(`https://a.example/login?${key}=hunter2`)).toBe(`https://a.example/login?${key}=[REDACTED]`);
+  });
+
+  it.each([
+    'user[password]',
+    'login[password]',
+    'j_password',
+    'new_password',
+    'password_confirmation',
+    'verification_code',
+    'otp_code',
+    'auth_code',
+    'access-token',
+    'session.id',
+    'api.key'
+  ])('redacts the compound key %s', key => {
+    const out = redactUrlQuerySecrets(`https://a.example/form?${encodeURIComponent(key)}=hunter2&keep=yes`);
+    expect(out).not.toContain('hunter2');
+    expect(out).toContain('keep=yes');
+  });
+
+  it('redacts a percent-encoded key in the query and in the fragment', () => {
+    expect(redactUrlQuerySecrets('https://a.example/f?user%5Bpassword%5D=hunter2')).not.toContain('hunter2');
+    expect(redactUrlQuerySecrets('https://a.example/cb#%63ode=481516&view=1')).not.toContain('481516');
+    expect(redactUrlQuerySecrets('https://a.example/cb#%63ode=481516&view=1')).toContain('view=1');
+  });
+
+  it.each([
+    'country_code',
+    'zip_code',
+    'promo_code',
+    'us_state',
+    'sort_key',
+    'pageToken',
+    'nextPageToken',
+    'page_token',
+    'continuation-token',
+    'cursor_token',
+    'footprint',
+    'tokenizer'
+  ])('keeps the ordinary key %s (filters and next-page links)', key => {
+    expect(redactUrlQuerySecrets(`https://a.example/s?${key}=abc123`)).toBe(`https://a.example/s?${key}=abc123`);
+  });
+
+  it.each([
+    'code',
+    'state',
+    'key',
+    'pin',
+    'oauth_state',
+    'client_key',
+    'reset_code',
+    'magic_code',
+    'confirm_pin',
+    'accessToken',
+    'csrftoken',
+    'otp'
+  ])('still redacts %s', key => {
+    expect(redactUrlQuerySecrets(`https://a.example/cb?${key}=abc123`)).not.toContain('abc123');
+  });
+
+  it.each(['sessionid', 'jsessionid', 'PHPSESSID', 'ASPSESSIONID', 'user_sessid', 'jwt', 'ticket', 'SAMLResponse', 'login_hint'])(
+    'redacts the session, token or identity key %s',
+    key => {
+      expect(redactUrlQuerySecrets(`https://a.example/cb?${key}=abc123&keep=yes`)).toBe(`https://a.example/cb?${key}=[REDACTED]&keep=yes`);
+    }
+  );
+
+  it('keeps ordinary keys that merely contain a short sensitive word', () => {
+    expect(redactUrlQuerySecrets('https://a.example/s?q=shoes&page=2&sort=price')).toBe('https://a.example/s?q=shoes&page=2&sort=price');
+    expect(redactUrlQuerySecrets('https://a.example/s?spinner=on&compass=1')).toBe('https://a.example/s?spinner=on&compass=1');
   });
 });

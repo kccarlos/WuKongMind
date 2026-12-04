@@ -27,6 +27,8 @@ const READ_TOOLS = new Set([
   'wait_for',
   // Moving the pointer; a site Block still refuses it, and on checkout, consent or sign-in pages it hands over.
   'hover',
+  // Moving the view; content it loads is read, nothing is sent. Not handed over: it reads as read_page does.
+  'scroll',
   // Local styling the user can undo by reloading; nothing leaves the browser.
   'inject_css',
   'reload_page',
