@@ -1,16 +1,28 @@
 // Unit tests for per-site rules (Allow / Ask / Block, design-chrome-extension.md section B): the one decision point in
 // the tool registry, every path that reads or acts on a site, and the stored, validated config.
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   decideToolAction,
   type ToolConfirmationInput,
   type ToolExecutionContext,
   type ToolHandler,
-  ToolRegistry
+  ToolRegistry,
+  type VoiceToolExecutionContext
 } from '@/background/tool-registry';
-import { MAX_SITE_RULES, serializeSyncSafety } from '@/services/storage/config-store';
-import type { AgentMode, SiteRule, TaskLimitsSnapshot } from '@/shared/types';
+import {
+  AgentHttpClient,
+  type ChromeToolsApi,
+  createInPageToolGroup,
+  createOutsidePageToolGroup,
+  RUN_JS_RPC_TYPE,
+  RunJsBridge
+} from '@/background/tools';
+import { ConfigStore, measureSyncItemBytes, serializeSyncSafety } from '@/services/storage/config-store';
+import { classifyToolAction } from '@/shared/tools/action-class';
+import { CANONICAL_TOOL_ORDER } from '@/shared/tools/tool-definitions';
+import { type AgentMode, MAX_SITE_RULES, type SiteRule, type TaskLimitsSnapshot } from '@/shared/types';
+import { createFakeStorageHarness } from './_helpers/fake-storage';
 
 const PAGE_URL = 'https://news.example.com/article';
 
@@ -62,48 +74,69 @@ describe('decideToolAction with a site rule', () => {
   });
 });
 
-describe('site rules in the tool registry gate', () => {
-  function fakeHandler(name: string) {
-    const execute = vi.fn(async () => ({ content: 'ran', summary: 'ran' }));
-    const handler: ToolHandler = {
-      name,
-      group: 'test',
-      surface: 'text',
-      definition: { name, description: name, inputSchema: { type: 'object', properties: {}, additionalProperties: true } },
-      execute
-    };
-    return { handler, execute };
-  }
+type ToolHandlerOutputLike = { content: string; summary: string; touchedUrls?: string[] };
 
-  function setup(
-    name: string,
-    rules: Record<string, SiteRule>,
-    options: { mode?: AgentMode; tabUrls?: Record<number, string>; readBeyond?: boolean } = {}
-  ) {
-    const tabUrls = options.tabUrls ?? {};
-    const registry = new ToolRegistry({ tabUrl: async tabId => tabUrls[tabId] });
-    const { handler, execute } = fakeHandler(name);
-    registry.register(handler);
-    const ask = vi.fn(async (_input: ToolConfirmationInput) => false);
-    const ctx = {
-      taskId: 't-sites',
-      stepNumber: 1,
-      tabId: 10,
-      origin: 'typed',
-      pageContext: { tabId: 10, url: PAGE_URL, title: 'News', host: 'news.example.com', kind: 'ordinaryPage' },
-      limits: limits({ agentMode: options.mode ?? 'ask', siteRules: rules }),
-      signal: new AbortController().signal,
-      budget: { topicReadsUsed: 0, maxTopicReads: 5 },
-      askConfirmation: ask,
-      recordAudit: vi.fn(async () => undefined),
-      broadcast: vi.fn(async () => undefined),
-      collectKnownSecrets: () => [],
-      collectKnownCookies: async () => [],
-      hasReadContentBeyond: () => options.readBeyond === true
-    } as unknown as ToolExecutionContext;
-    const run = (args: Record<string, unknown> = {}) => registry.dispatch({ id: 'c1', name, arguments: args }, ctx);
-    return { run, execute, ask };
-  }
+function fakeHandler(name: string, output: ToolHandlerOutputLike = { content: 'ran', summary: 'ran' }, ownsWriteConfirmation = false) {
+  const execute = vi.fn(async (_args: Record<string, unknown>, ctx: ToolExecutionContext) => {
+    if (ownsWriteConfirmation && ctx.writeDecision !== 'go' && !(await ctx.askConfirmation({ kind: 'write', toolName: name, title: name }))) {
+      return { content: 'declined', summary: 'declined', isError: true };
+    }
+    return output;
+  });
+  const handler: ToolHandler = {
+    name,
+    group: 'test',
+    surface: 'text',
+    definition: { name, description: name, inputSchema: { type: 'object', properties: {}, additionalProperties: true } },
+    ownsWriteConfirmation,
+    execute
+  };
+  return { handler, execute };
+}
+
+function baseCtx(rules: Record<string, SiteRule> | undefined, options: { mode?: AgentMode; readBeyond?: boolean } = {}) {
+  return {
+    taskId: 't-sites',
+    stepNumber: 1,
+    tabId: 10,
+    origin: 'typed',
+    pageContext: { tabId: 10, url: PAGE_URL, title: 'News', host: 'news.example.com', kind: 'ordinaryPage' },
+    limits: limits({ agentMode: options.mode ?? 'ask', ...(rules ? { siteRules: rules } : {}) }),
+    signal: new AbortController().signal,
+    budget: { topicReadsUsed: 0, maxTopicReads: 5 },
+    askConfirmation: vi.fn(async () => false),
+    recordAudit: vi.fn(async () => undefined),
+    broadcast: vi.fn(async () => undefined),
+    collectKnownSecrets: () => [],
+    collectKnownCookies: async () => [],
+    hasReadContentBeyond: () => options.readBeyond === true
+  } as unknown as ToolExecutionContext;
+}
+
+function setupWith(
+  name: string,
+  rules: Record<string, SiteRule> | undefined,
+  options: {
+    mode?: AgentMode;
+    tabUrls?: Record<number, string>;
+    readBeyond?: boolean;
+    ask?: (input: ToolConfirmationInput) => Promise<boolean>;
+    output?: ToolHandlerOutputLike;
+    ownsWriteConfirmation?: boolean;
+  } = {}
+) {
+  const tabUrls = options.tabUrls ?? {};
+  const registry = new ToolRegistry({ tabUrls: async tabId => (tabUrls[tabId] ? [tabUrls[tabId]] : []) });
+  const { handler, execute } = fakeHandler(name, options.output, options.ownsWriteConfirmation);
+  registry.register(handler);
+  const ask = vi.fn(options.ask ?? (async (_input: ToolConfirmationInput) => false));
+  const ctx = { ...baseCtx(rules, options), askConfirmation: ask } as ToolExecutionContext;
+  const run = (args: Record<string, unknown> = {}) => registry.dispatch({ id: 'c1', name, arguments: args }, ctx);
+  return { run, execute, ask, registry, tabUrls };
+}
+
+describe('site rules in the tool registry gate', () => {
+  const setup = setupWith;
 
   it('refuses reads of a blocked page (any subdomain of the site) with a plain-language error', async () => {
     const { run, execute, ask } = setup('read_page', { 'example.com': 'block' });
