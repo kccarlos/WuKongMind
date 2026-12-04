@@ -19,7 +19,7 @@ test.afterAll(async () => {
 
 interface OutlineSeen {
   // Web Animations Chrome started on the page (seen through CDP: a closed shadow root hides them from page scripts).
-  pulses: number;
+  fades: number[];
   pageSeesAnimations: number;
   host: { left: number; top: number; width: number; height: number };
   target: { left: number; top: number; width: number; height: number };
@@ -101,9 +101,9 @@ async function agentClicksAddOne(reducedMotion: boolean): Promise<OutlineSeen> {
 
     await watchOutline(tab.page);
     const cdp = await tab.page.context().newCDPSession(tab.page);
-    const pulses: number[] = [];
+    const fades: number[] = [];
     cdp.on('Animation.animationStarted', ({ animation }) => {
-      if (animation.type === 'WebAnimation') pulses.push(animation.source?.duration ?? 0);
+      if (animation.type === 'WebAnimation') fades.push(animation.source?.duration ?? 0);
     });
     await cdp.send('Animation.enable');
     suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-count', name: 'click', arguments: { ref } }] });
@@ -118,14 +118,14 @@ async function agentClicksAddOne(reducedMotion: boolean): Promise<OutlineSeen> {
     await expect(tab.page.locator(OUTLINE_HOST)).toHaveCount(0);
     assertNoHarnessErrors(harness);
     const seen = await tab.page.evaluate(() => (window as unknown as { outline: OutlineSeen }).outline);
-    return { ...seen, pulses: pulses.filter(duration => duration === 800).length };
+    return { ...seen, fades };
   } finally {
     await harness.close();
   }
 }
 
 test.describe('F42 — Gold outline on the element the agent acts on', () => {
-  test('T1-F42-01: a click draws a closed, click-through outline around the exact target, pulses once and is removed', async () => {
+  test('T1-F42-01: a click draws a closed, click-through outline around the exact target, fades in once and is removed', async () => {
     const seen = await agentClicksAddOne(false);
     expect(seen.shadowRoot).toBe(false);
     expect(seen.ariaHidden).toBe('true');
@@ -140,7 +140,9 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
     expect(seen.host.width).toBeCloseTo(seen.target.width + 4, 0);
     expect(seen.host.height).toBeCloseTo(seen.target.height + 4, 0);
     expect(seen.targetAttrsAfter).toBe(seen.targetAttrsBefore);
-    expect(seen.pulses).toBe(1);
+    // One opacity fade within the 250 ms motion rule (the click lab runs no other Web Animations).
+    expect(seen.fades).toHaveLength(1);
+    expect(seen.fades[0]).toBeLessThanOrEqual(250);
     expect(seen.pageSeesAnimations).toBe(0);
     expect(seen.removedAfterMs).toBeGreaterThan(500);
     expect(seen.removedAfterMs).toBeLessThan(2_000);
@@ -148,7 +150,7 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
 
   test('T1-F42-02: under Reduce Motion the outline is static, then removed', async () => {
     const seen = await agentClicksAddOne(true);
-    expect(seen.pulses).toBe(0);
+    expect(seen.fades).toEqual([]);
     expect(seen.display).toBe('block');
     expect(seen.removedAfterMs).toBeGreaterThan(500);
   });
@@ -181,7 +183,8 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
       expect(ref('Left half')).toBeGreaterThan(0);
       expect(ref('Right half')).toBeGreaterThan(0);
 
-      // Right is clicked twice: the second time its centre lies under its own outline from the first click.
+      // The outline is drawn just before each click. Right is clicked twice: the second time its centre also lies
+      // under the outline from the first.
       suite.ai.enqueueTurn({
         toolCalls: [
           { id: 'tc-left', name: 'click', arguments: { ref: ref('Left half') } },
@@ -196,7 +199,7 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
         expect(getToolMessageByCallId(suite.ai.requests[3]?.json, id)).toContain('dispatched: yes');
       }
       expect(await tab.page.evaluate(() => (window as unknown as { pairClicks: string[] }).pairClicks)).toEqual([
-        'left-btn:clear',
+        'left-btn:outlined',
         'right-btn:outlined',
         'right-btn:outlined'
       ]);
@@ -314,6 +317,53 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
       around(hosts[0]?.host, hosts[0]?.menu);
       around(hosts[1]?.host, hosts[1]?.fruits);
       await expect(tab.page.locator(OUTLINE_HOST)).toHaveCount(0, { timeout: 5_000 });
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F42-06: a page that re-renders while the outline is up (removing it too) still counts as reacting', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      // One childList record on <html> removes the old body and the outline host together, and adds the new body.
+      await tab.page.evaluate(() => {
+        const button = document.createElement('button');
+        button.id = 'rerender-btn';
+        button.type = 'button';
+        button.textContent = 'Re-render';
+        button.addEventListener('click', () => {
+          queueMicrotask(() => {
+            const body = document.createElement('body');
+            body.innerHTML = '<p>Re-rendered view</p>';
+            // A cloned head, so Chrome reports it all as that one record (moving the live head is a record of its own).
+            document.documentElement.replaceChildren(document.head.cloneNode(true), body);
+          });
+        });
+        document.body.prepend(button);
+      });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the article.'] });
+      await askAndWaitForDone(sp, 'What can I click?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = Number(read.match(/\[(\d+)\]<button id="rerender-btn"[^>]*>Re-render \/>/)?.[1]);
+      expect(ref).toBeGreaterThan(0);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'tc-rerender', name: 'click', arguments: { ref, expect: { text_appears: 'Re-rendered view' } } }]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Re-rendered.'] });
+      await askAndWaitForDone(sp, 'Re-render the page');
+
+      const result = getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-rerender') ?? '';
+      expect(result).toContain('dispatched: yes');
+      expect(result).toContain('reacted: yes (dom)');
+      expect(result).toContain('reached: yes');
+      await expect(tab.page.getByText('Re-rendered view')).toBeVisible();
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

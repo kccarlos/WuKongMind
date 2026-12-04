@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { setGoldEdge as drawEdge } from '@/content/page-bridge-core';
-import { type ChromeToolsApi, setGoldEdge, withAgentMarksHidden } from '@/background/tools/page-bridge-client';
+import { type ChromeToolsApi, sendPageBridgeMessage, setGoldEdge, withAgentMarksHidden } from '@/background/tools/page-bridge-client';
 
 function fakeApi(sent: boolean[]): ChromeToolsApi {
   return {
@@ -44,7 +44,7 @@ describe('gold edge', () => {
     expect(document.querySelector('[data-wukong-gold-edge]')).toBeNull();
   });
 
-  it('clears the target outline before every capture, whether or not the tab has the gold edge', async () => {
+  it('clears the target outline before a capture after a page action, whether or not the tab has the gold edge', async () => {
     const log: string[] = [];
     const api: ChromeToolsApi = {
       tabs: {
@@ -58,8 +58,17 @@ describe('gold edge', () => {
         }
       }
     };
+    // No click, key press or hover on the tab yet: nothing can be drawn, so no message is sent.
     await withAgentMarksHidden(9, api, async () => log.push('capture'));
-    expect(log).toEqual(['pageBridge.clearTargetOutline', 'capture']);
+    expect(log).toEqual(['capture']);
+
+    for (const action of ['pageBridge.click', 'pageBridge.pressKey', 'pageBridge.hover'] as const) {
+      log.length = 0;
+      const request = { action, payload: { ref: 1, scope: 's', target: 't', key: 'a' } } as Parameters<typeof sendPageBridgeMessage>[1];
+      await sendPageBridgeMessage(9, request, api);
+      await withAgentMarksHidden(9, api, async () => log.push('capture'));
+      expect(log).toEqual([action, 'pageBridge.clearTargetOutline', 'capture']);
+    }
 
     log.length = 0;
     await setGoldEdge(9, true, api);

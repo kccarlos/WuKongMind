@@ -94,7 +94,9 @@ describe('target outline', () => {
     expect(host.style.getPropertyValue('height')).toBe('44px');
 
     const box = outlineBox(shadow);
-    expect(box.style.getPropertyValue('border')).toContain('2px solid');
+    // A hairline, as the design system asks (no shadow).
+    expect(box.style.getPropertyValue('border')).toContain('1px solid');
+    expect(box.style.cssText).not.toContain('shadow');
     expect(box.style.getPropertyValue('border')).toContain('#b07f0c');
   });
 
@@ -106,11 +108,14 @@ describe('target outline', () => {
     expect(box.style.getPropertyValue('border')).toContain('#e0b040');
   });
 
-  it('pulses once with motion, stays static under Reduce Motion, and is removed after the action', () => {
+  it('fades in once (opacity only, at most 250 ms), is still under Reduce Motion, and stays until TARGET_OUTLINE_MS', () => {
     media({});
     showTargetOutline(RECT, document);
     expect(animate).toHaveBeenCalledTimes(1);
-    expect(animate.mock.calls[0]?.[1]).toMatchObject({ duration: TARGET_OUTLINE_MS });
+    const [keyframes, options] = animate.mock.calls[0] as [Keyframe[], KeyframeAnimationOptions];
+    // Motion rules (docs/wukongmind/design-motion.md): only opacity or transform, each within 250 ms.
+    expect(keyframes.flatMap(frame => Object.keys(frame)).every(key => key === 'opacity' || key === 'offset')).toBe(true);
+    expect(Number(options.duration)).toBeLessThanOrEqual(250);
     expect(TARGET_OUTLINE_MS).toBeGreaterThanOrEqual(600);
     expect(TARGET_OUTLINE_MS).toBeLessThanOrEqual(900);
 
@@ -136,12 +141,18 @@ describe('target outline', () => {
     expect(golds.slice(1)).toContain(GOLD_TOKEN.dark);
   });
 
-  it('is cleared by the pageBridge.clearTargetOutline message (sent before every capture)', async () => {
+  it('is cleared by the pageBridge.clearTargetOutline message, which answers after a repaint', async () => {
     media({});
     showTargetOutline(RECT, document);
-    const res = await handlePageBridgeMessage({ action: 'pageBridge.clearTargetOutline' }, document);
-    expect(res.success).toBe(true);
+    const pending = handlePageBridgeMessage({ action: 'pageBridge.clearTargetOutline' }, document);
     expect(hosts()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(await pending).toEqual({ success: true, data: { cleared: true } });
+    // Nothing drawn: answered at once.
+    expect(await handlePageBridgeMessage({ action: 'pageBridge.clearTargetOutline' }, document)).toEqual({
+      success: true,
+      data: { cleared: false }
+    });
     vi.advanceTimersByTime(TARGET_OUTLINE_MS);
     expect(hosts()).toHaveLength(0);
   });
@@ -208,8 +219,9 @@ describe('target outline', () => {
       const res = await send('pageBridge.click', payload);
 
       expect(res.success).toBe(true);
-      // The outline appears only after the click was sent, so it cannot change what the click reaches.
-      expect(clicks).toEqual([0]);
+      // Shown just before the click is sent (design-chrome-extension.md: show the target before acting); it is
+      // click-through, so it cannot change what the click reaches.
+      expect(clicks).toEqual([1]);
       expect(el.outerHTML).toBe(before);
       expect(seen.added).toHaveLength(1);
       expect(seen.added[0]?.style.getPropertyValue('left')).toBe('8px');
@@ -227,6 +239,45 @@ describe('target outline', () => {
       expect(seen.added).toHaveLength(1);
       expect(seen.removed).toHaveLength(1);
       expect(res).toMatchObject({ success: true, data: { reacted: 'none', reached: false } });
+    });
+
+    it('still sees the page react while the outline is up: a toast, or a re-render that also removes the outline', async () => {
+      media({});
+      document.body.innerHTML = '<button id="go">Go</button>';
+      const { el, payload } = await prepare('go');
+      el.addEventListener('click', () => {
+        const toast = document.createElement('p');
+        toast.textContent = 'Saved';
+        document.body.append(toast);
+      });
+      expect(await send('pageBridge.click', { ...payload, expect: { text_appears: 'Saved' } })).toMatchObject({
+        success: true,
+        data: { reacted: 'dom', reached: true }
+      });
+
+      document.body.innerHTML = '<button id="go">Go</button>';
+      const again = await prepare('go');
+      again.el.addEventListener('click', () => {
+        queueMicrotask(() => {
+          const body = document.createElement('body');
+          body.innerHTML = '<p>Saved again</p>';
+          document.documentElement.replaceChildren(document.head, body);
+        });
+      });
+      expect(await send('pageBridge.click', { ...again.payload, expect: { text_appears: 'Saved again' } })).toMatchObject({
+        success: true,
+        data: { reacted: 'dom', reached: true }
+      });
+    });
+
+    it('leaves no outline when the element changes while pressed and the click is not sent', async () => {
+      media({});
+      document.body.innerHTML = '<button id="go">Go</button>';
+      const { el, payload } = await prepare('go');
+      el.addEventListener('pointerdown', () => el.setAttribute('formaction', '/elsewhere'));
+      const res = await send('pageBridge.click', payload);
+      expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+      expect(hosts()).toHaveLength(0);
     });
 
     it('draws nothing when the click is refused', async () => {

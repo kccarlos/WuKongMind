@@ -1536,9 +1536,14 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
   let changedDuringClick = true;
   const receipt = await watchReaction(el, doc, request.expect, () => {
-    const box = el.getBoundingClientRect();
-    const focused = dispatchPointerSequence(el, checked, String(request.target));
-    outlineTarget(box, doc);
+    outlineTarget(el, doc);
+    let focused: Element | null;
+    try {
+      focused = dispatchPointerSequence(el, checked, String(request.target));
+    } catch (error) {
+      removeTargetOutline?.();
+      throw error;
+    }
     // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
     try {
       changedDuringClick = describeClickTarget(el) !== request.target;
@@ -1594,16 +1599,18 @@ async function watchReaction(
   };
   const reachedBefore = hasExpect && missing().length === 0;
   // Changes next to the target and new or removed elements count; text ticks and attribute changes elsewhere do not.
-  const counts = (r: MutationRecord): boolean =>
-    Boolean(el.parentNode?.contains(r.target)) || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
   let mutated = false;
-  const note = (all: MutationRecord[]): boolean => {
-    // The target outline WukongMind draws (and removes) on <html> is not the page reacting.
-    const records = all.filter(r => ![...r.addedNodes, ...r.removedNodes].some(node => AGENT_MARKS.has(node)));
+  const note = (records: MutationRecord[]): boolean => {
+    let counted = false;
     for (const r of records) {
-      added.push(...r.addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
+      // The target outline WukongMind draws (and removes) on <html> is not the page reacting; the rest of a record is.
+      const ours = (nodes: NodeList): Node[] => [...nodes].filter(node => !AGENT_MARKS.has(node));
+      const [addedNodes, removedNodes] = [ours(r.addedNodes), ours(r.removedNodes)];
+      if (r.type === 'childList' && addedNodes.length + removedNodes.length === 0) continue;
+      added.push(...addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
+      counted ||= Boolean(el.parentNode?.contains(r.target)) || [...addedNodes, ...removedNodes].some(node => node.nodeType === 1);
     }
-    return records.some(counts);
+    return counted;
   };
   const observer = new MutationObserver(records => {
     mutated = note(records) || mutated;
@@ -1811,7 +1818,9 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
   // Judged before keydown; submitted only if keydown left the same form and submitter (Ctrl/Meta+Enter included).
   const planned = submit ? implicitSubmission(el) : null;
-  const box = el.getBoundingClientRect();
+  if (el !== doc.body && el !== doc.documentElement) {
+    outlineTarget(el, doc);
+  }
   const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
   const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
   if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
@@ -1820,9 +1829,6 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const implicit = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
   implicit?.form.requestSubmit(implicit.submitter);
   el.dispatchEvent(new KeyboardEvent('keyup', init));
-  if (el !== doc.body && el !== doc.documentElement) {
-    outlineTarget(box, doc);
-  }
   const url = String(doc.defaultView?.location?.href ?? doc.URL);
   return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), url };
 }
@@ -1837,14 +1843,13 @@ export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: 
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   const chain: Element[] = [];
   for (let node: Element | null = el; node; node = node.parentElement) chain.unshift(node);
-  const box = el.getBoundingClientRect();
+  outlineTarget(el, doc);
   el.dispatchEvent(new Pointer('pointerover', pointer));
   for (const node of chain) node.dispatchEvent(new Pointer('pointerenter', { ...pointer, bubbles: false, cancelable: false }));
   el.dispatchEvent(new MouseEvent('mouseover', init));
   for (const node of chain) node.dispatchEvent(new MouseEvent('mouseenter', { ...init, bubbles: false, cancelable: false }));
   el.dispatchEvent(new Pointer('pointermove', pointer));
   el.dispatchEvent(new MouseEvent('mousemove', init));
-  outlineTarget(box, doc);
   return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
 }
 
@@ -2504,15 +2509,17 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
 }
 
 export const TARGET_OUTLINE_MS = 800;
+const TARGET_OUTLINE_FADE_MS = 150;
 let removeTargetOutline: (() => void) | undefined;
 // Hosts WukongMind draws in the page, which the reaction check ignores.
 const AGENT_MARKS = new WeakSet<Node>();
 
-// Drawn only after an action was sent, from the box read just before it; the outline is only a cue and never changes
-// the action's result.
-function outlineTarget(box: DOMRectReadOnly, doc: Document): void {
+// Shown just before an action is sent, once its checks passed (design-chrome-extension.md: show the target before
+// acting). Click-through and never focused, so it cannot change what the action reaches; it is only a cue and never
+// changes the action's result.
+function outlineTarget(el: Element, doc: Document): void {
   try {
-    showTargetOutline(box, doc);
+    showTargetOutline(el.getBoundingClientRect(), doc);
   } catch {
     // No outline.
   }
@@ -2520,7 +2527,7 @@ function outlineTarget(box: DOMRectReadOnly, doc: Document): void {
 
 // A brief gold outline around the element the agent just acted on. The host is inert, aria-hidden and styled inline with
 // !important; the outline itself sits in a closed shadow root, so page CSS and scripts can neither restyle nor read it,
-// and the target is never touched. One pulse, or a static outline under Reduce Motion; removed after
+// and the target is never touched. A 1px hairline that fades in once (still under Reduce Motion); removed after
 // TARGET_OUTLINE_MS, on navigation, or before any screenshot (pageBridge.clearTargetOutline). Colour: GOLD_TOKEN.
 export function showTargetOutline(rect: Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>, doc: Document = document): void {
   removeTargetOutline?.();
@@ -2547,15 +2554,13 @@ export function showTargetOutline(rect: Pick<DOMRectReadOnly, 'left' | 'top' | '
     host.style.setProperty(name, value, 'important');
   }
   const box = doc.createElement('div');
-  box.style.cssText = `box-sizing: border-box; width: 100%; height: 100%; border: 2px solid ${gold}; border-radius: 4px;`;
+  box.style.cssText = `box-sizing: border-box; width: 100%; height: 100%; border: 1px solid ${gold}; border-radius: 4px;`;
   host.attachShadow({ mode: 'closed' }).appendChild(box);
   AGENT_MARKS.add(host);
   doc.documentElement.appendChild(host);
   if (view.matchMedia?.('(prefers-reduced-motion: reduce)').matches !== true) {
-    box.animate?.([{ boxShadow: `0 0 0 0 ${gold}` }, { boxShadow: `0 0 0 6px ${gold}00` }], {
-      duration: TARGET_OUTLINE_MS,
-      easing: 'ease-out'
-    });
+    // One fade-in, opacity only and within the 250 ms motion rule (docs/wukongmind/design-motion.md).
+    box.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: TARGET_OUTLINE_FADE_MS, easing: 'ease-out' });
   }
   const timer = setTimeout(() => remove(), TARGET_OUTLINE_MS);
   const remove = (): void => {
@@ -2799,9 +2804,12 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   'pageBridge.networkLog': (payload, doc): { entries: NetworkLogEntry[]; available: boolean } =>
     queryNetworkLogFromBridge(doc, (payload as NetworkLogQuery | undefined) ?? {}),
   'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc),
-  'pageBridge.clearTargetOutline': () => {
+  'pageBridge.clearTargetOutline': async (_payload, doc) => {
+    const drawn = removeTargetOutline !== undefined;
     removeTargetOutline?.();
-    return { cleared: true };
+    // One frame, so the screenshot taken next is of a repainted page.
+    if (drawn) await nextFrame(doc.defaultView);
+    return { cleared: drawn };
   },
   'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc),
   'pageBridge.pickElement': (payload, doc) => {

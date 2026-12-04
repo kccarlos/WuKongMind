@@ -301,6 +301,11 @@ export async function ensureNetworkHook(tabId: number, chromeApi?: ChromeToolsAp
   }
 }
 
+// When each tab last got an action that draws the target outline (shown for 800 ms, TARGET_OUTLINE_MS in the page).
+const OUTLINE_ACTIONS = new Set(['pageBridge.click', 'pageBridge.pressKey', 'pageBridge.hover']);
+const OUTLINE_WINDOW_MS = 2_000;
+const lastOutlineAction = new Map<number, number>();
+
 export async function sendPageBridgeMessage<T>(
   tabId: number,
   request: PageBridgeRequest,
@@ -309,6 +314,9 @@ export async function sendPageBridgeMessage<T>(
 ): Promise<T> {
   if (signal?.aborted) {
     throw createAbortError();
+  }
+  if (OUTLINE_ACTIONS.has(request.action)) {
+    lastOutlineAction.set(tabId, Date.now());
   }
   const api = resolveChromeToolsApi(chromeApi);
   const tab = await ensurePageBridge(tabId, api);
@@ -472,14 +480,15 @@ export async function setGoldEdge(tabId: number, on: boolean, chromeApi?: Chrome
   await sendGoldEdge(tabId, on, chromeApi);
 }
 
-// Hides what WukongMind draws in the page around a capture: the brief target outline of the last click (any tab, the
-// setting does not matter) is cleared, and the gold edge of a marked tab is hidden and redrawn after.
+// Hides what WukongMind draws in the page around a capture: the target outline, when an action may still show one
+// (any tab, the setting does not matter), is cleared and repainted first; the gold edge of a marked tab is hidden and
+// redrawn after.
 export async function withAgentMarksHidden<T>(
   tabId: number | undefined,
   chromeApi: ChromeToolsApi | undefined,
   capture: () => Promise<T> | undefined
 ): Promise<T | undefined> {
-  if (tabId !== undefined) {
+  if (tabId !== undefined && Date.now() - (lastOutlineAction.get(tabId) ?? Number.NEGATIVE_INFINITY) < OUTLINE_WINDOW_MS) {
     try {
       await sendPageBridgeMessage(tabId, { action: 'pageBridge.clearTargetOutline' }, chromeApi);
     } catch {
