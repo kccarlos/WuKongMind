@@ -176,6 +176,23 @@ describe('Your step from the page the call acts on', () => {
       CHECKOUT,
       'payment'
     ],
+    [
+      'comments hide a submit on a checkout page',
+      'run_js',
+      { code: '/* " */ document.forms[0].requestSubmit() /* " */' },
+      CHECKOUT,
+      'payment'
+    ],
+    ['a line comment hides a click on a checkout page', 'run_js', { code: 'b.click() // "\nreturn 1' }, CHECKOUT, 'payment'],
+    ['an arrow param shadows alert on a checkout page', 'run_js', { code: 'const q = alert => 0; ["hi"].map(alert)' }, CHECKOUT, 'payment'],
+    [
+      'an arrow param shadows queueMicrotask on a checkout page',
+      'run_js',
+      { code: 'const p = queueMicrotask => 0; ["x"].map(queueMicrotask)' },
+      CHECKOUT,
+      'payment'
+    ],
+    ['a regex literal on a checkout page', 'run_js', { code: 'return /x/.test(document.title);' }, CHECKOUT, 'payment'],
     ['submit on a live checkout URL the task has not seen', 'run_js', { code: 'form.requestSubmit();' }, LIVE_CHECKOUT, 'payment']
   ];
   it.each(steps)('%s', (_label, tool, args, context, step) => {
@@ -190,6 +207,13 @@ describe('Your step from the page the call acts on', () => {
       'read item names on a checkout page',
       'run_js',
       { code: "const rows = [...document.querySelectorAll('.item')]; return rows.map(r => r.textContent.trim()).join(', ');" },
+      CHECKOUT,
+      'read'
+    ],
+    [
+      'a commented read on a checkout page',
+      'run_js',
+      { code: "// the total\nreturn document.querySelector('.total').textContent;" },
       CHECKOUT,
       'read'
     ],

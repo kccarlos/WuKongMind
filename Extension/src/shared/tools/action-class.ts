@@ -244,25 +244,34 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   if (!pageStep && !onSignIn) {
     return undefined;
   }
-  return typeof args.code === 'string' && isPlainRead(args.code, onSignIn) ? undefined : (pageStep ?? 'password');
+  // A write is always handed over here; the read allowlist can only hand over more, never let a write through.
+  const plainRead = classifyCode(args.code) === 'read' && isPlainRead(args.code as string, onSignIn);
+  return plainRead ? undefined : (pageStep ?? 'password');
 }
 
-// A strict allowlist: no assignment, computed access, templates or escapes; every property and call is a known read.
+// A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
+// read and every other name a known global or a const or let. Arrow parameters may only start a member chain
+// (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`).
 // Values are not reads on a sign-in page, where any field may hold a password.
 function isPlainRead(code: string, onSignIn: boolean): boolean {
-  const text = code.replace(/(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, '""');
-  if (/[`\\]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+\w+\s*=/g, '')) || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
+  const text = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ');
+  const unsafe = /[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
+  if (unsafe || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
     return false;
   }
   const props = [...text.matchAll(/(?<!\.)\.\s*([A-Za-z_$][\w$]*)/g)].map(match => match[1] ?? '');
-  // Every other name must be a known global, a const or let, or an arrow parameter: a function passed by reference
-  // (`[s].map(eval)`) is not a read.
-  const declared = [...text.matchAll(/\b(?:const|let)\s+([\w$]+)|([\w$]+)\s*=>|\(([\w$\s,]*)\)\s*=>/g)].flatMap(match =>
-    (match[1] ?? match[2] ?? match[3] ?? '').split(',').map(name => name.trim())
+  const known = new Set([...READ_NAMES, ...[...text.matchAll(/\b(?:const|let)\s+([\w$]+)/g)].map(match => match[1] ?? '')]);
+  const params = new Set(
+    [...text.matchAll(/([\w$]+)\s*=>|\(([\w$\s,]*)\)\s*=>/g)].flatMap(match =>
+      (match[1] ?? match[2] ?? '').split(',').map(name => name.trim())
+    )
   );
-  const known = new Set([...READ_NAMES, ...declared]);
-  const names = [...text.matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)].map(match => match[0]);
-  return props.every(prop => READ_PROPS.has(prop) && !(onSignIn && prop === 'value')) && names.every(name => known.has(name));
+  const body = text.replace(/[\w$]+\s*=>|\([\w$\s,]*\)\s*=>/g, '=>');
+  const names = [...body.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)(?=(\s*\??\.)?)/g)];
+  return (
+    props.every(prop => READ_PROPS.has(prop) && !(onSignIn && prop === 'value'))
+    && names.every(match => known.has(match[1] ?? '') || (params.has(match[1] ?? '') && match[2] !== undefined))
+  );
 }
 
 function codeWrites(code: string): boolean {
