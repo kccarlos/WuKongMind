@@ -167,6 +167,8 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await askAndWaitForDone(sp, 'Show latest topics, summarize this thread, and save a highlighter style');
 
       expect(await ui.toolRows.count()).toBeGreaterThanOrEqual(3);
+      // The steps fold into the run card's steps row; open it before opening the first step.
+      await sp.getByTestId('run-steps-toggle').click();
       await ui.toolRows.first().click();
 
       await expect(ui.conversationList).toContainText('Mock Discourse Discussion on Caching');
@@ -361,6 +363,15 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await askAndWaitForDone(sp, 'Answer briefly');
       const answer = sp.locator('.wk-answer-card').last();
       expect((await answer.locator('.wk-markdown').evaluate(measure)).fontSize).toBe('14px');
+      // Measure once the run card and answer have finished their entry rise: mid-rise transforms add float noise to sizes.
+      await sp.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter(a => a.effect?.getTiming().iterations !== Infinity)
+            .map(a => a.finished.catch(() => undefined))
+        )
+      );
       const actionButtons = answer.locator('.wk-card-actions button');
       expect(await actionButtons.count()).toBeGreaterThanOrEqual(3);
       const rows = await actionButtons.evaluateAll(btns =>

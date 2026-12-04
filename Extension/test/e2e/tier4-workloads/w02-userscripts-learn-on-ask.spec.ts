@@ -643,7 +643,10 @@ test.describe('Tier 4 — Real-World Workloads (Part 2: Userscripts & Learn-on-A
       expect((auditRes.data?.entries ?? []).some(e => e.kind === 'toolTrial')).toBe(true);
 
       // Close Tool Trial / Site Inspector before returning to Side Panel chat composer.
-      const closeInspectorBtn = sp.getByRole('button', { name: /close|back|done/i }).first();
+      const closeInspectorBtn = sp
+        .getByTestId('tool-trial-dialog')
+        .getByRole('button', { name: /close|back|done/i })
+        .first();
       if (await closeInspectorBtn.isVisible()) {
         await closeInspectorBtn.click();
       }
