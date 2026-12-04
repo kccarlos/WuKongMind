@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
 import { seedConfiguredAgent } from '../helpers/scenario-helpers';
-import { settingsLocators } from '../helpers/selectors';
+import { chooseProvider, settingsLocators } from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -24,7 +24,7 @@ test.describe('F46 — Refresh models with Google Gemini always says what happen
       await seedConfiguredAgent(harness, suite, { secrets: { gemini: { baseUrl: `${suite.ai.origin}/v1beta` } } });
       const settings = await harness.openSettings({ viewport: { width: 960, height: 760 } });
       const ui = settingsLocators(settings);
-      await ui.providerSelect.selectOption('gemini');
+      await chooseProvider(settings, 'gemini');
       await ui.apiKeyInput.fill('AIza-typed-mock');
       await settings.getByRole('button', { name: 'Refresh models' }).click();
 
@@ -45,7 +45,7 @@ test.describe('F46 — Refresh models with Google Gemini always says what happen
     try {
       await seedConfiguredAgent(harness, suite, { secrets: { gemini: { baseUrl: `${suite.ai.origin}/v1beta` } } });
       const settings = await harness.openSettings({ viewport: { width: 960, height: 760 } });
-      await settingsLocators(settings).providerSelect.selectOption('gemini');
+      await chooseProvider(settings, 'gemini');
       await settings.getByRole('button', { name: 'Refresh models' }).click();
       await expect(settings.locator('#section-providers [role="alert"]:not([hidden])')).toContainText('Google Gemini API key is missing.');
       await expect(settings.getByTestId('models-refresh-status')).toBeHidden();

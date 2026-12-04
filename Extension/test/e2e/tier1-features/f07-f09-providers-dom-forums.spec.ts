@@ -12,7 +12,7 @@ import {
   seedConfiguredAgent,
   waitForNetworkHookRegistration
 } from '../helpers/scenario-helpers';
-import { EXTENSION_PAGE_PATHS, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import { EXTENSION_PAGE_PATHS, goldRingLocator, chooseProvider, settingsLocators, sidepanelLocators } from '../helpers/selectors';
 
 const ALL_12_PROVIDER_IDS = [
   'chromeBuiltin',
@@ -60,7 +60,7 @@ test.describe('F7 — 12 AI Providers, 3 Model Roles, Live Catalog, Favorites & 
         expect(optionValues).toContain(providerId);
       }
 
-      await ui.providerSelect.selectOption('openrouter');
+      await chooseProvider(settings, 'openrouter');
       await ui.apiKeyInput.fill('sk-or-tier1-mock');
       const baseUrlInput = settings.getByLabel(/base url|endpoint/i).first();
       if (await baseUrlInput.isVisible().catch(() => false)) {
@@ -252,7 +252,7 @@ test.describe('F7 — 12 AI Providers, 3 Model Roles, Live Catalog, Favorites & 
       const refreshBtn = settings.getByRole('button', { name: /refresh models|load models|fetch models/i }).first();
 
       for (const providerId of ['openai', 'anthropic', 'gemini', 'ollama'] as const) {
-        await ui.providerSelect.selectOption(providerId);
+        await chooseProvider(settings, providerId);
         await expect(refreshBtn).toBeVisible();
         await refreshBtn.click();
       }
@@ -271,7 +271,7 @@ test.describe('F7 — 12 AI Providers, 3 Model Roles, Live Catalog, Favorites & 
         })
         .toBe(true);
 
-      await ui.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       const pinBtn = settings.getByRole('button', { name: /favorite|pin|star.*mock-vision-model/i }).first();
       await expect(pinBtn).toBeVisible();
       await pinBtn.click();
@@ -410,7 +410,7 @@ test.describe('F7 — 12 AI Providers, 3 Model Roles, Live Catalog, Favorites & 
     try {
       await seedConfiguredAgent(harness, suite, { includeOpenAi: false, consentedProviders: [] });
       const settings = await harness.openSettings();
-      await settingsLocators(settings).providerSelect.selectOption('chromeBuiltin');
+      await chooseProvider(settings, 'chromeBuiltin');
 
       await expect(settings.locator('body')).toContainText(/Available|Downloadable|Downloading|Unavailable/i);
       expect(suite.ai.requests).toHaveLength(0);

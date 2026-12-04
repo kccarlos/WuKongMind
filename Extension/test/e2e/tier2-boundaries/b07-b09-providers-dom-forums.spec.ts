@@ -17,7 +17,7 @@ import {
   seedConfiguredAgent,
   waitForNetworkHookRegistration
 } from '../helpers/scenario-helpers';
-import { EXTENSION_PAGE_PATHS, TEST_IDS, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import { chooseProvider, EXTENSION_PAGE_PATHS, goldRingLocator, sidepanelLocators, TEST_IDS } from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -496,7 +496,7 @@ test.describe('F7 — Boundary & Security: 12 AI Providers, 3 Model Roles, Live 
       });
 
       const settings = await harness.openSettings();
-      await settingsLocators(settings).providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       const refreshBtn = settings.getByRole('button', { name: /refresh models|load models|fetch models/i }).first();
       await expect(refreshBtn).toBeVisible();
       await refreshBtn.click();

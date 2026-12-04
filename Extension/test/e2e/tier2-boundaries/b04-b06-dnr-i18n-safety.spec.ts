@@ -11,7 +11,7 @@ import {
   requireUserScriptsEnabled,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
-import { EXPECTED_LOCALIZED_COPY, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import { EXPECTED_LOCALIZED_COPY, goldRingLocator, chooseProvider, settingsLocators, sidepanelLocators } from '../helpers/selectors';
 
 const RAW_KEY_PATTERN = /__MSG_|\[missing:|\b(?:sidepanel|settings|onboarding|report|ring)\.[a-z]+\.[a-z]+/;
 
@@ -157,7 +157,7 @@ test.describe('F4 — Boundary & Security: Local AI DNR Origin Stripping', () =>
 
       const settings = await harness.openSettings();
       const ui = settingsLocators(settings);
-      await ui.providerSelect.selectOption('ollama');
+      await chooseProvider(settings, 'ollama');
       const baseUrlInput = settings.getByLabel(/base url|server url|endpoint/i).first();
       await expect(baseUrlInput).toBeVisible();
       await baseUrlInput.fill('http://bad host:9999');
