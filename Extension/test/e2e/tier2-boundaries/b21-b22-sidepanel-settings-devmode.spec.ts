@@ -133,6 +133,8 @@ test.describe('F21 — Boundary & Corner Cases: Side Panel, SuggestionRow, This 
 
       if (await ui.historyBtn.isVisible().catch(() => false)) {
         await ui.historyBtn.click();
+        // The drawer opens after its lists load; read the page once it shows.
+        await expect(sp.locator('#history-drawer')).toBeVisible();
         const historyText = (await sp.locator('body').textContent()) ?? '';
         expect(historyText).not.toContain('Done, dark mode applied.');
         expect(historyText).not.toContain('Long stopped paragraph segment');
