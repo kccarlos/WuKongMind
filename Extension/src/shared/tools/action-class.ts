@@ -71,7 +71,7 @@ const CONSENT_URL = /\/o\/oauth2\/|\/oauth2?\/(authorize|auth)\b|\/consent\b/i;
 const LOGIN_URL = /\/(log-?in|sign-?in|sign_in)\b/i;
 // The only properties and calls a run_js may use on a checkout, consent or sign-in page and still count as a read.
 const READ_PROPS = new Set(
-  'querySelector querySelectorAll getElementById closest textContent innerText getAttribute value checked length map filter find some every trim join slice includes toLowerCase title body href stringify parse from'.split(
+  'querySelector querySelectorAll getElementById closest textContent innerText getAttribute checked length map filter find some every trim join slice includes toLowerCase title body href stringify parse from'.split(
     ' '
   )
 );
@@ -245,15 +245,15 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     return undefined;
   }
   // A write is always handed over here; the read allowlist can only hand over more, never let a write through.
-  const plainRead = classifyCode(args.code) === 'read' && isPlainRead(args.code as string, onSignIn);
+  const plainRead = classifyCode(args.code) === 'read' && isPlainRead(args.code as string);
   return plainRead ? undefined : (pageStep ?? 'password');
 }
 
 // A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
 // read and every other name a known global or a const or let. Arrow parameters may only start a member chain
 // (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`).
-// Values are not reads on a sign-in page, where any field may hold a password.
-function isPlainRead(code: string, onSignIn: boolean): boolean {
+// Field values are never plain reads: on these pages they may hold a password, a card number or a code.
+function isPlainRead(code: string): boolean {
   const text = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ');
   const unsafe = /[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
   if (unsafe || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
@@ -269,7 +269,7 @@ function isPlainRead(code: string, onSignIn: boolean): boolean {
   const body = text.replace(/[\w$]+\s*=>|\([\w$\s,]*\)\s*=>/g, '=>');
   const names = [...body.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)(?=(\s*\??\.)?)/g)];
   return (
-    props.every(prop => READ_PROPS.has(prop) && !(onSignIn && prop === 'value'))
+    props.every(prop => READ_PROPS.has(prop))
     && names.every(match => known.has(match[1] ?? '') || (params.has(match[1] ?? '') && match[2] !== undefined))
   );
 }

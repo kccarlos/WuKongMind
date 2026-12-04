@@ -193,6 +193,21 @@ describe('Your step from the page the call acts on', () => {
       'payment'
     ],
     ['a regex literal on a checkout page', 'run_js', { code: 'return /x/.test(document.title);' }, CHECKOUT, 'payment'],
+    [
+      'read a field value on a checkout page',
+      'run_js',
+      { code: 'return document.querySelectorAll("input")[3].value;' },
+      CHECKOUT,
+      'payment'
+    ],
+    [
+      'read every field value on a checkout page',
+      'run_js',
+      { code: 'return Array.from(document.querySelectorAll("input")).map(i => i.value).join(",");' },
+      CHECKOUT,
+      'payment'
+    ],
+    ['read a field value on a consent page', 'run_js', { code: 'return document.querySelector("#scope").value;' }, CONSENT, 'permission'],
     ['submit on a live checkout URL the task has not seen', 'run_js', { code: 'form.requestSubmit();' }, LIVE_CHECKOUT, 'payment']
   ];
   it.each(steps)('%s', (_label, tool, args, context, step) => {
