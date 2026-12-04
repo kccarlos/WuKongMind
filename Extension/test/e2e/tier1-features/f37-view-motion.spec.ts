@@ -138,6 +138,9 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
       const historyIn = await viewFade(sp, '#history-drawer', '[data-testid="activity-tab-tasks"]');
       expect(historyIn.fade).toEqual({ duration: 180, from: '0', to: '1' });
       expect(historyIn.hittable).toBe(true);
+      // The chat stays laid out under the fading drawer (no jump), and leaves the DOM once the drawer is opaque.
+      expect(await sp.evaluate(() => document.getElementById('conversation-list')?.isConnected)).toBe(true);
+      await expect(sp.locator('#conversation-list')).toHaveCount(0);
       await sp.getByTestId('activity-tab-tasks').click({ timeout: 1_000 });
       await sp.keyboard.press('Escape');
       await expect(sp.locator('#history-drawer')).toBeHidden();
@@ -191,6 +194,7 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
       const historyIn = await viewFade(sp, '#history-drawer', '[data-testid="activity-tab-tasks"]');
       expect(historyIn.fade).toBeNull();
       expect(historyIn.hittable).toBe(true);
+      expect(await sp.evaluate(() => document.getElementById('conversation-list'))).toBeNull();
       await sp.keyboard.press('Escape');
       await expect(sp.locator('#history-drawer')).toBeHidden();
       expect((await viewFade(sp, '#app', '[data-testid="history-btn"]')).fade).toBeNull();

@@ -14,20 +14,21 @@ const toMs = (value: string): number => {
   return trimmed.endsWith('ms') ? n : trimmed.endsWith('s') ? n * 1000 : n;
 };
 
-export function changeView(doc: Document, update: () => void, entering: () => Element | null | undefined): void {
+/** Returns the fade, if one runs. */
+export function changeView(doc: Document, update: () => void, entering: () => Element | null | undefined): Animation | undefined {
   update();
   const view = doc.defaultView;
   if (view?.matchMedia?.('(prefers-reduced-motion: reduce)').matches !== false) {
-    return;
+    return undefined;
   }
   const el = entering();
   if (!el || typeof el.animate !== 'function') {
-    return;
+    return undefined;
   }
   const tokens = view.getComputedStyle(doc.documentElement);
   const duration = toMs(tokens.getPropertyValue('--motion-quick'));
   const easing = tokens.getPropertyValue('--motion-ease-out').trim();
-  el.animate([{ opacity: 0 }, { opacity: 1 }], {
+  return el.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: Number.isFinite(duration) ? duration : FALLBACK_DURATION_MS,
     easing: easing || FALLBACK_EASING
   });

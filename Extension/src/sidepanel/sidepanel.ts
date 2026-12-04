@@ -1691,7 +1691,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
 
-  const closeEmbeddedSettings = (): void => changeView(doc, closeEmbeddedSettingsNow, () => appEl);
+  const closeEmbeddedSettings = (): void => {
+    changeView(doc, closeEmbeddedSettingsNow, () => appEl);
+  };
 
   const closeEmbeddedSettingsNow = (): void => {
     if (settingsDrawerEl.hidden) {
@@ -1710,12 +1712,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     void refreshState();
   };
 
-  const openEmbeddedSettings = (section?: string): void =>
+  const openEmbeddedSettings = (section?: string): void => {
     changeView(
       doc,
       () => openEmbeddedSettingsNow(section),
       () => settingsDrawerEl
     );
+  };
 
   const openEmbeddedSettingsNow = (section?: string): void => {
     const frag = doc.createDocumentFragment();
@@ -1911,10 +1914,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
       watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
-      changeView(
+      const fade = changeView(
         doc,
         () => {
-          detachConversationList();
           historyView.open(
             {
               savedAnswers: savedAnswersCache,
@@ -1926,6 +1928,18 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         },
         () => historyDrawerEl
       );
+      // The chat stays laid out under the fading drawer, so nothing jumps behind it; it leaves once the drawer is opaque.
+      const detachIfStillOpen = (): void => {
+        if (historyView.isOpen()) {
+          detachConversationList();
+        }
+      };
+      if (fade) {
+        fade.onfinish = detachIfStillOpen;
+        fade.oncancel = detachIfStillOpen;
+      } else {
+        detachIfStillOpen();
+      }
     })();
   };
 
