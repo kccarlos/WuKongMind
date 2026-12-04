@@ -1466,7 +1466,7 @@ const composedParent = (node: Node): Node | null =>
  * text drawn invisibly (a wide variant and a narrow one that skips only exact zeros), every ::marker, ::before and ::after, open shadow roots
  * and slotted nodes, joined with and without spaces and in reverse (word and character order), then labels, alt text,
  * the resolved destinations (href or SVG xlink:href, formaction, owner form action), type, name, autocomplete and the rest. Normalised (NFKD)
- * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
+ * without marks or format characters (kana recomposed with their voicing marks), never cut; text over 64 KB is refused rather than judged in part.
  */
 export function describeClickTarget(el: Element): string {
   const win = el.ownerDocument.defaultView;
@@ -1552,11 +1552,14 @@ export function describeClickTarget(el: Element): string {
     resolved(form?.getAttribute('action') ?? null),
     ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
   ];
+  // Kana voicing marks (U+3099, U+309A) recompose (パスワード stays itself); every other mark, and one left over, is dropped.
   return collapseSpaces(
     parts
       .join(' ')
       .normalize('NFKD')
-      .replace(/[\p{M}\p{Cf}]/gu, '')
+      .replace(/(?![\u3099\u309a])[\p{M}\p{Cf}]/gu, '')
+      .normalize('NFKC')
+      .replace(/\p{M}/gu, '')
   );
 }
 

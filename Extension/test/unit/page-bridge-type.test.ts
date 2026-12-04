@@ -388,6 +388,13 @@ describe('type on a ref', () => {
     });
   });
 
+  it.each(['パスワード', 'カード番号', 'セキュリティコード'])('a field labelled %s is the user’s step, with its kana intact', async label => {
+    document.body.innerHTML = `<label for="f">${label}</label><input id="f" name="f">`;
+    const { ref, target } = await prepare('#f');
+    expect(target).toContain(label);
+    expect(classifyToolAction('type', { ref, text: 'x' }, { pageUrl: 'https://shop.example.jp/p', target })).toBe('yourStep');
+  });
+
   it('describes a field with its label text, so the permission check sees a labelled password field', async () => {
     document.body.innerHTML = '<label for="pw">Password</label><input id="pw" name="p1">';
     const { target } = await prepare('#pw');
