@@ -1465,6 +1465,14 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const tasks = await taskService.listTasks(limit);
       return { tasks };
     },
+    groupRunTabs: async request => {
+      await taskService.groupRunTabs(requireNonEmptyString(request.payload, 'taskId'));
+      return { ok: true };
+    },
+    closeRunTabs: async request => {
+      await taskService.closeRunTabs(requireNonEmptyString(request.payload, 'taskId'));
+      return { ok: true };
+    },
     deleteTask: async request => {
       const taskId = requireNonEmptyString(request.payload, 'taskId');
       const deleted = await taskService.deleteTask(taskId);

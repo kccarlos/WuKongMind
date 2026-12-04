@@ -72,6 +72,8 @@ interface MockSettingsEnvOptions {
   readonly updates?: ScriptAvailableUpdate[];
   readonly previewByUrl?: Record<string, ScriptImportPreview>;
   readonly modelsByProvider?: Record<string, { models: ModelInfo[]; error?: string }>;
+  /** Holds every listModels reply until it resolves, to observe the loading state. */
+  readonly listModelsGate?: Promise<void>;
   readonly auditEntries?: AuditLogEntry[];
   readonly watched?: WatchedTopic[];
   readonly sites?: SiteToolState[];
@@ -293,6 +295,7 @@ async function mountSettingsEnv(options: MockSettingsEnvOptions = {}) {
           case 'syncDnrRules':
             return { success: true, data: { updated: true, requestDomains: ['localhost'] } };
           case 'listModels': {
+            await options.listModelsGate;
             const pid = String(payload.providerId);
             const mocked = options.modelsByProvider?.[pid];
             if (mocked) {
@@ -1501,6 +1504,29 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     firstMatch?.click();
     await flushMicrotasks(8);
     expect(env.calls.some(c => c.action === 'listModels')).toBe(true);
+  });
+
+  it('shows a busy skeleton in the models list while Refresh models is fetching, then the models', async () => {
+    let release = (): void => {};
+    const listModelsGate = new Promise<void>(r => {
+      release = r;
+    });
+    const env = await mountSettingsEnv({ listModelsGate, modelsByProvider: { openai: { models: [{ id: 'gpt-4o-mini' }] } } });
+    cleanups.push(env.cleanup);
+
+    const refresh = getButtonByText(env.doc, /^Refresh models$/);
+    refresh.click();
+    await flushMicrotasks(8);
+    const list = refresh.closest('section')?.querySelector<HTMLElement>('[data-testid="skeleton"]')?.closest('[aria-busy]');
+    expect(list?.getAttribute('aria-busy')).toBe('true');
+    expect(list?.closest('[hidden]')).toBeNull();
+
+    release();
+    await flushMicrotasks(12);
+    const section = refresh.closest('section') as HTMLElement;
+    expect(section.querySelector('[data-testid="skeleton"]')).toBeNull();
+    expect(section.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(section.textContent).toContain('gpt-4o-mini');
   });
 
   it('[CHAL1-2] first button matching /favorite|pin|star.*mock-vision-model/i resolves directly to Star mock-vision-model regardless of list order', async () => {

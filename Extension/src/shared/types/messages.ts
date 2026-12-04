@@ -53,6 +53,8 @@ export type MessageAction =
   | 'exportTask'
   | 'listPendingConfirmations'
   | 'deleteTask'
+  | 'groupRunTabs'
+  | 'closeRunTabs'
   | 'addWatch'
   | 'removeWatch'
   | 'checkWatchedNow'

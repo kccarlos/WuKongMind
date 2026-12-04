@@ -91,6 +91,8 @@ export const zhTW = {
   'sidepanel.setup.local': '本機',
   'sidepanel.setup.more': '更多供應商',
   'sidepanel.setup.model': '模型',
+  'sidepanel.setup.modelAuto': '從服務商的清單中選擇',
+  'sidepanel.setup.noModel': '請輸入模型名稱；服務商的清單中沒有可選的模型。',
   'sidepanel.setup.testSave': '測試並儲存',
   'sidepanel.setup.missingKey': '請先輸入 API 金鑰。',
   'sidepanel.setup.failed': '無法連線。',
@@ -177,6 +179,10 @@ export const zhTW = {
   'sidepanel.card.scriptFix': '讓代理修復',
   'sidepanel.card.scriptRollback': '復原更新',
   'sidepanel.card.cacheUsage': '快取讀取 {read} · 寫入 {write}',
+  'sidepanel.runTabs.group': '將分頁分組',
+  'sidepanel.runTabs.close': '關閉分頁',
+  'sidepanel.runTabs.workingOn': '正在處理：',
+  'sidepanel.runTabs.switchTo': '切換到 {title}',
 
   // Side Panel — ListenRow
   'sidepanel.listen.title': '正在朗讀',
