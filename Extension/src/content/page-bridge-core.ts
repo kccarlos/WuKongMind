@@ -484,31 +484,69 @@ function fieldText(el: Element): string {
 // Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
 let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
 
-// Hidden, or clipped to a screen-reader-only box (the sr-only / visually-hidden pattern, by style or class name).
+// Hidden, or drawn so nobody sees it: the sr-only / visually-hidden pattern (clipped to nothing, a 1px box, moved off
+// screen, indented away, zero font size, transparent text), judged by style or by a class name such as `sr-only`,
+// `visually-hidden` or a prefixed form (`govuk-visually-hidden`, `u-sr-only`).
 function isVisuallyHidden(el: Element, win: Window | null): boolean {
-  if (isHiddenBySelf(el, win) || /(?:^|\s)(?:sr-only|visually-?hidden|screen-reader-text)(?:\s|$)/i.test(el.getAttribute('class') ?? '')) {
+  if (
+    isHiddenBySelf(el, win)
+    || /(?:^|\s)(?:[\w-]*-)?(?:sr-only|visually-?hidden|screen-reader-text)(?=\s|$)/i.test(el.getAttribute('class') ?? '')
+  ) {
     return true;
   }
   const style = getComputedStyleSafe(el, win);
+  if (!style) {
+    return false;
+  }
+  const px = (value: string): number => Number.parseFloat(value);
+  const rect = /^rect\(\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)/.exec(style.clip ?? '');
+  const placed = style.position === 'absolute' || style.position === 'fixed';
   return (
-    style?.position === 'absolute'
-    && (/^rect\(0/.test(style.clip) || style.clipPath === 'inset(50%)' || (parseFloat(style.width) <= 1 && parseFloat(style.height) <= 1))
+    px(style.fontSize) === 0
+    || px(style.textIndent) <= -999
+    || /^transparent$|^rgba\(.*,\s*0\)$/.test(style.color ?? '')
+    || (placed
+      && (Boolean(rect && (Number(rect[3]) <= Number(rect[1]) || Number(rect[2]) <= Number(rect[4])))
+        || /^inset\((?:50|100)%\)$/.test(style.clipPath ?? '')
+        || px(style.left) <= -999
+        || px(style.top) <= -999
+        || (px(style.width) <= 1 && px(style.height) <= 1)))
   );
 }
 
-// Sits between code boxes without ending their run: a hidden input, or an element holding no form control and at most
-// 2 characters of visible text (a dash, a slash, an empty spacer, a hidden or screen-reader-only label). A visible label
-// or text longer than that ends the run.
+// Text an element shows, without the title and description of an inline SVG icon.
+function visibleSeparatorText(node: Node): string {
+  if (node.nodeType === 3) {
+    return node.textContent ?? '';
+  }
+  const el = node as Element;
+  if (el.namespaceURI === 'http://www.w3.org/2000/svg' && ['title', 'desc'].includes(el.localName)) {
+    return '';
+  }
+  return Array.from(node.childNodes, visibleSeparatorText).join('');
+}
+
+// Sits between code boxes without ending their run: a hidden input, a label for one of the run's boxes, or an element
+// holding no form control whose visible text is at most 2 characters or has no letters or digits (a dash, a slash, a
+// row of dots, an icon, an empty spacer), or is hidden or screen-reader-only. A visible label for no box, or for a field
+// outside the run, or other visible text longer than that ends the run.
 function isCodeBoxSeparator(el: Element): boolean {
   if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden') {
     return true;
   }
-  return (
-    !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(el.tagName)
-    && !isEditableHost(el)
-    && !el.querySelector('input, select, textarea, button, [contenteditable]')
-    && ((el.textContent ?? '').trim().length <= 2 || isVisuallyHidden(el, el.ownerDocument.defaultView))
-  );
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(el.tagName) || isEditableHost(el)) {
+    return false;
+  }
+  if (el.querySelector('input, select, textarea, button, [contenteditable]')) {
+    return false;
+  }
+  const control = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  const parent = el.parentElement;
+  if (isCodeBox(control) && parent && (control.parentElement === parent || control.parentElement?.parentElement === parent)) {
+    return true;
+  }
+  const text = visibleSeparatorText(el).trim();
+  return text.length <= 2 || !/[\p{L}\p{N}]/u.test(text) || isVisuallyHidden(el, el.ownerDocument.defaultView);
 }
 
 // Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers, with

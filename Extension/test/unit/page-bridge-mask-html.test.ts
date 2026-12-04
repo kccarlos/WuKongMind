@@ -419,6 +419,75 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
+  it('keeps a code-box run going across per-box labels, visible or hidden in any common way', () => {
+    const labelled = (box: string, label: (i: number) => string, attrs = '') =>
+      Array.from(
+        { length: 6 },
+        (_, i) => `<label for="d${i}"${attrs}>${label(i + 1)}</label>${box.replace('<input', `<input id="d${i}"`)}`
+      ).join('');
+    const numeric = '<input maxlength="1" inputmode="numeric">';
+    const text = '<input type="text" maxlength="1">';
+    const tel = '<input type="tel" maxlength="1">';
+    const long = 'Enter this digit of the code';
+    const layouts = {
+      visibleNumeric: labelled(numeric, i => `Digit ${i}`),
+      visibleText: labelled(text, i => `Digit ${i} of 6`),
+      offScreen: labelled(text, i => `Digit ${i} of 6`, ' style="position:absolute;left:-9999px"'),
+      fontSizeZero: labelled(text, i => `Digit ${i} of 6`, ' style="font-size:0"'),
+      textIndent: `${tel}<span style="text-indent:-9999px">${long}</span>${tel}`,
+      transparent: `${tel}<span style="color:transparent">${long}</span>${tel}`,
+      clipPathFull: `${tel}<span style="position:absolute;clip-path:inset(100%)">${long}</span>${tel}`,
+      clipOnePixel: `${tel}<span style="position:absolute;clip:rect(1px, 1px, 1px, 1px)">${long}</span>${tel}`,
+      govukClass: `${tel}<span class="govuk-visually-hidden">${long}</span>${tel}`,
+      cdkClass: `${tel}<span class="cdk-visually-hidden">${long}</span>${tel}`,
+      prefixedSrOnly: `${tel}<span class="u-sr-only">${long}</span>${tel}`
+    };
+    for (const [name, layout] of Object.entries(layouts)) {
+      document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+      document.querySelectorAll<HTMLInputElement>('input').forEach((input, i) => {
+        input.value = `${(i * 7 + 3) % 10}`;
+        input.setAttribute('value', input.value);
+      });
+      for (const mode of MODES) {
+        expect.soft(read(mode), `${name} ${mode}`).not.toMatch(/value="?\d/);
+      }
+    }
+  });
+
+  it('keeps a code-box run going across punctuation-only separators and svg icons', () => {
+    const text = '<input type="text" maxlength="1">';
+    const layouts = {
+      dashes: `${text.repeat(3)}<span>---</span>${text.repeat(3)}`,
+      dots: `${text.repeat(3)}<span> · · · </span>${text.repeat(3)}`,
+      svgTitle: `${text.repeat(3)}<span><svg viewBox="0 0 8 2"><title>dash</title><desc>A short horizontal line</desc><rect width="8" height="2"></rect></svg></span>${text.repeat(3)}`
+    };
+    for (const [name, layout] of Object.entries(layouts)) {
+      document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+      document.querySelectorAll<HTMLInputElement>('input').forEach((input, i) => {
+        input.value = `${(i * 7 + 3) % 10}`;
+        input.setAttribute('value', input.value);
+      });
+      for (const mode of MODES) {
+        expect.soft(read(mode), `${name} ${mode}`).not.toMatch(/value="?\d/);
+      }
+    }
+  });
+
+  it('ends a code-box run at a visible label for a field outside the run', () => {
+    const numeric = '<input maxlength="1" inputmode="numeric">';
+    document.body.innerHTML = `<div id="root">
+      <div>${numeric}<label for="qty">Quantity</label>${numeric}</div>
+      <p><input id="qty" name="qty"></p>
+    </div>`;
+    document.querySelectorAll<HTMLInputElement>('input[maxlength]').forEach(input => {
+      input.value = 'Q';
+      input.setAttribute('value', 'Q');
+    });
+    for (const mode of MODES) {
+      expect(read(mode).match(/value="Q"/g)?.length, mode).toBe(2);
+    }
+  });
+
   it('ends a code-box run at another form control or real content', () => {
     document.body.innerHTML = `<div id="root"><div>
       <input type="text" maxlength="1"><span>-</span><input type="text" maxlength="1">
