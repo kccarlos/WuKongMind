@@ -13,7 +13,13 @@ import { resolveMascotUrl } from '@/shared/design/mascot';
 import type { AgentRingState, AgentRunStatus } from '@/shared/design/ring-state';
 import { hydrateSurfaceThemeAndLocale } from '@/shared/design/theme';
 import { localizeDocument, t } from '@/shared/locales/i18n';
-import { buildExtensionsSettingsUrl, hasHostPermission, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
+import {
+  buildExtensionsSettingsUrl,
+  hasHostPermission,
+  isRestrictedBrowserUrl,
+  requestHostPermission,
+  USER_SCRIPTS_REQUIRED_SUMMARY
+} from '@/shared/permissions';
 import { redactAuditText } from '@/shared/safety/audit';
 import { needsTermsAcceptance, TERMS_VERSION } from '@/shared/safety/terms';
 import type {
@@ -54,6 +60,7 @@ import {
 import { mountPageCard } from './components/PageCard';
 import { mountSuggestionRow } from './components/SuggestionRow';
 import { createToolRowElement } from './components/ToolRow';
+import { createUserScriptsNotice } from './components/UserScriptsNotice';
 import { mountUndoToast } from './components/UndoToast';
 import {
   getExtensionId,
@@ -271,6 +278,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const emptyStateEl = doc.getElementById('empty-state');
   const messagesSlotEl = doc.getElementById('messages-slot') ?? doc.createElement('div');
   const noticesSlotEl = doc.getElementById('notices-slot') ?? doc.createElement('div');
+  const hostAccessStateEl = doc.getElementById('host-access-state') ?? doc.createElement('section');
   const composerHostEl = doc.getElementById('composer-host') ?? doc.createElement('div');
   const suggestionRowEl = doc.getElementById('suggestion-row') ?? doc.createElement('section');
   const pageCardEl = doc.getElementById('page-card') ?? doc.createElement('section');
@@ -464,70 +472,68 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       frag.appendChild(card);
     }
 
-    // 3. Per-site optional host permission banner (synchronous click gesture!)
-    const pageUrl = pageContext?.url ?? '';
-    if (pageUrl && !isRestrictedBrowserUrl(pageUrl) && !hasHostAccess) {
-      const host = pageContext?.host || pageUrl;
-      const banner = doc.createElement('div');
-      banner.className = 'wk-banner wk-banner-info';
-      banner.dataset.notice = 'host-access';
-
-      const heading = doc.createElement('p');
-      heading.className = 'wk-type-subheadline';
-      heading.textContent = t('sidepanel.composer.hostAccessTitle');
-      banner.appendChild(heading);
-
-      const body = doc.createElement('p');
-      body.className = 'wk-type-footnote';
-      body.textContent = t('sidepanel.composer.hostAccessBody', { host });
-      banner.appendChild(body);
-
-      const grantBtn = doc.createElement('button');
-      grantBtn.type = 'button';
-      grantBtn.className = 'wk-btn wk-btn-primary wk-btn-compact';
-      grantBtn.textContent = t('sidepanel.composer.hostAccessGrant');
-      grantBtn.addEventListener('click', () => {
-        const reqFn = opts.requestHostPermissionFn ?? (url => requestHostPermission(url, chromeApi?.permissions));
-        // MV3 Rule 20: call synchronously before any await!
-        const promise = reqFn(pageUrl);
-        void (async () => {
-          const granted = await promise;
-          if (granted) {
-            hasHostAccess = true;
-            renderNotices();
-            await refreshPageData();
-          }
-        })();
-      });
-      banner.appendChild(grantBtn);
-      frag.appendChild(banner);
-    }
-
-    // 4. Allow User Scripts warning banner (non-link chrome://extensions/?id=<id>)
-    if (!userScriptsAvailable) {
-      const banner = doc.createElement('div');
-      banner.className = 'wk-banner wk-banner-warning';
-      banner.dataset.notice = 'user-scripts';
-
-      const title = doc.createElement('p');
-      title.className = 'wk-type-subheadline';
-      title.textContent = t('settings.scripts.allowUserScriptsBanner');
-      banner.appendChild(title);
-
-      const body = doc.createElement('p');
-      body.className = 'wk-type-footnote';
-      body.textContent = t('sidepanel.composer.userScriptsBody');
-      banner.appendChild(body);
-
-      const urlCode = doc.createElement('code');
-      urlCode.className = 'wk-type-code wk-extensions-url';
-      urlCode.textContent = buildExtensionsSettingsUrl(getExtensionId(chromeApi));
-      banner.appendChild(urlCode);
-      frag.appendChild(banner);
-    }
-
     noticesSlotEl.replaceChildren(frag);
+    renderHostAccessState();
   };
+
+  // Missing access to the current site owns the panel (the empty state and page card hide via CSS).
+  const renderHostAccessState = (): void => {
+    const pageUrl = pageContext?.url ?? '';
+    hostAccessStateEl.hidden = !pageUrl || isRestrictedBrowserUrl(pageUrl) || hasHostAccess;
+    if (hostAccessStateEl.hidden) {
+      hostAccessStateEl.replaceChildren();
+      return;
+    }
+    const host = pageContext?.host || pageUrl;
+
+    const title = doc.createElement('h2');
+    title.id = 'host-access-title';
+    title.className = 'wk-type-headline';
+    title.textContent = (pageContext?.adapter ?? pageContext?.siteId) === 'discourse' ? t('sidepanel.hostAccess.discourseFound') : host;
+
+    const why = doc.createElement('p');
+    why.textContent = t('sidepanel.hostAccess.why');
+
+    const steps = doc.createElement('ol');
+    for (const key of ['sidepanel.hostAccess.step1', 'sidepanel.hostAccess.step2', 'sidepanel.hostAccess.step3'] as const) {
+      const step = doc.createElement('li');
+      step.textContent = t(key);
+      steps.appendChild(step);
+    }
+
+    const grantBtn = doc.createElement('button');
+    grantBtn.type = 'button';
+    grantBtn.className = 'wk-btn wk-btn-primary';
+    grantBtn.textContent = t('sidepanel.hostAccess.allow', { host });
+    grantBtn.addEventListener('click', () => {
+      const reqFn = opts.requestHostPermissionFn ?? (url => requestHostPermission(url, chromeApi?.permissions));
+      // MV3 Rule 20: call synchronously before any await!
+      const promise = reqFn(pageUrl);
+      void (async () => {
+        if (await promise) {
+          hasHostAccess = true;
+          renderNotices();
+          await refreshPageData();
+        }
+      })();
+    });
+
+    const note = doc.createElement('p');
+    note.className = 'wk-type-footnote wk-muted';
+    note.textContent = t('sidepanel.hostAccess.note');
+
+    hostAccessStateEl.replaceChildren(title, why, steps, grantBtn, note);
+  };
+
+  const openExtensionDetails = async (): Promise<void> => {
+    try {
+      await chromeApi?.tabs?.create?.({ url: buildExtensionsSettingsUrl(getExtensionId(chromeApi)) });
+    } catch {
+      // Chrome refused the tab; nothing else can open chrome:// pages from here.
+    }
+  };
+  const userScriptsNotice = (): HTMLElement | null =>
+    userScriptsAvailable ? null : createUserScriptsNotice(doc, () => void openExtensionDetails());
 
   const copyToClipboard = async (text: string): Promise<void> => {
     try {
@@ -611,6 +617,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               doc
             );
             taskWrap.appendChild(row);
+            const notice = step.isError && step.resultSummary === USER_SCRIPTS_REQUIRED_SUMMARY ? userScriptsNotice() : null;
+            if (notice) {
+              taskWrap.appendChild(notice);
+            }
 
             // Structured ForumListingCard for list_latest / search_forum / search_comments
             if (
@@ -870,6 +880,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // ScriptReviewSheet
   const scriptReviewSheet = mountScriptReviewSheet(scriptReviewEl, {
+    userScriptsNotice,
     onDecision: async (decision: ScriptReviewDecision) => {
       hasPendingGate = false;
       if (decision.kind === 'approval') {
@@ -1449,7 +1460,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     },
     onOpenSiteInspector: async () => {
       await openSiteInspector();
-    }
+    },
+    onOpenExtensionDetails: openExtensionDetails
   });
 
   // Embedded Settings iframe drawer
@@ -1790,8 +1802,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       menuCommands,
       developerMode: isDevMode(),
       userScriptsAvailable,
-      hasHostAccess,
-      extensionId: getExtensionId(chromeApi)
+      hasHostAccess
     });
   };
 

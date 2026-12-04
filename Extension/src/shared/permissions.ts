@@ -230,6 +230,9 @@ export async function isUserScriptsAvailable(chromeApi?: ChromeUserScriptsLike):
   }
 }
 
+/** Tool summary when Chrome's Allow User Scripts is off; the side panel shows its notice under such steps. */
+export const USER_SCRIPTS_REQUIRED_SUMMARY = 'Allow User Scripts required';
+
 export function buildExtensionsSettingsUrl(extensionId?: string | null): string {
   if (typeof extensionId === 'string') {
     const trimmed = extensionId.trim();
