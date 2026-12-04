@@ -194,6 +194,9 @@ async function scrubForWorkspaceSave(text: string, urls: readonly string[], ctx:
   return scrubbed;
 }
 
+const REDIRECT_OFF_SITE_ERROR =
+  'The request was redirected to another site without asking the user. Call http_request with that URL directly so the user can be asked';
+
 export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): ToolGroupRegistration {
   const httpClient = deps.httpClient ?? new AgentHttpClient();
   const navTimeoutMs = deps.navigationTimeoutMs ?? DEFAULT_NAV_TIMEOUT_MS;
@@ -667,6 +670,10 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
             const blocked = blockedSiteOf([nextUrl.href], ctx.limits.siteRules);
             if (blocked !== undefined) {
               throw new Error(siteBlockedReason(blocked));
+            }
+            // A request that went ahead unasked as same-site must not be carried to another site (eval finding 3).
+            if (ctx.writeDecision === 'go' && isSameSiteWithPage && !sameSite(nextUrl, ctx.pageContext.url)) {
+              throw new Error(`${REDIRECT_OFF_SITE_ERROR} (${nextUrl.host})`);
             }
           }
         });

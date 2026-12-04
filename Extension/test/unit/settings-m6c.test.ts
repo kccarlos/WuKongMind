@@ -808,9 +808,11 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     expect(env.doc.querySelector(`label[for="${agentMode.id}"]`)?.textContent).toBeTruthy();
     const modeHint = mustQuery<HTMLElement>(env.doc, '[data-testid="agent-mode-hint"]');
     expect(agentMode.getAttribute('aria-describedby')).toBe(modeHint.id);
-    expect(modeHint.textContent).toMatch(/still asks before it sends anything to another site/);
+    expect(modeHint.textContent).toMatch(/still asks before sending data to another site/);
+    expect(modeHint.hidden).toBe(true);
     agentMode.value = 'auto';
     agentMode.dispatchEvent(new env.win.Event('change') as unknown as Event);
+    expect(modeHint.hidden).toBe(false);
     await flushMicrotasks(8);
     expect(env.getConfig().safety.agentMode).toBe('auto');
 

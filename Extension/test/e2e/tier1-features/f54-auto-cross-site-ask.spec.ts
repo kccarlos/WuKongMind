@@ -4,7 +4,7 @@ import { launchExtensionContext } from '../helpers/extension-harness';
 import { askInSidePanel, assertNoHarnessErrors, getToolMessageByCallId, seedConfiguredAgent } from '../helpers/scenario-helpers';
 import { goldRingLocator, sidepanelLocators } from '../helpers/selectors';
 
-// Auto mode asks before sending data to another site (eval finding 3, docs/wukongmind/extension-model-eval-2026-12.md).
+// Auto (and Ask) mode asks before sending data to another site (eval finding 3, docs/wukongmind/extension-model-eval-2026-12.md).
 // The mock web server answers on 127.0.0.1 and on localhost: two different sites for the permission check.
 let suite: MockSuite;
 
@@ -73,7 +73,7 @@ test.describe('F54 — Auto asks before sending data to another site', () => {
     }
   });
 
-  test('T1-F54-03: in Auto, a plain navigation to another site (no query or fragment) goes ahead without the card', async () => {
+  test('T1-F54-03: in Auto, navigating to another site by a URL the user gave goes ahead without the card', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
@@ -82,13 +82,65 @@ test.describe('F54 — Auto asks before sending data to another site', () => {
       const ui = sidepanelLocators(sp);
       const otherSite = `http://localhost:${suite.web.port}/spa`;
 
-      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f54-plain', name: 'navigate', arguments: { url: otherSite, wait: 'load' } }] });
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f54-offered', name: 'navigate', arguments: { url: otherSite, wait: 'load' } }] });
       suite.ai.enqueueTurn({ textChunks: ['Opened the other site.'] });
-      await askInSidePanel(sp, 'Open the other site');
+      await askInSidePanel(sp, `Open ${otherSite}`);
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       await expect(ui.confirmationCard).toBeHidden();
       await expect.poll(() => tab.page.url()).toBe(otherSite);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F54-04: in Auto, a URL to another site the agent built itself (data in the path) shows the card', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+      const built = `http://localhost:${suite.web.port}/jane%40mail.example`;
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f54-built', name: 'navigate', arguments: { url: built, wait: 'load' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['You declined, so I stayed on this page.'] });
+      await askInSidePanel(sp, 'Open the other site');
+
+      await expect(ui.confirmationCard).toBeVisible({ timeout: 15_000 });
+      await ui.confirmationCard
+        .getByRole('button', { name: /don't allow/i })
+        .first()
+        .click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      expect(tab.page.url()).toBe(suite.web.url('/article'));
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F54-05: in Ask mode, navigating to another site with data in the query shows the card too', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'ask' } });
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+      const otherSite = `http://localhost:${suite.web.port}/article?q=order-42`;
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f54-ask', name: 'navigate', arguments: { url: otherSite, wait: 'load' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['You declined, so I stayed on this page.'] });
+      await askInSidePanel(sp, 'Look up my order on the other site');
+
+      await expect(ui.confirmationCard).toBeVisible({ timeout: 15_000 });
+      await ui.confirmationCard
+        .getByRole('button', { name: /don't allow/i })
+        .first()
+        .click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      expect(tab.page.url()).toBe(suite.web.url('/article'));
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

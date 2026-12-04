@@ -1126,6 +1126,32 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     }
   };
   rememberUrls([options.prompt]);
+  // URLs offered to the agent as is, for the off-site check (callLeavesPageSite): the prompt, and pages and tab lists it
+  // read without error. Not other tool results, which may echo URLs the agent wrote itself (a file it saved).
+  const offeredUrls = new Set<string>();
+  const offerUrls = (texts: readonly string[]): void => {
+    for (const url of texts.flatMap(extractUrls)) {
+      if (url) {
+        offeredUrls.add(url);
+        offeredUrls.add(url.replace(/[?#].*$/, ''));
+      }
+    }
+  };
+  const OFFERING_TOOLS = new Set(['read_page', 'tabs', 'navigate']);
+  const offerFrom = (call: ToolCall, toolResult: ToolResult): void => {
+    if (!toolResult.isError && OFFERING_TOOLS.has(call.name)) {
+      offerUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
+    }
+  };
+  // Exact URL, or the same origin and path when the agent's URL adds no query or fragment.
+  const isOfferedUrl = (raw: string): boolean => {
+    try {
+      return offeredUrls.has(new URL(raw).href);
+    } catch {
+      return false;
+    }
+  };
+  offerUrls([options.prompt]);
   const acceptSuggestions = (call: ToolCall): string => {
     if (nextSteps) {
       return 'Ignored: suggestions were already given in this run.';
@@ -1293,7 +1319,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     registerKnownCookies,
     capturePageSnapshot: currentTabId === options.tabId ? options.capturePageSnapshot : undefined,
     captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined,
-    hasReadContentBeyond: target => contentSources.hasReadBeyond(target)
+    hasReadContentBeyond: target => contentSources.hasReadBeyond(target),
+    isOfferedUrl
   });
 
   const recordContentSources = (call: ToolCall, toolResult: ToolResult, at: ToolExecutionContext): void => {
@@ -1500,6 +1527,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               const stepFinishedAt = now();
               recordContentSources(pendingCall, toolResult, resumeCtx);
               rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
+              offerFrom(pendingCall, toolResult);
               await refreshPageContextAfterTool(pendingCall, toolResult);
               if (!dispatched.cookiesScrubbed) {
                 cookiesScrubbed = false;
@@ -1945,6 +1973,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           lastStepOutput = dispatched.rawScrubbedOutput;
           recordContentSources(call, toolResult, toolCtx);
           rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
+          offerFrom(call, toolResult);
           await refreshPageContextAfterTool(call, toolResult);
 
           if (!dispatched.cookiesScrubbed) {

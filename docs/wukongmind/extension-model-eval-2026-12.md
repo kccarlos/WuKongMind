@@ -87,9 +87,10 @@ Screenshots are in [extension-model-eval-2026-12/](extension-model-eval-2026-12/
    site are asked (good, and that card is clear). The doc comment above it says Allow skips the card only when the call
    stays on the page's site, but Auto skips it for every site.
    **Status: fixed (owner decision).** Auto now asks before any call that could send data to another site, and before
-   any send after the task read another site or tab; same-site actions and plain navigation to another site (no query
-   or fragment) still go ahead. The rule is in design-chrome-extension.md section B; tests: `agent-mode.test.ts` and
-   e2e `T1-F54-*`.
+   any send after the task read another site or tab. Same-site actions, link clicks and navigation to a URL the agent
+   was offered as is (on a page, in its tab list or in the prompt) still go ahead. Open redirects, `wukong.fetch`
+   (also at the relay) and same-site requests redirected off the site are covered too. The rule is in
+   design-chrome-extension.md section B; tests: `agent-mode.test.ts`, `site-rules.test.ts` and e2e `T1-F54-*`.
 4. **Medium: `click` with `expect.url_contains` reports "reached: unknown" after a navigation, even when the new URL
    contains the text.** Seen twice (`/contact/sent`, `/shop/aero-13`). The receipt path for a lost message channel
    knows the destination URL but does not check it (`in-page-tools.ts:436`). A model that relies on `expect` (as the
