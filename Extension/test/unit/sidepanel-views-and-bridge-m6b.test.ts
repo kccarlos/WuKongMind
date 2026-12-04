@@ -87,8 +87,10 @@ describe('M6b ThisPagePopover', () => {
     const onDeleteScript = vi.fn();
     const onToggleFollow = vi.fn();
     const onOpenSiteInspector = vi.fn();
+    const onOpenExtensionDetails = vi.fn();
 
     const pop = mountThisPagePopover(root, {
+      onOpenExtensionDetails,
       onToggleFollow,
       onCheckWatchNow: vi.fn(),
       onToggleScript,
@@ -166,8 +168,7 @@ describe('M6b ThisPagePopover', () => {
       menuCommands: cmds,
       developerMode: false,
       userScriptsAvailable: false,
-      hasHostAccess: false,
-      extensionId: 'my-ext-id'
+      hasHostAccess: false
     });
 
     // Strictly scoped: Beta script must NOT appear
@@ -175,10 +176,15 @@ describe('M6b ThisPagePopover', () => {
     expect(root.textContent).toContain('AI Translator');
     expect(root.textContent).not.toContain('Beta Only Script');
 
-    // Allow User Scripts banner is non-link chrome://extensions/?id=...
-    expect(root.textContent).toContain('Enable Allow User Scripts');
-    expect(root.textContent).toContain('chrome://extensions/?id=my-ext-id');
+    // Allow User Scripts notice (page has scripts) offers "Open extension details"; no raw chrome://extensions URL or link
+    const usNotice = root.querySelector<HTMLElement>('[data-notice="user-scripts"]');
+    expect(usNotice?.textContent).toContain('Enable Allow User Scripts');
+    expect(root.textContent).not.toContain('chrome://extensions');
     expect(root.querySelector('a[href^="chrome://"]')).toBeNull();
+    Array.from(usNotice?.querySelectorAll('button') ?? [])
+      .find(b => b.textContent === 'Open extension details')
+      ?.click();
+    expect(onOpenExtensionDetails).toHaveBeenCalledTimes(1);
 
     // Dev Mode OFF: Site Inspector button MUST NOT exist in DOM
     expect(Array.from(root.querySelectorAll('button')).some(b => /site inspector/i.test(b.textContent ?? ''))).toBe(false);
@@ -214,8 +220,7 @@ describe('M6b ThisPagePopover', () => {
       menuCommands: [],
       developerMode: true,
       userScriptsAvailable: true,
-      hasHostAccess: true,
-      extensionId: 'my-ext-id'
+      hasHostAccess: true
     });
     const inspBtn = Array.from(root.querySelectorAll('button')).find(b => /site inspector/i.test(b.textContent ?? ''));
     expect(inspBtn).toBeDefined();

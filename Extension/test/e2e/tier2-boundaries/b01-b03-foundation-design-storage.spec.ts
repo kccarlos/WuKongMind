@@ -158,6 +158,47 @@ test.describe('F1 — Boundary & Security: MV3 Manifest, Option A Permissions & 
     }
   });
 
+  test('T2-F01-02b: Missing site access owns the panel with one gold "Allow access to <host>" button instead of a banner; granting shows the page card', async () => {
+    const harness = await launchExtensionContext({
+      dismissOnboarding: true,
+      hostResolverRules: ['MAP ungranted-site.test 127.0.0.1']
+    });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(`http://ungranted-site.test:${suite.web.port}/article`, { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      const state = sp.getByTestId('host-access-state');
+      await expect(state).toBeVisible();
+      await expect(state).toContainText('ungranted-site.test');
+      await expect(state).toContainText('Only this site. You can remove access anytime in Settings.');
+      await expect(state.locator('ol > li')).toHaveCount(3);
+      const allowBtn = state.getByRole('button', { name: 'Allow access to ungranted-site.test' });
+      await expect(allowBtn).toBeVisible();
+      await expect(allowBtn).toHaveClass(/wk-btn-primary/);
+      await expect(state.getByRole('button')).toHaveCount(1);
+      await expect(sp.locator('#notices-slot [data-notice]')).toHaveCount(0);
+      await expect(ui.pageCard).toBeHidden();
+      await expect(sp.locator('#empty-state')).toBeHidden();
+      await expect(ui.composerInput).toBeVisible();
+
+      // shortcut: headless Chromium cannot answer the native permission prompt, so the panel's
+      // chrome.permissions is stubbed to grant; the real request call is covered by unit tests.
+      await sp.evaluate(() => {
+        const perms = chrome.permissions as unknown as Record<string, unknown>;
+        perms.request = async () => true;
+        perms.contains = async () => true;
+      });
+      await allowBtn.click();
+      await expect(state).toBeHidden();
+      await expect(ui.pageCard).toBeVisible();
+      expect(getExtensionOnlyErrors(harness).pageErrors).toEqual([]);
+    } finally {
+      await harness.close();
+    }
+  });
+
   test('T2-F01-03: Invalid/unknown SW message actions and prototype-pollution keys (__proto__, constructor, prototype, toString) are rejected safely', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
@@ -280,6 +321,11 @@ test.describe('F1 — Boundary & Security: MV3 Manifest, Option A Permissions & 
       const brokenChromeLinks = await settings.locator('a[href^="chrome://"]').count();
       expect(brokenChromeLinks).toBe(0);
 
+      // No permanent user-scripts banner in the panel on a normal page; the raw ID is never shown there.
+      await expect(sp.locator('[data-notice="user-scripts"]')).toHaveCount(0);
+      await expect(sidepanelLocators(sp).root).not.toContainText(harness.extensionId);
+      expect(await sp.locator('.wk-extensions-url').count()).toBe(0);
+
       suite.ai.enqueueTurn({
         toolCalls: [{ id: 'tc-f01-read-ok', name: 'read_page', arguments: { mode: 'structure' } }]
       });
@@ -299,6 +345,65 @@ test.describe('F1 — Boundary & Security: MV3 Manifest, Option A Permissions & 
       expect(afterRunJsMsg ?? '').toMatch(/Allow User Scripts/i);
 
       await expect(sidepanelLocators(sp).conversationList).toContainText('Read page worked; run_js needs Allow User Scripts.');
+      expect(getExtensionOnlyErrors(harness).pageErrors).toEqual([]);
+    } finally {
+      await harness.close();
+    }
+  });
+  test('T2-F01-05b: With Allow User Scripts OFF the notice appears only in script flows (failed save, review sheet) with "Open extension details" and no extension ID', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true, enableUserScripts: false });
+    try {
+      await seedConfiguredAgent(harness, suite, {
+        safety: { agentSaveScriptsWithoutAsking: false, browserScriptsEnabled: true }
+      });
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+      await expect(ui.pageCard).toBeVisible();
+      await expect(sp.locator('[data-notice="user-scripts"]')).toHaveCount(0);
+
+      // 1. The Agent tries to save a site script: the failed step carries the notice inline.
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          {
+            id: 'tc-f01-us-save',
+            name: 'script_save',
+            arguments: {
+              name: 'Off Switch Probe',
+              match_rules: [`${suite.web.origin}/article*`],
+              injection_time: 'document-end',
+              environment: 'isolated',
+              js: "document.body.dataset.wkProbe = '1';"
+            }
+          }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Probe handled.'] });
+      await askAndWaitForDone(sp, 'Save a probe script');
+      const inlineNotice = ui.conversationList.locator('[data-notice="user-scripts"]');
+      await expect(inlineNotice).toHaveCount(1);
+      await expect(inlineNotice).toContainText(/Allow User Scripts/i);
+      await expect(inlineNotice.getByRole('button', { name: 'Open extension details' })).toBeVisible();
+      await expect(ui.root).not.toContainText(harness.extensionId);
+      await expect(ui.root).not.toContainText('chrome://extensions');
+
+      // 2. Reviewing a script to add shows the same notice inside the sheet, and its button opens the details page.
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'tc-f01-us-nav', name: 'navigate', arguments: { url: suite.web.url('/scripts/demo-update.user.js') } }]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Opened review sheet.'] });
+      await askInSidePanel(sp, 'Open the demo userscript');
+      await expect(ui.scriptReviewSheet).toBeVisible({ timeout: 15_000 });
+      const sheetNotice = ui.scriptReviewSheet.locator('[data-notice="user-scripts"]');
+      await expect(sheetNotice).toBeVisible();
+      await expect(ui.scriptReviewSheet).not.toContainText(harness.extensionId);
+      await expect(ui.scriptReviewSheet).not.toContainText('chrome://extensions');
+
+      const pagePromise = harness.context.waitForEvent('page');
+      await sheetNotice.getByRole('button', { name: 'Open extension details' }).click();
+      const detailsPage = await pagePromise;
+      await expect.poll(() => detailsPage.url()).toBe(`chrome://extensions/?id=${harness.extensionId}`);
+      await detailsPage.close();
       expect(getExtensionOnlyErrors(harness).pageErrors).toEqual([]);
     } finally {
       await harness.close();

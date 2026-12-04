@@ -1,7 +1,7 @@
 // F11 In-Page Agent Tools: read_page, run_js, inject_css, wait_for, screenshot, network_log.
 // Layer: background (zero DOM globals, zero .then() chains).
 
-import { buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
+import { USER_SCRIPTS_REQUIRED_SUMMARY, buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
 import { comparePageSnapshots } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
@@ -38,7 +38,8 @@ import {
   resolveChromeToolsApi,
   sendPageBridgeMessage,
   stripDataUrlPrefix,
-  uint8ArrayToBase64
+  uint8ArrayToBase64,
+  withGoldEdgeHidden
 } from './page-bridge-client';
 import { buildRunJsWrapper, isPageWorldCspError, RunJsBridge } from './run-js-bridge';
 
@@ -313,7 +314,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         const settingsUrl = buildExtensionsSettingsUrl(api?.runtime?.id);
         return {
           content: `Error: User scripts are not enabled in Chrome. Open ${settingsUrl} and turn on "Allow User Scripts" so WukongMind can run JavaScript safely on pages.`,
-          summary: 'Allow User Scripts required',
+          summary: USER_SCRIPTS_REQUIRED_SUMMARY,
           isError: true,
           touchedUrls: tabUrl ? [tabUrl] : []
         };
@@ -705,7 +706,9 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         if (!api?.tabs?.captureVisibleTab) {
           throw new Error('Browser screenshot capture API is unavailable.');
         }
-        const dataUrl = await api.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 80 });
+        const dataUrl = await withGoldEdgeHidden(ctx.tabId, api, () =>
+          api.tabs?.captureVisibleTab?.(tab.windowId, { format: 'jpeg', quality: 80 })
+        );
         if (typeof dataUrl !== 'string' || !dataUrl.trim()) {
           throw new Error('Screenshot capture returned empty image data.');
         }

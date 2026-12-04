@@ -10,6 +10,7 @@ export interface ComposerCallbacks {
   readonly onStop: () => Promise<void> | void;
   readonly onMicClick: () => Promise<void> | void;
   readonly onInputChange?: (value: string) => void;
+  readonly getLastQuestion?: () => string | undefined;
 }
 
 export interface ComposerView {
@@ -18,8 +19,10 @@ export interface ComposerView {
   readonly sendButton: HTMLButtonElement;
   readonly stopButton: HTMLButtonElement;
   readonly micButton: HTMLButtonElement;
+  readonly seals: HTMLElement;
   setWorking(working: boolean): void;
   setBlocked(blocked: boolean, reason?: string): void;
+  setHintVisible(visible: boolean): void;
   setValue(text: string, options?: { focus?: boolean }): void;
   getValue(): string;
   isSubmitting(): boolean;
@@ -81,6 +84,13 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   stopButton.hidden = true;
   stopButton.appendChild(createIcon('stop', doc, 16));
 
+  const hint = doc.createElement('p');
+  hint.className = 'wk-composer-hint';
+  hint.hidden = true;
+  hint.setAttribute('data-testid', 'composer-hint');
+  hint.setAttribute('data-i18n', 'sidepanel.composer.hint');
+  hint.textContent = t('sidepanel.composer.hint');
+
   actions.appendChild(micButton);
   actions.appendChild(sendButton);
   actions.appendChild(stopButton);
@@ -88,7 +98,10 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   form.appendChild(label);
   form.appendChild(input);
   form.appendChild(actions);
-  container.replaceChildren(form);
+  const seals = doc.createElement('div');
+  seals.className = 'wk-composer-seals';
+  form.appendChild(seals);
+  container.replaceChildren(form, hint);
 
   const STOP_SWAP_GUARD_MS = 300;
 
@@ -205,6 +218,9 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) {
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       // IME-safe Enter handling per modern-web-guidance `ime-safe-enter-submit` (supports CJK IME + Safari 229).
       if (event.isComposing || event.keyCode === 229) {
@@ -212,7 +228,23 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
       }
       event.preventDefault();
       attemptSubmit();
+      return;
     }
+    if (event.key === 'ArrowUp' && !input.value && !event.isComposing && event.keyCode !== 229) {
+      const last = callbacks.getLastQuestion?.();
+      if (last) {
+        event.preventDefault();
+        view.setValue(last, { focus: true });
+      }
+    }
+  };
+
+  // Esc stops the run unless a native popover or dialog is open (the browser closes that one instead).
+  const onDocKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || doc.querySelector(':popover-open, dialog[open]')) {
+      return;
+    }
+    requestStop();
   };
 
   const onInput = (): void => {
@@ -220,8 +252,8 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
     callbacks.onInputChange?.(input.value);
   };
 
-  const onStopClick = (): void => {
-    if (!working || stopButton.disabled) {
+  const requestStop = (): void => {
+    if (!working) {
       return;
     }
     void (async () => {
@@ -231,6 +263,13 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
         // Ignore stop errors; caller updates state.
       }
     })();
+  };
+
+  // The swap guard only protects the pointer: the button sits where Send was, so Esc skips it.
+  const onStopClick = (): void => {
+    if (!stopButton.disabled) {
+      requestStop();
+    }
   };
 
   const onMicButtonClick = (): void => {
@@ -252,6 +291,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   sendButton.addEventListener('pointerdown', onSendPointerDown);
   sendButton.addEventListener('click', onSendClick);
   stopButton.addEventListener('click', onStopClick);
+  doc.addEventListener('keydown', onDocKeyDown);
   micButton.addEventListener('click', onMicButtonClick);
 
   let resizeObserver: ResizeObserver | null = null;
@@ -276,12 +316,13 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   syncControlState();
   updateComposerHeight();
 
-  return {
+  const view: ComposerView = {
     form,
     input,
     sendButton,
     stopButton,
     micButton,
+    seals,
     setWorking(nextWorking: boolean) {
       working = nextWorking;
       if (!nextWorking) {
@@ -298,6 +339,9 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
         input.removeAttribute('aria-description');
       }
       syncControlState();
+    },
+    setHintVisible(visible: boolean) {
+      hint.hidden = !visible;
     },
     setValue(text: string, opts?: { focus?: boolean }) {
       input.value = text;
@@ -323,6 +367,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
       label.textContent = t('sidepanel.composer.label');
       input.setAttribute('placeholder', t('sidepanel.composer.placeholder'));
       input.setAttribute('aria-label', t('sidepanel.composer.label'));
+      hint.textContent = t('sidepanel.composer.hint');
       micButton.setAttribute('aria-label', t('sidepanel.composer.mic'));
       micButton.setAttribute('title', t('sidepanel.composer.mic'));
       sendButton.setAttribute('aria-label', t('sidepanel.composer.send'));
@@ -339,8 +384,10 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
       sendButton.removeEventListener('pointerdown', onSendPointerDown);
       sendButton.removeEventListener('click', onSendClick);
       stopButton.removeEventListener('click', onStopClick);
+      doc.removeEventListener('keydown', onDocKeyDown);
       micButton.removeEventListener('click', onMicButtonClick);
       resizeObserver?.disconnect();
     }
   };
+  return view;
 }

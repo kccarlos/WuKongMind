@@ -37,6 +37,7 @@ import type {
   BroadcastEvent,
   ExtensionConfig,
   ForumShape,
+  NextStep,
   PageContext,
   PageStateSnapshot,
   ProviderId,
@@ -47,7 +48,8 @@ import type {
   ToolDefinition,
   ToolResult
 } from '@/shared/types';
-import { TaskContentSources } from './task-content-sources';
+import { extractUrls, parseNextSteps, SUGGEST_NEXT_TOOL_DEFINITION, SUGGEST_NEXT_TOOL_NAME } from './suggest-next';
+import { type TaskContentSource, TaskContentSources } from './task-content-sources';
 import {
   TOOL_DECLINED_MESSAGE,
   type ToolConfirmationInput,
@@ -359,6 +361,12 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
         '- Page tools operate on the bound tab unless you explicitly read another tab via `tabs(action="read", tab_id=...)`.',
         '- `tabs(action="open")` defaults to `background: true`; only switch tabs or open in the foreground when the user explicitly asked. Respect the 30-tab limit.'
       ].join('\n')
+    );
+  }
+
+  if (names.has('suggest_next')) {
+    sections.push(
+      'Next steps: when a follow-up would genuinely help, call `suggest_next` once in your final message, alongside the complete answer; otherwise skip it.'
     );
   }
 
@@ -731,6 +739,8 @@ export interface AgentLoopRunOptions {
   readonly pageToolsSummary?: { readonly siteCount: number; readonly scriptCount: number };
   readonly voiceContextLines?: readonly string[];
   readonly attachedContextBlock?: string;
+  /** Tabs the user attached with @: their text is already in the request, so writes treat it as read beyond the page. */
+  readonly attachedContentSources?: readonly TaskContentSource[];
   readonly repairTarget?: { readonly scriptId: string; readonly scriptName: string } | null;
   readonly initialHistory?: readonly AIMessage[];
   readonly initialSteps?: readonly AgentTaskStepRecord[];
@@ -771,6 +781,7 @@ export interface AgentLoopResult {
   readonly messages: AIMessage[];
   readonly steps: AgentTaskStepRecord[];
   readonly sources: SourceCitation[];
+  readonly nextSteps?: readonly NextStep[];
   readonly forumSiteUrl?: string;
   readonly wireExchanges: AIWireExchange[];
   readonly exportTrace: TaskExportTraceInput;
@@ -787,13 +798,16 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   const secrets = options.collectKnownSecrets();
 
   // Build deterministic, prompt-cache-stable tool declarations and system prompt.
-  const toolDeclarations: ToolDefinition[] = options.toolRegistry.getTextDeclarations({
-    supportsImageInput: options.supportsImageInput,
-    agentPageToolsEnabled: options.limits.agentPageToolsEnabled,
-    browserScriptsEnabled: options.config.safety.browserScriptsEnabled,
-    workspaceEnabled: true,
-    truncationLimit: options.limits.browserAgentTruncationLimit
-  });
+  const toolDeclarations: ToolDefinition[] = [
+    ...options.toolRegistry.getTextDeclarations({
+      supportsImageInput: options.supportsImageInput,
+      agentPageToolsEnabled: options.limits.agentPageToolsEnabled,
+      browserScriptsEnabled: options.config.safety.browserScriptsEnabled,
+      workspaceEnabled: true,
+      truncationLimit: options.limits.browserAgentTruncationLimit
+    }),
+    SUGGEST_NEXT_TOOL_DEFINITION
+  ];
 
   const registeredNames = new Set(toolDeclarations.map(d => d.name));
   const systemPrompt = buildAgentSystemPrompt({
@@ -825,7 +839,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   const traceTurns: TaskExportTurn[] = [];
   const touchedHosts = new Set<string>();
   // Sites and tabs whose content this task has read; run_js asks first after reading beyond its target tab.
-  const contentSources = new TaskContentSources(options.checkpoint?.contentSources);
+  const contentSources = new TaskContentSources([...(options.checkpoint?.contentSources ?? []), ...(options.attachedContentSources ?? [])]);
   const readThreadSources: Array<{ title: string; url: string }> = [];
   const readThreadUrlSet = new Set<string>();
   let firstForumThreadSiteUrl: string | undefined;
@@ -943,6 +957,32 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
 
   let currentPageContext: PageContext = options.pageContext;
   let currentTabId: number | undefined = options.tabId;
+
+  // suggest_next: the first valid call wins; URLs in suggestions must be on a page of this run or seen in it.
+  let nextSteps: NextStep[] | undefined;
+  const seenUrls = new Set<string>();
+  const rememberUrls = (texts: readonly string[]): void => {
+    for (const url of texts.flatMap(extractUrls)) {
+      if (url) {
+        seenUrls.add(url);
+      }
+    }
+  };
+  rememberUrls([options.prompt]);
+  const acceptSuggestions = (call: ToolCall): string => {
+    if (nextSteps) {
+      return 'Ignored: suggestions were already given in this run.';
+    }
+    const pageOrigins = new Set(
+      [options.pageContext.url, currentPageContext.url].flatMap(url => (URL.canParse(url) ? [new URL(url).origin] : []))
+    );
+    const parsed = parseNextSteps(call.arguments, pageOrigins, seenUrls);
+    if (!parsed.ok) {
+      return `Error: Invalid arguments for '${SUGGEST_NEXT_TOOL_NAME}': ${parsed.error}`;
+    }
+    nextSteps = parsed.steps;
+    return `${parsed.steps.length} suggestion(s) will be shown under your final answer.`;
+  };
 
   const parsePositiveIntArg = (raw: unknown): number | undefined => {
     if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0) {
@@ -1294,6 +1334,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               const toolResult = dispatched.result;
               const stepFinishedAt = now();
               recordContentSources(pendingCall, toolResult, resumeCtx);
+              rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
               await refreshPageContextAfterTool(pendingCall, toolResult);
               if (!dispatched.cookiesScrubbed) {
                 cookiesScrubbed = false;
@@ -1588,8 +1629,14 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       };
       traceTurns.push(exportTurn);
 
-      // No tool calls -> final plain-text answer!
-      if (turnToolCalls.length === 0) {
+      // No tool calls (or only suggest_next next to the answer text) -> final plain-text answer!
+      if (turnToolCalls.length === 0 || (turnText && turnToolCalls.every(call => call.name === SUGGEST_NEXT_TOOL_NAME))) {
+        for (const call of turnToolCalls) {
+          acceptSuggestions(call);
+        }
+        if (turnToolCalls.length > 0) {
+          messages[messages.length - 1] = { role: 'assistant', content: turnText };
+        }
         finalAnswer = turnText;
         finalStatus = 'completed';
         break;
@@ -1630,6 +1677,26 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               images: []
             });
           }
+          continue;
+        }
+
+        // suggest_next is not a step: answered here, never dispatched or recorded.
+        if (call.name === SUGGEST_NEXT_TOOL_NAME) {
+          const output = acceptSuggestions(call);
+          const isError = output.startsWith('Error:');
+          recordedToolCallIds.add(call.id);
+          toolResultParts.push({ type: 'tool_result', toolCallId: call.id, toolName: call.name, content: output, isError });
+          exportTurn.tool_results.push({
+            callId: call.id,
+            name: call.name,
+            arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
+            output,
+            isError,
+            wasTruncated: false,
+            totalCharacterCount: output.length,
+            resultSummary: output,
+            images: []
+          });
           continue;
         }
 
@@ -1682,6 +1749,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           const toolResult = dispatched.result;
           const stepFinishedAt = now();
           recordContentSources(call, toolResult, toolCtx);
+          rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
           await refreshPageContextAfterTool(call, toolResult);
 
           if (!dispatched.cookiesScrubbed) {
@@ -1936,6 +2004,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     messages,
     steps,
     sources,
+    ...(finalStatus === 'completed' && nextSteps && nextSteps.length > 0 ? { nextSteps } : {}),
     ...(firstForumThreadSiteUrl ? { forumSiteUrl: firstForumThreadSiteUrl } : {}),
     wireExchanges,
     exportTrace,

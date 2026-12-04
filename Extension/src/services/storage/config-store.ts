@@ -228,7 +228,8 @@ export function serializeSyncGeneral(raw: unknown): SyncGeneralConfig {
     developerMode: readBool(input.developerMode, DEFAULT_SYNC_GENERAL_CONFIG.developerMode),
     termsVersionAccepted: clampNonNegInt(input.termsVersionAccepted, DEFAULT_SYNC_GENERAL_CONFIG.termsVersionAccepted),
     readingLanguage: readTrimmedString(input.readingLanguage, DEFAULT_SYNC_GENERAL_CONFIG.readingLanguage, MAX_READING_LANGUAGE_LENGTH),
-    systemPrompt: readRawString(input.systemPrompt, DEFAULT_SYNC_GENERAL_CONFIG.systemPrompt, MAX_SYSTEM_PROMPT_LENGTH)
+    systemPrompt: readRawString(input.systemPrompt, DEFAULT_SYNC_GENERAL_CONFIG.systemPrompt, MAX_SYSTEM_PROMPT_LENGTH),
+    agentGoldEdge: readBool(input.agentGoldEdge, DEFAULT_SYNC_GENERAL_CONFIG.agentGoldEdge)
   };
 }
 
@@ -514,7 +515,8 @@ export function normalizeLocalFlags(raw: unknown): LocalFlagsState {
     didMigrateConfirmBeforeWritesDefault: readBool(
       input.didMigrateConfirmBeforeWritesDefault,
       DEFAULT_LOCAL_FLAGS_STATE.didMigrateConfirmBeforeWritesDefault
-    )
+    ),
+    sentMessageCount: clampNonNegInt(input.sentMessageCount, DEFAULT_LOCAL_FLAGS_STATE.sentMessageCount)
   };
 }
 

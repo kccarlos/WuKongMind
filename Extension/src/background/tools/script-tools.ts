@@ -14,6 +14,7 @@ import {
   serializeUserScript,
   validateConnectHostEntry
 } from '@/shared/scripts';
+import { USER_SCRIPTS_REQUIRED_SUMMARY } from '@/shared/permissions';
 import { blockedSiteOfScript, siteBlockedReason } from '@/shared/tools/action-class';
 import { buildPageFeedbackNotes, prefixSummaryWithPageFeedback } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
@@ -191,7 +192,7 @@ async function ensureUserScriptsReady(
   const availability = await scriptManager.checkUserScriptsAvailable();
   if (!availability.available) {
     const msg = `Error: Chrome "Allow User Scripts" is disabled. Open ${availability.settingsUrl} and enable "Allow User Scripts" for WukongMind.`;
-    return { ok: false, output: { content: msg, summary: 'Allow User Scripts required', isError: true } };
+    return { ok: false, output: { content: msg, summary: USER_SCRIPTS_REQUIRED_SUMMARY, isError: true } };
   }
   return { ok: true };
 }

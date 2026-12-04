@@ -4,7 +4,7 @@
 
 import type { TaskExportToolResult } from '@/services/export/task-export';
 import { t } from '@/shared/locales/i18n';
-import type { AgentTaskStepRecord, AgentTokenUsage, SourceCitation, StoredTaskRecord } from '@/shared/types/agent';
+import type { AgentTaskStepRecord, AgentTokenUsage, NextStep, SourceCitation, StoredTaskRecord } from '@/shared/types/agent';
 import type { OutputReportTarget } from '@/shared/types/safety';
 import type { UserScriptRecord } from '@/shared/types/scripts';
 import { createIcon, type IconName } from './icons';
@@ -22,7 +22,7 @@ export function createSourcesListElement(sources: readonly SourceCitation[], doc
 
   const heading = doc.createElement('p');
   heading.className = 'wk-type-caption wk-sources-heading';
-  heading.textContent = t('sidepanel.card.sourcesTitle');
+  heading.textContent = `${t('sidepanel.card.sourcesTitle')} · ${validSources.length}`;
   section.appendChild(heading);
 
   const list = doc.createElement('ol');
@@ -51,6 +51,7 @@ export function createSourcesListElement(sources: readonly SourceCitation[], doc
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = src.title || src.url;
+    link.appendChild(createIcon('external', doc, 12));
     li.appendChild(link);
 
     list.appendChild(li);
@@ -87,11 +88,41 @@ export interface AnswerCardOptions {
   readonly usage?: AgentTokenUsage;
   readonly developerMode: boolean;
   readonly reportTarget: OutputReportTarget;
+  /** Asks the page to scroll to and mark a cited passage; 'off-page' when the source is not the current page. */
+  readonly onCitationPassage?: (ref: CitationReference, source: SourceCitation | undefined) => Promise<'found' | 'missing' | 'off-page'>;
   readonly onCopy?: (text: string) => void;
   readonly onReadAloud?: (text: string, title?: string) => void;
   readonly onReport?: (target: OutputReportTarget) => void;
   readonly onInspectWire?: () => void;
   readonly onExportTask?: () => void;
+  /** Follow-ups the model offered; shown as seals only when `onNextStep` is given (latest answer, nothing running). */
+  readonly nextSteps?: readonly NextStep[];
+  readonly onNextStep?: (step: NextStep) => void;
+}
+
+/** Seals under an answer. Labels and prompts are model output: textContent only; a click is the same as typing the prompt. */
+export function createNextStepsElement(
+  steps: readonly NextStep[],
+  onPick: (step: NextStep) => void,
+  doc: Document = document
+): HTMLElement {
+  const row = doc.createElement('div');
+  row.className = 'wk-next-steps';
+  row.dataset.testid = 'next-steps';
+  for (const step of steps.slice(0, 3)) {
+    const seal = doc.createElement('button');
+    seal.type = 'button';
+    seal.className = `wk-seal wk-next-step${step.kind === 'act' ? ' wk-next-step-act' : ''}`;
+    seal.dataset.testid = 'next-step';
+    seal.title = step.prompt;
+    if (step.kind === 'act') {
+      seal.appendChild(createIcon('wrench', doc, 14));
+    }
+    seal.appendChild(doc.createTextNode(step.label));
+    seal.addEventListener('click', () => onPick(step));
+    row.appendChild(seal);
+  }
+  return row;
 }
 
 function createActionButton(doc: Document, icon: IconName, label: string, onClick: () => void): HTMLButtonElement {
@@ -113,9 +144,21 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
   const body = doc.createElement('div');
   body.className = 'wk-markdown';
   renderSafeMarkdown(body, options.answer, {
-    onCitationClick: ref => highlightSourceForCitation(article, ref)
+    onCitationClick: ref => {
+      highlightSourceForCitation(article, ref);
+      const source = options.sources?.[ref.index - 1];
+      void (async () => {
+        const result = await options.onCitationPassage?.(ref, source);
+        status.textContent = result === 'missing' ? t('sidepanel.card.citationMissing') : '';
+      })();
+    }
   });
   article.appendChild(body);
+  const status = doc.createElement('p');
+  status.className = 'wk-type-caption wk-citation-status';
+  status.dataset.testid = 'citation-status';
+  status.setAttribute('role', 'status');
+  article.appendChild(status);
 
   if (options.sources && options.sources.length > 0) {
     const sourcesEl = createSourcesListElement(options.sources, doc);
@@ -168,6 +211,10 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
 
   if (footer.childNodes.length > 0) {
     article.appendChild(footer);
+  }
+
+  if (options.nextSteps && options.nextSteps.length > 0 && options.onNextStep) {
+    article.appendChild(createNextStepsElement(options.nextSteps, options.onNextStep, doc));
   }
 
   return article;

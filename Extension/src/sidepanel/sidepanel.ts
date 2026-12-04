@@ -12,8 +12,21 @@ import './sidepanel.css';
 import { resolveMascotUrl } from '@/shared/design/mascot';
 import type { AgentRingState, AgentRunStatus } from '@/shared/design/ring-state';
 import { hydrateSurfaceThemeAndLocale } from '@/shared/design/theme';
+import {
+  buildEntryText,
+  type EntryRequestStorageLike,
+  showEntryQuotes,
+  takeEntryRequest,
+  wrapEntrySelections
+} from '@/shared/entry-requests';
 import { localizeDocument, t } from '@/shared/locales/i18n';
-import { buildExtensionsSettingsUrl, hasHostPermission, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
+import {
+  buildExtensionsSettingsUrl,
+  hasHostPermission,
+  isRestrictedBrowserUrl,
+  requestHostPermission,
+  USER_SCRIPTS_REQUIRED_SUMMARY
+} from '@/shared/permissions';
 import { redactAuditText } from '@/shared/safety/audit';
 import { needsTermsAcceptance, TERMS_VERSION } from '@/shared/safety/terms';
 import type {
@@ -21,6 +34,7 @@ import type {
   AgentTaskStepRecord,
   ConfirmationRequest,
   ConversationRecord,
+  NextStep,
   PageContext,
   SavedAnswerRecord,
   StoredTaskRecord
@@ -37,7 +51,9 @@ import type {
 import type { WatchedTopic } from '@/shared/types/sites';
 import type { SiteInspectorSnapshot, ToolTrialResult } from '@/shared/types/webmcp';
 import { installBuiltinSummarizerBridge } from './builtin-summarizer-bridge';
+import { mountCommandMenu } from './components/CommandMenu';
 import { createComposer } from './components/Composer';
+import { mountComposerSeals } from './components/ComposerSeals';
 import { isAgentConfigAvailable, mountGoldRing } from './components/GoldRing';
 import { createIcon } from './components/icons';
 import { mountListenRow } from './components/ListenRow';
@@ -52,8 +68,9 @@ import {
   findExportToolResultForStep
 } from './components/ResultCards';
 import { mountPageCard } from './components/PageCard';
-import { mountSuggestionRow } from './components/SuggestionRow';
+import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
 import { createToolRowElement } from './components/ToolRow';
+import { createUserScriptsNotice } from './components/UserScriptsNotice';
 import { mountUndoToast } from './components/UndoToast';
 import {
   getExtensionId,
@@ -94,6 +111,9 @@ interface PendingRepairInfo {
   readonly scriptId: string;
   readonly preRepairVersion: number;
 }
+
+/** The composer keyboard hint is shown until the user has sent this many messages. */
+const HINT_SEND_LIMIT = 3;
 
 interface TranscriptTurn {
   readonly kind: 'user' | 'task' | 'voice' | 'notice' | 'error';
@@ -271,6 +291,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const emptyStateEl = doc.getElementById('empty-state');
   const messagesSlotEl = doc.getElementById('messages-slot') ?? doc.createElement('div');
   const noticesSlotEl = doc.getElementById('notices-slot') ?? doc.createElement('div');
+  const hostAccessStateEl = doc.getElementById('host-access-state') ?? doc.createElement('section');
   const composerHostEl = doc.getElementById('composer-host') ?? doc.createElement('div');
   const suggestionRowEl = doc.getElementById('suggestion-row') ?? doc.createElement('section');
   const pageCardEl = doc.getElementById('page-card') ?? doc.createElement('section');
@@ -366,6 +387,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     );
 
     composer.setWorking(isWorking);
+    composerSeals.setConfig(config);
+    composer.setHintVisible((config?.flags.sentMessageCount ?? 0) < HINT_SEND_LIMIT);
     composer.setBlocked(isTermsBlocked(), isTermsBlocked() ? t('error.termsNotAccepted') : undefined);
     suggestionRow.setWorking(isWorking);
     pageCardEl.hidden = isWorking || turns.length > 0;
@@ -464,70 +487,68 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       frag.appendChild(card);
     }
 
-    // 3. Per-site optional host permission banner (synchronous click gesture!)
-    const pageUrl = pageContext?.url ?? '';
-    if (pageUrl && !isRestrictedBrowserUrl(pageUrl) && !hasHostAccess) {
-      const host = pageContext?.host || pageUrl;
-      const banner = doc.createElement('div');
-      banner.className = 'wk-banner wk-banner-info';
-      banner.dataset.notice = 'host-access';
-
-      const heading = doc.createElement('p');
-      heading.className = 'wk-type-subheadline';
-      heading.textContent = t('sidepanel.composer.hostAccessTitle');
-      banner.appendChild(heading);
-
-      const body = doc.createElement('p');
-      body.className = 'wk-type-footnote';
-      body.textContent = t('sidepanel.composer.hostAccessBody', { host });
-      banner.appendChild(body);
-
-      const grantBtn = doc.createElement('button');
-      grantBtn.type = 'button';
-      grantBtn.className = 'wk-btn wk-btn-primary wk-btn-compact';
-      grantBtn.textContent = t('sidepanel.composer.hostAccessGrant');
-      grantBtn.addEventListener('click', () => {
-        const reqFn = opts.requestHostPermissionFn ?? (url => requestHostPermission(url, chromeApi?.permissions));
-        // MV3 Rule 20: call synchronously before any await!
-        const promise = reqFn(pageUrl);
-        void (async () => {
-          const granted = await promise;
-          if (granted) {
-            hasHostAccess = true;
-            renderNotices();
-            await refreshPageData();
-          }
-        })();
-      });
-      banner.appendChild(grantBtn);
-      frag.appendChild(banner);
-    }
-
-    // 4. Allow User Scripts warning banner (non-link chrome://extensions/?id=<id>)
-    if (!userScriptsAvailable) {
-      const banner = doc.createElement('div');
-      banner.className = 'wk-banner wk-banner-warning';
-      banner.dataset.notice = 'user-scripts';
-
-      const title = doc.createElement('p');
-      title.className = 'wk-type-subheadline';
-      title.textContent = t('settings.scripts.allowUserScriptsBanner');
-      banner.appendChild(title);
-
-      const body = doc.createElement('p');
-      body.className = 'wk-type-footnote';
-      body.textContent = t('sidepanel.composer.userScriptsBody');
-      banner.appendChild(body);
-
-      const urlCode = doc.createElement('code');
-      urlCode.className = 'wk-type-code wk-extensions-url';
-      urlCode.textContent = buildExtensionsSettingsUrl(getExtensionId(chromeApi));
-      banner.appendChild(urlCode);
-      frag.appendChild(banner);
-    }
-
     noticesSlotEl.replaceChildren(frag);
+    renderHostAccessState();
   };
+
+  // Missing access to the current site owns the panel (the empty state and page card hide via CSS).
+  const renderHostAccessState = (): void => {
+    const pageUrl = pageContext?.url ?? '';
+    hostAccessStateEl.hidden = !pageUrl || isRestrictedBrowserUrl(pageUrl) || hasHostAccess;
+    if (hostAccessStateEl.hidden) {
+      hostAccessStateEl.replaceChildren();
+      return;
+    }
+    const host = pageContext?.host || pageUrl;
+
+    const title = doc.createElement('h2');
+    title.id = 'host-access-title';
+    title.className = 'wk-type-headline';
+    title.textContent = (pageContext?.adapter ?? pageContext?.siteId) === 'discourse' ? t('sidepanel.hostAccess.discourseFound') : host;
+
+    const why = doc.createElement('p');
+    why.textContent = t('sidepanel.hostAccess.why');
+
+    const steps = doc.createElement('ol');
+    for (const key of ['sidepanel.hostAccess.step1', 'sidepanel.hostAccess.step2', 'sidepanel.hostAccess.step3'] as const) {
+      const step = doc.createElement('li');
+      step.textContent = t(key);
+      steps.appendChild(step);
+    }
+
+    const grantBtn = doc.createElement('button');
+    grantBtn.type = 'button';
+    grantBtn.className = 'wk-btn wk-btn-primary';
+    grantBtn.textContent = t('sidepanel.hostAccess.allow', { host });
+    grantBtn.addEventListener('click', () => {
+      const reqFn = opts.requestHostPermissionFn ?? (url => requestHostPermission(url, chromeApi?.permissions));
+      // MV3 Rule 20: call synchronously before any await!
+      const promise = reqFn(pageUrl);
+      void (async () => {
+        if (await promise) {
+          hasHostAccess = true;
+          renderNotices();
+          await refreshPageData();
+        }
+      })();
+    });
+
+    const note = doc.createElement('p');
+    note.className = 'wk-type-footnote wk-muted';
+    note.textContent = t('sidepanel.hostAccess.note');
+
+    hostAccessStateEl.replaceChildren(title, why, steps, grantBtn, note);
+  };
+
+  const openExtensionDetails = async (): Promise<void> => {
+    try {
+      await chromeApi?.tabs?.create?.({ url: buildExtensionsSettingsUrl(getExtensionId(chromeApi)) });
+    } catch {
+      // Chrome refused the tab; nothing else can open chrome:// pages from here.
+    }
+  };
+  const userScriptsNotice = (): HTMLElement | null =>
+    userScriptsAvailable ? null : createUserScriptsNotice(doc, () => void openExtensionDetails());
 
   const copyToClipboard = async (text: string): Promise<void> => {
     try {
@@ -555,6 +576,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     const frag = doc.createDocumentFragment();
     const devMode = isDevMode();
 
+    const latestTaskTurn = turns.findLast(item => item.kind === 'task');
     for (const turn of turns) {
       if (turn.kind === 'user') {
         const bubble = doc.createElement('div');
@@ -611,6 +633,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               doc
             );
             taskWrap.appendChild(row);
+            const notice = step.isError && step.resultSummary === USER_SCRIPTS_REQUIRED_SUMMARY ? userScriptsNotice() : null;
+            if (notice) {
+              taskWrap.appendChild(notice);
+            }
 
             // Structured ForumListingCard for list_latest / search_forum / search_comments
             if (
@@ -725,6 +751,19 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   question: task.summary.prompt,
                   text: finalAnswer
                 },
+                onCitationPassage: async (ref, source) => {
+                  const sameDoc = (a: string, b: string): boolean => a.split('#')[0] === b.split('#')[0];
+                  if (!source || !pageContext?.url || !sameDoc(source.url, pageContext.url)) {
+                    return 'off-page';
+                  }
+                  const tabId = await getTabId();
+                  const res = await sendSidePanelMessage<{ found: boolean }>(
+                    'highlightCitation',
+                    { ...(tabId !== undefined ? { tabId } : {}), quote: ref.passage, postNumber: ref.postNumber },
+                    chromeApi
+                  );
+                  return res.success && res.data?.found ? 'found' : 'missing';
+                },
                 onCopy: txt => {
                   void copyToClipboard(txt);
                 },
@@ -733,7 +772,14 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                 },
                 onReport: target => reportDialog.open(target),
                 onInspectWire: devMode && hasWireExchanges ? () => wireModal.open(task.wireExchanges ?? []) : undefined,
-                onExportTask: devMode && hasWireExchanges ? () => taskExportDialog.open(task.id) : undefined
+                onExportTask: devMode && hasWireExchanges ? () => taskExportDialog.open(task.id) : undefined,
+                ...(turn === latestTaskTurn && !isWorking && task.summary.nextSteps?.length
+                  ? {
+                      nextSteps: task.summary.nextSteps,
+                      onNextStep: (step: NextStep) =>
+                        step.label.endsWith('…') ? composer.setValue(step.prompt, { focus: true }) : void submitTaskPrompt(step.prompt)
+                    }
+                  : {})
               },
               doc
             );
@@ -870,6 +916,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // ScriptReviewSheet
   const scriptReviewSheet = mountScriptReviewSheet(scriptReviewEl, {
+    userScriptsNotice,
     onDecision: async (decision: ScriptReviewDecision) => {
       hasPendingGate = false;
       if (decision.kind === 'approval') {
@@ -896,6 +943,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // HistoryView & deferred 8s Undo deletion for Saved Answers / Conversations
   const historyView = mountHistoryView(historyDrawerEl, {
+    getCurrentHost: () => pageContext?.host ?? '',
     onClose: () => {
       restoreConversationList();
       historyBtn?.focus();
@@ -912,7 +960,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         }
         const text = typeof msg.content === 'string' ? msg.content : '';
         if (msg.role === 'user' && text) {
-          turns.push({ kind: 'user', id: `hist-u-${i}`, text });
+          turns.push({ kind: 'user', id: `hist-u-${i}`, text: showEntryQuotes(text) });
         } else if (msg.role === 'assistant' && text) {
           turns.push({ kind: 'voice', id: `hist-a-${i}`, speaker: 'assistant', text });
         }
@@ -989,6 +1037,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     onReportAnswer: target => reportDialog.open(target)
   });
 
+  // Selections from entry requests whose quote is in the composer; wrapped as untrusted content when the prompt is sent.
+  let entrySelections: string[] = [];
+
   // Start task helper
   const submitTaskPrompt = async (prompt: string, extra?: { repairScriptId?: string }): Promise<void> => {
     const trimmed = prompt.trim();
@@ -1009,7 +1060,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     isWorking = true;
     syncRingAndComposer();
 
-    let finalPrompt = trimmed;
+    let finalPrompt = wrapEntrySelections(trimmed, entrySelections);
+    entrySelections = [];
     let repairTargetPayload: { scriptId: string; scriptName?: string; preRepairVersion?: number; preRepairEnabled?: boolean } | undefined;
 
     try {
@@ -1033,7 +1085,19 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         }
       }
 
-      turns.push({ kind: 'user', id: `u-${Date.now()}`, text: trimmed });
+      // The history shows the tab names; the tab text only travels in the request.
+      const attachedTabs = composerSeals.getTabs();
+      composerSeals.clearTabs();
+      turns.push({
+        kind: 'user',
+        id: `u-${Date.now()}`,
+        text: [trimmed, ...attachedTabs.map(tab => `@${tab.title.slice(0, 20)}`)].join(' ')
+      });
+      if (config && config.flags.sentMessageCount < HINT_SEND_LIMIT) {
+        const sentMessageCount = config.flags.sentMessageCount + 1;
+        config = { ...config, flags: { ...config.flags, sentMessageCount } };
+        void sendSidePanelMessage('updateFlags', { sentMessageCount }, chromeApi);
+      }
       renderTranscript();
       syncRingAndComposer();
 
@@ -1083,6 +1147,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(activeConversationId ? { conversationId: activeConversationId } : {}),
           ...(tabId !== undefined ? { tabId } : {}),
           ...(pageContext ? { pageContext } : {}),
+          ...(composerSeals.usesSelection() ? { scope: 'selection' } : {}),
+          ...(attachedTabs.length > 0 ? { attachedTabs: attachedTabs.map(tab => tab.id) } : {}),
           ...(voiceContextLines.length > 0 ? { voiceContextLines } : {}),
           ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
         },
@@ -1374,8 +1440,31 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     },
     onMicClick: async () => {
       await handleMicClick();
-    }
+    },
+    getLastQuestion: () => turns.findLast(item => item.kind === 'user')?.text
   });
+
+  // Model seal: switch the agent model through the same config path Settings uses.
+  const composerSeals = mountComposerSeals(composer.seals, {
+    onPickModel: model => {
+      void (async () => {
+        const res = await sendSidePanelMessage<PublicConfigSnapshot>('updateSyncConfig', { roles: { agent: model } }, chromeApi);
+        if (res.success && res.data) {
+          config = res.data;
+          renderNotices();
+          syncRingAndComposer();
+        }
+      })();
+    },
+    onOpenModels: () => openEmbeddedSettings('models')
+  });
+  // Scope seal: the page's selection, read again when the user comes back to the composer.
+  const refreshSelection = async (): Promise<void> => {
+    const tabId = await getTabId();
+    const res = await sendSidePanelMessage<{ words: number }>('getPageSelection', tabId !== undefined ? { tabId } : {}, chromeApi);
+    composerSeals.setSelectionWords(res.success ? (res.data?.words ?? 0) : 0);
+  };
+  composer.input.addEventListener('focus', () => void refreshSelection(), { signal: abortController.signal });
 
   const suggestionCallbacks = {
     onFillComposer: (text: string) => {
@@ -1386,6 +1475,35 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
   const suggestionRow = mountSuggestionRow(suggestionRowEl, suggestionCallbacks);
+  const commandMenu = mountCommandMenu(composer.input, {
+    getItems: () => computeCommands(pageContext, allScripts),
+    describe: chip => chip.prompt,
+    onRun: chip => {
+      composer.setValue('');
+      runSuggestion(chip, suggestionCallbacks);
+    }
+  });
+  // `@` lists the other tabs of this window; a pick becomes a seal and the `@query` text goes away.
+  const AT_QUERY = /(^|\s)@([^\s@]*)$/;
+  const tabMenu = mountCommandMenu(composer.input, {
+    name: 'tab',
+    label: () => t('sidepanel.tabMenu.label'),
+    match: value => AT_QUERY.exec(value)?.[2] ?? null,
+    getItems: async () => {
+      const bound = await getTabId();
+      const open = (await chromeApi?.tabs?.query?.({ currentWindow: true })) ?? [];
+      return open.flatMap(tab => {
+        if (tab.id === undefined || tab.id === bound || tab.url?.startsWith(location.origin)) return [];
+        const host = URL.canParse(tab.url ?? '') ? new URL(tab.url ?? '').hostname : '';
+        const title = tab.title || host;
+        return [{ id: tab.id, title, label: host ? `${title} — ${host}` : title }];
+      });
+    },
+    onRun: tab => {
+      composerSeals.addTab(tab);
+      composer.setValue(composer.getValue().replace(AT_QUERY, '$1'), { focus: true });
+    }
+  });
   const pageCard = mountPageCard(pageCardEl, suggestionCallbacks);
 
   // ThisPagePopover
@@ -1449,7 +1567,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     },
     onOpenSiteInspector: async () => {
       await openSiteInspector();
-    }
+    },
+    onOpenExtensionDetails: openExtensionDetails
   });
 
   // Embedded Settings iframe drawer
@@ -1588,51 +1707,6 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       syncRingAndComposer();
     });
     frag.appendChild(newConvoBtn);
-
-    // Quick model switcher (favorites + Models…)
-    if (config) {
-      const favorites = config.roles.favorites ?? [];
-      if (favorites.length > 0) {
-        const modelLabel = doc.createElement('p');
-        modelLabel.className = 'wk-type-caption wk-muted';
-        modelLabel.textContent = t('sidepanel.modelSwitcher');
-        frag.appendChild(modelLabel);
-
-        for (const fav of favorites.slice(0, 6)) {
-          const favBtn = doc.createElement('button');
-          favBtn.type = 'button';
-          favBtn.className = 'wk-btn wk-btn-secondary wk-btn-compact';
-          const isCurrent = config.roles.agent?.providerId === fav.providerId && config.roles.agent?.modelId === fav.modelId;
-          favBtn.textContent = isCurrent ? `✓ ${fav.modelId}` : fav.modelId;
-          favBtn.addEventListener('click', () => {
-            closeOverflowMenu();
-            void (async () => {
-              const res = await sendSidePanelMessage<PublicConfigSnapshot>(
-                'updateSyncConfig',
-                { roles: { agent: { providerId: fav.providerId, modelId: fav.modelId } } },
-                chromeApi
-              );
-              if (res.success && res.data) {
-                config = res.data;
-                renderNotices();
-                syncRingAndComposer();
-              }
-            })();
-          });
-          frag.appendChild(favBtn);
-        }
-      }
-
-      const modelsBtn = doc.createElement('button');
-      modelsBtn.type = 'button';
-      modelsBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-      modelsBtn.textContent = t('sidepanel.modelsEllipsis');
-      modelsBtn.addEventListener('click', () => {
-        closeOverflowMenu();
-        openEmbeddedSettings('models');
-      });
-      frag.appendChild(modelsBtn);
-    }
 
     // Developer Mode ONLY buttons (MUST NOT exist in DOM when developerMode === false!)
     if (isDevMode()) {
@@ -1790,8 +1864,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       menuCommands,
       developerMode: isDevMode(),
       userScriptsAvailable,
-      hasHostAccess,
-      extensionId: getExtensionId(chromeApi)
+      hasHostAccess
     });
   };
 
@@ -1825,6 +1898,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       hasHostAccess = true;
     }
 
+    void refreshSelection();
     suggestionRow.update(pageContext, allScripts);
     pageCard.update(pageContext, allScripts);
     renderPageHeader();
@@ -1869,7 +1943,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       if (matchingTask) {
         activeConversationId = matchingTask.conversationId;
-        turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: matchingTask.summary.prompt });
+        turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: showEntryQuotes(matchingTask.summary.prompt) });
         turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
         const running =
           matchingTask.status === 'running' || matchingTask.status === 'queued' || matchingTask.status === 'waiting_user_action';
@@ -2110,8 +2184,42 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     // Ignore invalidated context errors.
   }
 
+  // Desktop entry points: take this tab's context-menu or shortcut request once (shared/entry-requests.ts).
+  // A prompt goes through submitTaskPrompt like typed text, so every permission rule still applies.
+  let takingEntryRequest = false;
+  const consumeEntryRequest = async (): Promise<void> => {
+    const session = (globalThis as unknown as { chrome?: { storage?: { session?: EntryRequestStorageLike } } }).chrome?.storage?.session;
+    const tabId = await getTabId();
+    if (!session || tabId === undefined || takingEntryRequest) {
+      return;
+    }
+    takingEntryRequest = true;
+    try {
+      for (let req = await takeEntryRequest(session, tabId, Date.now()); req; req = await takeEntryRequest(session, tabId, Date.now())) {
+        const entry = buildEntryText(req);
+        if (entry?.selection) {
+          entrySelections.push(entry.selection);
+        }
+        if (entry?.send && !isWorking) {
+          void submitTaskPrompt(entry.text);
+        } else if (entry) {
+          composer.setValue(entry.send ? entry.text : `${entry.text}${composer.getValue()}`, { focus: true });
+        }
+      }
+    } finally {
+      takingEntryRequest = false;
+    }
+  };
+
   // React to live config changes in chrome.storage (e.g., Developer Mode or provider updates in Settings)
   const onStorageChanged = (changes: Record<string, unknown>, areaName: string): void => {
+    if (areaName === 'session') {
+      void (async () => {
+        await ready;
+        await consumeEntryRequest();
+      })();
+      return;
+    }
     if (areaName !== 'sync' && areaName !== 'local') {
       return;
     }
@@ -2163,6 +2271,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       signal: abortController.signal,
       onLocaleChange: () => {
         composer.updateLabels();
+        composerSeals.render();
+        commandMenu.updateLabels();
+        tabMenu.updateLabels();
         voiceOverlay.updateLabels();
         listenRow.updateLabels();
         undoToast.updateLabels();
@@ -2193,6 +2304,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     await refreshState();
     await hydrateResumableState();
     syncRingAndComposer();
+    await consumeEntryRequest();
   })();
 
   const dispose = (): void => {

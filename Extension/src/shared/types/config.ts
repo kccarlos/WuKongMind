@@ -46,6 +46,7 @@ export interface SyncGeneralConfig {
   termsVersionAccepted: number;
   readingLanguage: string;
   systemPrompt: string;
+  agentGoldEdge: boolean;
 }
 
 export interface SyncRolesConfig {
@@ -110,6 +111,7 @@ export interface LocalFlagsState {
   onboardingCompleted: boolean;
   voiceEnabled: boolean;
   didMigrateConfirmBeforeWritesDefault: boolean;
+  sentMessageCount: number;
 }
 
 export interface ExtensionConfig {
@@ -190,7 +192,8 @@ export const DEFAULT_SYNC_GENERAL_CONFIG: Readonly<SyncGeneralConfig> = Object.f
   developerMode: false,
   termsVersionAccepted: 0,
   readingLanguage: '',
-  systemPrompt: ''
+  systemPrompt: '',
+  agentGoldEdge: true
 });
 
 export const DEFAULT_SYNC_ROLES_CONFIG: Readonly<SyncRolesConfig> = Object.freeze({
@@ -245,5 +248,6 @@ export const DEFAULT_LOCAL_FLAGS_STATE: Readonly<LocalFlagsState> = Object.freez
   allSitesGranted: false,
   onboardingCompleted: false,
   voiceEnabled: false,
-  didMigrateConfirmBeforeWritesDefault: true
+  didMigrateConfirmBeforeWritesDefault: true,
+  sentMessageCount: 0
 });

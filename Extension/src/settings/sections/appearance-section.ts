@@ -4,7 +4,9 @@
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
 import { applyThemeToDocument } from '@/shared/design/theme';
+import { openShortcutSettings } from '@/shared/entry-requests';
 import { getLocale, localizeDocument, setLocale, t } from '@/shared/locales/i18n';
+import { DEFAULT_SYNC_GENERAL_CONFIG } from '@/shared/types';
 import type { LocalePreference, PublicConfigSnapshot, SyncGeneralConfig, ThemePreference } from '@/shared/types';
 import type { SettingsContext, SettingsSectionHandle } from '../types';
 
@@ -97,6 +99,25 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
   grid.append(langField, themeField, readingField);
   section.appendChild(grid);
 
+  const edgeRow = doc.createElement('div');
+  edgeRow.className = 'wk-switch-row';
+  const edgeCopy = doc.createElement('div');
+  edgeCopy.className = 'wk-switch-copy';
+  const edgeLabel = doc.createElement('label');
+  edgeLabel.className = 'wk-field-label';
+  edgeLabel.htmlFor = 'wk-appearance-gold-edge';
+  edgeCopy.appendChild(edgeLabel);
+  const edgeSwitch = doc.createElement('input');
+  edgeSwitch.type = 'checkbox';
+  edgeSwitch.id = 'wk-appearance-gold-edge';
+  edgeSwitch.name = 'agentGoldEdge';
+  edgeSwitch.className = 'wk-switch';
+  edgeSwitch.setAttribute('role', 'switch');
+  edgeSwitch.setAttribute('data-testid', 'toggle-gold-edge');
+  edgeSwitch.checked = DEFAULT_SYNC_GENERAL_CONFIG.agentGoldEdge;
+  edgeRow.append(edgeCopy, edgeSwitch);
+  section.appendChild(edgeRow);
+
   // Custom system prompt textarea
   const promptField = doc.createElement('div');
   promptField.className = 'wk-field';
@@ -110,6 +131,18 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
   promptTextarea.maxLength = 1200;
   promptField.append(promptLabel, promptTextarea);
   section.appendChild(promptField);
+
+  // Keyboard shortcut: Chrome owns the key binding, so this only points there.
+  const shortcutRow = doc.createElement('p');
+  shortcutRow.className = 'wk-type-footnote';
+  const shortcutHint = doc.createElement('span');
+  const shortcutBtn = doc.createElement('button');
+  shortcutBtn.type = 'button';
+  shortcutBtn.className = 'wk-btn wk-btn-quiet';
+  shortcutBtn.dataset.testid = 'shortcut-settings-btn';
+  shortcutBtn.addEventListener('click', openShortcutSettings);
+  shortcutRow.append(shortcutHint, ' ', shortcutBtn);
+  section.appendChild(shortcutRow);
 
   const persistGeneralPatch = async (patch: Partial<SyncGeneralConfig>): Promise<void> => {
     const res = await ctx.sendMessage<PublicConfigSnapshot>('updateSyncConfig', { general: patch });
@@ -135,6 +168,10 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
     void persistGeneralPatch({ theme });
   });
 
+  edgeSwitch.addEventListener('change', () => {
+    void persistGeneralPatch({ agentGoldEdge: edgeSwitch.checked });
+  });
+
   readingInput.addEventListener('change', () => {
     void persistGeneralPatch({ readingLanguage: readingInput.value.trim() });
   });
@@ -154,6 +191,7 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
       locale,
       theme,
       readingLanguage: readingInput.value.trim(),
+      agentGoldEdge: edgeSwitch.checked,
       systemPrompt: promptTextarea.value
     };
   };
@@ -167,13 +205,17 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
     themeLightOpt.textContent = t('settings.appearance.themeLight');
     themeDarkOpt.textContent = t('settings.appearance.themeDark');
     readingLabel.textContent = t('settings.appearance.readingLanguage');
+    edgeLabel.textContent = t('settings.appearance.goldEdge');
     promptLabel.textContent = t('settings.appearance.systemPrompt');
+    shortcutHint.textContent = t('entry.shortcutHint');
+    shortcutBtn.textContent = t('entry.shortcutAction');
   };
 
   const hydrate = (config: PublicConfigSnapshot): void => {
     langSelect.value = config.general.locale;
     themeSelect.value = config.general.theme;
     readingInput.value = config.general.readingLanguage;
+    edgeSwitch.checked = config.general.agentGoldEdge;
     promptTextarea.value = config.general.systemPrompt;
   };
 

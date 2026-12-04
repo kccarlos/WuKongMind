@@ -234,7 +234,7 @@ test.describe('F5 — Trilingual Localization (en, zh-CN, zh-TW)', () => {
       expect(locales.zhTW.status).toBe(200);
 
       const enKeys = Object.keys(locales.en.json).sort();
-      expect(enKeys).toEqual(['actionTitle', 'extDescription', 'extName']);
+      expect(enKeys).toEqual(['actionTitle', 'commandOpenPanel', 'extDescription', 'extName']);
       expect(Object.keys(locales.zhCN.json).sort()).toEqual(enKeys);
       expect(Object.keys(locales.zhTW.json).sort()).toEqual(enKeys);
       expect(locales.runtimeExtName.length).toBeGreaterThan(0);

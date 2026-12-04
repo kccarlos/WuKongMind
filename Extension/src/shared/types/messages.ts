@@ -20,6 +20,8 @@ export type MessageAction =
   | 'importBackup'
   | 'getUserScriptsStatus'
   | 'getPageContext'
+  | 'getPageSelection'
+  | 'highlightCitation'
   | 'startTask'
   | 'stopTask'
   | 'getTask'
@@ -232,19 +234,25 @@ export type PageBridgeAction =
   | 'pageBridge.readPage'
   | 'pageBridge.snapshot'
   | 'pageBridge.pageFacts'
+  | 'pageBridge.selection'
   | 'pageBridge.injectCss'
   | 'pageBridge.waitFor'
   | 'pageBridge.networkLog'
-  | 'pageBridge.clearNetworkLog';
+  | 'pageBridge.clearNetworkLog'
+  | 'pageBridge.goldEdge'
+  | 'pageBridge.highlightCitation';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
   | { action: 'pageBridge.readPage'; payload?: ReadPageRequest }
   | { action: 'pageBridge.snapshot'; payload?: undefined }
   | { action: 'pageBridge.pageFacts'; payload?: PageFactKeys }
+  | { action: 'pageBridge.selection'; payload?: undefined }
   | { action: 'pageBridge.injectCss'; payload: InjectCssRequest }
   | { action: 'pageBridge.waitFor'; payload: WaitForRequest }
   | { action: 'pageBridge.networkLog'; payload?: NetworkLogQuery }
-  | { action: 'pageBridge.clearNetworkLog'; payload?: undefined };
+  | { action: 'pageBridge.clearNetworkLog'; payload?: undefined }
+  | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
+  | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

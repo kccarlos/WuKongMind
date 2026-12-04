@@ -103,6 +103,13 @@ export interface SourceCitation {
   cited?: boolean;
 }
 
+/** A follow-up the model offered with `suggest_next`, kept after the safety filter; a click sends `prompt`. */
+export interface NextStep {
+  readonly label: string;
+  readonly prompt: string;
+  readonly kind: 'ask' | 'act';
+}
+
 export interface AgentRunSummary {
   id: string;
   taskId: string;
@@ -119,6 +126,7 @@ export interface AgentRunSummary {
   answer?: string;
   error?: string;
   sources?: SourceCitation[];
+  nextSteps?: readonly NextStep[];
   createdAt: string;
   updatedAt: string;
   finishedAt?: string;
