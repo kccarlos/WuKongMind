@@ -47,6 +47,8 @@ function setup(options: Setup = {}) {
         };
       case 'pageBridge.describeRef':
         return { success: true, data: options.target ?? SEARCH };
+      case 'pageBridge.labelRef':
+        return { success: true, data: { role: 'textbox', name: 'Search products' } };
       case 'pageBridge.type':
         return (
           options.reply ?? { success: true, data: { dispatched: true, reacted: 'dom', matches: true, submitted: false, url: liveUrl } }
@@ -217,8 +219,8 @@ describe('type tool', () => {
       expect(t.ask).toHaveBeenCalledTimes(1);
       const card = t.ask.mock.calls[0]?.[0];
       expect(card).toMatchObject({ kind: 'write', toolName: 'type' });
-      expect(card?.detail).toContain(SEARCH);
-      expect(card?.detail).toContain('blue mug');
+      expect(card?.action).toEqual({ verb: 'type', role: 'textbox', name: 'Search products', value: 'blue mug' });
+      expect(card?.detail).toBe('');
       expect(res.result.content).toContain('declined');
       expect(t.acts()).toHaveLength(0);
     });

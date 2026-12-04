@@ -2291,6 +2291,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               pageUrl: pending.pageUrl,
               targetUrl: pending.targetUrl,
               argumentsPreview: pending.argumentsPreview,
+              action: pending.action,
               createdAt: pending.createdAt
             },
             { restored: true }
