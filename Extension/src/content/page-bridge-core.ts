@@ -452,7 +452,7 @@ function isEditableHost(el: Element): boolean {
 // the field is labelled as a zip, postal, order or tracking number.
 function looksLikeSecretValue(value: string, text: string): boolean {
   const digits = value.replace(/[\s-]/g, '');
-  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|\border\b|tracking/i.test(text)) {
+  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|\border\b|tracking|phone|mobile|\btel\b/i.test(text)) {
     return true;
   }
   if (!/^\d{13,19}$/.test(digits)) {
@@ -1781,11 +1781,13 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     watch.forget();
   }
   // Enter through press_key, which runs the checks again. The typed text changes the description (React syncs the value
-  // attribute, a page adds a clear button, an editor holds the text), so the field and its form are judged afresh.
+  // attribute, a page adds a clear button, an editor holds the text), so the field and its form are judged afresh, on the
+  // page's current URL and without the field's own value or text: its labels and attributes, the form and the submitter.
   let submitted = false;
   let notSubmitted: string | undefined;
   const target = request.submit === true ? describeKeyTarget(el, true) : '';
-  if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: '', target })) {
+  const form = `${fieldText(el)} ${target.slice(describeClickTarget(el).length)}`;
+  if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
     notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
   } else if (request.submit === true) {
     try {

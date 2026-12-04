@@ -200,6 +200,59 @@ describe('type on a ref', () => {
     expect((el as HTMLInputElement).value).toBe('');
   });
 
+  it.each([['buy running shoes'], ['my password reset account pin']])(
+    'judges the form without the typed text before Enter: "%s" in a React-style search box is submitted',
+    async text => {
+      document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q" type="search"></form>';
+      const { el, ...prepared } = await prepare('#q', true);
+      el.addEventListener('input', () => el.setAttribute('value', (el as HTMLInputElement).value));
+      let submits = 0;
+      document.getElementById('f')?.addEventListener('submit', event => {
+        submits += 1;
+        event.preventDefault();
+      });
+      const res = await send('pageBridge.type', { ...prepared, text, submit: true });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: true });
+      expect(submits).toBe(1);
+    }
+  );
+
+  it('presses Enter in an editor whose own text mentions paying', async () => {
+    document.body.innerHTML = '<div><div id="ed" contenteditable="true" aria-label="Message"></div><button>Send</button></div>';
+    const { el, ...prepared } = await prepare('#ed', true);
+    el.addEventListener('beforeinput', event => {
+      event.preventDefault();
+      el.textContent = (event as InputEvent).data ?? '';
+    });
+    const keys = record(el, ['keydown']);
+    const res = await send('pageBridge.type', { ...prepared, text: 'I will pay you back tomorrow', submit: true });
+    expect(keys).toEqual(['keydown:Enter']);
+    expect((res as { data: Record<string, unknown> }).data).not.toHaveProperty('notSubmitted');
+  });
+
+  it('judges the page’s current URL before Enter: a field that moves the page to /checkout is not submitted', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q', true);
+    el.addEventListener('input', () => history.pushState(null, '', '/checkout'));
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    history.replaceState(null, '', '/');
+    expect(submits).toBe(0);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
+  });
+
+  it('types a 9-digit phone number into a phone field', async () => {
+    document.body.innerHTML = '<input id="phone" name="phone" type="tel">';
+    const { el, ...prepared } = await prepare('#phone');
+    const res = await send('pageBridge.type', { ...prepared, text: '555123456' });
+    expect(res.success).toBe(true);
+    expect((el as HTMLInputElement).value).toBe('555123456');
+  });
+
   it('does not submit when the page handles Enter itself', async () => {
     document.body.innerHTML = '<form id="f"><input id="q" name="q"></form>';
     const { el, ...prepared } = await prepare('#q', true);
