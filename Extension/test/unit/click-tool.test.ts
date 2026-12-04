@@ -204,20 +204,6 @@ describe('click tool', () => {
     expect(res.result.content).toMatch(/already navigating before the click/);
   });
 
-  it('reports an unknown dispatch, a navigation and the new URL when the page unloads before the receipt comes back', async () => {
-    const t = setup({
-      liveUrl: 'https://shop.example.com/next',
-      clickThrows:
-        'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'
-    });
-    await t.readInteractive();
-    const res = await t.clickRef();
-    expect(res.result.isError).toBe(false);
-    expect(res.result.content).toMatch(/dispatched: unknown/);
-    expect(res.result.content).toMatch(/reacted: unknown \(the page navigated away before the receipt came back\)/);
-    expect(res.result.content).toContain('https://shop.example.com/next');
-  });
-
   it('judges expect.url_contains on the destination when the page navigates before the receipt comes back', async () => {
     const lost = 'The message channel closed before a response was received';
     const t = setup({ liveUrl: 'https://shop.example.com/contact/sent?ticket=1', clickThrows: lost });
@@ -230,6 +216,20 @@ describe('click tool', () => {
 
     const text = await t.clickRef({ ref: 1, expect: { url_contains: 'sent', text_appears: 'Thanks' } });
     expect(text.result.content).toMatch(/reached: unknown; read the page to check/);
+  });
+
+  it('reports an unknown dispatch, a navigation and the new URL when the page unloads before the receipt comes back', async () => {
+    const t = setup({
+      liveUrl: 'https://shop.example.com/next',
+      clickThrows:
+        'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'
+    });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.isError).toBe(false);
+    expect(res.result.content).toMatch(/dispatched: unknown/);
+    expect(res.result.content).toMatch(/reacted: unknown \(the page navigated away before the receipt came back\)/);
+    expect(res.result.content).toContain('https://shop.example.com/next');
   });
 
   it('forgets a tab’s ref scope when the tab closes, so its refs fail closed', async () => {
