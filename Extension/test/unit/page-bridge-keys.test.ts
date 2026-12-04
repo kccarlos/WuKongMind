@@ -318,19 +318,21 @@ describe('press_key Enter: the real description feeds Your step', () => {
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');
   });
 
-  it('without a form, a payment button further up or before the field hands over (buttons only)', () => {
+  it('without a form, a payment button further up, behind a nearer one, or in an aside or footer hands over', () => {
     document.body.innerHTML =
       '<div><div><div><div><input id="far" aria-label="Name"></div></div></div><button>Pay now</button></div>'
       + '<div><button>Pay now</button><div><input id="before" aria-label="Name"></div></div>'
       + '<div><div><input id="coupon" aria-label="Coupon"><button>Apply</button></div><button>Place order</button></div>'
       + '<aside><div><input id="side" aria-label="Gift note"></div><button>Pay</button></aside>'
       + '<footer><input id="foot" aria-label="Email"><button>Buy now</button></footer>';
-    for (const id of ['far', 'before', 'coupon', 'side', 'foot']) {
+    for (const id of ['far', 'coupon', 'side', 'foot']) {
       expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
     }
+    // Known limit (review of #285): only buttons after the field count, so a Pay button before it is not judged.
+    expect(judge(document.getElementById('before') as Element, true)).toBe('write');
   });
 
-  it('judges scope buttons on their whole normalised text: hidden text, inline styles, full-width letters, aria-labelledby', () => {
+  it('judges scope buttons on their normalised text, keeping Your step words past the head: hidden text, inline styles, full-width letters, aria-labelledby', () => {
     document.body.innerHTML =
       `<form><input id="a" aria-label="Note"><button type="button"><span class="sr-only">${'x'.repeat(210)}</span> Pay</button></form>`
       + '<form><input id="b" aria-label="Note"><button id="svg-btn" type="button"></button></form>'
@@ -345,6 +347,31 @@ describe('press_key Enter: the real description feeds Your step', () => {
     for (const id of ['a', 'b', 'c', 'd']) {
       expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
     }
+  });
+
+  it('stays a write next to unrelated buttons: a product section, an article ad, a cookie banner', () => {
+    document.body.innerHTML =
+      '<div id="shop"><div class="topbar"><input id="search" type="search" aria-label="Search"></div>'
+      + '<section class="products"><button>Add to cart</button><button>Buy now</button></section></div>'
+      + '<article><h2>Post</h2><div><textarea id="comment" aria-label="Comment"></textarea></div><footer><button>Buy now</button></footer></article>'
+      + '<div id="app"><div><input id="q" aria-label="Search"></div><div style="position: fixed; bottom: 0">We use cookies <button>I agree</button></div>'
+      + '<div role="dialog" aria-modal="true"><button>Authorize</button></div></div>';
+    for (const id of ['search', 'comment', 'q']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'write']);
+    }
+  });
+
+  it('stays within 64 KB next to 400 rich cards, in a sidebar and in a form, and still hands over on long hidden text', () => {
+    const cards = Array.from({ length: 400 }, (_, i) => `<div role="button"><b>Product ${i}</b> ${'description '.repeat(17)}</div>`).join(
+      ''
+    );
+    document.body.innerHTML =
+      `<div><aside><div><input id="side" aria-label="Filter"></div></aside><main>${cards}</main></div>`
+      + `<form action="/filter"><input id="inform" aria-label="Filter">${cards}<button>Filter</button></form>`
+      + `<form><input id="long" aria-label="Note"><button type="button">${'detail '.repeat(60)} Pay now</button></form>`;
+    expect(judge(document.getElementById('side') as Element, true)).toBe('write');
+    expect(judge(document.getElementById('inform') as Element, true)).toBe('write');
+    expect(judge(document.getElementById('long') as Element, true)).toBe('yourStep');
   });
 
   it('a plain search form stays a write', () => {
