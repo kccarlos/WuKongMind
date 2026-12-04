@@ -786,7 +786,7 @@ test.describe('F9 — Built-in Forum Adapters (Discourse, WordPress, Hacker News
       expect(ctx1.success).toBe(true);
       expect(ctx1.data?.adapter).toBe('discourse');
       expect(ctx1.data?.topicId).toBe(101);
-      await expect(sidepanelLocators(sp1).suggestionRow).toBeVisible();
+      await expect(sidepanelLocators(sp1).pageCard).toBeVisible();
 
       const tab2 = await harness.openTargetTab(suite.forum.url('/discourse/t/mock-discourse-discussion-on-caching/101'), {
         waitUntil: 'load'

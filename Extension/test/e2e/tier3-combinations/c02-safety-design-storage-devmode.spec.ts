@@ -848,7 +848,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
     }
   });
 
-  test('T3-C02-06: SuggestionRow (<=4 chips, context-aware by forum vs article) + GoldRing 6-state transitions + AbortController Stop + recovery turn', async () => {
+  test('T3-C02-06: Page card (<=2 actions, context-aware by forum vs article), SuggestionRow (<=4 chips) + GoldRing 6-state transitions + AbortController Stop + recovery turn', async () => {
     let harness: ExtensionHarness | null = null;
     try {
       harness = await launchExtensionContext({ dismissOnboarding: true });
@@ -865,7 +865,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       expect(suite.ai.requests).toHaveLength(0);
       await spUnavail.close();
 
-      // State 2: idle + context-aware SuggestionRow (article vs Discourse forum).
+      // State 2: idle + context-aware page card actions (article vs Discourse forum).
       await seedConfiguredAgent(harness, suite, {
         safety: { agentConfirmBeforeWrites: true }
       });
@@ -873,11 +873,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const spArticle = await harness.openSidePanel(articleTab.tabId);
       const articleUi = sidepanelLocators(spArticle);
       await expect(goldRingLocator(spArticle, 'idle')).toBeVisible({ timeout: 10_000 });
-      await expect(articleUi.suggestionRow).toBeVisible();
-      const articleChips = articleUi.suggestionRow.getByRole('button');
+      await expect(articleUi.pageCard).toBeVisible();
+      await expect(articleUi.suggestionRow).toBeHidden();
+      const articleChips = articleUi.pageCard.getByTestId('page-card-action');
       const articleCount = await articleChips.count();
       expect(articleCount).toBeGreaterThanOrEqual(1);
-      expect(articleCount).toBeLessThanOrEqual(4);
+      expect(articleCount).toBeLessThanOrEqual(2);
       const articleLabels: string[] = [];
       for (let i = 0; i < articleCount; i += 1) {
         await expect(articleChips.nth(i)).toBeEnabled();
@@ -891,11 +892,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const spForum = await harness.openSidePanel(forumTab.tabId);
       const forumUi = sidepanelLocators(spForum);
       await expect(goldRingLocator(spForum, 'idle')).toBeVisible({ timeout: 10_000 });
-      await expect(forumUi.suggestionRow).toBeVisible();
-      const forumChips = forumUi.suggestionRow.getByRole('button');
+      await expect(forumUi.pageCard).toBeVisible();
+      await expect(forumUi.suggestionRow).toBeHidden();
+      const forumChips = forumUi.pageCard.getByTestId('page-card-action');
       const forumCount = await forumChips.count();
       expect(forumCount).toBeGreaterThanOrEqual(1);
-      expect(forumCount).toBeLessThanOrEqual(4);
+      expect(forumCount).toBeLessThanOrEqual(2);
       const forumLabels: string[] = [];
       for (let i = 0; i < forumCount; i += 1) {
         await expect(forumChips.nth(i)).toBeEnabled();
@@ -912,6 +914,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       await askInSidePanel(spForum, 'Stream a slow reply to test abort');
       await expect(goldRingLocator(spForum, 'working')).toBeVisible({ timeout: 10_000 });
       await expect(forumUi.suggestionRow).toBeHidden();
+      await expect(forumUi.pageCard).toBeHidden();
       await expect(forumUi.composerStop).toBeVisible();
       await expect(forumUi.conversationList).toContainText('Chunk-1', { timeout: 10_000 });
 

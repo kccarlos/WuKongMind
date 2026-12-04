@@ -1982,6 +1982,72 @@ describe('M6b initSidePanel integration (?tabId, Terms gate, Embedded Settings, 
     handle.dispose();
     void win.close();
   });
+
+  it('page card shows kind, title and two actions; a title-only tab update re-renders it without a full page-data refresh', async () => {
+    const { win, doc } = createDoc();
+    const sent: string[] = [];
+    let onUpdated: ((tabId: number, info: { status?: string; title?: string }) => void) | undefined;
+    const chromeMock: SidePanelChromeApiLike = {
+      runtime: {
+        id: 'ext-test-id',
+        getURL: p => `chrome-extension://ext-test-id/${p}`,
+        sendMessage: vi.fn(async (msg: unknown) => {
+          const req = msg as { action: string };
+          sent.push(req.action);
+          switch (req.action) {
+            case 'getConfig':
+              return { success: true, data: makeConfig() };
+            case 'getPageContext':
+              return {
+                success: true,
+                data: {
+                  tabId: 5,
+                  url: 'https://example.com/post',
+                  title: 'First title',
+                  host: 'example.com',
+                  kind: 'ordinaryPage',
+                  adapter: null
+                }
+              };
+            case 'listScripts':
+              return { success: true, data: { scripts: [] } };
+            default:
+              return { success: true, data: {} };
+          }
+        }),
+        onMessage: { addListener: vi.fn(), removeListener: vi.fn() }
+      },
+      tabs: {
+        onUpdated: {
+          addListener: (fn: typeof onUpdated) => {
+            onUpdated = fn;
+          },
+          removeListener: vi.fn()
+        } as unknown as typeof chrome.tabs.onUpdated
+      }
+    };
+
+    const handle = initSidePanel({ doc, search: '?tabId=5', chrome: chromeMock, hasHostPermissionFn: async () => true });
+    await handle.ready;
+    const card = () => doc.querySelector('[data-testid="page-card"]') as HTMLElement;
+    expect(card().querySelector('[data-testid="page-card-kind"]')?.textContent).toBe('Article');
+    expect(card().querySelector('[data-testid="page-card-title"]')?.textContent).toBe('First title');
+    const actions = card().querySelectorAll('[data-testid="page-card-action"]');
+    expect(actions.length).toBe(2);
+    expect(card().querySelectorAll('[data-testid="page-card-action"].wk-btn-primary').length).toBe(1);
+    expect(doc.getElementById('site-name')?.textContent).toBe('example.com');
+
+    const before = sent.length;
+    onUpdated?.(5, { title: 'Second title' });
+    expect(card().querySelector('[data-testid="page-card-title"]')?.textContent).toBe('Second title');
+    expect(sent.length).toBe(before);
+
+    onUpdated?.(5, { status: 'complete' });
+    await vi.waitFor(() => expect(sent.slice(before)).toContain('getPageContext'));
+
+    handle.dispose();
+    void win.close();
+  });
 });
 
 describe('M6b Trilingual hydration & live locale switch ([CHAL6-1] regression)', () => {

@@ -42,7 +42,7 @@ test.afterAll(async () => {
 });
 
 test.describe('F21 — Boundary & Corner Cases: Side Panel, SuggestionRow, This page, History & Stop', () => {
-  test('T2-F21-01: SuggestionRow never renders >4 chips, hides while GoldRing is working, and has zero disabled buttons', async () => {
+  test('T2-F21-01: Page card (<=2 actions) then SuggestionRow (<=4 chips) hide while GoldRing is working and have zero disabled buttons', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -51,12 +51,14 @@ test.describe('F21 — Boundary & Corner Cases: Side Panel, SuggestionRow, This 
       const ui = sidepanelLocators(sp);
 
       await expect(goldRingLocator(sp, 'idle')).toBeVisible();
-      await expect(ui.suggestionRow).toBeVisible();
+      // Before the first ask the page card carries the actions and the row stays hidden.
+      await expect(ui.pageCard).toBeVisible();
+      await expect(ui.suggestionRow).toBeHidden();
 
-      const idleChips = ui.suggestionRow.locator('button');
+      const idleChips = ui.pageCard.getByTestId('page-card-action');
       const idleCount = await idleChips.count();
       expect(idleCount).toBeGreaterThanOrEqual(1);
-      expect(idleCount).toBeLessThanOrEqual(4);
+      expect(idleCount).toBeLessThanOrEqual(2);
 
       let clickableIndex = 0;
       for (let i = 0; i < idleCount; i += 1) {
@@ -77,6 +79,7 @@ test.describe('F21 — Boundary & Corner Cases: Side Panel, SuggestionRow, This 
       await idleChips.nth(clickableIndex).click();
       await expect(goldRingLocator(sp, 'working')).toBeVisible({ timeout: 10_000 });
       await expect(ui.suggestionRow).toBeHidden();
+      await expect(ui.pageCard).toBeHidden();
 
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       await expect(ui.suggestionRow).toBeVisible();

@@ -28,7 +28,7 @@ test.afterAll(async () => {
 });
 
 test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & History UI', () => {
-  test('T1-F21-01: Single composer and dynamic SuggestionRow (<=4 chips) adapt to page context; tap sends vs ellipsis fills composer', async () => {
+  test('T1-F21-01: Single composer, page card (<=2 actions) and SuggestionRow (<=4 chips) adapt to page context; tap sends vs ellipsis fills composer', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -37,36 +37,42 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
         waitUntil: 'load'
       });
 
+      // The page card is the main entry while nothing is asked; the row comes back after the first answer.
       const spArticle = await harness.openSidePanel(articleTab.tabId);
-      const articleRow = sidepanelLocators(spArticle).suggestionRow;
-      await expect(articleRow).toBeVisible();
-      const articleChips = await articleRow.getByRole('button').allInnerTexts();
+      const articleCard = sidepanelLocators(spArticle).pageCard;
+      await expect(articleCard).toBeVisible();
+      await expect(sidepanelLocators(spArticle).suggestionRow).toBeHidden();
+      const articleChips = await articleCard.getByTestId('page-card-action').allInnerTexts();
       expect(articleChips.length).toBeGreaterThanOrEqual(1);
-      expect(articleChips.length).toBeLessThanOrEqual(4);
+      expect(articleChips.length).toBeLessThanOrEqual(2);
       expect(articleChips.some(c => /dark|distraction|summarize|read/i.test(c))).toBe(true);
       expect(articleChips.some(c => /follow this discussion/i.test(c))).toBe(false);
 
       const spForum = await harness.openSidePanel(forumTab.tabId);
       const forumUi = sidepanelLocators(spForum);
-      await expect(forumUi.suggestionRow).toBeVisible();
-      const forumChips = await forumUi.suggestionRow.getByRole('button').allInnerTexts();
+      await expect(forumUi.pageCard).toBeVisible();
+      const forumChips = await forumUi.pageCard.getByTestId('page-card-action').allInnerTexts();
       expect(forumChips.length).toBeGreaterThanOrEqual(1);
-      expect(forumChips.length).toBeLessThanOrEqual(4);
+      expect(forumChips.length).toBeLessThanOrEqual(2);
       expect(forumChips.some(c => /summarize|search|follow/i.test(c))).toBe(true);
 
+      suite.ai.enqueueTurn({ textChunks: ['Made it dark.'], chunkDelayMs: 180 });
+      const directChip = forumUi.pageCard.locator('[data-testid="page-card-action"]:not(:has-text("…"))').first();
+      await directChip.click();
+      await expect(goldRingLocator(spForum, 'working')).toBeVisible();
+      await expect(forumUi.suggestionRow).toBeHidden();
+      await expect(forumUi.pageCard).toBeHidden();
+      await expect(goldRingLocator(spForum, 'done')).toBeVisible({ timeout: 15_000 });
+      expect(suite.ai.requests).toHaveLength(1);
+
+      await expect(forumUi.suggestionRow).toBeVisible();
+      const rowChips = await forumUi.suggestionRow.getByRole('button').allInnerTexts();
+      expect(rowChips.length).toBeGreaterThanOrEqual(1);
+      expect(rowChips.length).toBeLessThanOrEqual(4);
       const ellipsisChip = forumUi.suggestionRow.getByRole('button', { name: /…|\.\.\./ }).first();
       await expect(ellipsisChip).toBeVisible();
       await ellipsisChip.click();
       expect((await forumUi.composerInput.inputValue()).length).toBeGreaterThan(0);
-      expect(suite.ai.requests).toHaveLength(0);
-
-      await forumUi.composerInput.fill('');
-      suite.ai.enqueueTurn({ textChunks: ['Made it dark.'], chunkDelayMs: 180 });
-      const directChip = forumUi.suggestionRow.locator('button:not(:has-text("…"))').first();
-      await directChip.click();
-      await expect(goldRingLocator(spForum, 'working')).toBeVisible();
-      await expect(forumUi.suggestionRow).toBeHidden();
-      await expect(goldRingLocator(spForum, 'done')).toBeVisible({ timeout: 15_000 });
       expect(suite.ai.requests).toHaveLength(1);
       assertNoHarnessErrors(harness);
     } finally {
@@ -330,7 +336,7 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
       const ui = sidepanelLocators(sp);
-      await expect(ui.suggestionRow).toBeVisible();
+      await expect(ui.pageCard).toBeVisible();
 
       const measure = (el: Element) => {
         const rect = el.getBoundingClientRect();
@@ -341,7 +347,7 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       expect((await ui.root.evaluate(measure)).fontSize).toBe('13px');
       expect((await sp.locator('#status').evaluate(measure)).fontSize).toBe('12px');
       expect((await ui.composerInput.evaluate(measure)).minHeight).toBe('32px');
-      expect((await ui.suggestionRow.getByRole('button').first().evaluate(measure)).height).toBe(32);
+      expect((await ui.pageCard.getByTestId('page-card-action').first().evaluate(measure)).height).toBe(32);
 
       const iconButton = await ui.settingsBtn.evaluate(measure);
       expect(iconButton).toMatchObject({ width: 28, height: 28, radius: '10px' });
@@ -467,8 +473,53 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await sp.keyboard.press('Escape');
 
       await tab.page.goto(`http://localhost:${suite.web.port}/article`, { waitUntil: 'load' });
-      await expect(host).toHaveText('localhost', { timeout: 10_000 });
-      await expect(name).not.toHaveText('');
+      // An ordinary page has no site name, so the header names it by host (shown once).
+      await expect(name).toHaveText('localhost', { timeout: 10_000 });
+      await expect(host).toHaveText('');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+  test('T1-F21-10: Page card names the page kind and title and offers at most two actions, one gold primary that starts a run', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.forum.url('/t/mock-discourse-discussion-on-caching/101'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+      const card = ui.pageCard;
+
+      await expect(card).toBeVisible();
+      await expect(sp.locator('#empty-state')).toBeVisible();
+      await expect(card.getByTestId('page-card-kind')).toContainText(/^Topic on \S/);
+      await expect(card.getByTestId('page-card-title')).toHaveText('Mock Discourse Discussion on Caching');
+      await expect(card).toContainText('Runs in the background. You can keep browsing.');
+      const actions = card.getByTestId('page-card-action');
+      const count = await actions.count();
+      expect(count).toBeGreaterThanOrEqual(1);
+      expect(count).toBeLessThanOrEqual(2);
+      await expect(card.locator('[data-testid="page-card-action"].wk-btn-primary')).toHaveCount(1);
+      await expect(actions.first()).toHaveClass(/wk-btn-primary/);
+      await expect(ui.suggestionRow).toBeHidden();
+      // The header names the site, not the page title (the card shows the title).
+      await expect(sp.getByTestId('page-header-site')).not.toContainText('Mock Discourse Discussion on Caching');
+
+      suite.ai.enqueueTurn({ textChunks: ['Summary of the thread.'], chunkDelayMs: 180 });
+      const primaryLabel = ((await actions.first().textContent()) ?? '').trim();
+      await actions.first().click();
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(card).toBeHidden();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 15_000 });
+      expect(suite.ai.requests).toHaveLength(1);
+      expect(JSON.stringify(suite.ai.requests[0])).toContain(primaryLabel);
+
+      const articleTab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const spArticle = await harness.openSidePanel(articleTab.tabId);
+      const articleCard = sidepanelLocators(spArticle).pageCard;
+      await expect(articleCard.getByTestId('page-card-kind')).toHaveText('Article', { timeout: 10_000 });
+      await expect(articleCard.getByTestId('page-card-title')).not.toHaveText('');
+      await expect(articleCard.locator('[data-testid="page-card-action"].wk-btn-primary')).toHaveCount(1);
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
