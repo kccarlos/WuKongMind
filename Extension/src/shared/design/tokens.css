@@ -127,6 +127,13 @@
     --icon-button-size: 28px;
   }
 
+  /* Headings in the panel (and in Settings embedded in it) use the answer step, not the iOS 17px. */
+  :root[data-surface="sidepanel"],
+  :root[data-embedded="true"] {
+    --type-headline-size: var(--type-answer-size);
+    --type-headline-line-height: var(--type-answer-line-height);
+  }
+
   :root[data-theme="light"] {
     color-scheme: light;
   }

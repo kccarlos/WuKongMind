@@ -161,8 +161,9 @@ export function mountThisPagePopover(container: HTMLElement, callbacks: ThisPage
     titleWrap.className = 'wk-popover-title-wrap';
 
     const heading = doc.createElement('h2');
-    heading.className = 'wk-type-headline';
+    heading.className = 'wk-type-headline wk-truncate';
     heading.textContent = ctx?.title || t('sidepanel.thisPage.title');
+    heading.title = heading.textContent;
     titleWrap.appendChild(heading);
 
     if (pageHost || pageUrl) {
