@@ -33,20 +33,13 @@ export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-type ClickRefusal = 'TARGET_CHANGED' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
-export type PageBridgeErrorCode =
-  | 'invalidSelector'
-  | 'notFound'
-  | 'invalidArguments'
-  | 'internalError'
-  | 'STALE_REF'
-  | 'UNKNOWN_REF'
-  | ClickRefusal;
+type ClickRefusal = 'TARGET_CHANGED' | 'NOT_TARGET' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
+export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
 
 export class PageBridgeError extends Error {
-  readonly code: PageBridgeErrorCode;
+  readonly code: PageBridgeErrorCode | ClickRefusal;
 
-  constructor(code: PageBridgeErrorCode, message: string, options?: ErrorOptions) {
+  constructor(code: PageBridgeErrorCode | ClickRefusal, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'PageBridgeError';
     this.code = code;
@@ -1115,15 +1108,13 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
 }
 
 // Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a three-part receipt.
-const CLICK_ATTEMPTS = 3;
-const CLICK_REACT_MS = 500;
-const CLICK_EXPECT_MS = 1_500;
 type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
 type ClickPoint = { x: number; y: number };
 
 /**
- * The element as the Your step check judges it, words and action URLs first: visible text, labels, alt text, href,
- * formaction, owner form action, then type, name, autocomplete and the rest. Each part is cut on its own.
+ * The element as the Your step check judges it, whole: visible text, all text (aria-hidden or sized away too), ::before
+ * and ::after content, labels, alt text, href, formaction, owner form action, then type, name, autocomplete and the
+ * rest. Normalised (NFKD) without marks or format characters; never cut, so nothing can push a word out of view.
  */
 export function describeClickTarget(el: Element): string {
   const root = el.getRootNode() as Document | ShadowRoot;
@@ -1133,6 +1124,8 @@ export function describeClickTarget(el: Element): string {
   const parts = [
     el.tagName.toLowerCase(),
     extractVisibleText(el, el.ownerDocument.defaultView),
+    el.textContent ?? '',
+    ...['::before', '::after'].map(pseudo => el.ownerDocument.defaultView?.getComputedStyle(el, pseudo).content ?? ''),
     ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
     ...Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? ''),
     ...[el, ...Array.from(el.querySelectorAll('img[alt]'))].map(img => img.getAttribute('alt') ?? ''),
@@ -1140,7 +1133,12 @@ export function describeClickTarget(el: Element): string {
     form?.getAttribute('action') ?? '',
     ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
   ];
-  return parts.map(part => collapseSpaces(part.normalize('NFKC').replace(/\p{Cf}/gu, '')).slice(0, 120)).join(' ');
+  return collapseSpaces(
+    parts
+      .join(' ')
+      .normalize('NFKD')
+      .replace(/[\p{M}\p{Cf}]/gu, '')
+  );
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.
@@ -1210,15 +1208,26 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): Element | n
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+  // A synthetic click still activates an enclosing link, button or form control, and a label forwards it to its control.
+  const outer = el.closest('a[href], area[href], button, input, select, textarea, summary, label');
+  const activated = outer?.tagName === 'LABEL' ? (outer as HTMLLabelElement).control : outer;
+  if (activated && activated !== el) {
+    const name = `<${activated.tagName.toLowerCase()}>`;
+    throw new PageBridgeError(
+      'NOT_TARGET',
+      `Click not sent: ${name} would receive this click. Nothing was clicked; use the ref of that ${name}.`
+    );
+  }
   let checked = await checkClickable(el, doc);
-  for (let attempt = 1; attempt < CLICK_ATTEMPTS && Array.isArray(checked); attempt += 1) {
+  // Up to 3 attempts, all before anything is sent.
+  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
     await nextFrame(doc.defaultView);
     checked = await checkClickable(el, doc);
   }
   if (Array.isArray(checked)) {
     const [check, detail] = checked;
     throw new PageBridgeError(
-      `NOT_${check.toUpperCase()}` as PageBridgeErrorCode,
+      `NOT_${check.toUpperCase()}` as ClickRefusal,
       `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
     );
   }
@@ -1259,7 +1268,8 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     mutated = mutated || observer.takeRecords().some(counts);
     return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
   };
-  const deadline = Date.now() + (hasExpect ? CLICK_EXPECT_MS : CLICK_REACT_MS);
+  // Wait up to half a second for a reaction, or 1.5 s for the expected result.
+  const deadline = Date.now() + (hasExpect ? 1_500 : 500);
   while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }

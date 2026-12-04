@@ -365,7 +365,14 @@ describe('click: the ref’d element feeds the Your step signals', () => {
     ['a 提交订单 button', { ...ON_PAGE, target: 'button 提交订单' }, 'payment'],
     ['a 确认支付 button', { ...ON_PAGE, target: 'button 确认支付' }, 'payment'],
     ['a 立即购买 button', { ...ON_PAGE, target: 'button 立即购买' }, 'payment'],
-    ['a 立即購買 button', { ...ON_PAGE, target: 'button 立即購買' }, 'payment']
+    ['a 立即購買 button', { ...ON_PAGE, target: 'button 立即購買' }, 'payment'],
+    ['a Complete order button', { ...ON_PAGE, target: 'button Complete order' }, 'payment'],
+    ['a Submit order button', { ...ON_PAGE, target: 'button Submit order' }, 'payment'],
+    ['a Order now button', { ...ON_PAGE, target: 'button Order now' }, 'payment'],
+    ['a Continue to payment button', { ...ON_PAGE, target: 'button Continue to payment' }, 'payment'],
+    ['a Jetzt kaufen button', { ...ON_PAGE, target: 'button Jetzt kaufen' }, 'payment'],
+    ['a Zahlungspflichtig bestellen button', { ...ON_PAGE, target: 'button Zahlungspflichtig bestellen' }, 'payment'],
+    ['a Comprar button', { ...ON_PAGE, target: 'button Comprar' }, 'payment']
   ];
   it.each(handedOver)('%s is a Your step', (_label, context, step) => {
     expect(yourStepOf('click', { ref: 3 }, context)).toBe(step);

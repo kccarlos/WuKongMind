@@ -729,7 +729,7 @@ export class ToolRegistry {
         kind: 'write',
         toolName: call.name,
         title: `Allow ${call.name}? It may change something.`,
-        detail: `${target ? `Page element: ${redactSecrets(target, secrets, { scrubPatterns: true })}\n` : ''}${argumentsPreview}`,
+        detail: `${target ? `Page element: ${redactSecrets(target, secrets, { scrubPatterns: true }).slice(0, 300)}\n` : ''}${argumentsPreview}`,
         ...(ctx.pageContext.url ? { pageUrl: ctx.pageContext.url } : {}),
         argumentsPreview
       });

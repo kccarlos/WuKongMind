@@ -114,6 +114,7 @@ describe('click tool', () => {
     expect(res.result.content).toMatch(/dispatched: yes/);
     expect(res.result.content).toMatch(/reacted: yes \(navigation\)/);
     expect(res.result.content).toMatch(/reached: yes/);
+    expect(res.result.content).toMatch(/url: \S+\/done\n<\/untrusted_web_content>$/);
   });
 
   it('reports a failed check as a typed error naming it, wrapped as untrusted page content', async () => {
@@ -180,6 +181,10 @@ describe('click tool', () => {
       expect(t.ask).toHaveBeenCalledTimes(1);
       expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', toolName: 'click' });
       expect(t.ask.mock.calls[0]?.[0].detail).toContain('Page element: button Save draft');
+      const long = setup({ mode: 'ask', approve: false, target: `button ${'x'.repeat(2000)} Pay` });
+      await long.readInteractive();
+      await long.clickRef();
+      expect(long.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'your_step_payment' });
       expect(res.result.content).toContain('declined');
       expect(t.clicks()).toHaveLength(0);
     });

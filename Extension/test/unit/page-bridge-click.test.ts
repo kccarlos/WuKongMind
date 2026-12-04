@@ -136,6 +136,41 @@ describe('click on a ref', () => {
     expect(submitted).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'a focusable span inside a submit button',
+      '<form id="pay" action="/checkout/pay"></form><button type="submit" form="pay">Pay $49 <span tabindex="0">Details</span></button>',
+      '>Details',
+      'button'
+    ],
+    [
+      'a role=button span inside a link',
+      '<a href="/checkout/pay"><span role="button" tabindex="0">More info</span></a>',
+      'role="button"',
+      'a'
+    ],
+    [
+      'a label that forwards to another control',
+      '<form action="/cart/update"><button id="b" name="place_order">Place order</button></form><label for="b" tabindex="0">Remove coupon</label>',
+      'Remove coupon',
+      'button'
+    ]
+  ])('refuses %s with NOT_TARGET naming the element that would really be activated', async (_label, html, needle, outer) => {
+    document.body.innerHTML = html;
+    const prepared = await prepare(needle);
+    const all = Array.from(document.querySelectorAll('*'));
+    for (const el of all) {
+      setBox(el, BOX);
+    }
+    hitTest(() => all.reverse().find(el => el.children.length === 0) ?? null);
+    const submitted = vi.fn();
+    document.querySelector('form')?.addEventListener('submit', submitted);
+    const res = await click(prepared);
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect((res as { error: string }).error).toContain(`<${outer}>`);
+    expect(submitted).not.toHaveBeenCalled();
+  });
+
   it('refuses with TARGET_CHANGED when the text changes while its box is being checked', async () => {
     document.body.innerHTML = '<button id="b">Cancel</button>';
     const button = document.getElementById('b') as HTMLElement;
@@ -227,6 +262,18 @@ describe('click on a ref', () => {
     expect((await prepare('id="by"')).target).toContain('Authorize app');
     expect((await prepare('id="agree"')).target).toContain('I agree to the terms');
     expect((await prepare('id="shy"')).target).toContain('Place order');
+  });
+
+  it('judges aria-hidden text, text hidden by size, and long text whole, with combining marks removed', async () => {
+    document.body.innerHTML = `
+      <button id="aria" aria-label="Show details"><span aria-hidden="true">Place order</span></button>
+      <button id="tiny"><span style="font-size:0">${'filler '.repeat(40)}</span>Place order</button>
+      <div role="button" tabindex="0" id="card">${'A long description of the plan. '.repeat(20)}Subscribe</div>
+      <button id="marks">Pláce order</button>`;
+    expect((await prepare('id="aria"')).target).toContain('Place order');
+    expect((await prepare('id="tiny"')).target).toContain('Place order');
+    expect((await prepare('id="card"')).target).toContain('Subscribe');
+    expect((await prepare('id="marks"')).target).toContain('Place order');
   });
 
   it('clicks a button inside an open shadow root', async () => {

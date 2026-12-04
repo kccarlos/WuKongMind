@@ -230,14 +230,11 @@ const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end d
 
 function formatClickReceipt(r: ClickResult): string {
   const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
+  const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
   return [
     'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
     `reacted: ${reacted}`,
-    ...(r.reached === undefined
-      ? []
-      : [
-          `reached: ${r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`}`
-        ]),
+    ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
     `url: ${r.url}`
   ].join('\n');
 }

@@ -73,10 +73,10 @@ export function isSensitiveFieldText(text: string): boolean {
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS =
-  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now)\b|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
+  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
-const CONSENT_WORDS = /\b(authori[sz]e|grant|agree)\b|allow access|授权|授權|同意/i;
+const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
 // A call to a function named for acting (`clickByText(`, `page.press(`, `helpers.confirm(`), not `querySelector(`.
 const ACTING_CALL =
   /(?:^|[^\w$])(click|press|tap|submit|confirm|choose|select|buy|pay|purchase|checkout|order|authori[sz]e|grant|allow)\w*\s*\(/i;
@@ -328,7 +328,8 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   if (toolName === 'click') {
     const target = context.target ?? '';
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
-    const button = PAY_WORDS.test(target) ? 'payment' : CONSENT_WORDS.test(target) ? 'permission' : urlStep(target);
+    const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
+    const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
     // A link or form leading to a checkout, consent or sign-in page is judged like that page.
     const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
     return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
