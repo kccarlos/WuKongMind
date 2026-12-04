@@ -872,6 +872,40 @@ function buildClickLabHtml(): string {
 </html>`;
 }
 
+// select_option checks (design section A): a select React controls (its state follows change; every render writes the
+// state back, so a choice the page never saw is undone), a native select, an ARIA listbox, and a select in a checkout form.
+function buildSelectLabHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Select Lab</title><style>body { font: 16px sans-serif; } select, [role=listbox] { display: block; margin: 8px; width: 240px; } [role=option] { padding: 4px; }</style></head>
+<body>
+  <h1>Select Lab</h1>
+  <select id="react-size" name="size" aria-label="Size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
+  <p>React saw: <span id="size-echo"></span></p>
+  <select id="country" name="country" aria-label="Country"><option value="">Choose…</option><option value="ca">Canada</option><option value="fr">France</option></select>
+  <p>Country: <span id="country-echo"></span></p>
+  <div id="colors" role="listbox" aria-label="Colour">
+    <div id="red" role="option" aria-selected="true">Red</div>
+    <div id="green" role="option" aria-selected="false">Green</div>
+  </div>
+  <form id="checkout-form" action="/select-lab/checkout"><select id="ship-speed" name="shipping" aria-label="Delivery"><option>Standard</option><option>Express</option></select></form>
+  <script>
+    const size = document.getElementById('react-size');
+    let state = size.value;
+    size.addEventListener('change', () => { state = size.value; document.getElementById('size-echo').textContent = size.value; });
+    size.addEventListener('input', () => queueMicrotask(() => { size.value = state; }));
+    const country = document.getElementById('country');
+    country.addEventListener('change', () => { document.getElementById('country-echo').textContent = country.value; });
+    for (const option of document.querySelectorAll('[role=option]')) {
+      option.addEventListener('click', () => {
+        for (const other of document.querySelectorAll('[role=option]')) other.setAttribute('aria-selected', String(other === option));
+      });
+    }
+  </script>
+</body>
+</html>`;
+}
+
 // Typing checks (design section A): an input whose value React tracks (onChange fires only when the native value
 // differs from the tracker), a contenteditable editor, read-only and disabled inputs, a search form and a password field.
 function buildTypeLabHtml(): string {
@@ -1250,6 +1284,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/click-lab') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildClickLabHtml());
+      return;
+    }
+
+    if (pathname === '/select-lab') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildSelectLabHtml());
       return;
     }
 

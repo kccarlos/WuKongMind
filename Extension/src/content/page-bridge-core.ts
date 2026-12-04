@@ -21,6 +21,8 @@ import type {
   ReadPageRequest,
   ReadPageResult,
   ReactionReceipt,
+  SelectOptionRequest,
+  SelectOptionResult,
   TypeRequest,
   TypeResult,
   WaitForRequest,
@@ -49,7 +51,8 @@ export type PageBridgeErrorCode =
   | 'internalError'
   | 'STALE_REF'
   | 'UNKNOWN_REF'
-  | 'SENSITIVE_FIELD';
+  | 'SENSITIVE_FIELD'
+  | 'UNKNOWN_OPTION';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
@@ -2071,6 +2074,94 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   };
 }
 
+const SELECT_WORDS: ActionWords = { noun: 'Selection', past: 'selected' };
+const OPTION_LIST_LIMIT = 10;
+
+function notSelected(code: 'NOT_TARGET' | 'NOT_ENABLED' | 'SENSITIVE_FIELD', why: string): PageBridgeError {
+  return new PageBridgeError(code, `Selection not sent: ${why}. Nothing was selected.`);
+}
+
+// An option's text as shown (its label attribute wins, as in the dropdown). Page text: untrusted.
+function optionText(option: Element): string {
+  return collapseSpaces(option.getAttribute('label') ?? option.textContent ?? '');
+}
+
+// Chooses an option of a native select (the native setter, then bubbling input and change, as a user's choice fires),
+// or clicks an option of an ARIA listbox, after the click checks. Matched by visible text exactly, then ignoring case and
+// spacing, then (native only) by value. Never in a private select.
+// shortcut: no combobox (its options live in a popup the target description does not cover); upgrade by judging the popup.
+export async function selectOptionRef(request: SelectOptionRequest, doc: Document = document): Promise<SelectOptionResult> {
+  const wanted = request.option;
+  if (typeof wanted !== 'string' || !wanted.trim()) {
+    throw new PageBridgeError('invalidArguments', 'select_option needs option: the visible text or value of an option.');
+  }
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+  const role = el.getAttribute('role');
+  const native = el.tagName === 'SELECT';
+  if (!native && role !== 'listbox' && role !== 'option') {
+    const hint = role === 'combobox' ? '; open it, then use the ref of its listbox or option' : '';
+    throw notSelected('NOT_TARGET', `it is not a select, a listbox or an option${hint}`);
+  }
+  refuseOtherReceiver(el, SELECT_WORDS);
+  const owner = native ? el : (el.closest('[role=listbox]') ?? el);
+  if (isSensitiveFieldText(fieldText(owner))) {
+    throw notSelected('SENSITIVE_FIELD', 'this is a card, security-question or other private choice: the user makes it');
+  }
+  if (owner.getAttribute('aria-readonly') === 'true') {
+    throw notSelected('NOT_ENABLED', "the 'enabled' check failed: it is read-only");
+  }
+  const options = native
+    ? Array.from((el as HTMLSelectElement).options)
+    : role === 'option'
+      ? [el]
+      : Array.from(el.querySelectorAll('[role=option]'));
+  const loose = (text: string): string => collapseSpaces(text).toLowerCase();
+  const option =
+    options.find(o => optionText(o) === wanted)
+    ?? options.find(o => loose(optionText(o)) === loose(wanted))
+    ?? options.find(o => native && (o as HTMLOptionElement).value === wanted);
+  if (!option) {
+    const texts = options.map(o => JSON.stringify(cutValue(optionText(o), INTERACTIVE_TEXT_LIMIT)));
+    const more = texts.length > OPTION_LIST_LIMIT ? `, and ${texts.length - OPTION_LIST_LIMIT} more` : '';
+    const listed = `${texts.slice(0, OPTION_LIST_LIMIT).join(', ') || 'none'}${more}`;
+    const message = `Selection not sent: no option matches ${JSON.stringify(cutValue(wanted, INTERACTIVE_TEXT_LIMIT))}. Options: ${listed}. Nothing was selected.`;
+    throw new PageBridgeError('UNKNOWN_OPTION', message);
+  }
+  if (option.matches(':disabled') || option.closest('optgroup[disabled], [aria-disabled="true"]')) {
+    throw notSelected('NOT_ENABLED', "the 'enabled' check failed: that option is disabled");
+  }
+  if (!native) {
+    refuseOtherReceiver(option, SELECT_WORDS);
+  }
+  const point = await actionableRef(el, request.ref, request.target ?? '', doc, SELECT_WORDS, describeClickTarget);
+  const selected = optionText(option).slice(0, 200);
+  if (native) {
+    const select = el as HTMLSelectElement;
+    const receipt = await watchReaction(select, doc, {}, () => {
+      select.focus({ preventScroll: true });
+      // A multiple select keeps its other choices.
+      const [node, prop, value] = select.multiple
+        ? [option, 'selected', true]
+        : [select, 'selectedIndex', (option as HTMLOptionElement).index];
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), prop)?.set?.call(node, value);
+      select.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return doc.activeElement;
+    });
+    const matches = (option as HTMLOptionElement).selected;
+    const now = select.selectedOptions[0];
+    return { ...receipt, selected, matches, ...(matches || !now ? {} : { now: optionText(now).slice(0, 200) }) };
+  }
+  // A listbox ref: the option itself must be clickable, and the listbox still the one judged right before the click.
+  const at = option === el ? point : await actionableRef(option, request.ref, null, doc, SELECT_WORDS, describeClickTarget);
+  if (describeClickTarget(el) !== request.target) {
+    throw targetChanged(request.ref, SELECT_WORDS);
+  }
+  const judged = describeClickTarget(option);
+  const receipt = await watchReaction(option, doc, {}, () => dispatchPointerSequence(option, at, judged));
+  return { ...receipt, selected, matches: option.getAttribute('aria-selected') === 'true' };
+}
+
 /** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
 // shortcut: CSS :hover never matches synthetic events, only script-driven menus open. Upgrade with Precise input.
 export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<PageActionResult> {
@@ -2989,6 +3080,7 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),
+  'pageBridge.selectOption': (payload, doc) => selectOptionRef((payload ?? {}) as SelectOptionRequest, doc),
   'pageBridge.pressKey': (payload, doc) => pressKey((payload ?? {}) as PressKeyRequest, doc),
   'pageBridge.hover': (payload, doc) => hoverRef((payload ?? {}) as { ref?: unknown; scope?: string }, doc),
   'pageBridge.highlightCitation': (payload, doc) => {

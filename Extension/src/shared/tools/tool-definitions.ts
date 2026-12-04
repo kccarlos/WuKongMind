@@ -8,6 +8,7 @@ export const M3_IN_PAGE_TOOL_NAMES = [
   'read_page',
   'click',
   'type',
+  'select_option',
   'press_key',
   'hover',
   'run_js',
@@ -382,6 +383,13 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       { name: 'submit', type: 'boolean', description: 'Press Enter after typing (submits a search or form).' }
     ],
     required: ['ref', 'text']
+  }),
+  buildToolDefinition({
+    name: 'select_option',
+    description:
+      "Choose an option in a dropdown (<select>) or an ARIA listbox by its ref from read_page mode 'interactive' (the select, the listbox or one of its options), with the same checks as click. option is the option's visible text (exact, then ignoring case and spacing) or its value. The receipt names the option chosen and whether the page reacted; an unknown option lists the available ones. Card expiry, security-question and other private selects, and checkout, consent and sign-in pages or forms, are the user's step.",
+    parameters: [REF_PARAMETER, { name: 'option', type: 'string', description: "The option's visible text, or its value." }],
+    required: ['ref', 'option']
   }),
   buildToolDefinition({
     name: 'wait_for',

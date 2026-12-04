@@ -138,6 +138,7 @@ export const zhTW = {
   'sidepanel.tool.verb.wait_for': '已等待頁面就緒',
   'sidepanel.tool.verb.click': '已點擊頁面',
   'sidepanel.tool.verb.type': '已在頁面輸入',
+  'sidepanel.tool.verb.select_option': '已在頁面選擇選項',
   'sidepanel.tool.verb.press_key': '已在頁面按鍵',
   'sidepanel.tool.verb.hover': '已懸停頁面元素',
   'sidepanel.tool.verb.screenshot': '已擷取頁面畫面',

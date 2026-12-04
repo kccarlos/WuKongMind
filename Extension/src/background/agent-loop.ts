@@ -685,11 +685,17 @@ function buildStateDigest(pageContext: PageContext, secrets?: readonly string[],
   );
 }
 
-// A type call that typed nothing (handed over, declined, refused) keeps only its text's length in records and the audit.
+// A type or select_option call that typed or chose nothing (handed over, declined, refused) keeps only its text's
+// length in records and the audit.
+const WITHHELD_ARG = new Map<string, [string, string]>([
+  ['type', ['text', 'Typed']],
+  ['select_option', ['option', 'Selected']]
+]);
 function withheldTypeArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
-  const text = call.arguments.text;
-  return call.name === 'type' && typeof text === 'string' && !summary.startsWith('Typed')
-    ? stableSerializeToolValue({ ...call.arguments, text: `[withheld: ${text.length} chars]` })
+  const [key, done] = WITHHELD_ARG.get(call.name) ?? ['', ''];
+  const text = call.arguments[key];
+  return key && typeof text === 'string' && !summary.startsWith(done)
+    ? stableSerializeToolValue({ ...call.arguments, [key]: `[withheld: ${text.length} chars]` })
     : json;
 }
 
