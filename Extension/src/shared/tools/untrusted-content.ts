@@ -50,6 +50,14 @@ const URL_SECRET_QUERY_PATTERN =
 const URL_USERINFO_PATTERN = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
 
 const CLOSING_UNTRUSTED_TAG = /<\s*\/\s*untrusted_web_content/gi;
+// C0/C1 controls (incl. U+0085), zero-width and bidi characters: invisible text that can disguise a line.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
+const INVISIBLE_CHARS = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+
+/** Line breaks become spaces; other control, zero-width and bidi characters are removed. */
+export function stripInvisibleChars(text: string): string {
+  return text.replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').replace(INVISIBLE_CHARS, '');
+}
 const OPENING_UNTRUSTED_TAG = /<\s*untrusted_web_content/gi;
 
 function escapeRegExp(value: string): string {
@@ -274,7 +282,7 @@ export function wrapUntrustedWebContent(toolName: string, rawText: string, optio
 }
 
 export function createToolNote(text: string): ToolNote {
-  const singleLine = escapeUntrustedTags(text.replace(/[\r\n]+/g, ' ').trim());
+  const singleLine = escapeUntrustedTags(stripInvisibleChars(text).trim());
   const note = Object.freeze({ text: singleLine }) as ToolNote;
   TRUSTED_TOOL_NOTES.add(note);
   return note;
@@ -290,17 +298,21 @@ export function formatToolResultWithNotes(
   notes: readonly ToolNote[] = [],
   options: WrapUntrustedOptions = {}
 ): string {
+  return prependToolNotes(wrapUntrustedWebContent(toolName, rawText, options), notes);
+}
+
+/** Puts sealed notes, one per line, before an already wrapped tool result (and any notes it carries). */
+export function prependToolNotes(content: string, notes: readonly ToolNote[]): string {
   for (const note of notes) {
     if (!isTrustedToolNote(note)) {
       throw new TypeError('Untrusted ToolNote rejected: notes must be created via createToolNote().');
     }
   }
-  const wrapped = wrapUntrustedWebContent(toolName, rawText, options);
   if (notes.length === 0) {
-    return wrapped;
+    return content;
   }
   const header = notes.map(note => `${TOOL_NOTE_LABEL} ${note.text}`).join('\n');
-  return `${header}\n${wrapped}`;
+  return `${header}\n${content}`;
 }
 
 export const TOOL_NOTES = Object.freeze({

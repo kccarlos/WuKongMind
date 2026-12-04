@@ -174,12 +174,12 @@ const CONTROL_ROLES = new Set([
 const URL_BEARING_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'poster', 'cite', 'data', 'background']);
 const FEED_MIME_TYPES = new Set(['application/rss+xml', 'application/atom+xml', 'application/feed+json', 'application/json', 'text/xml']);
 
-// Also drops zero-width characters and turns control characters into spaces, so page text cannot hide words.
+// Also drops zero-width, bidi-control and soft-hyphen characters and turns control characters into spaces, so page text cannot hide words.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
 const SPACES_AND_CONTROLS = /[\s\u0000-\u001f\u007f-\u009f]+/g;
 function collapseSpaces(value: string): string {
   return value
-    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
     .replace(SPACES_AND_CONTROLS, ' ')
     .trim();
 }
@@ -291,7 +291,14 @@ function extractVisibleText(root: Node, win: Window | null, limit = Number.POSIT
     if (node.nodeType === 1) {
       const el = node as Element;
       const tag = el.tagName;
-      if (IGNORED_CONTENT_TAGS.has(tag) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
+      // A textarea's text is its value; a sensitive field's text never leaves it.
+      if (
+        IGNORED_CONTENT_TAGS.has(tag)
+        || tag === 'TEXTAREA'
+        || isHiddenBySelf(el, win)
+        || isInsideClosedDetails(el)
+        || isSensitiveField(el)
+      ) {
         return;
       }
       if (tag === 'BR') {
@@ -437,7 +444,8 @@ function isSensitiveField(el: Element): boolean {
   const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
   const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
   const labelledBy = ids.map(id => el.ownerDocument.getElementById(id)?.textContent ?? '');
-  const shortCode = el.getAttribute('inputmode') === 'numeric' && [3, 4, 6].includes(field.maxLength);
+  const numeric = el.getAttribute('inputmode') === 'numeric' || field.type === 'tel';
+  const shortCode = numeric && ([3, 4, 6].includes(field.maxLength) || el.getAttribute('pattern') === '\\d{6}');
   return shortCode || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '));
 }
 
@@ -519,7 +527,7 @@ function describeControl(el: Element): string {
           ? (el as HTMLInputElement).value
           : ''
         : '')
-      || (sensitive ? '' : el.textContent)
+      || (sensitive ? '' : extractVisibleText(el, el.ownerDocument.defaultView, 120))
       || ''
   ).slice(0, 120);
 
@@ -586,7 +594,7 @@ function buildStructureSummary(
       return;
     }
 
-    if (CONTROL_TAGS.has(tag) || CONTROL_ROLES.has(role)) {
+    if (CONTROL_TAGS.has(tag) || CONTROL_ROLES.has(role) || isSensitiveField(el)) {
       lines.push(`${indent}${describeControl(el)}`);
       return;
     }
@@ -608,7 +616,7 @@ function buildStructureSummary(
       nextDepth = depth + 1;
     }
 
-    const directText = isSensitiveField(el) ? '' : getDirectText(el);
+    const directText = getDirectText(el);
     if (directText) {
       const textIndent = '  '.repeat(Math.min(nextDepth, 8));
       lines.push(`${textIndent}[text ${sel}] ${directText.slice(0, 240)}`);
@@ -841,7 +849,7 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
   }
 
   if (mode === 'interactive') {
-    const budget = request.maxChars === undefined ? DEFAULT_INTERACTIVE_MAX_CHARS : maxChars;
+    const budget = Number.isFinite(request.maxChars) ? maxChars : DEFAULT_INTERACTIVE_MAX_CHARS;
     const built = buildInteractiveRead(doc, root, budget, Boolean(selector));
     return { url, title, lang, mode, ...built, linksCount, snapshot, refScope: getDocState(doc).refScope };
   }
@@ -963,7 +971,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
   const sensitive = isSensitiveField(el);
   const raw = isField || !interactive ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
-  if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && raw.trim())) {
+  if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && el.textContent?.trim())) {
     if (sensitive) {
       parts.push('value=[masked]');
     } else {
@@ -1064,7 +1072,8 @@ function buildInteractiveRead(
         }
       }
     }
-    for (const child of [...Array.from(el.children), ...Array.from(el.shadowRoot?.children ?? [])]) {
+    const children = isSensitiveField(el) ? [] : [...Array.from(el.children), ...Array.from(el.shadowRoot?.children ?? [])];
+    for (const child of children) {
       walk(child, next);
     }
   }
