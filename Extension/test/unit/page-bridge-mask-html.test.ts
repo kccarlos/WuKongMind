@@ -583,7 +583,21 @@ describe('read_page masks sensitive form values', () => {
       alternatingGaps: [[1, 2, 0, 3, 4, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       twoMissingInARow: [[1, 0, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       doubleLabels: [Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label><label>digit ${i + 1}</label>${text}`).join(''), 0],
-      farSeventhLabel: [`${labelled}${text.repeat(3)}<label>Digit 7</label>${text}`, 1],
+      farSeventhLabel: [`${labelled}${text.repeat(3)}<label>Digit 7</label>${text}`, 0],
+      lastLabelFarFromCode: [
+        `${Array.from({ length: 5 }, (_, i) => `<label>Digit ${i + 1}</label>${text}`).join('')}${text.repeat(3)}<label>Digit 6</label>${text}`,
+        0
+      ],
+      splitAtFourBoxes: [
+        `${Array.from({ length: 3 }, (_, i) => `<label>Digit ${i + 1}</label>${text}`).join('')}${text.repeat(3)}<label>Digit 4</label>${text}<label>Digit 5</label>${text}`,
+        0
+      ],
+      labelsInARow: [`${text}${Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label>`).join('')}${text.repeat(5)}`, 0],
+      everyGapTwo: [Array.from({ length: 4 }, (_, i) => `<label>Digit ${i + 1}</label>${text.repeat(2)}`).join(''), 0],
+      srOnlyAlternate: [
+        Array.from({ length: 6 }, (_, i) => `<label${i % 2 ? ' class="sr-only"' : ''}>Digit ${i + 1}</label>${text}`).join(''),
+        0
+      ],
       twoCodesFourBoxesApart: [`${labelled}${text.repeat(4)}${labelled}`, 0],
       missingLabel: [[1, 2, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       missingLabelExtraBox: [[1, 2, 3, 0, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],

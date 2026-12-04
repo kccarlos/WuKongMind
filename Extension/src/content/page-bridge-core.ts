@@ -632,14 +632,17 @@ function isCodeBoxSeparator(el: Element, labelledBy: Set<string>): boolean {
 }
 
 // Judges one stretch of a row between real run enders: its boxes and the keys of its visible labels for no field. A
-// key's labels form clusters wherever no two neighbours are more than 3 boxes apart; a cluster is per-box ("Digit 1"
-// ... "Digit 6") when at least one of its gaps holds exactly one box and at most one more gap holds two or three
-// (repeat labels with no box between are not counted, and one or two labels that joined the run another way, by `for`
-// or by being screen-reader-only, or an extra unlabelled box, still leave it per-box). Per-box labels never end the run;
-// any other label does (a lone "Quantity", an "Initial" or "Suffix" label next to the code, or two "Initial N" labels
-// over four boxes). Records each run's verdict and returns whether `el` is in a masked run.
+// key's labels form clusters wherever no two neighbours are more than 3 boxes apart. A cluster is per-box ("Digit 1"
+// ... "Digit 6") when at least one of its gaps holds exactly one box and at most one more gap holds two or three; when
+// it has three or more labels all exactly two boxes apart (every other label screen-reader-only, or one label per two
+// boxes); when its labels all sit together with no box between and number about as many as the stretch's boxes; or
+// when it is a lone label following a per-box cluster of its key. Repeat labels with no box between are not counted
+// as gaps, so one or two labels that joined the run another way (by `for`, or screen-reader-only) or an extra
+// unlabelled box still leave a cluster per-box. Per-box labels never end the run; any other label does (a lone
+// "Quantity", an "Initial" or "Suffix" label next to the code, or two "Initial N" labels over four boxes). Records
+// each run's verdict and returns whether `el` is in a masked run.
 function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInputElement): boolean {
-  type Cluster = { labels: number; ones: number; wider: number };
+  type Cluster = { labels: number; ones: number; twos: number; wider: number; prev?: Cluster };
   const last = new Map<string, { boxesAt: number; cluster: Cluster }>();
   const clusters: (Cluster | undefined)[] = [];
   let boxes = 0;
@@ -650,13 +653,19 @@ function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInp
     }
     const seen = last.get(item);
     const gap = seen ? boxes - seen.boxesAt : Number.POSITIVE_INFINITY;
-    const cluster = seen && gap <= 3 ? seen.cluster : { labels: 0, ones: 0, wider: 0 };
+    const cluster = seen && gap <= 3 ? seen.cluster : { labels: 0, ones: 0, twos: 0, wider: 0, prev: seen?.cluster };
     cluster.labels += 1;
     cluster.ones += gap === 1 ? 1 : 0;
+    cluster.twos += gap === 2 ? 1 : 0;
     cluster.wider += gap > 1 && gap <= 3 ? 1 : 0;
     last.set(item, { boxesAt: boxes, cluster });
     clusters[index] = cluster;
   });
+  const perBox = (cluster: Cluster): boolean =>
+    (cluster.ones >= 1 && cluster.wider <= cluster.ones + 1)
+    || (cluster.ones === 0 && cluster.labels >= 3 && cluster.twos === cluster.wider && cluster.twos === cluster.labels - 1)
+    || (cluster.ones === 0 && cluster.wider === 0 && cluster.labels >= Math.max(2, boxes - 1))
+    || (cluster.labels === 1 && cluster.prev !== undefined && perBox(cluster.prev));
   let verdict = false;
   let run: HTMLInputElement[] = [];
   for (const [index, item] of [...segment, ''].entries()) {
@@ -665,7 +674,7 @@ function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInp
       continue;
     }
     const cluster = clusters[index];
-    if (item && cluster && cluster.ones >= 1 && cluster.wider <= cluster.ones + 1) {
+    if (item && cluster && perBox(cluster)) {
       continue;
     }
     const code = run.length >= 4 || (run.length >= 2 && run.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box))));
