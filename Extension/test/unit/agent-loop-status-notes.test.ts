@@ -4,6 +4,7 @@ import {
   AGENT_LOOP_LIMITS,
   buildAgentSystemPrompt,
   longStepNote,
+  repeatedErrorNote,
   navigationNote,
   runAgentLoop,
   stepsLeftNote
@@ -128,6 +129,16 @@ describe('loop status notes: formatting', () => {
     expect(redacted).toContain('page=2');
   });
 
+  it('flags a step that failed with the same error as the step before it', () => {
+    const cors = "Error: TypeError: Failed to fetch (blocked by the site's CORS policy)";
+    expect(repeatedErrorNote(undefined, cors)).toBeNull();
+    expect(repeatedErrorNote(cors, 'Error: something else')).toBeNull();
+    expect(repeatedErrorNote(cors, '[{"price": 1}]')).toBeNull();
+    expect(repeatedErrorNote(cors, `  ${cors}\nat line 3`)?.text).toMatch(
+      /^This step failed with the same error as the one before it: try a different approach/
+    );
+  });
+
   it('warns after a step longer than the run_js default timeout (10 s)', () => {
     expect(AGENT_LOOP_LIMITS.longStepWarningMs).toBe(10_000);
     expect(longStepNote(10_000)).toBeNull();
@@ -155,6 +166,7 @@ describe('loop status notes: in the agent loop', () => {
     turns: ToolCall[][];
     maxSteps?: number;
     toolContent?: string;
+    toolContents?: string[];
     tabUrls?: string[];
     tabUrlsFn?: (tabId: number) => Promise<readonly string[]>;
     stepMs?: number;
@@ -188,7 +200,7 @@ describe('loop status notes: in the agent loop', () => {
           await ctx.askConfirmation({ kind: 'write', toolName: 'read_page', title: 'Go?', detail: '' });
         }
         clock += options.stepMs ?? 100;
-        return { content: options.toolContent ?? 'page text', summary: 'read' };
+        return { content: options.toolContents?.shift() ?? options.toolContent ?? 'page text', summary: 'read' };
       }
     });
     const tabsDef = getBuiltInToolDefinition('tabs');
@@ -352,5 +364,17 @@ describe('loop status notes: in the agent loop', () => {
     const replayed = lastToolResultContent(artifact.document.history);
     expect(replayed).toContain('Page navigated to <https://a.test/next>');
     expect(replayed).toBe(lastToolResultContent(result.messages));
+  });
+
+  it('notes a repeated error on the newest tool result, and not for a different error', async () => {
+    const cors = "Error: TypeError: Failed to fetch (blocked by the site's CORS policy)";
+    const { captured } = await runScripted({
+      turns: [[read('r1')], [read('r2')], [read('r3'), read('r4')], []],
+      toolContents: [cors, cors, 'Error: other', 'Error: other']
+    });
+    expect(lastToolResultContent(captured[1]?.messages ?? [])).not.toContain('same error');
+    expect(lastToolResultContent(captured[2]?.messages ?? [])).toContain(`${TOOL_NOTE_LABEL} This step failed with the same error`);
+    // r3 differs from r2, but r4 repeats r3 within the same turn.
+    expect(lastToolResultContent(captured[3]?.messages ?? [])).toContain('same error');
   });
 });
