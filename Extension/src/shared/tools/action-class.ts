@@ -75,7 +75,7 @@ const READ_PROPS = new Set(
     ' '
   )
 );
-const READ_CALLS = new Set(['return', 'if', 'typeof', 'String', 'Number', 'Boolean']);
+const READ_NAMES = 'document JSON Array String Number Boolean return if typeof const let true false null undefined'.split(' ');
 
 // Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
 // windows, markup, CSS, workers, imported code).
@@ -83,6 +83,8 @@ const SEND_APIS = [
   /\.(submit|requestSubmit|click)\b(?!-)/,
   /type\s*=\s*["']?submit/i,
   /(?<!wukong\.)\bfetch\b/,
+  // Functions that run code, also when passed by reference (`[s].map(eval)`, `[s, 0].map(setTimeout)`).
+  /\b(eval|Function)\b|\bset(Timeout|Interval)\b(?!\s*\()/,
   /\b(XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeerConnection|WebTransport|postMessage|serviceWorker)\b/,
   /\blocation\s*=(?!=)/,
   /\blocation\s*\.\s*(\w+\s*=(?!=)|assign\b|replace\b)/,
@@ -253,8 +255,14 @@ function isPlainRead(code: string, onSignIn: boolean): boolean {
     return false;
   }
   const props = [...text.matchAll(/(?<!\.)\.\s*([A-Za-z_$][\w$]*)/g)].map(match => match[1] ?? '');
-  const calls = [...text.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g)].map(match => match[1] ?? '');
-  return props.every(prop => READ_PROPS.has(prop) && !(onSignIn && prop === 'value')) && calls.every(call => READ_CALLS.has(call));
+  // Every other name must be a known global, a const or let, or an arrow parameter: a function passed by reference
+  // (`[s].map(eval)`) is not a read.
+  const declared = [...text.matchAll(/\b(?:const|let)\s+([\w$]+)|([\w$]+)\s*=>|\(([\w$\s,]*)\)\s*=>/g)].flatMap(match =>
+    (match[1] ?? match[2] ?? match[3] ?? '').split(',').map(name => name.trim())
+  );
+  const known = new Set([...READ_NAMES, ...declared]);
+  const names = [...text.matchAll(/(?<![.\w$])[A-Za-z_$][\w$]*/g)].map(match => match[0]);
+  return props.every(prop => READ_PROPS.has(prop) && !(onSignIn && prop === 'value')) && names.every(name => known.has(name));
 }
 
 function codeWrites(code: string): boolean {

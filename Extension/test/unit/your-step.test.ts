@@ -67,6 +67,8 @@ describe('Your step classification', () => {
       'write'
     ],
     ['a value attribute counts as a write', 'run_js', { code: "i.setAttribute('value','x');" }, 'write'],
+    ['eval passed by reference counts as a write', 'run_js', { code: 'const s = "fet" + "ch(u)"; [s].map(eval)' }, 'write'],
+    ['fetch passed by reference counts as a write', 'run_js', { code: '[u].map(fetch)' }, 'write'],
     ['plain value write', 'run_js', { code: "document.querySelector('#search').value = 'cats';" }, 'write'],
     ['plain submit', 'run_js', { code: "document.querySelector('form').submit();" }, 'write'],
     ['a page helper clicks Pay (asks first)', 'run_js', { code: "clickByText('Pay')" }, 'write'],
@@ -151,6 +153,29 @@ describe('Your step from the page the call acts on', () => {
     ['value attribute on a login page', 'run_js', { code: "input.setAttribute('value','hunter2');" }, LOGIN, 'password'],
     ['an unrecognised call on a checkout page', 'run_js', { code: 'return helper(1);' }, CHECKOUT, 'payment'],
     ['read a value on a login page', 'run_js', { code: "return document.querySelector('#user').value;" }, LOGIN, 'password'],
+    [
+      'eval passed by reference on a checkout page',
+      'run_js',
+      { code: 'const s = "document.forms[0].requestSub" + "mit()"; [s].map(eval)' },
+      CHECKOUT,
+      'payment'
+    ],
+    [
+      'setTimeout passed by reference on a checkout page',
+      'run_js',
+      { code: 'const s = "b.cli" + "ck()"; [s, 0].map(setTimeout)' },
+      CHECKOUT,
+      'payment'
+    ],
+    ['eval typing on a login page', 'run_js', { code: 'const s = "i.val" + "ue=\'hunter2\'"; [s].map(eval)' }, LOGIN, 'password'],
+    ['fetch by reference on a checkout page', 'run_js', { code: '[url + document.body.innerText].map(fetch)' }, CHECKOUT, 'payment'],
+    [
+      'an unknown free identifier on a checkout page',
+      'run_js',
+      { code: 'const t = [document.title]; return t.map(helper);' },
+      CHECKOUT,
+      'payment'
+    ],
     ['submit on a live checkout URL the task has not seen', 'run_js', { code: 'form.requestSubmit();' }, LIVE_CHECKOUT, 'payment']
   ];
   it.each(steps)('%s', (_label, tool, args, context, step) => {
