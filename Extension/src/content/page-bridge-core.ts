@@ -1,7 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText } from '../shared/tools/action-class';
+import { isSensitiveFieldText, yourStepOf } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -21,6 +21,8 @@ import type {
   ReadPageRequest,
   ReadPageResult,
   ReactionReceipt,
+  TypeRequest,
+  TypeResult,
   WaitForRequest,
   WaitForResult,
   WaitForState
@@ -40,7 +42,14 @@ export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
 type KeyRefusal = 'UNSUPPORTED_KEY';
 type ClickRefusal = 'TARGET_CHANGED' | 'NOT_TARGET' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
-export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
+export type PageBridgeErrorCode =
+  | 'invalidSelector'
+  | 'notFound'
+  | 'invalidArguments'
+  | 'internalError'
+  | 'STALE_REF'
+  | 'UNKNOWN_REF'
+  | 'SENSITIVE_FIELD';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
@@ -447,7 +456,10 @@ function isEditableHost(el: Element): boolean {
 // the field is labelled as a zip, postal, order or tracking number.
 function looksLikeSecretValue(value: string, text: string): boolean {
   const digits = value.replace(/[\s-]/g, '');
-  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|\border\b|tracking/i.test(text)) {
+  if (
+    /^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim())
+    && !/zip|postal|\border\b|tracking|(^|[^a-z])(tele|cell)?(phone|mobile|tel)([^a-z]|$)/i.test(text)
+  ) {
     return true;
   }
   if (!/^\d{13,19}$/.test(digits)) {
@@ -1920,6 +1932,145 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), url };
 }
 
+function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
+  return (
+    el.tagName === 'TEXTAREA'
+    || (el.tagName === 'INPUT'
+      && !/^(button|submit|reset|image|checkbox|radio|file|range|color|hidden)$/i.test((el as HTMLInputElement).type))
+  );
+}
+
+// Click's checks plus a writable field; with submit, judged with the form Enter would submit. Text goes to this element.
+async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLElement> {
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc) as HTMLElement;
+  if (!(isTextField(el) ? !el.readOnly : el.isContentEditable)) {
+    throw new PageBridgeError(
+      'NOT_ENABLED',
+      "Typing not sent: the 'enabled' check failed: it is read-only or not a text field. Nothing was typed; read the page again or wait before retrying."
+    );
+  }
+  const describe = (node: Element): string => describeKeyTarget(node, request.submit === true);
+  await actionableRef(el, request.ref, request.target ?? '', doc, { noun: 'Typing', past: 'typed' }, describe);
+  return el;
+}
+
+// type's own watcher (navigation, DOM changes, focus moving off `focused`) that can forget an editor's own edits.
+// shortcut: separate from watchReaction, which cannot yet take an async action or ignore the edit itself; upgrade then.
+function watchTyping(doc: Document) {
+  const win = doc.defaultView;
+  const href = (): string => String(win?.location?.href ?? doc.URL);
+  const startUrl = href();
+  let mutated = false;
+  const observer = new MutationObserver(() => {
+    mutated = true;
+  });
+  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const reacted = (focused: Element | null): TypeResult['reacted'] => {
+    mutated = mutated || observer.takeRecords().length > 0;
+    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+  };
+  // Waits up to half a second for a reaction, then stops watching.
+  const settle = async (focused: Element | null): Promise<TypeResult['reacted']> => {
+    const deadline = Date.now() + 500;
+    while (Date.now() < deadline && reacted(focused) === 'none') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const result = reacted(focused);
+    observer.disconnect();
+    return result;
+  };
+  const forget = (): void => {
+    observer.takeRecords();
+    mutated = false;
+  };
+  return { href, settle, forget };
+}
+
+function inputEvent(type: 'beforeinput' | 'input', data: string): Event {
+  const init = { bubbles: true, cancelable: type === 'beforeinput', composed: true, inputType: 'insertText', data };
+  return typeof InputEvent === 'function' ? new InputEvent(type, init) : new Event(type, init);
+}
+
+// Types into a writable field after the click checks: the native value setter (React and Vue see it), or for an editor
+// a synthetic beforeinput, then execCommand('insertText'). Never into a sensitive field.
+export async function typeRef(request: TypeRequest, doc: Document = document): Promise<TypeResult> {
+  const text = request.text;
+  if (typeof text !== 'string') {
+    throw new PageBridgeError('invalidArguments', 'type needs text.');
+  }
+  const el = await editableRef(request, doc);
+  if (isSensitiveField(el) || looksLikeSecretValue(text, fieldText(el))) {
+    throw new PageBridgeError(
+      'SENSITIVE_FIELD',
+      'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
+    );
+  }
+  const watch = watchTyping(doc);
+  (el as HTMLElement).focus?.({ preventScroll: true });
+  const field = isTextField(el) ? el : null;
+  const current = (): string => (field ? field.value : (el.textContent ?? ''));
+  // Editors add their own spacing and line breaks, so editable text is compared without whitespace.
+  const norm = (value: string): string => (field ? value : value.replace(/\s+/g, ''));
+  const expected = request.clear ? text : current() + text;
+  const holds = (): boolean => norm(current()) === norm(expected);
+  if (field) {
+    if (field.dispatchEvent(inputEvent('beforeinput', text))) {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, expected);
+      field.dispatchEvent(inputEvent('input', text));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  } else {
+    const selection = doc.getSelection?.();
+    selection?.selectAllChildren(el);
+    if (!request.clear) {
+      selection?.collapseToEnd();
+    }
+    // An editor that cancels beforeinput inserts the text itself, maybe a frame later: never insert it a second time.
+    const taken = !el.dispatchEvent(inputEvent('beforeinput', text));
+    if (taken) {
+      await nextFrame(doc.defaultView);
+      await nextFrame(doc.defaultView);
+    }
+    if (holds()) {
+      el.dispatchEvent(inputEvent('input', text));
+    } else if (!taken) {
+      doc.execCommand?.('insertText', false, text);
+    }
+    // The edit's own mutations are not the page reacting.
+    watch.forget();
+  }
+  // Enter through press_key, which runs the checks again. The typed text changes the description (React syncs the value
+  // attribute, a page adds a clear button, an editor holds the text), so the field and its form are judged afresh, on the
+  // page's current URL and without the field's own value or text: its labels and attributes, the form and the submitter.
+  let submitted = false;
+  let notSubmitted: string | undefined;
+  const target = request.submit === true ? describeKeyTarget(el, true) : '';
+  const form = request.submit === true ? `${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
+  if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
+    notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
+  } else if (request.submit === true) {
+    try {
+      submitted = (await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc)).submitted;
+    } catch (error: unknown) {
+      if (!(error instanceof PageBridgeError)) {
+        throw error;
+      }
+      notSubmitted = error.message;
+    }
+  }
+  const reacted = await watch.settle(el);
+  const matches = holds();
+  return {
+    dispatched: true,
+    reacted,
+    matches,
+    ...(matches || isSensitiveField(el) || looksLikeSecretValue(current(), fieldText(el)) ? {} : { readBack: current().slice(0, 80) }),
+    submitted,
+    ...(notSubmitted ? { notSubmitted } : {}),
+    url: watch.href()
+  };
+}
+
 /** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
 // shortcut: CSS :hover never matches synthetic events, only script-driven menus open. Upgrade with Precise input.
 export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<PageActionResult> {
@@ -2837,6 +2988,7 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     return describeKeyTarget(el, submit);
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
+  'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),
   'pageBridge.pressKey': (payload, doc) => pressKey((payload ?? {}) as PressKeyRequest, doc),
   'pageBridge.hover': (payload, doc) => hoverRef((payload ?? {}) as { ref?: unknown; scope?: string }, doc),
   'pageBridge.highlightCitation': (payload, doc) => {

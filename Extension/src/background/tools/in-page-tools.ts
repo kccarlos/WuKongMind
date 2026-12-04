@@ -24,7 +24,8 @@ import type {
   PageActionResult,
   PageBridgeRequest,
   PressKeyResult,
-  ReactionReceipt
+  ReactionReceipt,
+  TypeResult
 } from '@/shared/types/messages';
 import {
   formatSavedOutputNotice,
@@ -256,6 +257,21 @@ function formatClickReceipt(r: ClickResult): string {
   ].join('\n');
 }
 
+// Never repeats the typed text: the field may hold something private the classifier did not recognise.
+function formatTypeReceipt(r: TypeResult, submit: boolean): string {
+  const value = r.matches
+    ? 'filled, read back matches'
+    : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : JSON.stringify(r.readBack)}`;
+  const held = r.notSubmitted ? `Enter was not sent: ${r.notSubmitted}` : 'the page handled Enter itself or the field is not in a form';
+  return [
+    `dispatched: yes (focus, beforeinput, input, change${submit ? ', Enter' : ''})`,
+    `value: ${value}`,
+    ...(submit ? [`submitted: ${r.submitted ? 'yes (Enter)' : `no: ${held}`}`] : []),
+    `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`,
+    `url: ${r.url}`
+  ].join('\n');
+}
+
 function formatKeyReceipt(r: PressKeyResult): string {
   const submitted = r.submitted ? 'yes (form.requestSubmit(), as a real Enter in a form field does)' : 'no';
   return [
@@ -453,6 +469,26 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   };
 
+  const typeHandler: ToolHandler = {
+    name: 'type',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('type'),
+    // With submit, the field is judged with the form Enter would submit.
+    describeTarget: (args, ctx) => {
+      const refs = withScope(ctx, { ref: args.ref });
+      return describeOnPage(ctx, refs && { ...refs, submit: args.submit === true });
+    },
+    async execute(args, ctx) {
+      const refs = withScope(ctx, { ref: args.ref });
+      const options = { ...(args.clear === true ? { clear: true } : {}), ...(args.submit === true ? { submit: true } : {}) };
+      const payload = refs && { ...refs, text: args.text, target: ctx.actionTarget ?? '', ...options };
+      const request = payload && ({ action: 'pageBridge.type', payload } as const);
+      const format = (r: TypeResult): string => formatTypeReceipt(r, args.submit === true);
+      return runPageAction<TypeResult>(ctx, request, ['Typed', 'Typing'], format);
+    }
+  };
+
   const hoverHandler: ToolHandler = {
     name: 'hover',
     group: 'in_page',
@@ -465,7 +501,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   };
 
-  const refActionHandlers = [clickHandler, pressKeyHandler, hoverHandler];
+  const refActionHandlers = [clickHandler, typeHandler, pressKeyHandler, hoverHandler];
 
   const runJsHandler: ToolHandler = {
     name: 'run_js',

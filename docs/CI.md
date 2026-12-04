@@ -35,7 +35,7 @@ flowchart LR
 | --- | --- | --- |
 | `lint` | `ubuntu-latest` | Validates tracked `.plist`, `.entitlements`, and `.xcprivacy` files (`lint-plists.sh`); validates App Store metadata limits and banned terms (`check-appstore-metadata.sh`); ShellChecks `scripts/ci` and `scripts/adblock`; checks `fastlane/Fastfile` syntax; runs the ad-blocking converter tests; runs `actionlint`. |
 | `project-drift` | `ubuntu-latest` | Runs `scripts/generate_project.rb` in a temporary copy and fails if the committed `WukongMind.xcodeproj` differs (`check-project-drift.sh`); checks the site-adapter layering boundary (`check-site-layering.sh`). |
-| `changes` ("Plan (tier, docs-only)") | `ubuntu-latest` | `scripts/ci/plan.sh`: picks the tier and the test matrix, and sets `code=false` for a pull request that only touches `*.md`, `docs/**` or images. |
+| `changes` ("Plan (tier, docs-only)") | `ubuntu-latest` | `scripts/ci/plan.sh`: picks the tier and the test matrix, and sets `code=false` for a pull request that only touches `*.md`, `docs/**`, images or the Chrome extension (`Extension/**`, tested by `extension-ci.yml`). |
 | `build` ("Build for testing") | `xcode-27` | `scripts/ci/build-for-testing.sh`: one unsigned `xcodebuild build-for-testing` for the runner's simulator, then zips `Debug-iphonesimulator/` and the `.xctestrun` (about 35 MB) as a three-day artifact named `test-products-<run id>` (no attempt number, so "Re-run failed jobs" finds it). 25 min timeout. |
 | `test` (one job per shard) | `xcode-27` | Downloads and unpacks the products, picks and boots its own simulator (UDIDs differ per runner; the `.xctestrun` isn't tied to one), then `scripts/ci/run-tests.sh <shard>` runs `xcodebuild test-without-building -xctestrun …`. Retries the run once if the test runner never launched ("Lost pending connection"). Prints the raw xcodebuild tail and uploads the `.xcresult` on failure. |
 | `release-build` | `xcode-27` | Full tier only. Builds the **Release** configuration for a generic iOS device, unsigned, to catch errors that only show up in Release (for example, code that is only compiled in DEBUG), then runs `scripts/audit-release-binary.sh` (~50 s) on `WukongMind.app` (and any embedded `.appex`) to fail on private frameworks, underscore-prefixed selectors, runtime-swizzling imports, DEBUG-only symbols, or DEBUG launch arguments (and refuses a stripped binary). |
@@ -85,8 +85,10 @@ timeout.
 On `main` and tags the running run finishes, and only the newest waiting run
 is kept, so a burst of merges ends in one or two full runs, none cut short.
 
-**Docs-only pull requests** (`*.md`, `docs/**`, images only) skip the macOS
-jobs through `changes`; the workflow still starts and `CI` reports success.
+**Docs-only and extension-only pull requests** (`*.md`, `docs/**`, images,
+`Extension/**` and `extension-ci.yml` only) skip the macOS jobs through
+`changes`; the workflow still starts and `CI` reports success. The extension
+is tested by its own workflow, `extension-ci.yml` ("Extension CI").
 Not `paths-ignore`: with it no run appears, and Herdr waits and then drops
 auto-merge. Pushes to `main` always run in full: a newer run can replace a
 waiting one there, and a docs-only push must not stand in for a code push.
