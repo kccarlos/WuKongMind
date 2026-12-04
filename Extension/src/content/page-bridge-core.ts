@@ -1446,6 +1446,7 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   'pageBridge.readPage': (payload, doc) => readPage((payload as ReadPageRequest | undefined) ?? {}, doc),
   'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshot(doc),
   'pageBridge.pageFacts': (payload, doc) => extractPageFacts(doc, (payload as PageFactKeys | undefined) ?? BUILTIN_PAGE_FACT_KEYS),
+  'pageBridge.selection': (_payload, doc) => ({ text: (doc.getSelection()?.toString() ?? '').trim().slice(0, DEFAULT_TEXT_MAX_CHARS) }),
   'pageBridge.injectCss': (payload, doc) => {
     if (typeof payload !== 'object' || payload === null) {
       throw new PageBridgeError('invalidArguments', 'pageBridge.injectCss requires a payload object.');

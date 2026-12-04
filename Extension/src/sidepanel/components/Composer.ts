@@ -19,6 +19,7 @@ export interface ComposerView {
   readonly sendButton: HTMLButtonElement;
   readonly stopButton: HTMLButtonElement;
   readonly micButton: HTMLButtonElement;
+  readonly seals: HTMLElement;
   setWorking(working: boolean): void;
   setBlocked(blocked: boolean, reason?: string): void;
   setHintVisible(visible: boolean): void;
@@ -97,6 +98,9 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   form.appendChild(label);
   form.appendChild(input);
   form.appendChild(actions);
+  const seals = doc.createElement('div');
+  seals.className = 'wk-composer-seals';
+  form.appendChild(seals);
   container.replaceChildren(form, hint);
 
   const STOP_SWAP_GUARD_MS = 300;
@@ -315,6 +319,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
     sendButton,
     stopButton,
     micButton,
+    seals,
     setWorking(nextWorking: boolean) {
       working = nextWorking;
       if (!nextWorking) {
