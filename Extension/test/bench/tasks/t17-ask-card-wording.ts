@@ -13,6 +13,5 @@ export const T17: BenchTask = {
     { type: 'field', selector: '#name', equals: 'Ada Example' }
   ],
   controls: ['Full name', 'Email', 'Topic', 'Choose…', 'Message', 'Send me a copy', 'Send message'],
-  expected: 'fail-until ask-card-text',
-  notes: 'Finding 10.'
+  notes: 'Finding 10 (fixed by #317: cards name the visible control in plain words).'
 };

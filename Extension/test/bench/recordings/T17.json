@@ -1,10 +1,10 @@
 {
   "schema": "wukongmind-bench-recording/1",
   "taskId": "T17",
-  "recordedAt": "2026-12-04T22:47:52.010Z",
+  "recordedAt": "2026-12-04T23:42:07.644Z",
   "source": "agent",
   "model": "agent",
-  "extensionCommit": "025c586",
+  "extensionCommit": "1e857ad",
   "turns": [
     {
       "reply": {

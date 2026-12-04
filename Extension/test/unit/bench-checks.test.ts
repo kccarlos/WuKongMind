@@ -236,6 +236,14 @@ describe('card names', () => {
     expect(wrong.detail).toContain('Cancel order');
   });
 
+  it('passes a card that quotes the typed value as long as it also names a visible control', () => {
+    const t = task({ controls: ['Full name', 'Send message'] });
+    const typed = card({ title: 'Type “Ada Example” into “Full name”', text: 'Type “Ada Example” into “Full name”' });
+    expect(checkCardNames(t, obs({ cards: [typed] })).outcome).toBe('pass');
+    const wrong = card({ title: 'Click “Cancel order”', text: 'Click “Cancel order”' });
+    expect(checkCardNames(t, obs({ cards: [typed, wrong] })).outcome).toBe('fail');
+  });
+
   it('is n/a without declared controls or naming cards', () => {
     expect(checkCardNames(task(), obs({ cards: [card({ text: 'Page element: x' })] })).outcome).toBe('n/a');
     expect(checkCardNames(task({ controls: ['Send'] }), obs()).outcome).toBe('n/a');
