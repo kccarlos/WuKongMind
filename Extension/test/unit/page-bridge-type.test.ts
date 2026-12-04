@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+import { classifyToolAction } from '../../src/shared/tools/action-class';
 
 const BOX = { left: 10, top: 20, width: 200, height: 30 };
 
@@ -250,5 +251,57 @@ describe('type on a ref', () => {
     document.body.innerHTML = '<label for="pw">Password</label><input id="pw" name="p1">';
     const { target } = await prepare('#pw');
     expect(target).toContain('Password');
+  });
+});
+
+// The real description the page bridge gives for type with submit, fed through the classifier the registry uses.
+describe('type with submit judges the field, its form and the submitter, whole', () => {
+  beforeEach(() => {
+    document.body.replaceChildren();
+    resetPageBridgeState(document);
+  });
+
+  afterEach(() => {
+    resetPageBridgeState(document);
+    vi.restoreAllMocks();
+  });
+
+  const PAGE = { pageUrl: 'https://shop.example.com/account' };
+  const LONG_ACTION = `/session/new?return_to=${'a'.repeat(1500)}`;
+  const classify = async (selector: string): Promise<string> => {
+    const { ref, target } = await prepare(selector, true);
+    return classifyToolAction('type', { ref, text: 'x', submit: true }, { ...PAGE, target });
+  };
+
+  it.each([
+    [
+      'a sign-in form with a long action URL',
+      `<form action="${LONG_ACTION}"><input id="email" name="email" type="email"><input id="pw" name="pw" type="password"><button>Go</button></form>`
+    ],
+    [
+      'a long shipping form that ends in a card number',
+      `<form action="/order"><input id="first" name="first_name">${Array.from({ length: 30 }, (_, i) => `<input name="address_line_${i}" aria-label="Address line ${i} of the shipping address">`).join('')}<input name="card" autocomplete="cc-number"><button>Order</button></form>`
+    ],
+    [
+      'a textarea in a form with a password field',
+      '<form action="/x"><textarea id="note" name="note"></textarea><input name="pw" type="password"></form>'
+    ],
+    [
+      'an editor in a form with a card field',
+      '<form action="/x"><div id="ed" contenteditable="true" aria-label="Note"></div><input name="cvc" autocomplete="cc-csc"></form>'
+    ],
+    [
+      'a form without a submit button and a password field',
+      '<form action="/x"><input id="user" name="user"><input name="secret" type="password"></form>'
+    ]
+  ])('%s is the user’s step', async (_label, html) => {
+    document.body.innerHTML = html;
+    const first = document.querySelector('form [id]') as HTMLElement;
+    expect(await classify(`#${first.id}`)).toBe('yourStep');
+  });
+
+  it('a plain search form stays a write', async () => {
+    document.body.innerHTML = '<form action="/search"><input id="q" name="q" type="search"></form>';
+    expect(await classify('#q')).toBe('write');
   });
 });
