@@ -1,7 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText, isStrongPayOrConsentText, yourStepWords } from '../shared/tools/action-class';
+import { isSensitiveFieldText, isStrongPayOrConsentText, isStrongPayText, yourStepWords } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickRequest,
@@ -1607,7 +1607,7 @@ function describeScopeControl(c: Element): string {
   const raw = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? copy.textContent : '');
   const norm = (s: string): string => collapseSpaces(s.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, ''));
   const text = norm(raw ?? '');
-  const short = text.length > 80 ? [text.slice(0, 80), ...yourStepWords(text.slice(80))].join(' ') : text;
+  const short = text.length > 80 ? [text.slice(0, 80), ...yourStepWords(text)].join(' ') : text;
   return norm([c.tagName.toLowerCase(), ...attrs, ...labels, short].join(' '));
 }
 
@@ -1618,28 +1618,31 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
     return root ? el.tagName.toLowerCase() : describeClickTarget(el);
   }
   const form = (el as HTMLInputElement).form ?? el.closest('form');
-  // Without a form: only controls after the field, not in another section or article, a dialog or a fixed banner.
+  // Without a form: only controls after the field, not in another section, article, main or dialog, nor on a fixed
+  // layer unless they pay (a cookie banner's "I agree" does not count; a mobile "Place order" bar does).
   const relevant = (c: Element): boolean => {
-    const landmark = c.closest('section, article, main');
-    if ((landmark && !landmark.contains(el)) || c.closest('[role=dialog], [role=alertdialog], [aria-modal=true]')) {
+    // An article's own footer or aside (ads, related links) is furniture, not the field's form.
+    const region = c.closest('section, article, main, [role=dialog], [role=alertdialog], [aria-modal=true], article footer, article aside');
+    if ((region && !region.contains(el)) || !(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) {
       return false;
     }
     for (let n: Element | null = c; n && !n.contains(el); n = n.parentElement) {
-      if (getComputedStyleSafe(n, el.ownerDocument.defaultView)?.position === 'fixed') return false;
+      if (getComputedStyleSafe(n, el.ownerDocument.defaultView)?.position === 'fixed') return isStrongPayText(describeScopeControl(c));
     }
-    return Boolean(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return true;
   };
   let scope: Element[] = form ? [...Array.from(form.elements), ...Array.from(form.querySelectorAll(SUBMIT_SCOPE_CONTROLS))] : [];
-  const stops = 'body, header, nav, article, section, main';
-  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches(`${stops}, aside, footer`); up += 1) {
+  // A landmark or dialog holding the field is the last scope; the climb never enters body, header or nav.
+  const last = 'article, section, main, aside, footer, [role=dialog], [role=alertdialog], [aria-modal=true]';
+  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav'); up += 1) {
     const after = Array.from(node.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(relevant);
     scope = after.some(c => c.matches('button, [role=button], input[type=submit]')) ? after : scope;
-    node = scope.length ? null : node.parentElement;
+    node = scope.length || node.matches(last) ? null : node.parentElement;
   }
   // Without a form a page's own Enter handler may pay: strong payment or consent buttons up to 6 levels up count too.
   let wide: Element | null = null;
-  for (let node = el.parentElement, up = 0; !form && node && up < 6 && !node.matches(stops); up += 1) {
-    [wide, node] = [node, node.parentElement];
+  for (let node = el.parentElement, up = 0; !form && node && up < 6 && !node.matches('body, header, nav'); up += 1) {
+    [wide, node] = [node, node.matches(last) ? null : node.parentElement];
   }
   const buttons = Array.from(wide?.querySelectorAll('button, [role=button], input[type=submit]') ?? []);
   const far = buttons.filter(b => !b.closest('header, nav') && !scope.includes(b) && relevant(b));

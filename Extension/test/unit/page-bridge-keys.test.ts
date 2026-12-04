@@ -374,6 +374,32 @@ describe('press_key Enter: the real description feeds Your step', () => {
     expect(judge(document.getElementById('long') as Element, true)).toBe('yourStep');
   });
 
+  it('hands over when the field and Pay share a section, main, dialog or a fixed checkout bar', () => {
+    document.body.innerHTML =
+      '<section><input id="in-section" name="email"><button>Pay $20</button></section>'
+      + '<main><div><input id="in-main" aria-label="Email"></div><div><button>Pay $20</button></div></main>'
+      + '<div role="dialog" aria-modal="true"><div><input id="in-dialog" aria-label="Email"></div><button>Pay $20</button></div>'
+      + '<div class="co"><div><input id="fixed-bar" aria-label="Email"></div><div style="position: fixed; bottom: 0"><button>Place order</button></div></div>'
+      + '<div role="dialog"><div><input id="dialog-footer" aria-label="Email"></div><footer><button>Pay $20</button></footer></div>';
+    for (const id of ['in-section', 'in-main', 'in-dialog', 'fixed-bar', 'dialog-footer']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+  });
+
+  it('finds payment words across the 80-character head of long button text', () => {
+    document.body.innerHTML =
+      `<form><input id="pay" aria-label="Note"><button type="button">${'a'.repeat(78)} Pay now</button></form>`
+      + `<form><input id="order" aria-label="Note"><button type="button">${'a'.repeat(73)} Place order</button></form>`;
+    expect(judge(document.getElementById('pay') as Element, true)).toBe('yourStep');
+    expect(judge(document.getElementById('order') as Element, true)).toBe('yourStep');
+  });
+
+  it('known limit: a Pay button in a sibling section is not judged (it would bring back product-page false positives)', () => {
+    document.body.innerHTML =
+      '<div class="co"><section><input id="e" aria-label="Email"></section><section><button>Pay $20</button></section></div>';
+    expect(judge(document.getElementById('e') as Element, true)).toBe('write');
+  });
+
   it('a plain search form stays a write', () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');

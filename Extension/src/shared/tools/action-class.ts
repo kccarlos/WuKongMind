@@ -72,7 +72,12 @@ const SENSITIVE_FIELD = new RegExp(
 // through one regex test, joined by a newline that no pattern crosses.
 /** Payment or consent words strong enough for a button away from the field; a lone "Subscribe" (a channel, a newsletter) is not. */
 export function isStrongPayOrConsentText(text: string): boolean {
-  return PAY_WORDS.test(text.replace(/\bsubscribe\b/gi, '')) || CONSENT_WORDS.test(text);
+  return isStrongPayText(text) || CONSENT_WORDS.test(text);
+}
+
+/** Payment words without a lone "Subscribe": what still counts on a fixed bar, where cookie banners also sit. */
+export function isStrongPayText(text: string): boolean {
+  return PAY_WORDS.test(text.replace(/\bsubscribe\b/gi, ''));
 }
 
 /** The payment, consent and sensitive-field words in a text, so a long text can be cut without losing them. */
