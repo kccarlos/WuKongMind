@@ -277,7 +277,9 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
           // A page whose main thread is blocked never answers; after about a second the status is unknown.
           const asked = sendPageBridgeMessage<unknown>(ctx.tabId, { action: 'pageBridge.navStatus' }, api, ctx.signal);
           asked.catch(() => undefined);
-          const reported = await Promise.race([asked, new Promise(resolve => setTimeout(resolve, 1_000, null))]);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const reported = await Promise.race([asked, new Promise(resolve => (timer = setTimeout(resolve, 1_000, null)))]);
+          clearTimeout(timer);
           status = typeof reported === 'number' ? reported : null;
         } catch (error: unknown) {
           if (ctx.signal.aborted) {

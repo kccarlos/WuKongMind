@@ -260,13 +260,19 @@ describe('Try again after a failed run', () => {
   const step = (toolName: string, isError = false) => ({ toolName, isError });
   it('is offered when only reading steps ran, or an action step failed', () => {
     expect(retryIsSafe([])).toBe(true);
-    expect(retryIsSafe([step('read_page'), step('navigate'), step('summarize_topic')])).toBe(true);
+    expect(retryIsSafe([step('read_page'), step('summarize_topic')])).toBe(true);
     expect(retryIsSafe([step('click', true), step('type', true)])).toBe(true);
   });
   it('is not offered once a click, a typed field, a key, a script or a request succeeded: replaying could do it twice', () => {
     for (const tool of ['click', 'type', 'press_key', 'select_option', 'run_js', 'http_request', 'file_write', 'page_tool_call']) {
       expect(retryIsSafe([step('read_page'), step(tool)])).toBe(false);
     }
+  });
+  it('counts navigate as replayable only for a URL with no query: a GET can unsubscribe or log out', () => {
+    const nav = (url: string) => ({ toolName: 'navigate', isError: false, argumentsJson: JSON.stringify({ url }) });
+    expect(retryIsSafe([nav('https://example.com/docs/page')])).toBe(true);
+    expect(retryIsSafe([nav('https://example.com/unsubscribe?id=42')])).toBe(false);
+    expect(retryIsSafe([{ toolName: 'navigate', isError: false, argumentsJson: '{' }])).toBe(false);
   });
 });
 
