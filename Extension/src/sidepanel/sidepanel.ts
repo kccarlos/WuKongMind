@@ -357,6 +357,23 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const turns: TranscriptTurn[] = [];
   const stoppedTaskIds = new Set<string>();
   const streamingBodyByTaskId = new Map<string, HTMLElement>();
+  // When each turn first showed. Restored turns never animate; a re-render mid-entry resumes the entry where it was.
+  const turnShownAt = new Map<string, number>();
+  const markTurnsRestored = (): void => {
+    for (const turn of turns) {
+      turnShownAt.set(turn.id, Number.NEGATIVE_INFINITY);
+    }
+  };
+  const enterOnce = (el: HTMLElement, turnId: string): HTMLElement => {
+    const now = Date.now();
+    const shownAt = turnShownAt.get(turnId) ?? now;
+    turnShownAt.set(turnId, shownAt);
+    if (shownAt !== Number.NEGATIVE_INFINITY) {
+      el.classList.add('wk-enter');
+      el.style.animationDelay = `${shownAt - now}ms`;
+    }
+    return el;
+  };
 
   const markdownScheduler = new MarkdownScheduler({ scrollContainer: conversationListEl });
   const goldRing = mountGoldRing(goldRingEl);
@@ -593,7 +610,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const bubble = doc.createElement('div');
         bubble.className = 'wk-user-bubble';
         bubble.textContent = turn.text ?? '';
-        frag.appendChild(bubble);
+        frag.appendChild(enterOnce(bubble, turn.id));
         continue;
       }
 
@@ -602,7 +619,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         el.className = turn.speaker === 'user' ? 'wk-user-bubble' : 'wk-answer-card';
         el.dataset.voiceTranscript = turn.speaker ?? 'assistant';
         el.textContent = turn.text ?? '';
-        frag.appendChild(el);
+        frag.appendChild(enterOnce(el, turn.id));
         continue;
       }
 
@@ -611,7 +628,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         notice.className = 'wk-banner';
         notice.setAttribute('data-testid', 'run-notice');
         notice.textContent = turn.text ?? '';
-        frag.appendChild(notice);
+        frag.appendChild(enterOnce(notice, turn.id));
         continue;
       }
 
@@ -620,7 +637,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         err.className = 'wk-banner wk-banner-danger';
         err.setAttribute('role', 'alert');
         err.textContent = redactAuditText(turn.text ?? t('error.unknown'));
-        frag.appendChild(err);
+        frag.appendChild(enterOnce(err, turn.id));
         continue;
       }
 
@@ -830,7 +847,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           );
         }
 
-        frag.appendChild(taskWrap);
+        frag.appendChild(enterOnce(taskWrap, turn.id));
       }
     }
 
@@ -1004,6 +1021,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           turns.push({ kind: 'voice', id: `hist-a-${i}`, speaker: 'assistant', text });
         }
       }
+      markTurnsRestored();
       renderTranscript();
       syncRingAndComposer();
     },
@@ -2063,6 +2081,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         activeConversationId = matchingTask.conversationId;
         turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: showEntryQuotes(matchingTask.summary.prompt) });
         turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
+        markTurnsRestored();
         const running =
           matchingTask.status === 'running' || matchingTask.status === 'queued' || matchingTask.status === 'waiting_user_action';
         isWorking = running;

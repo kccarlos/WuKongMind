@@ -37,6 +37,7 @@ import type {
   TaskLimitsSnapshot
 } from '@/shared/types';
 import { PROVIDER_DEFAULTS } from '@/shared/types';
+import { YOUR_STEP_KINDS } from '@/shared/types/agent';
 import type { ForumPromptContext, PageContextScriptSummary } from './agent-loop';
 import { AGENT_LOOP_LIMITS, redactMessagesForPersistence, runAgentLoop, shouldAutoSaveAnswer } from './agent-loop';
 import type { AlarmsApiLike, JobRunHelpers, TransitionOptions } from './job-queue';
@@ -262,7 +263,14 @@ function deriveSiteUrlAndHost(pageUrl?: string, forumSiteUrl?: string): { host: 
   return { host: '', siteUrl: '' };
 }
 
-const VALID_CONFIRMATION_KINDS = new Set<string>(['write', 'cookie_cross_site', 'cookies_get', 'page_tool', 'notify']);
+const VALID_CONFIRMATION_KINDS = new Set<string>([
+  'write',
+  'cookie_cross_site',
+  'cookies_get',
+  'page_tool',
+  'notify',
+  ...YOUR_STEP_KINDS.map(step => `your_step_${step}`)
+]);
 const VALID_MODEL_ROLES = new Set<string>(['agent', 'summary', 'scripts']);
 const FORBIDDEN_MAP_KEYS = new Set<string>(['__proto__', 'constructor', 'prototype']);
 

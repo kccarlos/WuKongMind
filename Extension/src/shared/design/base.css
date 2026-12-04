@@ -249,8 +249,31 @@
     }
   }
 
+  /* A new message rises into the conversation; a streamed answer block fades in. No fill mode, so a finished
+     entry leaves no transform behind. */
+  @keyframes wk-enter {
+    from {
+      opacity: 0;
+      transform: translateY(var(--motion-rise));
+    }
+  }
+
+  @keyframes wk-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   /* Opt in to motion only when Reduce Motion is off */
   @media (prefers-reduced-motion: no-preference) {
+    .wk-enter {
+      animation: wk-enter var(--motion-quick) var(--motion-ease-out);
+    }
+
+    .wk-stream-enter {
+      animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
+    }
+
     .wk-ring[data-state="working"][data-motion="turning"] .wk-ring-arc {
       animation: wk-ring-spin var(--motion-ring-turn) linear infinite;
     }
