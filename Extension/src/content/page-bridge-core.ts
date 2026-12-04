@@ -1555,6 +1555,7 @@ export interface PickedElement {
   readonly picked: boolean;
   readonly label?: string;
   readonly description?: string;
+  readonly url?: string;
 }
 
 function elementLabel(el: Element): string {
@@ -1592,7 +1593,7 @@ function describeElement(el: Element, doc: Document): PickedElement {
     `text: ${text}`,
     `html: ${clone.outerHTML.slice(0, PICKER_HTML_MAX)}`
   ].join('\n');
-  return { picked: true, label, description };
+  return { picked: true, label, description, url: doc.URL };
 }
 
 function pickElement(doc: Document): Promise<PickedElement> {
@@ -1679,7 +1680,10 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   'pageBridge.readPage': (payload, doc) => readPage((payload as ReadPageRequest | undefined) ?? {}, doc),
   'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshot(doc),
   'pageBridge.pageFacts': (payload, doc) => extractPageFacts(doc, (payload as PageFactKeys | undefined) ?? BUILTIN_PAGE_FACT_KEYS),
-  'pageBridge.selection': (_payload, doc) => ({ text: (doc.getSelection()?.toString() ?? '').trim().slice(0, DEFAULT_TEXT_MAX_CHARS) }),
+  'pageBridge.selection': (_payload, doc) => ({
+    text: (doc.getSelection()?.toString() ?? '').trim().slice(0, DEFAULT_TEXT_MAX_CHARS),
+    url: doc.URL
+  }),
   'pageBridge.injectCss': (payload, doc) => {
     if (typeof payload !== 'object' || payload === null) {
       throw new PageBridgeError('invalidArguments', 'pageBridge.injectCss requires a payload object.');

@@ -141,6 +141,14 @@ export interface BuildPageContextOptions {
   readonly siteRules?: TaskLimitsSnapshot['siteRules'];
 }
 
+/** The first blocked site among `urls`; blob: and filesystem: URLs count as the site inside them. */
+export function blockedContentSite(urls: readonly string[], rules: TaskLimitsSnapshot['siteRules']): string | undefined {
+  return blockedSiteOf(
+    urls.map(url => url.replace(/^(blob|filesystem):/i, '')),
+    rules
+  );
+}
+
 /** What the model sees in place of content from a site the user blocked. */
 export function blockedSiteNote(site: string): string {
   return `${site} is blocked in WukongMind Settings > Sites; its content was not shared.`;
@@ -154,12 +162,11 @@ export function buildPageContextBlock(options: BuildPageContextOptions): string 
   const urlText = redactedUrl ? sanitizePageContextField(redactedUrl, AGENT_LOOP_LIMITS.maxPageContextUrlChars) : '(no page loaded)';
   const titleText = redactedTitle ? sanitizePageContextField(redactedTitle, AGENT_LOOP_LIMITS.maxPageContextTitleChars) : '(untitled)';
 
-  // The title is page content: a blocked page shows only its URL and why.
-  const blockedSite = blockedSiteOf([pageContext.url], options.siteRules);
+  // The URL path and title are page content: a blocked page shows only its site and why.
+  const blockedSite = blockedContentSite([pageContext.url], options.siteRules);
   const lines: string[] = [
     '<page_context>',
-    `- URL: ${urlText}`,
-    blockedSite ? `- ${blockedSiteNote(blockedSite)}` : `- Title: ${titleText}`
+    ...(blockedSite ? [`- Site: ${blockedSite}`, `- ${blockedSiteNote(blockedSite)}`] : [`- URL: ${urlText}`, `- Title: ${titleText}`])
   ];
 
   if (lastContextUrl && lastContextUrl !== redactedUrl && lastContextUrl !== pageContext.url) {

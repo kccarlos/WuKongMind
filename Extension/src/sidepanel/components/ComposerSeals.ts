@@ -20,6 +20,7 @@ export interface AttachedTab {
 export interface PickedElement {
   readonly label: string;
   readonly description: string;
+  readonly url?: string;
 }
 
 export interface ComposerSealsView {

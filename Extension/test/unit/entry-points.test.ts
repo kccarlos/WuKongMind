@@ -90,6 +90,15 @@ describe('desktop entry points: context menus and shortcut', () => {
     handleEntryMenuClick(api, { menuItemId: 'summarizeLink', linkUrl: 'https://a.test/x' }, { id: 8 }, () => 5);
     expect(session[entryRequestKey(8)]).toEqual({ tabId: 8, kind: 'summarizeLink', linkUrl: 'https://a.test/x', createdAt: 5 });
 
+    // The page and frame the selection came from travel with it, so site rules can be checked on send.
+    handleEntryMenuClick(
+      api,
+      { menuItemId: 'ask', selectionText: 'Framed', pageUrl: 'https://a.test/', frameUrl: 'https://b.test/frame' },
+      { id: 10 },
+      () => 6
+    );
+    expect(session[entryRequestKey(10)]).toMatchObject({ sourceUrls: ['https://a.test/', 'https://b.test/frame'] });
+
     handleEntryMenuClick(api, { menuItemId: 'someone-else' }, { id: 9 }, () => 5);
     expect(session[entryRequestKey(9)]).toBeUndefined();
   });

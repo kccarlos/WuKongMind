@@ -12,8 +12,11 @@ import { EXTENSION_PAGE_SENDER } from './_helpers/senders';
 const URLS: Record<number, string> = {
   7: 'https://ok.example/page',
   8: 'https://blocked.example/other',
-  9: 'https://blocked.example/current'
+  9: 'https://blocked.example/current',
+  10: 'https://ok.example/redirects'
 };
+// The URL the page bridge reports from inside the page: tab 10 landed on a blocked site, tab 7's selection sits in a blocked frame.
+const BRIDGE_URLS: Record<number, string> = { 7: 'https://blocked.example/frame', 10: 'https://blocked.example/landed' };
 const NOTE = 'blocked.example is blocked in WukongMind Settings > Sites; its content was not shared.';
 const SECRET = 'SECRET BLOCKED SITE TEXT';
 
@@ -41,10 +44,11 @@ describe('site Block rules on attached content', () => {
   });
 
   async function setup() {
-    const sendMessage = vi.fn(async (_tabId: number, request: { action: string }) =>
+    let tab12Gets = 0;
+    const sendMessage = vi.fn(async (tabId: number, request: { action: string }) =>
       request.action === 'pageBridge.selection'
-        ? { success: true, data: { text: SECRET } }
-        : { success: true, data: { title: 'Other', url: '', content: SECRET } }
+        ? { success: true, data: { text: SECRET, url: BRIDGE_URLS[tabId] ?? URLS[tabId] } }
+        : { success: true, data: { title: 'Other', url: BRIDGE_URLS[tabId] ?? '', content: SECRET } }
     );
     const listener = { addListener: vi.fn() };
     const fakeChrome = {
@@ -59,7 +63,11 @@ describe('site Block rules on attached content', () => {
         onChanged: listener
       },
       tabs: {
-        get: vi.fn(async (tabId: number) => ({ id: tabId, url: URLS[tabId], title: 'Tab', active: true, status: 'complete' })),
+        // Tab 12 is on an allowed site when first asked and on a blocked one afterwards (it navigated during the read).
+        get: vi.fn(async (tabId: number) => {
+          const url = tabId === 12 ? (tab12Gets++ === 0 ? 'https://ok.example/start' : 'https://blocked.example/moved') : URLS[tabId];
+          return { id: tabId, url, title: 'Tab', active: true, status: 'complete' };
+        }),
         query: vi.fn(async () => []),
         sendMessage,
         onRemoved: listener
@@ -128,13 +136,85 @@ describe('site Block rules on attached content', () => {
     expect(data?.blockedSites).toBeUndefined();
   });
 
-  it('keeps the title of a blocked current page out of the page context and says why', () => {
+  it('checks an @ tab again on the URL the read reports (the tab moved to a blocked site)', async () => {
+    const { start } = await setup();
+    const { input, data } = await start({ prompt: 'Compare', tabId: 7, attachedTabs: [10] });
+    expect(input.attachedContextBlock).toContain(NOTE);
+    expect(input.attachedContextBlock).not.toContain(SECRET);
+    expect(input.attachedContentSources ?? []).toHaveLength(0);
+    expect(data?.blockedSites).toEqual(['blocked.example']);
+  });
+
+  it('checks an @ tab again after the read when the read reports no URL', async () => {
+    const { start } = await setup();
+    const { input } = await start({ prompt: 'Compare', tabId: 7, attachedTabs: [12] });
+    expect(input.attachedContextBlock).toContain(NOTE);
+    expect(input.attachedContextBlock).not.toContain(SECRET);
+  });
+
+  it('checks the selection on the URL it was read from, not the tab URL', async () => {
+    const { start } = await setup();
+    const { input } = await start({ prompt: 'Explain', tabId: 7, scope: 'selection' });
+    expect(input.attachedContextBlock).toContain(NOTE);
+    expect(input.attachedContextBlock).not.toContain(SECRET);
+  });
+
+  it('checks a picked element on the page it was picked from, even after the tab moved to an allowed site', async () => {
+    const { start } = await setup();
+    const { input, data } = await start({
+      prompt: 'What is this?',
+      tabId: 7,
+      pickedElement: `<b>${SECRET}</b>`,
+      pickedElementUrl: 'https://mail.blocked.example/inbox'
+    });
+    expect(input.attachedContextBlock).toContain(NOTE);
+    expect(input.attachedContextBlock).not.toContain(SECRET);
+    expect(data?.blockedSites).toEqual(['blocked.example']);
+  });
+
+  it('drops a context-menu quote from a blocked frame, even when the user edited it', async () => {
+    const { start } = await setup();
+    const { input, data } = await start({
+      prompt: `> ${SECRET} (edited)\n\nWhat does this mean?`,
+      tabId: 7,
+      entrySourceUrls: ['https://ok.example/page', 'https://blocked.example/frame']
+    });
+    expect(input.prompt).not.toContain(SECRET);
+    expect(input.prompt).toContain('What does this mean?');
+    expect(input.prompt).toContain(NOTE);
+    expect(data?.blockedSites).toEqual(['blocked.example']);
+  });
+
+  it('keeps a context-menu quote from an allowed page when the tab later moved to a blocked site', async () => {
+    const { start } = await setup();
+    const { input } = await start({
+      prompt: `Explain:\n\n${wrapUntrustedWebContent('selection', 'fine words')}`,
+      tabId: 9,
+      entrySourceUrls: ['https://ok.example/page']
+    });
+    expect(input.prompt).toContain('fine words');
+  });
+
+  it('treats blob: and filesystem: URLs as their inner site', () => {
+    for (const url of ['blob:https://blocked.example/0b1c', 'filesystem:https://blocked.example/temporary/a.txt']) {
+      const block = buildPageContextBlock({
+        pageContext: { url, title: SECRET, host: '', kind: 'ordinaryPage' },
+        siteRules: { 'blocked.example': 'block' }
+      });
+      expect(block).not.toContain(SECRET);
+      expect(block).toContain(NOTE);
+    }
+  });
+
+  it('keeps the title and URL path of a blocked current page out of the page context and says why', () => {
     const block = buildPageContextBlock({
-      pageContext: { url: URLS[9] ?? '', title: SECRET, host: 'blocked.example', kind: 'ordinaryPage' },
+      pageContext: { url: `${URLS[9]}?q=private`, title: SECRET, host: 'blocked.example', kind: 'ordinaryPage' },
       siteRules: { 'blocked.example': 'block' }
     });
     expect(block).not.toContain(SECRET);
     expect(block).toContain(NOTE);
-    expect(block).toContain(URLS[9]);
+    expect(block).toContain('- Site: blocked.example');
+    expect(block).not.toContain('/current');
+    expect(block).not.toContain('private');
   });
 });

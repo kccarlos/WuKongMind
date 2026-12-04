@@ -1032,6 +1032,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // Selections from entry requests whose quote is in the composer; wrapped as untrusted content when the prompt is sent.
   let entrySelections: string[] = [];
+  // The pages and frames those selections came from; the background checks site rules on them.
+  let entrySourceUrls: string[] = [];
 
   // Start task helper
   const submitTaskPrompt = async (prompt: string, extra?: { repairScriptId?: string }): Promise<void> => {
@@ -1054,7 +1056,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     syncRingAndComposer();
 
     let finalPrompt = wrapEntrySelections(trimmed, entrySelections);
+    const entrySources = entrySelections.length > 0 ? { entrySourceUrls } : {};
     entrySelections = [];
+    entrySourceUrls = [];
     let repairTargetPayload: { scriptId: string; scriptName?: string; preRepairVersion?: number; preRepairEnabled?: boolean } | undefined;
 
     try {
@@ -1149,7 +1153,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(pageContext ? { pageContext } : {}),
           ...(composerSeals.usesSelection() ? { scope: 'selection' } : {}),
           ...(attachedTabs.length > 0 ? { attachedTabs: attachedTabs.map(tab => tab.id) } : {}),
-          ...(pickedElement ? { pickedElement: pickedElement.description } : {}),
+          ...(pickedElement ? { pickedElement: pickedElement.description, pickedElementUrl: pickedElement.url ?? '' } : {}),
+          ...entrySources,
           ...(voiceContextLines.length > 0 ? { voiceContextLines } : {}),
           ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
         },
@@ -1489,7 +1494,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       composer.pickButton.setAttribute('aria-pressed', 'true');
       void (async () => {
         const tabId = await getTabId();
-        const res = await sendSidePanelMessage<{ picked: boolean; label?: string; description?: string }>(
+        const res = await sendSidePanelMessage<{ picked: boolean; label?: string; description?: string; url?: string }>(
           'pickElement',
           tabId !== undefined ? { tabId } : {},
           chromeApi
@@ -1497,7 +1502,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         if (mine !== pickToken) return;
         composer.pickButton.setAttribute('aria-pressed', 'false');
         if (res.success && res.data?.picked && res.data.label && res.data.description) {
-          composerSeals.setElement({ label: res.data.label, description: res.data.description });
+          composerSeals.setElement({ label: res.data.label, description: res.data.description, url: res.data.url ?? '' });
         }
       })();
     },
@@ -2261,6 +2266,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const entry = buildEntryText(req);
         if (entry?.selection) {
           entrySelections.push(entry.selection);
+          entrySourceUrls.push(...(req.sourceUrls ?? []));
         }
         if (entry?.send && !isWorking) {
           void submitTaskPrompt(entry.text);
