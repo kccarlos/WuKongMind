@@ -274,6 +274,29 @@ export function escapeUntrustedTags(text: string): string {
   return text.replace(CLOSING_UNTRUSTED_TAG, '<\\/untrusted_web_content').replace(OPENING_UNTRUSTED_TAG, '<\\untrusted_web_content');
 }
 
+// The label, or its tail from "WukongMind, trusted):" on, so a label split over lines is caught on its last line.
+const FORGED_LABEL = /(?:Tool\s*note\s*)?(?:\(\s*from\s*)?WukongMind\s*,\s*trusted\s*\)\s*:/gi;
+// Characters that draw as nothing (or as a space) and could split the label; \p{Cc} is safe per line.
+const LABEL_NOISE =
+  /\u034F|[\u180B-\u180F]|[\uFE00-\uFE0F]|[\u00AD\u061C\u115F\u1160\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0]|\p{Cc}/gu;
+
+/**
+ * Page text may copy WukongMind's trusted label, also disguised with invisible or compatibility characters. A line
+ * whose NFKC form without those characters holds the label (or its tail, for a label split over lines) is replaced by
+ * that form with the label quoted, so only notes before the block carry it. Runs before tag escaping, so folding
+ * cannot create a real tag.
+ */
+function quoteForgedToolNoteLabels(text: string): string {
+  return text
+    .split('\n')
+    .map(line => {
+      const folded = line.normalize('NFKC').replace(LABEL_NOISE, '');
+      FORGED_LABEL.lastIndex = 0;
+      return FORGED_LABEL.test(folded) ? folded.replace(FORGED_LABEL, 'Tool note (quoted from the page):') : line;
+    })
+    .join('\n');
+}
+
 export function wrapUntrustedWebContent(toolName: string, rawText: string, options: WrapUntrustedOptions = {}): string {
   const safeToolName = toolName.trim().replace(/[^A-Za-z0-9_.:-]/g, '_') || 'unknown';
   let sanitized = redactSecrets(rawText, options.secrets, {
@@ -282,7 +305,7 @@ export function wrapUntrustedWebContent(toolName: string, rawText: string, optio
   if (options.cookies && options.cookies.length > 0) {
     sanitized = redactCookieValues(sanitized, options.cookies, options.shareCookieValues === true);
   }
-  const escaped = escapeUntrustedTags(sanitized);
+  const escaped = escapeUntrustedTags(quoteForgedToolNoteLabels(sanitized));
   return `<untrusted_web_content tool="${safeToolName}">\n${escaped}\n</untrusted_web_content>`;
 }
 
@@ -304,6 +327,14 @@ export function formatToolResultWithNotes(
   options: WrapUntrustedOptions = {}
 ): string {
   return prependToolNotes(wrapUntrustedWebContent(toolName, rawText, options), notes);
+}
+
+/**
+ * A tool result that is only WukongMind's own words (Your step, hand-over, decline): one trusted note line and no
+ * untrusted wrapper. Never pass page text here; it belongs inside the wrapper.
+ */
+export function formatTrustedToolResult(text: string): string {
+  return `${TOOL_NOTE_LABEL} ${createToolNote(text).text}`;
 }
 
 /** Puts sealed notes, one per line, before an already wrapped tool result (and any notes it carries). */

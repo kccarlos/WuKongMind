@@ -241,6 +241,14 @@ describe('click tool', () => {
     expect(res.result.content).toContain('https://shop.example.com/next');
   });
 
+  it('redacts a password or code in the receipt URL before the model sees it', async () => {
+    const t = setup({ clickResult: { reacted: 'navigation', url: 'https://shop.example.com/otp?user=dana&pw=hunter2' } });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.content).toContain('url: https://shop.example.com/otp?user=dana&pw=[REDACTED]');
+    expect(res.result.content).not.toContain('hunter2');
+  });
+
   it('forgets a tab’s ref scope when the tab closes, so its refs fail closed', async () => {
     const removed: Array<(tabId: number) => void> = [];
     vi.stubGlobal('chrome', { tabs: { onRemoved: { addListener: (fn: (tabId: number) => void) => removed.push(fn) } } });

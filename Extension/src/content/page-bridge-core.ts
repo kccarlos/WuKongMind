@@ -29,6 +29,8 @@ import type {
   ReadPageRequest,
   ReadPageResult,
   ReactionReceipt,
+  ScrollRequest,
+  ScrollResult,
   SelectOptionRequest,
   SelectOptionResult,
   TypeRequest,
@@ -61,7 +63,8 @@ export type PageBridgeErrorCode =
   | 'UNKNOWN_REF'
   | 'SENSITIVE_FIELD'
   | 'UNKNOWN_OPTION'
-  | 'AMBIGUOUS_OPTION';
+  | 'AMBIGUOUS_OPTION'
+  | 'NOT_SCROLLABLE';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
@@ -2429,6 +2432,95 @@ export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: 
   return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
 }
 
+const SCROLL_AMOUNTS = new Set(['page', 'half', 'to_end', 'to_top']);
+const SCROLL_WAIT_MS = 1000;
+const SCROLL_QUIET_MS = 250;
+
+function scrollsY(el: Element, win: Window | null): boolean {
+  const overflow = getComputedStyleSafe(el, win)?.overflowY ?? '';
+  return /^(auto|scroll|overlay)$/.test(overflow) && el.scrollHeight > el.clientHeight + 1;
+}
+
+// Resolves once the subtree has been quiet for a moment after a change, or after the wait when nothing changes.
+function settleAfterScroll(target: Node): Promise<void> {
+  return new Promise(resolve => {
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const observer = new MutationObserver(() => {
+      clearTimeout(quiet);
+      quiet = setTimeout(done, SCROLL_QUIET_MS);
+    });
+    const cap = setTimeout(done, SCROLL_WAIT_MS);
+    function done(): void {
+      observer.disconnect();
+      clearTimeout(cap);
+      clearTimeout(quiet);
+      resolve();
+    }
+    observer.observe(target, { childList: true, subtree: true });
+  });
+}
+
+/**
+ * Scrolls the page, or the ref's nearest scrolling container, at once (whatever the page's scroll-behavior), then waits
+ * briefly for content the scroll loads. No user scripts and no confirmation: scrolling only reads.
+ */
+export async function scrollPage(request: ScrollRequest, doc: Document = document): Promise<ScrollResult> {
+  const amount = request.amount ?? 'page';
+  if ((request.direction !== 'down' && request.direction !== 'up') || typeof amount !== 'string' || !SCROLL_AMOUNTS.has(amount)) {
+    throw new PageBridgeError('invalidArguments', "Scroll not done: direction is 'down' or 'up'; amount is page, half, to_end or to_top.");
+  }
+  const win = doc.defaultView;
+  const html = doc.scrollingElement ?? doc.documentElement;
+  // Some layouts make <body> the page's scroller instead.
+  const root = html.scrollHeight <= html.clientHeight + 1 && doc.body && scrollsY(doc.body, win) ? doc.body : html;
+  let box: Element | null = root;
+  if (request.ref !== undefined) {
+    box = resolveRef(request.ref, String(request.scope ?? ''), doc);
+    while (box && !scrollsY(box, win)) {
+      box = box.parentElement ?? ((box.getRootNode() as ShadowRoot).host || null);
+    }
+    if (!box || box === html || box === doc.body) {
+      const why = 'neither that element nor any container around it scrolls. Leave out ref to scroll the page';
+      throw new PageBridgeError('NOT_SCROLLABLE', `Scroll not done: ${why}.`);
+    }
+  }
+  const down = amount === 'to_end' || (amount !== 'to_top' && request.direction === 'down');
+  const view = box.clientHeight;
+  const watched = box === root ? (doc.body ?? root) : box;
+  const elementsBefore = watched.getElementsByTagName('*').length;
+  const heightBefore = box.scrollHeight;
+  const start = box.scrollTop;
+  const step = amount === 'half' ? view / 2 : amount === 'page' ? view * 0.9 : heightBefore;
+  const top = Math.round(start + (down ? step : -step));
+  if (typeof box.scrollTo === 'function') {
+    box.scrollTo({ top, behavior: 'instant' });
+  } else {
+    box.scrollTop = top;
+  }
+  const moved = Math.round(Math.abs(box.scrollTop - start));
+  await settleAfterScroll(watched);
+  const heightAfter = box.scrollHeight;
+  const elementsAfter = watched.getElementsByTagName('*').length;
+  const above = Math.round(box.scrollTop);
+  const below = Math.max(0, Math.round(heightAfter - view - box.scrollTop));
+  return {
+    moved,
+    direction: down ? 'down' : 'up',
+    viewport: view,
+    above,
+    below,
+    atEnd: (down ? below : above) <= 1,
+    newContent: elementsAfter !== elementsBefore || heightAfter !== heightBefore,
+    elementsBefore,
+    elementsAfter,
+    heightBefore,
+    heightAfter,
+    ...(box === root ? {} : { container: true as const }),
+    ...(box === root && heightBefore <= view + 1 ? { pageScrolls: false as const } : {}),
+    url: String(win?.location?.href ?? doc.URL)
+  };
+}
+
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
   const roots: ShadowRoot[] = [];
   const rootEl = doc.documentElement;
@@ -3425,6 +3517,7 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   'pageBridge.selectOption': (payload, doc) => selectOptionRef((payload ?? {}) as SelectOptionRequest, doc),
   'pageBridge.pressKey': (payload, doc) => pressKey((payload ?? {}) as PressKeyRequest, doc),
   'pageBridge.hover': (payload, doc) => hoverRef((payload ?? {}) as { ref?: unknown; scope?: string }, doc),
+  'pageBridge.scroll': (payload, doc) => scrollPage((payload ?? {}) as ScrollRequest, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
     const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
     return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);

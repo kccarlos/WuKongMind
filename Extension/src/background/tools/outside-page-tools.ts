@@ -38,6 +38,11 @@ import {
 
 export const MAX_OPEN_TABS = 30;
 export const MAX_COOKIES_RETURNED = 200;
+/** A URL the model built from a redacted tool result: following it would send the placeholder, not the value. */
+export const HIDDEN_VALUE_URL_MESSAGE =
+  "That URL contains a value hidden from you ([REDACTED]). Click the link by its ref from read_page mode 'interactive' instead.";
+const HIDDEN_VALUE = /\[REDACTED\]|%5BREDACTED%5D/i;
+
 export const SCRIPT_IMPORT_INTERCEPT_MESSAGE = 'The import review is open; the person decides';
 const HTTP_REQUEST_MAX_ARG_BYTES = 5 * 1024 * 1024;
 
@@ -200,6 +205,9 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
     definition: requireBuiltInDefinition('navigate'),
     async execute(args, ctx) {
       const rawUrl = typeof args.url === 'string' ? args.url : '';
+      if (HIDDEN_VALUE.test(rawUrl)) {
+        return { content: `Error: ${HIDDEN_VALUE_URL_MESSAGE}`, summary: 'URL holds a hidden value', isError: true };
+      }
       const validated = validateNavigableUrl(rawUrl, 'navigate');
       if (!validated.ok) {
         return { content: `Error: ${validated.error}`, summary: 'Invalid URL', isError: true };
@@ -386,6 +394,9 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
 
       if (action === 'open') {
         const rawUrl = typeof args.url === 'string' ? args.url : '';
+        if (HIDDEN_VALUE.test(rawUrl)) {
+          return { content: `Error: ${HIDDEN_VALUE_URL_MESSAGE}`, summary: 'URL holds a hidden value', isError: true };
+        }
         const validated = validateNavigableUrl(rawUrl, 'tabs');
         if (!validated.ok) {
           return { content: `Error: ${validated.error}`, summary: 'Invalid URL', isError: true };
@@ -590,6 +601,9 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
     ownsWriteConfirmation: true,
     async execute(args, ctx) {
       const rawUrl = typeof args.url === 'string' ? args.url : '';
+      if (HIDDEN_VALUE.test(rawUrl)) {
+        return { content: `Error: ${HIDDEN_VALUE_URL_MESSAGE}`, summary: 'URL holds a hidden value', isError: true };
+      }
       const validatedUrl = validateHttpUrl(rawUrl);
       if (!validatedUrl.ok) {
         return { content: `Error: ${validatedUrl.error}`, summary: 'Invalid URL', isError: true };
@@ -626,6 +640,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
             content: TOOL_DECLINED_MESSAGE,
             summary: TOOL_DECLINED_MESSAGE,
             isError: true,
+            declined: true,
             touchedUrls: [validatedUrl.url.href]
           };
         }
@@ -644,6 +659,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
             content: TOOL_DECLINED_MESSAGE,
             summary: TOOL_DECLINED_MESSAGE,
             isError: true,
+            declined: true,
             touchedUrls: [validatedUrl.url.href]
           };
         }
@@ -833,6 +849,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
           content: TOOL_DECLINED_MESSAGE,
           summary: TOOL_DECLINED_MESSAGE,
           isError: true,
+          declined: true,
           touchedUrls
         };
       }

@@ -36,6 +36,7 @@ const TAB_BOUND_TOOLS: ReadonlySet<string> = new Set([
   'select_option',
   'press_key',
   'hover',
+  'scroll',
   'run_js',
   'wait_for',
   'screenshot',

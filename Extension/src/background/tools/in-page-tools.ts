@@ -25,10 +25,12 @@ import type {
   PageBridgeRequest,
   PressKeyResult,
   ReactionReceipt,
+  ScrollResult,
   SelectOptionResult,
   TypeResult
 } from '@/shared/types/messages';
 import {
+  ASK_USER_STEP_TOOL,
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
   TOOL_DECLINED_MESSAGE,
@@ -312,7 +314,42 @@ function formatHoverReceipt(r: PageActionResult): string {
   return [`dispatched: yes (${events} at its centre)`, `url: ${r.url}`].join('\n');
 }
 
+function formatScrollReceipt(r: ScrollResult, ref: unknown): string {
+  const screens = (px: number): string => (px / Math.max(1, r.viewport)).toFixed(1);
+  const where = r.container ? `on the container (ref ${String(ref)})` : 'on the page';
+  const end = r.direction === 'down' ? 'end' : 'top';
+  const scrolled =
+    r.moved > 0
+      ? `${r.direction} ${r.moved} px (${screens(r.moved)} screens) ${where}`
+      : `0 px ${r.atEnd ? `(already at the ${end})` : where}`;
+  const grew = `yes (elements ${r.elementsBefore} → ${r.elementsAfter}, height ${r.heightBefore} → ${r.heightAfter} px); scroll again for more`;
+  const flat =
+    "the page itself does not scroll; read_page mode 'interactive' marks containers that do with 'scrolls:'; pass that container's ref";
+  return [
+    `scrolled: ${scrolled}`,
+    ...(r.pageScrolls === false ? [flat] : []),
+    `position: ${screens(r.above)} screens above, ${screens(r.below)} below`,
+    `reached the ${end}: ${r.atEnd ? 'yes' : 'no'}`,
+    `new content: ${r.newContent ? grew : 'none within 1 s'}`,
+    `url: ${r.url}`
+  ].join('\n');
+}
+
 const NO_REFS: ToolHandlerOutput = { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
+
+/**
+ * `ask_user_step`: the model hands a step to the user. `ToolRegistry.dispatch` shows the Your step card for it and
+ * never calls `execute`; reaching it means the registry was bypassed, so it fails closed.
+ */
+export const askUserStepHandler: ToolHandler = {
+  name: ASK_USER_STEP_TOOL,
+  group: 'in_page',
+  surface: 'text',
+  definition: requireBuiltInDefinition(ASK_USER_STEP_TOOL),
+  async execute() {
+    return { content: 'Error: ask_user_step is handled by WukongMind.', summary: 'Not handed over', isError: true };
+  }
+};
 
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
   const httpClient = deps.httpClient ?? new AgentHttpClient();
@@ -546,7 +583,28 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   };
 
-  const refActionHandlers = [clickHandler, typeHandler, selectOptionHandler, pressKeyHandler, hoverHandler];
+  // A read: no ref scrolls the page, so no interactive read is needed first.
+  const scrollHandler: ToolHandler = {
+    name: 'scroll',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('scroll'),
+    async execute(args, ctx) {
+      const refs = withScope(ctx, { ref: args.ref });
+      const amount = typeof args.amount === 'string' ? args.amount : 'page';
+      const direction = amount === 'to_end' ? 'down' : amount === 'to_top' ? 'up' : args.direction;
+      const request = refs && ({ action: 'pageBridge.scroll', payload: { ...refs, direction: args.direction, amount } } as const);
+      let grew = false;
+      const format = (r: ScrollResult): string => {
+        grew = r.newContent;
+        return formatScrollReceipt(r, args.ref);
+      };
+      const out = await runPageAction<ScrollResult>(ctx, request, [`Scrolled ${String(direction)}`, 'Scroll'], format);
+      return grew ? { ...out, summary: `${out.summary} (new content)` } : out;
+    }
+  };
+
+  const refActionHandlers = [clickHandler, typeHandler, selectOptionHandler, pressKeyHandler, hoverHandler, scrollHandler];
 
   const runJsHandler: ToolHandler = {
     name: 'run_js',
@@ -605,7 +663,13 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
           ...(tabUrl ? { pageUrl: tabUrl, targetUrl: tabUrl } : {})
         });
         if (!allowed) {
-          return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, touchedUrls: tabUrl ? [tabUrl] : [] };
+          return {
+            content: TOOL_DECLINED_MESSAGE,
+            summary: TOOL_DECLINED_MESSAGE,
+            isError: true,
+            declined: true,
+            touchedUrls: tabUrl ? [tabUrl] : []
+          };
         }
       }
 
@@ -1170,6 +1234,15 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
   return {
     id: 'in_page',
-    handlers: [readPageHandler, ...refActionHandlers, runJsHandler, injectCssHandler, waitForHandler, screenshotHandler, networkLogHandler]
+    handlers: [
+      readPageHandler,
+      ...refActionHandlers,
+      runJsHandler,
+      injectCssHandler,
+      waitForHandler,
+      askUserStepHandler,
+      screenshotHandler,
+      networkLogHandler
+    ]
   };
 }

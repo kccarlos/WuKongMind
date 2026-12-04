@@ -1982,4 +1982,57 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     const openai = mustQuery<HTMLElement>(env.doc, '[data-testid="provider-row"][data-provider-id="openai"]');
     expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Connected');
   });
+
+  it('model pickers offer only connected providers; a role on a missing provider shows as unavailable with a fix', async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} },
+        roles: { ...DEFAULT_SYNC_ROLES_CONFIG, agent: { providerId: 'openai', modelId: 'gpt-4o-mini' }, favorites: [], customModels: {} }
+      }
+    });
+    cleanups.push(env.cleanup);
+    const values = (id: string) => Array.from(mustById<HTMLSelectElement>(env.doc, id).options).map(o => o.value);
+    expect(values('wk-agent-provider')).toEqual(['', 'openai']);
+    expect(values('wk-custom-model-provider')).toEqual(['openai']);
+    // Summaries default to OpenRouter, which has no key: kept as the value, marked, with a fix.
+    expect(values('wk-summary-provider')).toEqual(['openai', 'openrouter']);
+    const summarySelect = mustById<HTMLSelectElement>(env.doc, 'wk-summary-provider');
+    expect(summarySelect.value).toBe('openrouter');
+    expect(summarySelect.selectedOptions[0]?.textContent).toBe('OpenRouter (not connected)');
+    const notice = mustQuery<HTMLElement>(env.doc, '[data-testid="model-role-unavailable"][data-role="summary"]');
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toContain("OpenRouter isn't connected, so this model can't run.");
+    expect(env.doc.querySelector('[data-testid="model-role-unavailable"][data-role="agent"]')?.hasAttribute('hidden')).toBe(true);
+    expect(mustQuery<HTMLElement>(env.doc, '[data-testid="models-empty"]').hidden).toBe(true);
+
+    mustQuery<HTMLButtonElement>(notice, 'button').click();
+    await flushMicrotasks();
+    const openrouterRadio = mustQuery(env.doc, '[data-testid="provider-radio"][data-provider-id="openrouter"]');
+    expect(openrouterRadio.getAttribute('aria-checked')).toBe('true');
+    expect(env.doc.activeElement?.getAttribute('data-testid')).toBe('api-key-input');
+
+    // Removing OpenAI takes it out of the pickers; the agent role now shows as unavailable.
+    mustQuery<HTMLButtonElement>(
+      env.doc,
+      '[data-testid="provider-row"][data-provider-id="openai"] [data-testid="provider-remove"]'
+    ).click();
+    await flushMicrotasks(20);
+    expect(values('wk-agent-provider')).toEqual(['', 'openai']);
+    expect(mustById<HTMLSelectElement>(env.doc, 'wk-agent-provider').selectedOptions[0]?.textContent).toBe('OpenAI (not connected)');
+    expect(values('wk-custom-model-provider')).toEqual([]);
+    expect(mustById<HTMLSelectElement>(env.doc, 'wk-custom-model-provider').disabled).toBe(true);
+    expect(mustQuery<HTMLElement>(env.doc, '[data-testid="model-role-unavailable"][data-role="agent"]').hidden).toBe(false);
+  });
+
+  it('with no connected provider, Models says so and Add a provider opens Providers', async () => {
+    const env = await mountSettingsEnv();
+    cleanups.push(env.cleanup);
+    const empty = mustQuery<HTMLElement>(env.doc, '[data-testid="models-empty"]');
+    expect(empty.hidden).toBe(false);
+    expect(empty.textContent).toContain('No AI provider is connected yet.');
+    getButtonByText(empty, /^Add a provider$/).click();
+    await flushMicrotasks();
+    expect(env.doc.activeElement?.getAttribute('data-testid')).toBe('provider-radio');
+  });
 });

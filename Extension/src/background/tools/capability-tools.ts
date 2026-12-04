@@ -1039,7 +1039,8 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
           return {
             content: TOOL_DECLINED_MESSAGE,
             summary: 'Declined',
-            isError: true
+            isError: true,
+            declined: true
           };
         }
       } else {
