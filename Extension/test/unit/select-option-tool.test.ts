@@ -71,10 +71,11 @@ function setup(options: Setup = {}) {
     collectKnownCookies: async () => []
   } as unknown as ToolExecutionContext;
   const acts = () => sent.filter(m => m.action === 'pageBridge.selectOption');
+  const describes = () => sent.filter(m => m.action === 'pageBridge.describeRef');
   const readInteractive = () => registry.dispatch({ id: 'r1', name: 'read_page', arguments: { mode: 'interactive' } }, ctx);
   const choose = (args: Record<string, unknown> = { ref: 1, option: 'Canada' }) =>
     registry.dispatch({ id: 's1', name: 'select_option', arguments: args }, ctx);
-  return { ask, acts, readInteractive, choose };
+  return { ask, acts, describes, readInteractive, choose };
 }
 
 describe('select_option tool', () => {
@@ -111,18 +112,32 @@ describe('select_option tool', () => {
     expect(res.result.content.match(/^reacted:/gm)).toHaveLength(1);
   });
 
+  it('judges the select with the form a change may submit', async () => {
+    const t = setup();
+    await t.readInteractive();
+    await t.choose();
+    expect(t.describes()[0]?.payload).toEqual({ ref: 1, scope: 'scope-1', submit: true });
+  });
+
+  it('says when the option was matched by its value, with its visible text', async () => {
+    const t = setup({ reply: { success: true, data: { selected: 'Fig', byValue: true, matches: true, reacted: 'dom', url: PAGE_URL } } });
+    await t.readInteractive();
+    const res = await t.choose({ ref: 1, option: 'fr' });
+    expect(res.result.content).toContain('selected: matched by value; visible text "Fig"');
+  });
+
   it('reports an unknown option as a typed error listing the options', async () => {
     const t = setup({
       reply: {
         success: false,
         code: 'UNKNOWN_OPTION',
-        error: 'Selection not sent: no option matches "Peru". Options: "Canada", "France". Nothing was selected.'
+        error: 'Selection not sent: no option matches. Options: "Canada", "France". Nothing was selected.'
       }
     });
     await t.readInteractive();
     const res = await t.choose({ ref: 1, option: 'Peru' });
     expect(res.result.isError).toBe(true);
-    expect(res.result.content).toContain('Error: UNKNOWN_OPTION: Selection not sent: no option matches "Peru"');
+    expect(res.result.content).toContain('Error: UNKNOWN_OPTION: Selection not sent: no option matches. Options: "Canada"');
   });
 
   it('Ask mode shows the target and the option before choosing', async () => {
@@ -171,5 +186,13 @@ describe('select_option classification', () => {
     // The е below is Cyrillic.
     const target = 'select q1 Sеcurity question';
     expect(classifyToolAction('select_option', { ref: 1, option: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
+  });
+
+  it('treats 密保 as a security question only on its own, not inside 加密保护 or 保密保障', () => {
+    const judge = (target: string) => classifyToolAction('select_option', { ref: 1, option: 'x' }, { pageUrl: PAGE_URL, target });
+    expect(judge('select level 加密保护')).toBe('write');
+    expect(judge('select terms 保密保障')).toBe('write');
+    expect(judge('select q1 密保问题')).toBe('yourStep');
+    expect(judge('select q1 密保')).toBe('yourStep');
   });
 });

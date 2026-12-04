@@ -873,7 +873,8 @@ function buildClickLabHtml(): string {
 }
 
 // select_option checks (design section A): a select React controls (its state follows change; every render writes the
-// state back, so a choice the page never saw is undone), a native select, an ARIA listbox, and a select in a checkout form.
+// state back, so a choice the page never saw is undone), a native select, an ARIA listbox, and a cart select that submits
+// its form on change next to a Place order button.
 function buildSelectLabHtml(): string {
   return `<!doctype html>
 <html lang="en">
@@ -888,7 +889,7 @@ function buildSelectLabHtml(): string {
     <div id="red" role="option" aria-selected="true">Red</div>
     <div id="green" role="option" aria-selected="false">Green</div>
   </div>
-  <form id="checkout-form" action="/select-lab/checkout"><select id="ship-speed" name="shipping" aria-label="Delivery"><option>Standard</option><option>Express</option></select></form>
+  <form id="cart-form" action="/select-lab/cart/update"><select id="ship-speed" name="shipping" aria-label="Delivery" onchange="this.form.requestSubmit()"><option>Standard</option><option>Express</option></select><button>Place order</button></form>
   <script>
     const size = document.getElementById('react-size');
     let state = size.value;

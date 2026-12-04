@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+import { classifyToolAction } from '../../src/shared/tools/action-class';
 
 const BOX = { left: 10, top: 20, width: 200, height: 30 };
 
@@ -28,7 +29,10 @@ async function prepare(selector: string, onTop?: string): Promise<{ ref: number;
     throw new Error(`No ref for #${el.id} in:\n${read.content}`);
   }
   const scope = read.refScope ?? '';
-  const described = (await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope } }, document)) as {
+  const described = (await handlePageBridgeMessage(
+    { action: 'pageBridge.describeRef', payload: { ref, scope, submit: true } },
+    document
+  )) as {
     data: string;
   };
   boxed(el, ...(onTop ? [document.querySelector(onTop) as Element] : []));
@@ -91,7 +95,105 @@ describe('select_option on a ref', () => {
     expect(el.value).toBe('3');
     const byValue = await select(prepared, 'fr');
     expect(el.value).toBe('fr');
-    expect((byValue as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Fig' });
+    expect((byValue as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Fig', byValue: true });
+  });
+
+  it('never matches a hidden duplicate, skips a disabled one, and refuses visible duplicates with different values', async () => {
+    document.body.innerHTML = [
+      '<select id="a" name="a"><option value="premium" hidden>Free</option><option value="free">Free</option></select>',
+      '<select id="b" name="b"><option value="premium" style="display: none">Free</option><optgroup hidden label="G"><option value="gold">Free</option></optgroup><option value="free">Free</option></select>',
+      '<select id="c" name="c"><option value="x" disabled>Free</option><option value="free">Free</option></select>',
+      '<select id="d" name="d"><option value="free">Free</option><option value="premium">free</option><option value="trial">Free</option></select>'
+    ].join('');
+    for (const id of ['a', 'b', 'c']) {
+      const prepared = await prepare(`#${id}`);
+      const res = await select(prepared, 'Free');
+      expect(res.success, id).toBe(true);
+      expect((prepared.el as HTMLSelectElement).value, id).toBe('free');
+    }
+    const d = await prepare('#d');
+    const seen: string[] = [];
+    d.el.addEventListener('change', () => seen.push('change'));
+    const res = (await select(d, 'Free')) as { success: false; code: string; error: string };
+    expect(res.code).toBe('AMBIGUOUS_OPTION');
+    expect(res.error).toMatch(/Nothing was selected/);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('choosing the option already chosen fires nothing and reports no reaction, as a browser does', async () => {
+    document.body.innerHTML = `<select id="country" name="country">${COUNTRIES.replace('value="ca"', 'value="ca" selected')}</select>`;
+    const prepared = await prepare('#country');
+    const seen: string[] = [];
+    for (const type of ['input', 'change']) prepared.el.addEventListener(type, () => seen.push(type));
+    const res = await select(prepared, 'Canada');
+    expect(seen).toEqual([]);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Canada', matches: true, reacted: 'none' });
+  });
+
+  it('a select whose form has a pay button is the user’s step when judged as the tool judges it, with its form', async () => {
+    document.body.innerHTML =
+      '<form action="/cart/update"><select id="ship" name="shipping" onchange="this.form.requestSubmit()"><option>Standard</option><option>Express</option></select><button>Place order</button></form>';
+    const { target } = await prepare('#ship');
+    expect(classifyToolAction('select_option', { ref: 1, option: 'Express' }, { pageUrl: 'https://shop.example.com/cart', target })).toBe(
+      'yourStep'
+    );
+  });
+
+  it('judges again right before choosing: a page that moved to checkout since the check is refused, nothing chosen', async () => {
+    document.body.innerHTML = `<select id="country" name="country">${COUNTRIES}</select>`;
+    const prepared = await prepare('#country');
+    const seen: string[] = [];
+    prepared.el.addEventListener('change', () => seen.push('change'));
+    window.history.pushState({}, '', '/checkout/shipping');
+    try {
+      const res = (await select(prepared, 'Canada')) as { success: false; error: string };
+      expect(res.success).toBe(false);
+      expect(res.error).toMatch(/Nothing was selected/);
+      expect(seen).toHaveLength(0);
+      expect((prepared.el as HTMLSelectElement).value).toBe('');
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
+  it('never commits another option when a focus handler rebuilds the options after the check', async () => {
+    document.body.innerHTML =
+      '<select id="plan" name="plan"><option value="premium">Premium</option><option value="basic">Basic</option><option value="free">Free</option></select>';
+    const prepared = await prepare('#plan');
+    const el = prepared.el as HTMLSelectElement;
+    el.selectedIndex = 1;
+    el.addEventListener('focus', () => {
+      el.innerHTML =
+        '<option value="premium">Premium</option><option value="basic" selected>Basic</option><option value="free">Free</option>';
+    });
+    const seen: string[] = [];
+    el.addEventListener('change', () => seen.push('change'));
+    const res = (await select(prepared, 'Free')) as { success: false; code: string };
+    expect(res.code).toBe('TARGET_CHANGED');
+    expect(el.value).toBe('basic');
+    expect(seen).toHaveLength(0);
+  });
+
+  it('refuses rather than fire events when the select has no native setter to use', async () => {
+    document.body.innerHTML = `<select id="country" name="country">${COUNTRIES}</select>`;
+    const prepared = await prepare('#country');
+    Object.setPrototypeOf(prepared.el, Object.create(HTMLSelectElement.prototype));
+    const seen: string[] = [];
+    prepared.el.addEventListener('change', () => seen.push('change'));
+    const res = (await select(prepared, 'Canada')) as { success: false; error: string };
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/Nothing was selected/);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('a listbox ref matches only its own options, not those of a listbox nested inside it', async () => {
+    document.body.innerHTML =
+      '<div id="outer" role="listbox" aria-label="Outer"><div role="option">A</div><div role="listbox" aria-label="Inner"><div role="option">B</div></div></div>';
+    const prepared = await prepare('#outer');
+    const res = (await select(prepared, 'B')) as { success: false; code: string; error: string };
+    expect(res.code).toBe('UNKNOWN_OPTION');
+    expect(res.error).toContain('"A"');
+    expect(res.error).not.toContain('"B"');
   });
 
   it('a React-controlled select keeps the chosen value: the page re-renders from the change it saw', async () => {
@@ -136,7 +238,8 @@ describe('select_option on a ref', () => {
     const res = (await select(prepared, 'Item 99')) as { success: false; error: string; code: string };
     expect(res.success).toBe(false);
     expect(res.code).toBe('UNKNOWN_OPTION');
-    expect(res.error).toContain('"Item 99"');
+    // The requested text is not echoed: it would reach the summary, the step record and the export.
+    expect(res.error).not.toContain('Item 99');
     expect(res.error).toContain('"Item 9"');
     expect(res.error).not.toContain('"Item 10"');
     expect(res.error).toContain('and 3 more');

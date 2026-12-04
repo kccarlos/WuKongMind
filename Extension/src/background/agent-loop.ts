@@ -697,7 +697,7 @@ const WITHHELD_ARG = new Map<string, [string, string]>([
   ['type', ['text', 'Typed']],
   ['select_option', ['option', 'Selected']]
 ]);
-function withheldTypeArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
+function withheldActionArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
   const [key, done] = WITHHELD_ARG.get(call.name) ?? ['', ''];
   const text = call.arguments[key];
   return key && typeof text === 'string' && !summary.startsWith(done)
@@ -1418,7 +1418,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               content: declinedWrapped,
               isError: true
             });
-            let scrubbedDeclinedArgs = redactSecrets(withheldTypeArgs(pendingCall, '', callArgsJson), secrets, { scrubPatterns: true });
+            let scrubbedDeclinedArgs = redactSecrets(withheldActionArgs(pendingCall, '', callArgsJson), secrets, { scrubPatterns: true });
             if (auditPageCookies.length > 0) {
               scrubbedDeclinedArgs = redactCookieValues(scrubbedDeclinedArgs, auditPageCookies, false);
             }
@@ -1469,7 +1469,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               if (!toolResult.isError) {
                 recordThreadShapeSource(toolResult.shape, stepCookies);
               }
-              let scrubbedArgsJson = redactSecrets(withheldTypeArgs(pendingCall, toolResult.summary, callArgsJson), secrets, {
+              let scrubbedArgsJson = redactSecrets(withheldActionArgs(pendingCall, toolResult.summary, callArgsJson), secrets, {
                 scrubPatterns: true
               });
               let scrubbedSummary = redactSecrets(toolResult.summary, secrets, { scrubPatterns: true });
@@ -1509,7 +1509,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
                     taskId: options.taskId,
                     step: resumeStepNumber,
                     tool: pendingCall.name,
-                    argumentsJson: withheldTypeArgs(pendingCall, toolResult.summary, callArgsJson),
+                    argumentsJson: withheldActionArgs(pendingCall, toolResult.summary, callArgsJson),
                     resultSummary: toolResult.summary,
                     isError: toolResult.isError,
                     truncated: toolResult.truncated,
@@ -1910,7 +1910,9 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           if (!toolResult.isError) {
             recordThreadShapeSource(toolResult.shape, stepCookies);
           }
-          let scrubbedArgsJson = redactSecrets(withheldTypeArgs(call, toolResult.summary, callArgsJson), secrets, { scrubPatterns: true });
+          let scrubbedArgsJson = redactSecrets(withheldActionArgs(call, toolResult.summary, callArgsJson), secrets, {
+            scrubPatterns: true
+          });
           let scrubbedSummary = redactSecrets(toolResult.summary, secrets, { scrubPatterns: true });
           if (stepCookies.length > 0) {
             scrubbedArgsJson = redactCookieValues(scrubbedArgsJson, stepCookies, false);
@@ -1950,7 +1952,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             callId: call.id,
             name: call.name,
             arguments: redactUnknownValueForPersistence(
-              JSON.parse(withheldTypeArgs(call, toolResult.summary, JSON.stringify(call.arguments))),
+              JSON.parse(withheldActionArgs(call, toolResult.summary, JSON.stringify(call.arguments))),
               secrets,
               stepCookies
             ) as Record<string, unknown>,
@@ -1978,7 +1980,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
                 taskId: options.taskId,
                 step: stepCount,
                 tool: call.name,
-                argumentsJson: withheldTypeArgs(call, toolResult.summary, callArgsJson),
+                argumentsJson: withheldActionArgs(call, toolResult.summary, callArgsJson),
                 resultSummary: scrubbedSummary,
                 isError: toolResult.isError,
                 truncated: toolResult.truncated,

@@ -204,6 +204,8 @@ export interface SelectOptionResult extends PageActionResult {
   reacted: PageReaction;
   /** The chosen option's text (page text: untrusted). */
   selected: string;
+  /** Matched by its value rather than its text. */
+  byValue?: true;
   /** The option is still chosen (aria-selected for a listbox) once the page reacted. */
   matches: boolean;
   /** What the select shows instead, when it does not match. */

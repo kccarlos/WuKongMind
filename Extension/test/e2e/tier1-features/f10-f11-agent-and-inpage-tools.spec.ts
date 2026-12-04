@@ -685,8 +685,9 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       expect(result('tc-colors')).toContain('selected: "Green"');
       expect(result('tc-colors')).toContain('kept: yes');
       expect(result('tc-unknown')).toContain(
-        'Error: UNKNOWN_OPTION: Selection not sent: no option matches "Atlantis". Options: "Choose…", "Canada", "France"'
+        'Error: UNKNOWN_OPTION: Selection not sent: no option matches. Options: "Choose…", "Canada", "France"'
       );
+      expect(result('tc-unknown')).not.toContain('Atlantis');
 
       await expect(tab.page.locator('#react-size')).toHaveValue('l');
       await expect(tab.page.locator('#size-echo')).toHaveText('l');
@@ -699,7 +700,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
     }
   });
 
-  test('T1-F11-01j: select_option in a checkout form is handed to the user in Auto mode and nothing is chosen', async () => {
+  test('T1-F11-01j: select_option in a cart form that submits on change next to Place order is handed to the user in Auto mode and nothing is chosen', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });

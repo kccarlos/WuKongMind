@@ -276,9 +276,8 @@ function formatTypeReceipt(r: TypeResult, submit: boolean): string {
 // Option text is page text: quoted, so it cannot add receipt lines.
 function formatSelectReceipt(r: SelectOptionResult): string {
   const kept = r.matches ? 'yes' : `no; the page now shows ${r.now === undefined ? 'no chosen option' : JSON.stringify(r.now)}`;
-  return [`selected: ${JSON.stringify(r.selected)}`, `kept: ${kept}`, ...reactionLines(r, ['choosing', 'choice']), `url: ${r.url}`].join(
-    '\n'
-  );
+  const selected = r.byValue ? `matched by value; visible text ${JSON.stringify(r.selected)}` : JSON.stringify(r.selected);
+  return [`selected: ${selected}`, `kept: ${kept}`, ...reactionLines(r, ['choosing', 'choice']), `url: ${r.url}`].join('\n');
 }
 
 function formatKeyReceipt(r: PressKeyResult): string {
@@ -503,7 +502,11 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('select_option'),
-    describeTarget: (args, ctx) => describeOnPage(ctx, withScope(ctx, { ref: args.ref })),
+    // Judged with the form a change may submit (pages often submit on change), as type is with submit.
+    describeTarget: (args, ctx) => {
+      const refs = withScope(ctx, { ref: args.ref });
+      return describeOnPage(ctx, refs && { ...refs, submit: true });
+    },
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
       const payload = refs && { ...refs, target: ctx.actionTarget ?? '', option: args.option };

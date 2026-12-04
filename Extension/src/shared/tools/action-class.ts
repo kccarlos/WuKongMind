@@ -65,7 +65,7 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 const SENSITIVE_FIELD_WORDS =
   '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe|(security|secret|challenge) ?questions?';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|安全问题|安全問題|密保|カード番号|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|安全问题|安全問題|密保(问题|問題)?(?!护|護|障)|カード番号|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
 );
 
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go

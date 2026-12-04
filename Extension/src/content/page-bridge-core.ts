@@ -59,7 +59,8 @@ export type PageBridgeErrorCode =
   | 'STALE_REF'
   | 'UNKNOWN_REF'
   | 'SENSITIVE_FIELD'
-  | 'UNKNOWN_OPTION';
+  | 'UNKNOWN_OPTION'
+  | 'AMBIGUOUS_OPTION';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
@@ -2056,6 +2057,24 @@ function watchTyping(doc: Document) {
   return { href, settle, forget };
 }
 
+// Sets a property through the element's own prototype setter (React and Vue watch the instance's value, not this one),
+// then fires a bubbling input and change on `target`. False, with no events, when the page left no such setter.
+function setNatively(
+  node: Element,
+  prop: string,
+  value: unknown,
+  target: Element,
+  input = new Event('input', { bubbles: true, composed: true })
+): boolean {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), prop)?.set;
+  setter?.call(node, value);
+  if (setter) {
+    target.dispatchEvent(input);
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  return Boolean(setter);
+}
+
 function inputEvent(type: 'beforeinput' | 'input', data: string): Event {
   const init = { bubbles: true, cancelable: type === 'beforeinput', composed: true, inputType: 'insertText', data };
   return typeof InputEvent === 'function' ? new InputEvent(type, init) : new Event(type, init);
@@ -2086,9 +2105,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   const holds = (): boolean => norm(current()) === norm(expected);
   if (field) {
     if (field.dispatchEvent(inputEvent('beforeinput', text))) {
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, expected);
-      field.dispatchEvent(inputEvent('input', text));
-      field.dispatchEvent(new Event('change', { bubbles: true }));
+      setNatively(field, 'value', expected, field, inputEvent('input', text));
     }
   } else {
     const selection = doc.getSelection?.();
@@ -2155,8 +2172,9 @@ function optionText(option: Element): string {
 }
 
 // Chooses an option of a native select (the native setter, then bubbling input and change, as a user's choice fires),
-// or clicks an option of an ARIA listbox, after the click checks. Matched by visible text exactly, then ignoring case and
-// spacing, then (native only) by value. Never in a private select.
+// or clicks an option of an ARIA listbox, after the click checks. The element is judged with the form a change may
+// submit. Matched among shown, enabled options by visible text exactly, then ignoring case and spacing, then (native
+// only) by value. Never in a private select.
 // shortcut: no combobox (its options live in a popup the target description does not cover); upgrade by judging the popup.
 export async function selectOptionRef(request: SelectOptionRequest, doc: Document = document): Promise<SelectOptionResult> {
   const wanted = request.option;
@@ -2172,66 +2190,100 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   }
   refuseOtherReceiver(el, SELECT_WORDS);
   const owner = native ? el : (el.closest('[role=listbox]') ?? el);
-  if (isSensitiveFieldText(fieldText(owner))) {
+  // isSensitiveField covers form controls only; a listbox is judged on the same text signals.
+  if (native ? isSensitiveField(el) : isSensitiveFieldText(fieldText(owner))) {
     throw notSelected('SENSITIVE_FIELD', 'this is a card, security-question or other private choice: the user makes it');
   }
   if (owner.getAttribute('aria-readonly') === 'true') {
     throw notSelected('NOT_ENABLED', "the 'enabled' check failed: it is read-only");
   }
+  const describe = (node: Element): string => describeKeyTarget(node, true);
+  const point = await actionableRef(el, request.ref, request.target ?? '', doc, SELECT_WORDS, describe);
+  // Matched only now, after the checks' waits, so the options are the ones the page shows at the moment of choosing.
+  const win = doc.defaultView;
   const options = native
     ? Array.from((el as HTMLSelectElement).options)
     : role === 'option'
       ? [el]
-      : Array.from(el.querySelectorAll('[role=option]'));
+      : Array.from(el.querySelectorAll('[role=option]')).filter(o => o.closest('[role=listbox]') === el);
+  const shown = options.filter(o => !o.closest('[hidden]') && getComputedStyleSafe(o, win)?.display !== 'none');
+  const usable = (o: Element): boolean => !o.matches(':disabled') && !o.closest('optgroup[disabled], [aria-disabled="true"]');
   const loose = (text: string): string => collapseSpaces(text).toLowerCase();
-  const option =
-    options.find(o => optionText(o) === wanted)
-    ?? options.find(o => loose(optionText(o)) === loose(wanted))
-    ?? options.find(o => native && (o as HTMLOptionElement).value === wanted);
-  if (!option) {
-    const texts = options.map(o => JSON.stringify(cutValue(optionText(o), INTERACTIVE_TEXT_LIMIT)));
+  const tiers = [
+    (o: Element) => optionText(o) === wanted,
+    (o: Element) => loose(optionText(o)) === loose(wanted),
+    (o: Element) => native && (o as HTMLOptionElement).value === wanted
+  ];
+  const tier = tiers.findIndex(test => shown.some(test));
+  const matched = tier < 0 ? [] : shown.filter(tiers[tier] as (o: Element) => boolean);
+  // The requested text is never echoed: it would reach the summary, the step record and the export.
+  if (matched.length === 0) {
+    const texts = shown.map(o => JSON.stringify(cutValue(optionText(o), INTERACTIVE_TEXT_LIMIT)));
     const more = texts.length > OPTION_LIST_LIMIT ? `, and ${texts.length - OPTION_LIST_LIMIT} more` : '';
     const listed = `${texts.slice(0, OPTION_LIST_LIMIT).join(', ') || 'none'}${more}`;
-    const message = `Selection not sent: no option matches ${JSON.stringify(cutValue(wanted, INTERACTIVE_TEXT_LIMIT))}. Options: ${listed}. Nothing was selected.`;
-    throw new PageBridgeError('UNKNOWN_OPTION', message);
+    throw new PageBridgeError('UNKNOWN_OPTION', `Selection not sent: no option matches. Options: ${listed}. Nothing was selected.`);
   }
-  if (option.matches(':disabled') || option.closest('optgroup[disabled], [aria-disabled="true"]')) {
+  const enabled = matched.filter(usable);
+  const option = enabled[0];
+  if (!option) {
     throw notSelected('NOT_ENABLED', "the 'enabled' check failed: that option is disabled");
+  }
+  if (new Set(enabled.map(o => (native ? (o as HTMLOptionElement).value : o))).size > 1) {
+    const why = `${enabled.length} options match with different values; give the option's value, or the ref of the listbox option`;
+    throw new PageBridgeError('AMBIGUOUS_OPTION', `Selection not sent: ${why}. Nothing was selected.`);
   }
   if (!native) {
     refuseOtherReceiver(option, SELECT_WORDS);
   }
-  const point = await actionableRef(el, request.ref, request.target ?? '', doc, SELECT_WORDS, describeClickTarget);
   const selected = optionText(option).slice(0, 200);
+  const result = { selected, ...(tier === 2 ? { byValue: true as const } : {}) };
+  const url = (): string => String(win?.location?.href ?? doc.URL);
+  // A browser fires nothing for the option already chosen.
+  if (native ? (option as HTMLOptionElement).selected : option.getAttribute('aria-selected') === 'true') {
+    return { ...result, matches: true, reacted: 'none', url: url() };
+  }
+  // Judged again right before choosing, on the page's current URL: the element must still be the one judged, and a page
+  // or form that turned into checkout, consent or sign-in is the user's step.
+  const rejudge = (): void => {
+    const target = describe(el);
+    if (target !== request.target) {
+      throw targetChanged(request.ref, SELECT_WORDS);
+    }
+    if (yourStepOf('select_option', {}, { pageUrl: url(), target })) {
+      throw notSelected('SENSITIVE_FIELD', 'the page or form now asks for a payment, consent, a sign-in or private data; the user chooses');
+    }
+  };
   if (native) {
     const select = el as HTMLSelectElement;
+    const index = (option as HTMLOptionElement).index;
     const receipt = await watchReaction(select, doc, {}, () => {
       outlineTarget(select, doc);
       select.focus({ preventScroll: true });
+      // A focus handler may rebuild the options: the one matched must still be at its place.
+      if (select.options[index] !== option) {
+        throw targetChanged(request.ref, SELECT_WORDS);
+      }
+      rejudge();
       // A multiple select keeps its other choices.
-      const [node, prop, value] = select.multiple
-        ? [option, 'selected', true]
-        : [select, 'selectedIndex', (option as HTMLOptionElement).index];
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), prop)?.set?.call(node, value);
-      select.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      const set = select.multiple ? setNatively(option, 'selected', true, select) : setNatively(select, 'selectedIndex', index, select);
+      if (!set) {
+        throw notSelected('NOT_TARGET', "the page replaced the select's own setter, so the choice cannot be made safely");
+      }
       return doc.activeElement;
     });
     const matches = (option as HTMLOptionElement).selected;
     const now = select.selectedOptions[0];
-    return { ...receipt, selected, matches, ...(matches || !now ? {} : { now: optionText(now).slice(0, 200) }) };
+    return { ...receipt, ...result, matches, ...(matches || !now ? {} : { now: optionText(now).slice(0, 200) }) };
   }
   // A listbox ref: the option itself must be clickable, and the listbox still the one judged right before the click.
   const at = option === el ? point : await actionableRef(option, request.ref, null, doc, SELECT_WORDS, describeClickTarget);
-  if (describeClickTarget(el) !== request.target) {
-    throw targetChanged(request.ref, SELECT_WORDS);
-  }
+  rejudge();
   const judged = describeClickTarget(option);
   const receipt = await watchReaction(option, doc, {}, () => {
     outlineTarget(option, doc);
     return dispatchPointerSequence(option, at, judged);
   });
-  return { ...receipt, selected, matches: option.getAttribute('aria-selected') === 'true' };
+  return { ...receipt, ...result, matches: option.getAttribute('aria-selected') === 'true' };
 }
 
 /** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
