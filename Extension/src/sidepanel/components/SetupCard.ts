@@ -4,7 +4,7 @@
 // Layer: sidepanel.
 
 import { checkBuiltInAvailability } from '@/services/ai/builtin-ai';
-import { type ModelCatalogResult, pickDefaultModel } from '@/services/ai/model-catalog';
+import { getCuratedModels, type ModelCatalogResult, pickDefaultModel, rankModelsForSetup } from '@/services/ai/model-catalog';
 import { localizeDocument, t } from '@/shared/locales/i18n';
 import type { ModelInfo, ProviderId, PublicConfigSnapshot } from '@/shared/types';
 import { PROVIDER_DEFAULTS } from '@/shared/types';
@@ -83,14 +83,12 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
   keyRow.append(field('settings.providers.apiKey', keyInput), keyShow);
   const baseInput = textInput('setup-base-url');
   const baseField = field('settings.providers.baseUrl', baseInput);
-  const modelInput = textInput('setup-model');
-  modelInput.placeholder = t('sidepanel.setup.modelAuto');
   const error = el('p', 'wk-type-footnote wk-setup-error', 'setup-error');
   error.setAttribute('role', 'alert');
   error.hidden = true;
   const save = el('button', 'wk-btn wk-btn-primary', 'setup-test-save');
   save.type = 'button';
-  i18n(save, 'sidepanel.setup.testSave');
+  i18n(save, 'sidepanel.setup.check');
   const more = el('button', 'wk-btn wk-btn-quiet wk-btn-compact');
   more.type = 'button';
   i18n(more, 'sidepanel.setup.more');
@@ -98,12 +96,40 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
   const actions = el('div', 'wk-setup-actions');
   actions.append(save, more);
   keyShowLabel();
-  container.append(title, list, keyRow, baseField, field('sidepanel.setup.model', modelInput), error, actions);
+  const providerStep = el('div', 'wk-setup-step', 'setup-provider-step');
+  providerStep.append(list, keyRow, baseField, actions);
+
+  // Step 2, after the key is checked: the provider's models as a radio group, the recommended one pre-selected.
+  const modelStep = el('div', 'wk-setup-step', 'setup-model-step');
+  const modelTitle = i18n(el('h3', 'wk-type-footnote wk-setup-step-title'), 'sidepanel.setup.chooseModel');
+  modelTitle.id = 'setup-model-title';
+  const modelHint = i18n(el('p', 'wk-type-caption wk-muted'), 'sidepanel.setup.modelHint');
+  const models = el('div', 'wk-setup-models', 'setup-models');
+  models.setAttribute('role', 'radiogroup');
+  models.setAttribute('aria-labelledby', modelTitle.id);
+  const modelInput = textInput('setup-model');
+  modelInput.dataset.i18nAttr = 'placeholder:sidepanel.setup.otherModelPlaceholder';
+  modelInput.placeholder = t('sidepanel.setup.otherModelPlaceholder');
+  const finish = i18n(el('button', 'wk-btn wk-btn-primary', 'setup-finish'), 'sidepanel.setup.useModel');
+  finish.type = 'button';
+  const back = i18n(el('button', 'wk-btn wk-btn-quiet wk-btn-compact', 'setup-back'), 'common.back');
+  back.type = 'button';
+  const modelActions = el('div', 'wk-setup-actions');
+  modelActions.append(finish, back);
+  modelStep.append(modelTitle, modelHint, models, field('sidepanel.setup.otherModel', modelInput), modelActions);
+  modelStep.hidden = true;
+  container.append(title, providerStep, modelStep, error);
 
   const selected = (): ProviderId => (radios.find(r => r.checked)?.value as ProviderId | undefined) ?? 'openrouter';
   const showError = (message: string): void => {
     error.textContent = message;
     error.hidden = false;
+  };
+  const showStep = (step: 'provider' | 'model'): void => {
+    providerStep.hidden = step !== 'provider';
+    modelStep.hidden = step !== 'model';
+    modelInput.value = '';
+    error.hidden = true;
   };
   const sync = (): void => {
     const id = selected();
@@ -111,7 +137,7 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
     keyRow.hidden = !meta.requiresApiKey;
     baseField.hidden = id !== 'ollama';
     baseInput.value = config?.providers[id]?.baseUrl ?? meta.defaultBaseUrl;
-    modelInput.value = '';
+    showStep('provider');
     keyInput.value = '';
     keyInput.type = 'password';
     keyShowLabel();
@@ -152,6 +178,29 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
     return detail ? `${t('sidepanel.setup.failed')} ${detail}` : null;
   };
 
+  // What step 1 checked; saved only when the user confirms a model in step 2.
+  let checked: { id: ProviderId; apiKey: string; baseUrl: string } | null = null;
+  const renderModels = (id: ProviderId): void => {
+    const ranked = rankModelsForSetup(id, listed);
+    const recommended = pickDefaultModel(id, ranked);
+    models.replaceChildren(
+      ...ranked.map(model => {
+        const label = el('label', 'wk-setup-model');
+        const radio = el('input', '', 'setup-model-option');
+        radio.type = 'radio';
+        radio.name = 'setup-model-choice';
+        radio.value = model.id;
+        radio.checked = model.id === recommended;
+        const name = el('span', 'wk-type-code');
+        name.textContent = model.id;
+        label.append(radio, name);
+        if (model.id === recommended) label.append(i18n(el('span', 'wk-seal wk-seal-gold'), 'sidepanel.setup.recommended'));
+        return label;
+      })
+    );
+    models.hidden = ranked.length === 0;
+  };
+
   save.addEventListener('click', () => {
     void (async () => {
       const id = selected();
@@ -163,8 +212,30 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
       try {
         const failure = await testConnection(id, apiKey, baseUrl);
         if (failure) return showError(failure);
-        const modelId = modelInput.value.trim() || pickDefaultModel(id, listed);
-        if (!modelId) return showError(t('sidepanel.setup.noModel'));
+        if (listed.length === 0) listed = getCuratedModels(id);
+        checked = { id, apiKey, baseUrl };
+        renderModels(id);
+        showStep('model');
+        (models.querySelector<HTMLInputElement>('input:checked') ?? modelInput).focus();
+      } finally {
+        save.disabled = false;
+      }
+    })();
+  });
+  back.addEventListener('click', () => {
+    checked = null;
+    showStep('provider');
+    keyInput.focus();
+  });
+  finish.addEventListener('click', () => {
+    void (async () => {
+      if (!checked) return;
+      const { id, apiKey, baseUrl } = checked;
+      const modelId = modelInput.value.trim() || models.querySelector<HTMLInputElement>('input:checked')?.value;
+      if (!modelId) return showError(t('sidepanel.setup.noModel'));
+      finish.disabled = true;
+      error.hidden = true;
+      try {
         const selection = { providerId: id, modelId };
         if (!PROVIDER_DEFAULTS[id].isBuiltIn) {
           const secret = { ...(apiKey ? { apiKey } : {}), ...(id === 'ollama' ? { baseUrl } : {}) };
@@ -176,9 +247,11 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
         });
         if (!saved.success || !saved.data) return showError(saved.success ? t('settings.providers.saveError') : saved.error);
         keyInput.value = '';
+        checked = null;
+        showStep('provider');
         callbacks.onSaved(saved.data);
       } finally {
-        save.disabled = false;
+        finish.disabled = false;
       }
     })();
   });
