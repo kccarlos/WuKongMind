@@ -202,10 +202,13 @@ export const zhCN = {
   'sidepanel.thisPage.siteInspector': '网站检查器',
 
   // Side Panel — History & Saved Answers
-  'sidepanel.history.title': '历史记录',
+  'sidepanel.history.title': '动态',
   'sidepanel.history.tabAll': '全部',
   'sidepanel.history.tabSaved': '已保存的回答',
-  'sidepanel.history.tabConversations': '对话',
+  'sidepanel.history.tabTasks': '任务',
+  'sidepanel.history.statusSaved': '已保存',
+  'sidepanel.history.statusMessages': '{count} 条消息',
+  'sidepanel.history.thisSite': '当前网站',
   'sidepanel.history.tabFollowing': '关注中',
   'sidepanel.history.emptySaved': '暂无已保存的回答。',
   'sidepanel.history.emptyConversations': '暂无对话记录。',

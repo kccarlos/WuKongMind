@@ -210,10 +210,13 @@ export const en = {
   'sidepanel.thisPage.siteInspector': 'Site Inspector',
 
   // Side Panel — History & Saved Answers
-  'sidepanel.history.title': 'History',
+  'sidepanel.history.title': 'Activity',
   'sidepanel.history.tabAll': 'All',
   'sidepanel.history.tabSaved': 'Saved answers',
-  'sidepanel.history.tabConversations': 'Conversations',
+  'sidepanel.history.tabTasks': 'Tasks',
+  'sidepanel.history.statusSaved': 'Saved',
+  'sidepanel.history.statusMessages': '{count} messages',
+  'sidepanel.history.thisSite': 'This site',
   'sidepanel.history.tabFollowing': 'Following',
   'sidepanel.history.emptySaved': 'No saved answers yet.',
   'sidepanel.history.emptyConversations': 'No conversations yet.',

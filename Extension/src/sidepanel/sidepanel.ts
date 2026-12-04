@@ -930,6 +930,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // HistoryView & deferred 8s Undo deletion for Saved Answers / Conversations
   const historyView = mountHistoryView(historyDrawerEl, {
+    getCurrentHost: () => pageContext?.host ?? '',
     onClose: () => {
       restoreConversationList();
       historyBtn?.focus();
