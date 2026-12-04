@@ -71,6 +71,7 @@ export const zhTW = {
   'sidepanel.composer.label': '傳送給 WukongMind 的訊息',
   'sidepanel.composer.placeholder': '詢問關於目前頁面的任何問題…',
   'sidepanel.composer.send': '傳送',
+  'sidepanel.composer.hint': 'Enter 傳送 · Shift+Enter 換行',
   'sidepanel.composer.stop': '停止',
   'sidepanel.composer.mic': '語音',
   'sidepanel.composer.emptyHint': '輸入問題或點選建議即可開始。',

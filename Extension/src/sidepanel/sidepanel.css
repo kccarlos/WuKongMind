@@ -675,6 +675,17 @@
     line-height: var(--type-subheadline-line-height);
   }
 
+  .wk-composer-hint {
+    margin: var(--space-1) 0 0;
+    color: var(--ink-muted);
+    font-size: var(--type-caption-size);
+    text-align: center;
+  }
+
+  .wk-composer-hint[hidden] {
+    display: none;
+  }
+
   .wk-composer-actions {
     display: flex;
     align-items: center;
