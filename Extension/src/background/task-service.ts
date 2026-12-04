@@ -11,6 +11,7 @@ import type { BuildTaskExportOptions, TaskExportAppInfo, TaskExportArtifact, Tas
 import { buildTaskExport, TaskExportError } from '@/services/export/task-export';
 import type { SiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
+import { pruneConversations, putConversationKeepingFlag } from '@/services/storage/conversation-retention';
 import { getDefaultDatabase, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
@@ -2366,6 +2367,18 @@ export class TaskService {
     await this.db.deleteRecord('conversations', conversationId);
   }
 
+  /** History retention: drops old conversations, never kept ones, `openIds`, or those with work queued or running. */
+  async pruneConversations(retentionDays: number, openIds: readonly string[] = []): Promise<string[]> {
+    await this.initialize();
+    const protectedIds = new Set(openIds);
+    for (const task of this.queue.listAll()) {
+      if (task.conversationId && !isTerminalStatus(task.status)) {
+        protectedIds.add(task.conversationId);
+      }
+    }
+    return pruneConversations(this.db, { retentionDays, now: this.now(), protectedIds });
+  }
+
   async listSavedAnswers(limit = MAX_SAVED_ANSWERS): Promise<SavedAnswerRecord[]> {
     await this.initialize();
     const all = (await this.db.getAllRecords('savedAnswers')) as SavedAnswerRecord[];
@@ -2658,7 +2671,8 @@ export class TaskService {
           createdAt: existingConversation?.createdAt ?? task.createdAt,
           updatedAt: finishedMs
         };
-        await this.db.putRecord('conversations', conversationRecord);
+        // One transaction: a Keep pressed while this run was going stays.
+        await putConversationKeepingFlag(this.db, conversationRecord);
 
         // Saved Answers auto-save: ONLY on completed runs with >=1 cited MD link OR >=200 trimmed chars!
         if (result.status === 'completed') {

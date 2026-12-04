@@ -18,6 +18,12 @@ import {
   SYNC_KEYS,
   type StorageAreaLike
 } from '@/services/storage/config-store';
+import {
+  HISTORY_CLEANUP_ALARM,
+  HISTORY_CLEANUP_PERIOD_MINUTES,
+  loadHistoryRetentionDays,
+  saveHistoryRetentionDays
+} from '@/services/storage/conversation-retention';
 import { getDefaultDatabase, listAuditEntries, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { isRestrictedBrowserUrl, isUserScriptsAvailable } from '@/shared/permissions';
@@ -850,6 +856,53 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     }
   };
 
+  // History retention, with this device's setting: at worker start (at most every few hours), once a day, and when the
+  // setting changes. The side panel names the conversations it shows.
+  const OPEN_CONVERSATIONS_SESSION_KEY = 'wkOpenConversationIds';
+  const HISTORY_CLEANUP_STAMP_SESSION_KEY = 'wkHistoryCleanupAt';
+  const HISTORY_CLEANUP_MIN_GAP_MS = 6 * 60 * 60 * 1000;
+  const readOpenConversationIds = async (): Promise<string[]> => {
+    try {
+      const stored = (await api?.storage?.session?.get?.(OPEN_CONVERSATIONS_SESSION_KEY)) as Record<string, unknown> | undefined;
+      const ids = stored?.[OPEN_CONVERSATIONS_SESSION_KEY];
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  // Serialized so two panels marking at once never drop each other's id.
+  let openConversationsWrite: Promise<void> = Promise.resolve();
+  const markConversationOpen = (conversationId: string): Promise<void> => {
+    openConversationsWrite = openConversationsWrite.then(async () => {
+      const ids = (await readOpenConversationIds()).filter(id => id !== conversationId);
+      await api?.storage?.session?.set?.({ [OPEN_CONVERSATIONS_SESSION_KEY]: [...ids, conversationId].slice(-20) });
+    });
+    return openConversationsWrite;
+  };
+  const runHistoryCleanup = async (options: { force?: boolean } = {}): Promise<void> => {
+    if (!canUseIdb) {
+      return;
+    }
+    try {
+      const days = await loadHistoryRetentionDays(api?.storage?.local);
+      if (days === 0) {
+        return;
+      }
+      const now = Date.now();
+      if (!options.force) {
+        const stamp = (await api?.storage?.session?.get?.(HISTORY_CLEANUP_STAMP_SESSION_KEY))?.[HISTORY_CLEANUP_STAMP_SESSION_KEY];
+        if (typeof stamp === 'number' && now - stamp < HISTORY_CLEANUP_MIN_GAP_MS) {
+          return;
+        }
+      }
+      await api?.storage?.session?.set?.({ [HISTORY_CLEANUP_STAMP_SESSION_KEY]: now });
+      await openConversationsWrite;
+      await taskService.pruneConversations(days, await readOpenConversationIds());
+    } catch (error: unknown) {
+      console.warn('WukongMind: history cleanup failed', error);
+    }
+  };
+
   // Every service-worker wake: only what message handlers and alarms need. Registrations made with
   // `chrome.userScripts.register` / `registerContentScripts({ persistAcrossSessions: true })` and alarms
   // persist across service-worker restarts, so they are re-synced only on install, update, browser
@@ -866,6 +919,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       console.warn('WukongMind: failed to restore task service state', error);
     }
     await resyncUserScriptsIfNewlyAvailable();
+    await runHistoryCleanup();
   };
 
   const syncPersistentRegistrations = async (): Promise<void> => {
@@ -882,6 +936,14 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       await m4Handle.restoreRegisteredScripts();
     } catch (error: unknown) {
       console.warn('WukongMind: failed to restore registered userScripts', error);
+    }
+    try {
+      // Alarms persist across worker restarts: (re)create the daily History cleanup only when it is missing.
+      if (api?.alarms && !(await api.alarms.get?.(HISTORY_CLEANUP_ALARM))) {
+        await api.alarms.create(HISTORY_CLEANUP_ALARM, { periodInMinutes: HISTORY_CLEANUP_PERIOD_MINUTES });
+      }
+    } catch (error: unknown) {
+      console.warn('WukongMind: failed to schedule history cleanup', error);
     }
     try {
       await api?.storage?.session?.set?.({ [USER_SCRIPTS_AVAILABILITY_SESSION_KEY]: await checkUserScriptsFn() });
@@ -927,6 +989,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       }
       if (alarm.name === WATCH_CHECK_ALARM || alarm.name === watchScheduler.alarmName) {
         await watchScheduler.handleAlarm(alarm);
+        return;
+      }
+      if (alarm.name === HISTORY_CLEANUP_ALARM) {
+        await runHistoryCleanup({ force: true });
         return;
       }
       if (alarm.name === SCRIPT_UPDATE_CHECK_ALARM) {
@@ -1536,6 +1602,16 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const conversationId = requireNonEmptyString(request.payload, 'conversationId');
       await taskService.deleteConversation(conversationId);
       return { deleted: true };
+    },
+    markConversationOpen: async request => {
+      await markConversationOpen(requireNonEmptyString(request.payload, 'conversationId'));
+      return { marked: true };
+    },
+    getHistoryRetention: async () => ({ days: await loadHistoryRetentionDays(api?.storage?.local) }),
+    setHistoryRetention: async request => {
+      const days = await saveHistoryRetentionDays(api?.storage?.local, (request.payload as { days?: unknown } | undefined)?.days);
+      await runHistoryCleanup({ force: true });
+      return { days };
     },
     listSavedAnswers: async request => {
       const limit = clampLimit(request.payload, 50, 100);

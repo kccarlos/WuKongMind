@@ -4,6 +4,7 @@
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
 import type { BackupPayload } from '@/services/storage/backup';
+import { HISTORY_RETENTION_OPTIONS, normalizeHistoryRetentionDays } from '@/services/storage/conversation-retention';
 import { t } from '@/shared/locales/i18n';
 import type { PublicConfigSnapshot } from '@/shared/types';
 import { type SettingsContext, type SettingsSectionHandle, triggerJsonDownload } from '../types';
@@ -28,6 +29,36 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
   const noticeEl = doc.createElement('p');
   noticeEl.className = 'wk-banner wk-banner-info';
   section.appendChild(noticeEl);
+
+  // History retention: how long History keeps conversations that are not kept.
+  const retentionField = doc.createElement('div');
+  retentionField.className = 'wk-field';
+  const retentionLabel = doc.createElement('label');
+  retentionLabel.className = 'wk-field-label';
+  retentionLabel.htmlFor = 'wk-history-retention';
+  const retentionSelect = doc.createElement('select');
+  retentionSelect.id = 'wk-history-retention';
+  retentionSelect.name = 'historyRetentionDays';
+  retentionSelect.className = 'wk-select';
+  retentionSelect.dataset.testid = 'history-retention-select';
+  retentionSelect.setAttribute('aria-describedby', 'wk-history-retention-hint');
+  const retentionOptions = HISTORY_RETENTION_OPTIONS.map(days => {
+    const option = doc.createElement('option');
+    option.value = String(days);
+    return option;
+  });
+  retentionSelect.append(...retentionOptions);
+  const retentionHint = doc.createElement('p');
+  retentionHint.id = 'wk-history-retention-hint';
+  retentionHint.className = 'wk-field-hint';
+  retentionField.append(retentionLabel, retentionSelect, retentionHint);
+  section.appendChild(retentionField);
+  retentionSelect.addEventListener('change', () => {
+    void (async () => {
+      // Per device: stored locally, not synced and not in backups.
+      await ctx.sendMessage('setHistoryRetention', { days: normalizeHistoryRetentionDays(Number(retentionSelect.value)) });
+    })();
+  });
 
   // Include secrets opt-in checkbox (DEFAULT unchecked = false)
   const secretsRow = doc.createElement('div');
@@ -174,10 +205,19 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
     includeSecretsLabel.textContent = t('settings.sync.includeSecrets');
     exportBtn.textContent = t('settings.sync.exportJson');
     importLabel.textContent = t('settings.sync.importJson');
+    retentionLabel.textContent = t('settings.sync.historyRetention');
+    retentionHint.textContent = t('settings.sync.historyRetentionHint');
+    for (const option of retentionOptions) {
+      option.textContent =
+        option.value === '0' ? t('settings.sync.historyRetentionForever') : t(`settings.sync.historyRetention${option.value}`);
+    }
   };
 
   const hydrate = (_config: PublicConfigSnapshot): void => {
-    // Controls do not require per-hydration value resets beyond initial state.
+    void (async () => {
+      const res = await ctx.sendMessage<{ days: number }>('getHistoryRetention');
+      retentionSelect.value = String(normalizeHistoryRetentionDays(res.success ? res.data?.days : undefined));
+    })();
   };
 
   updateLabels();
