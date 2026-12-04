@@ -207,6 +207,28 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(`${opened.result.content}\n${opened.result.summary}`).not.toContain('tok-abcdef');
   });
 
+  it('refuses to navigate or open a URL holding a value hidden from the model, pointing to the link ref instead', async () => {
+    const update = vi.fn(async () => ({ id: 10, status: 'complete' }));
+    const create = vi.fn(async () => ({ id: 12 }));
+    const chromeApi: ChromeToolsApi = {
+      tabs: { get: vi.fn(async () => ({ id: 10, url: 'https://example.com/start' })), update, create, query: vi.fn(async () => []) }
+    };
+    const h = await createTestHarness({ chrome: chromeApi, confirmBeforeWrites: false });
+    cleanups.push(h.cleanup);
+    const expected =
+      "That URL contains a value hidden from you ([REDACTED]). Click the link by its ref from read_page mode 'interactive' instead.";
+    for (const url of ['https://example.com/cb?code=[REDACTED]', 'https://example.com/cb?code=%5BREDACTED%5D']) {
+      const nav = await h.registry.dispatch(makeCall('navigate', { url, wait: 'none' }), h.ctx);
+      expect(nav.result.isError).toBe(true);
+      expect(nav.result.content).toContain(expected);
+      const open = await h.registry.dispatch(makeCall('tabs', { action: 'open', url }), h.ctx);
+      expect(open.result.isError).toBe(true);
+      expect(open.result.content).toContain(expected);
+    }
+    expect(update).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('reload_page reloads tab and includes saved scripts re-injection note', async () => {
     const reload = vi.fn(async () => undefined);
     const chromeApi: ChromeToolsApi = {

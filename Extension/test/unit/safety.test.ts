@@ -372,6 +372,13 @@ describe('Audit Log (safety/audit.ts)', () => {
 });
 
 describe('redactEmbeddedUrls: every URL in a tool result', () => {
+  it('keeps punctuation that ends a sentence or a bracket outside the redacted URL', () => {
+    expect(redactEmbeddedUrls('See (https://a.example/t?code=1).')).toBe('See (https://a.example/t?code=[REDACTED]).');
+    expect(redactEmbeddedUrls('Go to https://a.example/t?code=1, then [https://a.example/u?token=2]!')).toBe(
+      'Go to https://a.example/t?code=[REDACTED], then [https://a.example/u?token=[REDACTED]]!'
+    );
+  });
+
   it('redacts passwords and codes in URL headers, receipt lines and JSON fields, keeping other query values', () => {
     const text = [
       'URL: https://bank.example/otp?user=dana&pw=S3cret-Hunter2%21&lang=en',
@@ -417,6 +424,40 @@ describe('sensitive query keys are matched after normalising the name', () => {
     expect(redactUrlQuerySecrets('https://a.example/f?user%5Bpassword%5D=hunter2')).not.toContain('hunter2');
     expect(redactUrlQuerySecrets('https://a.example/cb#%63ode=481516&view=1')).not.toContain('481516');
     expect(redactUrlQuerySecrets('https://a.example/cb#%63ode=481516&view=1')).toContain('view=1');
+  });
+
+  it.each([
+    'country_code',
+    'zip_code',
+    'promo_code',
+    'us_state',
+    'sort_key',
+    'pageToken',
+    'nextPageToken',
+    'page_token',
+    'continuation-token',
+    'cursor_token',
+    'footprint',
+    'tokenizer'
+  ])('keeps the ordinary key %s (filters and next-page links)', key => {
+    expect(redactUrlQuerySecrets(`https://a.example/s?${key}=abc123`)).toBe(`https://a.example/s?${key}=abc123`);
+  });
+
+  it.each([
+    'code',
+    'state',
+    'key',
+    'pin',
+    'oauth_state',
+    'client_key',
+    'reset_code',
+    'magic_code',
+    'confirm_pin',
+    'accessToken',
+    'csrftoken',
+    'otp'
+  ])('still redacts %s', key => {
+    expect(redactUrlQuerySecrets(`https://a.example/cb?${key}=abc123`)).not.toContain('abc123');
   });
 
   it('keeps ordinary keys that merely contain a short sensitive word', () => {

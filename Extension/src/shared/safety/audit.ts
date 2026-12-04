@@ -48,8 +48,26 @@ const PARTIAL_URL_SECRET_PARAM = new RegExp(`([?&#](?:${SENSITIVE_QUERY_KEY_LIST
 const PARTIAL_URL_USERINFO = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
-// Words that make any key sensitive wherever they appear in it (j_password, otp_code, access-token, newPasswd).
-const SENSITIVE_KEY_STEMS = /password|passwd|pwd|passcode|otp|token|secret/;
+// Stems that make any key sensitive wherever they appear in it (j_password, newPasswd, client_secret).
+const SENSITIVE_KEY_STEMS = /password|passwd|pwd|passcode|secret/;
+// Next-page cursors (pageToken, next_page_token): ordinary links the model must be able to follow.
+const PAGINATION_TOKEN = /^(?:(?:next|prev|previous)[_-]?)?(?:page|continuation|cursor)[_-]?token$|^(?:next|prev)[_-]?token$/;
+// Words that are secret only beside an auth word (oauth_state, reset_code), or alone: country_code and sort_key stay.
+const WEAK_KEY_PARTS = new Set(['code', 'state', 'key', 'pin']);
+const AUTH_KEY_PARTS = new Set([
+  'auth',
+  'oauth',
+  'access',
+  'api',
+  'client',
+  'verify',
+  'verification',
+  'reset',
+  'login',
+  'otp',
+  'magic',
+  'confirm'
+]);
 
 function decodeKey(key: string): string {
   try {
@@ -60,16 +78,29 @@ function decodeKey(key: string): string {
 }
 
 /**
- * Whether a query or fragment key names a secret: decoded and lower-cased, it holds a sensitive stem, or one of its
- * parts split on `_ - . [ ]` is a sensitive key (user[password], verification_code, session.id). Short words count
- * only as whole parts, so `spinner` and `compass` stay.
+ * Whether a query or fragment key names a secret. Decoded, camelCase split and lower-cased: a sensitive stem anywhere
+ * (password, secret), a name ending in token (csrftoken, accessToken) unless it is a next-page cursor, an exact sensitive
+ * key, or a part split on `_ - . [ ]` that is a sensitive key (user[password], otp_code, session.id). code, state, key and
+ * pin count as parts only beside an auth word (verification_code, api.key), so shop filters keep working.
  */
 export function isSensitiveQueryKey(rawKey: string): boolean {
-  const key = decodeKey(rawKey).toLowerCase().trim();
-  if (SENSITIVE_QUERY_KEYS.has(key) || SENSITIVE_KEY_STEMS.test(key)) {
+  const decoded = decodeKey(rawKey).trim();
+  const key = decoded.toLowerCase();
+  if (PAGINATION_TOKEN.test(key)) {
+    return false;
+  }
+  if (SENSITIVE_QUERY_KEYS.has(key) || SENSITIVE_KEY_STEMS.test(key) || /token$/.test(key)) {
     return true;
   }
-  return key.split(/[_\-.[\]\s]+/).some(part => part !== '' && SENSITIVE_QUERY_KEYS.has(part));
+  const parts = decoded
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[_\-.[\]\s]+/)
+    .filter(Boolean);
+  if (parts.some(part => SENSITIVE_QUERY_KEYS.has(part) && !WEAK_KEY_PARTS.has(part))) {
+    return true;
+  }
+  return parts.some(part => WEAK_KEY_PARTS.has(part)) && parts.some(part => AUTH_KEY_PARTS.has(part));
 }
 
 // A fragment written as key=value pairs (OAuth implicit returns): each sensitive value is redacted.
@@ -170,7 +201,11 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
  * sent with GET, a magic link or an OAuth return puts them there. Page text outside URLs is left alone.
  */
 export function redactEmbeddedUrls(text: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
-  return text.replace(EMBEDDED_URL_PATTERN, url => redactUrlQuerySecrets(url, secrets, cookies));
+  // Sentence and bracket punctuation after a URL is not part of it: `(https://a/t?code=1).` keeps its `).`.
+  return text.replace(EMBEDDED_URL_PATTERN, match => {
+    const url = match.replace(/[.,;:!?)\]]+$/, '');
+    return `${redactUrlQuerySecrets(url, secrets, cookies)}${match.slice(url.length)}`;
+  });
 }
 
 export function redactAuditText(text: string, options?: { secrets?: readonly string[]; cookies?: readonly KnownCookie[] }): string {
