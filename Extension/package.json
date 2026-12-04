@@ -17,7 +17,11 @@
     "test:unit": "vitest run",
     "test:e2e": "pnpm build && playwright test",
     "test:e2e:smoke": "pnpm build && playwright test --project=smoke",
-    "check": "biome check . && pnpm typecheck && pnpm test:unit"
+    "check": "biome check . && pnpm typecheck && pnpm test:unit",
+    "bench:replay": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts replay",
+    "bench:live": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts live",
+    "bench:agent": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts agent",
+    "bench:compare": "node --disable-warning=ExperimentalWarning test/bench/cli.ts compare"
   },
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.21.0",
