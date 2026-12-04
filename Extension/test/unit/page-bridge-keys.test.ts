@@ -273,6 +273,19 @@ describe('press_key Enter: the real description feeds Your step', () => {
     }
   });
 
+  it('covers the cases A3 reuses: long action, 30 fields, textarea, editor and no submit button', () => {
+    const fields = Array.from({ length: 30 }, (_, i) => `<label>Shipping field ${i}<input id="ship${i}" name="ship${i}"></label>`).join('');
+    document.body.innerHTML =
+      `<form action="https://id.example.com/login/continue?state=${'x'.repeat(1500)}"><input id="email" type="email" aria-label="Email"><input type="password" aria-label="Password"><button>Sign in</button></form>`
+      + `<form action="/ship">${fields}<input autocomplete="cc-number" aria-label="Number"><button>Continue</button></form>`
+      + '<form><textarea id="ta" aria-label="Note"></textarea><input type="password" aria-label="Password"><button>Save</button></form>'
+      + '<form><div id="editor" contenteditable="true" aria-label="Message"></div><input autocomplete="cc-csc" aria-label="Code"><button>Send</button></form>'
+      + '<form><input id="user" aria-label="User"><input type="password" aria-label="Password"></form>';
+    for (const id of ['email', 'ship0', 'ta', 'editor', 'user']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+  });
+
   it('a plain search form stays a write', () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');
