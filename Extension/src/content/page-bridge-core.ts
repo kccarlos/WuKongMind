@@ -1569,6 +1569,14 @@ async function watchReaction(
     const host = node.nodeType === 1 ? (node as Element) : node.parentElement;
     return host?.isConnected && !hasHiddenAncestorOrSelf(host, win) ? extractVisibleText(host, win, 200_000) : '';
   };
+  // Each added subtree once: duplicates and nodes inside another added node are not read again.
+  const addedRoots = (): Node[] => {
+    const seen = new Set(added);
+    return [...seen].filter(node => {
+      for (let up = node.parentNode; up; up = up.parentNode) if (seen.has(up)) return false;
+      return true;
+    });
+  };
   const missing = (): Array<keyof ClickExpect> => {
     const text = doc.body ? extractVisibleText(doc.body, win, 200_000) : '';
     const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
@@ -1576,7 +1584,7 @@ async function watchReaction(
       ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
       ...(expect.text_appears
       && !text.includes(expect.text_appears)
-      && !added.some(node => shownText(node).includes(expect.text_appears ?? ''))
+      && !addedRoots().some(node => shownText(node).includes(expect.text_appears ?? ''))
         ? (['text_appears'] as const)
         : []),
       ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])

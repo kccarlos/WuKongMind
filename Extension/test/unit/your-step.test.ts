@@ -387,6 +387,15 @@ describe('click: look-alike letters in every pay word', () => {
       expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
     }
   );
+  // A Hangul filler draws as a space: it separates words (the page bridge passes U+3164 as U+1160 after NFKD).
+  it.each(['Pay\u3164now', 'Order\u3164now', 'Pay\u1160now', 'Order\u1160now', 'Рау\u1160now'])(
+    'the filler-separated label %s is a payment step for click and press_key',
+    label => {
+      for (const tool of ['click', 'press_key']) {
+        expect(yourStepOf(tool, { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
+      }
+    }
+  );
   // Real Cyrillic and Greek words are folded only when every letter has a Latin look-alike, so they stay themselves.
   it.each(['Открыть в браузере', 'Раунд 2', 'Ежедневный раунд', 'ΡΑΥΔΙ'])('the real word %s is not a payment step', label => {
     expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBeUndefined();

@@ -362,8 +362,11 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     // NFKC recomposes Hangul the page bridge decomposed (NFKD). Look-alike letters are folded to Latin only in words
     // that contain a Latin letter or are made only of look-alikes, so real Cyrillic or Greek words stay themselves; the
     // raw text is judged too.
-    // Characters that draw nothing (Hangul fillers and other default-ignorables) are dropped first.
-    const raw = (context.target ?? '').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+    // Hangul fillers draw as a blank and so separate words; other default-ignorables (zero-width) draw nothing.
+    const raw = (context.target ?? '')
+      .normalize('NFKC')
+      .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
     const target = `${raw} ${raw
       .split(/([\s\p{P}]+)/u)
       .map(foldLookalikes)
