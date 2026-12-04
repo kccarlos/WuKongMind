@@ -52,6 +52,7 @@ export function mountPageCard(container: HTMLElement, callbacks: SuggestionRowCa
       const note = el('p', 'wk-type-footnote wk-muted wk-page-card-note');
       note.textContent = t('sidepanel.pageCard.note');
       container.replaceChildren(kind, title, actions, note);
+      container.removeAttribute('aria-busy');
     }
   };
 }
