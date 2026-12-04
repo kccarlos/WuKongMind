@@ -639,9 +639,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       .taskId;
     let question = '';
     const renderedTaskIds = new Set<string>();
+    // A question whose run has started shows once, as that run card's title; notices between them go inside the card.
+    const foldedQuestionIds = new Set<string>();
+    turns.forEach((turn, i) => {
+      const next = turns.slice(i + 1).find(item => item.kind !== 'notice');
+      if (turn.kind === 'user' && next?.kind === 'task') foldedQuestionIds.add(turn.id);
+    });
+    let cardNotices: DocumentFragment | null = null;
     for (const turn of turns) {
       if (turn.kind === 'user') {
         question = turn.text ?? '';
+        if (foldedQuestionIds.has(turn.id)) {
+          cardNotices = doc.createDocumentFragment();
+          continue;
+        }
         const bubble = doc.createElement('div');
         bubble.className = 'wk-user-bubble';
         bubble.textContent = turn.text ?? '';
@@ -663,7 +674,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         notice.className = 'wk-banner';
         notice.setAttribute('data-testid', 'run-notice');
         notice.textContent = turn.text ?? '';
-        frag.appendChild(enterOnce(notice, turn.id));
+        (cardNotices ?? frag).append(enterOnce(notice, turn.id));
         continue;
       }
 
@@ -697,6 +708,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           doc
         );
         question = '';
+        if (cardNotices) taskWrap.firstElementChild?.after(cardNotices);
+        cardNotices = null;
         taskWrap.classList.add('wk-task-turn');
         taskWrap.dataset.taskId = task.id;
 

@@ -71,8 +71,9 @@ test.describe('F27 — @ picks other tabs as context', () => {
       expect(sent).toContain('untrusted_web_content');
       await expect(seals).toHaveCount(0);
       // History names the tab and never shows its raw text.
-      await expect(sp.locator('.wk-user-bubble').first()).toContainText('@WukongMind Mock');
-      await expect(sp.locator('.wk-user-bubble').first()).not.toContainText(ARTICLE_TEXT);
+      // The question is the run card's title while live; History reopens it as a message bubble.
+      await expect(sp.locator('.wk-run-card-title').first()).toContainText('@WukongMind Mock');
+      await expect(sp.locator('.wk-run-card-title').first()).not.toContainText(ARTICLE_TEXT);
       // Reopening the conversation from History shows the same: seal names, no raw tab block.
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       await ui.historyBtn.click();
