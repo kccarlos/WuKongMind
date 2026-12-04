@@ -1,0 +1,221 @@
+// @vitest-environment happy-dom
+
+// type on refs (design-chrome-extension.md section A): the click checks first (plus read-only), the native value
+// setter so React-style value trackers see the change, contenteditable with a read-back check and the execCommand
+// fallback, Enter for submit, and receipts that never echo a private field's value.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+
+const BOX = { left: 10, top: 20, width: 200, height: 30 };
+
+function makeActionable(el: Element): void {
+  vi.spyOn(el, 'getBoundingClientRect').mockImplementation(
+    () => ({ ...BOX, x: BOX.left, y: BOX.top, right: 210, bottom: 50, toJSON: () => BOX }) as DOMRect
+  );
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: vi.fn(() => el) });
+}
+
+async function prepare(selector: string): Promise<{ ref: number; scope: string; target: string; el: HTMLElement }> {
+  const el = document.querySelector(selector) as HTMLElement;
+  const read = readPage({ mode: 'interactive' }, document);
+  const id = el.id;
+  const line = read.content.split('\n').find(l => l.includes(`id="${id}"`));
+  const ref = Number(line?.match(/\[(\d+)\]/)?.[1]);
+  if (!ref) {
+    throw new Error(`No ref for #${id} in:\n${read.content}`);
+  }
+  const scope = read.refScope ?? '';
+  const described = (await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope } }, document)) as {
+    data: string;
+  };
+  makeActionable(el);
+  return { ref, scope, target: described.data, el };
+}
+
+type Reply = { success: true; data: Record<string, unknown> } | { success: false; error: string; code: string };
+
+function send(action: 'pageBridge.type', payload: Record<string, unknown>): Promise<Reply> {
+  return handlePageBridgeMessage({ action, payload } as never, document) as Promise<Reply>;
+}
+
+function record(el: Element, types: string[]): string[] {
+  const seen: string[] = [];
+  for (const type of types) {
+    el.addEventListener(type, event => seen.push(`${type}${(event as KeyboardEvent).key ? `:${(event as KeyboardEvent).key}` : ''}`));
+  }
+  return seen;
+}
+
+// React keeps the last value it saw in a tracker on the node and fires onChange only when the node's value differs
+// from it on an input event. Setting `el.value` goes through the tracker, so React would see no change.
+function reactControlled(input: HTMLInputElement): { changes: string[] } {
+  const proto = Object.getPrototypeOf(input) as object;
+  const native = Object.getOwnPropertyDescriptor(proto, 'value') as PropertyDescriptor;
+  let tracked = input.value;
+  Object.defineProperty(input, 'value', {
+    configurable: true,
+    get: () => native.get?.call(input),
+    set: (v: string) => {
+      tracked = v;
+      native.set?.call(input, v);
+    }
+  });
+  const changes: string[] = [];
+  input.addEventListener('input', () => {
+    const now = native.get?.call(input) as string;
+    if (now !== tracked) {
+      tracked = now;
+      changes.push(now);
+    }
+  });
+  return { changes };
+}
+
+describe('type on a ref', () => {
+  beforeEach(() => {
+    document.body.replaceChildren();
+    resetPageBridgeState(document);
+  });
+
+  afterEach(() => {
+    resetPageBridgeState(document);
+    vi.restoreAllMocks();
+  });
+
+  it('sets the value through the native setter so a React-controlled input sees the change, then fires input and change', async () => {
+    document.body.innerHTML = '<input id="q" type="search" name="q" aria-label="Search">';
+    const { el, ...prepared } = await prepare('#q');
+    const react = reactControlled(el as HTMLInputElement);
+    const seen = record(el, ['focus', 'beforeinput', 'input', 'change']);
+
+    const res = await send('pageBridge.type', { ...prepared, text: 'rust async' });
+
+    expect(res.success).toBe(true);
+    expect((el as HTMLInputElement).value).toBe('rust async');
+    expect(react.changes).toEqual(['rust async']);
+    expect(seen).toEqual(['focus', 'beforeinput', 'input', 'change']);
+    expect(document.activeElement).toBe(el);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, matches: true, submitted: false });
+    expect(JSON.stringify(res)).not.toContain('rust async');
+  });
+
+  it('appends by default and replaces with clear: true', async () => {
+    document.body.innerHTML = '<textarea id="note" name="note">Hello</textarea>';
+    const prepared = await prepare('#note');
+    await send('pageBridge.type', { ...prepared, el: undefined, text: ' world' });
+    expect((prepared.el as HTMLTextAreaElement).value).toBe('Hello world');
+    await send('pageBridge.type', { ...prepared, el: undefined, text: 'Fresh', clear: true });
+    expect((prepared.el as HTMLTextAreaElement).value).toBe('Fresh');
+  });
+
+  it('reports the read-back mismatch (non-sensitive) when the page rewrites the value', async () => {
+    document.body.innerHTML = '<input id="phone" name="phone">';
+    const { el, ...prepared } = await prepare('#phone');
+    el.addEventListener('input', () => {
+      (el as HTMLInputElement).value = '(555) 0100';
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: '5550100' });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ matches: false, readBack: '(555) 0100' });
+  });
+
+  it('presses Enter after typing with submit: true and submits the form as a real Enter does', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q');
+    const seen = record(el, ['keydown', 'keypress', 'keyup']);
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    expect(seen).toEqual(['keydown:Enter', 'keypress:Enter', 'keyup:Enter']);
+    expect(submits).toBe(1);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: true });
+  });
+
+  it('does not submit when the page handles Enter itself', async () => {
+    document.body.innerHTML = '<form id="f"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q');
+    el.addEventListener('keydown', event => event.preventDefault());
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    expect((el as HTMLInputElement).value).toBe('cats');
+    expect(submits).toBe(0);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
+  });
+
+  describe('contenteditable', () => {
+    it('lets an editor that handles beforeinput insert the text, then verifies it by reading back', async () => {
+      document.body.innerHTML = '<div id="ed" contenteditable="true" role="textbox" aria-label="Message"></div>';
+      const { el, ...prepared } = await prepare('#ed');
+      el.addEventListener('beforeinput', event => {
+        event.preventDefault();
+        el.textContent = `${el.textContent ?? ''}${(event as InputEvent).data ?? ''}`;
+      });
+      const inputs = record(el, ['input']);
+      const res = await send('pageBridge.type', { ...prepared, text: 'Hi there' });
+      expect(el.textContent).toBe('Hi there');
+      expect(inputs).toEqual(['input']);
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ matches: true });
+    });
+
+    it('falls back to execCommand insertText when synthetic beforeinput inserts nothing', async () => {
+      document.body.innerHTML = '<div id="ed" contenteditable="true" aria-label="Message">Old</div>';
+      const { el, ...prepared } = await prepare('#ed');
+      const exec = vi.fn((_cmd: string, _ui: boolean, value: string) => {
+        el.textContent = value;
+        return true;
+      });
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: exec });
+      const res = await send('pageBridge.type', { ...prepared, text: 'New', clear: true });
+      expect(exec).toHaveBeenCalledWith('insertText', false, 'New');
+      expect(el.textContent).toBe('New');
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ matches: true });
+    });
+  });
+
+  describe('fails closed before typing', () => {
+    it.each([
+      ['a read-only input', '<input id="x" name="x" readonly>', 'NOT_ENABLED', 'enabled'],
+      ['a disabled input', '<input id="x" name="x" disabled>', 'NOT_ENABLED', 'enabled'],
+      ['a button, which is not a text field', '<button id="x">Go</button>', 'NOT_ENABLED', 'enabled']
+    ])('%s', async (_label, html, code, check) => {
+      document.body.innerHTML = html;
+      const { el, ...prepared } = await prepare('#x');
+      const seen = record(el, ['focus', 'input', 'change']);
+      const res = await send('pageBridge.type', { ...prepared, text: 'x' });
+      expect(res).toMatchObject({ success: false, code });
+      expect((res as { error: string }).error).toContain(`'${check}'`);
+      expect((res as { error: string }).error).toMatch(/nothing was typed/i);
+      expect(seen).toHaveLength(0);
+    });
+
+    it('a password field is never typed into, even if the background check missed it', async () => {
+      document.body.innerHTML = '<label for="pw">Password</label><input id="pw" name="p1">';
+      const { el, ...prepared } = await prepare('#pw');
+      const res = await send('pageBridge.type', { ...prepared, text: 'hunter2' });
+      expect(res).toMatchObject({ success: false, code: 'SENSITIVE_FIELD' });
+      expect((el as HTMLInputElement).value).toBe('');
+      expect(JSON.stringify(res)).not.toContain('hunter2');
+    });
+
+    it('TARGET_CHANGED when the element is not what the safety check judged', async () => {
+      document.body.innerHTML = '<input id="q" name="q">';
+      const { el, ...prepared } = await prepare('#q');
+      const res = await send('pageBridge.type', { ...prepared, target: '', text: 'x' });
+      expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+      expect((el as HTMLInputElement).value).toBe('');
+    });
+  });
+
+  it('describes a field with its label text, so the permission check sees a labelled password field', async () => {
+    document.body.innerHTML = '<label for="pw">Password</label><input id="pw" name="p1">';
+    const { target } = await prepare('#pw');
+    expect(target).toContain('Password');
+  });
+});

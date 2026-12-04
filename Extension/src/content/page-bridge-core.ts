@@ -16,6 +16,8 @@ import type {
   ReadPageMode,
   ReadPageRequest,
   ReadPageResult,
+  TypeRequest,
+  TypeResult,
   WaitForRequest,
   WaitForResult,
   WaitForState
@@ -47,7 +49,8 @@ export type PageBridgeErrorCode =
   | 'internalError'
   | 'STALE_REF'
   | 'UNKNOWN_REF'
-  | ClickRefusal;
+  | ClickRefusal
+  | 'SENSITIVE_FIELD';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode;
@@ -1122,11 +1125,12 @@ const CLICK_CHECK_CODES: Readonly<Record<ClickCheck, PageBridgeErrorCode>> = {
 };
 type ClickPoint = { x: number; y: number; hit: Element };
 
-/** The element as the Your step check judges it: tag, type, name, autocomplete, labels, value, form action and text. */
+/** The element as the Your step check judges it: tag, type, name, autocomplete, value, labels, form action and text. */
 export function describeClickTarget(el: Element): string {
   const attrs = ['type', 'name', 'id', 'autocomplete', 'role', 'aria-label', 'title', 'value', 'placeholder'];
   const form = el.closest('form')?.getAttribute('action') ?? '';
-  const parts = [el.tagName.toLowerCase(), ...attrs.map(name => el.getAttribute(name) ?? ''), form, el.textContent ?? ''];
+  const labels = Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
+  const parts = [el.tagName.toLowerCase(), ...attrs.map(name => el.getAttribute(name) ?? ''), ...labels, form, el.textContent ?? ''];
   return collapseSpaces(parts.join(' ')).slice(0, 300);
 }
 
@@ -1184,27 +1188,49 @@ function dispatchPointerSequence(el: Element, { x, y, hit }: ClickPoint): Elemen
   return focused;
 }
 
-/** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
-export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
+type ActionWords = { noun: string; past: string };
+const CLICK_WORDS: ActionWords = { noun: 'Click', past: 'clicked' };
+
+function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
+  return (
+    el.tagName === 'TEXTAREA'
+    || (el.tagName === 'INPUT'
+      && !/^(button|submit|reset|image|checkbox|radio|file|range|color|hidden)$/i.test((el as HTMLInputElement).type))
+  );
+}
+
+// The ref's element once it is still the judged target and every check passes (`editable`: also a writable text
+// field). Retries checks only before anything is sent.
+async function actionableRef(request: ClickRequest, doc: Document, words: ActionWords, editable = false) {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   if (describeClickTarget(el) !== request.target) {
     throw new PageBridgeError(
       'TARGET_CHANGED',
-      `Ref ${String(request.ref)} changed since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
+      `Ref ${String(request.ref)} changed since it was checked. Nothing was ${words.past}; call read_page with mode 'interactive' again.`
     );
   }
-  let checked = await checkClickable(el, doc);
+  const check = async (): Promise<ClickPoint | [ClickCheck, string]> => {
+    const checked = await checkClickable(el, doc);
+    const writable = isTextField(el) ? !el.readOnly : (el as HTMLElement).isContentEditable;
+    return editable && !Array.isArray(checked) && !writable ? ['enabled', 'it is read-only or not a text field'] : checked;
+  };
+  let checked = await check();
   for (let attempt = 1; attempt < CLICK_ATTEMPTS && Array.isArray(checked); attempt += 1) {
     await nextFrame(doc.defaultView);
-    checked = await checkClickable(el, doc);
+    checked = await check();
   }
   if (Array.isArray(checked)) {
-    const [check, detail] = checked;
+    const [failed, detail] = checked;
     throw new PageBridgeError(
-      CLICK_CHECK_CODES[check],
-      `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
+      CLICK_CHECK_CODES[failed],
+      `${words.noun} not sent: the '${failed}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
     );
   }
+  return { el, point: checked };
+}
+
+// Watches for navigation, DOM changes and focus moving off `focused` from now on.
+function watchReaction(doc: Document) {
   const win = doc.defaultView;
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
@@ -1213,6 +1239,32 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     mutated = true;
   });
   observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const reacted = (focused: Element | null): ClickResult['reacted'] => {
+    mutated = mutated || observer.takeRecords().length > 0;
+    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+  };
+  // Waits up to CLICK_REACT_MS for a reaction, then stops watching.
+  const settle = async (focused: Element | null): Promise<ClickResult['reacted']> => {
+    const deadline = Date.now() + CLICK_REACT_MS;
+    while (Date.now() < deadline && reacted(focused) === 'none') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const result = reacted(focused);
+    observer.disconnect();
+    return result;
+  };
+  const forget = (): void => {
+    observer.takeRecords();
+    mutated = false;
+  };
+  return { href, reacted, settle, forget, observer };
+}
+
+/** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
+export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
+  const { el, point: checked } = await actionableRef(request, doc, CLICK_WORDS);
+  const win = doc.defaultView;
+  const { href, reacted: reactedSince, observer } = watchReaction(doc);
   const focused = dispatchPointerSequence(el, checked);
   const expect: ClickExpect = request.expect ?? {};
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
@@ -1225,10 +1277,7 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
     ];
   };
-  const reacted = (): ClickResult['reacted'] => {
-    mutated = mutated || observer.takeRecords().length > 0;
-    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
-  };
+  const reacted = (): ClickResult['reacted'] => reactedSince(focused);
   const deadline = Date.now() + (hasExpect ? CLICK_EXPECT_MS : CLICK_REACT_MS);
   while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -1240,6 +1289,80 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     return { ...result, reached: miss.length === 0, missing: miss };
   }
   return result;
+}
+
+function inputEvent(type: 'beforeinput' | 'input', data: string): Event {
+  const init = { bubbles: true, cancelable: type === 'beforeinput', composed: true, inputType: 'insertText', data };
+  return typeof InputEvent === 'function' ? new InputEvent(type, init) : new Event(type, init);
+}
+
+// Enter as keydown, keypress and keyup; if the page lets keydown through, a field in a form submits as a real Enter does.
+// shortcut: synthetic keys are untrusted, so pages that check isTrusted ignore them; upgrade with Precise input (section A).
+function pressEnter(el: Element): boolean {
+  const init = { bubbles: true, cancelable: true, composed: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 };
+  const allowed = el.dispatchEvent(new KeyboardEvent('keydown', init));
+  if (allowed) {
+    el.dispatchEvent(new KeyboardEvent('keypress', { ...init, charCode: 13 }));
+  }
+  el.dispatchEvent(new KeyboardEvent('keyup', init));
+  const form = el.tagName === 'INPUT' ? (el as HTMLInputElement).form : null;
+  if (allowed && form) {
+    form.requestSubmit();
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Types into a text field or contenteditable ref once the click checks pass and it is writable. Inputs and textareas
+ * get the value through the native setter (React and Vue then see the change); contenteditable gets a synthetic
+ * beforeinput for editors that insert themselves, then execCommand('insertText'). Never types into a sensitive field.
+ */
+export async function typeRef(request: TypeRequest, doc: Document = document): Promise<TypeResult> {
+  const text = request.text;
+  if (typeof text !== 'string') {
+    throw new PageBridgeError('invalidArguments', 'type needs text.');
+  }
+  const { el } = await actionableRef(request, doc, { noun: 'Typing', past: 'typed' }, true);
+  if (isSensitiveField(el)) {
+    throw new PageBridgeError(
+      'SENSITIVE_FIELD',
+      'This is a password, code, card or other private field: the user fills it in. Nothing was typed.'
+    );
+  }
+  const watch = watchReaction(doc);
+  (el as HTMLElement).focus?.({ preventScroll: true });
+  const field = isTextField(el) ? el : null;
+  const current = (): string => (field ? field.value : (el.textContent ?? ''));
+  // Editors add their own spacing and line breaks, so editable text is compared without whitespace.
+  const norm = (value: string): string => (field ? value : value.replace(/\s+/g, ''));
+  const expected = request.clear ? text : current() + text;
+  const holds = (): boolean => norm(current()) === norm(expected);
+  if (field) {
+    if (field.dispatchEvent(inputEvent('beforeinput', text))) {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, expected);
+      field.dispatchEvent(inputEvent('input', text));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  } else {
+    const selection = doc.getSelection?.();
+    selection?.selectAllChildren(el);
+    if (!request.clear) {
+      selection?.collapseToEnd();
+    }
+    el.dispatchEvent(inputEvent('beforeinput', text));
+    if (holds()) {
+      el.dispatchEvent(inputEvent('input', text));
+    } else {
+      doc.execCommand?.('insertText', false, text);
+    }
+    // The edit's own mutations are not the page reacting.
+    watch.forget();
+  }
+  const submitted = request.submit === true && pressEnter(el);
+  const reacted = await watch.settle(el);
+  const matches = holds();
+  return { dispatched: true, reacted, matches, ...(matches ? {} : { readBack: current().slice(0, 80) }), submitted, url: watch.href() };
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
@@ -2135,6 +2258,7 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
+  'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
     const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
     return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);

@@ -185,6 +185,25 @@ export interface ClickResult {
   y: number;
 }
 
+export interface TypeRequest extends Omit<ClickRequest, 'expect'> {
+  text?: unknown;
+  /** Replace what the field holds; otherwise the text is added at the end. */
+  clear?: boolean;
+  /** Press Enter after typing. */
+  submit?: boolean;
+}
+
+export interface TypeResult {
+  dispatched: true;
+  reacted: ClickResult['reacted'];
+  /** The field's value or text read back holds the typed text. */
+  matches: boolean;
+  /** What the field holds, only when it does not match and the field is not sensitive. */
+  readBack?: string;
+  submitted: boolean;
+  url: string;
+}
+
 export interface InjectCssRequest {
   id?: string;
   css?: string;
@@ -272,7 +291,8 @@ export type PageBridgeAction =
   | 'pageBridge.highlightCitation'
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
-  | 'pageBridge.click';
+  | 'pageBridge.click'
+  | 'pageBridge.type';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -288,6 +308,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
   | { action: 'pageBridge.describeRef'; payload: { ref: unknown; scope: string } }
-  | { action: 'pageBridge.click'; payload: ClickRequest };
+  | { action: 'pageBridge.click'; payload: ClickRequest }
+  | { action: 'pageBridge.type'; payload: TypeRequest };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;
