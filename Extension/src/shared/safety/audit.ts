@@ -48,6 +48,42 @@ const PARTIAL_URL_SECRET_PARAM = new RegExp(`([?&#](?:${SENSITIVE_QUERY_KEY_LIST
 const PARTIAL_URL_USERINFO = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
+// Words that make any key sensitive wherever they appear in it (j_password, otp_code, access-token, newPasswd).
+const SENSITIVE_KEY_STEMS = /password|passwd|pwd|passcode|otp|token|secret/;
+
+function decodeKey(key: string): string {
+  try {
+    return decodeURIComponent(key.replace(/\+/g, ' '));
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * Whether a query or fragment key names a secret: decoded and lower-cased, it holds a sensitive stem, or one of its
+ * parts split on `_ - . [ ]` is a sensitive key (user[password], verification_code, session.id). Short words count
+ * only as whole parts, so `spinner` and `compass` stay.
+ */
+export function isSensitiveQueryKey(rawKey: string): boolean {
+  const key = decodeKey(rawKey).toLowerCase().trim();
+  if (SENSITIVE_QUERY_KEYS.has(key) || SENSITIVE_KEY_STEMS.test(key)) {
+    return true;
+  }
+  return key.split(/[_\-.[\]\s]+/).some(part => part !== '' && SENSITIVE_QUERY_KEYS.has(part));
+}
+
+// A fragment written as key=value pairs (OAuth implicit returns): each sensitive value is redacted.
+function redactHashParams(hash: string): string {
+  if (!hash.includes('=')) {
+    return hash;
+  }
+  const body = hash
+    .slice(1)
+    .replace(/(^|[&?])([^&=?]+)=([^&]*)/g, (whole, sep: string, key: string) =>
+      isSensitiveQueryKey(key) ? `${sep}${key}=[REDACTED]` : whole
+    );
+  return `#${body}`;
+}
 
 let fallbackIdCounter = 0;
 
@@ -95,7 +131,7 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
 
       const rewrittenParams: string[] = [];
       for (const [k, v] of parsed.searchParams.entries()) {
-        if (SENSITIVE_QUERY_KEYS.has(k.toLowerCase())) {
+        if (isSensitiveQueryKey(k)) {
           mutated = true;
           rewrittenParams.push(`${encodeURIComponent(k)}=[REDACTED]`);
         } else {
@@ -103,7 +139,7 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
         }
       }
 
-      const redactedHash = parsed.hash ? parsed.hash.replace(PARTIAL_URL_SECRET_PARAM, '$1[REDACTED]') : '';
+      const redactedHash = parsed.hash ? redactHashParams(parsed.hash).replace(PARTIAL_URL_SECRET_PARAM, '$1[REDACTED]') : '';
       if (redactedHash !== parsed.hash) {
         mutated = true;
       }
@@ -128,15 +164,13 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
   return output;
 }
 
-// A line that states the page's address: read_page's `URL:` header, an action receipt's `url:` and `navigating to:`.
-const URL_LINE = /^([ \t]*(?:URL|url|navigating to): )(\S+)/gm;
-
 /**
- * Redacts sensitive query values (codes, tokens, passwords, emails) in the address lines of a tool result, as the page
- * context does for the page URL. A sign-in form sent with GET, a magic link or an OAuth return puts them there.
+ * Redacts sensitive query and fragment values (codes, tokens, passwords, emails) in every URL in a tool result, as the
+ * page context does for the page URL: read_page's URL header, receipts, navigate and tabs JSON, summaries. A sign-in form
+ * sent with GET, a magic link or an OAuth return puts them there. Page text outside URLs is left alone.
  */
-export function redactUrlLines(text: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
-  return text.replace(URL_LINE, (_, label: string, url: string) => `${label}${redactUrlQuerySecrets(url, secrets, cookies)}`);
+export function redactEmbeddedUrls(text: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
+  return text.replace(EMBEDDED_URL_PATTERN, url => redactUrlQuerySecrets(url, secrets, cookies));
 }
 
 export function redactAuditText(text: string, options?: { secrets?: readonly string[]; cookies?: readonly KnownCookie[] }): string {

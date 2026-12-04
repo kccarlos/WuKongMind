@@ -8,7 +8,7 @@ import type { SiteRegistry } from '@/services/sites/site-registry';
 import type { ConfigStore } from '@/services/storage/config-store';
 import type { WukongDatabase } from '@/services/storage/db';
 import type { WorkspaceStore } from '@/services/storage/workspace-store';
-import { redactUrlLines } from '@/shared/safety/audit';
+import { redactEmbeddedUrls } from '@/shared/safety/audit';
 import {
   buildPageFeedbackNotes,
   comparePageSnapshots,
@@ -829,7 +829,7 @@ export class ToolRegistry {
     }
 
     const scrubText = (text: string): string => {
-      let scrubbed = redactUrlLines(redactSecrets(text, secrets, { scrubPatterns: true }), secrets);
+      let scrubbed = redactEmbeddedUrls(redactSecrets(text, secrets, { scrubPatterns: true }), secrets);
       if (!isCookiesGet && !shareCookieValues && cookies.length > 0) {
         scrubbed = redactCookieValues(scrubbed, cookies, false);
       }

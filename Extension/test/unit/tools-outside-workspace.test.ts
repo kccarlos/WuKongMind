@@ -163,6 +163,50 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(update).toHaveBeenCalledWith(10, { url: 'about:blank' });
   });
 
+  it('redacts passwords and codes in navigate and tabs results before the model sees them', async () => {
+    const tabList: ChromeTabLike[] = [
+      {
+        id: 10,
+        windowId: 1,
+        index: 0,
+        active: true,
+        status: 'complete',
+        title: 'Bank',
+        url: 'https://example.com/otp?user[password]=hunter2'
+      },
+      { id: 11, windowId: 1, index: 1, active: false, status: 'complete', title: 'Other', url: 'https://other.example/cb?code=481516' }
+    ];
+    const chromeApi: ChromeToolsApi = {
+      tabs: {
+        query: vi.fn(async () => [...tabList]),
+        get: vi.fn(async () => ({ id: 10, url: 'https://example.com/dashboard?code=481516', title: 'Dashboard', status: 'complete' })),
+        update: vi.fn(async () => ({ id: 10, status: 'complete' })),
+        create: vi.fn(async (props: chrome.tabs.CreateProperties) => {
+          const next: ChromeTabLike = { id: 12, windowId: 1, index: 2, active: false, status: 'complete', title: 'New', url: props.url };
+          tabList.push(next);
+          return next;
+        })
+      }
+    };
+    const h = await createTestHarness({ chrome: chromeApi, confirmBeforeWrites: false });
+    cleanups.push(h.cleanup);
+
+    const nav = await h.registry.dispatch(makeCall('navigate', { url: 'https://example.com/login?pw=hunter2', wait: 'none' }), h.ctx);
+    expect(nav.result.isError).toBe(false);
+    expect(nav.result.content).toContain('code=[REDACTED]');
+    expect(`${nav.result.content}\n${nav.result.summary}`).not.toMatch(/481516|hunter2/);
+
+    const list = await h.registry.dispatch(makeCall('tabs', { action: 'list' }), h.ctx);
+    expect(list.result.content).not.toMatch(/481516|hunter2/);
+    expect(list.result.content).toContain('[REDACTED]');
+
+    const opened = await h.registry.dispatch(
+      makeCall('tabs', { action: 'open', url: 'https://other.example/reset?token=tok-abcdef' }),
+      h.ctx
+    );
+    expect(`${opened.result.content}\n${opened.result.summary}`).not.toContain('tok-abcdef');
+  });
+
   it('reload_page reloads tab and includes saved scripts re-injection note', async () => {
     const reload = vi.fn(async () => undefined);
     const chromeApi: ChromeToolsApi = {
