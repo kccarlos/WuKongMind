@@ -228,6 +228,11 @@ export function settingsLocators(page: Page) {
   };
 }
 
+/** Picks a provider in Settings by its radio row (the provider select is now only the form's hidden value). */
+export async function chooseProvider(page: Page, providerId: string): Promise<void> {
+  await page.locator(`[data-testid="provider-radio"][data-provider-id="${providerId}"]`).click();
+}
+
 export function onboardingLocators(page: Page) {
   return {
     root: byTestId(page, TEST_IDS.onboardingRoot),

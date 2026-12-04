@@ -11,7 +11,14 @@ import {
   requireUserScriptsEnabled,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
-import { DESIGN_TOKENS, goldRingLocator, onboardingLocators, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import {
+  DESIGN_TOKENS,
+  goldRingLocator,
+  onboardingLocators,
+  chooseProvider,
+  settingsLocators,
+  sidepanelLocators
+} from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -733,7 +740,7 @@ test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer 
         }
       };
 
-      await ui.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       await ui.apiKeyInput.fill(secretKey);
       const baseUrlInput = settings.getByLabel(/base url|endpoint/i).first();
       if (await baseUrlInput.isVisible().catch(() => false)) {

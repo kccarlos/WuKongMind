@@ -26,6 +26,7 @@ import {
   TEST_IDS,
   goldRingLocator,
   micPermissionLocators,
+  chooseProvider,
   settingsLocators,
   sidepanelLocators
 } from '../helpers/selectors';
@@ -548,7 +549,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 3: Voice, WebMCP, Backup, D
       expect(restoredWorkspace.some(f => f.path === 'notes/backup-check.md')).toBe(true);
 
       // Re-enter local secret & consent in Settings so Step 3 runs live.
-      await sUi.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       await sUi.apiKeyInput.fill(secretKey);
       const baseUrlInput = settings.getByLabel(/base url|endpoint/i).first();
       if (await baseUrlInput.isVisible()) {

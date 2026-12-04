@@ -234,6 +234,19 @@ async function stitchScreenshotTiles(
   }
 }
 
+// The reached line when the page unloaded before the receipt: a url_contains-only expectation is judged on the
+// destination URL (as the bridge would have); text and element checks need the new page, so they stay unknown.
+function lostReceiptReached(expect: unknown, url: string): string {
+  if (!expect || typeof expect !== 'object') {
+    return '';
+  }
+  const { url_contains: urlContains, ...rest } = expect as { url_contains?: unknown };
+  const onlyUrl = typeof urlContains === 'string' && urlContains && Object.keys(rest).length === 0;
+  return onlyUrl && url.includes(urlContains)
+    ? '\nreached: yes (the page navigated to a URL containing it)'
+    : '\nreached: unknown; read the page to check';
+}
+
 const NO_REFS_YET =
   "Error: UNKNOWN_REF: there is no interactive read of this tab yet. Call read_page with mode 'interactive' first and use a ref from it.";
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
@@ -442,7 +455,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
       const content = `${format(result)}${next ? `\nnavigating to: ${next}` : ''}`;
       const reacted = (result as Partial<ReactionReceipt>).reacted;
-      const summary = reacted ? `${verb} (${REACTIONS.includes(reacted) ? reacted : 'none'})` : verb;
+      // The step row shows how the page reacted; with no visible reaction just the verb ("Typed (none)" read as nothing typed).
+      const summary = reacted && REACTIONS.includes(reacted) ? `${verb} (${reacted})` : verb;
       return { content, summary, touchedUrls: [result.url, ...(next ? [next] : [])] };
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
@@ -455,7 +469,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         const why = pendingBefore
           ? `the page was already navigating before the ${noun.toLowerCase()}`
           : 'the page navigated away before the receipt came back';
-        const expected = (request.payload as { expect?: unknown } | undefined)?.expect ? '\nreached: unknown; read the page to check' : '';
+        const expected = lostReceiptReached((request.payload as { expect?: unknown } | undefined)?.expect, url);
         const lines = reacts ? `dispatched: unknown\nreacted: unknown (${why})${expected}` : `dispatched: unknown (${why})`;
         return { content: `${lines}\nurl: ${url}`, summary: `${verb} (navigation)`, touchedUrls: url ? [url] : [] };
       }

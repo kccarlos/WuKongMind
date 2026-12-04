@@ -41,7 +41,8 @@ import {
   DEFAULT_SYNC_GENERAL_CONFIG,
   DEFAULT_SYNC_ROLES_CONFIG,
   DEFAULT_SYNC_SAFETY_CONFIG,
-  DEFAULT_SYNC_VOICE_CONFIG
+  DEFAULT_SYNC_VOICE_CONFIG,
+  PROVIDER_IDS
 } from '@/shared/types';
 import type { VoiceRuntimeEvent } from '@/shared/types/voice';
 import { encodeLiveBriefingFrame } from '@/shared/voice';
@@ -173,7 +174,10 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
         notifyModelsDiscovered: () => {},
         getDiscoveredModels: () => [],
         notifyFavoritesChanged: () => {},
-        onLocaleUpdatedLocally: () => {}
+        onLocaleUpdatedLocally: () => {},
+        getUsableProviders: () => PROVIDER_IDS,
+        notifyProvidersChanged: () => {},
+        openProvider: () => {}
       };
 
       const modelsSec = createModelsSection(fakeCtx);

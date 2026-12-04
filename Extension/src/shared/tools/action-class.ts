@@ -434,8 +434,11 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
       target.includes(PRIVATE_FIELD_MARK)
       || isSensitiveFieldText(target.replace(URL_TOKEN, ' '))
       || urls.some(url => PRIVATE_PATH.test(urlPath(url)));
-    const signIn = urls.some(url => LOGIN_URL.test(urlPath(url))) ? 'password' : 'private';
-    const field = isPrivate ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? signIn) : undefined;
+    // The kind the card names: the field's own words first, so an email field in a form posting to /otp is not "the
+    // code"; then a sign-in page or form (the password); then a step the form's URL names; else a private field.
+    const kindIn = (text: string): YourStepKind | undefined => STEP_FIELDS.find(([, pattern]) => pattern.test(text))?.[0];
+    const signIn = onSignIn || urls.some(url => LOGIN_URL.test(urlPath(url))) ? 'password' : undefined;
+    const field = isPrivate ? (kindIn(target.replace(URL_TOKEN, ' ')) ?? signIn ?? kindIn(target) ?? 'private') : undefined;
     const submit = args.submit === true || toolName === 'select_option' ? triggerStep(target) : undefined;
     return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }

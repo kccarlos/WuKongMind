@@ -306,6 +306,16 @@ describe('type classification on the form’s destination', () => {
     expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
   });
 
+  it('names the step from the field, not its form’s URL: an email field on a sign-in page posting to /otp is the password step', () => {
+    const target = 'input email user username Email https://bank.example.com/otp';
+    const onSignIn = { pageUrl: 'https://bank.example.com/signin', target };
+    expect(yourStepOf('type', { ref: 1, text: 'dana@example.org' }, onSignIn)).toBe('password');
+    expect(
+      yourStepOf('type', { ref: 1, text: '123456' }, { ...onSignIn, target: 'input text one-time-code https://bank.example.com/otp' })
+    ).toBe('code');
+    expect(yourStepOf('type', { ref: 1, text: 'x' }, { pageUrl: 'https://shop.example/', target })).toBe('code');
+  });
+
   it.each([
     ['input text code https://bank.example.com/2fa/verify', 'code'],
     ['input text value https://bank.example.com/pin/verify', 'private'],

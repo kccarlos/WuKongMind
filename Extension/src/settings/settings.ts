@@ -419,6 +419,13 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
       }
       providersSection.refreshDiscoveredFavorites();
     },
+    // Models is built before Providers, so the first calls arrive before Providers exists.
+    getUsableProviders: () => providersSection?.usableProviders() ?? [],
+    notifyProvidersChanged: () => modelsSection?.refreshProviders(),
+    openProvider: providerId => {
+      scrollToSection('providers');
+      providersSection.edit(providerId);
+    },
     onLocaleUpdatedLocally: () => {
       updateAllLabels();
     }
