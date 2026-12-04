@@ -4,7 +4,7 @@
 
 import type { TaskExportToolResult } from '@/services/export/task-export';
 import { t } from '@/shared/locales/i18n';
-import type { AgentTaskStepRecord, AgentTokenUsage, SourceCitation, StoredTaskRecord } from '@/shared/types/agent';
+import type { AgentTaskStepRecord, AgentTokenUsage, NextStep, SourceCitation, StoredTaskRecord } from '@/shared/types/agent';
 import type { OutputReportTarget } from '@/shared/types/safety';
 import type { UserScriptRecord } from '@/shared/types/scripts';
 import { createIcon, type IconName } from './icons';
@@ -92,6 +92,34 @@ export interface AnswerCardOptions {
   readonly onReport?: (target: OutputReportTarget) => void;
   readonly onInspectWire?: () => void;
   readonly onExportTask?: () => void;
+  /** Follow-ups the model offered; shown as seals only when `onNextStep` is given (latest answer, nothing running). */
+  readonly nextSteps?: readonly NextStep[];
+  readonly onNextStep?: (step: NextStep) => void;
+}
+
+/** Seals under an answer. Labels and prompts are model output: textContent only; a click is the same as typing the prompt. */
+export function createNextStepsElement(
+  steps: readonly NextStep[],
+  onPick: (step: NextStep) => void,
+  doc: Document = document
+): HTMLElement {
+  const row = doc.createElement('div');
+  row.className = 'wk-next-steps';
+  row.dataset.testid = 'next-steps';
+  for (const step of steps.slice(0, 3)) {
+    const seal = doc.createElement('button');
+    seal.type = 'button';
+    seal.className = `wk-seal wk-next-step${step.kind === 'act' ? ' wk-next-step-act' : ''}`;
+    seal.dataset.testid = 'next-step';
+    seal.title = step.prompt;
+    if (step.kind === 'act') {
+      seal.appendChild(createIcon('wrench', doc, 14));
+    }
+    seal.appendChild(doc.createTextNode(step.label));
+    seal.addEventListener('click', () => onPick(step));
+    row.appendChild(seal);
+  }
+  return row;
 }
 
 function createActionButton(doc: Document, icon: IconName, label: string, onClick: () => void): HTMLButtonElement {
@@ -168,6 +196,10 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
 
   if (footer.childNodes.length > 0) {
     article.appendChild(footer);
+  }
+
+  if (options.nextSteps && options.nextSteps.length > 0 && options.onNextStep) {
+    article.appendChild(createNextStepsElement(options.nextSteps, options.onNextStep, doc));
   }
 
   return article;
