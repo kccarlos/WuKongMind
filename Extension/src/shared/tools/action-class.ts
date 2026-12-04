@@ -70,6 +70,11 @@ const SENSITIVE_FIELD = new RegExp(
 
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
 // through one regex test, joined by a newline that no pattern crosses.
+/** Payment or consent words strong enough for a button away from the field; a lone "Subscribe" (a channel, a newsletter) is not. */
+export function isStrongPayOrConsentText(text: string): boolean {
+  return PAY_WORDS.test(text.replace(/\bsubscribe\b/gi, '')) || CONSENT_WORDS.test(text) || /\bagree\b|同意/i.test(text);
+}
+
 export function isSensitiveFieldText(text: string): boolean {
   const clean = text.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
   const split = clean.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');

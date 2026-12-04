@@ -1,7 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText } from '../shared/tools/action-class';
+import { isSensitiveFieldText, isStrongPayOrConsentText } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickRequest,
@@ -1595,12 +1595,18 @@ const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [
 
 const SCOPE_ATTRS = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'formaction', 'value'];
 
-// A scope control as Your step needs it: security attributes first, then a short text; no styles, never all options.
+// A scope control as Your step needs it: security attributes, labels and button text (no styles or scripts, only the
+// selected option), normalised like describeClickTarget and never cut; the 64 KB cap guards abuse.
 function describeScopeControl(c: Element): string {
+  const root = c.getRootNode() as Document | ShadowRoot;
   const attrs = SCOPE_ATTRS.map(name => c.getAttribute(name) ?? '');
-  const labels = Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
-  const text = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? c.textContent : '');
-  return collapseSpaces([c.tagName.toLowerCase(), ...attrs, ...labels, (text ?? '').slice(0, 200)].join(' '));
+  const labelledBy = (c.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => (id && root.getElementById?.(id)?.textContent) || '');
+  const labels = [...Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? ''), ...labelledBy];
+  const copy = c.cloneNode(true) as Element;
+  for (const node of Array.from(copy.querySelectorAll('style, script'))) node.remove();
+  const text = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? copy.textContent : '');
+  const parts = [c.tagName.toLowerCase(), ...attrs, ...labels, text ?? ''].join(' ');
+  return collapseSpaces(parts.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, ''));
 }
 
 /** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
@@ -1618,10 +1624,17 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
     scope = after.some(c => c.matches('button, [role=button], input[type=submit]')) ? after : scope;
     node = scope.length ? null : node.parentElement;
   }
+  // Without a form a page's own Enter handler may pay: strong payment or consent buttons up to 6 levels up count too.
+  let wide: Element | null = null;
+  for (let node = el.parentElement, up = 0; !form && node && up < 6 && !node.matches('body, header, nav'); up += 1) {
+    [wide, node] = [node, node.parentElement];
+  }
+  const far = Array.from(wide?.querySelectorAll('button, [role=button], input[type=submit]') ?? []).filter(b => !b.closest('header, nav'));
   const submitter = implicitSubmission(el)?.submitter;
   const others = [...new Set(scope)].filter(c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS));
   const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
-  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl)].join(' ');
+  const farText = far.map(describeScopeControl).filter(isStrongPayOrConsentText);
+  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl), ...farText].join(' ');
   if (text.length > CLICK_TEXT_LIMIT) {
     throw new PageBridgeError('NOT_TARGET', 'Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.');
   }

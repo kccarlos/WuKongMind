@@ -318,6 +318,35 @@ describe('press_key Enter: the real description feeds Your step', () => {
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');
   });
 
+  it('without a form, a payment button further up or before the field hands over (buttons only)', () => {
+    document.body.innerHTML =
+      '<div><div><div><div><input id="far" aria-label="Name"></div></div></div><button>Pay now</button></div>'
+      + '<div><button>Pay now</button><div><input id="before" aria-label="Name"></div></div>'
+      + '<div><div><input id="coupon" aria-label="Coupon"><button>Apply</button></div><button>Place order</button></div>'
+      + '<aside><div><input id="side" aria-label="Gift note"></div><button>Pay</button></aside>'
+      + '<footer><input id="foot" aria-label="Email"><button>Buy now</button></footer>';
+    for (const id of ['far', 'before', 'coupon', 'side', 'foot']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+  });
+
+  it('judges scope buttons on their whole normalised text: hidden text, inline styles, full-width letters, aria-labelledby', () => {
+    document.body.innerHTML =
+      `<form><input id="a" aria-label="Note"><button type="button"><span class="sr-only">${'x'.repeat(210)}</span> Pay</button></form>`
+      + '<form><input id="b" aria-label="Note"><button id="svg-btn" type="button"></button></form>'
+      + '<form><input id="c" aria-label="Note"><button type="button">Ｐａｙ now</button></form>'
+      + '<form><input id="d" aria-label="Note"><button type="button" aria-labelledby="lbl"></button><span id="lbl">Pay now</span></form>';
+    // happy-dom drops text after an SVG <style> parsed from markup, so this button is built with DOM calls.
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    style.textContent = '.icon{fill:currentColor}'.repeat(12);
+    svg.append(style);
+    document.getElementById('svg-btn')?.append(svg, ' Pay');
+    for (const id of ['a', 'b', 'c', 'd']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+  });
+
   it('a plain search form stays a write', () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');
