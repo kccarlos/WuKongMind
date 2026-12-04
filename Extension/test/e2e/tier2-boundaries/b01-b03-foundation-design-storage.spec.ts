@@ -15,7 +15,15 @@ import {
   readIdbStore,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
-import { DESIGN_MOTION, DESIGN_TOKENS, TEST_IDS, goldRingLocator, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import {
+  DESIGN_MOTION,
+  DESIGN_TOKENS,
+  TEST_IDS,
+  goldRingLocator,
+  chooseProvider,
+  settingsLocators,
+  sidepanelLocators
+} from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -813,7 +821,7 @@ test.describe('F3 — Boundary & Security: Storage Tiers, chrome.storage.sync & 
       tempDir = mkdtempSync(join(tmpdir(), 'wk-t2-f03-02-'));
       const settings = await harness.openSettings();
       const ui = settingsLocators(settings);
-      await ui.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       await ui.apiKeyInput.fill('sk-never-sync-settings-111');
       await ui.saveSettingsBtn.click();
 

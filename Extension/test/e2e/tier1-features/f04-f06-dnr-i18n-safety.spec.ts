@@ -11,7 +11,14 @@ import {
   requireUserScriptsEnabled,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
-import { EXPECTED_LOCALIZED_COPY, goldRingLocator, onboardingLocators, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import {
+  EXPECTED_LOCALIZED_COPY,
+  goldRingLocator,
+  onboardingLocators,
+  chooseProvider,
+  settingsLocators,
+  sidepanelLocators
+} from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -106,7 +113,7 @@ test.describe('F4 — Local AI DNR Origin Stripping', () => {
       });
 
       const settings = await harness.openSettings();
-      await settingsLocators(settings).providerSelect.selectOption('lmstudio');
+      await chooseProvider(settings, 'lmstudio');
       const refreshBtn = settings.getByRole('button', { name: /refresh models|load models|fetch models/i }).first();
       await expect(refreshBtn).toBeVisible();
       await refreshBtn.click();
@@ -152,7 +159,7 @@ test.describe('F4 — Local AI DNR Origin Stripping', () => {
       });
 
       const settings = await harness.openSettings();
-      await settingsLocators(settings).providerSelect.selectOption('ollama');
+      await chooseProvider(settings, 'ollama');
       const baseUrlInput = settings.getByLabel(/base url|server url|endpoint/i).first();
       await expect(baseUrlInput).toBeVisible();
       await baseUrlInput.fill(customBaseUrl);
