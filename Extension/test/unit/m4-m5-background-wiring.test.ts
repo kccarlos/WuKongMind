@@ -693,7 +693,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(u5.result.content).toContain('stop exploring');
   });
 
-  it('auto-boots synchronously at module top-level and registers all 10 Chrome listeners before any microtask', async () => {
+  it('auto-boots synchronously at module top-level and registers all 11 Chrome listeners before any microtask', async () => {
     const env = createWiredFakeChrome();
     vi.resetModules();
     vi.stubGlobal('chrome', env.fakeChrome);
@@ -710,7 +710,8 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(env.listeners.alarm).toHaveLength(1);
     expect(env.listeners.notificationClicked).toHaveLength(1);
     expect(env.listeners.userScriptMessage).toHaveLength(1);
-    expect(env.listeners.tabsRemoved).toHaveLength(1);
+    // Menu commands retire with their tab; the click tool forgets the tab's ref scope.
+    expect(env.listeners.tabsRemoved).toHaveLength(2);
   });
 
   it('dual-routes onUserScriptMessage cleanly across run_js, gm_rpc, gm_lifecycle, and unrelated messages', async () => {

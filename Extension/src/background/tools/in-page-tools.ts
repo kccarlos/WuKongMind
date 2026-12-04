@@ -257,6 +257,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
   const captureDelayMs = deps.fullPageCaptureDelayMs ?? DEFAULT_CAPTURE_PACING_MS;
   // Each tab's ref scope from its last interactive read; a ref from another document then fails closed.
   const refScopes = new Map<number, string>();
+  // A navigation already makes old refs stale (a new document has a new scope); a closed tab's entry is dropped.
+  globalThis.chrome?.tabs?.onRemoved?.addListener(tabId => refScopes.delete(tabId));
 
   const readPageHandler: ToolHandler = {
     name: 'read_page',

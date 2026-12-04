@@ -154,6 +154,8 @@ describe('click on a ref', () => {
     expect(order.target).toContain('button');
     expect(order.target).toContain('Place order');
     expect(order.target).toContain('/checkout/pay');
+    document.body.innerHTML = '<a href="/login?next=/cart">Continue</a>';
+    expect((await prepare('Continue')).target).toContain('/login?next=/cart');
   });
 
   describe('actionability checks, in order, nothing dispatched on failure', () => {

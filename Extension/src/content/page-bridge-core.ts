@@ -1128,9 +1128,9 @@ const CLICK_CHECK_CODES: Readonly<Record<ClickCheck, PageBridgeErrorCode>> = {
 };
 type ClickPoint = { x: number; y: number; hit: Element };
 
-/** The element as the Your step check judges it: tag, type, name, autocomplete, labels, value, form action and text. */
+/** The element as the Your step check judges it: tag, type, name, autocomplete, labels, value, href, form action, text. */
 export function describeClickTarget(el: Element): string {
-  const attrs = ['type', 'name', 'id', 'autocomplete', 'role', 'aria-label', 'title', 'value', 'placeholder'];
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'role', 'aria-label', 'title', 'value', 'placeholder', 'href'];
   const form = el.closest('form')?.getAttribute('action') ?? '';
   const parts = [el.tagName.toLowerCase(), ...attrs.map(name => el.getAttribute(name) ?? ''), form, el.textContent ?? ''];
   return collapseSpaces(parts.join(' ')).slice(0, 300);

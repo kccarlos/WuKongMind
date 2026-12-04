@@ -151,6 +151,23 @@ describe('click tool', () => {
     expect(res.result.content).toContain('https://shop.example.com/next');
   });
 
+  it('forgets a tab’s ref scope when the tab closes, so its refs fail closed', async () => {
+    const removed: Array<(tabId: number) => void> = [];
+    vi.stubGlobal('chrome', { tabs: { onRemoved: { addListener: (fn: (tabId: number) => void) => removed.push(fn) } } });
+    try {
+      const t = setup();
+      await t.readInteractive();
+      for (const listener of removed) {
+        listener(10);
+      }
+      const res = await t.clickRef();
+      expect(res.result.content).toContain('UNKNOWN_REF');
+      expect(t.clicks()).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe('permissions', () => {
     it('Ask mode asks before clicking and sends nothing when declined', async () => {
       const t = setup({ mode: 'ask', approve: false });

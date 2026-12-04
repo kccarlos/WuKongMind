@@ -347,7 +347,14 @@ describe('click: the ref’d element feeds the Your step signals', () => {
       'payment'
     ],
     ['any button on a consent page', { pageUrl: 'https://accounts.example.com/o/oauth2/auth?x=1', target: 'button Next' }, 'permission'],
-    ['any button on a sign-in page', { pageUrl: 'https://example.com/login', target: 'button Next' }, 'password']
+    ['any button on a sign-in page', { pageUrl: 'https://example.com/login', target: 'button Next' }, 'password'],
+    ['a link whose href points at checkout', { ...ON_PAGE, target: 'a /checkout Go on' }, 'payment'],
+    [
+      'a link whose href points at OAuth consent',
+      { ...ON_PAGE, target: 'a https://accounts.example.com/o/oauth2/auth Connect' },
+      'permission'
+    ],
+    ['a link whose href points at a sign-in page', { ...ON_PAGE, target: 'a /login Continue' }, 'password']
   ];
   it.each(handedOver)('%s is a Your step', (_label, context, step) => {
     expect(yourStepOf('click', { ref: 3 }, context)).toBe(step);

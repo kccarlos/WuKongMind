@@ -258,7 +258,9 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     const target = context.target ?? '';
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
     const button = PAY_WORDS.test(target) ? 'payment' : CONSENT_WORDS.test(target) ? 'permission' : urlStep(target);
-    return field ?? button ?? pageStep ?? (onSignIn ? 'password' : undefined);
+    // A link or form leading to a checkout, consent or sign-in page is judged like that page.
+    const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
+    return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   const step = toolName === 'run_js' && typeof args.code === 'string' ? codeStep(args.code) : undefined;
   if (step || toolName !== 'run_js') {
