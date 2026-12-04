@@ -80,7 +80,7 @@ function makeTestLimits() {
     agentReadLimit: 20_000,
     forumContextLimit: 20_000,
     summaryBatchLimit: 10,
-    agentConfirmBeforeWrites: false,
+    agentMode: 'auto' as const,
     agentSaveScriptsWithoutAsking: true,
     agentShareCookieValues: false,
     agentPageToolsEnabled: true,

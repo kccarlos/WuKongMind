@@ -897,7 +897,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 3: Userscrip
       await seedConfiguredAgent(harness, suite, {
         safety: {
           agentSaveScriptsWithoutAsking: true,
-          agentConfirmBeforeWrites: true,
+          agentMode: 'ask',
           browserScriptsEnabled: true
         }
       });
@@ -1054,7 +1054,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 3: Userscrip
       await seedConfiguredAgent(harness, suite, {
         general: { developerMode: true },
         safety: {
-          agentConfirmBeforeWrites: false,
+          agentMode: 'auto',
           agentPageToolsEnabled: true,
           agentSaveScriptsWithoutAsking: true,
           browserScriptsEnabled: true
@@ -1548,7 +1548,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 3: Userscrip
         includeGemini: true,
         consentedProviders: ['openai', 'gemini'],
         voiceConsent: { aistudio: '2026-06-01T00:00:00.000Z' },
-        safety: { agentConfirmBeforeWrites: false },
+        safety: { agentMode: 'auto' },
         voice: { voiceName: 'Sulafat', ttsEngine: 'automatic', ttsVoice: 'Kore' },
         flags: { voiceEnabled: true }
       });

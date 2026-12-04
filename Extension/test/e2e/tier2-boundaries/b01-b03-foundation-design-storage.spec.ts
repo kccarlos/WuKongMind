@@ -749,7 +749,7 @@ test.describe('F3 — Boundary & Security: Storage Tiers, chrome.storage.sync & 
             systemPrompt: ''
           },
           wk_sync_safety: {
-            agentConfirmBeforeWrites: false
+            agentMode: 'auto'
           }
         }
       });
@@ -782,12 +782,12 @@ test.describe('F3 — Boundary & Security: Storage Tiers, chrome.storage.sync & 
 
       const syncAfter = await harness.readStorage<{
         wk_sync_general?: { theme?: string; developerMode?: boolean };
-        wk_sync_safety?: { agentConfirmBeforeWrites?: boolean };
+        wk_sync_safety?: { agentMode?: string };
       }>('sync', null);
 
       expect(syncAfter.wk_sync_general?.developerMode).toBe(true);
       expect(syncAfter.wk_sync_general?.theme).toBe('dark');
-      expect(syncAfter.wk_sync_safety?.agentConfirmBeforeWrites).toBe(false);
+      expect(syncAfter.wk_sync_safety?.agentMode).toBe('auto');
 
       for (const [key, value] of Object.entries(syncAfter)) {
         const bytes = Buffer.byteLength(JSON.stringify(value), 'utf8') + Buffer.byteLength(key, 'utf8');
@@ -902,7 +902,7 @@ test.describe('F3 — Boundary & Security: Storage Tiers, chrome.storage.sync & 
             systemPrompt: ''
           },
           wk_sync_safety: {
-            agentConfirmBeforeWrites: false
+            agentMode: 'auto'
           }
         },
         local: {
@@ -937,13 +937,13 @@ test.describe('F3 — Boundary & Security: Storage Tiers, chrome.storage.sync & 
 
       const syncAfter = await harness.readStorage<{
         wk_sync_general?: { developerMode?: boolean };
-        wk_sync_safety?: { agentConfirmBeforeWrites?: boolean };
+        wk_sync_safety?: { agentMode?: string };
       }>('sync', null);
       const localAfter = await harness.readStorage<{ wk_local_secrets?: { openai?: { apiKey?: string } } }>('local', 'wk_local_secrets');
       const filesAfter = await readIdbStore<{ path?: string; content?: string }>(settings, 'workspaceFiles');
 
       expect(syncAfter.wk_sync_general?.developerMode).toBe(true);
-      expect(syncAfter.wk_sync_safety?.agentConfirmBeforeWrites).toBe(false);
+      expect(syncAfter.wk_sync_safety?.agentMode).toBe('auto');
       expect(localAfter.wk_local_secrets?.openai?.apiKey).toBe('sk-preserve-corrupt-999');
       expect(filesAfter).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'notes/keep.md', content: 'do not wipe' })]));
       expect(getExtensionOnlyErrors(harness).pageErrors).toEqual([]);

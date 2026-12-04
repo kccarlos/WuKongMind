@@ -571,6 +571,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
     surface: 'text',
     definition: requireBuiltInDefinition('http_request'),
     maxArgumentBytes: HTTP_REQUEST_MAX_ARG_BYTES,
+    ownsWriteConfirmation: true,
     async execute(args, ctx) {
       const rawUrl = typeof args.url === 'string' ? args.url : '';
       const validatedUrl = validateHttpUrl(rawUrl);
@@ -594,7 +595,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
       const usesCookies = sendCookies || hasCookieHeader;
       const isSameSiteWithPage = sameSite(validatedUrl.url, ctx.pageContext.url);
 
-      // Cross-site cookie requests ALWAYS require confirmation, even when confirmBeforeWrites is OFF.
+      // Cross-site cookie requests ALWAYS require confirmation, in both modes.
       if (usesCookies && !isSameSiteWithPage) {
         const allowed = await ctx.askConfirmation({
           kind: 'cookie_cross_site',
@@ -612,7 +613,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
             touchedUrls: [validatedUrl.url.href]
           };
         }
-      } else if (ctx.limits.agentConfirmBeforeWrites) {
+      } else if (ctx.writeDecision !== 'go') {
         const pathPart = validatedUrl.url.pathname === '/' ? '' : validatedUrl.url.pathname;
         const allowed = await ctx.askConfirmation({
           kind: 'write',
@@ -790,7 +791,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
 
       const touchedUrls = [`https://${domain}/`];
 
-      // ALWAYS confirm cookies_get regardless of agentConfirmBeforeWrites!
+      // ALWAYS confirm cookies_get, in both modes.
       const countWord = matching.length === 1 ? 'cookie' : 'cookies';
       const allowed = await ctx.askConfirmation({
         kind: 'cookies_get',

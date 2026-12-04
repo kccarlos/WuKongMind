@@ -666,7 +666,7 @@ export function validateConnectHop(options: {
       return {
         allowed: false,
         kind: 'blocked',
-        reason: 'Blocked while Confirm before writes is on: only same-site GET and HEAD requests may run.'
+        reason: 'Blocked while the agent asks before changes: only same-site GET and HEAD requests may run.'
       };
     }
   }

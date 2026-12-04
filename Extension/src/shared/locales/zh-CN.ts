@@ -348,7 +348,9 @@ export const zhCN = {
   'settings.providers.saved': '设置已保存。',
 
   // Settings — Safety & Privacy
-  'settings.safety.confirmBeforeWrites': '写入前确认',
+  'settings.safety.agentMode': '代理要做出更改时',
+  'settings.safety.agentModeAsk': '更改前先询问',
+  'settings.safety.agentModeAuto': '自行操作',
   'settings.safety.saveScriptsWithoutAsking': '无需询问直接保存脚本',
   'settings.safety.shareCookieValues': '向模型提供 Cookie 值',
   'settings.safety.pageToolsEnabled': '启用页面工具',

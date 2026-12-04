@@ -92,7 +92,9 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
         toolCalls: [{ id: 'tc-f12-close-active', name: 'tabs', arguments: { action: 'close', tab_id: tabA.tabId } }]
       });
       suite.ai.enqueueTurn({ textChunks: ['Cannot close the active run tab.'] });
-      await askAndWaitForDone(sp, 'Close active tab A');
+      await askInSidePanel(sp, 'Close active tab A');
+      await approveConfirmationCard(sp); // Ask mode: closing a tab is a write; the refusal comes after approval.
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       const activeCloseMsg = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-f12-close-active');
       expect(activeCloseMsg).toBeDefined();
@@ -105,7 +107,9 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
         toolCalls: [{ id: 'tc-f12-close-last', name: 'tabs', arguments: { action: 'close', tab_id: tabA.tabId } }]
       });
       suite.ai.enqueueTurn({ textChunks: ['Cannot close the last remaining tab.'] });
-      await askAndWaitForDone(sp, 'Close the last remaining tab');
+      await askInSidePanel(sp, 'Close the last remaining tab');
+      await approveConfirmationCard(sp); // Ask mode: closing a tab is a write; the refusal comes after approval.
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       const lastCloseMsg = getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-f12-close-last');
       expect(lastCloseMsg).toBeDefined();
@@ -127,7 +131,7 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
     });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false }
+        safety: { agentMode: 'auto' }
       });
 
       const port = suite.web.port;
@@ -135,7 +139,7 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
       await tab.page.goto(`http://site-a.test:${port}/article`, { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
 
-      // Part A: Cross-site send_cookies: true MUST confirm even though agentConfirmBeforeWrites === false
+      // Part A: Cross-site send_cookies: true MUST confirm even though agentMode === 'auto'
       suite.ai.enqueueTurn({
         toolCalls: [
           {
@@ -202,14 +206,14 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
     });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false, agentShareCookieValues: false }
+        safety: { agentMode: 'auto', agentShareCookieValues: false }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/cookies/set'), { waitUntil: 'load' });
       await tab.page.goto(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
 
-      // Part A: Declined confirmation card (must appear even when agentConfirmBeforeWrites === false)
+      // Part A: Declined confirmation card (must appear even when agentMode === 'auto')
       suite.ai.enqueueTurn({
         toolCalls: [{ id: 'tc-f12-ck-decline', name: 'cookies_get', arguments: { domain: '127.0.0.1' } }]
       });
@@ -608,7 +612,7 @@ test.describe('F14 — Boundary & Security: Capability Tools', () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: true }
+        safety: { agentMode: 'ask' }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });

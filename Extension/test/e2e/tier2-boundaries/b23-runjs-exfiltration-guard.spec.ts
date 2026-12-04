@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
 import {
-  askAndWaitForDone,
+  approveConfirmationCard,
   askInSidePanel,
   assertNoHarnessErrors,
   getToolMessageByCallId,
@@ -59,7 +59,11 @@ return out;`;
       suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-csp', name: 'run_js', arguments: { environment: 'isolated', code } }] });
       suite.ai.enqueueTurn({ textChunks: ['Checked the run_js world.'] });
 
-      await askAndWaitForDone(sp, 'Check the run_js network rules');
+      // Code that sends data over the network is a change: Ask mode shows the card first.
+      await askInSidePanel(sp, 'Check the run_js network rules');
+      await expect(sidepanelLocators(sp).confirmationCard).toContainText(/may change something/i, { timeout: 15_000 });
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       const toolMsg = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-csp') ?? '';
       expect(toolMsg).toContain('"sameOriginFetch":200');
@@ -84,7 +88,7 @@ return out;`;
     }
   });
 
-  test('T2-B23-02: with Confirm before writes on, run_js asks first after the task read other tabs, and a decline stops it', async () => {
+  test('T2-B23-02: in Ask mode, run_js asks first after the task read other tabs, and a decline stops it', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await requireUserScriptsEnabled(harness);

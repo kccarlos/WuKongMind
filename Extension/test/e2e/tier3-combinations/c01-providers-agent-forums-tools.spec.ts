@@ -645,7 +645,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 1: Providers
       const wireAuditKey = 'sk-wire-audit-c0106-secret';
       await seedConfiguredAgent(harness, suite, {
         general: { developerMode: true },
-        safety: { agentConfirmBeforeWrites: true, agentShareCookieValues: false },
+        safety: { agentMode: 'ask', agentShareCookieValues: false },
         secrets: {
           openai: { apiKey: wireAuditKey, baseUrl: `${suite.ai.origin}/v1` }
         }
@@ -782,7 +782,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 1: Providers
           favorites: [],
           customModels: {}
         },
-        safety: { agentConfirmBeforeWrites: false }
+        safety: { agentMode: 'auto' }
       });
 
       const spTextOnly = await harness.openSidePanel(articleTab.tabId);
@@ -821,7 +821,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 1: Providers
           favorites: [],
           customModels: {}
         },
-        safety: { agentConfirmBeforeWrites: false }
+        safety: { agentMode: 'auto' }
       });
 
       const spVision = await harness.openSidePanel(articleTab.tabId);
@@ -884,12 +884,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 1: Providers
     }
   });
 
-  test('T3-C01-08: Confirmation gate (confirmWrites) + notify + Saved Answers auto-save + 8s UndoToast restore', async () => {
+  test('T3-C01-08: Confirmation gate (Ask mode) + notify + Saved Answers auto-save + 8s UndoToast restore', async () => {
     let harness: ExtensionHarness | null = null;
     try {
       harness = await launchExtensionContext({ dismissOnboarding: true });
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: true }
+        safety: { agentMode: 'ask' }
       });
 
       const articleUrl = suite.web.url('/article');

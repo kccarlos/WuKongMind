@@ -92,7 +92,7 @@ test.describe('Tier 0 Smoke — M1 Baseline & Mock Fixture Suite', () => {
         SwResponse<{
           general: { locale: string; theme: string; developerMode: boolean; termsVersionAccepted: number };
           safety: {
-            agentConfirmBeforeWrites: boolean;
+            agentMode: string;
             agentSaveScriptsWithoutAsking: boolean;
             agentShareCookieValues: boolean;
           };
@@ -102,7 +102,7 @@ test.describe('Tier 0 Smoke — M1 Baseline & Mock Fixture Suite', () => {
       expect(configRes.success).toBe(true);
       expect(configRes.data?.general.developerMode).toBe(false);
       expect(configRes.data?.general.termsVersionAccepted).toBe(0);
-      expect(configRes.data?.safety.agentConfirmBeforeWrites).toBe(true);
+      expect(configRes.data?.safety.agentMode).toBe('ask');
       expect(configRes.data?.safety.agentSaveScriptsWithoutAsking).toBe(false);
       expect(configRes.data?.safety.agentShareCookieValues).toBe(false);
       expect(configRes.data?.providers).toEqual({});

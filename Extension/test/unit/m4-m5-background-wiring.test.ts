@@ -518,7 +518,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
           agentReadLimit: 20,
           forumContextLimit: 10_000,
           summaryBatchLimit: 55_000,
-          agentConfirmBeforeWrites: true,
+          agentMode: 'ask' as const,
           agentSaveScriptsWithoutAsking: false,
           agentShareCookieValues: false,
           agentPageToolsEnabled: true,
@@ -585,7 +585,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
           agentReadLimit: 20,
           forumContextLimit: 10_000,
           summaryBatchLimit: 55_000,
-          agentConfirmBeforeWrites: true,
+          agentMode: 'ask' as const,
           agentSaveScriptsWithoutAsking: false,
           agentShareCookieValues: false,
           agentPageToolsEnabled: true,
@@ -641,7 +641,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
         agentReadLimit: 20,
         forumContextLimit: 10_000,
         summaryBatchLimit: 55_000,
-        agentConfirmBeforeWrites: false,
+        agentMode: 'auto' as const,
         agentSaveScriptsWithoutAsking: false,
         agentShareCookieValues: false,
         agentPageToolsEnabled: true,
@@ -1222,7 +1222,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
           agentReadLimit: 20,
           forumContextLimit: 10_000,
           summaryBatchLimit: 55_000,
-          agentConfirmBeforeWrites: false,
+          agentMode: 'auto' as const,
           agentSaveScriptsWithoutAsking: true,
           agentShareCookieValues: false,
           agentPageToolsEnabled: true,
@@ -2233,7 +2233,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
           agentReadLimit: 20,
           forumContextLimit: 10_000,
           summaryBatchLimit: 55_000,
-          agentConfirmBeforeWrites: false,
+          agentMode: 'auto' as const,
           agentSaveScriptsWithoutAsking: true,
           agentShareCookieValues: false,
           agentPageToolsEnabled: true,
@@ -2303,7 +2303,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
             agentReadLimit: 20,
             forumContextLimit: 10_000,
             summaryBatchLimit: 55_000,
-            agentConfirmBeforeWrites: false,
+            agentMode: 'auto' as const,
             agentSaveScriptsWithoutAsking: true,
             agentShareCookieValues: false,
             agentPageToolsEnabled: true,
@@ -2409,7 +2409,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1 },
-        safety: { agentShareCookieValues: true, agentConfirmBeforeWrites: false },
+        safety: { agentShareCookieValues: true, agentMode: 'auto' as const },
         roles: { agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } },
         voice: { provider: 'aistudio' }
       }
@@ -2470,7 +2470,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       agentReadLimit: 20,
       forumContextLimit: 10_000,
       summaryBatchLimit: 55_000,
-      agentConfirmBeforeWrites: false,
+      agentMode: 'auto' as const,
       agentSaveScriptsWithoutAsking: true,
       agentShareCookieValues: true,
       agentPageToolsEnabled: true,
@@ -2773,7 +2773,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, developerMode: true },
-        safety: { agentShareCookieValues: true, agentConfirmBeforeWrites: false },
+        safety: { agentShareCookieValues: true, agentMode: 'auto' as const },
         roles: { agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } }
       }
     });
@@ -2838,7 +2838,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, developerMode: true },
-        safety: { agentShareCookieValues: false, agentConfirmBeforeWrites: false }
+        safety: { agentShareCookieValues: false, agentMode: 'auto' as const }
       }
     });
 
@@ -2993,7 +2993,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, readingLanguage: 'en' },
-        safety: { agentShareCookieValues: false, agentConfirmBeforeWrites: false },
+        safety: { agentShareCookieValues: false, agentMode: 'auto' as const },
         roles: { agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } }
       }
     });
@@ -3031,7 +3031,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
         agentReadLimit: 20,
         forumContextLimit: 10_000,
         summaryBatchLimit: 55_000,
-        agentConfirmBeforeWrites: false,
+        agentMode: 'auto' as const,
         agentSaveScriptsWithoutAsking: true,
         agentShareCookieValues: false,
         agentPageToolsEnabled: true,
@@ -3145,7 +3145,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
           agentReadLimit: 20,
           forumContextLimit: 10_000,
           summaryBatchLimit: 55_000,
-          agentConfirmBeforeWrites: false,
+          agentMode: 'auto' as const,
           agentSaveScriptsWithoutAsking: true,
           agentShareCookieValues: false,
           agentPageToolsEnabled: true,
@@ -3334,7 +3334,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, readingLanguage: 'en' },
-        safety: { agentShareCookieValues: false, agentConfirmBeforeWrites: false },
+        safety: { agentShareCookieValues: false, agentMode: 'auto' as const },
         roles: { agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } }
       }
     });
@@ -3372,7 +3372,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, readingLanguage: 'en' },
-        safety: { agentShareCookieValues: true, agentConfirmBeforeWrites: false }
+        safety: { agentShareCookieValues: true, agentMode: 'auto' as const }
       }
     });
     await db.putRecord('summaryCache', {
@@ -3610,7 +3610,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, readingLanguage: 'en', developerMode: false },
-        safety: { agentShareCookieValues: false, agentConfirmBeforeWrites: false },
+        safety: { agentShareCookieValues: false, agentMode: 'auto' as const },
         roles: { agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } }
       }
     });
@@ -3647,7 +3647,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, readingLanguage: 'en', developerMode: true },
-        safety: { agentShareCookieValues: true, agentConfirmBeforeWrites: false }
+        safety: { agentShareCookieValues: true, agentMode: 'auto' as const }
       }
     });
 
@@ -3775,7 +3775,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       action: 'updateSyncConfig',
       payload: {
         general: { termsVersionAccepted: 1, readingLanguage: 'en', developerMode: true },
-        safety: { agentShareCookieValues: true, agentConfirmBeforeWrites: false },
+        safety: { agentShareCookieValues: true, agentMode: 'auto' as const },
         roles: { agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } }
       }
     });

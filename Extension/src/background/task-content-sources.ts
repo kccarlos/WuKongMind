@@ -1,5 +1,5 @@
 // Tracks which sites and tabs have fed content into the current agent task, so tools that can carry data out of a
-// page (run_js) can ask first after the task has read another site or another tab ("Confirm before writes").
+// page (run_js) ask first after the task has read another site or another tab, in both agent modes.
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { sameSite, siteOfUrl } from './tools/http-client';

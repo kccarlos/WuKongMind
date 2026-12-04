@@ -1,10 +1,10 @@
 // Section 3: Safety & Privacy (`id="section-safety"`, `data-section="safety"`).
-// Includes confirm-writes, synchronous MV3 cookies permission request, global scripts kill-switch,
+// Includes the agent mode (Ask before changes / Act on its own), synchronous MV3 cookies permission request, global scripts kill-switch,
 // rate limiting, numeric limits, and Terms v1 status.
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
-import type { ForumRequestPace, PublicConfigSnapshot, SyncSafetyConfig } from '@/shared/types';
+import type { AgentMode, ForumRequestPace, PublicConfigSnapshot, SyncSafetyConfig } from '@/shared/types';
 import { CONFIG_LIMIT_RANGES, DEFAULT_SYNC_SAFETY_CONFIG } from '@/shared/types';
 import { clampInteger, type SettingsContext, type SettingsSectionHandle } from '../types';
 
@@ -61,12 +61,25 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
     return { label, input };
   };
 
-  const confirmWrites = makeSwitchRow({
-    id: 'wk-safety-confirm-writes',
-    name: 'agentConfirmBeforeWrites',
-    testId: 'toggle-confirm-writes',
-    defaultChecked: DEFAULT_SYNC_SAFETY_CONFIG.agentConfirmBeforeWrites
-  });
+  const modeRow = doc.createElement('div');
+  modeRow.className = 'wk-switch-row';
+  const modeLabel = doc.createElement('label');
+  modeLabel.className = 'wk-field-label';
+  modeLabel.htmlFor = 'wk-safety-agent-mode';
+  const modeSelect = doc.createElement('select');
+  modeSelect.id = 'wk-safety-agent-mode';
+  modeSelect.name = 'agentMode';
+  modeSelect.className = 'wk-select';
+  modeSelect.setAttribute('data-testid', 'select-agent-mode');
+  const modeAskOpt = doc.createElement('option');
+  modeAskOpt.value = 'ask';
+  const modeAutoOpt = doc.createElement('option');
+  modeAutoOpt.value = 'auto';
+  modeSelect.append(modeAskOpt, modeAutoOpt);
+  modeSelect.value = DEFAULT_SYNC_SAFETY_CONFIG.agentMode;
+  modeRow.append(modeLabel, modeSelect);
+  switchesContainer.appendChild(modeRow);
+  const readMode = (): AgentMode => (modeSelect.value === 'auto' ? 'auto' : 'ask');
 
   const saveScriptsNoAsk = makeSwitchRow({
     id: 'wk-safety-save-scripts',
@@ -238,8 +251,8 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
     }
   };
 
-  confirmWrites.input.addEventListener('change', () => {
-    void persistSafetyPatch({ agentConfirmBeforeWrites: confirmWrites.input.checked });
+  modeSelect.addEventListener('change', () => {
+    void persistSafetyPatch({ agentMode: readMode() });
   });
   saveScriptsNoAsk.input.addEventListener('change', () => {
     void persistSafetyPatch({ agentSaveScriptsWithoutAsking: saveScriptsNoAsk.input.checked });
@@ -310,7 +323,7 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
       ? (paceSelect.value as ForumRequestPace)
       : DEFAULT_SYNC_SAFETY_CONFIG.forumRequestPace;
     return {
-      agentConfirmBeforeWrites: confirmWrites.input.checked,
+      agentMode: readMode(),
       agentSaveScriptsWithoutAsking: saveScriptsNoAsk.input.checked,
       agentShareCookieValues: shareCookies.input.checked,
       agentPageToolsEnabled: pageTools.input.checked,
@@ -337,7 +350,9 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
 
   const updateLabels = (): void => {
     heading.textContent = t('settings.section.safety');
-    confirmWrites.label.textContent = t('settings.safety.confirmBeforeWrites');
+    modeLabel.textContent = t('settings.safety.agentMode');
+    modeAskOpt.textContent = t('settings.safety.agentModeAsk');
+    modeAutoOpt.textContent = t('settings.safety.agentModeAuto');
     saveScriptsNoAsk.label.textContent = t('settings.safety.saveScriptsWithoutAsking');
     shareCookies.label.textContent = t('settings.safety.shareCookieValues');
     pageTools.label.textContent = t('settings.safety.pageToolsEnabled');
@@ -367,7 +382,7 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
 
   const hydrate = (config: PublicConfigSnapshot): void => {
     const s = config.safety;
-    confirmWrites.input.checked = s.agentConfirmBeforeWrites;
+    modeSelect.value = s.agentMode;
     saveScriptsNoAsk.input.checked = s.agentSaveScriptsWithoutAsking;
     shareCookies.input.checked = s.agentShareCookieValues;
     pageTools.input.checked = s.agentPageToolsEnabled;

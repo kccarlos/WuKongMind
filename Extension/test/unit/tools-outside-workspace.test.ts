@@ -72,7 +72,7 @@ async function createTestHarness(
     },
     config,
     limits: {
-      agentConfirmBeforeWrites: options.confirmBeforeWrites ?? true,
+      agentMode: (options.confirmBeforeWrites ?? true) ? 'ask' : 'auto',
       agentSaveScriptsWithoutAsking: false,
       agentShareCookieValues: options.shareCookieValues ?? false,
       agentPageToolsEnabled: true,

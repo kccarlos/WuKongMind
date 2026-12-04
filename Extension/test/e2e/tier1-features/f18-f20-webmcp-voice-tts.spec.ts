@@ -136,7 +136,7 @@ test.describe('F18 — WebMCP Shim & Learn-on-Ask System (1.5.0)', () => {
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false, agentPageToolsEnabled: true }
+        safety: { agentMode: 'auto', agentPageToolsEnabled: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/webmcp'), { waitUntil: 'load' });
@@ -188,7 +188,7 @@ test.describe('F18 — WebMCP Shim & Learn-on-Ask System (1.5.0)', () => {
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: true, agentPageToolsEnabled: true, agentSaveScriptsWithoutAsking: true }
+        safety: { agentMode: 'ask', agentPageToolsEnabled: true, agentSaveScriptsWithoutAsking: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/webmcp'), { waitUntil: 'load' });
@@ -580,7 +580,7 @@ test.describe('F19 — Gemini Live Bidirectional Voice & Dictation', () => {
         includeGemini: true,
         consentedProviders: ['openai', 'gemini'],
         voiceConsent: { aistudio: '2026-06-01T00:00:00.000Z' },
-        safety: { agentConfirmBeforeWrites: false },
+        safety: { agentMode: 'auto' },
         flags: { voiceEnabled: true }
       });
 

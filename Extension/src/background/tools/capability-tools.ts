@@ -975,6 +975,7 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
     group: 'capabilities',
     surface: 'text',
     definition: requireBuiltInDefinition('notify'),
+    ownsWriteConfirmation: true,
     async execute(args, ctx) {
       const rawTitle = typeof args.title === 'string' ? args.title.trim() : '';
       const rawBody = typeof args.body === 'string' ? args.body.trim() : '';
@@ -1003,7 +1004,7 @@ export function createCapabilityToolGroup(deps: CapabilityToolsDeps): ToolGroupR
       const safeBody = sanitizeNotificationField(redactedBody, MAX_NOTIFY_BODY_CHARS, false);
 
       const question = `Send notification "${safeTitle}"?`;
-      if (ctx.limits.agentConfirmBeforeWrites) {
+      if (ctx.writeDecision !== 'go') {
         const allowed = await ctx.askConfirmation({
           kind: 'notify',
           toolName: 'notify',

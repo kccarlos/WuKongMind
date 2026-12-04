@@ -283,6 +283,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     definition: requireBuiltInDefinition('run_js'),
     capturesPageFeedback: true,
     maxArgumentBytes: RUN_JS_MAX_ARG_BYTES,
+    ownsWriteConfirmation: true,
     async execute(args, ctx) {
       const rawCode = typeof args.code === 'string' ? args.code : '';
       if (rawCode.trim().length === 0) {
@@ -312,9 +313,10 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       }
 
       // Exfiltration guard: page-injected instructions could make the agent read another tab or site and then run code
-      // here that sends it away (navigation, forms, images, or any network call in the page world). With Confirm
-      // before writes on, ask before running code once the task has read anything beyond this tab's site.
-      if (ctx.limits.agentConfirmBeforeWrites && tabUrl && ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: tabUrl })) {
+      // here that sends it away (navigation, forms, images, or any network call in the page world). In both modes, ask
+      // before running code once the task has read anything beyond this tab's site. One card also covers Ask mode writes.
+      const readBeyond = Boolean(tabUrl && ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: tabUrl }));
+      if (readBeyond || ctx.writeDecision !== 'go') {
         let targetHost = tabUrl;
         try {
           targetHost = new URL(tabUrl).host || tabUrl;
@@ -324,13 +326,14 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         const allowed = await ctx.askConfirmation({
           kind: 'write',
           toolName: 'run_js',
-          title: `Run JavaScript on ${targetHost}? This task has read content from another tab or site.`,
+          title: readBeyond
+            ? `Run JavaScript on ${targetHost}? This task has read content from another tab or site.`
+            : `Run JavaScript on ${targetHost}? It may change something on the page.`,
           detail: rawCode.length > RUN_JS_CONFIRM_PREVIEW_CHARS ? `${rawCode.slice(0, RUN_JS_CONFIRM_PREVIEW_CHARS)}…` : rawCode,
-          pageUrl: tabUrl,
-          targetUrl: tabUrl
+          ...(tabUrl ? { pageUrl: tabUrl, targetUrl: tabUrl } : {})
         });
         if (!allowed) {
-          return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, touchedUrls: [tabUrl] };
+          return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, touchedUrls: tabUrl ? [tabUrl] : [] };
         }
       }
 
@@ -354,7 +357,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
           tabId: ctx.tabId,
           taskId: ctx.taskId,
           pageUrl: tabUrl,
-          confirmBeforeWrites: ctx.limits.agentConfirmBeforeWrites,
+          confirmBeforeWrites: ctx.limits.agentMode !== 'auto',
           shareCookieValues: ctx.limits.agentShareCookieValues,
           workspace: ctx.workspace,
           httpClient,

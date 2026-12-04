@@ -6,6 +6,7 @@
 
 import type {
   ActiveVoiceSessionState,
+  AgentMode,
   ExtensionConfig,
   FavoriteModel,
   ForumRequestPace,
@@ -295,6 +296,14 @@ export function serializeSyncRoles(raw: unknown): SyncRolesConfig {
   };
 }
 
+/** Migration: before modes, `agentConfirmBeforeWrites` false meant Auto. Read only while `agentMode` is missing. */
+function readAgentMode(input: Record<string, unknown>): AgentMode {
+  if (input.agentMode === 'ask' || input.agentMode === 'auto') {
+    return input.agentMode;
+  }
+  return input.agentMode === undefined && input.agentConfirmBeforeWrites === false ? 'auto' : DEFAULT_SYNC_SAFETY_CONFIG.agentMode;
+}
+
 export function serializeSyncSafety(raw: unknown): SyncSafetyConfig {
   const input = isRecord(raw) ? raw : {};
   const pace =
@@ -303,7 +312,7 @@ export function serializeSyncSafety(raw: unknown): SyncSafetyConfig {
       : DEFAULT_SYNC_SAFETY_CONFIG.forumRequestPace;
 
   return {
-    agentConfirmBeforeWrites: readBool(input.agentConfirmBeforeWrites, DEFAULT_SYNC_SAFETY_CONFIG.agentConfirmBeforeWrites),
+    agentMode: readAgentMode(input),
     agentSaveScriptsWithoutAsking: readBool(input.agentSaveScriptsWithoutAsking, DEFAULT_SYNC_SAFETY_CONFIG.agentSaveScriptsWithoutAsking),
     agentShareCookieValues: readBool(input.agentShareCookieValues, DEFAULT_SYNC_SAFETY_CONFIG.agentShareCookieValues),
     agentPageToolsEnabled: readBool(input.agentPageToolsEnabled, DEFAULT_SYNC_SAFETY_CONFIG.agentPageToolsEnabled),

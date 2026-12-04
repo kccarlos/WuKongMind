@@ -56,8 +56,11 @@ export interface SyncRolesConfig {
   customModels: Partial<Record<ProviderId, string[]>>;
 }
 
+/** Ask: changes (the 'write' action class) ask first. Auto: the agent acts on its own. */
+export type AgentMode = 'ask' | 'auto';
+
 export interface SyncSafetyConfig {
-  agentConfirmBeforeWrites: boolean;
+  agentMode: AgentMode;
   agentSaveScriptsWithoutAsking: boolean;
   agentShareCookieValues: boolean;
   agentPageToolsEnabled: boolean;
@@ -190,7 +193,7 @@ export const DEFAULT_SYNC_ROLES_CONFIG: Readonly<SyncRolesConfig> = Object.freez
 });
 
 export const DEFAULT_SYNC_SAFETY_CONFIG: Readonly<SyncSafetyConfig> = Object.freeze({
-  agentConfirmBeforeWrites: true,
+  agentMode: 'ask',
   agentSaveScriptsWithoutAsking: false,
   agentShareCookieValues: false,
   agentPageToolsEnabled: true,
