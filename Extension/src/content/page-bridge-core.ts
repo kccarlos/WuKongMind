@@ -877,6 +877,11 @@ function describeControl(el: Element): string {
   return `[control ${stableSelector(el)}]${meta}${labelPart}`;
 }
 
+// Structure lines are cut short; the mark tells the model there is more (read mode 'text' for all of it).
+function clipWithMark(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
 function buildStructureSummary(
   doc: Document,
   root: Element,
@@ -921,9 +926,12 @@ function buildStructureSummary(
     const sel = stableSelector(el);
 
     if (HEADING_TAGS.has(tag)) {
-      const text = collapseSpaces(extractVisibleText(el, win)).slice(0, 200);
+      const text = clipWithMark(collapseSpaces(extractVisibleText(el, win)), 200);
+      // A heading that is one link (a product or article title) keeps its target, as a plain link line would.
+      const links = el.querySelectorAll('a[href]');
+      const href = links.length === 1 ? (links[0]?.getAttribute('href')?.trim() ?? '') : '';
       if (text) {
-        lines.push(`${indent}[${tag.toLowerCase()} ${sel}] ${text}`);
+        lines.push(`${indent}[${tag.toLowerCase()} ${sel}] ${text}${href ? ` -> ${href}` : ''}`);
       }
       return;
     }
@@ -960,7 +968,7 @@ function buildStructureSummary(
     const directText = getDirectText(el);
     if (directText) {
       const textIndent = '  '.repeat(Math.min(nextDepth, 8));
-      lines.push(`${textIndent}[text ${sel}] ${directText.slice(0, 240)}`);
+      lines.push(`${textIndent}[text ${sel}] ${clipWithMark(directText, 240)}`);
     }
 
     for (const child of Array.from(el.children)) {
@@ -975,7 +983,7 @@ function buildStructureSummary(
         if (shadowChild.nodeType === 3) {
           const txt = collapseSpaces(shadowChild.nodeValue ?? '');
           if (txt) {
-            lines.push(`${shadowTextIndent}[text ${sel}] ${txt.slice(0, 240)}`);
+            lines.push(`${shadowTextIndent}[text ${sel}] ${clipWithMark(txt, 240)}`);
           }
         } else if (shadowChild.nodeType === 1) {
           walkElement(shadowChild as Element, nextDepth + 1);
