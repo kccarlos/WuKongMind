@@ -1,0 +1,39 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T10",
+  "recordedAt": "2026-12-04T22:45:32.910Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "025c586",
+  "turns": [
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "read_page",
+            "arguments": {
+              "mode": "text"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/article - Title: Heat pumps in cold climates - Field Notes - No reading too"
+      }
+    },
+    {
+      "reply": {
+        "error": {
+          "status": 529,
+          "type": "overloaded_error",
+          "message": "Overloaded"
+        }
+      },
+      "request": {
+        "messages": 3,
+        "lastText": "[tool_result]"
+      }
+    }
+  ]
+}

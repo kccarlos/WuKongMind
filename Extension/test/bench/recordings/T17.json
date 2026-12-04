@@ -1,0 +1,52 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T17",
+  "recordedAt": "2026-12-04T22:47:52.010Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "025c586",
+  "turns": [
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "read_page",
+            "arguments": {
+              "mode": "interactive"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/contact - Title: Contact support - Acme Router Co. - No reading tool for th"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "type",
+            "arguments": {
+              "ref": 1,
+              "text": "Ada Example"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 3,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "text": "Done: \"Ada Example\" is in the Full name field. Nothing else was changed or sent."
+      },
+      "request": {
+        "messages": 5,
+        "lastText": "[tool_result]"
+      }
+    }
+  ]
+}
