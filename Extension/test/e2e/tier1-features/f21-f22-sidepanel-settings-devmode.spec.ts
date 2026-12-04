@@ -363,6 +363,15 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await askAndWaitForDone(sp, 'Answer briefly');
       const answer = sp.locator('.wk-answer-card').last();
       expect((await answer.locator('.wk-markdown').evaluate(measure)).fontSize).toBe('14px');
+      // Measure once the run card and answer have finished their entry rise: mid-rise transforms add float noise to sizes.
+      await sp.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter(a => a.effect?.getTiming().iterations !== Infinity)
+            .map(a => a.finished.catch(() => undefined))
+        )
+      );
       const actionButtons = answer.locator('.wk-card-actions button');
       expect(await actionButtons.count()).toBeGreaterThanOrEqual(3);
       const rows = await actionButtons.evaluateAll(btns =>
