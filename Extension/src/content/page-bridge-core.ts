@@ -1,7 +1,14 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText, yourStepOf } from '../shared/tools/action-class';
+import {
+  isCheckoutCommitText,
+  isSensitiveFieldText,
+  isStrongPayOrConsentText,
+  isStrongPayText,
+  yourStepOf,
+  yourStepWords
+} from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -1860,18 +1867,26 @@ function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: H
   return submitter ? { form, submitter } : { form };
 }
 
-// Controls a page's Enter handler may submit: the form's (form.elements includes those linked by form="id"), or
-// without a form those after the field in its container, at most 3 levels up and never into a header, nav or footer.
+// Controls a page's Enter handler may submit: the form's (form.elements includes those linked by form="id"), or without
+// a form those after the field in its container, at most 3 levels up and never into a landmark, aside or footer.
 const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [contenteditable]:not([contenteditable=false])';
 
 const SCOPE_ATTRS = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'formaction', 'value'];
 
-// A scope control as Your step needs it: security attributes first, then a short text; no styles, never all options.
+// A scope control as Your step needs it: security attributes and labels in full, button text without styles or scripts
+// (a long one as its head plus any Your step words in it), only the selected option, normalised like describeClickTarget.
 function describeScopeControl(c: Element): string {
+  const root = c.getRootNode() as Document | ShadowRoot;
   const attrs = SCOPE_ATTRS.map(name => c.getAttribute(name) ?? '');
-  const labels = Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
-  const text = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? c.textContent : '');
-  return collapseSpaces([c.tagName.toLowerCase(), ...attrs, ...labels, (text ?? '').slice(0, 200)].join(' '));
+  const labelledBy = (c.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => (id && root.getElementById?.(id)?.textContent) || '');
+  const labels = [...Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? ''), ...labelledBy];
+  const copy = c.querySelector('style, script') ? (c.cloneNode(true) as Element) : c;
+  for (const node of copy === c ? [] : Array.from(copy.querySelectorAll('style, script'))) node.remove();
+  const raw = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? copy.textContent : '');
+  const norm = (s: string): string => collapseSpaces(s.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, ''));
+  const text = norm(raw ?? '');
+  const short = text.length > 80 ? [text.slice(0, 80), ...yourStepWords(text)].join(' ') : text;
+  return norm([c.tagName.toLowerCase(), ...attrs, ...labels, short].join(' '));
 }
 
 /** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
@@ -1881,18 +1896,43 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
     return root ? el.tagName.toLowerCase() : describeClickTarget(el);
   }
   const form = (el as HTMLInputElement).form ?? el.closest('form');
+  // Without a form: only controls after the field, not in another section, article, main or dialog, nor on a fixed
+  // layer unless they pay (a cookie banner's "I agree" does not count; a mobile "Place order" bar does).
+  const relevant = (c: Element): boolean => {
+    const region = c.closest('section, article, main, [role=dialog], [role=alertdialog], [aria-modal=true]');
+    if ((region && !region.contains(el)) || !(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      return false;
+    }
+    // An article's own footer or aside holds ads and related links: only checkout commit words count there.
+    const furniture = c.closest('article footer, article aside');
+    if (furniture && !furniture.contains(el)) {
+      return isCheckoutCommitText(describeScopeControl(c));
+    }
+    for (let n: Element | null = c; n && !n.contains(el); n = n.parentElement) {
+      if (getComputedStyleSafe(n, el.ownerDocument.defaultView)?.position === 'fixed') return isStrongPayText(describeScopeControl(c));
+    }
+    return true;
+  };
   let scope: Element[] = form ? [...Array.from(form.elements), ...Array.from(form.querySelectorAll(SUBMIT_SCOPE_CONTROLS))] : [];
-  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav, aside, footer'); up += 1) {
-    const after = Array.from(node.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(
-      c => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING
-    );
+  // A landmark or dialog holding the field is the last scope; the climb never enters body, header or nav.
+  const last = 'article, section, main, aside, footer, [role=dialog], [role=alertdialog], [aria-modal=true]';
+  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav'); up += 1) {
+    const after = Array.from(node.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(relevant);
     scope = after.some(c => c.matches('button, [role=button], input[type=submit]')) ? after : scope;
-    node = scope.length ? null : node.parentElement;
+    node = scope.length || node.matches(last) ? null : node.parentElement;
   }
+  // Without a form a page's own Enter handler may pay: strong payment or consent buttons up to 6 levels up count too.
+  let wide: Element | null = null;
+  for (let node = el.parentElement, up = 0; !form && node && up < 6 && !node.matches('body, header, nav'); up += 1) {
+    [wide, node] = [node, node.matches(last) ? null : node.parentElement];
+  }
+  const buttons = Array.from(wide?.querySelectorAll('button, [role=button], input[type=submit]') ?? []);
+  const far = buttons.filter(b => !b.closest('header, nav') && !scope.includes(b) && relevant(b));
   const submitter = implicitSubmission(el)?.submitter;
   const others = [...new Set(scope)].filter(c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS));
   const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
-  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl)].join(' ');
+  const farText = far.map(describeScopeControl).filter(isStrongPayOrConsentText);
+  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl), ...farText].join(' ');
   if (text.length > CLICK_TEXT_LIMIT) {
     throw new PageBridgeError('NOT_TARGET', 'Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.');
   }

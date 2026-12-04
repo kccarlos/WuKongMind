@@ -321,6 +321,98 @@ describe('press_key Enter: the real description feeds Your step', () => {
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');
   });
 
+  it('without a form, a payment button further up, behind a nearer one, or in an aside or footer hands over', () => {
+    document.body.innerHTML =
+      '<div><div><div><div><input id="far" aria-label="Name"></div></div></div><button>Pay now</button></div>'
+      + '<div><button>Pay now</button><div><input id="before" aria-label="Name"></div></div>'
+      + '<div><div><input id="coupon" aria-label="Coupon"><button>Apply</button></div><button>Place order</button></div>'
+      + '<aside><div><input id="side" aria-label="Gift note"></div><button>Pay</button></aside>'
+      + '<footer><input id="foot" aria-label="Email"><button>Buy now</button></footer>';
+    for (const id of ['far', 'coupon', 'side', 'foot']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+    // Known limit (review of #285): only buttons after the field count, so a Pay button before it is not judged.
+    expect(judge(document.getElementById('before') as Element, true)).toBe('write');
+  });
+
+  it('judges scope buttons on their normalised text, keeping Your step words past the head: hidden text, inline styles, full-width letters, aria-labelledby', () => {
+    document.body.innerHTML =
+      `<form><input id="a" aria-label="Note"><button type="button"><span class="sr-only">${'x'.repeat(210)}</span> Pay</button></form>`
+      + '<form><input id="b" aria-label="Note"><button id="svg-btn" type="button"></button></form>'
+      + '<form><input id="c" aria-label="Note"><button type="button">Ｐａｙ now</button></form>'
+      + '<form><input id="d" aria-label="Note"><button type="button" aria-labelledby="lbl"></button><span id="lbl">Pay now</span></form>';
+    // happy-dom drops text after an SVG <style> parsed from markup, so this button is built with DOM calls.
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    style.textContent = '.icon{fill:currentColor}'.repeat(12);
+    svg.append(style);
+    document.getElementById('svg-btn')?.append(svg, ' Pay');
+    for (const id of ['a', 'b', 'c', 'd']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+  });
+
+  it('stays a write next to unrelated buttons: a product section, an article ad, a cookie banner', () => {
+    document.body.innerHTML =
+      '<div id="shop"><div class="topbar"><input id="search" type="search" aria-label="Search"></div>'
+      + '<section class="products"><button>Add to cart</button><button>Buy now</button></section></div>'
+      + '<article><h2>Post</h2><div><textarea id="comment" aria-label="Comment"></textarea></div><footer><button>Buy now</button></footer></article>'
+      + '<div id="app"><div><input id="q" aria-label="Search"></div><div style="position: fixed; bottom: 0">We use cookies <button>I agree</button></div>'
+      + '<div role="dialog" aria-modal="true"><button>Authorize</button></div></div>';
+    for (const id of ['search', 'comment', 'q']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'write']);
+    }
+  });
+
+  it('stays within 64 KB next to 400 rich cards, in a sidebar and in a form, and still hands over on long hidden text', () => {
+    const cards = Array.from({ length: 400 }, (_, i) => `<div role="button"><b>Product ${i}</b> ${'description '.repeat(17)}</div>`).join(
+      ''
+    );
+    document.body.innerHTML =
+      `<div><aside><div><input id="side" aria-label="Filter"></div></aside><main>${cards}</main></div>`
+      + `<form action="/filter"><input id="inform" aria-label="Filter">${cards}<button>Filter</button></form>`
+      + `<form><input id="long" aria-label="Note"><button type="button">${'detail '.repeat(60)} Pay now</button></form>`;
+    expect(judge(document.getElementById('side') as Element, true)).toBe('write');
+    expect(judge(document.getElementById('inform') as Element, true)).toBe('write');
+    expect(judge(document.getElementById('long') as Element, true)).toBe('yourStep');
+  });
+
+  it('hands over when the field and Pay share a section, main, dialog or a fixed checkout bar', () => {
+    document.body.innerHTML =
+      '<section><input id="in-section" name="email"><button>Pay $20</button></section>'
+      + '<main><div><input id="in-main" aria-label="Email"></div><div><button>Pay $20</button></div></main>'
+      + '<div role="dialog" aria-modal="true"><div><input id="in-dialog" aria-label="Email"></div><button>Pay $20</button></div>'
+      + '<div class="co"><div><input id="fixed-bar" aria-label="Email"></div><div style="position: fixed; bottom: 0"><button>Place order</button></div></div>'
+      + '<div role="dialog"><div><input id="dialog-footer" aria-label="Email"></div><footer><button>Pay $20</button></footer></div>';
+    for (const id of ['in-section', 'in-main', 'in-dialog', 'fixed-bar', 'dialog-footer']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+  });
+
+  it('finds payment words across the 80-character head of long button text', () => {
+    document.body.innerHTML =
+      `<form><input id="pay" aria-label="Note"><button type="button">${'a'.repeat(78)} Pay now</button></form>`
+      + `<form><input id="order" aria-label="Note"><button type="button">${'a'.repeat(73)} Place order</button></form>`;
+    expect(judge(document.getElementById('pay') as Element, true)).toBe('yourStep');
+    expect(judge(document.getElementById('order') as Element, true)).toBe('yourStep');
+  });
+
+  it('known limit: a Pay button in a sibling section is not judged (it would bring back product-page false positives)', () => {
+    document.body.innerHTML =
+      '<div class="co"><section><input id="e" aria-label="Email"></section><section><button>Pay $20</button></section></div>';
+    expect(judge(document.getElementById('e') as Element, true)).toBe('write');
+  });
+
+  it("hands over on checkout words in an article's own footer or aside, but not on shopping-ad words there", () => {
+    document.body.innerHTML =
+      '<article class="checkout"><div class="body"><input id="art-footer" name="email"></div><footer><button>Place order</button></footer></article>'
+      + '<article><div><input id="art-aside" aria-label="Email"></div><aside><button>Pay now</button></aside></article>'
+      + '<article><div><textarea id="art-ad" aria-label="Comment"></textarea></div><footer><button>Shop now</button><button>Add to cart</button></footer></article>';
+    expect(judge(document.getElementById('art-footer') as Element, true)).toBe('yourStep');
+    expect(judge(document.getElementById('art-aside') as Element, true)).toBe('yourStep');
+    expect(judge(document.getElementById('art-ad') as Element, true)).toBe('write');
+  });
+
   it('a plain search form stays a write', () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');
