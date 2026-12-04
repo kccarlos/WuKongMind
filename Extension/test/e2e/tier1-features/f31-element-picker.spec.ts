@@ -85,7 +85,7 @@ test.describe('F31 — pick an element on the page as context', () => {
       expect(sent).toContain('SPA Demo');
       expect(sent).toContain('selector: a:nth-of-type(2)');
       await expect(seal).toHaveCount(0);
-      await expect(sp.locator('.wk-user-bubble').first()).not.toContainText('SPA Demo');
+      await expect(sp.locator('.wk-run-card-title').first()).not.toContainText('SPA Demo');
 
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       await ui.historyBtn.click();

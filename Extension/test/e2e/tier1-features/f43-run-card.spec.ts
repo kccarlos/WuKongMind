@@ -33,6 +33,9 @@ test.describe('F43 — Each run is a card: question, site seal, meta line, folde
 
         const card = sp.getByRole('article', { name: 'What is this page about?' });
         await expect(card).toBeVisible();
+        // The question shows once: as the card's title, with no separate message bubble, and first in reading order.
+        await expect(sp.locator('#messages-slot .wk-user-bubble')).toHaveCount(0);
+        await expect(sp.locator('#messages-slot > :first-child h2')).toHaveText('What is this page about?');
         await expect(card.getByTestId('run-site')).toHaveText('127.0.0.1');
         await expect(card.getByTestId('run-meta')).toHaveText(/^1 step · 1 source · (Just now|\d+m ago)$/);
 

@@ -42,15 +42,16 @@ test.describe('F35 — Messages enter with a short fade, restored history and Re
 
       const slot = sp.locator('#messages-slot');
       await expect.poll(() => animationName(sp, '.wk-stream-enter')).toBe('wk-fade-in');
-      expect(await animationName(sp, '.wk-user-bubble')).toBe('wk-enter');
+      // The question enters as the title of its run card.
+      await expect(slot.locator('.wk-run-card.wk-enter .wk-run-card-title')).toHaveText('Animate this');
       expect(await animationName(sp, '.wk-task-turn')).toBe('wk-enter');
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       await sp.reload();
-      await expect(slot.locator('.wk-user-bubble')).toHaveText('Animate this');
+      await expect(slot.locator('.wk-run-card-title')).toHaveText('Animate this');
       await expect(slot.locator('.wk-task-turn')).toContainText('a list item');
       await expect(slot.locator('.wk-enter, .wk-stream-enter')).toHaveCount(0);
-      expect(await animationName(sp, '.wk-user-bubble')).toBe('none');
+      expect(await animationName(sp, '.wk-run-card')).toBe('none');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
@@ -72,8 +73,7 @@ test.describe('F35 — Messages enter with a short fade, restored history and Re
       await askInSidePanel(sp, 'Stay still');
       const slot = sp.locator('#messages-slot');
       await expect.poll(() => animationName(sp, '.wk-stream-enter')).toBe('wk-fade-in');
-      await expect(slot.locator('.wk-user-bubble.wk-enter')).toHaveCount(1);
-      expect(await animationName(sp, '.wk-user-bubble')).toBe('wk-enter');
+      await expect(slot.locator('.wk-run-card.wk-enter .wk-run-card-title')).toHaveText('Stay still');
       expect(await animationName(sp, '.wk-task-turn')).toBe('wk-enter');
       // Same animations, but nothing rises: the keyframes set opacity only.
       expect(await keyframeProperties(sp, 'wk-enter')).toEqual(['opacity']);

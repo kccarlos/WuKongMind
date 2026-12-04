@@ -185,21 +185,58 @@ export function resolveEffectiveBaseUrl(providerId: ProviderId, credentials?: Pr
   }
 }
 
+// Cost tiers by model family, read from the ID (vendor prefixes like `anthropic/` are ignored). Lower is preferred.
+// 0 = balanced mid tier, 1 = cheaper or unknown family, 2 = smallest or reasoning-only, 3 = premium (only when nothing else).
+// Fable is never pre-selected: the user picks it on purpose.
+const NEVER_DEFAULT_PATTERN = /(^|[^a-z])fable([^a-z]|$)/i;
+const MODEL_TIER_RULES: ReadonlyArray<readonly [RegExp, number]> = [
+  [/claude-.*sonnet|sonnet-/i, 0],
+  [/claude-.*haiku|haiku-/i, 1],
+  [/claude-.*opus|opus-/i, 3],
+  [/gemini-.*flash-lite/i, 1],
+  [/gemini-.*flash/i, 0],
+  [/^gpt-\d+(\.\d+)?o?(-\d{4}-\d{2}-\d{2})?$/i, 0],
+  [/^gpt-.*-mini/i, 1],
+  [/^gpt-.*-nano|^o\d/i, 2],
+  [/(^|[-_.:])(pro|heavy|ultra|max|deep-research)([-_.:]|$)/i, 3]
+];
+
+function modelTier(id: string): number {
+  const bare = id.slice(id.lastIndexOf('/') + 1);
+  return MODEL_TIER_RULES.find(([pattern]) => pattern.test(bare))?.[1] ?? 1;
+}
+
+function chatModels(models: readonly ModelInfo[]): ModelInfo[] {
+  const chat = models.filter(m => m.id && !NON_CHAT_MODEL_PATTERN.test(m.id) && !/search/i.test(m.id));
+  const capable = chat.filter(m => m.supportsTools !== false);
+  return capable.length > 0 ? capable : chat;
+}
+
 /**
  * The model to use when the user typed none: from the provider's live list, never a hardcoded ID.
- * Skips non-chat models, prefers tool-capable ones, then the newest by `createdAt` (local servers: first listed).
- * Providers without a list endpoint (Chrome built-in AI, Vertex AI) keep their hand-kept default.
+ * Skips non-chat models, prefers tool-capable ones, then the lowest cost tier (see MODEL_TIER_RULES: Sonnet, Gemini Flash,
+ * GPT base first; premium tiers only when nothing else is listed; Fable never), then the newest by `createdAt`, then list order.
+ * Local servers take the first listed model. Providers without a list endpoint (Chrome built-in AI, Vertex AI) keep their hand-kept default.
  */
 export function pickDefaultModel(providerId: ProviderId, models: readonly ModelInfo[]): string | null {
   const meta = PROVIDER_DEFAULTS[providerId];
-  const chat = models.filter(m => m.id && !NON_CHAT_MODEL_PATTERN.test(m.id) && !/search/i.test(m.id));
-  const capable = chat.filter(m => m.supportsTools !== false);
-  const pool = capable.length > 0 ? capable : chat;
+  const pool = chatModels(models).filter(m => !NEVER_DEFAULT_PATTERN.test(m.id));
   const time = (m: ModelInfo): number => Date.parse(m.createdAt ?? '') || 0;
+  const better = (m: ModelInfo, best: ModelInfo): boolean =>
+    modelTier(m.id) < modelTier(best.id) || (modelTier(m.id) === modelTier(best.id) && time(m) > time(best));
   const pick = meta.isLocalServer
     ? pool[0]
-    : pool.reduce<ModelInfo | undefined>((best, m) => (!best || time(m) > time(best) ? m : best), undefined);
-  return pick?.id ?? (meta.defaultModel || null);
+    : pool.reduce<ModelInfo | undefined>((best, m) => (!best || better(m, best) ? m : best), undefined);
+  if (pick) return pick.id;
+  return chatModels(models).length > 0 ? null : meta.defaultModel || null;
+}
+
+/** The chat models a user can choose from in setup: the recommended default first, the rest in list order. */
+export function rankModelsForSetup(providerId: ProviderId, models: readonly ModelInfo[]): ModelInfo[] {
+  const pool = chatModels(models);
+  const recommended = pickDefaultModel(providerId, pool);
+  const first = pool.filter(m => m.id === recommended);
+  return [...first, ...pool.filter(m => m.id !== recommended)];
 }
 
 function enrichModelInfo(providerId: ProviderId, model: ModelInfo): ModelInfo {

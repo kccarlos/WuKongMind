@@ -69,6 +69,8 @@ export function createRunCardElement(options: RunCardOptions, doc: Document = do
   title.className = 'wk-run-card-title wk-line-clamp-2';
   title.id = `wk-run-title-${id}`;
   title.textContent = options.question;
+  // The title clamps at two lines; the full question stays in the heading and shows on hover.
+  title.title = options.question;
   header.appendChild(title);
 
   const meta = doc.createElement('div');
