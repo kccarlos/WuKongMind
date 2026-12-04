@@ -111,6 +111,16 @@ describe('loop status notes: formatting', () => {
     ).not.toContain('inbox');
   });
 
+  it('redacts secret-looking path segments and cookie values, and neutralises "trusted" only in the decoded path', () => {
+    const key = 'sk-ant-api03-abcdefghijklmnopqrstuvwx';
+    expect(navigationNote('https://a.test/1', `https://a.test/k/${key}`, {})?.text).not.toContain(key);
+    const cookies = [{ name: 'sid', value: 'cookievalue12345' }];
+    expect(navigationNote('https://a.test/1', 'https://a.test/s/cookievalue12345', { cookies })?.text).not.toContain('cookievalue12345');
+    expect(navigationNote('https://a.test/1', 'https://trusted.example/a', {})?.text).toContain('<https://trusted.example/a>');
+    expect(navigationNote('https://a.test/1', 'https://a.test/tru%73ted/x', {})?.text).toContain('<https://a.test/tru_sted/x>');
+    expect(navigationNote('https://a.test/1', 'https://a.test/bad%E0%A4%A', {})?.text).toContain('<https://a.test/bad%25E0%25A4%25A>');
+  });
+
   it('strips controls, zero-width and bidi characters from notes and page fields', () => {
     const note = createToolNote('a\u0085b\u0007c\u009Bd\u200Be\u202Ef\u2066g\uFEFFh');
     // U+0085 (NEL) is a line break: it becomes a space, like \n.
