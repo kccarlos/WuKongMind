@@ -12,6 +12,7 @@ export interface ModelsSectionHandle extends SettingsSectionHandle {
   readRolesPatch(): SyncRolesConfig;
   refreshModelLists(): void;
   syncFavoritesFromConfig(): void;
+  refreshProviders(): void;
 }
 
 function isProviderId(value: string): value is ProviderId {
@@ -34,11 +35,24 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   head.appendChild(heading);
   section.appendChild(head);
 
+  // No connected provider: say so, with one way to add one.
+  const emptyState = doc.createElement('div');
+  emptyState.className = 'wk-banner wk-banner-info';
+  emptyState.setAttribute('data-testid', 'models-empty');
+  emptyState.hidden = true;
+  const emptyText = doc.createElement('p');
+  const addProviderBtn = doc.createElement('button');
+  addProviderBtn.type = 'button';
+  addProviderBtn.className = 'wk-btn wk-btn-primary wk-btn-sm';
+  addProviderBtn.addEventListener('click', () => ctx.openProvider(null));
+  emptyState.append(emptyText, addProviderBtn);
+  section.appendChild(emptyState);
+
   const rolesGrid = doc.createElement('div');
   rolesGrid.className = 'wk-field-grid';
 
   // Helper to create a labeled provider select + labeled model text input with datalist
-  const buildRoleRow = (opts: { providerIdAttr: string; modelIdAttr: string; datalistId: string; allowEmpty: boolean }) => {
+  const buildRoleRow = (opts: { role: string; providerIdAttr: string; modelIdAttr: string; datalistId: string; allowEmpty: boolean }) => {
     const providerField = doc.createElement('div');
     providerField.className = 'wk-field';
     const providerLabel = doc.createElement('label');
@@ -55,13 +69,14 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
       emptyOption.value = '';
       providerSelect.appendChild(emptyOption);
     }
-    for (const pid of PROVIDER_IDS) {
-      const opt = doc.createElement('option');
-      opt.value = pid;
-      opt.textContent = PROVIDER_DEFAULTS[pid].displayName;
-      providerSelect.appendChild(opt);
-    }
-    providerField.append(providerLabel, providerSelect);
+    // Shown when the role's provider is not connected: what is wrong, and a button that fixes it.
+    const notice = doc.createElement('div');
+    notice.className = 'wk-field-error wk-model-unavailable';
+    notice.setAttribute('data-testid', 'model-role-unavailable');
+    notice.setAttribute('role', 'status');
+    notice.dataset.role = opts.role;
+    notice.hidden = true;
+    providerField.append(providerLabel, providerSelect, notice);
 
     const modelField = doc.createElement('div');
     modelField.className = 'wk-field';
@@ -84,10 +99,11 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     modelField.append(modelLabel, modelInput, datalist);
     rolesGrid.append(providerField, modelField);
 
-    return { providerLabel, providerSelect, emptyOption, modelLabel, modelInput, datalist };
+    return { providerLabel, providerSelect, emptyOption, modelLabel, modelInput, datalist, notice };
   };
 
   const agentRow = buildRoleRow({
+    role: 'agent',
     providerIdAttr: 'wk-agent-provider',
     modelIdAttr: 'wk-agent-model',
     datalistId: 'wk-agent-models',
@@ -95,6 +111,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   });
 
   const summaryRow = buildRoleRow({
+    role: 'summary',
     providerIdAttr: 'wk-summary-provider',
     modelIdAttr: 'wk-summary-model',
     datalistId: 'wk-summary-models',
@@ -102,6 +119,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   });
 
   const scriptsRow = buildRoleRow({
+    role: 'scripts',
     providerIdAttr: 'wk-scripts-provider',
     modelIdAttr: 'wk-scripts-model',
     datalistId: 'wk-scripts-models',
@@ -133,12 +151,6 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   customProviderSelect.id = 'wk-custom-model-provider';
   customProviderSelect.name = 'customModelProvider';
   customProviderSelect.className = 'wk-select';
-  for (const pid of PROVIDER_IDS) {
-    const opt = doc.createElement('option');
-    opt.value = pid;
-    opt.textContent = PROVIDER_DEFAULTS[pid].displayName;
-    customProviderSelect.appendChild(opt);
-  }
 
   const customModelInput = doc.createElement('input');
   customModelInput.type = 'text';
@@ -159,6 +171,62 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   customList.className = 'wk-list';
   customFieldset.append(customLegend, addCustomRow, customList);
   section.appendChild(customFieldset);
+
+  type RoleRow = ReturnType<typeof buildRoleRow>;
+  const roleRows: readonly RoleRow[] = [agentRow, summaryRow, scriptsRow];
+
+  const providerOption = (pid: ProviderId, usable: readonly ProviderId[]): HTMLOptionElement => {
+    const opt = doc.createElement('option');
+    opt.value = pid;
+    const provider = PROVIDER_DEFAULTS[pid].displayName;
+    opt.textContent = usable.includes(pid) ? provider : t('settings.models.unavailableOption', { provider });
+    return opt;
+  };
+
+  // Only connected providers; a saved choice on another provider stays selectable, marked, so it is never lost silently.
+  const fillProviderOptions = (select: HTMLSelectElement, emptyOption: HTMLOptionElement | null, wanted: string): void => {
+    const usable = ctx.getUsableProviders();
+    const opts = usable.map(pid => providerOption(pid, usable));
+    if (isProviderId(wanted) && !usable.includes(wanted)) {
+      opts.push(providerOption(wanted, usable));
+    }
+    select.replaceChildren(...(emptyOption ? [emptyOption] : []), ...opts);
+    select.value = wanted;
+  };
+
+  const renderNotice = (row: RoleRow): void => {
+    const pid = row.providerSelect.value;
+    const unavailable = isProviderId(pid) && !ctx.getUsableProviders().includes(pid);
+    row.notice.hidden = !unavailable;
+    if (!unavailable) {
+      row.notice.replaceChildren();
+      return;
+    }
+    const provider = PROVIDER_DEFAULTS[pid].displayName;
+    const text = doc.createElement('span');
+    text.textContent = t('settings.models.unavailable', { provider });
+    const fix = doc.createElement('button');
+    fix.type = 'button';
+    fix.className = 'wk-btn wk-btn-secondary wk-btn-sm';
+    // Built-in AI has no key to add: the fix is choosing another provider.
+    const builtIn = PROVIDER_DEFAULTS[pid].isBuiltIn;
+    fix.textContent = builtIn ? t('settings.models.chooseAnother') : t('settings.models.fixProvider', { provider });
+    fix.addEventListener('click', () => (builtIn ? row.providerSelect.focus() : ctx.openProvider(pid)));
+    row.notice.replaceChildren(text, fix);
+  };
+
+  const refreshProviders = (): void => {
+    for (const row of roleRows) {
+      fillProviderOptions(row.providerSelect, row.emptyOption, row.providerSelect.value);
+      renderNotice(row);
+    }
+    // Custom models are added for a connected provider only; with none, there is nothing to add to.
+    const usable = ctx.getUsableProviders();
+    const custom = customProviderSelect.value;
+    fillProviderOptions(customProviderSelect, null, isProviderId(custom) && usable.includes(custom) ? custom : (usable[0] ?? ''));
+    customProviderSelect.disabled = addCustomBtn.disabled = usable.length === 0;
+    emptyState.hidden = usable.length > 0;
+  };
 
   let currentFavorites: FavoriteModel[] = [];
   let currentCustomModels: Partial<Record<ProviderId, string[]>> = {};
@@ -354,6 +422,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
 
   agentRow.providerSelect.addEventListener('change', () => {
     const pid = agentRow.providerSelect.value;
+    renderNotice(agentRow);
     populateDatalist(agentRow.datalist, pid);
     if (!pid) {
       agentRow.modelInput.value = '';
@@ -364,6 +433,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
 
   summaryRow.providerSelect.addEventListener('change', () => {
     const pid = summaryRow.providerSelect.value;
+    renderNotice(summaryRow);
     populateDatalist(summaryRow.datalist, pid);
     if (isProviderId(pid) && !summaryRow.modelInput.value.trim()) {
       summaryRow.modelInput.value = pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '';
@@ -372,6 +442,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
 
   scriptsRow.providerSelect.addEventListener('change', () => {
     const pid = scriptsRow.providerSelect.value;
+    renderNotice(scriptsRow);
     populateDatalist(scriptsRow.datalist, pid);
     if (!pid) {
       scriptsRow.modelInput.value = '';
@@ -411,6 +482,8 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
       scriptsRow.emptyOption.textContent = t('settings.models.sameAsSummaries');
     }
 
+    emptyText.textContent = t('settings.models.noProvider');
+    addProviderBtn.textContent = t('settings.models.addProvider');
     favLegend.textContent = t('settings.models.favorites');
     customLegend.textContent = t('settings.models.customModels');
     customProviderSelect.setAttribute('aria-label', t('settings.providers.select'));
@@ -432,14 +505,15 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
       }
     }
 
-    agentRow.providerSelect.value = config.roles.agent?.providerId ?? '';
+    fillProviderOptions(agentRow.providerSelect, agentRow.emptyOption, config.roles.agent?.providerId ?? '');
     agentRow.modelInput.value = config.roles.agent?.modelId ?? '';
 
-    summaryRow.providerSelect.value = config.roles.summary.providerId;
+    fillProviderOptions(summaryRow.providerSelect, summaryRow.emptyOption, config.roles.summary.providerId);
     summaryRow.modelInput.value = config.roles.summary.modelId;
 
-    scriptsRow.providerSelect.value = config.roles.scripts?.providerId ?? '';
+    fillProviderOptions(scriptsRow.providerSelect, scriptsRow.emptyOption, config.roles.scripts?.providerId ?? '');
     scriptsRow.modelInput.value = config.roles.scripts?.modelId ?? '';
+    refreshProviders();
 
     refreshDatalists();
     renderFavorites();
@@ -457,6 +531,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     refreshModelLists() {
       refreshDatalists();
     },
+    refreshProviders,
     syncFavoritesFromConfig() {
       const latest = ctx.getConfig();
       currentFavorites = latest.roles.favorites.map(f => ({ ...f }));
