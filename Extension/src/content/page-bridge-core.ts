@@ -1946,7 +1946,10 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
   const buttons = Array.from(wide?.querySelectorAll('button, [role=button], input[type=submit]') ?? []);
   const far = buttons.filter(b => !b.closest('header, nav') && !scope.includes(b) && relevant(b));
   const submitter = implicitSubmission(el)?.submitter;
-  const others = [...new Set(scope)].filter(c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS));
+  // Hidden inputs are not controls the user fills in or presses: their names (account_id) say nothing about Enter.
+  const others = [...new Set(scope)].filter(
+    c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS) && !c.matches('input[type=hidden]')
+  );
   const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
   const farText = far.map(describeScopeControl).filter(isStrongPayOrConsentText);
   const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl), ...farText].join(' ');
@@ -1977,7 +1980,10 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
   // Judged before keydown; submitted only if keydown left the same form and submitter (Ctrl/Meta+Enter included).
   const planned = submit ? implicitSubmission(el) : null;
-  const destination = (s: typeof planned): string => s?.submitter?.getAttribute('formaction') ?? s?.form.getAttribute('action') ?? '';
+  const destination = (s: typeof planned): string => {
+    const raw = s?.submitter?.getAttribute('formaction') ?? s?.form.getAttribute('action') ?? '';
+    return URL.canParse(raw, el.baseURI) ? new URL(raw, el.baseURI).href : raw;
+  };
   const plannedTo = destination(planned);
   if (el !== doc.body && el !== doc.documentElement) {
     outlineTarget(el, doc);
@@ -2009,7 +2015,8 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
 // The bridge's verdict that the field, or with submit a field of the form Enter submits, is private.
 function privateMark(el: Element, submit: boolean): string {
   const form = submit ? ((el as HTMLInputElement).form ?? el.closest('form')) : null;
-  return [el, ...Array.from(form?.elements ?? [])].some(isSensitiveField) ? `${PRIVATE_FIELD_MARK} ` : '';
+  const fields = Array.from(form?.elements ?? []).filter(field => !field.matches('input[type=hidden]'));
+  return [el, ...fields].some(isSensitiveField) ? `${PRIVATE_FIELD_MARK} ` : '';
 }
 
 /** type's target: the bridge's verdict, then the field (and with submit its form) as press_key describes it. */
@@ -2091,6 +2098,12 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   // pair) and the receipt gives both lengths.
   const room = field && field.maxLength >= 0 ? Math.max(0, field.maxLength - (request.clear ? 0 : current().length)) : text.length;
   const typed = text.slice(0, room).replace(/[\uD800-\uDBFF]$/, '');
+  if (field && text && !typed) {
+    throw new PageBridgeError(
+      'NOT_ENABLED',
+      `Typing not sent: the field takes no more characters (maxLength ${field.maxLength}). Nothing was typed.`
+    );
+  }
   // Editors add their own spacing and line breaks, so editable text is compared without whitespace.
   const norm = (value: string): string => (field ? value : value.replace(/\s+/g, ''));
   const expected = request.clear ? typed : current() + typed;
@@ -2128,7 +2141,9 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   let notSubmitted: string | undefined;
   const target = request.submit === true ? describeKeyTarget(el, true) : '';
   const form = request.submit === true ? `${privateMark(el, true)}${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
-  if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
+  if (request.submit === true && typed.length < text.length) {
+    notSubmitted = 'the text was cut at maxLength, so the field does not hold what was asked.';
+  } else if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
     notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
   } else if (request.submit === true) {
     try {

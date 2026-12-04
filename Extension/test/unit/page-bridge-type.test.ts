@@ -129,6 +129,36 @@ describe('type on a ref', () => {
     expect((fits as { data: Record<string, unknown> }).data).not.toHaveProperty('cut');
   });
 
+  it('holds Enter back when maxLength cut the text: a cut value is never submitted', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="n" name="n" maxlength="3"></form>';
+    const { el, ...prepared } = await prepare('#n', true);
+    const seen = record(el, ['keydown']);
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: '1000', submit: true });
+    expect((el as HTMLInputElement).value).toBe('100');
+    expect(submits).toBe(0);
+    expect(seen).toHaveLength(0);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({
+      submitted: false,
+      notSubmitted: expect.stringMatching(/cut at maxLength/)
+    });
+  });
+
+  it('types nothing into a field with no room left and says so as an error, so the text counts as not typed', async () => {
+    document.body.innerHTML = '<input id="z" name="z" maxlength="0"><input id="full" name="full" maxlength="2" value="ab">';
+    for (const id of ['#z', '#full']) {
+      const { el, ...prepared } = await prepare(id);
+      const res = await send('pageBridge.type', { ...prepared, text: 'c' });
+      expect(res).toMatchObject({ success: false, code: 'NOT_ENABLED' });
+      expect((res as { error: string }).error).toMatch(/maxLength/);
+      expect((el as HTMLInputElement).value).toBe(id === '#z' ? '' : 'ab');
+    }
+  });
+
   it('reports the read-back mismatch (non-sensitive) when the page rewrites the value', async () => {
     document.body.innerHTML = '<input id="phone" name="phone">';
     const { el, ...prepared } = await prepare('#phone');
@@ -171,6 +201,20 @@ describe('type on a ref', () => {
     expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(
       /now asks for a password, a payment, consent or other private data/
     );
+  });
+
+  it('judges the resolved destination: a keydown that sets a relative action="login" is not submitted', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q', true);
+    el.addEventListener('keydown', () => document.getElementById('f')?.setAttribute('action', 'login'));
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    expect(submits).toBe(0);
+    expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(/the user submits it/);
   });
 
   it('does not submit when a keydown handler points the form at a sign-in page after the re-check', async () => {
@@ -500,6 +544,12 @@ describe('type with submit judges the field, its form and the submitter, whole',
     expect(await classify('#q')).toBe('write');
     const { ref, target } = await prepare('#q', false);
     expect(classifyToolAction('type', { ref, text: 'x' }, { ...PAGE, target })).toBe('write');
+  });
+
+  it('a hidden account_id input does not make a search form private', async () => {
+    document.body.innerHTML =
+      '<form action="/search"><input type="hidden" name="account_id" value="42"><input id="q" name="q" type="search"><button>Search</button></form>';
+    expect(await classify('#q')).toBe('write');
   });
 
   it.each([
