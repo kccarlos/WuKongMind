@@ -41,19 +41,23 @@ const SENSITIVE_QUERY_KEY_LIST = [
   'sid',
   'sig',
   'signature',
-  'email'
+  'email',
+  'jwt',
+  'ticket',
+  'samlresponse',
+  'login_hint'
 ];
 const SENSITIVE_QUERY_KEYS = new Set(SENSITIVE_QUERY_KEY_LIST);
 const PARTIAL_URL_SECRET_PARAM = new RegExp(`([?&#](?:${SENSITIVE_QUERY_KEY_LIST.join('|')})=)(?!\\[REDACTED)([^&#\\s"'<>]+)`, 'gi');
 const PARTIAL_URL_USERINFO = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
-// Stems that make any key sensitive wherever they appear in it (j_password, newPasswd, client_secret).
-const SENSITIVE_KEY_STEMS = /password|passwd|pwd|passcode|secret/;
+// Stems that make any key sensitive wherever they appear in it (j_password, newPasswd, client_secret, JSESSIONID).
+const SENSITIVE_KEY_STEMS = /password|passwd|pwd|passcode|secret|sess(ion)?id/;
 // Next-page cursors (pageToken, next_page_token): ordinary links the model must be able to follow.
 const PAGINATION_TOKEN = /^(?:(?:next|prev|previous)[_-]?)?(?:page|continuation|cursor)[_-]?token$|^(?:next|prev)[_-]?token$/;
-// Words that are secret only beside an auth word (oauth_state, reset_code), or alone: country_code and sort_key stay.
-const WEAK_KEY_PARTS = new Set(['code', 'state', 'key', 'pin']);
+// Words that are secret only alone or beside an auth word (oauth_state, reset_code): country_code, sort_key, ticket_id stay.
+const WEAK_KEY_PARTS = new Set(['code', 'state', 'key', 'pin', 'jwt', 'ticket', 'samlresponse']);
 const AUTH_KEY_PARTS = new Set([
   'auth',
   'oauth',

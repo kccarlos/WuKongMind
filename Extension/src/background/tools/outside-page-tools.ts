@@ -588,6 +588,9 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
     ownsWriteConfirmation: true,
     async execute(args, ctx) {
       const rawUrl = typeof args.url === 'string' ? args.url : '';
+      if (HIDDEN_VALUE.test(rawUrl)) {
+        return { content: `Error: ${HIDDEN_VALUE_URL_MESSAGE}`, summary: 'URL holds a hidden value', isError: true };
+      }
       const validatedUrl = validateHttpUrl(rawUrl);
       if (!validatedUrl.ok) {
         return { content: `Error: ${validatedUrl.error}`, summary: 'Invalid URL', isError: true };

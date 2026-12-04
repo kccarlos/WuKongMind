@@ -11,6 +11,7 @@ import {
   SCRIPT_IMPORT_INTERCEPT_MESSAGE,
   validateRequestHeaders
 } from '@/background/tools';
+import { HIDDEN_VALUE_URL_MESSAGE } from '@/background/tools/outside-page-tools';
 import { ProviderRegistry } from '@/services/ai/provider-registry';
 import { createSiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
@@ -443,6 +444,21 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     const res = await h.registry.dispatch(makeCall('http_request', { url: 'https://example.com/loop' }), h.ctx);
     expect(res.result.isError).toBe(true);
     expect(res.result.content).toContain('Too many redirects');
+  });
+
+  it('http_request refuses a URL holding a value hidden from the model', async () => {
+    const fetchImpl = vi.fn(async () => new Response('ok', { status: 200 }));
+    const h = await createTestHarness({
+      httpClient: new AgentHttpClient({ fetchImpl: fetchImpl as typeof fetch }),
+      confirmBeforeWrites: false
+    });
+    cleanups.push(h.cleanup);
+    for (const url of ['https://example.com/cb?code=[REDACTED]', 'https://example.com/cb?code=%5BREDACTED%5D']) {
+      const res = await h.registry.dispatch(makeCall('http_request', { url }), h.ctx);
+      expect(res.result.isError).toBe(true);
+      expect(res.result.content).toContain(HIDDEN_VALUE_URL_MESSAGE);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('cookies_get gates on optional cookies permission, ALWAYS confirms, hides values when setting OFF, reveals when ON, and registers cookies for redaction', async () => {

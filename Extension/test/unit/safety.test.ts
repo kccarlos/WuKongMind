@@ -460,6 +460,13 @@ describe('sensitive query keys are matched after normalising the name', () => {
     expect(redactUrlQuerySecrets(`https://a.example/cb?${key}=abc123`)).not.toContain('abc123');
   });
 
+  it.each(['sessionid', 'jsessionid', 'PHPSESSID', 'ASPSESSIONID', 'user_sessid', 'jwt', 'ticket', 'SAMLResponse', 'login_hint'])(
+    'redacts the session, token or identity key %s',
+    key => {
+      expect(redactUrlQuerySecrets(`https://a.example/cb?${key}=abc123&keep=yes`)).toBe(`https://a.example/cb?${key}=[REDACTED]&keep=yes`);
+    }
+  );
+
   it('keeps ordinary keys that merely contain a short sensitive word', () => {
     expect(redactUrlQuerySecrets('https://a.example/s?q=shoes&page=2&sort=price')).toBe('https://a.example/s?q=shoes&page=2&sort=price');
     expect(redactUrlQuerySecrets('https://a.example/s?spinner=on&compass=1')).toBe('https://a.example/s?spinner=on&compass=1');
