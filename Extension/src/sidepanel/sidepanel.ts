@@ -897,7 +897,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     );
     if (res.success && res.data) {
       const snapshot = res.data;
-      changeView(doc, () => siteInspectorView.open(snapshot), () => siteInspectorDrawerEl);
+      changeView(
+        doc,
+        () => siteInspectorView.open(snapshot),
+        () => siteInspectorDrawerEl
+      );
     }
   };
 
@@ -1707,7 +1711,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
 
   const openEmbeddedSettings = (section?: string): void =>
-    changeView(doc, () => openEmbeddedSettingsNow(section), () => settingsDrawerEl);
+    changeView(
+      doc,
+      () => openEmbeddedSettingsNow(section),
+      () => settingsDrawerEl
+    );
 
   const openEmbeddedSettingsNow = (section?: string): void => {
     const frag = doc.createDocumentFragment();
@@ -1903,17 +1911,21 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
       watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
-      changeView(doc, () => {
-        detachConversationList();
-        historyView.open(
-          {
-            savedAnswers: savedAnswersCache,
-            conversations: conversationsCache,
-            watched: watchedCache
-          },
-          'saved'
-        );
-      }, () => historyDrawerEl);
+      changeView(
+        doc,
+        () => {
+          detachConversationList();
+          historyView.open(
+            {
+              savedAnswers: savedAnswersCache,
+              conversations: conversationsCache,
+              watched: watchedCache
+            },
+            'saved'
+          );
+        },
+        () => historyDrawerEl
+      );
     })();
   };
 
