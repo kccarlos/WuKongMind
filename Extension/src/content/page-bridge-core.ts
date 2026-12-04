@@ -484,17 +484,30 @@ function fieldText(el: Element): string {
 // Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
 let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
 
-// Sits between code boxes without ending their run: a label, a hidden input, or an element holding no form control and
-// at most 2 characters of text (a dash, a dot, an empty spacer).
+// Hidden, or clipped to a screen-reader-only box (the sr-only / visually-hidden pattern, by style or class name).
+function isVisuallyHidden(el: Element, win: Window | null): boolean {
+  if (isHiddenBySelf(el, win) || /(?:^|\s)(?:sr-only|visually-?hidden|screen-reader-text)(?:\s|$)/i.test(el.getAttribute('class') ?? '')) {
+    return true;
+  }
+  const style = getComputedStyleSafe(el, win);
+  return (
+    style?.position === 'absolute'
+    && (/^rect\(0/.test(style.clip) || style.clipPath === 'inset(50%)' || (parseFloat(style.width) <= 1 && parseFloat(style.height) <= 1))
+  );
+}
+
+// Sits between code boxes without ending their run: a hidden input, or an element holding no form control and at most
+// 2 characters of visible text (a dash, a slash, an empty spacer, a hidden or screen-reader-only label). A visible label
+// or text longer than that ends the run.
 function isCodeBoxSeparator(el: Element): boolean {
-  if (el.tagName === 'LABEL' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden')) {
+  if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden') {
     return true;
   }
   return (
     !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(el.tagName)
     && !isEditableHost(el)
-    && (el.textContent ?? '').trim().length <= 2
     && !el.querySelector('input, select, textarea, button, [contenteditable]')
+    && ((el.textContent ?? '').trim().length <= 2 || isVisuallyHidden(el, el.ownerDocument.defaultView))
   );
 }
 

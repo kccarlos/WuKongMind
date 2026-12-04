@@ -377,6 +377,48 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
+  it('ends a code-box run at a visible label longer than 2 characters', () => {
+    const numeric = '<input maxlength="1" inputmode="numeric">';
+    const text = '<input type="text" maxlength="1">';
+    document.body.innerHTML = `<div id="root">
+      <div>${numeric}<label>Quantity</label>${numeric}</div>
+      <div>${text.repeat(2)}<label>Middle initial</label>${text.repeat(2)}</div>
+      <div>${text.repeat(2)}<span>Suffix</span>${text.repeat(2)}</div>
+    </div>`;
+    document.querySelectorAll<HTMLInputElement>('input').forEach(input => {
+      input.value = 'Q';
+      input.setAttribute('value', 'Q');
+    });
+    for (const mode of MODES) {
+      expect(read(mode).match(/value="Q"/g)?.length, mode).toBe(10);
+    }
+  });
+
+  it('keeps a code-box run going across short visible separators and hidden long labels', () => {
+    const text = '<input type="text" maxlength="1">';
+    const tel = '<input type="tel" maxlength="1">';
+    const layouts = {
+      dash: `${text.repeat(3)}<span>-</span>${text.repeat(3)}`,
+      enDash: `${text.repeat(3)}<span>–</span>${text.repeat(3)}`,
+      slash: `${text.repeat(3)}<label>/</label>${text.repeat(3)}`,
+      space: `${text.repeat(3)}<span> </span>${text.repeat(3)}`,
+      shortLabel: `${text.repeat(3)}<label>to</label>${text.repeat(3)}`,
+      displayNone: `${tel}<label style="display:none">Enter the second digit</label>${tel}`,
+      ariaHidden: `${tel}<label aria-hidden="true">Enter the second digit</label>${tel}`,
+      clipped: `${tel}<label style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Enter the second digit</label>${tel}`
+    };
+    for (const [name, layout] of Object.entries(layouts)) {
+      document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+      document.querySelectorAll<HTMLInputElement>('input').forEach((input, i) => {
+        input.value = `${(i * 7 + 3) % 10}`;
+        input.setAttribute('value', input.value);
+      });
+      for (const mode of MODES) {
+        expect.soft(read(mode), `${name} ${mode}`).not.toMatch(/value="?\d/);
+      }
+    }
+  });
+
   it('ends a code-box run at another form control or real content', () => {
     document.body.innerHTML = `<div id="root"><div>
       <input type="text" maxlength="1"><span>-</span><input type="text" maxlength="1">
