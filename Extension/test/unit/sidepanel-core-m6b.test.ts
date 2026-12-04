@@ -2309,3 +2309,297 @@ describe('M6b Trilingual hydration & live locale switch ([CHAL6-1] regression)',
     }
   });
 });
+
+describe('Motion: new messages enter, restored ones do not, streamed blocks fade in', () => {
+  it('fades in a new streamed block once and updates a growing block in place without restarting it', () => {
+    const { win, doc } = createDoc('<!DOCTYPE html><html><body><div id="target"></div></body></html>');
+    const target = doc.getElementById('target') as HTMLElement;
+    const queued: Array<() => void> = [];
+    const scheduler = new MarkdownScheduler({
+      requestFrame: cb => queued.push(cb),
+      cancelFrame: () => {}
+    });
+    const flush = (markdown: string): void => {
+      scheduler.schedule(target, markdown);
+      queued.shift()?.();
+    };
+
+    flush('First');
+    const first = target.querySelector('p');
+    expect(first?.classList.contains('wk-stream-enter')).toBe(true);
+
+    flush('First paragraph **grows**');
+    expect(target.querySelector('p')).toBe(first);
+    expect(first?.textContent).toBe('First paragraph grows');
+    expect(first?.querySelector('strong')?.textContent).toBe('grows');
+
+    flush('First paragraph **grows**\n\n- item');
+    expect(target.querySelector('p')).toBe(first);
+    expect(target.querySelector('ul')?.classList.contains('wk-stream-enter')).toBe(true);
+    expect(target.querySelectorAll('p, ul').length).toBe(2);
+
+    flush('Rewritten');
+    expect(target.querySelectorAll('p, ul').length).toBe(1);
+    expect(target.textContent?.trim()).toBe('Rewritten');
+
+    scheduler.dispose();
+    void win.close();
+  });
+
+  it('marks a newly sent message with wk-enter but never the turns restored on reload', async () => {
+    const { win, doc } = createDoc();
+    const restoredTask: StoredTaskRecord = {
+      id: 'task-restored',
+      conversationId: 'conv-1',
+      resourceKey: 'tab:77',
+      tabId: 77,
+      status: 'completed',
+      phase: 'done',
+      statusText: 'Done',
+      limits: {
+        browserAgentMaxSteps: 30,
+        browserAgentTruncationLimit: 20_000,
+        agentMaxTopicReads: 8,
+        agentReadLimit: 30_000,
+        forumContextLimit: 30_000,
+        summaryBatchLimit: 55_000,
+        agentMode: 'ask',
+        agentSaveScriptsWithoutAsking: false,
+        agentShareCookieValues: false,
+        agentPageToolsEnabled: true,
+        developerMode: false
+      },
+      summary: {
+        id: 'task-restored',
+        taskId: 'task-restored',
+        tabId: 77,
+        prompt: 'What is on this page?',
+        status: 'completed',
+        origin: 'typed',
+        pageUrl: 'https://example.com/page',
+        pageTitle: 'Example Page',
+        stepCount: 1,
+        usage: { inputTokens: 10, outputTokens: 20 },
+        answer: 'Restored answer.',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z'
+      },
+      steps: [],
+      cookiesScrubbed: true,
+      touchedHosts: ['example.com'],
+      createdAt: 1,
+      updatedAt: 2,
+      startedAt: 1,
+      completedAt: 2
+    };
+    const cfg = makeConfig();
+    const chromeMock: SidePanelChromeApiLike = {
+      runtime: {
+        id: 'ext-motion',
+        sendMessage: vi.fn(async (msg: unknown) => {
+          const req = msg as { action: string };
+          switch (req.action) {
+            case 'getConfig':
+              return { success: true, data: cfg };
+            case 'getPageContext':
+              return {
+                success: true,
+                data: {
+                  tabId: 77,
+                  url: 'https://example.com/page',
+                  title: 'Example Page',
+                  host: 'example.com',
+                  kind: 'ordinaryPage',
+                  adapter: null
+                }
+              };
+            case 'listScripts':
+              return { success: true, data: { scripts: [] } };
+            case 'listMenuCommands':
+              return { success: true, data: { commands: [] } };
+            case 'checkUserScripts':
+              return { success: true, data: { available: true } };
+            case 'listTasks':
+              return { success: true, data: { tasks: [restoredTask] } };
+            case 'listPendingConfirmations':
+              return { success: true, data: { confirmations: [] } };
+            case 'listPendingScriptApprovals':
+              return { success: true, data: { approvals: [] } };
+            default:
+              return { success: true, data: {} };
+          }
+        }),
+        onMessage: { addListener: vi.fn(), removeListener: vi.fn() }
+      }
+    };
+
+    const handle = initSidePanel({ doc, search: '?tabId=77', chrome: chromeMock, hasHostPermissionFn: async () => true });
+    await handle.ready;
+
+    const slot = doc.getElementById('messages-slot') as HTMLElement;
+    expect(slot.textContent).toContain('Restored answer.');
+    expect(slot.querySelectorAll('.wk-enter').length).toBe(0);
+
+    const input = doc.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]') as HTMLTextAreaElement;
+    input.value = 'A new question';
+    input.dispatchEvent(new win.Event('input') as unknown as Event);
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')?.click();
+
+    await vi.waitFor(() => {
+      expect(slot.querySelectorAll('.wk-user-bubble').length).toBe(2);
+    });
+    const bubbles = slot.querySelectorAll('.wk-user-bubble');
+    expect(bubbles[1]?.classList.contains('wk-enter')).toBe(true);
+    expect(bubbles[0]?.classList.contains('wk-enter')).toBe(false);
+    expect(slot.querySelector('[data-task-id="task-restored"]')?.classList.contains('wk-enter')).toBe(false);
+
+    handle.dispose();
+    void win.close();
+  });
+});
+
+describe('Motion: agent steps and cards enter once, restored ones do not', () => {
+  const step = (n: number): StoredTaskRecord['steps'][number] => ({
+    stepNumber: n,
+    toolCallId: `call-${n}`,
+    toolName: 'read_page',
+    argumentsJson: '{}',
+    resultSummary: 'Read the page',
+    isError: false,
+    truncated: false,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    finishedAt: '2026-01-01T00:00:01.000Z'
+  });
+  const buildTask = (status: 'running' | 'completed', steps: number, answer?: string): StoredTaskRecord => ({
+    id: 'task-m',
+    conversationId: 'conv-1',
+    resourceKey: 'tab:77',
+    tabId: 77,
+    status,
+    phase: status === 'running' ? 'tool' : 'done',
+    statusText: status,
+    limits: {
+      browserAgentMaxSteps: 30,
+      browserAgentTruncationLimit: 20_000,
+      agentMaxTopicReads: 8,
+      agentReadLimit: 30_000,
+      forumContextLimit: 30_000,
+      summaryBatchLimit: 55_000,
+      agentMode: 'ask',
+      agentSaveScriptsWithoutAsking: false,
+      agentShareCookieValues: false,
+      agentPageToolsEnabled: true,
+      developerMode: false
+    },
+    summary: {
+      id: 'task-m',
+      taskId: 'task-m',
+      tabId: 77,
+      prompt: 'Read it',
+      status,
+      origin: 'typed',
+      pageUrl: 'https://example.com/page',
+      pageTitle: 'Example Page',
+      stepCount: steps,
+      usage: { inputTokens: 1, outputTokens: 1 },
+      ...(answer ? { answer } : {}),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z'
+    },
+    steps: Array.from({ length: steps }, (_, i) => step(i + 1)),
+    cookiesScrubbed: true,
+    touchedHosts: ['example.com'],
+    createdAt: 1,
+    updatedAt: 2,
+    startedAt: 1,
+    completedAt: 2
+  });
+
+  it('animates a step, the result card and a live confirmation card, but not the ones restored on open', async () => {
+    const { win, doc } = createDoc();
+    let current = buildTask('running', 1);
+    const cfg = makeConfig();
+    const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
+    const pageContext = {
+      tabId: 77,
+      url: 'https://example.com/page',
+      title: 'Example Page',
+      host: 'example.com',
+      kind: 'ordinaryPage',
+      adapter: null
+    };
+    const chromeMock: SidePanelChromeApiLike = {
+      runtime: {
+        id: 'ext-motion-steps',
+        sendMessage: vi.fn(async (msg: unknown) => {
+          switch ((msg as { action: string }).action) {
+            case 'getConfig':
+              return { success: true, data: cfg };
+            case 'getPageContext':
+              return { success: true, data: pageContext };
+            case 'listScripts':
+              return { success: true, data: { scripts: [] } };
+            case 'listMenuCommands':
+              return { success: true, data: { commands: [] } };
+            case 'checkUserScripts':
+              return { success: true, data: { available: true } };
+            case 'listTasks':
+              return { success: true, data: { tasks: [current] } };
+            case 'getTask':
+              return { success: true, data: { task: current } };
+            case 'listPendingConfirmations':
+              return {
+                success: true,
+                data: {
+                  confirmations: [
+                    { requestId: 'req-old', taskId: 'task-m', kind: 'write', toolName: 'page_click', title: 'Restored ask', createdAt: 1 }
+                  ]
+                }
+              };
+            default:
+              return { success: true, data: {} };
+          }
+        }),
+        onMessage: { addListener: vi.fn((l: (typeof listeners)[number]) => void listeners.push(l)), removeListener: vi.fn() }
+      }
+    };
+    const handle = initSidePanel({ doc, search: '?tabId=77', chrome: chromeMock, hasHostPermissionFn: async () => true });
+    await handle.ready;
+    const slot = doc.getElementById('messages-slot') as HTMLElement;
+    const card = doc.getElementById('confirmation-card') as HTMLElement;
+    expect(slot.querySelectorAll('[data-testid="tool-row"]').length).toBe(1);
+    expect(slot.querySelectorAll('.wk-enter').length).toBe(0);
+    expect(card.hidden).toBe(false);
+    expect(card.classList.contains('wk-enter')).toBe(false);
+
+    current = buildTask('completed', 2, 'All done.');
+    for (const l of listeners) {
+      l({ action: 'taskUpdated', task: current.summary }, {}, () => {});
+    }
+    await vi.waitFor(() => expect(slot.querySelectorAll('[data-testid="tool-row"]').length).toBe(2));
+    const rows = slot.querySelectorAll('[data-testid="tool-row"]');
+    expect(rows[0]?.classList.contains('wk-enter')).toBe(false);
+    expect(rows[1]?.classList.contains('wk-enter')).toBe(true);
+    expect(slot.querySelector('.wk-task-turn')?.classList.contains('wk-enter')).toBe(false);
+    expect(slot.querySelector('.wk-answer-card')?.classList.contains('wk-enter')).toBe(true);
+
+    for (const l of listeners) {
+      l(
+        {
+          action: 'confirmationRequested',
+          request: { requestId: 'req-new', taskId: 'task-m', kind: 'write', toolName: 'page_click', createdAt: 2 }
+        },
+        {},
+        () => {}
+      );
+    }
+    expect(card.hidden).toBe(false);
+    expect(card.classList.contains('wk-enter')).toBe(true);
+    card.querySelector<HTMLButtonElement>('.wk-btn-primary')?.click();
+    expect(card.hidden).toBe(true);
+    expect(card.classList.contains('wk-enter')).toBe(false);
+
+    handle.dispose();
+    void win.close();
+  });
+});

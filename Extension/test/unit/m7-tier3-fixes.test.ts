@@ -41,8 +41,7 @@ import {
   DEFAULT_SYNC_GENERAL_CONFIG,
   DEFAULT_SYNC_ROLES_CONFIG,
   DEFAULT_SYNC_SAFETY_CONFIG,
-  DEFAULT_SYNC_VOICE_CONFIG,
-  PROVIDER_DEFAULTS
+  DEFAULT_SYNC_VOICE_CONFIG
 } from '@/shared/types';
 import type { VoiceRuntimeEvent } from '@/shared/types/voice';
 import { encodeLiveBriefingFrame } from '@/shared/voice';
@@ -200,6 +199,13 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
   // -------------------------------------------------------------------------
   // F-T3-2: First-run Agent role auto-default on usable provider save
   // -------------------------------------------------------------------------
+  const listedModels = {
+    current: [
+      { id: 'gpt-5.2', createdAt: '2026-09-01T00:00:00.000Z' },
+      { id: 'gpt-5-mini', createdAt: '2026-06-01T00:00:00.000Z' }
+    ] as Array<{ id: string; createdAt: string }>
+  };
+
   describe('F-T3-2: saveAllSettings auto-populates roles.agent on first usable provider save', () => {
     function mountSettingsTestRig(initialConfig: ExtensionConfig) {
       const win = new Window({ url: 'chrome-extension://test/settings.html' });
@@ -240,6 +246,10 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
                 configState = { ...configState, roles: patch.roles as SyncRolesConfig };
               }
               return { success: true, data: toPublicConfigSnapshot(configState) };
+            }
+            if (req.action === 'listModels') {
+              // Recorded OpenAI-shaped list, newest first, as the provider's live list endpoint returns it.
+              return { success: true, data: { providerId: 'openai', source: 'live', fromCache: false, models: listedModels.current } };
             }
             if (req.action === 'syncDnrRules') {
               return { success: true, data: {} };
@@ -283,12 +293,28 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
 
       expect(rig.getConfig().roles.agent).toEqual({
         providerId: 'openai',
-        modelId: PROVIDER_DEFAULTS.openai.defaultModel
+        modelId: 'gpt-5.2'
       });
       const agentProviderSelect = rig.doc.getElementById('wk-agent-provider') as HTMLSelectElement;
       const agentModelInput = rig.doc.getElementById('wk-agent-model') as HTMLInputElement;
       expect(agentProviderSelect.value).toBe('openai');
-      expect(agentModelInput.value).toBe(PROVIDER_DEFAULTS.openai.defaultModel);
+      expect(agentModelInput.value).toBe('gpt-5.2');
+    });
+
+    it('leaves roles.agent unset (no invented model ID) when the provider list has no model', async () => {
+      const rig = mountSettingsTestRig(makeDefaultConfig());
+      const handle = initSettings({ doc: rig.doc, chrome: rig.chromeApi });
+      cleanups.push(() => handle.dispose());
+      await handle.ready;
+      const kept = listedModels.current;
+      listedModels.current = [];
+      try {
+        (rig.doc.getElementById('wk-api-key-input') as HTMLInputElement).value = 'sk-first-run-empty-list';
+        await rig.clickSaveAndFlush();
+      } finally {
+        listedModels.current = kept;
+      }
+      expect(rig.getConfig().roles.agent).toBeNull();
     });
 
     it('does NOT auto-populate roles.agent when saving Base URL with an empty API key on a key-requiring provider', async () => {
@@ -382,7 +408,7 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
 
       expect(rig.getConfig().roles.agent).toEqual({
         providerId: 'openai',
-        modelId: PROVIDER_DEFAULTS.openai.defaultModel
+        modelId: 'gpt-5.2'
       });
       expect(rig.getConfig().roles.summary).toEqual(externalSummary);
       expect(rig.getConfig().roles.favorites).toEqual(externalFavorites);
@@ -1134,6 +1160,7 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
       const toolRegistry = new ToolRegistry();
       const seenStates: Array<{ tabId?: number; url: string }> = [];
       let openCallCount = 0;
+      const openedForGroup: number[] = [];
 
       toolRegistry.registerGroup({
         id: 'outside_page',
@@ -1241,10 +1268,14 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
         recordAudit: async () => {},
         broadcast: async () => {},
         collectKnownSecrets: () => [],
-        collectKnownCookies: async () => []
+        collectKnownCookies: async () => [],
+        onTabOpened: tabId => {
+          openedForGroup.push(tabId);
+        }
       });
 
       expect(res.status).toBe('completed');
+      expect(openedForGroup).toEqual([60]);
       expect(seenStates).toEqual([
         { tabId: 11, url: 'https://tab11.example.com' },
         { tabId: 11, url: 'https://tab11.example.com' },

@@ -4,9 +4,9 @@
 // Layer: sidepanel.
 
 import { checkBuiltInAvailability } from '@/services/ai/builtin-ai';
-import type { ModelCatalogResult } from '@/services/ai/model-catalog';
+import { type ModelCatalogResult, pickDefaultModel } from '@/services/ai/model-catalog';
 import { localizeDocument, t } from '@/shared/locales/i18n';
-import type { ProviderId, PublicConfigSnapshot } from '@/shared/types';
+import type { ModelInfo, ProviderId, PublicConfigSnapshot } from '@/shared/types';
 import { PROVIDER_DEFAULTS } from '@/shared/types';
 import { sendSidePanelMessage } from '../rpc';
 import { isAgentConfigAvailable } from './GoldRing';
@@ -84,6 +84,7 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
   const baseInput = textInput('setup-base-url');
   const baseField = field('settings.providers.baseUrl', baseInput);
   const modelInput = textInput('setup-model');
+  modelInput.placeholder = t('sidepanel.setup.modelAuto');
   const error = el('p', 'wk-type-footnote wk-setup-error', 'setup-error');
   error.setAttribute('role', 'alert');
   error.hidden = true;
@@ -110,7 +111,7 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
     keyRow.hidden = !meta.requiresApiKey;
     baseField.hidden = id !== 'ollama';
     baseInput.value = config?.providers[id]?.baseUrl ?? meta.defaultBaseUrl;
-    modelInput.value = meta.defaultModel;
+    modelInput.value = '';
     keyInput.value = '';
     keyInput.type = 'password';
     keyShowLabel();
@@ -124,6 +125,8 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
   });
 
   // The same check Settings runs: the provider's model list, fetched with these credentials before anything is saved.
+  // The list it fetched is kept so a model left blank can be picked from it.
+  let listed: readonly ModelInfo[] = [];
   const testConnection = async (id: ProviderId, apiKey: string, baseUrl: string): Promise<string | null> => {
     if (id === 'chromeBuiltin') {
       return (await checkBuiltInAvailability()).languageModel === 'unavailable' ? t('sidepanel.setup.builtinUnavailable') : null;
@@ -134,7 +137,7 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
       try {
         const base = baseUrl || PROVIDER_DEFAULTS.openrouter.defaultBaseUrl;
         const keyRes = await fetch(`${base.replace(/\/+$/, '')}/key`, { headers: { Authorization: `Bearer ${apiKey}` } });
-        return keyRes.ok ? null : `${t('sidepanel.setup.failed')} HTTP ${keyRes.status}`;
+        if (!keyRes.ok) return `${t('sidepanel.setup.failed')} HTTP ${keyRes.status}`;
       } catch {
         return t('sidepanel.setup.failed');
       }
@@ -145,6 +148,7 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
       credentials: { ...(apiKey ? { apiKey } : {}), ...(baseUrl ? { baseUrl } : {}) }
     });
     const detail = res.success ? res.data?.error : res.error;
+    listed = res.success ? (res.data?.models ?? []) : [];
     return detail ? `${t('sidepanel.setup.failed')} ${detail}` : null;
   };
 
@@ -153,12 +157,15 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
       const id = selected();
       const apiKey = keyInput.value.trim();
       const baseUrl = id === 'ollama' ? baseInput.value.trim() : (config?.providers[id]?.baseUrl ?? '');
-      const selection = { providerId: id, modelId: modelInput.value.trim() || PROVIDER_DEFAULTS[id].defaultModel };
       save.disabled = true;
       error.hidden = true;
+      listed = [];
       try {
         const failure = await testConnection(id, apiKey, baseUrl);
         if (failure) return showError(failure);
+        const modelId = modelInput.value.trim() || pickDefaultModel(id, listed);
+        if (!modelId) return showError(t('sidepanel.setup.noModel'));
+        const selection = { providerId: id, modelId };
         if (!PROVIDER_DEFAULTS[id].isBuiltIn) {
           const secret = { ...(apiKey ? { apiKey } : {}), ...(id === 'ollama' ? { baseUrl } : {}) };
           const stored = await sendSidePanelMessage('updateLocalSecrets', { providerId: id, secret });

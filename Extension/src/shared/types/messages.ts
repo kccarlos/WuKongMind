@@ -53,6 +53,8 @@ export type MessageAction =
   | 'exportTask'
   | 'listPendingConfirmations'
   | 'deleteTask'
+  | 'groupRunTabs'
+  | 'closeRunTabs'
   | 'addWatch'
   | 'removeWatch'
   | 'checkWatchedNow'
@@ -137,7 +139,7 @@ export interface UserScriptRpcMessage {
   args: unknown[];
 }
 
-export type ReadPageMode = 'structure' | 'text' | 'html';
+export type ReadPageMode = 'structure' | 'text' | 'html' | 'interactive';
 
 export interface ReadPageRequest {
   mode?: ReadPageMode;
@@ -155,6 +157,8 @@ export interface ReadPageResult {
   totalChars: number;
   linksCount: number;
   snapshot: PageStateSnapshot;
+  /** Interactive mode only: the document the refs belong to; resolving a ref with another scope is STALE_REF. */
+  refScope?: string;
 }
 
 export interface InjectCssRequest {

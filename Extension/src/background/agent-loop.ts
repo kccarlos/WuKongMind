@@ -865,6 +865,8 @@ export interface AgentLoopRunOptions {
   onTextDelta?(delta: string, stepIndex: number): Promise<void> | void;
   onStepCompleted?(step: AgentTaskStepRecord, usage: AgentTokenUsage): Promise<void> | void;
   onCheckpoint?(checkpoint: AgentCheckpoint): Promise<void> | void;
+  /** A tool opened this tab; for the run's tab group only, never for safety decisions. */
+  onTabOpened?(tabId: number): Promise<void> | void;
   now?: () => Date;
 }
 
@@ -1119,6 +1121,14 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   const refreshPageContextAfterTool = async (call: ToolCall, toolResult: ToolResult): Promise<void> => {
     if (toolResult.isError) {
       return;
+    }
+    const openedTabId = parsePositiveIntArg(toolResult.openedTabId);
+    if (openedTabId !== undefined) {
+      try {
+        await options.onTabOpened?.(openedTabId);
+      } catch {
+        // Grouping tabs must never break a run.
+      }
     }
     const previousTabId = currentTabId;
     let shouldRefresh = false;
