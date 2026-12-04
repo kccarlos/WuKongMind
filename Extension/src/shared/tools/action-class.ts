@@ -16,7 +16,7 @@ export interface ToolActionContext {
   readonly readBeyondPage?: boolean;
   /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
   readonly liveUrls?: readonly string[];
-  /** For click, type and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
+  /** For click, type, select_option and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
   readonly target?: string;
 }
 
@@ -63,9 +63,9 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 // lower case, camelCase and acronyms split, dashes, `_` and spaces as one space, soft hyphens, zero-width and bidi
 // characters dropped). High-signal stems also match inside one-word names (newpassword, creditcardnumber, otpcode).
 const SENSITIVE_FIELD_WORDS =
-  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe';
+  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe|(security|secret|challenge) ?questions?';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号|セキュリティコード|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|安全问题|安全問題|密保(问题|問題)?(?!护|護|障)|カード番号|セキュリティコード|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
 );
 
 // URLs in a target: tokens starting with a scheme or a slash (Password/PIN is a label, not a URL).
@@ -424,7 +424,8 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   // submit to a checkout, consent or sign-in form, are the user's step; any write on those pages too.
   // The field's kind is the bridge's verdict (PRIVATE_FIELD_MARK), its words outside URLs, or a URL (the form's action)
   // with a sign-in, verification or card path segment; a generic path such as /account/search stays a write.
-  if (toolName === 'type') {
+  // A choice in a select counts as a submit: pages often submit or move on when it changes.
+  if (toolName === 'type' || toolName === 'select_option') {
     const target = judgedTarget(context.target ?? '');
     const urls = target.match(URL_TOKEN) ?? [];
     const isPrivate =
@@ -433,7 +434,7 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
       || urls.some(url => PRIVATE_PATH.test(urlPath(url)));
     const signIn = urls.some(url => LOGIN_URL.test(urlPath(url))) ? 'password' : 'private';
     const field = isPrivate ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? signIn) : undefined;
-    const submit = args.submit === true ? triggerStep(target) : undefined;
+    const submit = args.submit === true || toolName === 'select_option' ? triggerStep(target) : undefined;
     return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   if (toolName === 'hover') {

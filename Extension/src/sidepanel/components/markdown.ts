@@ -53,6 +53,10 @@ const DROP_WITH_CONTENT_TAGS: ReadonlySet<string> = new Set([
 
 const SKIP_CITATION_ANCESTORS: ReadonlySet<string> = new Set(['A', 'CODE', 'PRE', 'BUTTON']);
 
+// A bracket seal ([1], [S1]) sits tight after the cited word, with no space before the punctuation that follows.
+// A bare #N post reference is prose and keeps its spaces.
+const PUNCTUATION_AFTER_SEAL = /^\s+(?=[.,;:!?)\]。，；：！？）、])/;
+
 const CITATION_REGEX = /\[S(\d+)(?:#(\d+))?\]|\[(\d{1,3})\]|(?<![A-Za-z0-9_/])#(\d{1,4})\b/g;
 
 export interface CitationReference {
@@ -277,10 +281,14 @@ function linkifyCitationsInTree(root: DocumentFragment, doc: Document, onCitatio
         CITATION_REGEX.lastIndex = 0;
         const replacement = doc.createDocumentFragment();
         let lastIndex = 0;
+        let prevWasBracket = false;
         let match = CITATION_REGEX.exec(text);
         while (match !== null) {
           if (match.index > lastIndex) {
-            replacement.appendChild(doc.createTextNode(text.slice(lastIndex, match.index)));
+            const before = text.slice(lastIndex, match.index);
+            const afterSeal = prevWasBracket ? before.replace(PUNCTUATION_AFTER_SEAL, '') : before;
+            const tight = match[0].startsWith('[') && afterSeal.trim();
+            replacement.appendChild(doc.createTextNode(tight ? afterSeal.trimEnd() : afterSeal));
           }
 
           const fullLabel = match[0];
@@ -310,12 +318,15 @@ function linkifyCitationsInTree(root: DocumentFragment, doc: Document, onCitatio
           }
           replacement.appendChild(chip);
 
+          prevWasBracket = fullLabel.startsWith('[');
           lastIndex = match.index + fullLabel.length;
           match = CITATION_REGEX.exec(text);
         }
 
         if (lastIndex < text.length) {
-          replacement.appendChild(doc.createTextNode(text.slice(lastIndex)));
+          replacement.appendChild(
+            doc.createTextNode(prevWasBracket ? text.slice(lastIndex).replace(PUNCTUATION_AFTER_SEAL, '') : text.slice(lastIndex))
+          );
         }
         node.replaceChild(replacement, child);
       } else if (child.nodeType === 1) {

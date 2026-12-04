@@ -50,7 +50,10 @@ export function createSourcesListElement(sources: readonly SourceCitation[], doc
     link.href = src.url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    link.textContent = src.title || src.url;
+    const linkTitle = doc.createElement('span');
+    linkTitle.className = 'wk-source-title';
+    linkTitle.textContent = src.title || src.url;
+    link.appendChild(linkTitle);
     link.appendChild(createIcon('external', doc, 12));
     li.appendChild(link);
 

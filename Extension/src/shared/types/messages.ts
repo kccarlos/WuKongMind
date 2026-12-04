@@ -200,6 +200,20 @@ export interface TypeResult {
   url: string;
 }
 
+export type SelectOptionRequest = Omit<ClickRequest, 'expect'> & { option?: unknown };
+
+export interface SelectOptionResult extends PageActionResult {
+  reacted: PageReaction;
+  /** The chosen option's text (page text: untrusted). */
+  selected: string;
+  /** Matched by its value rather than its text. */
+  byValue?: true;
+  /** The option is still chosen (aria-selected for a listbox) once the page reacted. */
+  matches: boolean;
+  /** What the select shows instead, when it does not match. */
+  now?: string;
+}
+
 /** press_key: without a ref, the focused element. */
 export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
 
@@ -297,6 +311,7 @@ export type PageBridgeAction =
   | 'pageBridge.describeRef'
   | 'pageBridge.click'
   | 'pageBridge.type'
+  | 'pageBridge.selectOption'
   | 'pageBridge.pressKey'
   | 'pageBridge.hover';
 
@@ -317,6 +332,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean; type?: boolean } }
   | { action: 'pageBridge.click'; payload: ClickRequest }
   | { action: 'pageBridge.type'; payload: TypeRequest }
+  | { action: 'pageBridge.selectOption'; payload: SelectOptionRequest }
   | { action: 'pageBridge.pressKey'; payload: PressKeyRequest }
   | { action: 'pageBridge.hover'; payload: { ref: unknown; scope: string } };
 

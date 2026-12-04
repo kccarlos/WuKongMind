@@ -303,7 +303,7 @@ export async function ensureNetworkHook(tabId: number, chromeApi?: ChromeToolsAp
 
 // When each tab last answered an action that may have drawn the target outline (shown for 800 ms, TARGET_OUTLINE_MS in
 // the page), with slack for a busy page that delays the outline's removal. Forgotten once a clear is sent.
-const OUTLINE_ACTIONS = new Set(['pageBridge.click', 'pageBridge.pressKey', 'pageBridge.hover']);
+const OUTLINE_ACTIONS = new Set(['pageBridge.click', 'pageBridge.selectOption', 'pageBridge.pressKey', 'pageBridge.hover']);
 const OUTLINE_WINDOW_MS = 5_000;
 const lastOutlineAction = new Map<number, number>();
 

@@ -62,7 +62,7 @@ describe('gold edge', () => {
     await withAgentMarksHidden(9, api, async () => log.push('capture'));
     expect(log).toEqual(['capture']);
 
-    for (const action of ['pageBridge.click', 'pageBridge.pressKey', 'pageBridge.hover'] as const) {
+    for (const action of ['pageBridge.click', 'pageBridge.pressKey', 'pageBridge.hover', 'pageBridge.selectOption'] as const) {
       log.length = 0;
       const request = { action, payload: { ref: 1, scope: 's', target: 't', key: 'a' } } as Parameters<typeof sendPageBridgeMessage>[1];
       await sendPageBridgeMessage(9, request, api);

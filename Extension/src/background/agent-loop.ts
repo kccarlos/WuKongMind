@@ -376,7 +376,7 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
   const includesWorkspace = names.has('file_read');
   const includesScripts = names.has('script_save');
   const includesTabs = names.has('tabs');
-  const actionTools = ['click', 'type', 'press_key', 'hover'].filter(name => names.has(name)).map(name => `\`${name}\``);
+  const actionTools = ['click', 'type', 'select_option', 'press_key', 'hover'].filter(name => names.has(name)).map(name => `\`${name}\``);
   const actionToolList = actionTools.length > 1 ? `${actionTools.slice(0, -1).join(', ')} or ${actionTools.at(-1)}` : actionTools[0];
 
   const rulesLines: string[] = [
@@ -691,17 +691,23 @@ function buildStateDigest(pageContext: PageContext, secrets?: readonly string[],
   );
 }
 
-// A type call that typed nothing (handed over, declined, refused) keeps only its text's length in records and the audit.
-// Without a string text (unparsed, or not a string), the raw JSON is dropped and any text withheld.
-function withheldTypeArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
-  const text = call.arguments.text;
-  if (call.name !== 'type') {
+// A type or select_option call that typed or chose nothing (handed over, declined, refused) keeps only its text's
+// length in records and the audit. Without a string text (unparsed, or not a string), the raw JSON is dropped and any
+// text withheld.
+const WITHHELD_ARG = new Map<string, [string, string]>([
+  ['type', ['text', 'Typed']],
+  ['select_option', ['option', 'Selected']]
+]);
+function withheldActionArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
+  const [key, done] = WITHHELD_ARG.get(call.name) ?? ['', ''];
+  const text = call.arguments[key];
+  if (!key) {
     return json;
   }
   if (typeof text !== 'string') {
-    return stableSerializeToolValue('text' in call.arguments ? { ...call.arguments, text: '[withheld]' } : call.arguments);
+    return stableSerializeToolValue(key in call.arguments ? { ...call.arguments, [key]: '[withheld]' } : call.arguments);
   }
-  return !summary.startsWith('Typed') ? stableSerializeToolValue({ ...call.arguments, text: `[withheld: ${text.length} chars]` }) : json;
+  return !summary.startsWith(done) ? stableSerializeToolValue({ ...call.arguments, [key]: `[withheld: ${text.length} chars]` }) : json;
 }
 
 function redactUnknownValueForPersistence(value: unknown, secrets: readonly string[], cookies: readonly KnownCookie[], depth = 0): unknown {
@@ -726,6 +732,18 @@ function redactUnknownValueForPersistence(value: unknown, secrets: readonly stri
     return out;
   }
   return value;
+}
+
+// The argument that may hold the user's private input, by tool (type's text): kept only as its length.
+const PRIVATE_ARGUMENTS: Readonly<Record<string, string>> = { type: 'text', select_option: 'option' };
+
+function withheldArguments(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  const key = Object.hasOwn(PRIVATE_ARGUMENTS, name) ? PRIVATE_ARGUMENTS[name] : undefined;
+  if (key === undefined) {
+    return args;
+  }
+  const value = args[key];
+  return { ...args, ...(key in args ? { [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' } : {}) };
 }
 
 export function redactMessagesForPersistence(
@@ -757,10 +775,13 @@ export function redactMessagesForPersistence(
         };
       }
       if (part.type === 'tool_call') {
+        // Whether such a call ran is not known here: its private argument is withheld, and its raw JSON rebuilt without it.
+        const args = withheldArguments(part.name, part.arguments);
+        const raw = args === part.arguments ? part.rawArgumentsJson : stableSerializeToolValue(args);
         return {
           ...part,
-          arguments: redactUnknownValueForPersistence(part.arguments, secrets, cookies) as Record<string, unknown>,
-          ...(part.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubString(part.rawArgumentsJson) } : {})
+          arguments: redactUnknownValueForPersistence(args, secrets, cookies) as Record<string, unknown>,
+          ...(part.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubString(raw ?? '') } : {})
         };
       }
       return { ...part };
@@ -1417,7 +1438,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               content: declinedWrapped,
               isError: true
             });
-            let scrubbedDeclinedArgs = redactSecrets(withheldTypeArgs(pendingCall, '', callArgsJson), secrets, { scrubPatterns: true });
+            let scrubbedDeclinedArgs = redactSecrets(withheldActionArgs(pendingCall, '', callArgsJson), secrets, { scrubPatterns: true });
             if (auditPageCookies.length > 0) {
               scrubbedDeclinedArgs = redactCookieValues(scrubbedDeclinedArgs, auditPageCookies, false);
             }
@@ -1468,7 +1489,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               if (!toolResult.isError) {
                 recordThreadShapeSource(toolResult.shape, stepCookies);
               }
-              let scrubbedArgsJson = redactSecrets(withheldTypeArgs(pendingCall, toolResult.summary, callArgsJson), secrets, {
+              let scrubbedArgsJson = redactSecrets(withheldActionArgs(pendingCall, toolResult.summary, callArgsJson), secrets, {
                 scrubPatterns: true
               });
               let scrubbedSummary = redactSecrets(toolResult.summary, secrets, { scrubPatterns: true });
@@ -1508,7 +1529,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
                     taskId: options.taskId,
                     step: resumeStepNumber,
                     tool: pendingCall.name,
-                    argumentsJson: withheldTypeArgs(pendingCall, toolResult.summary, callArgsJson),
+                    argumentsJson: withheldActionArgs(pendingCall, toolResult.summary, callArgsJson),
                     resultSummary: toolResult.summary,
                     isError: toolResult.isError,
                     truncated: toolResult.truncated,
@@ -1729,12 +1750,12 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       // A type call's text stays out of the export until it was typed: written before dispatch, or for a call that never ran.
       const exportArgs = (call: (typeof turnToolCalls)[number], summary = '') => ({
         arguments: redactUnknownValueForPersistence(
-          JSON.parse(withheldTypeArgs(call, summary, JSON.stringify(call.arguments))),
+          JSON.parse(withheldActionArgs(call, summary, JSON.stringify(call.arguments))),
           secrets,
           turnAuditCookies
         ) as Record<string, unknown>,
         ...(call.rawArgumentsJson !== undefined
-          ? { rawArgumentsJson: scrubExportText(withheldTypeArgs(call, summary, call.rawArgumentsJson)) }
+          ? { rawArgumentsJson: scrubExportText(withheldActionArgs(call, summary, call.rawArgumentsJson)) }
           : {})
       });
       const exportResponse: TaskExportTurnResponse = {
@@ -1914,7 +1935,9 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           if (!toolResult.isError) {
             recordThreadShapeSource(toolResult.shape, stepCookies);
           }
-          let scrubbedArgsJson = redactSecrets(withheldTypeArgs(call, toolResult.summary, callArgsJson), secrets, { scrubPatterns: true });
+          let scrubbedArgsJson = redactSecrets(withheldActionArgs(call, toolResult.summary, callArgsJson), secrets, {
+            scrubPatterns: true
+          });
           let scrubbedSummary = redactSecrets(toolResult.summary, secrets, { scrubPatterns: true });
           if (stepCookies.length > 0) {
             scrubbedArgsJson = redactCookieValues(scrubbedArgsJson, stepCookies, false);
@@ -1955,7 +1978,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             callId: call.id,
             name: call.name,
             arguments: redactUnknownValueForPersistence(
-              JSON.parse(withheldTypeArgs(call, toolResult.summary, JSON.stringify(call.arguments))),
+              JSON.parse(withheldActionArgs(call, toolResult.summary, JSON.stringify(call.arguments))),
               secrets,
               stepCookies
             ) as Record<string, unknown>,
@@ -1983,7 +2006,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
                 taskId: options.taskId,
                 step: stepCount,
                 tool: call.name,
-                argumentsJson: withheldTypeArgs(call, toolResult.summary, callArgsJson),
+                argumentsJson: withheldActionArgs(call, toolResult.summary, callArgsJson),
                 resultSummary: scrubbedSummary,
                 isError: toolResult.isError,
                 truncated: toolResult.truncated,

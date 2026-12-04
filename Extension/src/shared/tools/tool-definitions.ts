@@ -8,6 +8,7 @@ export const M3_IN_PAGE_TOOL_NAMES = [
   'read_page',
   'click',
   'type',
+  'select_option',
   'press_key',
   'hover',
   'run_js',
@@ -289,7 +290,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'run_js',
     description:
-      "Fallback: use only for what no action tool (click, type, press_key, hover) can do, such as reading computed data, bulk extraction or calling a page API. Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval CSP, invisible to page scripts; its own fetch/XHR reach only the page's own origin, so use await wukong.fetch(url) for other sites). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
+      "Fallback: use only for what no action tool (click, type, select_option, press_key, hover) can do, such as reading computed data, bulk extraction or calling a page API. Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval CSP, invisible to page scripts; its own fetch/XHR reach only the page's own origin, so use await wukong.fetch(url) for other sites). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
     parameters: [
       {
         name: 'code',
@@ -382,6 +383,13 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       { name: 'submit', type: 'boolean', description: 'Press Enter after typing (submits a search or form).' }
     ],
     required: ['ref', 'text']
+  }),
+  buildToolDefinition({
+    name: 'select_option',
+    description:
+      "Choose an option in a dropdown (<select>) or an ARIA listbox by its ref from read_page mode 'interactive' (the select, the listbox or one of its options), with the same checks as click. option is the option's visible text (exact, then ignoring case and spacing) or its value. The receipt says which option was chosen and whether the page reacted; an unknown option lists the available ones. Card expiry, security-question and other private selects, and checkout, consent and sign-in pages or forms, are the user's step.",
+    parameters: [REF_PARAMETER, { name: 'option', type: 'string', description: "The option's visible text, or its value." }],
+    required: ['ref', 'option']
   }),
   buildToolDefinition({
     name: 'wait_for',

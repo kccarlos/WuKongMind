@@ -47,6 +47,10 @@
     text-decoration: underline;
   }
 
+  :root:has(.wk-this-page-popover:popover-open, .wk-this-page-popover[data-fallback-open="true"]) .wk-sp-site:not(:focus-visible) .wk-sp-site-name {
+    text-decoration: none;
+  }
+
   .wk-sp-site-block,
   .wk-sp-site-text {
     display: flex;
@@ -498,7 +502,7 @@
     min-block-size: 20px;
     padding-block: 0;
     padding-inline: var(--space-1);
-    margin-inline: 2px;
+    margin-inline: 2px 0;
     vertical-align: baseline;
   }
 
@@ -579,11 +583,23 @@
   }
 
   .wk-source-link {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
     color: var(--jade);
     font-size: var(--type-footnote-size);
+  }
+
+  .wk-source-title {
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .wk-source-link > svg {
+    flex: none;
   }
 
   .wk-card-actions {
@@ -838,9 +854,8 @@
   /* SuggestionRow */
   .wk-suggestions {
     display: flex;
-    flex-wrap: nowrap;
-    gap: var(--space-2);
-    overflow-x: auto;
+    flex-wrap: wrap;
+    gap: var(--space-1);
     padding-block: 2px;
   }
 
@@ -849,11 +864,13 @@
   }
 
   .wk-suggestion-chip {
-    flex-shrink: 0;
-    min-block-size: var(--control-height);
+    min-block-size: var(--control-height-compact);
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     padding-block: var(--space-1);
     padding-inline: var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
     border: var(--hairline-width) solid var(--border-strong);
     background-color: var(--surface);
     color: var(--ink);

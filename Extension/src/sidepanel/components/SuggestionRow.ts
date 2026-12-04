@@ -85,6 +85,14 @@ export function computeSuggestions(
       isPrefix: false
     });
 
+    const searchLabel = t('sidepanel.suggestion.searchSite');
+    chips.push({
+      id: 'search-site',
+      label: searchLabel,
+      prompt: prefixTextFromLabel(searchLabel),
+      isPrefix: isEllipsisLabel(searchLabel)
+    });
+
     if (!pageContext?.isFollowing && typeof adapter === 'string' && FORUM_SITE_SET.has(adapter)) {
       const followLabel = t('sidepanel.suggestion.followDiscussion');
       chips.push({
@@ -94,14 +102,6 @@ export function computeSuggestions(
         isPrefix: false
       });
     }
-
-    const searchLabel = t('sidepanel.suggestion.searchSite');
-    chips.push({
-      id: 'search-site',
-      label: searchLabel,
-      prompt: prefixTextFromLabel(searchLabel),
-      isPrefix: isEllipsisLabel(searchLabel)
-    });
 
     const readAloudLabel = t('sidepanel.suggestion.readAloud');
     chips.push({
@@ -203,6 +203,9 @@ export function computeCommands(
   return chips;
 }
 
+// Above the composer at most two seals show (design §5), so the row wraps or fits and never scrolls.
+const ROW_SEAL_LIMIT = 2;
+
 export interface SuggestionRowCallbacks {
   readonly onFillComposer: (text: string) => void;
   readonly onSubmitPrompt: (prompt: string, options?: { repairScriptId?: string }) => void;
@@ -239,10 +242,10 @@ export function mountSuggestionRow(container: HTMLElement, callbacks: Suggestion
       return;
     }
 
-    for (const chip of currentChips) {
+    for (const chip of currentChips.slice(0, ROW_SEAL_LIMIT)) {
       const btn = doc.createElement('button');
       btn.type = 'button';
-      btn.className = 'wk-suggestion-chip';
+      btn.className = 'wk-seal wk-suggestion-chip';
       btn.textContent = chip.label;
       btn.dataset.suggestionId = chip.id;
       btn.addEventListener('click', () => runSuggestion(chip, callbacks));

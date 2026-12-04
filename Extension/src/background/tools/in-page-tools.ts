@@ -25,6 +25,7 @@ import type {
   PageBridgeRequest,
   PressKeyResult,
   ReactionReceipt,
+  SelectOptionResult,
   TypeResult
 } from '@/shared/types/messages';
 import {
@@ -274,6 +275,13 @@ function formatTypeReceipt(r: TypeResult, submit: boolean): string {
   ].join('\n');
 }
 
+// Option text is page text: quoted, so it cannot add receipt lines.
+function formatSelectReceipt(r: SelectOptionResult): string {
+  const kept = r.matches ? 'yes' : `no; the page now shows ${r.now === undefined ? 'no chosen option' : JSON.stringify(r.now)}`;
+  const selected = r.byValue ? `matched by value; visible text ${JSON.stringify(r.selected)}` : JSON.stringify(r.selected);
+  return [`selected: ${selected}`, `kept: ${kept}`, ...reactionLines(r, ['choosing', 'choice']), `url: ${r.url}`].join('\n');
+}
+
 function formatKeyReceipt(r: PressKeyResult): string {
   const submitted = r.submitted
     ? 'yes (form.requestSubmit(), as a real Enter in a form field does)'
@@ -493,6 +501,24 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   };
 
+  const selectOptionHandler: ToolHandler = {
+    name: 'select_option',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('select_option'),
+    // Judged as type is with submit (pages often submit on change): with its form and the bridge's private-field verdict.
+    describeTarget: (args, ctx) => {
+      const refs = withScope(ctx, { ref: args.ref });
+      return describeOnPage(ctx, refs && { ...refs, submit: true, type: true });
+    },
+    async execute(args, ctx) {
+      const refs = withScope(ctx, { ref: args.ref });
+      const payload = refs && { ...refs, target: ctx.actionTarget ?? '', option: args.option };
+      const request = payload && ({ action: 'pageBridge.selectOption', payload } as const);
+      return runPageAction<SelectOptionResult>(ctx, request, ['Selected', 'Selection'], formatSelectReceipt, true);
+    }
+  };
+
   const hoverHandler: ToolHandler = {
     name: 'hover',
     group: 'in_page',
@@ -505,7 +531,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   };
 
-  const refActionHandlers = [clickHandler, typeHandler, pressKeyHandler, hoverHandler];
+  const refActionHandlers = [clickHandler, typeHandler, selectOptionHandler, pressKeyHandler, hoverHandler];
 
   const runJsHandler: ToolHandler = {
     name: 'run_js',

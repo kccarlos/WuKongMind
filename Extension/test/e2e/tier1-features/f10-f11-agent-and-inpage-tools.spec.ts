@@ -648,6 +648,88 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
     }
   });
 
+  test('T1-F11-01i: select_option chooses on a React-controlled select, a native select and a listbox, and lists options for an unknown one', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/select-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the select lab.'] });
+      await askAndWaitForDone(sp, 'What can I choose?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
+      expect(ref('react-size')).toBeGreaterThan(0);
+      expect(ref('colors')).toBeGreaterThan(0);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-react', name: 'select_option', arguments: { ref: ref('react-size'), option: 'Large' } },
+          { id: 'tc-country', name: 'select_option', arguments: { ref: ref('country'), option: ' canada ' } },
+          { id: 'tc-colors', name: 'select_option', arguments: { ref: ref('colors'), option: 'Green' } },
+          { id: 'tc-unknown', name: 'select_option', arguments: { ref: ref('country'), option: 'Atlantis' } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Chose what could be chosen.'] });
+      await askAndWaitForDone(sp, 'Choose them', 40_000);
+
+      const result = (id: string): string => getToolMessageByCallId(suite.ai.requests[3]?.json, id) ?? '';
+      for (const id of ['tc-react', 'tc-country', 'tc-colors', 'tc-unknown']) {
+        expect(result(id)).toContain('<untrusted_web_content tool="select_option">');
+      }
+      expect(result('tc-react')).toContain('selected: "Large"');
+      expect(result('tc-react')).toContain('kept: yes');
+      expect(result('tc-country')).toContain('selected: "Canada"');
+      expect(result('tc-country')).toContain('reacted: yes (dom)');
+      expect(result('tc-colors')).toContain('selected: "Green"');
+      expect(result('tc-colors')).toContain('kept: yes');
+      expect(result('tc-unknown')).toContain(
+        'Error: UNKNOWN_OPTION: Selection not sent: no option matches. Options: "Choose…", "Canada", "France"'
+      );
+      expect(result('tc-unknown')).not.toContain('Atlantis');
+
+      await expect(tab.page.locator('#react-size')).toHaveValue('l');
+      await expect(tab.page.locator('#size-echo')).toHaveText('l');
+      await expect(tab.page.locator('#country')).toHaveValue('ca');
+      await expect(tab.page.locator('#country-echo')).toHaveText('ca');
+      await expect(tab.page.locator('#green')).toHaveAttribute('aria-selected', 'true');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-01j: select_option in a cart form that submits on change next to Place order is handed to the user in Auto mode and nothing is chosen', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/select-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the select lab.'] });
+      await askAndWaitForDone(sp, 'What can I choose?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = Number(read.match(/\[(\d+)\]<\w+ id="ship-speed"/)?.[1]);
+      expect(ref).toBeGreaterThan(0);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-ship', name: 'select_option', arguments: { ref, option: 'Express' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['You chose it yourself.'] });
+      await askInSidePanel(sp, 'Pick express delivery');
+      const card = sp.getByTestId('your-step-card');
+      await expect(card).toBeVisible({ timeout: 20_000 });
+      await expect(card).toContainText('Your turn: complete the payment on the page, then press Continue.');
+      await expect(card.getByRole('button', { name: /allow|approve/i })).toHaveCount(0);
+      await card.getByTestId('your-step-continue').click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      await expect(tab.page.locator('#ship-speed')).toHaveValue('Standard');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
   test('T1-F11-02: run_js in isolated and page worlds via chrome.userScripts.execute() (with tryEnableAllowUserScripts)', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
