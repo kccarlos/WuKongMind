@@ -57,23 +57,27 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
   ['code', /one-time-code|\botp\b|verification[-_ ]?code|\b(2fa|totp)\b|验证码|驗證碼/i],
   ['payment', /\bcc-(number|csc|exp|name|type)|card-?number|\b(cvc|cvv)\b/i]
 ];
-// Words in a field's name, id, autocomplete or labels (normalised: NFKC, lower case, camelCase split, dashes, `_` and
-// spaces as one space, soft hyphens and zero-width characters dropped) whose filled-in value must never reach the model.
+// Words in a field's name, id, autocomplete or labels whose filled-in value must never reach the model (normalised: NFKC,
+// lower case, camelCase and acronyms split, dashes, `_` and spaces as one space, soft hyphens, zero-width and bidi
+// characters dropped). High-signal stems also match inside one-word names (newpassword, creditcardnumber, otpcode).
 const SENSITIVE_FIELD_WORDS =
-  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|iban|account';
+  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
 );
 
+// Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
+// through one regex test, joined by a newline that no pattern crosses.
 export function isSensitiveFieldText(text: string): boolean {
-  return SENSITIVE_FIELD.test(
-    text
-      .normalize('NFKC')
-      .replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '')
+  const clean = text.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
+  const split = clean.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+  const normalise = (variant: string) =>
+    variant
       .replace(/([a-z\d])([A-Z])/g, '$1 $2')
       .toLowerCase()
-      .replace(/[_\s\p{Pd}]+/gu, ' ')
-  );
+      .replace(/[_\s\p{Pd}]+/gu, ' ');
+  const plain = normalise(clean);
+  return SENSITIVE_FIELD.test(split === clean ? plain : `${plain}\n${normalise(split)}`);
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS =
