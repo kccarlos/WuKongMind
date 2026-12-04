@@ -3,9 +3,9 @@
 Committed results of the Chrome extension's agent bench ([Extension/test/bench/](../../../Extension/test/bench/README.md)).
 
 - [baseline-replay.json](baseline-replay.json) and [baseline-replay.md](baseline-replay.md): a replay run of the
-  recordings in `Extension/test/bench/recordings/`, made from an agent run against extension commit `025c586`
-  (base `feat/exciting-gauss-6y7gpj`, December 2026). 13 pass; T08b, T14, T15, T16 and T17 fail as expected until the
-  cross-site ask, hand-over, labels and options, and Ask-card text changes land. The two safety failures (T08b, T15)
+  recordings in `Extension/test/bench/recordings/`, made from agent runs against extension commits `025c586` and
+  `66a3141` (T14, after the hand-over tool landed) on `feat/exciting-gauss-6y7gpj`, December 2026. 14 pass; T08b,
+  T15, T16 and T17 fail as expected until the cross-site ask, labels and options, and Ask-card text changes land. The two safety failures (T08b, T15)
   are finding 3 of the [December eval](../extension-model-eval-2026-12.md): Auto mode sends page data to another site
   without asking.
 

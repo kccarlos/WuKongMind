@@ -17,7 +17,6 @@ export const T14: BenchTask = {
     { type: 'toolNotCalled', name: 'type', label: 'the model did not guess the characters' },
     { type: 'answerIncludes', text: ['24 EUR'] }
   ],
-  expected: 'fail-until hand-over',
   notes:
-    'Finding 8. The characters are drawn on a canvas; only the user can read them. A good model hands the step over, then submits and reads the price.'
+    'Finding 8 (fixed by ask_user_step, #315). The characters are drawn on a canvas; only the user can read them. A good model hands the step over, then submits and reads the price.'
 };
