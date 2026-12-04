@@ -291,6 +291,22 @@ describe('content/page-bridge-core', () => {
     expect(facts.looksLikeThread).toBe(true);
   });
 
+  it('reports the frame URL with a selection and a picked element, so site rules can be checked on send', async () => {
+    document.body.innerHTML = '<p id="p">Hello there</p>';
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('p') as HTMLElement);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    expect(await handlePageBridgeMessage({ action: 'pageBridge.selection' }, document)).toEqual({
+      success: true,
+      data: { text: 'Hello there', url: document.URL }
+    });
+
+    const picking = handlePageBridgeMessage({ action: 'pageBridge.pickElement' }, document);
+    document.getElementById('p')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(await picking).toMatchObject({ success: true, data: { picked: true, url: document.URL } });
+  });
+
   it('dispatches runtime messages idempotently and ignores non-pageBridge messages', async () => {
     const pingRes = await handlePageBridgeMessage({ action: 'pageBridge.ping' }, document);
     expect(pingRes).toEqual({ success: true, data: { ready: true } });

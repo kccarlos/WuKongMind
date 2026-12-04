@@ -11,6 +11,7 @@ export interface EntryRequest {
   readonly tabId: number;
   readonly kind: EntryRequestKind;
   readonly selectionText?: string;
+  readonly sourceUrls?: readonly string[];
   readonly linkUrl?: string;
   readonly createdAt: number;
 }

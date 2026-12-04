@@ -590,6 +590,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       if (turn.kind === 'notice') {
         const notice = doc.createElement('div');
         notice.className = 'wk-banner';
+        notice.setAttribute('data-testid', 'run-notice');
         notice.textContent = turn.text ?? '';
         frag.appendChild(notice);
         continue;
@@ -1031,6 +1032,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // Selections from entry requests whose quote is in the composer; wrapped as untrusted content when the prompt is sent.
   let entrySelections: string[] = [];
+  // The pages and frames those selections came from; the background checks site rules on them.
+  let entrySourceUrls: string[] = [];
 
   // Start task helper
   const submitTaskPrompt = async (prompt: string, extra?: { repairScriptId?: string }): Promise<void> => {
@@ -1053,7 +1056,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     syncRingAndComposer();
 
     let finalPrompt = wrapEntrySelections(trimmed, entrySelections);
+    const entrySources = entrySelections.length > 0 ? { entrySourceUrls } : {};
     entrySelections = [];
+    entrySourceUrls = [];
     let repairTargetPayload: { scriptId: string; scriptName?: string; preRepairVersion?: number; preRepairEnabled?: boolean } | undefined;
 
     try {
@@ -1138,7 +1143,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       const clientRequestId = typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `req_${Date.now()}`;
 
-      const res = await sendSidePanelMessage<{ taskId: string; task: StoredTaskRecord; summary: AgentRunSummary }>(
+      const res = await sendSidePanelMessage<{ taskId: string; task: StoredTaskRecord; summary: AgentRunSummary; blockedSites?: string[] }>(
         'startTask',
         {
           prompt: finalPrompt,
@@ -1148,7 +1153,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(pageContext ? { pageContext } : {}),
           ...(composerSeals.usesSelection() ? { scope: 'selection' } : {}),
           ...(attachedTabs.length > 0 ? { attachedTabs: attachedTabs.map(tab => tab.id) } : {}),
-          ...(pickedElement ? { pickedElement: pickedElement.description } : {}),
+          ...(pickedElement ? { pickedElement: pickedElement.description, pickedElementUrl: pickedElement.url ?? '' } : {}),
+          ...entrySources,
           ...(voiceContextLines.length > 0 ? { voiceContextLines } : {}),
           ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
         },
@@ -1194,6 +1200,16 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           task: res.data.task,
           ...(pendingRepairInfo ? { repairRollback: pendingRepairInfo } : {})
         });
+      }
+
+      // Attached content from a blocked site was left out: say so quietly, just above the run.
+      if (res.data.blockedSites?.length) {
+        const text = t('sidepanel.notice.siteBlocked', { sites: res.data.blockedSites.join(', ') });
+        turns.splice(
+          turns.findIndex(item => item.kind === 'task' && item.id === res.data?.taskId),
+          0,
+          { kind: 'notice', id: `n-${res.data.taskId}`, text }
+        );
       }
 
       const terminal = res.data.task.status === 'completed' || res.data.task.status === 'failed' || res.data.task.status === 'cancelled';
@@ -1342,11 +1358,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (!hasGeminiKey && !hasVertexKey) {
       dictationBaseText = composer.getValue().trim();
       isDictationSession = true;
+      // Visible "Dictating…" card with End, live interim text, and room for errors.
+      voiceOverlay.show({ mode: 'dictation' });
       const dictRes = voiceController.startDictation({
         onEnd: () => {
           isDictationSession = false;
           dictationBaseText = '';
-          voiceOverlay.hide();
+          // The overlay hides itself on idle unless it shows an error the user must read.
           syncRingAndComposer();
         }
       });
@@ -1478,7 +1496,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       composer.pickButton.setAttribute('aria-pressed', 'true');
       void (async () => {
         const tabId = await getTabId();
-        const res = await sendSidePanelMessage<{ picked: boolean; label?: string; description?: string }>(
+        const res = await sendSidePanelMessage<{ picked: boolean; label?: string; description?: string; url?: string }>(
           'pickElement',
           tabId !== undefined ? { tabId } : {},
           chromeApi
@@ -1486,7 +1504,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         if (mine !== pickToken) return;
         composer.pickButton.setAttribute('aria-pressed', 'false');
         if (res.success && res.data?.picked && res.data.label && res.data.description) {
-          composerSeals.setElement({ label: res.data.label, description: res.data.description });
+          composerSeals.setElement({ label: res.data.label, description: res.data.description, url: res.data.url ?? '' });
         }
       })();
     },
@@ -2250,6 +2268,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const entry = buildEntryText(req);
         if (entry?.selection) {
           entrySelections.push(entry.selection);
+          entrySourceUrls.push(...(req.sourceUrls ?? []));
         }
         if (entry?.send && !isWorking) {
           void submitTaskPrompt(entry.text);

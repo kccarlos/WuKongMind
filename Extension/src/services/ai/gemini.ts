@@ -18,8 +18,11 @@ export type GeminiProviderId = 'gemini' | 'vertexai';
 
 export const VERTEX_DEFAULT_AGENT_MODEL = 'gemini-4-argon';
 
+// Vertex AI has no model list endpoint for an API key, so this list is kept by hand.
+// Source: Vertex AI "Model versions and lifecycle" page, checked 2026-12-04 (Gemini 2.5 retired 2026-10-20).
 export const VERTEX_AI_MODELS: readonly ModelInfo[] = Object.freeze([
   { id: 'gemini-4-argon', displayName: 'Gemini 4 Argon', supportsTools: true, supportsImages: true, supportsImageInput: true },
+  { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', supportsTools: true, supportsImages: true, supportsImageInput: true },
   { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon', supportsTools: true, supportsImages: true, supportsImageInput: true },
   { id: 'gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen', supportsTools: true, supportsImages: true, supportsImageInput: true },
   { id: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', supportsTools: true, supportsImages: true, supportsImageInput: true },
@@ -33,30 +36,7 @@ export const VERTEX_AI_MODELS: readonly ModelInfo[] = Object.freeze([
     supportsImages: true,
     supportsImageInput: true
   },
-  {
-    id: 'gemini-3.1-pro-preview',
-    displayName: 'Gemini 3.1 Pro Preview',
-    supportsTools: true,
-    supportsImages: true,
-    supportsImageInput: true
-  },
-  {
-    id: 'gemini-3.1-flash-lite',
-    displayName: 'Gemini 3.1 Flash Lite',
-    supportsTools: true,
-    supportsImages: true,
-    supportsImageInput: true
-  },
-  {
-    id: 'gemini-3-flash-preview',
-    displayName: 'Gemini 3 Flash Preview',
-    supportsTools: true,
-    supportsImages: true,
-    supportsImageInput: true
-  },
-  { id: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', supportsTools: true, supportsImages: true, supportsImageInput: true },
-  { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash', supportsTools: true, supportsImages: true, supportsImageInput: true },
-  { id: 'gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash Lite', supportsTools: true, supportsImages: true, supportsImageInput: true }
+  { id: 'gemini-3.1-flash-lite', displayName: 'Gemini 3.1 Flash Lite', supportsTools: true, supportsImages: true, supportsImageInput: true }
 ]);
 
 const UNSUPPORTED_GEMINI_SCHEMA_KEYS = new Set([

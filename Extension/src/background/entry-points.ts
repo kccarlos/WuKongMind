@@ -57,7 +57,7 @@ function openAndHandOver(api: EntryPointsChromeLike, open: { tabId?: number; win
 
 export function handleEntryMenuClick(
   api: EntryPointsChromeLike,
-  info: Pick<chrome.contextMenus.OnClickData, 'menuItemId' | 'selectionText' | 'linkUrl'>,
+  info: Pick<chrome.contextMenus.OnClickData, 'menuItemId' | 'selectionText' | 'linkUrl' | 'pageUrl' | 'frameUrl'>,
   tab: TabLike,
   now: () => number = Date.now
 ): void {
@@ -66,7 +66,12 @@ export function handleEntryMenuClick(
   if (!kind || typeof tabId !== 'number' || tabId < 0) {
     return;
   }
-  const payload = kind === 'summarizeLink' ? { linkUrl: info.linkUrl ?? '' } : { selectionText: info.selectionText ?? '' };
+  // The page and frame the selection came from: site rules are checked on them when the request is sent.
+  const sourceUrls = [info.pageUrl, info.frameUrl].filter((url): url is string => typeof url === 'string' && url !== '');
+  const payload =
+    kind === 'summarizeLink'
+      ? { linkUrl: info.linkUrl ?? '' }
+      : { selectionText: info.selectionText ?? '', ...(sourceUrls.length > 0 ? { sourceUrls } : {}) };
   openAndHandOver(api, { tabId }, { tabId, kind, ...payload, createdAt: now() });
 }
 

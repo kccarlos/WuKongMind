@@ -38,6 +38,7 @@ import type {
   ReadPageResult,
   ScriptRepairTarget,
   SiteId,
+  SiteRule,
   SyncGeneralConfig,
   SyncRolesConfig,
   SyncSafetyConfig,
@@ -53,6 +54,7 @@ import {
   syncLocalModelDnrRule
 } from './dnr-headers';
 import { clearDnrRedirectSessionRules } from './dnr-redirect-guard';
+import { blockedContentSite, blockedSiteNote } from './agent-loop';
 import { createEntryMenus, type EntryPointsChromeLike, registerEntryPoints } from './entry-points';
 import { TASK_WAKE_ALARM } from './job-queue';
 import { type M4ExtensionsHandle, registerM4Extensions, type TaskM4ContextEnrichment } from './m4-wiring';
@@ -570,35 +572,52 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   });
   const m4Handle = m4;
 
-  // The page's text selection via page-bridge; '' when there is none or the tab is out of reach.
-  const readTabSelection = async (tabId?: number): Promise<string> => {
-    if (tabId === undefined) return '';
+  // The page's text selection via page-bridge and the URL it was read from; '' when there is none or the tab is out of reach.
+  const readTabSelection = async (tabId?: number): Promise<{ text: string; url: string }> => {
+    if (tabId === undefined) return { text: '', url: '' };
     try {
-      const data = await sendPageBridgeMessage<{ text?: string }>(
+      const data = await sendPageBridgeMessage<{ text?: string; url?: string }>(
         tabId,
         { action: 'pageBridge.selection' },
         api as ChromeToolsApi | undefined
       );
-      return typeof data?.text === 'string' ? data.text : '';
+      return { text: typeof data?.text === 'string' ? data.text : '', url: typeof data?.url === 'string' ? data.url : '' };
     } catch {
-      return '';
+      return { text: '', url: '' };
     }
   };
 
   // Text of the tabs the user picked with @, wrapped as untrusted; tabs that cannot be read are named plainly.
-  const readAttachedTabs = async (tabIds: readonly number[], secrets: readonly string[]) => {
+  // Tabs on a site the user blocked are not read: `withhold` names them instead.
+  const readAttachedTabs = async (
+    tabIds: readonly number[],
+    secrets: readonly string[],
+    siteRules: Readonly<Record<string, SiteRule>>,
+    withhold: (site: string) => string
+  ) => {
     const blocks: string[] = [];
     const sources: TaskContentSource[] = [];
     for (const tabId of tabIds) {
       let url = '';
       try {
         url = (await api?.tabs?.get?.(tabId))?.url ?? '';
+        const blockedBefore = blockedContentSite([url], siteRules);
+        if (blockedBefore) {
+          blocks.push(withhold(blockedBefore));
+          continue;
+        }
         if (!url || isRestrictedBrowserUrl(url)) throw new Error('restricted');
         const page = await sendPageBridgeMessage<ReadPageResult>(
           tabId,
           { action: 'pageBridge.readPage', payload: { mode: 'text' } },
           api as ChromeToolsApi | undefined
         );
+        // The tab may have moved while it was read: check the URL the read reports and the tab's URL now.
+        const blockedAfter = blockedContentSite([page.url, (await api?.tabs?.get?.(tabId))?.url ?? ''], siteRules);
+        if (blockedAfter) {
+          blocks.push(withhold(blockedAfter));
+          continue;
+        }
         blocks.push(wrapUntrustedWebContent('tab_context', `${page.title}\n${url}\n\n${page.content}`, { secrets, scrubPatterns: true }));
         sources.push({ site: siteOfUrl(url), tabId });
       } catch {
@@ -1204,7 +1223,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     getPageSelection: async request => {
       const payload = isPlainRecord(request.payload) ? request.payload : {};
       const tabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
-      const text = await readTabSelection(tabId ?? (await resolvePageContext()).tabId);
+      const { text } = await readTabSelection(tabId ?? (await resolvePageContext()).tabId);
       return { words: [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)].filter(part => part.isWordLike).length };
     },
     highlightCitation: async request => {
@@ -1231,7 +1250,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const payload = isPlainRecord(request.payload) ? request.payload : {};
       const tabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
       try {
-        return await sendPageBridgeMessage<{ picked: boolean; label?: string; description?: string }>(
+        return await sendPageBridgeMessage<{ picked: boolean; label?: string; description?: string; url?: string }>(
           tabId ?? (await resolvePageContext()).tabId ?? -1,
           { action: 'pageBridge.pickElement', payload: { cancel: payload.cancel === true } },
           api as ChromeToolsApi | undefined
@@ -1324,17 +1343,53 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
             .slice(-20)
         : undefined;
 
-      const selectionText = payload.scope === 'selection' ? await readTabSelection(resolvedTabId) : '';
+      // Site Block rules win over what the user attaches: content from a blocked site is replaced by a plain note.
+      const blockedSites = new Set<string>();
+      const withhold = (site: string): string => {
+        blockedSites.add(site);
+        return blockedSiteNote(site);
+      };
+      // Content is checked on the page it came from; the current page stands in when that is unknown.
+      const blockedSource = (urls: unknown): string | undefined => {
+        const known = Array.isArray(urls) ? urls.filter((url): url is string => typeof url === 'string' && url !== '') : [];
+        return blockedContentSite(known.length > 0 ? known : [effectivePageContext.url], cfg.safety.siteRules);
+      };
+      const wantsSelection = payload.scope === 'selection';
+      const selection = wantsSelection && !blockedSource([]) ? await readTabSelection(resolvedTabId) : { text: '', url: '' };
+      const blockedSelection = wantsSelection ? blockedSource([selection.url]) : undefined;
+      const selectionText = blockedSelection ? '' : selection.text;
       const attachedTabIds = Array.isArray(payload.attachedTabs)
         ? payload.attachedTabs.filter((id): id is number => Number.isInteger(id)).slice(0, 5)
         : [];
-      const attached = attachedTabIds.length > 0 ? await readAttachedTabs(attachedTabIds, extractSecretStrings(cfg.secrets)) : undefined;
-      const pickedElement =
-        typeof payload.pickedElement === 'string' && payload.pickedElement.trim()
-          ? `The user picked this element on the page; the request is about it:\n${wrapUntrustedWebContent('page_element', payload.pickedElement.slice(0, 4_000), { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
+      const attached =
+        attachedTabIds.length > 0
+          ? await readAttachedTabs(attachedTabIds, extractSecretStrings(cfg.secrets), cfg.safety.siteRules, withhold)
+          : undefined;
+      const hasPickedElement = typeof payload.pickedElement === 'string' && payload.pickedElement.trim() !== '';
+      const blockedElement = hasPickedElement ? blockedSource([payload.pickedElementUrl]) : undefined;
+      const pickedElement = blockedElement
+        ? withhold(blockedElement)
+        : hasPickedElement
+          ? `The user picked this element on the page; the request is about it:\n${wrapUntrustedWebContent('page_element', String(payload.pickedElement).slice(0, 4_000), { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
           : '';
+      const selectionNote = blockedSelection ? withhold(blockedSelection) : '';
+      // Context-menu selections arrive in the prompt, wrapped, or as a "> " quote when the user edited it
+      // (shared/entry-requests.ts). From a blocked source both give way to the note; user-typed "> " lines go too.
+      const entryWrapper = /<untrusted_web_content tool="selection">\n[\s\S]*?\n<\/untrusted_web_content>\n?/g;
+      const blockedEntry =
+        Array.isArray(payload.entrySourceUrls) || prompt.includes('<untrusted_web_content tool="selection">')
+          ? blockedSource(payload.entrySourceUrls)
+          : undefined;
+      const entryNote = blockedEntry ? withhold(blockedEntry) : '';
+      const stripped = blockedEntry
+        ? prompt
+            .replace(entryWrapper, `${entryNote}\n`)
+            .replace(/^>.*(?:\n|$)/gm, '')
+            .trim()
+        : prompt;
+      const safePrompt = stripped.includes(entryNote) ? stripped : `${entryNote}\n\n${stripped}`;
       const startInput: StartTaskInput = {
-        prompt,
+        prompt: safePrompt,
         ...(typeof payload.conversationId === 'string' && payload.conversationId.trim()
           ? { conversationId: payload.conversationId.trim() }
           : {}),
@@ -1355,12 +1410,12 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         ...(m4Context?.pageToolsSummary ? { pageToolsSummary: m4Context.pageToolsSummary } : {}),
         ...(repairTarget ? { repairTarget: { scriptId: repairTarget.scriptId, scriptName: repairTarget.scriptName } } : {}),
         pageContext: effectivePageContext,
-        ...(selectionText || attached || pickedElement
+        ...(selectionText || selectionNote || attached || pickedElement
           ? {
               attachedContextBlock: [
                 selectionText
                   ? `The user selected this text on the page; the request is about it:\n${wrapUntrustedWebContent('page_selection', selectionText, { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
-                  : '',
+                  : selectionNote,
                 pickedElement,
                 attached?.block ?? ''
               ]
@@ -1384,7 +1439,8 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       return {
         taskId: task.id,
         task,
-        summary: task.summary
+        summary: task.summary,
+        ...(blockedSites.size > 0 ? { blockedSites: [...blockedSites] } : {})
       };
     },
     stopTask: async request => {

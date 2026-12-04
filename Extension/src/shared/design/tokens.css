@@ -106,10 +106,10 @@
     --scrollbar-track: transparent;
   }
 
-  /* Desktop density: pointer-sized type and controls for the side panel and the Settings drawer
-     inside it. The shared values above stay the iOS mapping in tokens.json. */
+  /* Desktop density: pointer-sized type and controls for the side panel and the Settings page
+     (full-page and the drawer inside the panel). The shared values above stay the iOS mapping in tokens.json. */
   :root[data-surface="sidepanel"],
-  :root[data-surface="settings"][data-embedded="true"] {
+  :root[data-surface="settings"] {
     --type-body-size: 13px;
     --type-body-line-height: 18px;
     --type-subheadline-size: 13px;

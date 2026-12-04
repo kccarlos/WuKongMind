@@ -105,7 +105,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   vertexai: Object.freeze({
     id: 'vertexai',
     displayName: 'Google Vertex AI',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-4-argon',
     defaultBaseUrl: 'https://aiplatform.googleapis.com/v1',
     requiresApiKey: true,
     isBuiltIn: false,

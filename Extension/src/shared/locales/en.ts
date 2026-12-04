@@ -90,6 +90,7 @@ export const en = {
   'sidepanel.composer.pickElement': 'Pick an element on the page',
   'sidepanel.composer.removeElement': 'Remove {label} from the request',
   'sidepanel.composer.elementSeal': 'Element: {label}',
+  'sidepanel.notice.siteBlocked': 'Not shared: {sites} is blocked in Settings > Sites & permissions.',
   'sidepanel.composer.emptyHint': 'Type a question or pick a suggestion to begin.',
   'sidepanel.composer.termsBanner': 'Accept Terms of Use v1 before asking WukongMind.',
   'sidepanel.composer.termsAction': 'Accept Terms of Use',
@@ -302,6 +303,11 @@ export const en = {
   'voice.sessionLimitNotice': 'Voice session limit reached.',
   'voice.dailyLimitNotice': 'Daily voice limit reached.',
   'voice.closedError': 'Voice session disconnected. Try again.',
+  'voice.dictationMicBlocked':
+    'WukongMind cannot use the microphone yet. Open the microphone permission page, allow access, then tap the mic again.',
+  'voice.dictationNoMic': 'No microphone was found. Check that one is connected and not in use by another app.',
+  'voice.dictationNetwork': 'Dictation could not reach Chrome’s online speech service. Check your connection and try again.',
+  'voice.dictationFailed': 'Dictation stopped ({code}). Try again.',
   'voice.typedPlaceholder': 'Type a message while in voice…',
 
   // Developer Mode views (SiteInspector, ToolTrialView, DeveloperWireModal, TaskExport)
@@ -375,6 +381,9 @@ export const en = {
   'settings.providers.consentStatus': 'AI data consent',
   'settings.providers.consentAllowed': 'Allowed',
   'settings.providers.consentDeclined': 'Declined',
+  'settings.providers.statusReady': 'Ready',
+  'settings.providers.statusNotSet': 'Not set up',
+  'settings.providers.statusConsent': 'Needs consent',
   'settings.providers.consentNotAsked': 'Not asked yet',
   'settings.providers.resetConsent': 'Reset consent',
   'settings.providers.save': 'Save settings',

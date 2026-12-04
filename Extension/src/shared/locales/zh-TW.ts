@@ -82,6 +82,7 @@ export const zhTW = {
   'sidepanel.composer.pickElement': '選取頁面上的元素',
   'sidepanel.composer.removeElement': '從請求中移除 {label}',
   'sidepanel.composer.elementSeal': '元素：{label}',
+  'sidepanel.notice.siteBlocked': '未分享：{sites} 已在「設定 > 網站與權限」中封鎖。',
   'sidepanel.composer.emptyHint': '輸入問題或點選建議即可開始。',
   'sidepanel.composer.termsBanner': '向 WukongMind 提問前，請先同意使用條款第 1 版。',
   'sidepanel.composer.termsAction': '同意使用條款',
@@ -294,6 +295,10 @@ export const zhTW = {
   'voice.sessionLimitNotice': '已達單次語音時長上限。',
   'voice.dailyLimitNotice': '已達每日語音時長上限。',
   'voice.closedError': '語音工作階段已中斷，請重試。',
+  'voice.dictationMicBlocked': 'WukongMind 還不能使用麥克風。請開啟麥克風權限頁並允許存取，然後再次點按麥克風。',
+  'voice.dictationNoMic': '找不到麥克風。請確認麥克風已連接，且未被其他應用程式使用。',
+  'voice.dictationNetwork': '聽寫無法連線到 Chrome 的線上語音服務。請檢查網路連線後重試。',
+  'voice.dictationFailed': '聽寫已停止（{code}）。請重試。',
   'voice.typedPlaceholder': '在語音期間輸入訊息…',
 
   // Developer Mode views
@@ -367,6 +372,9 @@ export const zhTW = {
   'settings.providers.consentStatus': 'AI 資料授權',
   'settings.providers.consentAllowed': '已允許',
   'settings.providers.consentDeclined': '已拒絕',
+  'settings.providers.statusReady': '就緒',
+  'settings.providers.statusNotSet': '未設定',
+  'settings.providers.statusConsent': '需要同意',
   'settings.providers.consentNotAsked': '尚未詢問',
   'settings.providers.resetConsent': '重設授權',
   'settings.providers.save': '儲存設定',
