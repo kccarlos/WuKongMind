@@ -29,8 +29,8 @@ function enqueueTwoTabRun(): void {
   suite.ai.enqueueTurn({ textChunks: ['Opened both pages.'] });
 }
 
-test.describe('F35 — Tab groups for runs that open tabs', () => {
-  test('T1-F35-01: tabs the run opens share one yellow group named after the task; Close tabs closes only them', async () => {
+test.describe('F40 — Tab groups for runs that open tabs', () => {
+  test('T1-F40-01: tabs the run opens share one yellow group named after the task; Close tabs closes only them', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true, extraPermissions: ['tabGroups'] });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -73,7 +73,7 @@ test.describe('F35 — Tab groups for runs that open tabs', () => {
     }
   });
 
-  test('T1-F35-02: without tabGroups the run still finishes, tabs stay ungrouped and the card offers grouping', async () => {
+  test('T1-F40-02: without tabGroups the run still finishes, tabs stay ungrouped and the card offers grouping', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
