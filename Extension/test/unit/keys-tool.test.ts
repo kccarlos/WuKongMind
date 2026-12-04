@@ -99,6 +99,18 @@ describe('press_key tool', () => {
     expect(res.result.content).not.toContain('navigating to:');
   });
 
+  it('says why Enter did not submit when keydown pointed the form at a checkout, consent or sign-in page', async () => {
+    const pressed = RESULTS['pageBridge.pressKey'];
+    const notSubmitted = 'keydown pointed the form at a checkout, consent or sign-in page; the user submits it.';
+    RESULTS['pageBridge.pressKey'] = { ...(pressed as object), submitted: false, notSubmitted };
+    try {
+      const res = await setup().call('press_key', { key: 'Enter' });
+      expect(res.result.content).toContain(`submitted: no: ${notSubmitted}`);
+    } finally {
+      RESULTS['pageBridge.pressKey'] = pressed;
+    }
+  });
+
   it('with a ref, passes the tab’s ref scope and modifiers; with no interactive read yet it fails closed', async () => {
     const t = setup();
     const early = await t.call('press_key', { key: 'ArrowDown', ref: 1 });

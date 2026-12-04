@@ -260,9 +260,11 @@ function formatClickReceipt(r: ClickResult): string {
 
 // Never repeats the typed text: the field may hold something private the classifier did not recognise.
 function formatTypeReceipt(r: TypeResult, submit: boolean): string {
-  const value = r.matches
+  const read = r.matches
     ? 'filled, read back matches'
     : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : JSON.stringify(r.readBack)}`;
+  const cut = r.cut ? `; typed ${r.cut.typed} of ${r.cut.requested} characters: the field takes at most ${r.cut.maxLength}` : '';
+  const value = `${read}${cut}`;
   const held = r.notSubmitted ? `Enter was not sent: ${r.notSubmitted}` : 'the page handled Enter itself or the field is not in a form';
   return [
     `dispatched: yes (focus, beforeinput, input, change${submit ? ', Enter' : ''})`,
@@ -281,7 +283,9 @@ function formatSelectReceipt(r: SelectOptionResult): string {
 }
 
 function formatKeyReceipt(r: PressKeyResult): string {
-  const submitted = r.submitted ? 'yes (form.requestSubmit(), as a real Enter in a form field does)' : 'no';
+  const submitted = r.submitted
+    ? 'yes (form.requestSubmit(), as a real Enter in a form field does)'
+    : `no${r.notSubmitted ? `: ${r.notSubmitted}` : ''}`;
   return [
     `dispatched: yes (${r.events.join(', ')} ${JSON.stringify(r.key)} on <${r.tag}>)`,
     ...(r.key === 'Enter' ? [`submitted: ${submitted}`] : []),
@@ -482,10 +486,10 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('type'),
-    // With submit, the field is judged with the form Enter would submit.
+    // With submit, the field is judged with the form Enter would submit; type asks for the bridge's private-field verdict.
     describeTarget: (args, ctx) => {
       const refs = withScope(ctx, { ref: args.ref });
-      return describeOnPage(ctx, refs && { ...refs, submit: args.submit === true });
+      return describeOnPage(ctx, refs && { ...refs, submit: args.submit === true, type: true });
     },
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
@@ -502,10 +506,10 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('select_option'),
-    // Judged with the form a change may submit (pages often submit on change), as type is with submit.
+    // Judged as type is with submit (pages often submit on change): with its form and the bridge's private-field verdict.
     describeTarget: (args, ctx) => {
       const refs = withScope(ctx, { ref: args.ref });
-      return describeOnPage(ctx, refs && { ...refs, submit: true });
+      return describeOnPage(ctx, refs && { ...refs, submit: true, type: true });
     },
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });

@@ -30,7 +30,7 @@ async function prepare(selector: string, onTop?: string): Promise<{ ref: number;
   }
   const scope = read.refScope ?? '';
   const described = (await handlePageBridgeMessage(
-    { action: 'pageBridge.describeRef', payload: { ref, scope, submit: true } },
+    { action: 'pageBridge.describeRef', payload: { ref, scope, submit: true, type: true } },
     document
   )) as {
     data: string;
@@ -135,6 +135,15 @@ describe('select_option on a ref', () => {
       '<form action="/cart/update"><select id="ship" name="shipping" onchange="this.form.requestSubmit()"><option>Standard</option><option>Express</option></select><button>Place order</button></form>';
     const { target } = await prepare('#ship');
     expect(classifyToolAction('select_option', { ref: 1, option: 'Express' }, { pageUrl: 'https://shop.example.com/cart', target })).toBe(
+      'yourStep'
+    );
+  });
+
+  it('a select whose form holds a field the page judges private (a 6-digit code box) is the user’s step', async () => {
+    document.body.innerHTML =
+      '<form action="/save"><input name="x" inputmode="numeric" maxlength="6"><select id="s" name="s"><option>A</option><option>B</option></select></form>';
+    const { target } = await prepare('#s');
+    expect(classifyToolAction('select_option', { ref: 1, option: 'B' }, { pageUrl: 'https://shop.example.com/form', target })).toBe(
       'yourStep'
     );
   });

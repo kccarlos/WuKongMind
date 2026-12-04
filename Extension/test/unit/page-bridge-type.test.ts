@@ -28,7 +28,7 @@ async function prepare(selector: string, submit?: boolean): Promise<{ ref: numbe
   }
   const scope = read.refScope ?? '';
   const described = (await handlePageBridgeMessage(
-    { action: 'pageBridge.describeRef', payload: { ref, scope, ...(submit === undefined ? {} : { submit }) } },
+    { action: 'pageBridge.describeRef', payload: { ref, scope, submit: submit === true, type: true } },
     document
   )) as {
     data: string;
@@ -116,6 +116,59 @@ describe('type on a ref', () => {
     expect((prepared.el as HTMLTextAreaElement).value).toBe('Fresh');
   });
 
+  it('types only what fits the field’s maxLength, as a person typing would, and reports typed vs requested length', async () => {
+    document.body.innerHTML = '<input id="city" name="city" maxlength="6" value="ab">';
+    const { el, ...prepared } = await prepare('#city');
+    const res = await send('pageBridge.type', { ...prepared, text: 'cdefgh' });
+    expect((el as HTMLInputElement).value).toBe('abcdef');
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ matches: true, cut: { typed: 4, requested: 6, maxLength: 6 } });
+    const replaced = await send('pageBridge.type', { ...prepared, text: 'Springfield', clear: true });
+    expect((el as HTMLInputElement).value).toBe('Spring');
+    expect((replaced as { data: Record<string, unknown> }).data).toMatchObject({ cut: { typed: 6, requested: 11, maxLength: 6 } });
+    const fits = await send('pageBridge.type', { ...prepared, text: 'Paris', clear: true });
+    expect((fits as { data: Record<string, unknown> }).data).not.toHaveProperty('cut');
+  });
+
+  it('holds Enter back when maxLength cut the text: a cut value is never submitted', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="n" name="n" maxlength="3"></form>';
+    const { el, ...prepared } = await prepare('#n', true);
+    const seen = record(el, ['keydown']);
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: '1000', submit: true });
+    expect((el as HTMLInputElement).value).toBe('100');
+    expect(submits).toBe(0);
+    expect(seen).toHaveLength(0);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({
+      submitted: false,
+      notSubmitted: expect.stringMatching(/cut at maxLength/)
+    });
+  });
+
+  it('leaves no page observer running when a full field refuses the text', async () => {
+    document.body.innerHTML = '<input id="z" name="z" maxlength="0">';
+    const { el: _el, ...prepared } = await prepare('#z');
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const res = await send('pageBridge.type', { ...prepared, text: 'c' });
+    expect(res).toMatchObject({ success: false, code: 'NOT_ENABLED' });
+    expect(disconnect.mock.calls.length).toBeGreaterThanOrEqual(observe.mock.calls.length);
+  });
+
+  it('types nothing into a field with no room left and says so as an error, so the text counts as not typed', async () => {
+    document.body.innerHTML = '<input id="z" name="z" maxlength="0"><input id="full" name="full" maxlength="2" value="ab">';
+    for (const id of ['#z', '#full']) {
+      const { el, ...prepared } = await prepare(id);
+      const res = await send('pageBridge.type', { ...prepared, text: 'c' });
+      expect(res).toMatchObject({ success: false, code: 'NOT_ENABLED' });
+      expect((res as { error: string }).error).toMatch(/maxLength/);
+      expect((el as HTMLInputElement).value).toBe(id === '#z' ? '' : 'ab');
+    }
+  });
+
   it('reports the read-back mismatch (non-sensitive) when the page rewrites the value', async () => {
     document.body.innerHTML = '<input id="phone" name="phone">';
     const { el, ...prepared } = await prepare('#phone');
@@ -158,6 +211,35 @@ describe('type on a ref', () => {
     expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(
       /now asks for a password, a payment, consent or other private data/
     );
+  });
+
+  it('judges the resolved destination: a keydown that sets a relative action="login" is not submitted', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q', true);
+    el.addEventListener('keydown', () => document.getElementById('f')?.setAttribute('action', 'login'));
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    expect(submits).toBe(0);
+    expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(/the user submits it/);
+  });
+
+  it('does not submit when a keydown handler points the form at a sign-in page after the re-check', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q', true);
+    el.addEventListener('keydown', () => document.getElementById('f')?.setAttribute('action', '/login'));
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    expect(submits).toBe(0);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
+    expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(/the user submits it/);
   });
 
   it('submits a React-style input that syncs its value attribute, and a form that adds a clear button on input', async () => {
@@ -388,6 +470,16 @@ describe('type on a ref', () => {
     });
   });
 
+  it.each(['パスワード', 'カード番号', 'セキュリティコード'])(
+    'a field labelled %s is the user’s step, with its kana intact',
+    async label => {
+      document.body.innerHTML = `<label for="f">${label}</label><input id="f" name="f">`;
+      const { ref, target } = await prepare('#f');
+      expect(target).toContain(label);
+      expect(classifyToolAction('type', { ref, text: 'x' }, { pageUrl: 'https://shop.example.jp/p', target })).toBe('yourStep');
+    }
+  );
+
   it('describes a field with its label text, so the permission check sees a labelled password field', async () => {
     document.body.innerHTML = '<label for="pw">Password</label><input id="pw" name="p1">';
     const { target } = await prepare('#pw');
@@ -453,5 +545,31 @@ describe('type with submit judges the field, its form and the submitter, whole',
   it('a plain search form stays a write', async () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" type="search"></form>';
     expect(await classify('#q')).toBe('write');
+  });
+
+  // The field's kind comes from the bridge's verdict on the field itself: the form's action says where it goes.
+  it('a search field in a form whose action is /account/search is a write, with and without submit', async () => {
+    document.body.innerHTML =
+      '<form action="/account/search"><input id="q" name="q" type="search" role="searchbox" aria-label="Search"><button>Search</button></form>';
+    expect(await classify('#q')).toBe('write');
+    const { ref, target } = await prepare('#q', false);
+    expect(classifyToolAction('type', { ref, text: 'x' }, { ...PAGE, target })).toBe('write');
+  });
+
+  it('a hidden account_id input does not make a search form private', async () => {
+    document.body.innerHTML =
+      '<form action="/search"><input type="hidden" name="account_id" value="42"><input id="q" name="q" type="search"><button>Search</button></form>';
+    expect(await classify('#q')).toBe('write');
+  });
+
+  it.each([
+    ['an unlabelled field in a form posting to /pin/verify', '<form action="/pin/verify"><input id="f" name="v"></form>'],
+    ['a password field under /account/search', '<form action="/account/search"><input id="f" name="p" type="password"></form>'],
+    ['a card field under /account/search', '<form action="/account/search"><input id="f" name="n" autocomplete="cc-number"></form>'],
+    ['an unlabelled six-digit code field only the bridge recognises', '<input id="f" type="tel" maxlength="6">']
+  ])('%s is still the user’s step', async (_label, html) => {
+    document.body.innerHTML = html;
+    const { ref, target } = await prepare('#f', false);
+    expect(classifyToolAction('type', { ref, text: 'x' }, { ...PAGE, target })).toBe('yourStep');
   });
 });

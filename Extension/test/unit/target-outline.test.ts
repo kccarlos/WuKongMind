@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   describeKeyTarget,
+  describeTypeTarget,
   GOLD_TOKEN,
   handlePageBridgeMessage,
   readPage,
@@ -331,7 +332,7 @@ describe('target outline', () => {
         '<select id="size"><option>S</option><option>M</option></select><select id="exp" autocomplete="cc-exp-month"><option>01</option></select>';
       const seen = watchHosts();
       const size = await prepare('size');
-      const res = await send('pageBridge.selectOption', { ...size.payload, target: describeKeyTarget(size.el, true), option: 'M' });
+      const res = await send('pageBridge.selectOption', { ...size.payload, target: describeTypeTarget(size.el, true), option: 'M' });
       expect(res).toMatchObject({ success: true, data: { selected: 'M', matches: true } });
       expect(seen.added).toHaveLength(1);
       expect(seen.added[0]?.style.getPropertyValue('left')).toBe('8px');

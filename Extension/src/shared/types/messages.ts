@@ -192,6 +192,8 @@ export interface TypeResult {
   matches: boolean;
   /** What the field holds, only when it does not match and the field is not sensitive. */
   readBack?: string;
+  /** Lengths (UTF-16 units) when the field's maxLength cut the text. */
+  cut?: { typed: number; requested: number; maxLength: number };
   submitted: boolean;
   /** Why Enter was not sent: a check failed or the field or its form changed after the permission check. */
   notSubmitted?: string;
@@ -216,7 +218,8 @@ export interface SelectOptionResult extends PageActionResult {
 export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
 
 /** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
-export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean };
+/** notSubmitted: why Enter did not submit although the form would have (keydown pointed it at a Your step page). */
+export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean; notSubmitted?: string };
 
 export interface InjectCssRequest {
   id?: string;
@@ -326,7 +329,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.clearTargetOutline'; payload?: undefined }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
-  | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean } }
+  | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean; type?: boolean } }
   | { action: 'pageBridge.click'; payload: ClickRequest }
   | { action: 'pageBridge.type'; payload: TypeRequest }
   | { action: 'pageBridge.selectOption'; payload: SelectOptionRequest }

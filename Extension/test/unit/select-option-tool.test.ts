@@ -116,7 +116,7 @@ describe('select_option tool', () => {
     const t = setup();
     await t.readInteractive();
     await t.choose();
-    expect(t.describes()[0]?.payload).toEqual({ ref: 1, scope: 'scope-1', submit: true });
+    expect(t.describes()[0]?.payload).toEqual({ ref: 1, scope: 'scope-1', submit: true, type: true });
   });
 
   it('says when the option was matched by its value, with its visible text', async () => {
