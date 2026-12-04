@@ -536,7 +536,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-down', name: 'press_key', arguments: { key: 'ArrowDown', ref: ref('fruits') } }] });
       suite.ai.enqueueTurn({ textChunks: ['Moved down.'] });
       await askInSidePanel(sp, 'Pick the next fruit');
-      await expect(ui.confirmationCard).toContainText('Apple', { timeout: 20_000 });
+      await expect(ui.confirmationCard.getByRole('heading')).toHaveText('Press ArrowDown on “Fruits”', { timeout: 20_000 });
       await expect(tab.page.locator('#chosen')).toHaveText('Apple');
       await approveConfirmationCard(sp);
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
