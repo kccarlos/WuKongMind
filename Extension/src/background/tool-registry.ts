@@ -686,7 +686,9 @@ export class ToolRegistry {
 
     const readBeyond = ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: ctx.pageContext.url }) === true;
     const site = await this.siteContextFor(call, validation.value, ctx, readBeyond);
-    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond };
+    // Your step is judged on the tab's live URL: a click or the page itself may have moved it since the task looked.
+    const liveUrls = ctx.tabId === undefined ? [] : await this.tabUrls(ctx.tabId);
+    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls };
     const decision = decideToolAction(call.name, classifyToolAction(call.name, validation.value, actionContext), ctx.limits, site);
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);

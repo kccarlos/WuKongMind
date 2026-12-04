@@ -14,6 +14,8 @@ export interface ToolActionContext {
   readonly pageUrl: string;
   /** True when the task has read content from another site or tab than the page: later sends may carry it out. */
   readonly readBeyondPage?: boolean;
+  /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
+  readonly liveUrls?: readonly string[];
 }
 
 const READ_TOOLS = new Set([
@@ -67,7 +69,13 @@ const PAYMENT_URL = /\/(checkout|pay|payment|payments|purchase)\b|\bpaypal\.com|
 const CONSENT_URL = /\/o\/oauth2\/|\/oauth2?\/(authorize|auth)\b|\/consent\b/i;
 // Sign-in pages, where typing into any field may be a password.
 const LOGIN_URL = /\/(log-?in|sign-?in|sign_in)\b/i;
-const TYPES_TEXT = /\.value\s*=(?!=)|\b(execCommand|insertText|setRangeText)\b/;
+// The only properties and calls a run_js may use on a checkout, consent or sign-in page and still count as a read.
+const READ_PROPS = new Set(
+  'querySelector querySelectorAll getElementById closest textContent innerText getAttribute value checked length map filter find some every trim join slice includes toLowerCase title body href stringify parse from'.split(
+    ' '
+  )
+);
+const READ_CALLS = new Set(['return', 'if', 'typeof', 'String', 'Number', 'Boolean']);
 
 // Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
 // windows, markup, CSS, workers, imported code).
@@ -100,6 +108,9 @@ const SEND_APIS = [
   /\b(cssText|insertRule|replaceSync|adoptedStyleSheets)\b/,
   // A click or synthetic event can follow a link or submit a form to another site.
   /\bdispatchEvent\b/,
+  // Handlers called directly, and the Navigation API.
+  /\.on[a-z]+\s*\(/,
+  /\bnavigation\s*\.\s*navigate\b/,
   // Obfuscation: code built from strings, imported, or reached by computed names.
   /\b(window|self|globalThis|document|location|navigator|top|parent|frames|opener)\s*(\?\.)?\s*\[/,
   /\]\s*(\?\.)?\s*\(/,
@@ -122,8 +133,10 @@ const WRITE_APIS = [
   /\bDataTransfer\b/,
   /document\.cookie\s*=(?!=)/,
   /\.setItem\s*\(/,
-  // Typed values change the page.
-  /\.value\s*=(?!=)/
+  // Typed values change the page, also through the native setter or the value attribute.
+  /\.value\s*=(?!=)/,
+  /\bgetOwnPropertyDescriptor\b|\.set\s*\.\s*call\b/,
+  /setAttribute\s*\(\s*["'`]value/i
 ];
 
 // The code with \u, \u{} and \x escapes decoded, so `fe\u0074ch(` reads as `fetch(`.
@@ -201,8 +214,8 @@ function codeStep(code: string): YourStepKind | undefined {
 
 /**
  * What the user must do themselves for this call, or undefined when it is not a Your step call.
- * shortcut: judged from the tool name, its arguments and the task's page URL. Missed: run_js with `tab_id` on another
- * tab (judged by the task's page), page tools typing on a sign-in page, fields named in ways the text does not show
+ * shortcut: judged from the tool name, its arguments and the tab's live URL. Missed: page tools typing on a sign-in
+ * page, fields named in ways the text does not show
  * (a variable selector, `form.elements[2]`) off a sign-in page, payment, consent and sign-in pages on URLs without a
  * telltale path or host, a click whose target only the page knows, and payment or consent words in code that shows
  * no write API (a page helper such as `clickByText('Pay')` is a write, not Your step). Upgrade when the action layer
@@ -217,14 +230,31 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   if (PAGE_FREE_TOOLS.has(toolName) || READ_TOOLS.has(toolName)) {
     return undefined;
   }
-  // run_js, page_tool_call and unknown tools act on the page: on a checkout, consent or sign-in page, acting is the
-  // user's step. run_js that only reads stays a read.
-  const code = typeof args.code === 'string' ? args.code : '';
-  const step = toolName === 'run_js' ? codeStep(code) : undefined;
-  if (step || (toolName === 'run_js' && classifyCode(args.code) === 'read')) {
-    return step;
+  // run_js, page_tool_call and unknown tools act on the page: on a checkout, consent or sign-in page (judged on the
+  // live tab URL), everything but a plain read is the user's step.
+  const pages = context.liveUrls?.length ? context.liveUrls : [context.pageUrl];
+  const pageStep = pages.map(urlStep).find(Boolean);
+  const onSignIn = pages.some(page => LOGIN_URL.test(page));
+  const step = toolName === 'run_js' && typeof args.code === 'string' ? codeStep(args.code) : undefined;
+  if (step || toolName !== 'run_js') {
+    return step ?? pageStep;
   }
-  return urlStep(context.pageUrl) ?? (LOGIN_URL.test(context.pageUrl) && TYPES_TEXT.test(code) ? 'password' : undefined);
+  if (!pageStep && !onSignIn) {
+    return undefined;
+  }
+  return typeof args.code === 'string' && isPlainRead(args.code, onSignIn) ? undefined : (pageStep ?? 'password');
+}
+
+// A strict allowlist: no assignment, computed access, templates or escapes; every property and call is a known read.
+// Values are not reads on a sign-in page, where any field may hold a password.
+function isPlainRead(code: string, onSignIn: boolean): boolean {
+  const text = code.replace(/(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, '""');
+  if (/[`\\]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+\w+\s*=/g, '')) || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
+    return false;
+  }
+  const props = [...text.matchAll(/(?<!\.)\.\s*([A-Za-z_$][\w$]*)/g)].map(match => match[1] ?? '');
+  const calls = [...text.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g)].map(match => match[1] ?? '');
+  return props.every(prop => READ_PROPS.has(prop) && !(onSignIn && prop === 'value')) && calls.every(call => READ_CALLS.has(call));
 }
 
 function codeWrites(code: string): boolean {
