@@ -36,8 +36,9 @@ test.describe('F43 — Each run is a card: question, site seal, meta line, folde
         await expect(card.getByTestId('run-site')).toHaveText('127.0.0.1');
         await expect(card.getByTestId('run-meta')).toHaveText(/^1 step · 1 source · (Just now|\d+m ago)$/);
 
-        const toggle = card.getByRole('button', { name: '1 step · 1 source' });
+        const toggle = card.getByRole('button', { name: '1 step · 1 source · Done', exact: true });
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(toggle).toHaveText('1 step · 1 source');
         await expect(card.getByTestId('tool-row')).toBeHidden();
         // Answer, sources and the action row sit inside the same card, after the fold.
         await expect(card.locator('.wk-answer-card')).toContainText('it is a sample');

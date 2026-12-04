@@ -638,6 +638,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     const focusedRunToggle = (doc.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-testid="run-steps-toggle"]')?.dataset
       .taskId;
     let question = '';
+    const renderedTaskIds = new Set<string>();
     for (const turn of turns) {
       if (turn.kind === 'user') {
         question = turn.text ?? '';
@@ -678,16 +679,18 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       if (turn.kind === 'task' && turn.task) {
         const task = turn.task;
         const working = task.status === 'running' || task.status === 'queued' || task.status === 'waiting_user_action';
+        const failed = task.status === 'failed' || task.summary.status === 'failed' || task.summary.status === 'stepLimitReached';
+        renderedTaskIds.add(task.id);
         const { card: taskWrap, steps: stepsEl } = createRunCardElement(
           {
             taskId: task.id,
             question: question || task.summary.prompt,
-            host: hostOf(task.summary.pageUrl) ?? pageContext?.host,
+            host: hostOf(task.summary.pageUrl),
             stepCount: task.steps.length,
             sourceCount: task.summary.sources?.length ?? 0,
             startedAt: task.createdAt,
             now: Date.now(),
-            working,
+            state: working ? 'working' : failed ? 'failed' : task.status === 'cancelled' ? 'stopped' : 'done',
             expanded: openRunSteps.has(task.id),
             onToggle: open => (open ? openRunSteps.add(task.id) : openRunSteps.delete(task.id))
           },
@@ -795,7 +798,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         // Answer or streaming content or error
         const finalAnswer = task.summary.answer || turn.streamingText || '';
         const hasSummaryStep = task.steps.some(s => !s.isError && s.toolName === 'summarize_topic');
-        if (task.status === 'failed' || task.summary.status === 'failed' || task.summary.status === 'stepLimitReached') {
+        if (failed) {
           const errBanner = doc.createElement('div');
           errBanner.className = 'wk-banner wk-banner-danger';
           errBanner.setAttribute('role', 'alert');
@@ -898,9 +901,15 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
 
     messagesSlotEl.replaceChildren(frag);
+    for (const id of openRunSteps) {
+      if (!renderedTaskIds.has(id)) openRunSteps.delete(id);
+    }
     if (focusedRunToggle) {
       for (const el of messagesSlotEl.querySelectorAll<HTMLElement>('[data-testid="run-steps-toggle"]')) {
-        if (el.dataset.taskId === focusedRunToggle) el.focus();
+        if (el.dataset.taskId === focusedRunToggle) {
+          el.focus({ preventScroll: true });
+          break;
+        }
       }
     }
     void refreshRunTabSeals();

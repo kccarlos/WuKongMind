@@ -59,6 +59,7 @@ test.describe('F36 — Agent steps and cards enter with a short fade, restored o
       await sp.reload();
       await expect(sp.locator('.wk-answer-card')).toContainText('Finished the steps.');
       // Restored runs fold their steps into the card's steps row; open it to see the restored step.
+      await expect(sp.getByTestId('run-steps')).not.toHaveClass(/\bwk-enter\b/);
       await sp.getByTestId('run-steps-toggle').click();
       await expect(sp.locator('.wk-tool-row').first()).toBeVisible();
       await expect(sp.locator('#messages-slot .wk-tool-row.wk-enter, #messages-slot .wk-answer-card.wk-enter')).toHaveCount(0);

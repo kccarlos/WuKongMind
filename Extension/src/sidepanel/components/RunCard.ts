@@ -6,6 +6,9 @@
 import { getLocale, intlLocale, t, tn } from '@/shared/locales/i18n';
 import { createIcon } from './icons';
 
+/** Where the run is: from the task's lifecycle status (a cancelled run is stopped). */
+export type RunState = 'working' | 'done' | 'failed' | 'stopped';
+
 export interface RunCardOptions {
   readonly taskId: string;
   readonly question: string;
@@ -14,7 +17,7 @@ export interface RunCardOptions {
   readonly sourceCount: number;
   readonly startedAt: number;
   readonly now: number;
-  readonly working: boolean;
+  readonly state: RunState;
   /** Whether the steps show; the panel remembers it per run across re-renders. */
   readonly expanded: boolean;
   readonly onToggle?: (expanded: boolean) => void;
@@ -29,14 +32,20 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
+
 /** "20m ago" / "20分钟前"; under a minute "Just now". */
 export function formatRunAge(startedAt: number, now: number): string {
   const age = Math.max(0, now - startedAt);
   if (age < MINUTE) {
     return t('sidepanel.run.justNow');
   }
-  const locale = getLocale();
-  const format = new Intl.RelativeTimeFormat(intlLocale(locale) ?? 'en', { style: 'narrow', numeric: 'always' });
+  const locale = intlLocale(getLocale()) ?? 'en';
+  let format = relativeFormats.get(locale);
+  if (!format) {
+    format = new Intl.RelativeTimeFormat(locale, { style: 'narrow', numeric: 'always' });
+    relativeFormats.set(locale, format);
+  }
   if (age < HOUR) return format.format(-Math.floor(age / MINUTE), 'minute');
   if (age < DAY) return format.format(-Math.floor(age / HOUR), 'hour');
   return format.format(-Math.floor(age / DAY), 'day');
@@ -57,7 +66,7 @@ export function createRunCardElement(options: RunCardOptions, doc: Document = do
   const header = doc.createElement('header');
   header.className = 'wk-run-card-header';
   const title = doc.createElement('h2');
-  title.className = 'wk-run-card-title';
+  title.className = 'wk-run-card-title wk-line-clamp-2';
   title.id = `wk-run-title-${id}`;
   title.textContent = options.question;
   header.appendChild(title);
@@ -93,10 +102,11 @@ export function createRunCardElement(options: RunCardOptions, doc: Document = do
     toggle.dataset.taskId = options.taskId;
     toggle.setAttribute('aria-controls', steps.id);
     toggle.setAttribute('aria-expanded', String(options.expanded));
-    // A still mark: the header ring is the panel's one turning ring.
+    // The state is in the name, and the mark tells it by shape too. A still mark: the header ring is the one turning ring.
+    toggle.setAttribute('aria-label', `${counts(options.stepCount, options.sourceCount)} · ${t(`sidepanel.run.state.${options.state}`)}`);
     const dot = doc.createElement('span');
     dot.className = 'wk-tool-dot';
-    dot.dataset.state = options.working ? 'working' : 'done';
+    dot.dataset.state = options.state === 'failed' ? 'error' : options.state;
     dot.setAttribute('aria-hidden', 'true');
     const label = doc.createElement('span');
     label.className = 'wk-run-steps-label';

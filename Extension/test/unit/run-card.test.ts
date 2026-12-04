@@ -13,6 +13,7 @@ import {
   DEFAULT_SYNC_VOICE_CONFIG,
   type PublicConfigSnapshot
 } from '@/shared/types/config';
+import { createForumListingCardElement, createSummaryCardElement } from '@/sidepanel/components/ResultCards';
 import { createRunCardElement, formatRunAge } from '@/sidepanel/components/RunCard';
 import type { SidePanelChromeApiLike } from '@/sidepanel/rpc';
 import { initSidePanel } from '@/sidepanel/sidepanel';
@@ -48,7 +49,7 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
         sourceCount: 4,
         startedAt: NOW - 20 * MIN,
         now: NOW,
-        working: false,
+        state: 'done',
         expanded: false
       },
       doc
@@ -69,7 +70,7 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
     const { doc } = newDoc();
     const onToggle = vi.fn();
     const { card, steps } = createRunCardElement(
-      { taskId: 't2', question: 'Q', stepCount: 1, sourceCount: 1, startedAt: NOW, now: NOW, working: false, expanded: false, onToggle },
+      { taskId: 't2', question: 'Q', stepCount: 1, sourceCount: 1, startedAt: NOW, now: NOW, state: 'done', expanded: false, onToggle },
       doc
     );
     doc.body.appendChild(card);
@@ -77,6 +78,7 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
     expect(toggle?.tagName).toBe('BUTTON');
     expect(toggle?.type).toBe('button');
     expect(toggle?.textContent).toBe('1 step · 1 source');
+    expect(toggle?.getAttribute('aria-label')).toBe('1 step · 1 source · Done');
     expect(toggle?.getAttribute('aria-expanded')).toBe('false');
     expect(toggle?.getAttribute('aria-controls')).toBe(steps.id);
     expect(steps.hidden).toBe(true);
@@ -96,7 +98,7 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
   it('keeps the steps open when re-rendered expanded, without replaying the entry', () => {
     const { doc } = newDoc();
     const { card, steps } = createRunCardElement(
-      { taskId: 't3', question: 'Q', stepCount: 2, sourceCount: 0, startedAt: NOW, now: NOW, working: true, expanded: true },
+      { taskId: 't3', question: 'Q', stepCount: 2, sourceCount: 0, startedAt: NOW, now: NOW, state: 'working', expanded: true },
       doc
     );
     const toggle = card.querySelector('[data-testid="run-steps-toggle"]');
@@ -110,7 +112,7 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
     setLocale('en');
     const { doc } = newDoc();
     const { card } = createRunCardElement(
-      { taskId: 't4', question: 'Q', stepCount: 0, sourceCount: 0, startedAt: NOW, now: NOW, working: true, expanded: false },
+      { taskId: 't4', question: 'Q', stepCount: 0, sourceCount: 0, startedAt: NOW, now: NOW, state: 'working', expanded: false },
       doc
     );
     expect(card.querySelector('[data-testid="run-steps-toggle"]')).toBeNull();
@@ -137,9 +139,42 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
     }
   });
 
-  it('uses 13px desktop text for the title and fold row, and fades only under Reduce Motion', () => {
+  it('uses 13px desktop text for the title and fold row', () => {
     expect(SIDEPANEL_CSS).toMatch(/\.wk-run-card-title\s*\{[^}]*font-size:\s*var\(--type-body-size\)/);
     expect(SIDEPANEL_CSS).toMatch(/\.wk-run-steps-toggle\s*\{[^}]*font-size:\s*var\(--type-body-size\)/);
+  });
+
+  it.each([
+    ['working', 'working', 'Working', '工作中', '工作中'],
+    ['done', 'done', 'Done', '完成', '完成'],
+    ['failed', 'error', 'Failed', '失败', '失敗'],
+    ['stopped', 'stopped', 'Stopped', '已停止', '已停止']
+  ] as const)('names the %s state in the fold row, in all three languages', (state, dotState, en, zhCN, zhTW) => {
+    const { doc } = newDoc();
+    const render = () =>
+      createRunCardElement(
+        { taskId: `s-${state}`, question: 'Q', stepCount: 2, sourceCount: 0, startedAt: NOW, now: NOW, state, expanded: false },
+        doc
+      ).card.querySelector('[data-testid="run-steps-toggle"]');
+    setLocale('en');
+    const toggle = render();
+    expect(toggle?.querySelector('.wk-tool-dot')?.getAttribute('data-state')).toBe(dotState);
+    expect(toggle?.getAttribute('aria-label')).toBe(`2 steps · 0 sources · ${en}`);
+    setLocale('zh-CN');
+    expect(render()?.getAttribute('aria-label')).toBe(`2 步 · 0 个来源 · ${zhCN}`);
+    setLocale('zh-TW');
+    expect(render()?.getAttribute('aria-label')).toBe(`2 步 · 0 個來源 · ${zhTW}`);
+  });
+
+  it('tells the four dot states apart by shape as well as colour', () => {
+    const rule = (state: string) =>
+      SIDEPANEL_CSS.match(new RegExp(`\\.wk-run-steps-toggle \\.wk-tool-dot\\[data-state="${state}"\\]\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+    expect(rule('working')).toMatch(/background-color:\s*transparent/);
+    expect(rule('working')).toMatch(/border:/);
+    expect(rule('error')).toMatch(/rotate:\s*45deg/);
+    expect(rule('error')).toMatch(/border-radius:\s*2px/);
+    expect(rule('stopped')).toMatch(/border-radius:\s*2px/);
+    expect(rule('stopped')).not.toMatch(/rotate/);
   });
 });
 
@@ -153,7 +188,12 @@ describe('Run card in the panel', () => {
     flags: { ...DEFAULT_LOCAL_FLAGS_STATE, onboardingCompleted: true },
     providers: { openai: { hasApiKey: true } }
   });
-  const buildTask = (status: 'running' | 'completed', steps: number, answer?: string): StoredTaskRecord => ({
+  const buildTask = (
+    status: 'running' | 'completed' | 'failed' | 'cancelled',
+    steps: number,
+    answer?: string,
+    pageUrl: string | undefined = 'https://example.com/page'
+  ): StoredTaskRecord => ({
     id: 'task-rc',
     conversationId: 'conv-1',
     resourceKey: 'tab:77',
@@ -179,9 +219,9 @@ describe('Run card in the panel', () => {
       taskId: 'task-rc',
       tabId: 77,
       prompt: 'Read it',
-      status,
+      status: status === 'cancelled' ? 'stopped' : status,
       origin: 'typed',
-      pageUrl: 'https://example.com/page',
+      ...(pageUrl ? { pageUrl } : {}),
       pageTitle: 'Example Page',
       stepCount: steps,
       usage: { inputTokens: 1, outputTokens: 1 },
@@ -207,6 +247,94 @@ describe('Run card in the panel', () => {
     updatedAt: 2,
     startedAt: 1,
     completedAt: 2
+  });
+
+  /** Opens the panel on tab 77 (example.com) with one stored run; `current()` is what the background returns. */
+  const mountPanel = async (current: () => StoredTaskRecord) => {
+    const { win, doc } = newDoc(SIDEPANEL_HTML);
+    const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
+    const cfg = makeConfig();
+    const chromeMock: SidePanelChromeApiLike = {
+      runtime: {
+        id: 'ext-run-card',
+        sendMessage: vi.fn(async (msg: unknown) => {
+          switch ((msg as { action: string }).action) {
+            case 'getConfig':
+              return { success: true, data: cfg };
+            case 'getPageContext':
+              return {
+                success: true,
+                data: {
+                  tabId: 77,
+                  url: 'https://example.com/page',
+                  title: 'Example Page',
+                  host: 'example.com',
+                  kind: 'ordinaryPage',
+                  adapter: null
+                }
+              };
+            case 'listScripts':
+              return { success: true, data: { scripts: [] } };
+            case 'listMenuCommands':
+              return { success: true, data: { commands: [] } };
+            case 'checkUserScripts':
+              return { success: true, data: { available: true } };
+            case 'listTasks':
+              return { success: true, data: { tasks: [current()] } };
+            case 'getTask':
+              return { success: true, data: { task: current() } };
+            default:
+              return { success: true, data: {} };
+          }
+        }),
+        onMessage: { addListener: vi.fn((l: (typeof listeners)[number]) => void listeners.push(l)), removeListener: vi.fn() }
+      }
+    };
+    const handle = initSidePanel({ doc, search: '?tabId=77', chrome: chromeMock, hasHostPermissionFn: async () => true });
+    await handle.ready;
+    const slot = doc.getElementById('messages-slot') as HTMLElement;
+    const close = () => {
+      handle.dispose();
+      void win.close();
+    };
+    return { doc, slot, listeners, close };
+  };
+
+  it.each([
+    ['failed', 'error', 'Failed'],
+    ['cancelled', 'stopped', 'Stopped']
+  ] as const)('a %s run shows its own state in the fold row, not done', async (status, dotState, word) => {
+    setLocale('en');
+    const { slot, close } = await mountPanel(() => buildTask(status, 1));
+    const toggle = slot.querySelector('[data-testid="run-steps-toggle"]');
+    expect(toggle?.querySelector('.wk-tool-dot')?.getAttribute('data-state')).toBe(dotState);
+    expect(toggle?.getAttribute('aria-label')).toBe(`1 step · 1 source · ${word}`);
+    close();
+  });
+
+  it("a restored run without its own page shows no site seal, not the current tab's host", async () => {
+    setLocale('en');
+    const { slot, close } = await mountPanel(() => buildTask('completed', 1, 'Old answer.', ''));
+    expect(slot.querySelector('[data-testid="run-card"]')).not.toBeNull();
+    expect(slot.querySelector('[data-testid="run-site"]')).toBeNull();
+    close();
+  });
+
+  it("result cards inside a run card use h3 under the card's h2", () => {
+    const { doc } = newDoc();
+    const summary = createSummaryCardElement(
+      {
+        title: 'Summary',
+        summaryMarkdown: 'Text',
+        reportTarget: { feature: 'summary', siteUrl: '', pageTitle: '', model: 'm', text: 'Text' }
+      },
+      doc
+    );
+    expect(summary.querySelector('h3')?.textContent).toBe('Summary');
+    expect(summary.querySelector('h2')).toBeNull();
+    const list = createForumListingCardElement('Latest', [{ title: 'A topic' }], doc);
+    expect(list?.querySelector('h3')?.textContent).toBe('Latest');
+    expect(list?.querySelector('h2')).toBeNull();
   });
 
   it('wraps the steps, the answer and its actions in one card, and keeps the fold open across updates', async () => {

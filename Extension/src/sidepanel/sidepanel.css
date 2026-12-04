@@ -363,10 +363,6 @@
     font-size: var(--type-body-size);
     line-height: var(--type-body-line-height);
     font-weight: 600;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
     overflow-wrap: anywhere;
   }
 
@@ -403,6 +399,23 @@
 
   .wk-run-steps-toggle:hover {
     background-color: var(--surface-raised);
+  }
+
+  /* Shape as well as colour: hollow ring working, filled dot done, cinnabar diamond failed, muted square stopped */
+  .wk-run-steps-toggle .wk-tool-dot[data-state="working"] {
+    background-color: transparent;
+    border: 2px solid var(--gold);
+  }
+
+  .wk-run-steps-toggle .wk-tool-dot[data-state="error"] {
+    border-radius: 2px;
+    rotate: 45deg;
+    scale: 0.85;
+  }
+
+  .wk-run-steps-toggle .wk-tool-dot[data-state="stopped"] {
+    border-radius: 2px;
+    background-color: var(--ink-muted);
   }
 
   .wk-run-steps-label {

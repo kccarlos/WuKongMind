@@ -361,7 +361,7 @@ export function createSummaryCardElement(options: SummaryCardOptions, doc: Docum
   const header = doc.createElement('div');
   header.className = 'wk-card-jade-header';
 
-  const titleEl = doc.createElement('h2');
+  const titleEl = doc.createElement('h3');
   titleEl.className = 'wk-type-headline';
   titleEl.textContent = options.title || t('sidepanel.card.summaryTitle');
   header.appendChild(titleEl);
@@ -597,7 +597,7 @@ export function createForumListingCardElement(
 
   const header = doc.createElement('div');
   header.className = 'wk-card-jade-header';
-  const heading = doc.createElement('h2');
+  const heading = doc.createElement('h3');
   heading.className = 'wk-type-headline';
   heading.textContent = title;
   header.appendChild(heading);
