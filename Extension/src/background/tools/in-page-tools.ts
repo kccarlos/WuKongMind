@@ -18,14 +18,15 @@ import type {
   ToolNote,
   WaitForResult
 } from '@/shared/types';
-import type { ClickExpect, ClickResult } from '@/shared/types/messages';
+import type { ClickExpect, ClickResult, PageBridgeRequest, TypeResult } from '@/shared/types/messages';
 import {
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
   TOOL_DECLINED_MESSAGE,
   type ToolExecutionContext,
   type ToolGroupRegistration,
-  type ToolHandler
+  type ToolHandler,
+  type ToolHandlerOutput
 } from '../tool-registry';
 import { AgentHttpClient } from './http-client';
 import {
@@ -318,58 +319,115 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   };
 
+  // The ref's element as the page describes it, for the permission check; '' makes the action fail closed in the page.
+  async function describeRefTarget(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<string> {
+    const scope = ctx.tabId === undefined ? undefined : refScopes.get(ctx.tabId);
+    if (ctx.tabId === undefined || scope === undefined) {
+      return '';
+    }
+    try {
+      const payload = { ref: args.ref, scope };
+      const api = resolveChromeToolsApi(deps.chrome);
+      return await sendPageBridgeMessage<string>(ctx.tabId, { action: 'pageBridge.describeRef', payload }, api, ctx.signal);
+    } catch (error: unknown) {
+      if (isAbortLikeError(error, ctx.signal)) {
+        throw error;
+      }
+      // The action then fails closed in the page: the ref is stale, or '' is not the element (TARGET_CHANGED).
+      return '';
+    }
+  }
+
+  // Sends a ref action with the tab's ref scope and the judged target; a page that unloads first gets an honest receipt.
+  async function runRefAction<T>(
+    ctx: ToolExecutionContext,
+    action: 'pageBridge.click' | 'pageBridge.type',
+    payload: Record<string, unknown>,
+    receipt: (result: T) => ToolHandlerOutput,
+    failed: string
+  ): Promise<ToolHandlerOutput> {
+    if (ctx.tabId === undefined) {
+      return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+    }
+    const scope = refScopes.get(ctx.tabId);
+    if (scope === undefined) {
+      return { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
+    }
+    const api = resolveChromeToolsApi(deps.chrome);
+    const message = { action, payload: { scope, target: ctx.actionTarget ?? '', ...payload } } as PageBridgeRequest;
+    try {
+      return receipt(await sendPageBridgeMessage<T>(ctx.tabId, message, api, ctx.signal));
+    } catch (error: unknown) {
+      if (isAbortLikeError(error, ctx.signal)) {
+        throw error;
+      }
+      const text = error instanceof Error ? error.message : String(error);
+      if (RECEIPT_LOST.test(text)) {
+        const tab = await api?.tabs?.get?.(ctx.tabId);
+        const url = tab?.pendingUrl ?? tab?.url ?? '';
+        const reached = payload.expect ? '\nreached: unknown; read the page to check' : '';
+        const content = `dispatched: unknown (the page navigated away before the receipt came back)\nreacted: yes (navigation)${reached}\nurl: ${url}`;
+        return { content, summary: 'Page navigated', touchedUrls: url ? [url] : [] };
+      }
+      const code = (error as { code?: unknown }).code;
+      const typed = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : '';
+      return { content: `Error: ${typed ? `${typed}: ` : ''}${text}`, summary: typed || failed, isError: true };
+    }
+  }
+
   const clickHandler: ToolHandler = {
     name: 'click',
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('click'),
-    async describeTarget(args, ctx) {
-      const scope = ctx.tabId === undefined ? undefined : refScopes.get(ctx.tabId);
-      if (ctx.tabId === undefined || scope === undefined) {
-        return '';
-      }
-      try {
-        const payload = { ref: args.ref, scope };
-        const api = resolveChromeToolsApi(deps.chrome);
-        return await sendPageBridgeMessage<string>(ctx.tabId, { action: 'pageBridge.describeRef', payload }, api, ctx.signal);
-      } catch (error: unknown) {
-        if (isAbortLikeError(error, ctx.signal)) {
-          throw error;
-        }
-        // The click then fails closed in the page: the ref is stale, or '' is not the element (TARGET_CHANGED).
-        return '';
-      }
-    },
+    describeTarget: describeRefTarget,
     async execute(args, ctx) {
-      if (ctx.tabId === undefined) {
-        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
-      }
-      const scope = refScopes.get(ctx.tabId);
-      if (scope === undefined) {
-        return { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
-      }
-      const api = resolveChromeToolsApi(deps.chrome);
       const expect = clickExpectOf(args.expect);
-      const payload = { ref: args.ref, scope, target: ctx.actionTarget ?? '', ...(expect ? { expect } : {}) };
-      try {
-        const result = await sendPageBridgeMessage<ClickResult>(ctx.tabId, { action: 'pageBridge.click', payload }, api, ctx.signal);
-        return { content: formatClickReceipt(result), summary: `Clicked (${result.reacted})`, touchedUrls: [result.url] };
-      } catch (error: unknown) {
-        if (isAbortLikeError(error, ctx.signal)) {
-          throw error;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        if (RECEIPT_LOST.test(message)) {
-          const tab = await api?.tabs?.get?.(ctx.tabId);
-          const url = tab?.pendingUrl ?? tab?.url ?? '';
-          const reached = expect ? '\nreached: unknown; read the page to check' : '';
-          const content = `dispatched: unknown (the page navigated away before the receipt came back)\nreacted: yes (navigation)${reached}\nurl: ${url}`;
-          return { content, summary: 'Clicked (navigation)', touchedUrls: url ? [url] : [] };
-        }
-        const code = (error as { code?: unknown }).code;
-        const typed = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : '';
-        return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || 'Click failed', isError: true };
-      }
+      return runRefAction<ClickResult>(
+        ctx,
+        'pageBridge.click',
+        { ref: args.ref, ...(expect ? { expect } : {}) },
+        result => ({ content: formatClickReceipt(result), summary: `Clicked (${result.reacted})`, touchedUrls: [result.url] }),
+        'Click failed'
+      );
+    }
+  };
+
+  // Never echoes the typed text: the field may hold something private the classifier did not recognise.
+  const typeHandler: ToolHandler = {
+    name: 'type',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('type'),
+    describeTarget: describeRefTarget,
+    async execute(args, ctx) {
+      const payload = {
+        ref: args.ref,
+        text: args.text,
+        ...(args.clear === true ? { clear: true } : {}),
+        ...(args.submit === true ? { submit: true } : {})
+      };
+      return runRefAction<TypeResult>(
+        ctx,
+        'pageBridge.type',
+        payload,
+        r => {
+          const value = r.matches
+            ? 'filled, read back matches'
+            : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : `"${r.readBack}"`}`;
+          const lines = [
+            `dispatched: yes (focus, beforeinput, input, change${args.submit === true ? ', Enter' : ''})`,
+            `value: ${value}`,
+            ...(args.submit === true
+              ? [`submitted: ${r.submitted ? 'yes (Enter)' : 'no: the page handled Enter itself or the field is not in a form'}`]
+              : []),
+            `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`,
+            `url: ${r.url}`
+          ];
+          return { content: lines.join('\n'), summary: r.matches ? 'Filled' : 'Typed, value differs', touchedUrls: [r.url] };
+        },
+        'Typing failed'
+      );
     }
   };
 
@@ -995,6 +1053,15 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
   return {
     id: 'in_page',
-    handlers: [readPageHandler, clickHandler, runJsHandler, injectCssHandler, waitForHandler, screenshotHandler, networkLogHandler]
+    handlers: [
+      readPageHandler,
+      clickHandler,
+      typeHandler,
+      runJsHandler,
+      injectCssHandler,
+      waitForHandler,
+      screenshotHandler,
+      networkLogHandler
+    ]
   };
 }

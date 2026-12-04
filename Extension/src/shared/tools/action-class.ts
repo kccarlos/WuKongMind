@@ -16,7 +16,7 @@ export interface ToolActionContext {
   readonly readBeyondPage?: boolean;
   /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
   readonly liveUrls?: readonly string[];
-  /** For click: the ref'd element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
+  /** For click and type: the ref'd element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
   readonly target?: string;
 }
 
@@ -247,6 +247,15 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
     const button = PAY_WORDS.test(target) ? 'payment' : CONSENT_WORDS.test(target) ? 'permission' : urlStep(target);
     return field ?? button ?? pageStep ?? (onSignIn ? 'password' : undefined);
+  }
+  // Typing: private fields (the same signals that mask read_page values), and a submit to a checkout,
+  // consent or sign-in form, are the user's step; any write on those pages too.
+  if (toolName === 'type') {
+    const target = context.target ?? '';
+    const sensitive = SENSITIVE_FIELD_PATTERNS.some(pattern => pattern.test(target));
+    const field = sensitive ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
+    const submit = args.submit === true ? (urlStep(target) ?? (LOGIN_URL.test(target) ? 'password' : undefined)) : undefined;
+    return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   const step = toolName === 'run_js' && typeof args.code === 'string' ? codeStep(args.code) : undefined;
   if (step || toolName !== 'run_js') {
