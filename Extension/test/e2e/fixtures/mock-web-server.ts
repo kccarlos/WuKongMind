@@ -816,6 +816,43 @@ function buildClickLabHtml(): string {
 </html>`;
 }
 
+// Typing checks (design section A): an input whose value React tracks (onChange fires only when the native value
+// differs from the tracker), a contenteditable editor, read-only and disabled inputs, a search form and a password field.
+function buildTypeLabHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Type Lab</title><style>body { font: 16px sans-serif; } input, div[contenteditable] { display: block; margin: 8px; width: 240px; }</style></head>
+<body>
+  <h1>Type Lab</h1>
+  <input id="react-name" name="display_name" aria-label="Display name" />
+  <p>React saw: <span id="react-echo"></span></p>
+  <div id="editor" contenteditable="true" role="textbox" aria-label="Message body"></div>
+  <p>Editor holds: <span id="editor-echo"></span></p>
+  <input id="readonly-field" name="ref_code" aria-label="Reference" value="R-1" readonly />
+  <input id="disabled-field" name="nickname" aria-label="Nickname" disabled />
+  <form id="search-form" action="/type-lab/search"><input id="search-q" name="q" type="search" aria-label="Search" /></form>
+  <p id="search-result"></p>
+  <label for="pw">Password</label><input id="pw" name="secret_field" />
+  <script>
+    const input = document.getElementById('react-name');
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    let tracked = '';
+    Object.defineProperty(input, 'value', { configurable: true, get() { return native.get.call(this); }, set(v) { tracked = v; native.set.call(this, v); } });
+    input.addEventListener('input', () => {
+      const now = native.get.call(input);
+      if (now !== tracked) { tracked = now; document.getElementById('react-echo').textContent = now; }
+    });
+    const editor = document.getElementById('editor');
+    editor.addEventListener('input', () => { document.getElementById('editor-echo').textContent = editor.textContent; });
+    document.getElementById('search-form').addEventListener('submit', event => {
+      event.preventDefault();
+      document.getElementById('search-result').textContent = 'Searched: ' + document.getElementById('search-q').value;
+    });
+  </script>
+</body>
+</html>`;
+}
+
 function buildCommunityListHtml(origin: string, mode: CommunityFixtureMode): string {
   if (mode === 'login-wall') {
     return `<!doctype html>
@@ -1151,6 +1188,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/click-lab') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildClickLabHtml());
+      return;
+    }
+
+    if (pathname === '/type-lab') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildTypeLabHtml());
       return;
     }
 
