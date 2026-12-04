@@ -38,9 +38,10 @@ const SCHEMES = ['light', 'dark'];
 // The harness cannot set deviceScaleFactor, so capture 2x through CDP (clip with scale 2).
 const shot = async (page, state, width, scheme) => {
   const cdp = await page.context().newCDPSession(page);
+  const y = await page.evaluate(() => window.scrollY).catch(() => 0);
   const { data } = await cdp.send('Page.captureScreenshot', {
     format: 'png',
-    clip: { x: 0, y: 0, width, height: HEIGHT, scale: 2 }
+    clip: { x: 0, y, width, height: HEIGHT, scale: 2 }
   });
   writeFileSync(`${outDir}/${state}-${width}-${scheme}.png`, Buffer.from(data, 'base64'));
   await cdp.detach().catch(() => {});
@@ -108,6 +109,11 @@ const STATES = {
     await pause(1200);
     await shot(sp);
   },
+  // No Gemini key and no Chrome speech: the mic says why and offers the key setup (opened in the sidepanel page below).
+  async 'voice-no-key'({ sp, shot }) {
+    await pause(800);
+    await shot(sp);
+  },
   async 'agent-your-step'({ sp, shot }) {
     suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read2', name: 'read_page', arguments: { mode: 'text' } }] });
     suite.ai.enqueueTurn({
@@ -138,7 +144,7 @@ const only = process.env.SHOT_STATES?.split(',').filter(Boolean);
 try {
   for (const scheme of SCHEMES) {
     for (const width of WIDTHS) {
-      for (const state of [...Object.keys(STATES), 'settings'].filter(name => !only || only.includes(name))) {
+      for (const state of [...Object.keys(STATES), 'settings', 'settings-voice'].filter(name => !only || only.includes(name))) {
         suite.resetAll();
         const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
         try {
@@ -149,10 +155,27 @@ try {
           });
           const viewport = { width, height: HEIGHT };
           const take = page => shot(page, state, width, scheme);
-          if (state === 'settings') {
-            const settings = await harness.openSettings({ embedded: true, theme: scheme, viewport });
-            await pause(800);
+          if (state === 'settings' || state === 'settings-voice') {
+            const settings = await harness.openSettings({
+              embedded: true,
+              theme: scheme,
+              viewport,
+              ...(state === 'settings-voice' ? { section: 'voice' } : {})
+            });
+            await pause(1200);
             await take(settings);
+          } else if (state === 'voice-no-key') {
+            const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+            const sp = await harness.context.newPage();
+            await sp.setViewportSize(viewport);
+            await sp.addInitScript(() => {
+              Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true });
+              Object.defineProperty(window, 'webkitSpeechRecognition', { value: undefined, configurable: true });
+            });
+            await sp.goto(harness.urlFor('src/sidepanel/sidepanel.html', { tabId: tab.tabId, theme: scheme }), {
+              waitUntil: 'domcontentloaded'
+            });
+            await STATES[state]({ sp, shot: take });
           } else {
             const tab = await harness.openTargetTab(suite.web.url(state === 'agent-your-step' ? '/login' : '/article'), {
               waitUntil: 'load'

@@ -1003,6 +1003,24 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     expect(availableEnv.doc.getElementById('section-scripts')?.textContent).not.toContain('Enable Allow User Scripts');
   });
 
+  it('Voice section says what voice needs, offers an add-key button that opens Providers, and drops the button once a Gemini key exists', async () => {
+    const env = await mountSettingsEnv({ config: makeBaseConfig({ providers: { openai: { hasApiKey: true } } }) });
+    cleanups.push(env.cleanup);
+    const voiceSec = mustById(env.doc, 'section-voice');
+    const hint = mustQuery<HTMLElement>(voiceSec, '[data-testid="voice-key-hint"]');
+    expect(hint.textContent).toContain('need a Google Gemini API key');
+    expect(hint.textContent).toContain('Dictation (Chrome speech) and Browser voice work without one');
+    getButtonByText(voiceSec, /^Add Gemini key$/).click();
+    await flushMicrotasks(4);
+    expect(mustQuery<HTMLElement>(env.doc, '[data-section-target="providers"]').getAttribute('aria-selected')).toBe('true');
+
+    const withKey = await mountSettingsEnv({ config: makeBaseConfig({ providers: { gemini: { hasApiKey: true } } }) });
+    cleanups.push(withKey.cleanup);
+    const keyed = mustById(withKey.doc, 'section-voice');
+    expect(mustQuery<HTMLElement>(keyed, '[data-testid="voice-key-hint"]').textContent).toContain('use your Google Gemini API key');
+    expect(mustQuery<HTMLButtonElement>(keyed, '[data-testid="voice-add-key"]').hidden).toBe(true);
+  });
+
   it('Voice section lists all 30 voices, clamps Idle timeout strictly to [15, 600], displays usage, and opens mic permission', async () => {
     const env = await mountSettingsEnv({ voiceUsedSeconds: 300 });
     cleanups.push(env.cleanup);
