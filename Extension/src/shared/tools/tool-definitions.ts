@@ -1,4 +1,4 @@
-// Deterministic, byte-stable JSON Schema declarations for all 23 M3 text tools
+// Deterministic, byte-stable JSON Schema declarations for all 25 M3 text tools
 // plus clean declaration builders/registration hooks for M4's 8 script & page tools.
 // Pure shared module: zero DOM globals, zero chrome.* calls, zero page-specific bytes.
 
@@ -8,6 +8,8 @@ export const M3_IN_PAGE_TOOL_NAMES = [
   'read_page',
   'click',
   'type',
+  'press_key',
+  'hover',
   'run_js',
   'inject_css',
   'wait_for',
@@ -244,6 +246,13 @@ const FORUM_SEARCH_PARAMS: readonly ToolParameterSchema[] = [
   }
 ];
 
+const REF_PARAMETER: ToolParameterSchema = {
+  name: 'ref',
+  type: 'integer',
+  description: "The number in [ref] from your latest read_page mode 'interactive' output.",
+  minimum: 1
+};
+
 const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   // --- Group A: In-Page Tools (6) ---
   buildToolDefinition({
@@ -325,14 +334,25 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
     name: 'click',
     description:
       "Click an element by its ref from read_page mode 'interactive'. It first checks that the element is still on the page, visible, enabled, not covered and not moving; a failed check is an error naming it and nothing is clicked. The receipt says whether the click was dispatched and the page URL after it; read the page again to see what changed. A stale or unknown ref fails: read the page again.",
+    parameters: [REF_PARAMETER],
+    required: ['ref']
+  }),
+  buildToolDefinition({
+    name: 'press_key',
+    description:
+      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Enter in a form field submits the form. The receipt says whether the page reacted.",
     parameters: [
-      {
-        name: 'ref',
-        type: 'integer',
-        description: "The number in [ref] from your latest read_page mode 'interactive' output.",
-        minimum: 1
-      }
+      { name: 'key', type: 'string', description: 'The key, e.g. Enter, Escape, ArrowDown or a.', minLength: 1 },
+      REF_PARAMETER,
+      { name: 'modifiers', type: 'array', itemsType: 'string', description: 'Keys held down: any of ctrl, shift, alt, meta.' }
     ],
+    required: ['key']
+  }),
+  buildToolDefinition({
+    name: 'hover',
+    description:
+      "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. The receipt says whether the page reacted.",
+    parameters: [REF_PARAMETER],
     required: ['ref']
   }),
   buildToolDefinition({
@@ -340,12 +360,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
     description:
       "Type text into a text field or editable area by its ref from read_page mode 'interactive', with the same checks as click (and not read-only). Adds to what the field holds unless clear is true; submit presses Enter afterwards. The receipt says whether the value read back matches; it never repeats the text. Password, code, card and other private fields, and sign-in, checkout and consent pages, are the user's step.",
     parameters: [
-      {
-        name: 'ref',
-        type: 'integer',
-        description: "The number in [ref] from your latest read_page mode 'interactive' output.",
-        minimum: 1
-      },
+      REF_PARAMETER,
       { name: 'text', type: 'string', description: 'The text to type.' },
       { name: 'clear', type: 'boolean', description: 'Replace what the field holds instead of adding to it.' },
       { name: 'submit', type: 'boolean', description: 'Press Enter after typing (submits a search or form).' }

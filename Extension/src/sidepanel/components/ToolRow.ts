@@ -10,6 +10,8 @@ const KNOWN_TOOL_VERB_KEYS: ReadonlySet<string> = new Set([
   'read_page',
   'click',
   'type',
+  'press_key',
+  'hover',
   'run_js',
   'inject_css',
   'wait_for',

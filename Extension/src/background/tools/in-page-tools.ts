@@ -18,7 +18,7 @@ import type {
   ToolNote,
   WaitForResult
 } from '@/shared/types';
-import type { ClickResult, PageBridgeRequest, TypeResult } from '@/shared/types/messages';
+import type { ClickResult, PageBridgeRequest, PressKeyResult, TypeResult } from '@/shared/types/messages';
 import {
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
@@ -229,10 +229,40 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
-function formatClickReceipt(r: ClickResult, navigatingTo?: string): string {
-  const next = navigatingTo ? `\nnavigating to: ${navigatingTo}` : '';
-  return `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)\nurl: ${r.url}${next}`;
+function formatClickReceipt(r: ClickResult): string {
+  return `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)\nurl: ${r.url}`;
 }
+
+// Never repeats the typed text: the field may hold something private the classifier did not recognise.
+function formatTypeReceipt(r: TypeResult, submit: boolean): string {
+  const value = r.matches
+    ? 'filled, read back matches'
+    : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : `"${r.readBack}"`}`;
+  const held = r.notSubmitted ? `Enter was not sent: ${r.notSubmitted}` : 'the page handled Enter itself or the field is not in a form';
+  return [
+    `dispatched: yes (focus, beforeinput, input, change${submit ? ', Enter' : ''})`,
+    `value: ${value}`,
+    ...(submit ? [`submitted: ${r.submitted ? 'yes (Enter)' : `no: ${held}`}`] : []),
+    `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`,
+    `url: ${r.url}`
+  ].join('\n');
+}
+
+function formatKeyReceipt(r: PressKeyResult): string {
+  const submitted = r.submitted ? 'yes (form.requestSubmit(), as a real Enter in a form field does)' : 'no';
+  return [
+    `dispatched: yes (${r.events.join(', ')} ${JSON.stringify(r.key)} on <${r.tag}>)`,
+    ...(r.key === 'Enter' ? [`submitted: ${submitted}`] : []),
+    `url: ${r.url}`
+  ].join('\n');
+}
+
+function formatHoverReceipt(r: ClickResult): string {
+  const events = 'pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove';
+  return [`dispatched: yes (${events} at its centre)`, `url: ${r.url}`].join('\n');
+}
+
+const NO_REFS: ToolHandlerOutput = { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
 
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
   const httpClient = deps.httpClient ?? new AgentHttpClient();
@@ -303,58 +333,69 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   };
 
-  // The ref's element as the page describes it, for the permission check; '' makes the action fail closed in the page.
-  async function describeRefTarget(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<string> {
-    const scope = ctx.tabId === undefined ? undefined : refScopes.get(ctx.tabId);
-    if (ctx.tabId === undefined || scope === undefined) {
+  // The refs given in `refs` with the tab's scope from its last interactive read; undefined when there was none.
+  function withScope(ctx: ToolExecutionContext, refs: Record<string, unknown>): Record<string, unknown> | undefined {
+    const given = Object.fromEntries(Object.entries(refs).filter(([, value]) => value !== undefined));
+    if (Object.keys(given).length === 0) {
+      return {};
+    }
+    // Without a tab, runPageAction says so.
+    const scope = ctx.tabId === undefined ? '' : refScopes.get(ctx.tabId);
+    return scope === undefined ? undefined : { ...given, scope };
+  }
+
+  // The element as the page describes it for the permission check. '' makes the action fail closed in the page: the
+  // ref is stale, or '' is not the element (TARGET_CHANGED).
+  async function describeOnPage(ctx: ToolExecutionContext, payload: Record<string, unknown> | undefined): Promise<string> {
+    if (ctx.tabId === undefined || payload === undefined) {
       return '';
     }
     try {
-      const payload = { ref: args.ref, scope };
       const api = resolveChromeToolsApi(deps.chrome);
       return await sendPageBridgeMessage<string>(ctx.tabId, { action: 'pageBridge.describeRef', payload }, api, ctx.signal);
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
         throw error;
       }
-      // The action then fails closed in the page: the ref is stale, or '' is not the element (TARGET_CHANGED).
       return '';
     }
   }
 
-  // Sends a ref action with the tab's ref scope and the judged target; a page that unloads first gets an honest receipt.
-  async function runRefAction<T>(
+  // Sends one action to the page bridge and returns its receipt, or its typed error, as text.
+  async function runPageAction<T extends ClickResult>(
     ctx: ToolExecutionContext,
-    action: 'pageBridge.click' | 'pageBridge.type',
-    payload: Record<string, unknown>,
-    receipt: (result: T) => ToolHandlerOutput | Promise<ToolHandlerOutput>,
-    failed: string
+    request: PageBridgeRequest,
+    verb: string,
+    format: (result: T) => string
   ): Promise<ToolHandlerOutput> {
     if (ctx.tabId === undefined) {
       return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
     }
-    const scope = refScopes.get(ctx.tabId);
-    if (scope === undefined) {
-      return { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
-    }
     const api = resolveChromeToolsApi(deps.chrome);
-    const message = { action, payload: { scope, target: ctx.actionTarget ?? '', ...payload } } as PageBridgeRequest;
     try {
-      return await receipt(await sendPageBridgeMessage<T>(ctx.tabId, message, api, ctx.signal));
+      const result = await sendPageBridgeMessage<T>(ctx.tabId, request, api, ctx.signal);
+      // A navigation the action started may not have committed: its destination counts as touched (blocked-site check).
+      const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
+      const content = `${format(result)}${next ? `\nnavigating to: ${next}` : ''}`;
+      return {
+        content,
+        summary: verb,
+        touchedUrls: [result.url, ...(next ? [next] : [])]
+      };
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
         throw error;
       }
-      const text = error instanceof Error ? error.message : String(error);
-      if (RECEIPT_LOST.test(text)) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (RECEIPT_LOST.test(message)) {
         const tab = await api?.tabs?.get?.(ctx.tabId);
         const url = tab?.pendingUrl ?? tab?.url ?? '';
         const content = `dispatched: unknown (the page navigated away before the receipt came back)\nurl: ${url}`;
-        return { content, summary: 'Page navigated', touchedUrls: url ? [url] : [] };
+        return { content, summary: `${verb} (navigation)`, touchedUrls: url ? [url] : [] };
       }
       const code = (error as { code?: unknown }).code;
       const typed = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : '';
-      return { content: `Error: ${typed ? `${typed}: ` : ''}${text}`, summary: typed || failed, isError: true };
+      return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || 'Page action failed', isError: true };
     }
   }
 
@@ -363,61 +404,75 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('click'),
-    describeTarget: describeRefTarget,
+    describeTarget: (args, ctx) => describeOnPage(ctx, withScope(ctx, { ref: args.ref })),
     async execute(args, ctx) {
-      return runRefAction<ClickResult>(
-        ctx,
-        'pageBridge.click',
-        { ref: args.ref },
-        async result => {
-          // A link click returns before the navigation commits: its destination counts as touched (blocked-site check).
-          const next = ctx.tabId === undefined ? undefined : (await resolveChromeToolsApi(deps.chrome)?.tabs?.get?.(ctx.tabId))?.pendingUrl;
-          return { content: formatClickReceipt(result, next), summary: 'Clicked', touchedUrls: [result.url, ...(next ? [next] : [])] };
-        },
-        'Click failed'
-      );
+      const refs = withScope(ctx, { ref: args.ref });
+      if (!refs) {
+        return NO_REFS;
+      }
+      const payload = { ...refs, target: ctx.actionTarget ?? '' };
+      return runPageAction<ClickResult>(ctx, { action: 'pageBridge.click', payload }, 'Clicked', formatClickReceipt);
     }
   };
 
-  // Never echoes the typed text: the field may hold something private the classifier did not recognise.
+  const pressKeyHandler: ToolHandler = {
+    name: 'press_key',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('press_key'),
+    // Without a ref the focused element is judged; for Enter, with the form it would submit.
+    describeTarget: (args, ctx) => {
+      const refs = withScope(ctx, { ref: args.ref });
+      return describeOnPage(ctx, refs && { ...refs, submit: args.key === 'Enter' });
+    },
+    async execute(args, ctx) {
+      const refs = withScope(ctx, { ref: args.ref });
+      if (!refs) {
+        return NO_REFS;
+      }
+      const modifiers = args.modifiers === undefined ? {} : { modifiers: args.modifiers };
+      const payload = { ...refs, key: args.key, target: ctx.actionTarget ?? '', ...modifiers };
+      return runPageAction<PressKeyResult>(ctx, { action: 'pageBridge.pressKey', payload }, 'Pressed', formatKeyReceipt);
+    }
+  };
+
   const typeHandler: ToolHandler = {
     name: 'type',
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('type'),
-    describeTarget: describeRefTarget,
+    // With submit, the field is judged with the form Enter would submit.
+    describeTarget: (args, ctx) => {
+      const refs = withScope(ctx, { ref: args.ref });
+      return describeOnPage(ctx, refs && { ...refs, submit: args.submit === true });
+    },
     async execute(args, ctx) {
-      const payload = {
-        ref: args.ref,
-        text: args.text,
-        ...(args.clear === true ? { clear: true } : {}),
-        ...(args.submit === true ? { submit: true } : {})
-      };
-      return runRefAction<TypeResult>(
-        ctx,
-        'pageBridge.type',
-        payload,
-        r => {
-          const value = r.matches
-            ? 'filled, read back matches'
-            : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : `"${r.readBack}"`}`;
-          const lines = [
-            `dispatched: yes (focus, beforeinput, input, change${args.submit === true ? ', Enter' : ''})`,
-            `value: ${value}`,
-            ...(args.submit === true
-              ? [
-                  `submitted: ${r.submitted ? 'yes (Enter)' : r.changed ? 'no: the field or its form changed after the check; Enter was not sent' : 'no: the page handled Enter itself or the field is not in a form'}`
-                ]
-              : []),
-            `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`,
-            `url: ${r.url}`
-          ];
-          return { content: lines.join('\n'), summary: r.matches ? 'Filled' : 'Typed, value differs', touchedUrls: [r.url] };
-        },
-        'Typing failed'
-      );
+      const refs = withScope(ctx, { ref: args.ref });
+      if (!refs) {
+        return NO_REFS;
+      }
+      const options = { ...(args.clear === true ? { clear: true } : {}), ...(args.submit === true ? { submit: true } : {}) };
+      const payload = { ...refs, text: args.text, target: ctx.actionTarget ?? '', ...options };
+      const format = (r: TypeResult): string => formatTypeReceipt(r, args.submit === true);
+      return runPageAction<TypeResult>(ctx, { action: 'pageBridge.type', payload }, 'Typed', format);
     }
   };
+
+  const hoverHandler: ToolHandler = {
+    name: 'hover',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('hover'),
+    async execute(args, ctx) {
+      const refs = withScope(ctx, { ref: args.ref }) as { ref: unknown; scope: string } | undefined;
+      if (!refs) {
+        return NO_REFS;
+      }
+      return runPageAction<ClickResult>(ctx, { action: 'pageBridge.hover', payload: refs }, 'Hovered', formatHoverReceipt);
+    }
+  };
+
+  const refActionHandlers = [clickHandler, typeHandler, pressKeyHandler, hoverHandler];
 
   const runJsHandler: ToolHandler = {
     name: 'run_js',
@@ -1041,15 +1096,6 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
   return {
     id: 'in_page',
-    handlers: [
-      readPageHandler,
-      clickHandler,
-      typeHandler,
-      runJsHandler,
-      injectCssHandler,
-      waitForHandler,
-      screenshotHandler,
-      networkLogHandler
-    ]
+    handlers: [readPageHandler, ...refActionHandlers, runJsHandler, injectCssHandler, waitForHandler, screenshotHandler, networkLogHandler]
   };
 }

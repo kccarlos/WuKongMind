@@ -16,7 +16,7 @@ function makeActionable(el: Element): void {
   Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: vi.fn(() => el) });
 }
 
-async function prepare(selector: string): Promise<{ ref: number; scope: string; target: string; el: HTMLElement }> {
+async function prepare(selector: string, submit?: boolean): Promise<{ ref: number; scope: string; target: string; el: HTMLElement }> {
   const el = document.querySelector(selector) as HTMLElement;
   const read = readPage({ mode: 'interactive' }, document);
   const id = el.id;
@@ -26,7 +26,10 @@ async function prepare(selector: string): Promise<{ ref: number; scope: string; 
     throw new Error(`No ref for #${id} in:\n${read.content}`);
   }
   const scope = read.refScope ?? '';
-  const described = (await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope } }, document)) as {
+  const described = (await handlePageBridgeMessage(
+    { action: 'pageBridge.describeRef', payload: { ref, scope, ...(submit === undefined ? {} : { submit }) } },
+    document
+  )) as {
     data: string;
   };
   makeActionable(el);
@@ -121,7 +124,7 @@ describe('type on a ref', () => {
 
   it('presses Enter after typing with submit: true and submits the form as a real Enter does', async () => {
     document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
-    const { el, ...prepared } = await prepare('#q');
+    const { el, ...prepared } = await prepare('#q', true);
     const seen = record(el, ['keydown', 'keypress', 'keyup']);
     let submits = 0;
     document.getElementById('f')?.addEventListener('submit', event => {
@@ -129,14 +132,14 @@ describe('type on a ref', () => {
       event.preventDefault();
     });
     const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
-    expect(seen).toEqual(['keydown:Enter', 'keypress:Enter', 'keyup:Enter']);
+    expect(seen).toEqual(['keydown:Enter', 'keyup:Enter']);
     expect(submits).toBe(1);
     expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: true });
   });
 
   it('re-checks the field and its form right before Enter: a form moved to checkout after typing is not submitted', async () => {
     document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
-    const { el, ...prepared } = await prepare('#q');
+    const { el, ...prepared } = await prepare('#q', true);
     el.addEventListener('input', () => document.getElementById('f')?.setAttribute('action', '/checkout/pay'));
     let submits = 0;
     document.getElementById('f')?.addEventListener('submit', event => {
@@ -147,12 +150,13 @@ describe('type on a ref', () => {
     const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
     expect(submits).toBe(0);
     expect(seen).toHaveLength(0);
-    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false, changed: true });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
+    expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(/changed or was covered since it was checked/);
   });
 
   it('does not submit when the page handles Enter itself', async () => {
     document.body.innerHTML = '<form id="f"><input id="q" name="q"></form>';
-    const { el, ...prepared } = await prepare('#q');
+    const { el, ...prepared } = await prepare('#q', true);
     el.addEventListener('keydown', event => event.preventDefault());
     let submits = 0;
     document.getElementById('f')?.addEventListener('submit', event => {
@@ -182,7 +186,7 @@ describe('type on a ref', () => {
 
     it('presses Enter in an editor with submit: true; its own typed text does not count as the target changing', async () => {
       document.body.innerHTML = '<div id="ed" contenteditable="true" aria-label="Message"></div>';
-      const { el, ...prepared } = await prepare('#ed');
+      const { el, ...prepared } = await prepare('#ed', true);
       el.addEventListener('beforeinput', event => {
         event.preventDefault();
         el.textContent = (event as InputEvent).data ?? '';
@@ -190,7 +194,7 @@ describe('type on a ref', () => {
       const keys = record(el, ['keydown']);
       const res = await send('pageBridge.type', { ...prepared, text: 'Ship it', submit: true });
       expect(keys).toEqual(['keydown:Enter']);
-      expect((res as { data: Record<string, unknown> }).data).not.toHaveProperty('changed');
+      expect((res as { data: Record<string, unknown> }).data).not.toHaveProperty('notSubmitted');
     });
 
     it('falls back to execCommand insertText when synthetic beforeinput inserts nothing', async () => {

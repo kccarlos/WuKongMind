@@ -33,6 +33,8 @@ const TAB_BOUND_TOOLS: ReadonlySet<string> = new Set([
   'read_page',
   'click',
   'type',
+  'press_key',
+  'hover',
   'run_js',
   'wait_for',
   'screenshot',

@@ -125,11 +125,21 @@ describe('type tool', () => {
 
   it('says Enter was not sent when the field or its form changed after the check', async () => {
     const t = setup({
-      reply: { success: true, data: { dispatched: true, reacted: 'dom', matches: true, submitted: false, changed: true, url: PAGE_URL } }
+      reply: {
+        success: true,
+        data: {
+          dispatched: true,
+          reacted: 'dom',
+          matches: true,
+          submitted: false,
+          notSubmitted: 'Ref 1 changed or was covered since it was checked. Nothing was pressed.',
+          url: PAGE_URL
+        }
+      }
     });
     await t.readInteractive();
     const res = await t.type({ ref: 1, text: 'cats', submit: true });
-    expect(res.result.content).toMatch(/submitted: no: the field or its form changed after the check; Enter was not sent/);
+    expect(res.result.content).toMatch(/submitted: no: Enter was not sent: Ref 1 changed or was covered since it was checked/);
   });
 
   it('reports a failed check as a typed error, wrapped as untrusted page content', async () => {

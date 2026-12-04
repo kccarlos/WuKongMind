@@ -183,9 +183,23 @@ export interface TypeResult {
   /** What the field holds, only when it does not match and the field is not sensitive. */
   readBack?: string;
   submitted: boolean;
-  /** Enter was not sent: the field or its form changed after the permission check. */
-  changed?: true;
+  /** Why Enter was not sent: a check failed or the field or its form changed after the permission check. */
+  notSubmitted?: string;
   url: string;
+}
+
+/** press_key: without a ref, the focused element. */
+export interface PressKeyRequest extends ClickRequest {
+  key?: unknown;
+  modifiers?: unknown;
+}
+
+/** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
+export interface PressKeyResult extends ClickResult {
+  events: string[];
+  key: string;
+  tag: string;
+  submitted: boolean;
 }
 
 export interface InjectCssRequest {
@@ -276,7 +290,9 @@ export type PageBridgeAction =
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
   | 'pageBridge.click'
-  | 'pageBridge.type';
+  | 'pageBridge.type'
+  | 'pageBridge.pressKey'
+  | 'pageBridge.hover';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -291,8 +307,10 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
-  | { action: 'pageBridge.describeRef'; payload: { ref: unknown; scope: string } }
+  | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean } }
   | { action: 'pageBridge.click'; payload: ClickRequest }
-  | { action: 'pageBridge.type'; payload: TypeRequest };
+  | { action: 'pageBridge.type'; payload: TypeRequest }
+  | { action: 'pageBridge.pressKey'; payload: PressKeyRequest }
+  | { action: 'pageBridge.hover'; payload: { ref: unknown; scope: string } };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

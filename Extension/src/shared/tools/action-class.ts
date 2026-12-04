@@ -16,7 +16,7 @@ export interface ToolActionContext {
   readonly readBeyondPage?: boolean;
   /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
   readonly liveUrls?: readonly string[];
-  /** For click and type: the ref'd element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
+  /** For click, type and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
   readonly target?: string;
 }
 
@@ -25,6 +25,8 @@ const READ_TOOLS = new Set([
   'screenshot',
   'network_log',
   'wait_for',
+  // Moving the pointer; a site Block still refuses it.
+  'hover',
   // Local styling the user can undo by reloading; nothing leaves the browser.
   'inject_css',
   'reload_page',
@@ -342,7 +344,8 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const pages = context.liveUrls?.length ? context.liveUrls : [context.pageUrl];
   const pageStep = pages.map(urlStep).find(Boolean);
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
-  if (toolName === 'click') {
+  // press_key: the focused element, plus the form Enter would submit (its fields and submit button).
+  if (toolName === 'click' || toolName === 'press_key') {
     const target = context.target ?? '';
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
     const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
