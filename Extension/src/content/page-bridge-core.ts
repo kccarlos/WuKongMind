@@ -1307,7 +1307,13 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       `Ref ${String(request.ref)} changed or was covered since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
     );
   }
+  const box = el.getBoundingClientRect();
   dispatchPointerSequence(el, checked);
+  try {
+    showTargetOutline(box, doc);
+  } catch {
+    // The outline is only a cue; it never changes the click's result.
+  }
   return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
 }
 
@@ -1958,6 +1964,60 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
     edge.style.setProperty(name, value, 'important');
   }
   doc.documentElement.appendChild(edge);
+}
+
+export const TARGET_OUTLINE_ATTR = 'data-wukong-target-outline';
+export const TARGET_OUTLINE_MS = 800;
+let removeTargetOutline: (() => void) | undefined;
+
+// A brief gold outline around the element the agent just acted on. The host is inert, aria-hidden and styled inline with
+// !important; the outline itself sits in a closed shadow root, so page CSS and scripts can neither restyle nor read it,
+// and the target is never touched. One pulse, or a static outline under Reduce Motion; removed after
+// TARGET_OUTLINE_MS or on navigation. Colour: the design-system gold token, as the gold edge.
+export function showTargetOutline(rect: Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>, doc: Document = document): void {
+  removeTargetOutline?.();
+  const view = doc.defaultView;
+  if (!view || !doc.documentElement) {
+    return;
+  }
+  const gold = view.matchMedia?.('(prefers-color-scheme: dark)').matches === true ? '#e0b040' : '#b07f0c';
+  const host = doc.createElement('div');
+  host.setAttribute(TARGET_OUTLINE_ATTR, '');
+  host.setAttribute('aria-hidden', 'true');
+  host.setAttribute('inert', '');
+  const styles: Record<string, string> = {
+    all: 'initial',
+    position: 'fixed',
+    left: `${rect.left - 2}px`,
+    top: `${rect.top - 2}px`,
+    width: `${rect.width + 4}px`,
+    height: `${rect.height + 4}px`,
+    'pointer-events': 'none',
+    'z-index': '2147483647',
+    display: 'block'
+  };
+  for (const [name, value] of Object.entries(styles)) {
+    host.style.setProperty(name, value, 'important');
+  }
+  const box = doc.createElement('div');
+  box.style.cssText = `box-sizing: border-box; width: 100%; height: 100%; border: 2px solid ${gold}; border-radius: 4px;`;
+  host.attachShadow({ mode: 'closed' }).appendChild(box);
+  doc.documentElement.appendChild(host);
+  if (view.matchMedia?.('(prefers-reduced-motion: reduce)').matches !== true) {
+    box.animate?.([{ boxShadow: `0 0 0 0 ${gold}` }, { boxShadow: `0 0 0 6px ${gold}00` }], {
+      duration: TARGET_OUTLINE_MS,
+      easing: 'ease-out'
+    });
+  }
+  const timer = setTimeout(() => remove(), TARGET_OUTLINE_MS);
+  const remove = (): void => {
+    clearTimeout(timer);
+    view.removeEventListener('pagehide', remove);
+    host.remove();
+    if (removeTargetOutline === remove) removeTargetOutline = undefined;
+  };
+  view.addEventListener('pagehide', remove);
+  removeTargetOutline = remove;
 }
 
 const CITATION_HIGHLIGHT = 'wukong-citation';
