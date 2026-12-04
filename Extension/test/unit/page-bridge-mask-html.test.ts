@@ -583,7 +583,21 @@ describe('read_page masks sensitive form values', () => {
       alternatingGaps: [[1, 2, 0, 3, 4, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       twoMissingInARow: [[1, 0, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       doubleLabels: [Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label><label>digit ${i + 1}</label>${text}`).join(''), 0],
-      farSeventhLabel: [`${labelled}${text.repeat(3)}<label>Digit 7</label>${text}`, 1],
+      farSeventhLabel: [`${labelled}${text.repeat(3)}<label>Digit 7</label>${text}`, 0],
+      lastLabelFarFromCode: [
+        `${Array.from({ length: 5 }, (_, i) => `<label>Digit ${i + 1}</label>${text}`).join('')}${text.repeat(3)}<label>Digit 6</label>${text}`,
+        0
+      ],
+      splitAtFourBoxes: [
+        `${Array.from({ length: 3 }, (_, i) => `<label>Digit ${i + 1}</label>${text}`).join('')}${text.repeat(3)}<label>Digit 4</label>${text}<label>Digit 5</label>${text}`,
+        0
+      ],
+      labelsInARow: [`${text}${Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label>`).join('')}${text.repeat(5)}`, 0],
+      everyGapTwo: [Array.from({ length: 4 }, (_, i) => `<label>Digit ${i + 1}</label>${text.repeat(2)}`).join(''), 0],
+      srOnlyAlternate: [
+        Array.from({ length: 6 }, (_, i) => `<label${i % 2 ? ' class="sr-only"' : ''}>Digit ${i + 1}</label>${text}`).join(''),
+        0
+      ],
       twoCodesFourBoxesApart: [`${labelled}${text.repeat(4)}${labelled}`, 0],
       missingLabel: [[1, 2, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       missingLabelExtraBox: [[1, 2, 3, 0, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
@@ -614,6 +628,34 @@ describe('read_page masks sensitive form values', () => {
       for (const mode of MODES) {
         expect.soft(read(mode).match(/value="Q"/g)?.length ?? 0, `${name} ${mode}`).toBe(shown);
       }
+    }
+  });
+
+  it('judges thousands of lone same-key labels between code boxes in linear time without deep recursion', () => {
+    const box = '<input type="text" maxlength="1">';
+    document.body.innerHTML = `<div id="root"><div>${`<label>Digit</label>${box.repeat(4)}`.repeat(5000)}</div></div>`;
+    const control = Object.getOwnPropertyDescriptor(HTMLLabelElement.prototype, 'control');
+    let controlReads = 0;
+    vi.spyOn(HTMLLabelElement.prototype, 'control', 'get').mockImplementation(function (this: HTMLLabelElement) {
+      controlReads += 1;
+      return control?.get?.call(this) ?? null;
+    });
+    expect(() => read('interactive')).not.toThrow();
+    expect(controlReads).toBeLessThan(5000 * 20);
+  });
+
+  it('masks a code-box row when judging its labels throws (fails closed)', () => {
+    const layout = Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label><input type="text" maxlength="1">`).join('');
+    document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+    document.querySelectorAll<HTMLInputElement>('input').forEach(input => {
+      input.value = 'Q';
+      input.setAttribute('value', 'Q');
+    });
+    vi.spyOn(HTMLLabelElement.prototype, 'control', 'get').mockImplementation(() => {
+      throw new Error('hostile page');
+    });
+    for (const mode of MODES) {
+      expect(read(mode), mode).not.toContain('value="Q"');
     }
   });
 
