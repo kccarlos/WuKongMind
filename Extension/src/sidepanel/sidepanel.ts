@@ -12,7 +12,13 @@ import './sidepanel.css';
 import { resolveMascotUrl } from '@/shared/design/mascot';
 import type { AgentRingState, AgentRunStatus } from '@/shared/design/ring-state';
 import { hydrateSurfaceThemeAndLocale } from '@/shared/design/theme';
-import { buildEntryText, type EntryRequestStorageLike, takeEntryRequest } from '@/shared/entry-requests';
+import {
+  buildEntryText,
+  type EntryRequestStorageLike,
+  showEntryQuotes,
+  takeEntryRequest,
+  wrapEntrySelections
+} from '@/shared/entry-requests';
 import { localizeDocument, t } from '@/shared/locales/i18n';
 import { buildExtensionsSettingsUrl, hasHostPermission, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
 import { redactAuditText } from '@/shared/safety/audit';
@@ -909,7 +915,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         }
         const text = typeof msg.content === 'string' ? msg.content : '';
         if (msg.role === 'user' && text) {
-          turns.push({ kind: 'user', id: `hist-u-${i}`, text });
+          turns.push({ kind: 'user', id: `hist-u-${i}`, text: showEntryQuotes(text) });
         } else if (msg.role === 'assistant' && text) {
           turns.push({ kind: 'voice', id: `hist-a-${i}`, speaker: 'assistant', text });
         }
@@ -986,6 +992,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     onReportAnswer: target => reportDialog.open(target)
   });
 
+  // Selections from entry requests whose quote is in the composer; wrapped as untrusted content when the prompt is sent.
+  let entrySelections: string[] = [];
+
   // Start task helper
   const submitTaskPrompt = async (prompt: string, extra?: { repairScriptId?: string }): Promise<void> => {
     const trimmed = prompt.trim();
@@ -1006,7 +1015,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     isWorking = true;
     syncRingAndComposer();
 
-    let finalPrompt = trimmed;
+    let finalPrompt = wrapEntrySelections(trimmed, entrySelections);
+    entrySelections = [];
     let repairTargetPayload: { scriptId: string; scriptName?: string; preRepairVersion?: number; preRepairEnabled?: boolean } | undefined;
 
     try {
@@ -1855,7 +1865,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       if (matchingTask) {
         activeConversationId = matchingTask.conversationId;
-        turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: matchingTask.summary.prompt });
+        turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: showEntryQuotes(matchingTask.summary.prompt) });
         turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
         const running =
           matchingTask.status === 'running' || matchingTask.status === 'queued' || matchingTask.status === 'waiting_user_action';
@@ -2109,6 +2119,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     try {
       for (let req = await takeEntryRequest(session, tabId, Date.now()); req; req = await takeEntryRequest(session, tabId, Date.now())) {
         const entry = buildEntryText(req);
+        if (entry?.selection) {
+          entrySelections.push(entry.selection);
+        }
         if (entry?.send && !isWorking) {
           void submitTaskPrompt(entry.text);
         } else if (entry) {
