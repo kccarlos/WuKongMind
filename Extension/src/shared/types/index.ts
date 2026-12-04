@@ -43,6 +43,7 @@ export {
 } from './config';
 export type {
   ActiveVoiceSessionState,
+  AgentMode,
   ExtensionConfig,
   ForumRequestPace,
   LocalConsentState,

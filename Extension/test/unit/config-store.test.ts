@@ -53,7 +53,7 @@ describe('ConfigStore (sync / local / session)', () => {
       customModels: {}
     });
     expect(cfg.safety).toMatchObject({
-      agentConfirmBeforeWrites: true,
+      agentMode: 'ask',
       agentSaveScriptsWithoutAsking: false,
       agentShareCookieValues: false,
       agentPageToolsEnabled: true,
@@ -114,7 +114,7 @@ describe('ConfigStore (sync / local / session)', () => {
       agent: { providerId: 'openai', modelId: 'gpt-4o', apiKey: 'sk-nested-leak' } as unknown as SyncRolesConfig['agent'],
       ...poison
     } as unknown as Partial<SyncRolesConfig>);
-    await store.updateSafety({ agentConfirmBeforeWrites: true, ...poison } as unknown as Partial<SyncSafetyConfig>);
+    await store.updateSafety({ agentMode: 'ask', ...poison } as unknown as Partial<SyncSafetyConfig>);
     await store.updateVoice({ voiceName: 'Kore', ...poison } as unknown as Partial<SyncVoiceConfig>);
 
     const flush = await store.flushSync();

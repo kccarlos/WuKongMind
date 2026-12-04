@@ -157,7 +157,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 3: Voice, WebMCP, Backup, D
         },
         consentedProviders: ['openai', 'gemini'],
         voiceConsent: { aistudio: '2026-06-01T00:00:00.000Z' },
-        safety: { agentConfirmBeforeWrites: false },
+        safety: { agentMode: 'auto' },
         voice: { voiceName: 'Sulafat', ttsEngine: 'google', ttsVoice: 'Kore' },
         flags: { voiceEnabled: true }
       });
@@ -332,7 +332,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 3: Voice, WebMCP, Backup, D
 
       await seedConfiguredAgent(harness, suite, {
         general: { developerMode: true },
-        safety: { agentConfirmBeforeWrites: false, agentPageToolsEnabled: true }
+        safety: { agentMode: 'auto', agentPageToolsEnabled: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/webmcp'), { waitUntil: 'load' });
@@ -465,7 +465,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 3: Voice, WebMCP, Backup, D
         },
         general: { developerMode: false, theme: 'light', locale: 'en', termsVersionAccepted: 1 },
         safety: {
-          agentConfirmBeforeWrites: false,
+          agentMode: 'auto',
           agentSaveScriptsWithoutAsking: true,
           browserScriptsEnabled: true
         }
@@ -515,9 +515,9 @@ test.describe('Tier 4 — Real-World Workloads (Part 3: Voice, WebMCP, Backup, D
       expect(exported.text).toContain('Portability Marker');
       expect(exported.text).toContain('notes/backup-check.md');
       const parsedExport = JSON.parse(exported.text) as {
-        sync?: { wk_sync_safety?: { agentConfirmBeforeWrites?: boolean } };
+        sync?: { wk_sync_safety?: { agentMode?: string } };
       };
-      expect(parsedExport.sync?.wk_sync_safety?.agentConfirmBeforeWrites).toBe(false);
+      expect(parsedExport.sync?.wk_sync_safety?.agentMode).toBe('auto');
 
       const backupPath = join(tempDir, 'w03-backup.json');
       writeFileSync(backupPath, exported.text, 'utf8');
@@ -532,11 +532,11 @@ test.describe('Tier 4 — Real-World Workloads (Part 3: Voice, WebMCP, Backup, D
         .poll(
           async () => {
             const syncSafety = await harness?.readStorage('sync', 'wk_sync_safety');
-            return (syncSafety?.wk_sync_safety as { agentConfirmBeforeWrites?: boolean } | undefined)?.agentConfirmBeforeWrites;
+            return (syncSafety?.wk_sync_safety as { agentMode?: string } | undefined)?.agentMode;
           },
           { timeout: 10_000 }
         )
-        .toBe(false);
+        .toBe('auto');
 
       const localAfterImport = await harness.readStorage('local', 'wk_local_secrets');
       expect(JSON.stringify(localAfterImport)).not.toContain(secretKey);

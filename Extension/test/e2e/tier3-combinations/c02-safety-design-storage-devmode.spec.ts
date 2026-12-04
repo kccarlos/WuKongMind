@@ -353,7 +353,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
         await baseUrlInput.fill(`${suite.ai.origin}/v1`);
       }
       await sUi.toggleDeveloperMode.check();
-      await sUi.toggleConfirmWrites.uncheck();
+      await sUi.selectAgentMode.selectOption('auto');
       await sUi.saveSettingsBtn.click();
 
       await expect
@@ -362,12 +362,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
             const syncData = await harness?.readStorage('sync', ['wk_sync_general', 'wk_sync_safety']);
             return {
               devMode: (syncData?.wk_sync_general as { developerMode?: boolean } | undefined)?.developerMode,
-              confirmWrites: (syncData?.wk_sync_safety as { agentConfirmBeforeWrites?: boolean } | undefined)?.agentConfirmBeforeWrites
+              agentMode: (syncData?.wk_sync_safety as { agentMode?: string } | undefined)?.agentMode
             };
           },
           { timeout: 10_000 }
         )
-        .toEqual({ devMode: true, confirmWrites: false });
+        .toEqual({ devMode: true, agentMode: 'auto' });
 
       await harness.sendMessage('exportBackup', undefined, settings);
       await putIdbRecord(settings, 'workspaceFiles', {
@@ -389,14 +389,14 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
         includesSecrets?: boolean;
         sync?: {
           wk_sync_general?: { termsVersionAccepted?: number; developerMode?: boolean };
-          wk_sync_safety?: { agentConfirmBeforeWrites?: boolean };
+          wk_sync_safety?: { agentMode?: string };
         };
       };
       expect(parsedBackup.schemaVersion).toBe(1);
       expect(parsedBackup.includesSecrets).toBe(false);
       expect(parsedBackup.sync?.wk_sync_general?.termsVersionAccepted).toBe(1);
       expect(parsedBackup.sync?.wk_sync_general?.developerMode).toBe(true);
-      expect(parsedBackup.sync?.wk_sync_safety?.agentConfirmBeforeWrites).toBe(false);
+      expect(parsedBackup.sync?.wk_sync_safety?.agentMode).toBe('auto');
 
       const backupPath = join(tempDir, 'backup.json');
       writeFileSync(backupPath, exported.text, 'utf8');
@@ -458,7 +458,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       await sp.waitForTimeout(300);
       expect(suite.ai.requests).toHaveLength(0);
 
-      // Import backup on device B -> restores Terms v1, developerMode, confirmWrites, workspaceFiles without touching device B secret!
+      // Import backup on device B -> restores Terms v1, developerMode, agentMode, workspaceFiles without touching device B secret!
       await sUi.importJsonInput.setInputFiles(backupPath);
       await expect
         .poll(
@@ -467,12 +467,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
             return {
               terms: (syncData?.wk_sync_general as { termsVersionAccepted?: number } | undefined)?.termsVersionAccepted,
               devMode: (syncData?.wk_sync_general as { developerMode?: boolean } | undefined)?.developerMode,
-              confirmWrites: (syncData?.wk_sync_safety as { agentConfirmBeforeWrites?: boolean } | undefined)?.agentConfirmBeforeWrites
+              agentMode: (syncData?.wk_sync_safety as { agentMode?: string } | undefined)?.agentMode
             };
           },
           { timeout: 10_000 }
         )
-        .toEqual({ terms: 1, devMode: true, confirmWrites: false });
+        .toEqual({ terms: 1, devMode: true, agentMode: 'auto' });
 
       const restoredWorkspace = await readIdbStore<{ path?: string; content?: string }>(settings, 'workspaceFiles');
       expect(restoredWorkspace.some(f => f.path === 'notes/backup-durable.md' && f.content === 'survives-restore')).toBe(true);
@@ -523,7 +523,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       harness = await launchExtensionContext({ dismissOnboarding: true });
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false }
+        safety: { agentMode: 'auto' }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/cookies/set'), { waitUntil: 'load' });
@@ -867,7 +867,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
 
       // State 2: idle + context-aware page card actions (article vs Discourse forum).
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: true }
+        safety: { agentMode: 'ask' }
       });
 
       const spArticle = await harness.openSidePanel(articleTab.tabId);

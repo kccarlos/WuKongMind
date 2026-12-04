@@ -127,7 +127,7 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
     });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false }
+        safety: { agentMode: 'auto' }
       });
 
       const port = suite.web.port;
@@ -135,7 +135,7 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
       await tab.page.goto(`http://site-a.test:${port}/article`, { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
 
-      // Part A: Cross-site send_cookies: true MUST confirm even though agentConfirmBeforeWrites === false
+      // Part A: Cross-site send_cookies: true MUST confirm even though agentMode === 'auto'
       suite.ai.enqueueTurn({
         toolCalls: [
           {
@@ -202,14 +202,14 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
     });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false, agentShareCookieValues: false }
+        safety: { agentMode: 'auto', agentShareCookieValues: false }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/cookies/set'), { waitUntil: 'load' });
       await tab.page.goto(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
 
-      // Part A: Declined confirmation card (must appear even when agentConfirmBeforeWrites === false)
+      // Part A: Declined confirmation card (must appear even when agentMode === 'auto')
       suite.ai.enqueueTurn({
         toolCalls: [{ id: 'tc-f12-ck-decline', name: 'cookies_get', arguments: { domain: '127.0.0.1' } }]
       });
@@ -608,7 +608,7 @@ test.describe('F14 — Boundary & Security: Capability Tools', () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: true }
+        safety: { agentMode: 'ask' }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });

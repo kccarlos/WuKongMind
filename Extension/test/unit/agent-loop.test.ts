@@ -39,7 +39,7 @@ function defaultLimits(overrides: Partial<TaskLimitsSnapshot> = {}): TaskLimitsS
     agentReadLimit: 30_000,
     forumContextLimit: 30_000,
     summaryBatchLimit: 55_000,
-    agentConfirmBeforeWrites: true,
+    agentMode: 'ask',
     agentSaveScriptsWithoutAsking: false,
     agentShareCookieValues: false,
     agentPageToolsEnabled: true,
@@ -583,6 +583,7 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
       name: 'notify',
       group: 'capabilities',
       surface: 'text',
+      ownsWriteConfirmation: true,
       definition: getBuiltInToolDefinition('notify') ?? buildToolDefinition({ name: 'notify', description: 'notify' }),
       execute: async (args, ctx) => {
         const ok = await ctx.askConfirmation({
@@ -1126,6 +1127,7 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
       name: 'notify',
       group: 'capabilities',
       surface: 'text',
+      ownsWriteConfirmation: true,
       definition: getBuiltInToolDefinition('notify') ?? buildToolDefinition({ name: 'notify', description: 'notify' }),
       execute: async (args, ctx) => {
         const ok = await ctx.askConfirmation({

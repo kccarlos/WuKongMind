@@ -15,6 +15,7 @@ import {
   formatGroupedInteger,
   prefixSummaryWithPageFeedback
 } from '@/shared/tools/page-feedback';
+import { classifyToolAction, type ToolActionClass } from '@/shared/tools/action-class';
 import { validateToolArguments } from '@/shared/tools/schema-validator';
 import {
   CANONICAL_TOOL_ORDER,
@@ -131,9 +132,34 @@ export interface ToolExecutionContext {
   captureScreenshot?(): Promise<AgentImage | null>;
   /**
    * True when this task has already read content from another site or another tab than `target`. Tools that can
-   * carry data out of a page (run_js) ask first in that case while Confirm before writes is on.
+   * carry data out of a page (run_js) ask first in that case, in both modes.
    */
   hasReadContentBeyond?(target: { readonly tabId?: number; readonly url: string }): boolean;
+  /**
+   * Set by `ToolRegistry.dispatch` from `decideToolAction`, for handlers with `ownsWriteConfirmation`. Anything but
+   * 'go' means ask first, so a handler reached without the registry fails closed.
+   */
+  readonly writeDecision?: ToolWriteDecision;
+}
+
+export type ToolWriteDecision = 'go' | 'ask';
+
+/**
+ * The one decision point for whether a tool call goes ahead or asks first. Reads only the task's settings snapshot,
+ * never tool arguments or page text. B2 adds per-site Allow/Ask/Block rules here; B3 adds the 'yourStep' class.
+ */
+export function decideToolAction(
+  toolName: string,
+  actionClass: ToolActionClass,
+  limits: Pick<TaskLimitsSnapshot, 'agentMode' | 'agentSaveScriptsWithoutAsking'>
+): ToolWriteDecision {
+  if (actionClass === 'read') {
+    return 'go';
+  }
+  if (toolName === 'script_save' || toolName === 'script_update') {
+    return limits.agentSaveScriptsWithoutAsking ? 'go' : 'ask';
+  }
+  return limits.agentMode === 'auto' ? 'go' : 'ask';
 }
 
 export interface ToolHandlerOutput {
@@ -161,6 +187,8 @@ export interface ToolHandler {
   isVisible?(ctx: ToolVisibilityContext): boolean;
   readonly maxArgumentBytes?: number;
   readonly capturesPageFeedback?: boolean;
+  /** The handler shows its own, more specific confirmation card when `ctx.writeDecision` is not 'go'. */
+  readonly ownsWriteConfirmation?: boolean;
   execute(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolHandlerOutput>;
   executeVoice?(args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput>;
 }
@@ -482,23 +510,23 @@ export class ToolRegistry {
       tts: baseCtx.tts ?? this.tts
     };
 
+    const errorResult = (errorText: string, summary: string): DispatchedToolResult => ({
+      result: {
+        toolCallId: call.id,
+        toolName: call.name,
+        content: formatToolResultWithNotes(call.name, errorText, [], { secrets, scrubPatterns: true }),
+        summary,
+        isError: true,
+        durationMs: Math.max(0, this.now() - startMs)
+      },
+      rawScrubbedOutput: errorText,
+      totalCharacterCount: errorText.length,
+      cookiesScrubbed: true
+    });
+
     const handler = this.handlers.get(call.name);
     if (!handler) {
-      const errorText = `Error: Unknown tool '${call.name}'.`;
-      const wrapped = formatToolResultWithNotes(call.name, errorText, [], { secrets, scrubPatterns: true });
-      return {
-        result: {
-          toolCallId: call.id,
-          toolName: call.name,
-          content: wrapped,
-          summary: `Unknown tool '${call.name}'`,
-          isError: true,
-          durationMs: Math.max(0, this.now() - startMs)
-        },
-        rawScrubbedOutput: errorText,
-        totalCharacterCount: errorText.length,
-        cookiesScrubbed: true
-      };
+      return errorResult(`Error: Unknown tool '${call.name}'.`, `Unknown tool '${call.name}'`);
     }
 
     // Normalize LLM-friendly integer IDs (topic_id, tab_id) and array match rules (thread_match, list_match)
@@ -545,20 +573,27 @@ export class ToolRegistry {
       const errorText = redactSecrets(`Error: Invalid arguments for '${call.name}': ${validation.error}`, secrets, {
         scrubPatterns: true
       });
-      const wrapped = formatToolResultWithNotes(call.name, errorText, [], { secrets, scrubPatterns: true });
-      return {
-        result: {
-          toolCallId: call.id,
-          toolName: call.name,
-          content: wrapped,
-          summary: `Invalid arguments for ${call.name}`,
-          isError: true,
-          durationMs: Math.max(0, this.now() - startMs)
-        },
-        rawScrubbedOutput: errorText,
-        totalCharacterCount: errorText.length,
-        cookiesScrubbed: true
-      };
+      return errorResult(errorText, `Invalid arguments for ${call.name}`);
+    }
+
+    const writeDecision = decideToolAction(
+      call.name,
+      classifyToolAction(call.name, validation.value, { pageUrl: ctx.pageContext.url }),
+      ctx.limits
+    );
+    if (writeDecision === 'ask' && !handler.ownsWriteConfirmation) {
+      const argumentsPreview = redactSecrets(JSON.stringify(validation.value), secrets, { scrubPatterns: true }).slice(0, 500);
+      const allowed = await ctx.askConfirmation({
+        kind: 'write',
+        toolName: call.name,
+        title: `Allow ${call.name}? It may change something.`,
+        detail: argumentsPreview,
+        ...(ctx.pageContext.url ? { pageUrl: ctx.pageContext.url } : {}),
+        argumentsPreview
+      });
+      if (!allowed) {
+        return errorResult(TOOL_DECLINED_MESSAGE, TOOL_DECLINED_MESSAGE);
+      }
     }
 
     const supportsImageInput = ctx.supportsImageInput ?? false;
@@ -582,7 +617,7 @@ export class ToolRegistry {
 
     let handlerOutput: ToolHandlerOutput;
     try {
-      handlerOutput = await handler.execute(validation.value, ctx);
+      handlerOutput = await handler.execute(validation.value, { ...ctx, writeDecision });
     } catch (error: unknown) {
       if (isAbortError(error, ctx.signal)) {
         throw error;

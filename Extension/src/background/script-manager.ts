@@ -2695,7 +2695,7 @@ ${freshBundle}
 
     try {
       const config = await this.configStore.loadConfig();
-      const confirmBeforeWrites = config.safety.agentConfirmBeforeWrites;
+      const confirmBeforeWrites = config.safety.agentMode !== 'auto';
 
       // Validate request body size <= 5 MB
       if (req.data !== undefined && req.data !== null) {

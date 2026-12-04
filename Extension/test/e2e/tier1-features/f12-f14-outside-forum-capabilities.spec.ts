@@ -110,7 +110,7 @@ test.describe('F12 — Outside-Page & Workspace Tools (navigate, reload_page, ta
   test('T1-F12-03: http_request cross-origin via Service Worker with confirmation approval and AuditLog recording', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
-      await seedConfiguredAgent(harness, suite, { safety: { agentConfirmBeforeWrites: true } });
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'ask' } });
       const tab = await harness.openTargetTab(suite.forum.url('/t/mock-discourse-discussion-on-caching/101'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
       const targetUrl = suite.web.url('/api/spa-data?source=agent');
@@ -166,7 +166,7 @@ test.describe('F12 — Outside-Page & Workspace Tools (navigate, reload_page, ta
     });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false, agentShareCookieValues: false }
+        safety: { agentMode: 'auto', agentShareCookieValues: false }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/cookies/set'), { waitUntil: 'load' });
@@ -655,10 +655,10 @@ test.describe('F14 — Capability Tools (summarize_topic, read_aloud, watch_topi
     }
   });
 
-  test('T1-F14-05: notify tool gated by agentConfirmBeforeWrites confirmation card & chrome.notifications', async () => {
+  test('T1-F14-05: notify tool gated by the Ask mode confirmation card & chrome.notifications', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
-      await seedConfiguredAgent(harness, suite, { safety: { agentConfirmBeforeWrites: true } });
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'ask' } });
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
 

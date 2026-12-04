@@ -44,7 +44,7 @@ describe('JSON Backup export & import', () => {
 
   async function seedSource(): Promise<void> {
     await source.configStore.updateGeneral({ locale: 'zh-TW', theme: 'dark', developerMode: true, termsVersionAccepted: 1 });
-    await source.configStore.updateSafety({ agentConfirmBeforeWrites: true, browserAgentMaxSteps: 40 });
+    await source.configStore.updateSafety({ agentMode: 'ask', browserAgentMaxSteps: 40 });
     await source.configStore.flushSync();
     await source.configStore.setProviderSecret('openai', { apiKey: 'sk-super-secret-source' });
     await source.configStore.setProviderConsent('openai', 'allowed', '2026-12-01T00:00:00.000Z');
@@ -856,7 +856,7 @@ describe('JSON Backup export & import', () => {
     await importBackup({ configStore: target.configStore, db: target.db }, parsed, { mode: 'replace' });
     const loaded = await target.configStore.loadConfig();
     expect(loaded.general).toMatchObject({ locale: 'zh-TW', theme: 'dark', developerMode: true });
-    expect(loaded.safety).toMatchObject({ agentConfirmBeforeWrites: true, browserAgentMaxSteps: 40 });
+    expect(loaded.safety).toMatchObject({ agentMode: 'ask', browserAgentMaxSteps: 40 });
 
     // Conflicting version alias or non-object general/safety aliases MUST be rejected without mutating target
     const badVersion = { ...parsed, version: 99 };

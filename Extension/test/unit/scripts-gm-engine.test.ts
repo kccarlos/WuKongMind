@@ -485,7 +485,7 @@ describe('ScriptManager: Chrome 138+ userScripts lifecycle, RPC auth, GM storage
     };
 
     const h = createHarness({ fetchImpl: fakeFetch });
-    await h.configStore.updateSafety({ agentConfirmBeforeWrites: false });
+    await h.configStore.updateSafety({ agentMode: 'auto' });
 
     const script = await h.manager.saveScript({
       name: 'Fetcher',
@@ -517,14 +517,14 @@ describe('ScriptManager: Chrome 138+ userScripts lifecycle, RPC auth, GM storage
     expect(h.audits.some(a => a.kind === 'scriptRequest')).toBe(true);
 
     // When confirmBeforeWrites is ON, POST is blocked immediately
-    await h.configStore.updateSafety({ agentConfirmBeforeWrites: true });
+    await h.configStore.updateSafety({ agentMode: 'ask' });
     await expect(
       h.manager.executeGmXmlHttpRequest(
         script,
         { url: 'https://api.example.com/post', method: 'POST', data: '{}' },
         'https://www.example.com/p'
       )
-    ).rejects.toThrow(/Confirm before writes/i);
+    ).rejects.toThrow(/asks before changes/i);
   });
 
   it('tracks GM_registerMenuCommand, invokes commands, and retires commands on SPA navigation', async () => {

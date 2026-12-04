@@ -56,7 +56,7 @@ export const TEST_IDS = Object.freeze({
   providerSelect: 'provider-select',
   apiKeyInput: 'api-key-input',
   saveSettingsBtn: 'save-settings-btn',
-  toggleConfirmWrites: 'toggle-confirm-writes',
+  selectAgentMode: 'select-agent-mode',
   toggleDeveloperMode: 'toggle-developer-mode',
   exportJsonBtn: 'export-json-btn',
   importJsonInput: 'import-json-input',
@@ -219,7 +219,7 @@ export function settingsLocators(page: Page) {
     providerSelect: byTestId(page, TEST_IDS.providerSelect),
     apiKeyInput: byTestId(page, TEST_IDS.apiKeyInput),
     saveSettingsBtn: byTestId(page, TEST_IDS.saveSettingsBtn),
-    toggleConfirmWrites: byTestId(page, TEST_IDS.toggleConfirmWrites),
+    selectAgentMode: byTestId(page, TEST_IDS.selectAgentMode),
     toggleDeveloperMode: byTestId(page, TEST_IDS.toggleDeveloperMode),
     exportJsonBtn: byTestId(page, TEST_IDS.exportJsonBtn),
     importJsonInput: byTestId(page, TEST_IDS.importJsonInput)

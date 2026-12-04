@@ -1,5 +1,5 @@
 // Unit tests for the run_js exfiltration guard: task content-source tracking, the agent loop exposing it to tools,
-// and run_js asking first (Confirm before writes) after the task read another tab or site.
+// and run_js asking first, in both agent modes, after the task read another tab or site.
 
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -32,7 +32,7 @@ function limits(overrides: Partial<TaskLimitsSnapshot> = {}): TaskLimitsSnapshot
     agentReadLimit: 30_000,
     forumContextLimit: 30_000,
     summaryBatchLimit: 55_000,
-    agentConfirmBeforeWrites: true,
+    agentMode: 'ask',
     agentSaveScriptsWithoutAsking: false,
     agentShareCookieValues: false,
     agentPageToolsEnabled: true,
@@ -127,7 +127,7 @@ describe('run_js world and confirmation gate', () => {
       origin: 'typed',
       pageContext: { tabId: 10, url: 'https://example.com/article', title: 'Example', host: 'example.com', kind: 'ordinaryPage' },
       config,
-      limits: limits({ agentConfirmBeforeWrites: options.confirmBeforeWrites }),
+      limits: limits({ agentMode: options.confirmBeforeWrites ? 'ask' : 'auto' }),
       signal: new AbortController().signal,
       budget: { topicReadsUsed: 0, maxTopicReads: 5 },
       db,
@@ -233,11 +233,12 @@ describe('run_js world and confirmation gate', () => {
     expect(dispatched.result.content).toContain(TOOL_DECLINED_MESSAGE);
   });
 
-  it('runs after approval, and never asks when nothing else was read or Confirm before writes is off', async () => {
+  it('runs after approval, never asks when nothing else was read, and still asks in Auto mode after another-site read', async () => {
     for (const scenario of [
       { confirmBeforeWrites: true, readBeyond: true, allow: true, expectAsk: 1 },
       { confirmBeforeWrites: true, readBeyond: false, allow: false, expectAsk: 0 },
-      { confirmBeforeWrites: false, readBeyond: true, allow: false, expectAsk: 0 }
+      { confirmBeforeWrites: false, readBeyond: false, allow: false, expectAsk: 0 },
+      { confirmBeforeWrites: false, readBeyond: true, allow: true, expectAsk: 1 }
     ]) {
       const execute = vi.fn(async () => okResult);
       const registry = new ToolRegistry();

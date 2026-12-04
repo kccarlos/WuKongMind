@@ -531,7 +531,7 @@ test.describe('F16 — Boundary & Security: GM_* / GM.* Subset & GM_ai / GM_ai.m
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentSaveScriptsWithoutAsking: true, agentConfirmBeforeWrites: false, browserScriptsEnabled: true }
+        safety: { agentSaveScriptsWithoutAsking: true, agentMode: 'auto', browserScriptsEnabled: true }
       });
 
       const port = suite.web.port;
@@ -855,7 +855,7 @@ test.describe('F16 — Boundary & Security: GM_* / GM.* Subset & GM_ai / GM_ai.m
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentSaveScriptsWithoutAsking: true, agentConfirmBeforeWrites: true, browserScriptsEnabled: true }
+        safety: { agentSaveScriptsWithoutAsking: true, agentMode: 'ask', browserScriptsEnabled: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });

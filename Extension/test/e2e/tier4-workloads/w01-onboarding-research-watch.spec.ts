@@ -181,7 +181,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
             customModels: {}
           },
           wk_sync_safety: {
-            agentConfirmBeforeWrites: true,
+            agentMode: 'ask',
             agentSaveScriptsWithoutAsking: false,
             agentShareCookieValues: false,
             agentPageToolsEnabled: true,
@@ -741,7 +741,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
           favorites: [],
           customModels: {}
         },
-        safety: { agentConfirmBeforeWrites: true, agentShareCookieValues: false }
+        safety: { agentMode: 'ask', agentShareCookieValues: false }
       });
       await waitForNetworkHookRegistration(harness, true);
 

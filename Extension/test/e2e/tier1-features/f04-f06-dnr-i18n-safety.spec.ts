@@ -384,7 +384,7 @@ test.describe('F6 — 1.6.x Safety Defaults, Terms v1, AI Consent, Report Draft,
         SwResponse<{
           general: { developerMode: boolean };
           safety: {
-            agentConfirmBeforeWrites: boolean;
+            agentMode: string;
             agentSaveScriptsWithoutAsking: boolean;
             agentShareCookieValues: boolean;
             agentPageToolsEnabled: boolean;
@@ -398,7 +398,7 @@ test.describe('F6 — 1.6.x Safety Defaults, Terms v1, AI Consent, Report Draft,
       >('getConfig', undefined, settings);
 
       expect(cfg.success).toBe(true);
-      expect(cfg.data?.safety.agentConfirmBeforeWrites).toBe(true);
+      expect(cfg.data?.safety.agentMode).toBe('ask');
       expect(cfg.data?.safety.agentSaveScriptsWithoutAsking).toBe(false);
       expect(cfg.data?.safety.agentShareCookieValues).toBe(false);
       expect(cfg.data?.safety.agentPageToolsEnabled).toBe(true);
@@ -409,7 +409,7 @@ test.describe('F6 — 1.6.x Safety Defaults, Terms v1, AI Consent, Report Draft,
       expect(cfg.data?.general.developerMode).toBe(false);
       expect(cfg.data?.safety.saveFailedTasksForFeedback).toBe(false);
 
-      await expect(settingsLocators(settings).toggleConfirmWrites).toBeChecked();
+      await expect(settingsLocators(settings).selectAgentMode).toHaveValue('ask');
       await expect(settingsLocators(settings).toggleDeveloperMode).not.toBeChecked();
       assertNoHarnessErrors(harness);
     } finally {
@@ -602,7 +602,7 @@ test.describe('F6 — 1.6.x Safety Defaults, Terms v1, AI Consent, Report Draft,
       const secretKey = 'sk-audit-secret-55555555';
       await seedConfiguredAgent(harness, suite, {
         general: { developerMode: true },
-        safety: { agentConfirmBeforeWrites: false, agentSaveScriptsWithoutAsking: true, browserScriptsEnabled: true },
+        safety: { agentMode: 'auto', agentSaveScriptsWithoutAsking: true, browserScriptsEnabled: true },
         secrets: { openai: { apiKey: secretKey, baseUrl: `${suite.ai.origin}/v1` } }
       });
 

@@ -801,7 +801,7 @@ test.describe('F6 — Boundary & Security: Safety Defaults, Terms v1, AI Consent
       await seedConfiguredAgent(harness, suite, {
         general: { developerMode: true },
         safety: {
-          agentConfirmBeforeWrites: false,
+          agentMode: 'auto',
           agentSaveScriptsWithoutAsking: true,
           browserScriptsEnabled: true
         }

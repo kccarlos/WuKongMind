@@ -223,7 +223,7 @@ async function createWiringHarness() {
         agentReadLimit: 20,
         forumContextLimit: 20,
         summaryBatchLimit: 10,
-        agentConfirmBeforeWrites: overrides.confirmBeforeWrites ?? true,
+        agentMode: (overrides.confirmBeforeWrites ?? true) ? 'ask' : 'auto',
         agentSaveScriptsWithoutAsking: true,
         agentShareCookieValues: false,
         agentPageToolsEnabled: overrides.agentPageToolsEnabled ?? true,

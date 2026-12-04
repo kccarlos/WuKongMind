@@ -14,7 +14,7 @@ export const DEFAULT_SCRIPT_FETCH_TIMEOUT_MS = 15_000;
 const CRLF_REGEX = /[\r\n]/;
 const RFC7230_TOKEN_REGEX = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CROSS_SITE_SCRIPT_FETCH_ERROR =
-  "wukong.fetch can't reach another site while Confirm before writes is on. Use http_request, which can ask first.";
+  "wukong.fetch can't reach another site while the agent asks before changes. Use http_request, which can ask first.";
 
 /**
  * Registrable domain (eTLD+1) from the bundled Public Suffix List, so `victim.vercel.app` and `attacker.vercel.app`

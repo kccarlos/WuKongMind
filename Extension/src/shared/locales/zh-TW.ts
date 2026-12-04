@@ -339,7 +339,9 @@ export const zhTW = {
   'settings.providers.saved': '設定已儲存。',
 
   // Settings — Safety & Privacy
-  'settings.safety.confirmBeforeWrites': '寫入前確認',
+  'settings.safety.agentMode': '代理要做出變更時',
+  'settings.safety.agentModeAsk': '變更前先詢問',
+  'settings.safety.agentModeAuto': '自行操作',
   'settings.safety.saveScriptsWithoutAsking': '不詢問直接儲存腳本',
   'settings.safety.shareCookieValues': '向模型提供 Cookie 值',
   'settings.safety.pageToolsEnabled': '啟用頁面工具',

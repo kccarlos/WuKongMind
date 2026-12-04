@@ -163,7 +163,7 @@ describe('F17 Lifecycle: Error Auto-Disable, Repair Guardrail, HTTPS Import/@req
           agentReadLimit: config.safety.agentReadLimit,
           forumContextLimit: config.safety.forumContextLimit,
           summaryBatchLimit: config.safety.summaryBatchLimit,
-          agentConfirmBeforeWrites: config.safety.agentConfirmBeforeWrites,
+          agentMode: config.safety.agentMode,
           agentSaveScriptsWithoutAsking: config.safety.agentSaveScriptsWithoutAsking,
           agentShareCookieValues: config.safety.agentShareCookieValues,
           agentPageToolsEnabled: config.safety.agentPageToolsEnabled,
