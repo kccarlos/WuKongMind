@@ -275,8 +275,54 @@
   }
 
   .wk-setup-key-row[hidden],
-  .wk-setup-field[hidden] {
+  .wk-setup-field[hidden],
+  .wk-setup-step[hidden],
+  .wk-setup-models[hidden] {
     display: none;
+  }
+
+  .wk-setup-step {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .wk-setup-step-title,
+  .wk-setup-step p {
+    margin: 0;
+  }
+
+  /* Model choice after the key is checked: a scrolling radio list, the recommended model first with a text seal. */
+  .wk-setup-models {
+    display: flex;
+    flex-direction: column;
+    max-block-size: 220px;
+    overflow-y: auto;
+    border: var(--hairline-width) solid var(--hairline);
+    border-radius: var(--radius-md);
+  }
+
+  .wk-setup-model {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--control-height);
+    padding-inline: var(--space-3);
+    cursor: pointer;
+  }
+
+  .wk-setup-model + .wk-setup-model {
+    border-block-start: var(--hairline-width) solid var(--hairline);
+  }
+
+  .wk-setup-model:has(input:checked) {
+    background: var(--gold-wash);
+  }
+
+  .wk-setup-model > .wk-type-code {
+    flex: 1;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 
   .wk-setup-input {
