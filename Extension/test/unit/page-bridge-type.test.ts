@@ -291,6 +291,10 @@ describe('type with submit judges the field, its form and the submitter, whole',
       '<form action="/x"><div id="ed" contenteditable="true" aria-label="Note"></div><input name="cvc" autocomplete="cc-csc"></form>'
     ],
     [
+      'a form whose Pay button sits outside it, linked with form="id"',
+      '<form id="f" action="/x"><input id="amount" name="amount"></form><button form="f" formaction="/pay/confirm">Pay now</button>'
+    ],
+    [
       'a form without a submit button and a password field',
       '<form action="/x"><input id="user" name="user"><input name="secret" type="password"></form>'
     ]
