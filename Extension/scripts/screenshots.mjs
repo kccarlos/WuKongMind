@@ -37,10 +37,12 @@ const HEIGHT = 780;
 const SCHEMES = ['light', 'dark'];
 // The harness cannot set deviceScaleFactor, so capture 2x through CDP (clip with scale 2).
 const shot = async (page, state, width, scheme) => {
+  // The clip is in page coordinates, so follow the scroll position of a state that scrolled.
+  const y = await page.evaluate(() => window.scrollY);
   const cdp = await page.context().newCDPSession(page);
   const { data } = await cdp.send('Page.captureScreenshot', {
     format: 'png',
-    clip: { x: 0, y: 0, width, height: HEIGHT, scale: 2 }
+    clip: { x: 0, y, width, height: HEIGHT, scale: 2 }
   });
   writeFileSync(`${outDir}/${state}-${width}-${scheme}.png`, Buffer.from(data, 'base64'));
   await cdp.detach().catch(() => {});
