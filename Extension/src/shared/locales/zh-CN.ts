@@ -82,6 +82,7 @@ export const zhCN = {
   'sidepanel.composer.pickElement': '选取页面上的元素',
   'sidepanel.composer.removeElement': '从请求中移除 {label}',
   'sidepanel.composer.elementSeal': '元素：{label}',
+  'sidepanel.notice.siteBlocked': '未共享：{sites} 已在“设置 > 网站与权限”中被阻止。',
   'sidepanel.composer.emptyHint': '输入问题或选择建议即可开始。',
   'sidepanel.composer.termsBanner': '向 WukongMind 提问前，请先同意使用条款第 1 版。',
   'sidepanel.composer.termsAction': '同意使用条款',

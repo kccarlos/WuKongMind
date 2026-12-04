@@ -20,6 +20,7 @@ import {
   redactAuditText,
   redactUrlQuerySecrets
 } from '@/shared/safety/audit';
+import { blockedSiteOf } from '@/shared/tools/action-class';
 import { stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import type { KnownCookie } from '@/shared/tools/untrusted-content';
 import { redactCookieValues, redactSecrets, wrapUntrustedWebContent } from '@/shared/tools/untrusted-content';
@@ -137,6 +138,20 @@ export interface BuildPageContextOptions {
   readonly pageToolsSummary?: { readonly siteCount: number; readonly scriptCount: number };
   readonly secrets?: readonly string[];
   readonly cookies?: readonly KnownCookie[];
+  readonly siteRules?: TaskLimitsSnapshot['siteRules'];
+}
+
+/** The first blocked site among `urls`; blob: and filesystem: URLs count as the site inside them. */
+export function blockedContentSite(urls: readonly string[], rules: TaskLimitsSnapshot['siteRules']): string | undefined {
+  return blockedSiteOf(
+    urls.map(url => url.replace(/^(blob|filesystem):/i, '')),
+    rules
+  );
+}
+
+/** What the model sees in place of content from a site the user blocked. */
+export function blockedSiteNote(site: string): string {
+  return `${site} is blocked in WukongMind Settings > Sites; its content was not shared.`;
 }
 
 /** Builds the `<page_context>` block injected on every new user turn (never placed in systemPrompt). */
@@ -147,7 +162,12 @@ export function buildPageContextBlock(options: BuildPageContextOptions): string 
   const urlText = redactedUrl ? sanitizePageContextField(redactedUrl, AGENT_LOOP_LIMITS.maxPageContextUrlChars) : '(no page loaded)';
   const titleText = redactedTitle ? sanitizePageContextField(redactedTitle, AGENT_LOOP_LIMITS.maxPageContextTitleChars) : '(untitled)';
 
-  const lines: string[] = ['<page_context>', `- URL: ${urlText}`, `- Title: ${titleText}`];
+  // The URL path and title are page content: a blocked page shows only its site and why.
+  const blockedSite = blockedContentSite([pageContext.url], options.siteRules);
+  const lines: string[] = [
+    '<page_context>',
+    ...(blockedSite ? [`- Site: ${blockedSite}`, `- ${blockedSiteNote(blockedSite)}`] : [`- URL: ${urlText}`, `- Title: ${titleText}`])
+  ];
 
   if (lastContextUrl && lastContextUrl !== redactedUrl && lastContextUrl !== pageContext.url) {
     lines.push("- The page changed since the user's previous message: look at it first (`read_page`).");
@@ -1446,7 +1466,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       hasSiteNotes: options.hasSiteNotes,
       pageToolsSummary: options.pageToolsSummary,
       secrets,
-      cookies: modelPageCookies
+      cookies: modelPageCookies,
+      siteRules: options.limits.siteRules
     });
     const safeVoiceContextLines = options.voiceContextLines?.map(line => {
       let redacted = redactSecrets(line, secrets, { scrubPatterns: true });

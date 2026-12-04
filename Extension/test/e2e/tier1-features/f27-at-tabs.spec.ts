@@ -109,4 +109,29 @@ test.describe('F27 — @ picks other tabs as context', () => {
       await harness.close();
     }
   });
+
+  test('T1-F27-03: a tab on a blocked site is not read; the request carries a note and the run shows a quiet notice', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { siteRules: { localhost: 'block' } } });
+      await harness.openTargetTab(`http://localhost:${suite.web.port}/article`, { waitUntil: 'load' });
+      const current = await harness.openTargetTab(suite.web.url('/spa'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(current.tabId);
+      const ui = sidepanelLocators(sp);
+      await ui.composerInput.click();
+      await sp.keyboard.type('@engineering');
+      await expect(sp.getByTestId('tab-menu-item')).toHaveCount(1);
+      await sp.keyboard.press('Enter');
+      await expect(sp.getByTestId('tab-seal')).toHaveCount(1);
+      suite.ai.enqueueTurn({ textChunks: ['That tab is blocked.'] });
+      await askAndWaitForDone(sp, 'Compare');
+      const sent = JSON.stringify(suite.ai.requests.at(-1));
+      expect(sent).not.toContain(ARTICLE_TEXT);
+      expect(sent).toContain('localhost is blocked in WukongMind Settings > Sites; its content was not shared.');
+      await expect(sp.getByTestId('run-notice')).toContainText('localhost');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });

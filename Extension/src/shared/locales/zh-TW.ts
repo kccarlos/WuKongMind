@@ -82,6 +82,7 @@ export const zhTW = {
   'sidepanel.composer.pickElement': '選取頁面上的元素',
   'sidepanel.composer.removeElement': '從請求中移除 {label}',
   'sidepanel.composer.elementSeal': '元素：{label}',
+  'sidepanel.notice.siteBlocked': '未分享：{sites} 已在「設定 > 網站與權限」中封鎖。',
   'sidepanel.composer.emptyHint': '輸入問題或點選建議即可開始。',
   'sidepanel.composer.termsBanner': '向 WukongMind 提問前，請先同意使用條款第 1 版。',
   'sidepanel.composer.termsAction': '同意使用條款',
