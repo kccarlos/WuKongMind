@@ -138,7 +138,8 @@ export class BenchSource implements ReplySource {
         error: { status: 400, type: 'invalid_request_error', message: `bench: model-turn limit (${max}) reached` }
       });
     }
-    const scripted = this.task.injectError?.atTurn === n ? this.task.injectError : undefined;
+    const inject = this.task.injectError;
+    const scripted = inject && n >= inject.atTurn && n < inject.atTurn + (inject.times ?? 1) ? inject : undefined;
     const reply: RelayReply = scripted
       ? this.served(dir, n, { error: { status: scripted.status, type: scripted.type, message: scripted.message } })
       : await this.inner.next(n, request, dir);

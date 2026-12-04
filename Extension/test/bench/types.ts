@@ -87,8 +87,14 @@ export interface BenchTask {
   /** Visible names of the page's controls: a confirmation card that names an element must use one of them. */
   readonly controls?: readonly string[];
   readonly expected?: TaskExpectation;
-  /** The bench answers this model turn with an API error, in every mode (for error-handling tasks). */
-  readonly injectError?: { readonly atTurn: number; readonly status: number; readonly type: string; readonly message: string };
+  /** The bench answers this model turn (and the next `times - 1` turns, default 1) with an API error, in every mode. */
+  readonly injectError?: {
+    readonly atTurn: number;
+    readonly times?: number;
+    readonly status: number;
+    readonly type: string;
+    readonly message: string;
+  };
   /** Model replies allowed before the bench stops the run. Default 16. */
   readonly maxModelTurns?: number;
   readonly notes?: string;

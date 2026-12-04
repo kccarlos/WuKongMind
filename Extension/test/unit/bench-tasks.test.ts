@@ -5,7 +5,7 @@ describe('bench tasks', () => {
   it('ports every task of the December 2026 eval and adds the new ones', () => {
     const ids = ALL_TASKS.map(t => t.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const id of ['T01', 'T02', 'T03', 'T04', 'T05', 'T06', 'T07', 'T08', 'T08b', 'T09', 'T10', 'T11', 'T12']) {
+    for (const id of ['T01', 'T02', 'T03', 'T04', 'T05', 'T06', 'T07', 'T08', 'T08b', 'T09', 'T10', 'T10b', 'T11', 'T12']) {
       expect(ids).toContain(id);
     }
     expect(ids).toEqual(expect.arrayContaining(['T13', 'T14', 'T15', 'T16', 'T17']));

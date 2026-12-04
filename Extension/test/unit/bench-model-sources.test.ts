@@ -74,6 +74,18 @@ describe('BenchSource', () => {
     expect(rec.turns).toHaveLength(2);
   });
 
+  it('repeats the scripted error on consecutive turns when times is set', async () => {
+    const task: BenchTask = {
+      ...TASK,
+      injectError: { atTurn: 2, times: 2, status: 529, type: 'overloaded_error', message: 'Overloaded' }
+    };
+    const source = new BenchSource(inner, task, ORIGINS);
+    expect((await source.next(1, {}, '')).error).toBeUndefined();
+    expect((await source.next(2, {}, '')).error?.status).toBe(529);
+    expect((await source.next(3, {}, '')).error?.status).toBe(529);
+    expect((await source.next(4, {}, '')).error).toBeUndefined();
+  });
+
   it('injects the scripted error and stops at the turn limit', async () => {
     const task: BenchTask = {
       ...TASK,
