@@ -21,6 +21,7 @@ export type MessageAction =
   | 'getUserScriptsStatus'
   | 'getPageContext'
   | 'getPageSelection'
+  | 'highlightCitation'
   | 'startTask'
   | 'stopTask'
   | 'getTask'
@@ -238,7 +239,8 @@ export type PageBridgeAction =
   | 'pageBridge.waitFor'
   | 'pageBridge.networkLog'
   | 'pageBridge.clearNetworkLog'
-  | 'pageBridge.goldEdge';
+  | 'pageBridge.goldEdge'
+  | 'pageBridge.highlightCitation';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -250,6 +252,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.waitFor'; payload: WaitForRequest }
   | { action: 'pageBridge.networkLog'; payload?: NetworkLogQuery }
   | { action: 'pageBridge.clearNetworkLog'; payload?: undefined }
-  | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } };
+  | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
+  | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

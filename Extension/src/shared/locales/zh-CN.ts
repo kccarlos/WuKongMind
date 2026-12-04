@@ -157,6 +157,7 @@ export const zhCN = {
   'sidepanel.card.summaryCheckNew': '检查新回复',
   'sidepanel.card.summaryExportTxt': '导出 .txt',
   'sidepanel.card.answerTitle': '回答',
+  'sidepanel.card.citationMissing': '在此页面上找不到该段落。',
   'sidepanel.card.sourcesTitle': '来源',
   'sidepanel.card.scriptTitle': '网站脚本',
   'sidepanel.card.scriptViewCode': '查看代码',

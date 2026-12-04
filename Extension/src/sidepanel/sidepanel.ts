@@ -751,6 +751,19 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   question: task.summary.prompt,
                   text: finalAnswer
                 },
+                onCitationPassage: async (ref, source) => {
+                  const sameDoc = (a: string, b: string): boolean => a.split('#')[0] === b.split('#')[0];
+                  if (!source || !pageContext?.url || !sameDoc(source.url, pageContext.url)) {
+                    return 'off-page';
+                  }
+                  const tabId = await getTabId();
+                  const res = await sendSidePanelMessage<{ found: boolean }>(
+                    'highlightCitation',
+                    { ...(tabId !== undefined ? { tabId } : {}), quote: ref.passage, postNumber: ref.postNumber },
+                    chromeApi
+                  );
+                  return res.success && res.data?.found ? 'found' : 'missing';
+                },
                 onCopy: txt => {
                   void copyToClipboard(txt);
                 },
