@@ -61,6 +61,8 @@ import { mountListenRow } from './components/ListenRow';
 import { MarkdownScheduler, renderSafeMarkdown } from './components/markdown';
 import {
   createAnswerCardElement,
+  createRunTabsElement,
+  fillRunTabSeals,
   createForumListingCardElement,
   createScriptCardElement,
   createSummaryCardElement,
@@ -355,6 +357,31 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const turns: TranscriptTurn[] = [];
   const stoppedTaskIds = new Set<string>();
   const streamingBodyByTaskId = new Map<string, HTMLElement>();
+  // When each turn, step and result card first showed. Restored ones never animate; a re-render mid-entry resumes the
+  // entry where it was.
+  const shownAtByKey = new Map<string, number>();
+  const stepKey = (taskId: string, step: AgentTaskStepRecord): string => `${taskId}:${step.toolCallId}`;
+  const markTurnsRestored = (): void => {
+    for (const turn of turns) {
+      shownAtByKey.set(turn.id, Number.NEGATIVE_INFINITY);
+      if (turn.task?.summary.answer) {
+        shownAtByKey.set(`${turn.id}:answer`, Number.NEGATIVE_INFINITY);
+      }
+      for (const step of turn.task?.steps ?? []) {
+        shownAtByKey.set(stepKey(turn.id, step), Number.NEGATIVE_INFINITY);
+      }
+    }
+  };
+  const enterOnce = (el: HTMLElement, key: string): HTMLElement => {
+    const now = Date.now();
+    const shownAt = shownAtByKey.get(key) ?? now;
+    shownAtByKey.set(key, shownAt);
+    if (shownAt !== Number.NEGATIVE_INFINITY) {
+      el.classList.add('wk-enter');
+      el.style.setProperty('--wk-enter-delay', `${shownAt - now}ms`);
+    }
+    return el;
+  };
 
   const markdownScheduler = new MarkdownScheduler({ scrollContainer: conversationListEl });
   const goldRing = mountGoldRing(goldRingEl);
@@ -542,11 +569,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const userScriptsNotice = (): HTMLElement | null =>
     userScriptsAvailable ? null : createUserScriptsNotice(doc, () => void openExtensionDetails());
 
-  const copyToClipboard = async (text: string): Promise<void> => {
+  const copyToClipboard = async (text: string): Promise<boolean> => {
     try {
-      await navigator.clipboard?.writeText(text);
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
-      // Ignore clipboard failures in restricted environments.
+      // Restricted environments refuse the clipboard; the card then shows no confirmation.
+      return false;
     }
   };
 
@@ -556,6 +585,23 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       return;
     }
     await sendSidePanelMessage('ttsSpeak', { text: clean, ...(title ? { title } : {}) }, chromeApi);
+  };
+
+  const refreshRunTabSeals = async (): Promise<void> => {
+    if (messagesSlotEl.querySelector('[data-run-tab-id]')) {
+      fillRunTabSeals(messagesSlotEl, (await chromeApi?.tabs?.query?.({}).catch(() => [])) ?? []);
+    }
+  };
+
+  const switchToTab = async (tabId: number): Promise<void> => {
+    try {
+      const tab = await chromeApi?.tabs?.update?.(tabId, { active: true });
+      if (tab?.windowId !== undefined) {
+        await chromeApi?.windows?.update?.(tab.windowId, { focused: true });
+      }
+    } catch {
+      await refreshRunTabSeals(); // The tab was closed: drop its seal.
+    }
   };
 
   const renderTranscript = (): void => {
@@ -574,7 +620,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const bubble = doc.createElement('div');
         bubble.className = 'wk-user-bubble';
         bubble.textContent = turn.text ?? '';
-        frag.appendChild(bubble);
+        frag.appendChild(enterOnce(bubble, turn.id));
         continue;
       }
 
@@ -583,7 +629,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         el.className = turn.speaker === 'user' ? 'wk-user-bubble' : 'wk-answer-card';
         el.dataset.voiceTranscript = turn.speaker ?? 'assistant';
         el.textContent = turn.text ?? '';
-        frag.appendChild(el);
+        frag.appendChild(enterOnce(el, turn.id));
         continue;
       }
 
@@ -592,7 +638,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         notice.className = 'wk-banner';
         notice.setAttribute('data-testid', 'run-notice');
         notice.textContent = turn.text ?? '';
-        frag.appendChild(notice);
+        frag.appendChild(enterOnce(notice, turn.id));
         continue;
       }
 
@@ -601,7 +647,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         err.className = 'wk-banner wk-banner-danger';
         err.setAttribute('role', 'alert');
         err.textContent = redactAuditText(turn.text ?? t('error.unknown'));
-        frag.appendChild(err);
+        frag.appendChild(enterOnce(err, turn.id));
         continue;
       }
 
@@ -625,7 +671,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               },
               doc
             );
-            taskWrap.appendChild(row);
+            taskWrap.appendChild(enterOnce(row, stepKey(task.id, step)));
             const notice = step.isError && step.resultSummary === USER_SCRIPTS_REQUIRED_SUMMARY ? userScriptsNotice() : null;
             if (notice) {
               taskWrap.appendChild(notice);
@@ -664,9 +710,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                       question: task.summary.prompt,
                       text: summaryData.summaryMarkdown
                     },
-                    onCopy: txt => {
-                      void copyToClipboard(txt);
-                    },
+                    onCopy: copyToClipboard,
                     onReadAloud: (txt, title) => {
                       void startReadAloud(txt, title);
                     },
@@ -674,7 +718,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   },
                   doc
                 );
-                taskWrap.appendChild(summaryCard);
+                taskWrap.appendChild(enterOnce(summaryCard, `${turn.id}:answer`));
               }
             }
 
@@ -757,9 +801,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   );
                   return res.success && res.data?.found ? 'found' : 'missing';
                 },
-                onCopy: txt => {
-                  void copyToClipboard(txt);
-                },
+                onCopy: copyToClipboard,
                 onReadAloud: (txt, title) => {
                   void startReadAloud(txt, title);
                 },
@@ -776,7 +818,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               },
               doc
             );
-            taskWrap.appendChild(answerCard);
+            taskWrap.appendChild(enterOnce(answerCard, `${turn.id}:answer`));
           }
         } else if (task.status === 'running' || task.status === 'queued') {
           const streamEl = doc.createElement('div');
@@ -785,11 +827,38 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           taskWrap.appendChild(streamEl);
         }
 
-        frag.appendChild(taskWrap);
+        const finished = task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled';
+        if (task.summary.openedTabIds?.length) {
+          const taskId = task.id;
+          taskWrap.appendChild(
+            createRunTabsElement(
+              {
+                tabIds: task.summary.openedTabIds,
+                finished,
+                onSwitch: tabId => void switchToTab(tabId),
+                grouped: task.summary.tabGroupId !== undefined,
+                onGroup: () => {
+                  // MV3 Rule 20: permissions.request runs in the click turn, before any await.
+                  const granted = chromeApi?.permissions?.request({ permissions: ['tabGroups'] }) ?? Promise.resolve(false);
+                  void (async () => {
+                    if (await granted.catch(() => false)) {
+                      await sendSidePanelMessage('groupRunTabs', { taskId }, chromeApi);
+                    }
+                  })();
+                },
+                onClose: () => void sendSidePanelMessage('closeRunTabs', { taskId }, chromeApi)
+              },
+              doc
+            )
+          );
+        }
+
+        frag.appendChild(enterOnce(taskWrap, turn.id));
       }
     }
 
     messagesSlotEl.replaceChildren(frag);
+    void refreshRunTabSeals();
   };
 
   // Task export confirmation dialog
@@ -958,6 +1027,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           turns.push({ kind: 'voice', id: `hist-a-${i}`, speaker: 'assistant', text });
         }
       }
+      markTurnsRestored();
       renderTranscript();
       syncRingAndComposer();
     },
@@ -1862,6 +1932,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
 
   const onHistoryClick = (): void => {
+    detachConversationList();
+    historyView.open(null, 'saved');
     void (async () => {
       const [ansRes, convoRes, watchRes] = await Promise.all([
         sendSidePanelMessage<{ answers: SavedAnswerRecord[] }>('listSavedAnswers', { limit: 100 }, chromeApi),
@@ -1871,15 +1943,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
       watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
-      detachConversationList();
-      historyView.open(
-        {
-          savedAnswers: savedAnswersCache,
-          conversations: conversationsCache,
-          watched: watchedCache
-        },
-        'saved'
-      );
+      historyView.updateData({
+        savedAnswers: savedAnswersCache,
+        conversations: conversationsCache,
+        watched: watchedCache
+      });
     })();
   };
 
@@ -1980,6 +2048,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (explicitTabId === undefined) void refreshPageData();
   };
   const onTabUpdated = (tabId: number, info: { status?: string; title?: string }): void => {
+    if (info.title !== undefined) {
+      void refreshRunTabSeals();
+    }
     if (!pageContext || tabId !== pageContext.tabId) return;
     if (info.status === 'complete') {
       void refreshPageData();
@@ -2014,6 +2085,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         activeConversationId = matchingTask.conversationId;
         turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: showEntryQuotes(matchingTask.summary.prompt) });
         turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
+        markTurnsRestored();
         const running =
           matchingTask.status === 'running' || matchingTask.status === 'queued' || matchingTask.status === 'waiting_user_action';
         isWorking = running;
@@ -2039,18 +2111,21 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
             reason: pending.reason
           });
         } else {
-          confirmationCard.show({
-            requestId: pending.requestId,
-            taskId: pending.taskId,
-            kind: pending.kind ?? 'write',
-            toolName: pending.toolName,
-            title: pending.title,
-            detail: pending.detail,
-            pageUrl: pending.pageUrl,
-            targetUrl: pending.targetUrl,
-            argumentsPreview: pending.argumentsPreview,
-            createdAt: pending.createdAt
-          });
+          confirmationCard.show(
+            {
+              requestId: pending.requestId,
+              taskId: pending.taskId,
+              kind: pending.kind ?? 'write',
+              toolName: pending.toolName,
+              title: pending.title,
+              detail: pending.detail,
+              pageUrl: pending.pageUrl,
+              targetUrl: pending.targetUrl,
+              argumentsPreview: pending.argumentsPreview,
+              createdAt: pending.createdAt
+            },
+            { restored: true }
+          );
         }
       }
     }

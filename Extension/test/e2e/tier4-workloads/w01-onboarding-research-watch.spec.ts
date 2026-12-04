@@ -255,7 +255,8 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
       // First-use AI data consent for OpenAI (0 requests prior to approval).
       await expect(ui.consentDialog).toBeVisible({ timeout: 15_000 });
       await expect(ui.consentDialog).toContainText(/OpenAI/i);
-      expect(suite.ai.requests).toHaveLength(0);
+      // Saving a key lists models (to pick the default); no prompt may be sent.
+      expect(suite.ai.requests.filter(r => r.pathname !== '/v1/models')).toHaveLength(0);
       await approveConsentDialog(sp);
       await expect(ui.consentDialog).toBeHidden({ timeout: 5_000 });
 

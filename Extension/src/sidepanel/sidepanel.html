@@ -42,7 +42,9 @@
       </div>
       <section id="setup-card" class="wk-card wk-setup-card" data-testid="setup-card" tabindex="-1" aria-labelledby="setup-card-title" hidden></section>
       <section id="host-access-state" class="wk-host-access" data-testid="host-access-state" data-notice="host-access" aria-labelledby="host-access-title" hidden></section>
-      <section id="page-card" class="wk-card wk-page-card" data-testid="page-card" aria-labelledby="page-card-title"></section>
+      <section id="page-card" class="wk-card wk-page-card" data-testid="page-card" aria-labelledby="page-card-title" aria-busy="true">
+        <div class="wk-skeleton" data-testid="skeleton" aria-hidden="true"><span class="wk-skeleton-line"></span><span class="wk-skeleton-line"></span><span class="wk-skeleton-line"></span></div>
+      </section>
       <div id="messages-slot" class="wk-messages-slot"></div>
       <section id="confirmation-card" data-testid="confirmation-card" hidden></section>
       <section id="listen-row" hidden></section>
