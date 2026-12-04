@@ -180,6 +180,19 @@ describe('type on a ref', () => {
       expect((res as { data: Record<string, unknown> }).data).toMatchObject({ matches: true });
     });
 
+    it('presses Enter in an editor with submit: true; its own typed text does not count as the target changing', async () => {
+      document.body.innerHTML = '<div id="ed" contenteditable="true" aria-label="Message"></div>';
+      const { el, ...prepared } = await prepare('#ed');
+      el.addEventListener('beforeinput', event => {
+        event.preventDefault();
+        el.textContent = (event as InputEvent).data ?? '';
+      });
+      const keys = record(el, ['keydown']);
+      const res = await send('pageBridge.type', { ...prepared, text: 'Ship it', submit: true });
+      expect(keys).toEqual(['keydown:Enter']);
+      expect((res as { data: Record<string, unknown> }).data).not.toHaveProperty('changed');
+    });
+
     it('falls back to execCommand insertText when synthetic beforeinput inserts nothing', async () => {
       document.body.innerHTML = '<div id="ed" contenteditable="true" aria-label="Message">Old</div>';
       const { el, ...prepared } = await prepare('#ed');

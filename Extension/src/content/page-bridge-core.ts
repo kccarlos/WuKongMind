@@ -1429,7 +1429,9 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     watch.forget();
   }
   // Enter goes out only if the field and its form are still what the permission check judged.
-  const changed = request.submit === true && describeClickTarget(el) !== request.target;
+  // shortcut: an editor's description holds its own text, so only that it is still on the page is re-checked; upgrade
+  // when the description can leave out the typed text.
+  const changed = request.submit === true && (field ? describeClickTarget(el) !== request.target : !el.isConnected);
   const submitted = request.submit === true && !changed && pressEnter(el);
   const reacted = await watch.settle(el);
   const matches = holds();
