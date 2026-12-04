@@ -2,13 +2,15 @@
 // Strictly scoped to targetTabId URL/host: Following switch, matching scripts with switches,
 // GM_registerMenuCommand buttons, Delete -> 8s UndoToast, `Let the Agent fix it` ONLY for script/api errors,
 // muted --ink-muted notice (ZERO fix button, ZERO cinnabar) for service-only errors,
-// synchronous host permission request, non-link Allow User Scripts banner, and Dev Mode Site Inspector button.
+// synchronous host permission request, the agent's rule for this site (Allow / Ask / Block),
+// non-link Allow User Scripts banner, and Dev Mode Site Inspector button.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
 import { buildExtensionsSettingsUrl, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
 import { matchesUrlRules } from '@/shared/scripts';
 import type { PageContext } from '@/shared/types/agent';
+import type { SiteRule } from '@/shared/types/config';
 import type { ScriptMenuCommand, UserScriptRecord } from '@/shared/types/scripts';
 import { SITE_IDS } from '@/shared/types/sites';
 import { createIcon } from '../components/icons';
@@ -23,6 +25,8 @@ export interface ThisPagePopoverData {
   readonly userScriptsAvailable: boolean;
   readonly hasHostAccess: boolean;
   readonly extensionId: string;
+  /** The agent's rule for this page's site; undefined when the site follows the mode. */
+  readonly siteRule?: SiteRule;
 }
 
 export interface ThisPagePopoverCallbacks {
@@ -35,6 +39,7 @@ export interface ThisPagePopoverCallbacks {
   readonly onHostPermissionResult?: (granted: boolean) => Promise<void> | void;
   readonly onRevokeHostPermission?: (url: string) => Promise<void> | void;
   readonly onOpenSiteInspector: () => Promise<void> | void;
+  readonly onSetSiteRule?: (rule: SiteRule | undefined) => Promise<void> | void;
   readonly requestHostPermissionFn?: (url: string) => Promise<boolean>;
 }
 
@@ -410,6 +415,34 @@ export function mountThisPagePopover(container: HTMLElement, callbacks: ThisPage
         ? t('sidepanel.thisPage.hostGranted', { host: pageHost || pageUrl })
         : t('sidepanel.thisPage.hostNotGranted', { host: pageHost || pageUrl });
       siteSection.appendChild(sStatus);
+
+      const ruleRow = doc.createElement('div');
+      ruleRow.className = 'wk-popover-row';
+      const ruleLabel = doc.createElement('label');
+      ruleLabel.className = 'wk-switch-label';
+      ruleLabel.htmlFor = 'wk-this-page-site-rule';
+      ruleLabel.textContent = t('sidepanel.thisPage.siteRule');
+      const ruleSelect = doc.createElement('select');
+      ruleSelect.id = 'wk-this-page-site-rule';
+      ruleSelect.className = 'wk-popover-select';
+      ruleSelect.setAttribute('data-testid', 'select-site-rule');
+      for (const [value, label] of [
+        ['', t('sidepanel.thisPage.siteRuleDefault')],
+        ['allow', t('siteRule.allow')],
+        ['ask', t('siteRule.ask')],
+        ['block', t('siteRule.block')]
+      ] as const) {
+        const option = doc.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        ruleSelect.appendChild(option);
+      }
+      ruleSelect.value = data.siteRule ?? '';
+      ruleSelect.addEventListener('change', () => {
+        void callbacks.onSetSiteRule?.((ruleSelect.value || undefined) as SiteRule | undefined);
+      });
+      ruleRow.append(ruleLabel, ruleSelect);
+      siteSection.appendChild(ruleRow);
 
       if (!data.hasHostAccess) {
         const grantBtn = doc.createElement('button');

@@ -114,4 +114,39 @@ test.describe('F23 — Site rules (Allow / Ask / Block)', () => {
       await harness.close();
     }
   });
+
+  test('T1-F23-04: The This page popover sets Block for the current site and clears it again', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover).toBeVisible();
+      const ruleSelect = ui.thisPagePopover.getByTestId('select-site-rule');
+      await expect(ruleSelect).toHaveValue('');
+      await expect(ruleSelect).toHaveAccessibleName(/agent on this site/i);
+      await ruleSelect.selectOption('block');
+      await expect.poll(() => readSiteRules(harness)).toEqual({ '127.0.0.1': 'block' });
+      await expect(ruleSelect).toHaveValue('block');
+      await sp.keyboard.press('Escape');
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-popover-blocked', name: 'read_page', arguments: { mode: 'text' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Blocked from the popover.'] });
+      await askInSidePanel(sp, 'Read this page');
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      await expect(ui.toolRows.first()).toHaveAttribute('data-error', 'true');
+      expect(getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n')).toMatch(/blocked the agent on 127\.0\.0\.1/);
+
+      await ui.thisPageBtn.click();
+      await expect(ruleSelect).toHaveValue('block');
+      await ruleSelect.selectOption('');
+      await expect.poll(() => readSiteRules(harness)).toEqual({});
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });

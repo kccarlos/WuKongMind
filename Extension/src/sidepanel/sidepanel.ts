@@ -16,6 +16,7 @@ import { localizeDocument, t } from '@/shared/locales/i18n';
 import { buildExtensionsSettingsUrl, hasHostPermission, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
 import { redactAuditText } from '@/shared/safety/audit';
 import { needsTermsAcceptance, TERMS_VERSION } from '@/shared/safety/terms';
+import { siteRuleKey } from '@/shared/tools/action-class';
 import type {
   AgentRunSummary,
   AgentTaskStepRecord,
@@ -1449,6 +1450,19 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     },
     onOpenSiteInspector: async () => {
       await openSiteInspector();
+    },
+    onSetSiteRule: async rule => {
+      const site = siteRuleKey(pageContext?.url ?? '');
+      if (!site || !config) {
+        return;
+      }
+      const { [site]: _previous, ...others } = config.safety.siteRules ?? {};
+      const siteRules = rule ? { ...others, [site]: rule } : others;
+      const res = await sendSidePanelMessage<PublicConfigSnapshot>('updateSyncConfig', { safety: { siteRules } }, chromeApi);
+      if (res.success && res.data) {
+        config = res.data;
+      }
+      renderThisPagePopoverData();
     }
   });
 
@@ -1791,7 +1805,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       developerMode: isDevMode(),
       userScriptsAvailable,
       hasHostAccess,
-      extensionId: getExtensionId(chromeApi)
+      extensionId: getExtensionId(chromeApi),
+      siteRule: config?.safety.siteRules?.[siteRuleKey(pageContext?.url ?? '')]
     });
   };
 
