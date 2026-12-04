@@ -534,7 +534,7 @@ export function classifyToolAction(toolName: string, args: Record<string, unknow
 }
 
 /** True when a URL carries data in its query or fragment (a bare `?` or `#` carries none); true when it does not parse. */
-export function urlCarriesData(url: string): boolean {
+function urlCarriesData(url: string): boolean {
   try {
     const parsed = new URL(url);
     return parsed.search.length > 1 || parsed.hash.length > 1;
@@ -553,7 +553,7 @@ const TARGET_URL = /\bhttps?:\/\/[^\s"'<>]+/gi;
  * `targets` are the call's sites as `siteTargetsOfToolCall` lists them. Navigation (navigate, tabs) is the agent going
  * somewhere, not sending: a URL to another site goes ahead unless its query or fragment carries data. A click on a link
  * follows the page's own href, so a bare link to another site goes too; a form the call may submit to another site, a
- * request or cookie read there, and run_js that may send anything off the page all count. Once the task has read
+ * request there, and run_js that may send anything off the page all count. Once the task has read
  * another site or tab, any call that sends something counts, wherever it goes. Reads and local tools never count.
  * shortcut: data in a URL path (other.test/<data>) is not seen, and URLs in an element's text count like its href.
  */
