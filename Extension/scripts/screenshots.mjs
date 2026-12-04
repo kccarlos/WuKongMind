@@ -38,9 +38,11 @@ const SCHEMES = ['light', 'dark'];
 // The harness cannot set deviceScaleFactor, so capture 2x through CDP (clip with scale 2).
 const shot = async (page, state, width, scheme) => {
   const cdp = await page.context().newCDPSession(page);
+  // The clip is in page coordinates, so follow the scroll position of a state that scrolled.
+  const y = await page.evaluate(() => window.scrollY).catch(() => 0);
   const { data } = await cdp.send('Page.captureScreenshot', {
     format: 'png',
-    clip: { x: 0, y: 0, width, height: HEIGHT, scale: 2 }
+    clip: { x: 0, y, width, height: HEIGHT, scale: 2 }
   });
   writeFileSync(`${outDir}/${state}-${width}-${scheme}.png`, Buffer.from(data, 'base64'));
   await cdp.detach().catch(() => {});
@@ -108,6 +110,11 @@ const STATES = {
     await pause(1200);
     await shot(sp);
   },
+  // No Gemini key and no Chrome speech: the mic says why and offers the key setup (opened in the sidepanel page below).
+  async 'voice-no-key'({ sp, shot }) {
+    await pause(800);
+    await shot(sp);
+  },
   async 'agent-your-step'({ sp, shot }) {
     suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read2', name: 'read_page', arguments: { mode: 'text' } }] });
     suite.ai.enqueueTurn({
@@ -128,6 +135,24 @@ const STATES = {
 };
 
 const FRESH_STATES = new Set(['first-run', 'first-run-models', 'first-run-done']);
+// Settings states: the embedded Settings page, then an optional action before the shot.
+const SETTINGS_STATES = {
+  settings: null,
+  // Opened at Voice & speech (?section=voice).
+  'settings-voice': null,
+  // Providers › Google Gemini: a key typed (not saved), then Refresh models; Gemini's base URL points at the mock.
+  async 'settings-gemini-refresh'(page) {
+    await page.locator('[data-testid="provider-radio"][data-provider-id="gemini"]').click();
+    await page.locator('#wk-api-key-input').fill('AIza-mock');
+    await page.getByRole('button', { name: 'Refresh models' }).click();
+    await page
+      .getByTestId('models-refresh-status')
+      .waitFor({ state: 'visible' })
+      .catch(() => {});
+    await pause(800);
+    await page.locator('#wk-api-key-input').evaluate(el => el.scrollIntoView({ block: 'start' }));
+  }
+};
 const freshSeed = () => ({
   includeOpenAi: false,
   roles: { agent: null },
@@ -138,21 +163,58 @@ const only = process.env.SHOT_STATES?.split(',').filter(Boolean);
 try {
   for (const scheme of SCHEMES) {
     for (const width of WIDTHS) {
-      for (const state of [...Object.keys(STATES), 'settings'].filter(name => !only || only.includes(name))) {
+      for (const state of [...Object.keys(STATES), ...Object.keys(SETTINGS_STATES), 'settings-providers'].filter(
+        name => !only || only.includes(name)
+      )) {
         suite.resetAll();
         const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
         try {
           await seedConfiguredAgent(harness, suite, {
             general: { theme: scheme },
             safety: { agentMode: 'ask' },
-            ...(FRESH_STATES.has(state) ? freshSeed() : {})
+            ...(FRESH_STATES.has(state) ? freshSeed() : {}),
+            ...(state === 'settings-gemini-refresh' ? { secrets: { gemini: { baseUrl: `${suite.ai.origin}/v1beta` } } } : {})
           });
           const viewport = { width, height: HEIGHT };
           const take = page => shot(page, state, width, scheme);
-          if (state === 'settings') {
+          if (state in SETTINGS_STATES) {
+            const settings = await harness.openSettings({
+              embedded: true,
+              theme: scheme,
+              viewport,
+              ...(state === 'settings-voice' ? { section: 'voice' } : {})
+            });
+            await pause(1200);
+            await SETTINGS_STATES[state]?.(settings);
+            await take(settings);
+          } else if (state === 'settings-providers') {
+            // Providers in the embedded panel, then the desktop page at 1280 (once per scheme).
             const settings = await harness.openSettings({ embedded: true, theme: scheme, viewport });
+            await settings
+              .locator('[data-section-target="providers"], .wk-settings-nav-btn')
+              .filter({ hasText: 'Providers' })
+              .first()
+              .click();
             await pause(800);
             await take(settings);
+            if (width === WIDTHS[0]) {
+              const desk = await harness.openSettings({ theme: scheme, viewport: { width: 1280, height: HEIGHT } });
+              await desk.locator('.wk-settings-nav-btn').filter({ hasText: 'Providers' }).first().click();
+              await pause(800);
+              await shot(desk, state, 1280, scheme);
+            }
+          } else if (state === 'voice-no-key') {
+            const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+            const sp = await harness.context.newPage();
+            await sp.setViewportSize(viewport);
+            await sp.addInitScript(() => {
+              Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true });
+              Object.defineProperty(window, 'webkitSpeechRecognition', { value: undefined, configurable: true });
+            });
+            await sp.goto(harness.urlFor('src/sidepanel/sidepanel.html', { tabId: tab.tabId, theme: scheme }), {
+              waitUntil: 'domcontentloaded'
+            });
+            await STATES[state]({ sp, shot: take });
           } else {
             const tab = await harness.openTargetTab(suite.web.url(state === 'agent-your-step' ? '/login' : '/article'), {
               waitUntil: 'load'

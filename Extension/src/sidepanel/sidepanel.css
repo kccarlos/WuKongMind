@@ -975,6 +975,23 @@
     display: none;
   }
 
+  .wk-composer-voice-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+  }
+
+  .wk-composer-voice-hint[hidden] {
+    display: none;
+  }
+
+  .wk-composer-mic-btn[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
   .wk-composer-actions {
     display: flex;
     align-items: center;

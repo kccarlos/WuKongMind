@@ -24,6 +24,10 @@ export interface ComposerView {
   setWorking(working: boolean): void;
   setBlocked(blocked: boolean, reason?: string): void;
   setHintVisible(visible: boolean): void;
+  /** `null` = mic works. A reason makes the mic aria-disabled, described by a visible hint with an add-key button; a notice shows the hint only. */
+  setMicState(
+    state: { readonly unavailableReason?: string; readonly notice?: string; readonly label?: string; readonly onAddKey?: () => void } | null
+  ): void;
   setValue(text: string, options?: { focus?: boolean }): void;
   getValue(): string;
   isSubmitting(): boolean;
@@ -113,7 +117,22 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   const seals = doc.createElement('div');
   seals.className = 'wk-composer-seals';
   form.appendChild(seals);
-  container.replaceChildren(form, hint);
+  const voiceHint = doc.createElement('div');
+  voiceHint.id = 'composer-voice-hint';
+  voiceHint.className = 'wk-composer-hint wk-composer-voice-hint';
+  voiceHint.hidden = true;
+  voiceHint.setAttribute('data-testid', 'composer-voice-hint');
+  const voiceHintText = doc.createElement('span');
+  const voiceAddKey = doc.createElement('button');
+  voiceAddKey.type = 'button';
+  voiceAddKey.className = 'wk-btn wk-btn-quiet wk-btn-compact';
+  voiceAddKey.setAttribute('data-testid', 'composer-voice-add-key');
+  voiceAddKey.textContent = t('voice.addKey');
+  voiceHint.append(voiceHintText, voiceAddKey);
+  container.replaceChildren(form, voiceHint, hint);
+  let micUnavailable = false;
+  let onAddKey: (() => void) | undefined;
+  voiceAddKey.addEventListener('click', () => onAddKey?.());
 
   const STOP_SWAP_GUARD_MS = 300;
 
@@ -286,7 +305,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   };
 
   const onMicButtonClick = (): void => {
-    if (blocked) {
+    if (blocked || micUnavailable) {
       return;
     }
     void (async () => {
@@ -337,6 +356,29 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
     micButton,
     pickButton,
     seals,
+    setMicState(state) {
+      const label = state?.unavailableReason ?? state?.label ?? t('sidepanel.composer.mic');
+      micUnavailable = Boolean(state?.unavailableReason);
+      onAddKey = state?.onAddKey;
+      micButton.setAttribute('aria-label', label);
+      micButton.setAttribute('title', label);
+      if (state) {
+        micButton.removeAttribute('data-i18n-attr');
+      } else {
+        micButton.setAttribute('data-i18n-attr', 'aria-label:sidepanel.composer.mic;title:sidepanel.composer.mic');
+      }
+      if (micUnavailable) {
+        micButton.setAttribute('aria-disabled', 'true');
+        micButton.setAttribute('aria-describedby', voiceHint.id);
+      } else {
+        micButton.removeAttribute('aria-disabled');
+        micButton.removeAttribute('aria-describedby');
+      }
+      voiceHintText.textContent = state?.unavailableReason ?? state?.notice ?? '';
+      voiceAddKey.textContent = t('voice.addKey');
+      voiceAddKey.hidden = !onAddKey;
+      voiceHint.hidden = !(micUnavailable || state?.notice);
+    },
     setWorking(nextWorking: boolean) {
       working = nextWorking;
       if (!nextWorking) {
@@ -382,8 +424,11 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
       input.setAttribute('placeholder', t('sidepanel.composer.placeholder'));
       input.setAttribute('aria-label', t('sidepanel.composer.label'));
       hint.textContent = t('sidepanel.composer.hint');
-      micButton.setAttribute('aria-label', t('sidepanel.composer.mic'));
-      micButton.setAttribute('title', t('sidepanel.composer.mic'));
+      voiceAddKey.textContent = t('voice.addKey');
+      if (!micButton.hasAttribute('aria-disabled') && micButton.hasAttribute('data-i18n-attr')) {
+        micButton.setAttribute('aria-label', t('sidepanel.composer.mic'));
+        micButton.setAttribute('title', t('sidepanel.composer.mic'));
+      }
       sendButton.setAttribute('aria-label', t('sidepanel.composer.send'));
       sendButton.setAttribute('title', t('sidepanel.composer.send'));
       stopButton.setAttribute('aria-label', t('sidepanel.composer.stop'));

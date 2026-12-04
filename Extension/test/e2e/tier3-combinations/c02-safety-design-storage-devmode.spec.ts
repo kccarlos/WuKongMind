@@ -26,6 +26,7 @@ import {
   TEST_IDS,
   goldRingLocator,
   onboardingLocators,
+  chooseProvider,
   settingsLocators,
   sidepanelLocators
 } from '../helpers/selectors';
@@ -346,7 +347,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
 
       const settings = await harness.openSettings();
       const sUi = settingsLocators(settings);
-      await sUi.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       await sUi.apiKeyInput.fill(deviceASecret);
       const baseUrlInput = settings.getByLabel(/base url|endpoint/i).first();
       if (await baseUrlInput.isVisible()) {

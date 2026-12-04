@@ -1003,6 +1003,24 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     expect(availableEnv.doc.getElementById('section-scripts')?.textContent).not.toContain('Enable Allow User Scripts');
   });
 
+  it('Voice section says what voice needs, offers an add-key button that opens Providers, and drops the button once a Gemini key exists', async () => {
+    const env = await mountSettingsEnv({ config: makeBaseConfig({ providers: { openai: { hasApiKey: true } } }) });
+    cleanups.push(env.cleanup);
+    const voiceSec = mustById(env.doc, 'section-voice');
+    const hint = mustQuery<HTMLElement>(voiceSec, '[data-testid="voice-key-hint"]');
+    expect(hint.textContent).toContain('need a Google Gemini API key');
+    expect(hint.textContent).toContain('Dictation (Chrome speech) and Browser voice work without one');
+    getButtonByText(voiceSec, /^Add Gemini key$/).click();
+    await flushMicrotasks(4);
+    expect(mustQuery<HTMLElement>(env.doc, '[data-section-target="providers"]').getAttribute('aria-selected')).toBe('true');
+
+    const withKey = await mountSettingsEnv({ config: makeBaseConfig({ providers: { gemini: { hasApiKey: true } } }) });
+    cleanups.push(withKey.cleanup);
+    const keyed = mustById(withKey.doc, 'section-voice');
+    expect(mustQuery<HTMLElement>(keyed, '[data-testid="voice-key-hint"]').textContent).toContain('use your Google Gemini API key');
+    expect(mustQuery<HTMLButtonElement>(keyed, '[data-testid="voice-add-key"]').hidden).toBe(true);
+  });
+
   it('Voice section lists all 30 voices, clamps Idle timeout strictly to [15, 600], displays usage, and opens mic permission', async () => {
     const env = await mountSettingsEnv({ voiceUsedSeconds: 300 });
     cleanups.push(env.cleanup);
@@ -1663,8 +1681,9 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     baseUrlInput.dispatchEvent(new env.win.Event('input') as unknown as Event);
     expect(baseUrlInput.checkValidity()).toBe(true);
 
-    // 3. First button matching /import|install|add/i across entire Settings page hits Scripts Import
-    const allButtons = Array.from(env.doc.querySelectorAll<HTMLButtonElement>('button')).filter(
+    // 3. First button matching /import|install|add/i in the Scripts section (the e2e locator's scope) hits Import;
+    // Providers has its own "Add key" buttons, so the page-wide first match is no longer Scripts.
+    const allButtons = Array.from(mustById(env.doc, 'section-scripts').querySelectorAll<HTMLButtonElement>('button')).filter(
       b => b.getAttribute('role') !== 'tab' && !b.hidden && !b.closest('[hidden]')
     );
     const firstImportBtn = allButtons.find(b => {
@@ -1874,5 +1893,93 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
       { providerId: 'openai', modelId: 'gpt-4o-mini' },
       { providerId: 'openai', modelId: 'mock-vision-model' }
     ]);
+  });
+
+  it('lists every provider with a status seal in text and Add key / Edit / Remove actions', async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} }
+      },
+      modelsByProvider: { openai: { models: [], error: '401 Unauthorized' } }
+    });
+    cleanups.push(env.cleanup);
+    const row = (pid: string) => mustQuery<HTMLElement>(env.doc, `[data-testid="provider-row"][data-provider-id="${pid}"]`);
+    expect(env.doc.querySelectorAll('[data-testid="provider-row"]')).toHaveLength(12);
+
+    const openai = row('openai');
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Key not checked');
+    expect(getButtonByText(openai, /^Edit$/).getAttribute('aria-label')).toBe('Edit OpenAI');
+    // Visible text is part of the accessible name (WCAG 2.5.3); Remove says what goes, since it can't be undone.
+    expect(getButtonByText(openai, /^Remove key$/).getAttribute('aria-label')).toBe('Remove key for OpenAI');
+    const ollamaAdd = mustQuery<HTMLButtonElement>(row('ollama'), '[data-testid="provider-add-key"]');
+    expect(ollamaAdd.textContent).toBe('Add server');
+    expect(ollamaAdd.getAttribute('aria-label')).toBe('Add server for Ollama');
+    expect(openai.querySelector('[data-testid="provider-add-key"]')).toBeNull();
+
+    const groq = row('groq');
+    expect(mustQuery(groq, '[data-testid="provider-status"]').textContent).toBe('Not added');
+    expect(groq.querySelector('[data-testid="provider-remove"]')).toBeNull();
+    const addKey = mustQuery<HTMLButtonElement>(groq, '[data-testid="provider-add-key"]');
+    expect(addKey.textContent).toBe('Add key');
+    addKey.click();
+    await flushMicrotasks();
+    expect(mustQuery(groq, '[data-testid="provider-radio"]').getAttribute('aria-checked')).toBe('true');
+    expect(env.doc.activeElement?.getAttribute('data-testid')).toBe('api-key-input');
+
+    // A failed check shows Error and its reason as text.
+    mustQuery<HTMLButtonElement>(openai, '[data-testid="provider-radio"]').click();
+    getButtonByText(mustById(env.doc, 'section-providers'), /Refresh models/).click();
+    await flushMicrotasks(20);
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Error');
+    expect(mustQuery(openai, '[data-testid="provider-status-reason"]').textContent).toContain('401 Unauthorized');
+
+    // Remove clears the saved key.
+    mustQuery<HTMLButtonElement>(openai, '[data-testid="provider-remove"]').click();
+    await flushMicrotasks(20);
+    expect(env.calls).toContainEqual({ action: 'updateLocalSecrets', payload: { providerId: 'openai', secret: { apiKey: '' } } });
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Not added');
+  });
+
+  it("Refresh with a typed, unsaved key does not change the saved key's status", async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} }
+      },
+      modelsByProvider: { openai: { models: [{ id: 'gpt-4o-mini' }] } }
+    });
+    cleanups.push(env.cleanup);
+    const status = () =>
+      mustQuery(env.doc, '[data-testid="provider-row"][data-provider-id="openai"] [data-testid="provider-status"]').textContent;
+    const refresh = getButtonByText(mustById(env.doc, 'section-providers'), /Refresh models/);
+    const keyInput = mustQuery<HTMLInputElement>(env.doc, '[data-testid="api-key-input"]');
+
+    keyInput.value = 'sk-typed-not-saved';
+    refresh.click();
+    await flushMicrotasks(20);
+    const typedCall = env.calls.filter(c => c.action === 'listModels').at(-1);
+    expect((typedCall?.payload as { credentials?: { apiKey?: string } } | undefined)?.credentials?.apiKey).toBe('sk-typed-not-saved');
+    expect(status()).toBe('Key not checked');
+
+    keyInput.value = '';
+    refresh.click();
+    await flushMicrotasks(20);
+    expect(status()).toBe('Connected');
+  });
+
+  it('a provider whose key lists models live is Connected', async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} }
+      },
+      modelsByProvider: { openai: { models: [{ id: 'gpt-4o-mini' }] } }
+    });
+    cleanups.push(env.cleanup);
+    getButtonByText(mustById(env.doc, 'section-providers'), /Refresh models/).click();
+    await flushMicrotasks(20);
+    const openai = mustQuery<HTMLElement>(env.doc, '[data-testid="provider-row"][data-provider-id="openai"]');
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Connected');
   });
 });
