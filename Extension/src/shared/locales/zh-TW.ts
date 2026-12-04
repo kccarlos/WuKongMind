@@ -272,6 +272,7 @@ export const zhTW = {
   'confirm.kind.your_step_permission': '輪到你了：請在網頁上授予權限，然後按「繼續」。',
   'confirm.kind.your_step_prompt': '輪到你了：請在網頁上回答頁面的提示，然後按「繼續」。',
   'confirm.kind.your_step_private': '輪到你了：請在網頁上填寫這項私密資料，然後按「繼續」。',
+  'confirm.kind.your_step_handover': '輪到你了：請在網頁上完成這一步，然後按「繼續」。',
 
   // ScriptReviewSheet
   'scriptReview.titleNew': '新增前檢閱腳本',

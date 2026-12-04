@@ -25,6 +25,7 @@ import { stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import type { KnownCookie } from '@/shared/tools/untrusted-content';
 import {
   createToolNote,
+  formatTrustedToolResult,
   prependToolNotes,
   redactCookieValues,
   redactSecrets,
@@ -461,6 +462,12 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
         '- Page tools operate on the bound tab unless you explicitly read another tab via `tabs(action="read", tab_id=...)`.',
         '- `tabs(action="open")` defaults to `background: true`; only switch tabs or open in the foreground when the user explicitly asked. Respect the 30-tab limit.'
       ].join('\n')
+    );
+  }
+
+  if (names.has('ask_user_step')) {
+    sections.push(
+      "Your step: when a step needs the user themselves (a one-time code you don't have, a CAPTCHA, a payment confirmation, signing in, anything only they can do), call `ask_user_step` with one short instruction instead of ending the run. The run waits for their Continue; then read the page again."
     );
   }
 
@@ -1430,7 +1437,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           const callArgsJson = pendingCall.rawArgumentsJson ?? stableSerializeToolValue(pendingCall.arguments);
 
           if (!resolvedDecision.allow) {
-            const declinedWrapped = wrapUntrustedWebContent(pendingCall.name, TOOL_DECLINED_MESSAGE, { secrets, scrubPatterns: true });
+            const declinedWrapped = formatTrustedToolResult(TOOL_DECLINED_MESSAGE);
             resumedResultParts.push({
               type: 'tool_result',
               toolCallId: pendingCall.id,

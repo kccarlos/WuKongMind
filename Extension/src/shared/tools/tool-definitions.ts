@@ -14,6 +14,7 @@ export const M3_IN_PAGE_TOOL_NAMES = [
   'run_js',
   'inject_css',
   'wait_for',
+  'ask_user_step',
   'screenshot',
   'network_log'
 ] as const;
@@ -410,6 +411,20 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
         maximum: 60_000
       }
     ]
+  }),
+  buildToolDefinition({
+    name: 'ask_user_step',
+    description:
+      'Hand a step only the user can do (a one-time code, a CAPTCHA, a payment confirmation, signing in) to the user. The run waits until they press Continue.',
+    parameters: [
+      {
+        name: 'instruction',
+        type: 'string',
+        description: 'One short plain sentence, for example "Enter the 6-digit code sent to your phone". No links.',
+        minLength: 1
+      }
+    ],
+    required: ['instruction']
   }),
   buildToolDefinition({
     name: 'screenshot',

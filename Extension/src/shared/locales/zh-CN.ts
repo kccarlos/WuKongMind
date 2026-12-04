@@ -272,6 +272,7 @@ export const zhCN = {
   'confirm.kind.your_step_permission': '轮到你了：请在网页上授予权限，然后点按“继续”。',
   'confirm.kind.your_step_prompt': '轮到你了：请在网页上回答页面的提示，然后点按“继续”。',
   'confirm.kind.your_step_private': '轮到你了：请在网页上填写这项私密信息，然后点按“继续”。',
+  'confirm.kind.your_step_handover': '轮到你了：请在网页上完成这一步，然后点按“继续”。',
 
   // ScriptReviewSheet
   'scriptReview.titleNew': '添加前审查脚本',

@@ -129,7 +129,14 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
       continueBtn.addEventListener('click', () => resolveDecision(true));
       continueBtnEl = continueBtn;
       actions.appendChild(continueBtn);
-      container.replaceChildren(heading, actions);
+      // A hand-over carries the model's short instruction: plain text only, never a link or a button.
+      const instruction = request.detail ? doc.createElement('p') : null;
+      if (instruction) {
+        instruction.className = 'wk-type-subheadline';
+        instruction.setAttribute('data-testid', 'your-step-instruction');
+        instruction.textContent = request.detail;
+      }
+      container.replaceChildren(...(instruction ? [heading, instruction, actions] : [heading, actions]));
       container.hidden = false;
       return;
     }

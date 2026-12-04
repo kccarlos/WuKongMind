@@ -301,6 +301,14 @@ export function formatToolResultWithNotes(
   return prependToolNotes(wrapUntrustedWebContent(toolName, rawText, options), notes);
 }
 
+/**
+ * A tool result that is only WukongMind's own words (Your step, hand-over, decline): one trusted note line and no
+ * untrusted wrapper. Never pass page text here; it belongs inside the wrapper.
+ */
+export function formatTrustedToolResult(text: string): string {
+  return `${TOOL_NOTE_LABEL} ${createToolNote(text).text}`;
+}
+
 /** Puts sealed notes, one per line, before an already wrapped tool result (and any notes it carries). */
 export function prependToolNotes(content: string, notes: readonly ToolNote[]): string {
   for (const note of notes) {

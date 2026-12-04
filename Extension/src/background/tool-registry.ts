@@ -38,9 +38,11 @@ import {
 import type { KnownCookie } from '@/shared/tools/untrusted-content';
 import {
   formatToolResultWithNotes,
+  formatTrustedToolResult,
   isTrustedToolNote,
   redactCookieValues,
   redactSecrets,
+  stripInvisibleChars,
   TOOL_NOTES
 } from '@/shared/tools/untrusted-content';
 import type {
@@ -79,13 +81,36 @@ export const TOOL_DECLINED_MESSAGE = 'The user declined this action.';
 export const YOUR_STEP_DONE_MESSAGE =
   'The user did this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see its new state.';
 
+/** The hand-over tool: only a model call by this name opens a hand-over card (pages register no handlers). */
+export const ASK_USER_STEP_TOOL = 'ask_user_step';
+/** What the model sees after the user did a step it handed over with `ask_user_step` and pressed Continue. */
+export const ASK_USER_STEP_DONE_MESSAGE =
+  'The user did the step you handed over and pressed Continue. Read the page again to see its new state before you go on.';
+export const HAND_OVER_INSTRUCTION_MAX_CHARS = 160;
+
+/**
+ * The model-written instruction as the card shows it: one plain line, no markup, links or invisible characters, at most
+ * HAND_OVER_INSTRUCTION_MAX_CHARS characters. The card renders it as text only.
+ */
+export function handOverInstruction(raw: string): string {
+  const text = stripInvisibleChars(raw)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|javascript:|data:)\S*/gi, ' ')
+    .replace(/[<>]|\p{Cc}/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length <= HAND_OVER_INSTRUCTION_MAX_CHARS ? text : `${text.slice(0, HAND_OVER_INSTRUCTION_MAX_CHARS - 1).trimEnd()}…`;
+}
+
 const YOUR_STEP_WHAT: Record<YourStepKind, string> = {
   password: 'enter your password',
   code: 'enter the code',
   payment: 'complete the payment',
   permission: 'grant the permission',
   prompt: "answer the page's prompt",
-  private: 'fill in the private field'
+  private: 'fill in the private field',
+  handover: 'do this step'
 };
 
 export type ToolGroupId =
@@ -242,6 +267,8 @@ export interface ToolHandlerOutput {
   readonly touchedUrls?: readonly string[];
   readonly skipUntrustedWrap?: boolean;
   readonly cookiesScrubbed?: boolean;
+  /** The user declined the handler's own card: the model gets TOOL_DECLINED_MESSAGE as a trusted note. */
+  readonly declined?: true;
 }
 
 export interface ToolHandler {
@@ -636,6 +663,12 @@ export class ToolRegistry {
       totalCharacterCount: errorText.length,
       cookiesScrubbed: true
     });
+    // WukongMind's own words (Your step, hand-over, decline) reach the model as a trusted note, never wrapped as page text.
+    const trustedResult = (text: string, summary: string, isError: boolean): DispatchedToolResult => {
+      const dispatched = errorResult(text, summary, isError);
+      dispatched.result.content = formatTrustedToolResult(text);
+      return dispatched;
+    };
 
     const handler = this.handlers.get(call.name);
     if (!handler) {
@@ -700,19 +733,30 @@ export class ToolRegistry {
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
     }
-    // Your step: the call never runs. The card has only Continue; the run waits until the user did the step.
-    if (decision === 'yourStep') {
-      const step = yourStepOf(call.name, validation.value, actionContext) ?? 'permission';
+    // Your step: the call never runs. The card has only Continue; the run waits until the user did the step. The model
+    // can also ask for one itself with ask_user_step; its instruction is shown as plain text under the card's heading.
+    const handOver = call.name === ASK_USER_STEP_TOOL;
+    if (decision === 'yourStep' || handOver) {
+      const step = handOver ? 'handover' : (yourStepOf(call.name, validation.value, actionContext) ?? 'permission');
+      const instruction = handOver
+        ? handOverInstruction(redactSecrets(String(validation.value.instruction ?? ''), secrets, { scrubPatterns: true }))
+        : '';
+      if (handOver && !instruction) {
+        return errorResult("Error: give ask_user_step a short plain instruction (no links), such as 'Enter the code'.", 'No instruction');
+      }
       const continued = await ctx.askConfirmation({
         kind: `your_step_${step}`,
         toolName: call.name,
-        title: `Your turn: ${YOUR_STEP_WHAT[step]} on the page, then press Continue.`,
-        detail: '',
+        title: handOver ? `Your turn: ${instruction}` : `Your turn: ${YOUR_STEP_WHAT[step]} on the page, then press Continue.`,
+        detail: instruction,
         ...(ctx.pageContext.url ? { pageUrl: ctx.pageContext.url } : {})
       });
-      return continued
-        ? errorResult(YOUR_STEP_DONE_MESSAGE, 'You did this step', false)
-        : errorResult(TOOL_DECLINED_MESSAGE, TOOL_DECLINED_MESSAGE);
+      if (!continued) {
+        return trustedResult(TOOL_DECLINED_MESSAGE, TOOL_DECLINED_MESSAGE, true);
+      }
+      return handOver
+        ? trustedResult(ASK_USER_STEP_DONE_MESSAGE, 'You did this step', false)
+        : trustedResult(YOUR_STEP_DONE_MESSAGE, 'You did this step', false);
     }
     const writeDecision: ToolWriteDecision = decision;
     // The page can change while a card is open: check the site again once the user allows, for every card.
@@ -738,7 +782,7 @@ export class ToolRegistry {
         return errorResult(siteBlockedMessage(blockedAfterAsk), `Blocked on ${blockedAfterAsk}`);
       }
       if (!allowed) {
-        return errorResult(TOOL_DECLINED_MESSAGE, TOOL_DECLINED_MESSAGE);
+        return trustedResult(TOOL_DECLINED_MESSAGE, TOOL_DECLINED_MESSAGE, true);
       }
     }
 
@@ -915,8 +959,11 @@ export class ToolRegistry {
       scrubPatterns: true
     };
 
-    let modelContent =
-      handlerOutput.skipUntrustedWrap && notes.length === 0
+    // Only the handler's own flag marks a decline: the same words in page output stay wrapped.
+    const declined = handlerOutput.declined === true;
+    let modelContent = declined
+      ? formatTrustedToolResult(TOOL_DECLINED_MESSAGE)
+      : handlerOutput.skipUntrustedWrap && notes.length === 0
         ? finalOutput
         : formatToolResultWithNotes(call.name, finalOutput, notes, wrapOptions);
 
@@ -947,7 +994,7 @@ export class ToolRegistry {
             notes.push(extra);
           }
         }
-        modelContent = formatToolResultWithNotes(call.name, finalOutput, notes, wrapOptions);
+        modelContent = declined ? modelContent : formatToolResultWithNotes(call.name, finalOutput, notes, wrapOptions);
         result.content = modelContent;
         result.notes = [...notes];
       }
