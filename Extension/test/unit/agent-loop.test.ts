@@ -1588,6 +1588,55 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     expect(result.exportTrace.turns[0]?.response?.toolCalls[0]?.rawArgumentsJson).toContain('teapots');
   });
 
+  it('withholds the raw arguments of a type call whose arguments did not parse', async () => {
+    const { db, configStore, workspace, sites, config } = await createEnv();
+    const registry = new ToolRegistry();
+    registry.register({
+      name: 'type',
+      group: 'in_page',
+      surface: 'text',
+      definition: buildToolDefinition({
+        name: 'type',
+        description: 'Types',
+        parameters: [{ name: 'text', type: 'string', description: 'Text' }]
+      }),
+      execute: async () => ({ content: 'ok', summary: 'Typed' })
+    });
+    const result = await runAgentLoop({
+      taskId: 't-type-raw',
+      prompt: 'Fill in',
+      origin: 'typed',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      supportsImageInput: false,
+      config,
+      limits: defaultLimits(),
+      pageContext: { url: 'https://app.example.com', title: 'App', host: 'app.example.com', kind: 'ordinaryPage' },
+      signal: new AbortController().signal,
+      db,
+      configStore,
+      workspace,
+      providers: {
+        streamChat: async function* () {
+          yield {
+            type: 'tool_call' as const,
+            call: { id: 'call_bad', name: 'type', arguments: {}, rawArgumentsJson: '{"text":"hunter2",' }
+          };
+          yield { type: 'done' as const };
+        }
+      } as unknown as ProviderRegistry,
+      sites,
+      toolRegistry: registry,
+      askConfirmation: async () => true,
+      recordAudit: async () => {},
+      broadcast: async () => {},
+      collectKnownSecrets: () => [],
+      collectKnownCookies: async () => []
+    });
+    expect(JSON.stringify(result.exportTrace.turns)).not.toContain('hunter2');
+    expect(JSON.stringify(result.steps)).not.toContain('hunter2');
+  });
+
   it('withholds the text of type calls skipped at the step limit from the export', async () => {
     const result = await runTypeCalls({ maxSteps: 1 });
     const turns = JSON.stringify(result.exportTrace.turns);
