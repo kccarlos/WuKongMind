@@ -31,8 +31,14 @@
     "service_worker": "src/background/background.ts",
     "type": "module"
   },
+  "commands": {
+    "open-side-panel": {
+      "description": "__MSG_commandOpenPanel__"
+    }
+  },
   "permissions": [
     "sidePanel",
+    "contextMenus",
     "storage",
     "alarms",
     "scripting",

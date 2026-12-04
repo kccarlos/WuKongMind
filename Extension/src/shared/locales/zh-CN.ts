@@ -504,6 +504,19 @@ export const zhCN = {
   'onboarding.openSidePanelError': '无法从此标签页直接打开侧边栏。请点击工具栏中的 WukongMind 图标打开。',
   'onboarding.acceptedStatus': '已同意使用条款第 1 版，现在可以打开侧边栏。',
 
+  // Desktop entry points (context menu, keyboard shortcut)
+  'entry.menu.ask': '问 WukongMind',
+  'entry.menu.explain': '解释',
+  'entry.menu.summarize': '总结',
+  'entry.menu.translate': '翻译',
+  'entry.menu.summarizeLink': '总结此链接',
+  'entry.prompt.explain': '解释这段内容：',
+  'entry.prompt.summarize': '总结这段内容：',
+  'entry.prompt.translate': '把这段内容翻译成我的阅读语言：',
+  'entry.prompt.summarizeLink': '总结此链接：{url}',
+  'entry.shortcutHint': '用键盘打开 WukongMind：在 Chrome 中设置快捷键。',
+  'entry.shortcutAction': '设置键盘快捷键',
+
   // Mic Permission
   'micPermission.title': '麦克风权限 — WukongMind',
   'micPermission.heading': '麦克风权限',

@@ -11,6 +11,7 @@ const privacyDoc = readFileSync(resolve(ROOT, 'PRIVACY.md'), 'utf8');
 
 const EXPECTED_PERMISSIONS = [
   'alarms',
+  'contextMenus',
   'declarativeNetRequestWithHostAccess',
   'notifications',
   'scripting',
@@ -138,7 +139,7 @@ describe('_locales CWS compliance', () => {
 
   it('maintains identical keys across en, zh_CN, and zh_TW with CWS length limits and no exclamation marks', () => {
     const enKeys = Object.keys(loaded.en).sort();
-    expect(enKeys).toEqual(['actionTitle', 'extDescription', 'extName']);
+    expect(enKeys).toEqual(['actionTitle', 'commandOpenPanel', 'extDescription', 'extName']);
     for (const loc of locales) {
       expect(Object.keys(loaded[loc]).sort()).toEqual(enKeys);
       for (const key of enKeys) {

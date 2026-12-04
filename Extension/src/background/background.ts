@@ -1,5 +1,5 @@
 // MV3 Service Worker entrypoint.
-// - Registers all 10 Chrome event listeners synchronously at top level (no await before registration).
+// - Registers all 12 Chrome event listeners (incl. context menu and keyboard command) synchronously at top level (no await before registration).
 // - Configures Side Panel with exact `openPanelOnActionClick: true` (chrome-extensions Skill Rule 2).
 // - Keeps local-model DNR rule synchronized on boot, install, startup, permission changes, and local secret changes.
 // - Opens onboarding page ONLY on fresh install when onboarding has not been completed.
@@ -52,6 +52,7 @@ import {
   syncLocalModelDnrRule
 } from './dnr-headers';
 import { clearDnrRedirectSessionRules } from './dnr-redirect-guard';
+import { createEntryMenus, type EntryPointsChromeLike, registerEntryPoints } from './entry-points';
 import { TASK_WAKE_ALARM } from './job-queue';
 import { type M4ExtensionsHandle, registerM4Extensions, type TaskM4ContextEnrichment } from './m4-wiring';
 import { broadcast as defaultBroadcast, createMessageRouter, type RuntimeMessageListener } from './message-router';
@@ -185,7 +186,10 @@ export interface BackgroundChromeLike {
   };
   sidePanel?: {
     setPanelBehavior?: (behavior: chrome.sidePanel.PanelBehavior) => Promise<void>;
+    open?: (options: { tabId?: number; windowId?: number }) => Promise<void>;
   };
+  contextMenus?: EntryPointsChromeLike['contextMenus'];
+  commands?: EntryPointsChromeLike['commands'];
   permissions?: PermissionsApiLike & {
     onAdded?: { addListener: (cb: () => void) => void };
     onRemoved?: { addListener: (cb: () => void) => void };
@@ -1484,9 +1488,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     ...m5.messageRoutes
   });
 
-  // Register all 10 Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
+  // Register all 12 Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
   api?.runtime?.onInstalled?.addListener(details => {
     void handleInstalled(details);
+    void createEntryMenus(api);
   });
   api?.runtime?.onStartup?.addListener(() => {
     void handleStartup();
@@ -1510,6 +1515,9 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     void handleNotificationClicked(notificationId);
   });
   api?.runtime?.onUserScriptMessage?.addListener(handleUserScriptMessage);
+  if (api) {
+    registerEntryPoints(api);
+  }
   api?.tabs?.onRemoved?.addListener(tabId => {
     m4Handle.scriptManager.retireTabMenuCommands(tabId);
   });
