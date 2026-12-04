@@ -10,6 +10,7 @@ import {
   yourStepOf,
   yourStepWords
 } from '../shared/tools/action-class';
+import { cleanLabelText } from '../shared/tools/clean-label-text';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -1630,6 +1631,73 @@ export function describeClickTarget(el: Element): string {
   return judgedText(parts.join(' '));
 }
 
+// What the user sees on an Ask card: the element's role and short accessible name. The classifier string (describeClickTarget
+// and friends) is a safety check and never shown; this is built separately, so no reversed copy or JSON can reach the card.
+const LABEL_LIMIT = 60;
+const INPUT_ROLES: Record<string, string> = {
+  checkbox: 'checkbox',
+  radio: 'radio',
+  button: 'button',
+  submit: 'button',
+  reset: 'button',
+  image: 'button'
+};
+
+function labelRole(el: Element): string {
+  const explicit = el.getAttribute('role')?.trim().split(/\s+/)[0] ?? '';
+  const tag = el.localName;
+  if (['button', 'link', 'textbox', 'checkbox', 'radio', 'combobox'].includes(explicit)) return explicit;
+  if (tag === 'button') return 'button';
+  if (tag === 'a') return 'link';
+  if (tag === 'select') return 'combobox';
+  if (tag === 'textarea') return 'textbox';
+  if (tag === 'input') return INPUT_ROLES[(el as HTMLInputElement).type] ?? 'textbox';
+  return 'element';
+}
+
+export function describeLabel(el: Element): { role: string; name?: string; alias?: string; unseen?: true; secret?: true } {
+  const role = labelRole(el);
+  const doc = el.ownerDocument;
+  const win = doc.defaultView;
+  // Only what the user can see counts as drawn: the element's own text, or a field's <label>.
+  const seen = (node: Element | null | undefined): string =>
+    cleanLabelText(node ? extractVisibleText(node, win, LABEL_LIMIT * 4) : '', LABEL_LIMIT) ?? '';
+  // An icon or emoji alone is not a name; the accessible name then says what it is.
+  const onlyIfWords = (text: string): string => (/[\p{L}\p{N}]/u.test(text) ? text : '');
+  const field = el as HTMLInputElement;
+  const isField = ['input', 'textarea', 'select'].includes(el.localName);
+  const aria = (name: string): string => cleanLabelText(el.getAttribute(name), LABEL_LIMIT) ?? '';
+  // A field's <label> or, when empty, its placeholder is drawn on the page; so is an element's own text.
+  const drawn = isField
+    ? (Array.from(field.labels ?? [], label => seen(label)).find(Boolean) ?? aria('placeholder'))
+    : onlyIfWords(seen(el));
+  const byIds = (el.getAttribute('aria-labelledby') ?? '')
+    .split(/\s+/)
+    .map(id => seen(doc.getElementById(id)))
+    .filter(Boolean)
+    .join(' ');
+  const accessible = byIds || aria('aria-label');
+  const fallback = [
+    el.localName === 'input' && role === 'button' ? (cleanLabelText(field.value, LABEL_LIMIT) ?? '') : '',
+    aria('alt'),
+    aria('title'),
+    aria('placeholder')
+  ].find(Boolean);
+  const name = drawn || accessible || fallback || '';
+  // The page may name an element one thing and draw another: the card shows what is drawn and, beside it, the other name.
+  const alias = drawn && onlyIfWords(accessible) && accessible.toLowerCase() !== drawn.toLowerCase() ? accessible : '';
+  // A password or one-time-code field: the card masks what is typed into it.
+  // Nothing is drawn: the name is only what the page says, and the card must not pass it off as on screen.
+  const unseen = !drawn && name;
+  return {
+    role,
+    ...(name ? { name } : {}),
+    ...(alias ? { alias } : {}),
+    ...(unseen ? { unseen: true as const } : {}),
+    ...(isSensitiveField(el) ? { secret: true as const } : {})
+  };
+}
+
 // One animation frame; a hidden tab runs none, so a short timer stands in.
 function nextFrame(win: Window | null): Promise<void> {
   return new Promise(resolve => {
@@ -2046,20 +2114,35 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   if (el !== doc.body && el !== doc.documentElement) {
     outlineTarget(el, doc);
   }
-  const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
-  const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
-  if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
-  // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
-  const now = planned && proceed ? implicitSubmission(el) : null;
-  const same = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
-  // A keydown handler that pointed the form somewhere else is judged again: a checkout, consent or sign-in page is the user's.
-  const moved = same && destination(same) !== plannedTo && yourStepOf('press_key', { key }, { pageUrl: '', target: destination(same) });
-  const implicit = moved ? null : same;
-  implicit?.form.requestSubmit(implicit.submitter);
-  el.dispatchEvent(new KeyboardEvent('keyup', init));
-  const url = String(doc.defaultView?.location?.href ?? doc.URL);
+  // Watched like a click: Escape closing a dialog, or Enter submitting a form, shows as a reaction in the receipt.
+  let events: string[] = [];
+  let moved: unknown;
+  let submitted = false;
+  const receipt = await watchReaction(el, doc, {}, () => {
+    const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
+    events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
+    if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
+    // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
+    const now = planned && proceed ? implicitSubmission(el) : null;
+    const same = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
+    // A keydown handler that pointed the form somewhere else is judged again: a checkout, consent or sign-in page is the user's.
+    moved = same && destination(same) !== plannedTo && yourStepOf('press_key', { key }, { pageUrl: '', target: destination(same) });
+    const implicit = moved ? null : same;
+    implicit?.form.requestSubmit(implicit.submitter);
+    submitted = Boolean(implicit);
+    el.dispatchEvent(new KeyboardEvent('keyup', init));
+    return doc.activeElement;
+  });
   const notSubmitted = 'keydown pointed the form at a checkout, consent or sign-in page; the user submits it.';
-  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), ...(moved ? { notSubmitted } : {}), url };
+  return {
+    events,
+    key,
+    tag: el.tagName.toLowerCase(),
+    submitted,
+    ...(moved ? { notSubmitted } : {}),
+    reacted: receipt.reacted,
+    url: receipt.url
+  };
 }
 
 function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
@@ -3491,6 +3574,19 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     }
     const el = ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc);
     return describeKeyTarget(el, submit);
+  },
+  // The HTTP status of the document's own load (Navigation Timing); null when the browser does not say, or when a hash
+  // or pushState navigation moved the page on from the URL that load was for.
+  'pageBridge.navStatus': (_payload, doc) => {
+    const view = doc.defaultView;
+    const entry = view?.performance?.getEntriesByType?.('navigation')?.[0] as { name?: string; responseStatus?: number } | undefined;
+    const current = entry?.name === String(view?.location?.href);
+    return current && typeof entry?.responseStatus === 'number' && entry.responseStatus > 0 ? entry.responseStatus : null;
+  },
+  'pageBridge.labelRef': (payload, doc) => {
+    const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
+    // press_key without a ref acts on whatever is focused when it runs: say so, not what is focused now.
+    return ref === undefined ? { role: 'focus' } : describeLabel(resolveRef(ref, String(scope ?? ''), doc));
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),

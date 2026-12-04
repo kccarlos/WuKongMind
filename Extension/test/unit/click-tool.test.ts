@@ -48,6 +48,8 @@ function setup(options: Setup = {}) {
         };
       case 'pageBridge.describeRef':
         return { success: true, data: options.target ?? 'button Save draft' };
+      case 'pageBridge.labelRef':
+        return { success: true, data: { role: 'button', name: 'Save draft' } };
       case 'pageBridge.click':
         clickSent = true;
         if (options.clickThrows) {
@@ -273,7 +275,9 @@ describe('click tool', () => {
       const res = await t.clickRef();
       expect(t.ask).toHaveBeenCalledTimes(1);
       expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', toolName: 'click' });
-      expect(t.ask.mock.calls[0]?.[0].detail).toContain('Page element: button Save draft');
+      // The card is built from the verb and a short label, not the classifier string (ask-card-text.test.ts).
+      expect(t.ask.mock.calls[0]?.[0].action).toEqual({ verb: 'click', role: 'button', name: 'Save draft' });
+      expect(t.ask.mock.calls[0]?.[0].detail).not.toContain('Page element');
       const long = setup({ mode: 'ask', approve: false, target: `button ${'x'.repeat(2000)} Pay` });
       await long.readInteractive();
       await long.clickRef();
