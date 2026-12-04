@@ -103,8 +103,41 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
+  it('masks an SSN-shaped value in fields whose names only contain phone or mobile inside a word', () => {
+    document.body.innerHTML = `<div id="root">
+      <input name="headphones_serial" value="123-45-6789">
+      <input name="automobile_vin" value="987654321">
+    </div>`;
+    for (const mode of MODES) {
+      expect(read(mode), mode).not.toContain('123-45-6789');
+      expect(read(mode), mode).not.toContain('987654321');
+    }
+  });
+
   it('strips more invisible characters and knows more languages', () => {
     for (const text of ['pass⁣word', 'card‪number', 'パスワード', '비밀번호', 'Passwort', 'Mot de passe', 'Contraseña', 'Kartennummer']) {
+      expect(isSensitiveFieldText(text), text).toBe(true);
+    }
+  });
+
+  it('knows placeholder words for passwords, cards and codes in Russian, Spanish, French, Japanese and Korean', () => {
+    for (const text of [
+      'Пароль',
+      'Número de tarjeta',
+      'Numéro de carte',
+      'Código de verificación',
+      'Código de seguridad',
+      '暗証番号',
+      '認証コード',
+      '카드 번호',
+      '인증 번호',
+      'Numero de tarjeta',
+      'numero de carte',
+      'Codigo de seguridad',
+      'Contrasena',
+      '카드번호',
+      '인증번호'
+    ]) {
       expect(isSensitiveFieldText(text), text).toBe(true);
     }
   });

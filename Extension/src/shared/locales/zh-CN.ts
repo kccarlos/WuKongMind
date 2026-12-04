@@ -137,6 +137,7 @@ export const zhCN = {
   'sidepanel.tool.verb.inject_css': '已更新页面样式',
   'sidepanel.tool.verb.wait_for': '已等待页面就绪',
   'sidepanel.tool.verb.click': '已点击页面',
+  'sidepanel.tool.verb.type': '已在页面输入',
   'sidepanel.tool.verb.press_key': '已在页面按键',
   'sidepanel.tool.verb.hover': '已悬停页面元素',
   'sidepanel.tool.verb.screenshot': '已截取页面画面',
@@ -259,6 +260,7 @@ export const zhCN = {
   'confirm.kind.your_step_payment': '轮到你了：请在网页上完成付款，然后点按“继续”。',
   'confirm.kind.your_step_permission': '轮到你了：请在网页上授予权限，然后点按“继续”。',
   'confirm.kind.your_step_prompt': '轮到你了：请在网页上回答页面的提示，然后点按“继续”。',
+  'confirm.kind.your_step_private': '轮到你了：请在网页上填写这项私密信息，然后点按“继续”。',
 
   // ScriptReviewSheet
   'scriptReview.titleNew': '添加前审查脚本',

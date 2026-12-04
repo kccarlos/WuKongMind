@@ -16,7 +16,7 @@ export interface ToolActionContext {
   readonly readBeyondPage?: boolean;
   /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
   readonly liveUrls?: readonly string[];
-  /** For click and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
+  /** For click, type and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
   readonly target?: string;
 }
 
@@ -65,13 +65,18 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 const SENSITIVE_FIELD_WORDS =
   '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
 );
 
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
 // through one regex test, joined by a newline that no pattern crosses.
 export function isSensitiveFieldText(text: string): boolean {
-  const clean = text.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
+  // Latin accents are dropped (número, contraseña), as the target description drops them; Hangul and kana recompose.
+  const clean = text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFKC')
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
   const split = clean.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
   const normalise = (variant: string) =>
     variant
@@ -311,6 +316,26 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
   return isRead && !context.readBeyondPage && sameSite(url, context.pageUrl) ? 'read' : 'write';
 }
 
+// The target as click, press_key and type judge it: Hangul recomposed, fillers as blanks, zero-widths dropped, and the
+// raw text plus a copy with look-alike letters folded to Latin (only in words with a Latin letter or only look-alikes).
+function judgedTarget(text: string): string {
+  const raw = text
+    .normalize('NFKC')
+    .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  return `${raw} ${raw
+    .split(/([\s\p{P}]+)/u)
+    .map(foldLookalikes)
+    .join('')}`;
+}
+
+// What a button, link or form in `target` would do: pay, consent, or lead to a checkout, consent or sign-in page.
+function triggerStep(target: string): YourStepKind | undefined {
+  const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
+  const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
+  return button ?? (LOGIN_URL.test(target) ? 'password' : undefined);
+}
+
 function urlStep(text: string): YourStepKind | undefined {
   return PAYMENT_URL.test(text) ? 'payment' : CONSENT_URL.test(text) ? 'permission' : undefined;
 }
@@ -359,24 +384,17 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
   // press_key: the focused element, plus the form Enter would submit (its fields and submit button).
   if (toolName === 'click' || toolName === 'press_key') {
-    // NFKC recomposes Hangul the page bridge decomposed (NFKD). Look-alike letters are folded to Latin only in words
-    // that contain a Latin letter or are made only of look-alikes, so real Cyrillic or Greek words stay themselves; the
-    // raw text is judged too.
-    // Hangul fillers draw as a blank and so separate words; other default-ignorables (zero-width) draw nothing.
-    const raw = (context.target ?? '')
-      .normalize('NFKC')
-      .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
-      .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
-    const target = `${raw} ${raw
-      .split(/([\s\p{P}]+)/u)
-      .map(foldLookalikes)
-      .join('')}`;
+    const target = judgedTarget(context.target ?? '');
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
-    const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
-    const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
-    // A link or form leading to a checkout, consent or sign-in page is judged like that page.
-    const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
-    return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
+    return field ?? triggerStep(target) ?? pageStep ?? (onSignIn ? 'password' : undefined);
+  }
+  // Typing: private fields (the same signals that mask read_page values, judged on the field's own description), and a
+  // submit to a checkout, consent or sign-in form, are the user's step; any write on those pages too.
+  if (toolName === 'type') {
+    const target = judgedTarget(context.target ?? '');
+    const field = isSensitiveFieldText(target) ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
+    const submit = args.submit === true ? triggerStep(target) : undefined;
+    return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   if (toolName === 'hover') {
     return pageStep ?? (onSignIn ? 'password' : undefined);
