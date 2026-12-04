@@ -131,6 +131,17 @@ describe('select_option on a ref', () => {
     expect(el.value).toBe('1024');
   });
 
+  it('saved cards that look the same once masked are the user’s step, so the model stops retrying', async () => {
+    document.body.innerHTML =
+      '<select id="s" name="s"><option value="a">Visa ending 4242</option><option value="b">Visa ending 1111</option></select>';
+    const prepared = await prepare('#s');
+    const reply = await select(prepared, 'Visa ending ••••');
+    expect(reply).toMatchObject({ success: false, code: 'AMBIGUOUS_OPTION' });
+    expect((reply as { error: string }).error).toContain('user’s step');
+    expect((reply as { error: string }).error).not.toMatch(/4242|1111/);
+    expect((prepared.el as HTMLSelectElement).value).toBe('a');
+  });
+
   it('never matches a hidden duplicate, skips a disabled one, and refuses visible duplicates with different values', async () => {
     document.body.innerHTML = [
       '<select id="a" name="a"><option value="premium" hidden>Free</option><option value="free">Free</option></select>',

@@ -110,6 +110,49 @@ describe('read_page interactive mode: labels and options', () => {
     }
   });
 
+  it('masks digit groups joined by no-break, thin or zero-width spaces, in options, values and option aria-labels', () => {
+    document.body.innerHTML = `
+      <select id="ws" name="ws">
+        <option value="v1">Visa 4242\u00a04242\u00a04242\u00a04242</option>
+        <option value="4111\u200b1111\u200b1111\u200b1111">Saved card</option>
+        <option value="p">Call +1\u2009415\u2009555\u20092671</option>
+      </select>
+      <div id="lb" role="listbox" aria-label="Pay with">
+        <div id="o1" role="option" aria-label="5555\u00a04444\u00a03333\u00a01111">Card</div>
+        <div id="o2" role="option" aria-label="6011\u200b0009\u200b9013\u200b9424">Other</div>
+      </div>`.replace(/\\u([0-9a-f]{4})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+    const content = interactive();
+    for (const secret of ['4242', '4111', '1111', '2671', '5555', '6011', '9424']) {
+      expect(content).not.toContain(secret);
+    }
+  });
+
+  it('masks Arabic-Indic digits, "...4242" and "ending with 4242", and keeps dates, sizes and prices readable', () => {
+    document.body.innerHTML = `<select id="more" name="more">
+      <option value="a">\u0664\u0662\u0664\u0662 \u0664\u0662\u0664\u0662 \u0664\u0662\u0664\u0662 \u0664\u0662\u0664\u0662</option>
+      <option value="b">Visa ending \u0667\u0668\u0669\u0660</option>
+      <option value="c">Card ...7781</option>
+      <option value="d">Card ending with 3005</option>
+      <option value="e">24.12.2026</option>
+      <option value="f">RAM 2048 4096</option>
+      <option value="g">1 299 000 Ft</option></select>`.replace(/\\u([0-9a-f]{4})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+    const line = lineOf(interactive(), 'id="more"');
+    for (const secret of ['\u0664\u0662\u0664\u0662', '\u0667\u0668\u0669\u0660', '7781', '3005']) {
+      expect(line).not.toContain(secret);
+    }
+    for (const kept of ['"24.12.2026"', '"RAM 2048 4096"', '"1 299 000 Ft"', '"Card ...••••"', '"Card ending with ••••"']) {
+      expect(line).toContain(kept);
+    }
+  });
+
+  it('masks every attribute of a choice line, its id and name included', () => {
+    document.body.innerHTML =
+      '<div role="listbox" aria-label="Accounts"><div role="option" id="acct-ada@example.com" name="4242 4242 4242 4242">Ada</div></div>';
+    const content = interactive();
+    expect(content).not.toContain('ada@example.com');
+    expect(content).not.toContain('4242');
+  });
+
   it('masks personal data on listbox option lines, in their text and aria-label', () => {
     document.body.innerHTML = `<div id="pay" role="listbox" aria-label="Pay with">
       <div id="o1" role="option">Visa 4242 4242 4242 4242</div>
