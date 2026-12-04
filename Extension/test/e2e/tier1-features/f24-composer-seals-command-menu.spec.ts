@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
 import { askAndWaitForDone, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
-import { sidepanelLocators } from '../helpers/selectors';
+import { goldRingLocator, sidepanelLocators } from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -105,6 +105,57 @@ test.describe('F24 — Composer seals and the / command menu', () => {
       suite.ai.enqueueTurn({ textChunks: ['Answer from the new model.'] });
       await askAndWaitForDone(sp, 'Which model?');
       expect(JSON.stringify(suite.ai.requests.at(-1))).toContain('"model":"gpt-4o"');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F24-03: "/" opens the command menu; typing filters, ArrowDown+Enter runs the second item, Esc closes it while a run continues', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+      const menu = sp.getByTestId('command-menu');
+      const items = menu.getByTestId('command-menu-item');
+
+      await expect(menu).toBeHidden();
+      await ui.composerInput.click();
+      await sp.keyboard.type('/');
+      await expect(menu).toBeVisible();
+      await expect(menu).toHaveAttribute('role', 'listbox');
+      await expect(items.first()).toHaveAttribute('role', 'option');
+      const labels = (await items.allTextContents()).map(label => label.trim());
+      expect(labels).toEqual(expect.arrayContaining(['Summarize this page', 'Hide distractions', 'Make this page dark', 'Read aloud']));
+      await expect(ui.composerInput).toHaveAttribute('aria-activedescendant', (await items.first().getAttribute('id')) ?? 'missing');
+
+      await sp.keyboard.type('dark');
+      await expect(items).toHaveText(['Make this page dark']);
+      for (let i = 0; i < 4; i += 1) {
+        await sp.keyboard.press('Backspace');
+      }
+      await expect(items).toHaveCount(labels.length);
+
+      await sp.keyboard.press('ArrowDown');
+      await expect(items.nth(1)).toHaveAttribute('aria-selected', 'true');
+      await expect(ui.composerInput).toHaveAttribute('aria-activedescendant', (await items.nth(1).getAttribute('id')) ?? 'missing');
+      suite.ai.enqueueTurn({ textChunks: Array.from({ length: 40 }, (_, idx) => `Slow segment ${idx}. `), chunkDelayMs: 500 });
+      await sp.keyboard.press('Enter');
+      await expect(menu).toBeHidden();
+      await expect(goldRingLocator(sp, 'working')).toBeVisible({ timeout: 10_000 });
+      await expect(ui.composerInput).toHaveValue('');
+      await expect.poll(() => suite.ai.requests.length).toBe(1);
+      expect(JSON.stringify(suite.ai.requests[0])).toContain(labels[1] ?? 'missing');
+
+      await ui.composerInput.click();
+      await sp.keyboard.type('/');
+      await expect(menu).toBeVisible();
+      await sp.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(ui.composerStop).toBeVisible();
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

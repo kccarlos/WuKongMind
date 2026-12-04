@@ -644,6 +644,7 @@
   .wk-composer-form {
     display: flex;
     flex-wrap: wrap;
+    anchor-name: --wk-composer;
     align-items: flex-end;
     gap: var(--space-1);
     padding: var(--space-1);
@@ -745,10 +746,43 @@
     max-inline-size: calc(100vw - 24px);
   }
 
+  .wk-model-popover .wk-btn {
+    justify-content: flex-start;
+  }
+
+  .wk-model-popover [aria-current="true"] {
+    font-weight: 600;
+    background-color: var(--surface-raised);
+  }
+
   .wk-model-popover:popover-open {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
+  }
+
+  /* The / command menu sits above the composer box, as wide as it. */
+  .wk-command-menu {
+    position-anchor: --wk-composer;
+    position-area: block-start;
+    inline-size: anchor-size(inline);
+    max-block-size: 50vh;
+    overflow-y: auto;
+    margin-block-end: var(--space-1);
+    padding: var(--space-1);
+  }
+
+  .wk-command-menu-item {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+
+  .wk-command-menu-item:hover,
+  .wk-command-menu-item[aria-selected="true"] {
+    background-color: var(--surface-raised);
+    outline: var(--hairline-width) solid var(--border-strong);
   }
 
   .wk-composer-send-btn[hidden],
