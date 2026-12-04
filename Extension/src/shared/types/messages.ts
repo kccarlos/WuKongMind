@@ -328,6 +328,7 @@ export type PageBridgeAction =
   | 'pageBridge.highlightCitation'
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
+  | 'pageBridge.labelRef'
   | 'pageBridge.click'
   | 'pageBridge.type'
   | 'pageBridge.selectOption'
@@ -350,6 +351,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
   | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean; type?: boolean } }
+  | { action: 'pageBridge.labelRef'; payload: { ref?: unknown; scope?: string } }
   | { action: 'pageBridge.click'; payload: ClickRequest }
   | { action: 'pageBridge.type'; payload: TypeRequest }
   | { action: 'pageBridge.selectOption'; payload: SelectOptionRequest }

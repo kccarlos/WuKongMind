@@ -131,6 +131,19 @@ const STATES = {
     await sp.getByTestId('your-step-card').waitFor({ state: 'visible', timeout: 25_000 });
     await pause(900);
     await shot(sp);
+  },
+  // Ask mode on a form field: the card says "Type “…” into “Display name”", not the tool name or raw JSON.
+  async 'ask-card'({ sp, shot }) {
+    suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read3', name: 'read_page', arguments: { mode: 'interactive' } }] });
+    suite.ai.enqueueTurn({ textChunks: ['Read the form.'] });
+    await askInSidePanel(sp, 'What can I fill in?');
+    await sp.locator('[data-testid="gold-ring"][data-state="done"]').waitFor({ timeout: 25_000 });
+    suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-type3', name: 'type', arguments: { ref: 1, text: 'Ada Lovelace' } }] });
+    suite.ai.enqueueTurn({ textChunks: ['Typed the name.'] });
+    await askInSidePanel(sp, 'Fill in my name');
+    await sp.getByTestId('confirmation-card').waitFor({ state: 'visible', timeout: 25_000 });
+    await pause(900);
+    await shot(sp);
   }
 };
 
@@ -233,9 +246,12 @@ try {
             });
             await STATES[state]({ sp, shot: take });
           } else {
-            const tab = await harness.openTargetTab(suite.web.url(state === 'agent-your-step' ? '/login' : '/article'), {
-              waitUntil: 'load'
-            });
+            const tab = await harness.openTargetTab(
+              suite.web.url(state === 'agent-your-step' ? '/login' : state === 'ask-card' ? '/type-lab' : '/article'),
+              {
+                waitUntil: 'load'
+              }
+            );
             const sp = await harness.openSidePanel(tab.tabId, { theme: scheme, viewport });
             await STATES[state]({ sp, shot: take });
           }
