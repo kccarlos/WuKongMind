@@ -286,6 +286,38 @@ describe('press_key Enter: the real description feeds Your step', () => {
     }
   });
 
+  it('includes controls linked to the form from outside it, such as its submitter', () => {
+    document.body.innerHTML =
+      '<form id="f" action="/x"><input id="q" name="q"></form><button form="f" formaction="/pay/confirm">Pay now</button>'
+      + '<form id="g" action="/y"><input id="r" name="r"><button>Next</button></form><input form="g" autocomplete="cc-number" aria-label="Number">';
+    expect(judge(document.getElementById('q') as Element, true)).toBe('yourStep');
+    expect(judge(document.getElementById('r') as Element, true)).toBe('yourStep');
+  });
+
+  it('without a form, does not climb into a header or take buttons before the field', () => {
+    document.body.innerHTML =
+      '<header><div><input id="search" type="search" aria-label="Search"></div><nav><button>Subscribe</button></nav></header>'
+      + '<section><h2>General</h2><button>Subscribe</button><div><textarea id="chat" aria-label="Message"></textarea></div></section>';
+    expect(judge(document.getElementById('search') as Element, true)).toBe('write');
+    expect(judge(document.getElementById('chat') as Element, true)).toBe('write');
+  });
+
+  it('stays within 64 KB on normal pages: long selects in a form, and a field among many cards', () => {
+    const options = Array.from({ length: 250 }, (_, i) => `<option>Country number ${i} with a long name</option>`).join('');
+    const cards = Array.from({ length: 400 }, (_, i) => `<div role="button">Card ${i} ${'text '.repeat(20)}</div>`).join('');
+    document.body.innerHTML =
+      `<form action="/search"><input id="q" aria-label="Search"><select>${options}</select><select>${options}</select><select>${options}</select><button>Search</button></form>`
+      + `<div id="root"><aside><div><input id="side" aria-label="Filter"></div></aside><main>${cards}</main></div>`;
+    expect(judge(document.getElementById('q') as Element, true)).toBe('write');
+    expect(judge(document.getElementById('side') as Element, true)).toBe('write');
+  });
+
+  it('ignores contenteditable="false" nodes in the form', () => {
+    document.body.innerHTML =
+      '<form><input id="q" aria-label="Search"><div contenteditable="false" aria-label="password hint"></div><button>Go</button></form>';
+    expect(judge(document.getElementById('q') as Element, true)).toBe('write');
+  });
+
   it('a plain search form stays a write', () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');

@@ -119,6 +119,7 @@ describe('press_key tool', () => {
     const t = setup();
     await t.call('press_key', { key: 'Enter', modifiers: ['ctrl'] });
     expect(t.actions('pageBridge.describeRef')[0]?.payload).toEqual({ submit: true });
+    expect(t.actions('pageBridge.pressKey')[0]?.payload).toEqual({ key: 'Enter', modifiers: ['ctrl'], target: 'input email' });
   });
 
   it('reports a typed bridge error wrapped as untrusted page content', async () => {
@@ -195,7 +196,7 @@ describe('hover tool', () => {
     const t = setup({ bridgeError: { error: 'boom', code: 'internalError' } });
     await t.readInteractive();
     const res = await t.call('hover', { ref: 1 });
-    expect(res.result.summary).toBe('Hovered failed');
+    expect(res.result.summary).toBe('Hover failed');
   });
 
   it.each([

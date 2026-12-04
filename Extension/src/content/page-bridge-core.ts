@@ -1547,20 +1547,39 @@ function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: H
   return submitter ? { form, submitter } : { form };
 }
 
-// Controls a page's Enter handler may submit: the owner form's, or the nearest ancestor's that has a button.
-const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [contenteditable]';
+// Controls a page's Enter handler may submit: the form's (form.elements includes those linked by form="id"), or
+// without a form those after the field in its container, at most 3 levels up and never into a header, nav or footer.
+const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [contenteditable]:not([contenteditable=false])';
 
-/** The focused element as Your step judges a key press; for Enter, also every control it may submit. Never cut. */
+const SCOPE_ATTRS = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'formaction', 'value'];
+
+// A scope control as Your step needs it: security attributes first, then a short text; no styles, never all options.
+function describeScopeControl(c: Element): string {
+  const attrs = SCOPE_ATTRS.map(name => c.getAttribute(name) ?? '');
+  const labels = Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
+  const text = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? c.textContent : '');
+  return collapseSpaces([c.tagName.toLowerCase(), ...attrs, ...labels, (text ?? '').slice(0, 200)].join(' '));
+}
+
+/** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
 export function describeKeyTarget(el: Element, submit: boolean): string {
-  if (el === el.ownerDocument.body || el === el.ownerDocument.documentElement) {
-    return el.tagName.toLowerCase();
+  const root = el === el.ownerDocument.body || el === el.ownerDocument.documentElement;
+  if (root || !submit) {
+    return root ? el.tagName.toLowerCase() : describeClickTarget(el);
   }
-  let scope: Element | null = submit ? ((el as HTMLInputElement).form ?? el.closest('form')) : null;
-  for (let node = el.parentElement; submit && !scope && node && node !== el.ownerDocument.body; node = node.parentElement) {
-    scope = node.querySelector('button, [role=button], input[type=submit]') ? node : null;
+  const form = (el as HTMLInputElement).form ?? el.closest('form');
+  let scope: Element[] = form ? [...Array.from(form.elements), ...Array.from(form.querySelectorAll(SUBMIT_SCOPE_CONTROLS))] : [];
+  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav, aside, footer'); up += 1) {
+    const after = Array.from(node.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(
+      c => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    scope = after.some(c => c.matches('button, [role=button], input[type=submit]')) ? after : scope;
+    node = scope.length ? null : node.parentElement;
   }
-  const controls = scope ? Array.from(scope.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(node => node !== el) : [];
-  const text = [el, ...controls].map(describeClickTarget).join(' ');
+  const submitter = implicitSubmission(el)?.submitter;
+  const others = [...new Set(scope)].filter(c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS));
+  const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
+  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl)].join(' ');
   if (text.length > CLICK_TEXT_LIMIT) {
     throw new PageBridgeError('NOT_TARGET', 'Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.');
   }
@@ -1574,6 +1593,7 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const submit = key === 'Enter';
   const describe = (node: Element): string => describeKeyTarget(node, submit);
   let el = doc.activeElement ?? doc.documentElement;
+  // Without a ref the focused element is judged and re-checked here, but has no visible or covered check.
   if (request.ref === undefined) {
     if (describe(el) !== request.target) {
       throw targetChanged('(focused element)', KEY_WORDS);
@@ -1595,13 +1615,8 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const implicit = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
   implicit?.form.requestSubmit(implicit.submitter);
   el.dispatchEvent(new KeyboardEvent('keyup', init));
-  return {
-    events,
-    key,
-    tag: el.tagName.toLowerCase(),
-    submitted: Boolean(implicit),
-    url: String(doc.defaultView?.location?.href ?? doc.URL)
-  };
+  const url = String(doc.defaultView?.location?.href ?? doc.URL);
+  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), url };
 }
 
 function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {

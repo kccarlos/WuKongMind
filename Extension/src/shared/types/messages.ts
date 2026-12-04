@@ -189,18 +189,10 @@ export interface TypeResult {
 }
 
 /** press_key: without a ref, the focused element. */
-export interface PressKeyRequest extends ClickRequest {
-  key?: unknown;
-  modifiers?: unknown;
-}
+export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
 
 /** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
-export interface PressKeyResult extends ClickResult {
-  events: string[];
-  key: string;
-  tag: string;
-  submitted: boolean;
-}
+export type PressKeyResult = ClickResult & { events: string[]; key: string; tag: string; submitted: boolean };
 
 export interface InjectCssRequest {
   id?: string;
