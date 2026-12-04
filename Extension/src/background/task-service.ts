@@ -2568,6 +2568,7 @@ export class TaskService {
         ...(result.answer ? { answer: result.answer } : {}),
         ...(safeError ? { error: safeError } : {}),
         ...(result.sources.length > 0 ? { sources: result.sources } : {}),
+        ...(result.nextSteps ? { nextSteps: result.nextSteps } : {}),
         updatedAt: finishedIso,
         finishedAt: finishedIso
       };

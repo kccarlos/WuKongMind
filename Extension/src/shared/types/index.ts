@@ -11,6 +11,7 @@ export type {
   ConfirmationKind,
   ConfirmationRequest,
   ConversationRecord,
+  NextStep,
   PageContext,
   PageContextKind,
   PageFeedbackReport,
