@@ -4,19 +4,23 @@ import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
 import { isSensitiveFieldText, yourStepOf } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
+  ClickExpect,
   ClickRequest,
   ClickResult,
   InjectCssRequest,
   InjectCssResult,
   NetworkLogEntry,
   NetworkLogQuery,
+  PageActionResult,
   PageBridgeAction,
   PageBridgeResponse,
+  PageReaction,
   PressKeyRequest,
   PressKeyResult,
   ReadPageMode,
   ReadPageRequest,
   ReadPageResult,
+  ReactionReceipt,
   TypeRequest,
   TypeResult,
   WaitForRequest,
@@ -1336,7 +1340,6 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
 }
 
 // Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a receipt.
-// shortcut: the receipt reports dispatch and the URL only; add whether the page reacted when A2b lands.
 type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
 type ClickPoint = { x: number; y: number };
 
@@ -1344,12 +1347,22 @@ const CLICK_TEXT_LIMIT = 65_536;
 // Elements a click activates or forwards; one above the ref on the composed path would receive the click instead.
 // Any a or area counts, so an SVG link (xlink:href) is caught too. Editable content has no activation behaviour.
 const ACTIVATING = 'a, area, button, input, select, textarea, summary, label';
+const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
+// A clip-path that leaves nothing: a zero circle or ellipse, or inset() whose top+bottom or left+right reach 100%.
+function clipsAll(clip = ''): boolean {
+  const inset = /^inset\(([^)]*)\)/.exec(clip)?.[1]?.split(/\s+round\s+/)[0] ?? '';
+  const [top = 0, right = top, bottom = top, left = right] = inset
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(v => (v.endsWith('%') ? Number.parseFloat(v) : 0));
+  return /^(circle|ellipse)\(\s*0(px|%)?[\s)]/.test(clip) || top + bottom >= 100 || left + right >= 100;
+}
 const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
 /**
  * The element as the Your step check judges it, whole: visible text, every text node (hidden too) and again without
- * text drawn invisibly (font-size 0, transparent, opacity 0), every ::marker, ::before and ::after, open shadow roots
+ * text drawn invisibly (a wide variant and a narrow one that skips only exact zeros), every ::marker, ::before and ::after, open shadow roots
  * and slotted nodes, joined with and without spaces and in reverse (word and character order), then labels, alt text,
  * the resolved destinations (href or SVG xlink:href, formaction, owner form action), type, name, autocomplete and the rest. Normalised (NFKD)
  * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
@@ -1364,6 +1377,7 @@ export function describeClickTarget(el: Element): string {
     value && URL.canParse(value, el.baseURI) ? new URL(value, el.baseURI).href : (value ?? '');
   const texts: string[] = [];
   const drawn: string[] = [];
+  const narrow: string[] = [];
   let size = 0;
   const pseudo = (node: Node, which: string): string => {
     const content = node.nodeType === 1 ? (win?.getComputedStyle(node as Element, which).content ?? '') : '';
@@ -1371,14 +1385,40 @@ export function describeClickTarget(el: Element): string {
   };
   const style = (node: Node): CSSStyleDeclaration | undefined =>
     (node.nodeType === 1 ? win?.getComputedStyle(node as Element) : undefined) ?? undefined;
-  const invisible = (s?: CSSStyleDeclaration): boolean =>
-    s?.fontSize === '0px' || s?.opacity === '0' || /^(transparent|rgba\(.*,\s*0\))$/.test(s?.color ?? '');
+  const alpha = (color = ''): number =>
+    color === 'transparent' ? 0 : Number(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(color)?.[1] ?? 1);
+  const layout = hasRealLayout(el.ownerDocument);
+  // Text surely drawn invisibly: under 1 px² on screen, or under an ancestor (up to el) with a clip-path that clips to
+  // nothing (clipsAll), a combined opacity under 0.1, or a text colour or fill under 0.1 alpha that no visible
+  // text-shadow draws (a transparent fill with background-clip: text over a background image is gradient text, shown).
+  const invisible = (text: Node): boolean => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(text);
+    const area = Array.from(range.getClientRects()).reduce((sum, r) => sum + r.width * r.height, 0);
+    let opacity = 1;
+    for (let node = text.parentElement; node; node = node === el ? null : node.parentElement) {
+      const s = style(node);
+      opacity *= Number(s?.opacity || 1);
+      const shadowed = [...(s?.textShadow ?? '').matchAll(/rgba?\([^)]*\)/g)].some(([color]) => alpha(color) >= 0.1);
+      const gradient = [s?.backgroundClip, s?.webkitBackgroundClip].includes('text') && (s?.backgroundImage ?? 'none') !== 'none';
+      const faded = !shadowed && (alpha(s?.color) < 0.1 || (!gradient && alpha(s?.webkitTextFillColor) < 0.1));
+      if (s?.fontSize === '0px' || clipsAll(s?.clipPath) || opacity < 0.1 || faded) {
+        return true;
+      }
+    }
+    return layout && area < 1;
+  };
   const walk = (node: Node): void => {
     const listStyle = style(node)?.listStyleType ?? '';
     const marker = `${pseudo(node, '::marker')}${/^["']/.test(listStyle) ? listStyle : ''}`;
     texts.push(node.nodeType === 3 ? (node.nodeValue ?? '') : `${marker}${pseudo(node, '::before')}`);
-    if (node.nodeType === 3 && node.parentElement && !invisible(style(node.parentElement))) {
+    if (node.nodeType === 3 && !invisible(node)) {
       drawn.push(node.nodeValue ?? '');
+    }
+    // The narrow variant skips only exact zeros, so a clip-path or gradient text (transparent fill) still reads as shown.
+    const own = node.nodeType === 3 && node.parentElement ? style(node.parentElement) : undefined;
+    if (node.nodeType === 3 && !(own?.fontSize === '0px' || own?.opacity === '0' || alpha(own?.color) === 0)) {
+      narrow.push(node.nodeValue ?? '');
     }
     size += texts[texts.length - 1]?.length ?? 0;
     if (size > CLICK_TEXT_LIMIT) {
@@ -1398,6 +1438,7 @@ export function describeClickTarget(el: Element): string {
     shown,
     texts.join(''),
     drawn.join(''),
+    narrow.join(''),
     shown.split(/\s+/).reverse().join(' '),
     [...shown].reverse().join(''),
     ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
@@ -1466,18 +1507,38 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   return point;
 }
 
-// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child).
-function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): void {
+const EDITABLE = '[contenteditable]:not([contenteditable="false"])';
+const FOCUSABLE = `a[href], area[href], button, input, select, textarea, summary, [tabindex], ${EDITABLE}`;
+
+// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child). The
+// press focuses the element, or its nearest focusable ancestor, as a real press does.
+function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: string): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   el.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
   if (el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }))) {
-    (el as HTMLElement).focus?.({ preventScroll: true });
+    ((el.matches(FOCUSABLE) ? el : (el.closest(`[tabindex], ${EDITABLE}`) ?? el)) as HTMLElement).focus?.({ preventScroll: true });
   }
+  const focused = el.ownerDocument.activeElement;
   el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
   el.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+  // A pointer handler may have changed what the click would do (a formaction or tracking href set on pointerdown):
+  // judged again first, and text grown past the limit counts as changed.
+  let same = false;
+  try {
+    same = describeClickTarget(el) === target;
+  } catch {
+    // Too long to judge now.
+  }
+  if (!same) {
+    throw new PageBridgeError(
+      'TARGET_CHANGED',
+      'The element changed while it was pressed: pointer events went out but the click was not sent. Read the page again and click again.'
+    );
+  }
   el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
+  return focused;
 }
 
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
@@ -1485,8 +1546,102 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   refuseOtherReceiver(el, CLICK_WORDS);
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
-  dispatchPointerSequence(el, checked);
-  return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
+  let changedDuringClick = true;
+  const receipt = await watchReaction(el, doc, request.expect, () => {
+    const focused = dispatchPointerSequence(el, checked, String(request.target));
+    // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
+    try {
+      changedDuringClick = describeClickTarget(el) !== request.target;
+    } catch {
+      // Too long to judge now: report it as changed.
+    }
+    return focused;
+  });
+  return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}) };
+}
+
+/**
+ * Runs `act` (which sends an action to `el` and returns the element focused by it) while watching the page: whether it
+ * reacted (navigation, a DOM change near `el` or new or removed elements, focus moving away) and, with `expect`,
+ * whether the expected result was reached. Any ref action can report this receipt.
+ */
+async function watchReaction(
+  el: Element,
+  doc: Document,
+  expect: ClickExpect = {},
+  act: () => Element | null
+): Promise<ReactionReceipt & { url: string }> {
+  const win = doc.defaultView;
+  const href = (): string => String(win?.location?.href ?? doc.URL);
+  const startUrl = href();
+  const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
+  // Nodes added or changed since the action: a toast at the end of a page too big to read whole is still found there.
+  const added: Node[] = [];
+  const shownText = (node: Node): string => {
+    const host = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    return host?.isConnected && !hasHiddenAncestorOrSelf(host, win) ? extractVisibleText(host, win, 200_000) : '';
+  };
+  // Each added subtree once: duplicates and nodes inside another added node are not read again.
+  const addedRoots = (): Node[] => {
+    const seen = new Set(added);
+    return [...seen].filter(node => {
+      for (let up = node.parentNode; up; up = up.parentNode) if (seen.has(up)) return false;
+      return true;
+    });
+  };
+  const missing = (): Array<keyof ClickExpect> => {
+    const text = doc.body ? extractVisibleText(doc.body, win, 200_000) : '';
+    const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
+    return [
+      ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
+      ...(expect.text_appears
+      && !text.includes(expect.text_appears)
+      && !addedRoots().some(node => shownText(node).includes(expect.text_appears ?? ''))
+        ? (['text_appears'] as const)
+        : []),
+      ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
+    ];
+  };
+  const reachedBefore = hasExpect && missing().length === 0;
+  // Changes next to the target and new or removed elements count; text ticks and attribute changes elsewhere do not.
+  const counts = (r: MutationRecord): boolean =>
+    Boolean(el.parentNode?.contains(r.target)) || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
+  let mutated = false;
+  const note = (records: MutationRecord[]): boolean => {
+    for (const r of records) {
+      added.push(...r.addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
+    }
+    return records.some(counts);
+  };
+  const observer = new MutationObserver(records => {
+    mutated = note(records) || mutated;
+  });
+  for (const target of [doc, ...collectOpenShadowRoots(doc)]) {
+    observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
+  }
+  try {
+    const focused = act();
+    const reacted = (): PageReaction => {
+      mutated = note(observer.takeRecords()) || mutated;
+      return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+    };
+    // Always wait up to half a second for a reaction, then up to 1.5 s in all for the expected result.
+    const start = Date.now();
+    while (Date.now() < start + 500 && reacted() === 'none') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    while (hasExpect && Date.now() < start + 1_500 && missing().length > 0) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const result = { reacted: reacted(), url: href() };
+    if (!hasExpect) {
+      return result;
+    }
+    const miss = missing();
+    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
+  } finally {
+    observer.disconnect();
+  }
 }
 
 // Words for an action's refusals: 'Click not sent … Nothing was clicked'.
@@ -1529,12 +1684,15 @@ function refuseOtherReceiver(el: Element, words: ActionWords): void {
   let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
   for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
     const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const closed = host instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(host) : null;
-    if (host && (closed ?? host.shadowRoot)) {
-      throw new PageBridgeError(
-        'NOT_TARGET',
-        `${words.noun} not sent: it is placed in a closed shadow root that cannot be checked. Nothing was ${words.past}.`
-      );
+    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
+    // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
+    // one, and body, div and span all can: every action is refused, by design.
+    const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
+    if (hosts) {
+      const why = findRoot
+        ? 'it is placed in a closed shadow root that cannot be checked'
+        : `this browser gives the extension no chrome.dom to check closed shadow roots, so every ${words.noun.toLowerCase()} is refused`;
+      throw new PageBridgeError('NOT_TARGET', `${words.noun} not sent: ${why}. Nothing was ${words.past}.`);
     }
     const label = node as HTMLLabelElement;
     const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
@@ -1681,8 +1839,7 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
   );
 }
 
-// Click's checks for typing, plus a writable field; with submit, judged with the form Enter would submit. The text goes
-// to the judged element itself, never to another one.
+// Click's checks plus a writable field; with submit, judged with the form Enter would submit. Text goes to this element.
 async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLElement> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc) as HTMLElement;
   if (!(isTextField(el) ? !el.readOnly : el.isContentEditable)) {
@@ -1696,8 +1853,9 @@ async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLEle
   return el;
 }
 
-// Watches for navigation, DOM changes and focus moving off `focused` from now on.
-function watchReaction(doc: Document) {
+// type's own watcher (navigation, DOM changes, focus moving off `focused`) that can forget an editor's own edits.
+// shortcut: separate from watchReaction, which cannot yet take an async action or ignore the edit itself; upgrade then.
+function watchTyping(doc: Document) {
   const win = doc.defaultView;
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
@@ -1732,11 +1890,8 @@ function inputEvent(type: 'beforeinput' | 'input', data: string): Event {
   return typeof InputEvent === 'function' ? new InputEvent(type, init) : new Event(type, init);
 }
 
-/**
- * Types into a text field or contenteditable ref once the click checks pass and it is writable. Inputs and textareas
- * get the value through the native setter (React and Vue then see the change); contenteditable gets a synthetic
- * beforeinput for editors that insert themselves, then execCommand('insertText'). Never types into a sensitive field.
- */
+// Types into a writable field after the click checks: the native value setter (React and Vue see it), or for an editor
+// a synthetic beforeinput, then execCommand('insertText'). Never into a sensitive field.
 export async function typeRef(request: TypeRequest, doc: Document = document): Promise<TypeResult> {
   const text = request.text;
   if (typeof text !== 'string') {
@@ -1749,7 +1904,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
       'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
     );
   }
-  const watch = watchReaction(doc);
+  const watch = watchTyping(doc);
   (el as HTMLElement).focus?.({ preventScroll: true });
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
@@ -1817,7 +1972,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
 
 /** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
 // shortcut: CSS :hover never matches synthetic events, only script-driven menus open. Upgrade with Precise input.
-export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<ClickResult> {
+export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<PageActionResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   const { x, y } = await actionableRef(el, request.ref, null, doc, { noun: 'Hover', past: 'hovered' }, describeClickTarget);
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;

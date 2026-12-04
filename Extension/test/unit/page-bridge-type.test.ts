@@ -80,11 +80,14 @@ describe('type on a ref', () => {
   beforeEach(() => {
     document.body.replaceChildren();
     resetPageBridgeState(document);
+    // Chrome gives content scripts chrome.dom.openOrClosedShadowRoot; press_key refuses every key without it.
+    vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot } });
   });
 
   afterEach(() => {
     resetPageBridgeState(document);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('sets the value through the native setter so a React-controlled input sees the change, then fires input and change', async () => {
@@ -397,11 +400,14 @@ describe('type with submit judges the field, its form and the submitter, whole',
   beforeEach(() => {
     document.body.replaceChildren();
     resetPageBridgeState(document);
+    // Chrome gives content scripts chrome.dom.openOrClosedShadowRoot; press_key refuses every key without it.
+    vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot } });
   });
 
   afterEach(() => {
     resetPageBridgeState(document);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   const PAGE = { pageUrl: 'https://shop.example.com/account' };

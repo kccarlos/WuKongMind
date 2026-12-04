@@ -16,6 +16,8 @@ export interface ToolParameterSchema {
   minLength?: number;
   minimum?: number;
   maximum?: number;
+  /** For type 'object': its typed properties; no others are accepted. */
+  properties?: Record<string, unknown>;
 }
 
 export interface ToolDefinition {
