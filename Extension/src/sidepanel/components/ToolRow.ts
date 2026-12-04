@@ -3,7 +3,7 @@
 // Dev Mode ON: includes raw tool code name AND elapsed `\d+ ms` duration.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
-import { t } from '@/shared/locales/i18n';
+import { LOCALES, t } from '@/shared/locales/i18n';
 import type { AgentTaskStepRecord } from '@/shared/types/agent';
 
 const KNOWN_TOOL_VERB_KEYS: ReadonlySet<string> = new Set([
@@ -52,7 +52,14 @@ const KNOWN_SNAKE_TOOL_REGEX = new RegExp(
   'g'
 );
 
-export function getPlainToolVerb(toolName: string): string {
+const TAB_ACTIONS: ReadonlySet<string> = new Set(['open', 'close', 'switch', 'read']);
+
+export function getPlainToolVerb(toolName: string, argumentsJson = ''): string {
+  if (toolName === 'tabs') {
+    // Only the action matters here; the arguments may be malformed or missing.
+    const action = /"action"\s*:\s*"([a-z]+)"/.exec(argumentsJson)?.[1] ?? '';
+    return t(TAB_ACTIONS.has(action) ? `sidepanel.tool.verb.tabs_${action}` : 'sidepanel.tool.verb.tabs');
+  }
   if (KNOWN_TOOL_VERB_KEYS.has(toolName)) {
     return t(`sidepanel.tool.verb.${toolName}`);
   }
@@ -60,6 +67,15 @@ export function getPlainToolVerb(toolName: string): string {
     return t('sidepanel.tool.verb.page_tool_call');
   }
   return t('sidepanel.tool.verb.generic');
+}
+
+function codeWords(code: string): string {
+  const key = `sidepanel.tool.code.${code}`;
+  if (Object.hasOwn(LOCALES.en, key)) {
+    return t(key);
+  }
+  const words = code.toLowerCase().replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function sanitizeSummaryForNonDev(summary: string, toolName: string): string {
@@ -75,6 +91,8 @@ function sanitizeSummaryForNonDev(summary: string, toolName: string): string {
     const escaped = toolName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     cleaned = cleaned.replace(new RegExp(`\\b${escaped}\\b`, 'g'), '').trim();
   }
+  // A bare error code reads as words; tab ids mean nothing to the user.
+  cleaned = cleaned.replace(/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/, code => codeWords(code)).replace(/\btab \d+\b/gi, 'tab');
   cleaned = cleaned.replace(/\s{2,}/g, ' ').replace(/^[\s·:-]+|[\s·:-]+$/g, '');
   return cleaned;
 }
@@ -110,7 +128,7 @@ export function createToolRowElement(step: AgentTaskStepRecord, options: ToolRow
 
   const verbEl = doc.createElement('span');
   verbEl.className = 'wk-tool-verb';
-  verbEl.textContent = getPlainToolVerb(step.toolName);
+  verbEl.textContent = getPlainToolVerb(step.toolName, step.argumentsJson);
   summary.appendChild(verbEl);
 
   if (options.developerMode) {
