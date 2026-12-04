@@ -411,6 +411,29 @@
     padding-inline: var(--space-2);
   }
 
+  /* Next steps: ask = plain seal, act = secondary seal with an icon */
+  .wk-next-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+
+  .wk-next-step {
+    cursor: pointer;
+    white-space: normal;
+    text-align: start;
+  }
+
+  .wk-next-step:hover {
+    background-color: var(--surface);
+  }
+
+  .wk-next-step-act {
+    border-color: var(--border-strong);
+  }
+
   /* ScriptCard */
   .wk-script-card {
     display: flex;
