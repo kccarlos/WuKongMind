@@ -580,6 +580,11 @@ describe('read_page masks sensitive form values', () => {
       codeThenInitials: [`${labelled}<span>Initials</span>${text.repeat(3)}`, 3],
       codeThenBackupCode: [`${labelled}<p>Or enter the backup code</p>${text.repeat(6)}`, 0],
       codeThenInitialSuffix: [`${labelled}<label>Initial</label>${text}<label>Suffix</label>${text}`, 2],
+      alternatingGaps: [[1, 2, 0, 3, 4, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      twoMissingInARow: [[1, 0, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      doubleLabels: [Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label><label>digit ${i + 1}</label>${text}`).join(''), 0],
+      farSeventhLabel: [`${labelled}${text.repeat(3)}<label>Digit 7</label>${text}`, 1],
+      twoCodesFourBoxesApart: [`${labelled}${text.repeat(4)}${labelled}`, 0],
       missingLabel: [[1, 2, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       missingLabelExtraBox: [[1, 2, 3, 0, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
       forLabelFirst: [
