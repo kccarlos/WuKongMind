@@ -301,7 +301,7 @@ export interface ToolHandler {
   describeLabel?(
     args: Record<string, unknown>,
     ctx: ToolExecutionContext
-  ): Promise<{ role?: string; name?: string; alias?: string; secret?: boolean } | undefined>;
+  ): Promise<{ role?: string; name?: string; alias?: string; unseen?: boolean; secret?: boolean } | undefined>;
   execute(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolHandlerOutput>;
   executeVoice?(args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput>;
 }
@@ -543,6 +543,7 @@ export class ToolRegistry {
       ...(role ? { role } : {}),
       ...(labelName ? { name: labelName } : {}),
       ...(alias ? { alias } : {}),
+      ...(label?.unseen && labelName ? { unseen: true } : {}),
       ...(value ? { value } : {})
     };
   }

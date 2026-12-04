@@ -285,6 +285,7 @@ export const zhTW = {
   'confirm.do.press_key_on': '在{target}上按下 {value}',
   'confirm.target.named': '「{name}」',
   'confirm.target.labelled': '「{name}」（標示為「{alias}」）',
+  'confirm.target.unseen': '{role}（頁面稱為「{name}」，畫面上無可見文字）',
   'confirm.role.button': '該按鈕',
   'confirm.role.link': '該連結',
   'confirm.role.textbox': '該文字欄位',

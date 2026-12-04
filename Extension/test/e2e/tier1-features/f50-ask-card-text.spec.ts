@@ -25,7 +25,7 @@ test.afterAll(async () => {
 });
 
 test.describe('F50 — Ask-mode cards speak plain words', () => {
-  test('T1-F50-01: a type card reads "Type “…” into “Display name”", with no classifier string, raw JSON or tool name', async () => {
+  test('T1-F50-01: a type card reads "Type “…” into the text field the page calls “Display name” (nothing visible)", with no classifier string, raw JSON or tool name', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'ask' } });
@@ -47,7 +47,9 @@ test.describe('F50 — Ask-mode cards speak plain words', () => {
 
       const card = ui.confirmationCard;
       await expect(card).toBeVisible({ timeout: 15_000 });
-      await expect(card.getByRole('heading')).toHaveText('Type “Ada Lovelace” into “Display name”');
+      await expect(card.getByRole('heading')).toHaveText(
+        'Type “Ada Lovelace” into the text field the page calls “Display name” (nothing visible)'
+      );
       await expect(card).toContainText('This may change something on the page.');
       await expect(card).not.toContainText(/Allow type|write request|Page element|\{"ref"|display_name|http:\/\//);
       await expect(card.locator('pre')).toHaveCount(0);

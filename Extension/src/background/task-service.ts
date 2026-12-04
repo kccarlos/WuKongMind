@@ -420,7 +420,11 @@ function sanitizeConfirmationAction(raw: unknown): ConfirmationAction | undefine
     return undefined;
   }
   const kept = (['role', 'name', 'alias', 'value'] as const).filter(key => typeof a[key] === 'string' && a[key] !== '');
-  return { verb: a.verb as ConfirmationAction['verb'], ...Object.fromEntries(kept.map(key => [key, String(a[key]).slice(0, 120)])) };
+  return {
+    verb: a.verb as ConfirmationAction['verb'],
+    ...Object.fromEntries(kept.map(key => [key, String(a[key]).slice(0, 120)])),
+    ...(a.unseen === true ? { unseen: true } : {})
+  };
 }
 
 function redactConfirmationAction(action: ConfirmationAction, options: Parameters<typeof redactAuditText>[1]): ConfirmationAction {

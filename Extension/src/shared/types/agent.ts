@@ -152,6 +152,8 @@ export interface ConfirmationAction {
   name?: string;
   /** A second name the page gives the element (aria-label) when it differs from the one drawn on it. */
   alias?: string;
+  /** The name is only what the page says: nothing with that name is drawn on the element. */
+  unseen?: boolean;
   value?: string;
 }
 

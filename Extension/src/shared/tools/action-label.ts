@@ -16,13 +16,20 @@ export interface ActionPart {
   readonly isolated: boolean;
 }
 
+const roleWord = (action: ConfirmationAction, locale?: SupportedLocale): string =>
+  t(`confirm.role.${ROLES.has(action.role ?? '') ? action.role : 'element'}`, undefined, locale);
+
 export function actionParts(action: ConfirmationAction, locale?: SupportedLocale): ActionPart[] {
   // Names and the value are written as placeholders first and split out below, so each can be isolated.
   const named = action.name
-    ? t(action.alias ? 'confirm.target.labelled' : 'confirm.target.named', { name: '\uE003', alias: '\uE002' }, locale)
+    ? t(
+        action.unseen ? 'confirm.target.unseen' : action.alias ? 'confirm.target.labelled' : 'confirm.target.named',
+        { name: '\uE003', alias: '\uE002', role: roleWord(action, locale) },
+        locale
+      )
     : action.verb === 'press_key' && !action.role
       ? ''
-      : t(`confirm.role.${ROLES.has(action.role ?? '') ? action.role : 'element'}`, undefined, locale);
+      : roleWord(action, locale);
   const key = action.verb === 'press_key' && named ? 'confirm.do.press_key_on' : `confirm.do.${action.verb}`;
   const texts: Record<string, string> = { '\uE001': action.value ?? '', '\uE002': action.alias ?? '', '\uE003': action.name ?? '' };
   return t(key, { target: named, value: '\uE001' }, locale)

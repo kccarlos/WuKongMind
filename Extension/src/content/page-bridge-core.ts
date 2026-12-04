@@ -1655,7 +1655,7 @@ function labelRole(el: Element): string {
   return 'element';
 }
 
-export function describeLabel(el: Element): { role: string; name?: string; alias?: string; secret?: true } {
+export function describeLabel(el: Element): { role: string; name?: string; alias?: string; unseen?: true; secret?: true } {
   const role = labelRole(el);
   const doc = el.ownerDocument;
   const win = doc.defaultView;
@@ -1667,7 +1667,10 @@ export function describeLabel(el: Element): { role: string; name?: string; alias
   const field = el as HTMLInputElement;
   const isField = ['input', 'textarea', 'select'].includes(el.localName);
   const aria = (name: string): string => cleanLabelText(el.getAttribute(name), LABEL_LIMIT) ?? '';
-  const drawn = isField ? (Array.from(field.labels ?? [], label => seen(label)).find(Boolean) ?? '') : onlyIfWords(seen(el));
+  // A field's <label> or, when empty, its placeholder is drawn on the page; so is an element's own text.
+  const drawn = isField
+    ? (Array.from(field.labels ?? [], label => seen(label)).find(Boolean) ?? aria('placeholder'))
+    : onlyIfWords(seen(el));
   const byIds = (el.getAttribute('aria-labelledby') ?? '')
     .split(/\s+/)
     .map(id => seen(doc.getElementById(id)))
@@ -1682,9 +1685,17 @@ export function describeLabel(el: Element): { role: string; name?: string; alias
   ].find(Boolean);
   const name = drawn || accessible || fallback || '';
   // The page may name an element one thing and draw another: the card shows what is drawn and, beside it, the other name.
-  const alias = drawn && accessible && accessible.toLowerCase() !== drawn.toLowerCase() ? accessible : '';
+  const alias = drawn && onlyIfWords(accessible) && accessible.toLowerCase() !== drawn.toLowerCase() ? accessible : '';
   // A password or one-time-code field: the card masks what is typed into it.
-  return { role, ...(name ? { name } : {}), ...(alias ? { alias } : {}), ...(isSensitiveField(el) ? { secret: true as const } : {}) };
+  // Nothing is drawn: the name is only what the page says, and the card must not pass it off as on screen.
+  const unseen = !drawn && name;
+  return {
+    role,
+    ...(name ? { name } : {}),
+    ...(alias ? { alias } : {}),
+    ...(unseen ? { unseen: true as const } : {}),
+    ...(isSensitiveField(el) ? { secret: true as const } : {})
+  };
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.

@@ -41,11 +41,16 @@ describe('pageBridge.labelRef: role and accessible name, short', () => {
       role: 'button',
       name: 'Send message'
     });
-    expect(await labelOf('<a href="/x" aria-label="Open cart">🛒</a>', 'href="/x"')).toEqual({ role: 'link', name: 'Open cart' });
+    expect(await labelOf('<a href="/x" aria-label="Open cart">🛒</a>', 'href="/x"')).toEqual({
+      role: 'link',
+      name: 'Open cart',
+      unseen: true
+    });
     expect(await labelOf('<label><input type="checkbox" id="c"> Subscribe</label>', 'type="checkbox"')).toMatchObject({ role: 'checkbox' });
     expect(await labelOf('<select aria-label="Country"><option>UK</option></select>', 'Country')).toEqual({
       role: 'combobox',
-      name: 'Country'
+      name: 'Country',
+      unseen: true
     });
   });
 
@@ -63,6 +68,25 @@ describe('pageBridge.labelRef: role and accessible name, short', () => {
 });
 
 describe('pageBridge.labelRef names what the user sees, not what the page claims', () => {
+  it('a name that is not drawn on the element is marked unseen: icon-only, CSS-drawn text, unlabelled field', async () => {
+    // The text "Delete account" would be drawn by .del::before in a browser; the DOM holds none, so only the page's name is left.
+    expect(
+      await labelOf('<style>.del::before{content:"Delete account"}</style><button aria-label="Cancel" class="del"></button>', 'Cancel')
+    ).toEqual({
+      role: 'button',
+      name: 'Cancel',
+      unseen: true
+    });
+    expect(await labelOf('<input aria-label="Search" id="s">', 'id="s"')).toEqual({ role: 'textbox', name: 'Search', unseen: true });
+    // A placeholder is drawn in the empty field; a drawn name needs no mark.
+    expect(await labelOf('<input placeholder="Search docs" id="p">', 'id="p"')).toEqual({ role: 'textbox', name: 'Search docs' });
+  });
+
+  it('ignores blank filler characters and an alias with no letter or digit', async () => {
+    expect(((await labelOf('<button>Pay\u3164 now\u2800\u115F</button>', 'Pay')) as { name: string }).name).toBe('Pay now');
+    expect(await labelOf('<button aria-label="•">Delete account</button>', 'Delete')).toEqual({ role: 'button', name: 'Delete account' });
+  });
+
   it('a visible "Delete account" button labelled "Cancel" shows both names', async () => {
     expect(await labelOf('<button aria-label="Cancel">Delete account</button>', 'Delete account')).toEqual({
       role: 'button',
@@ -130,7 +154,8 @@ describe('pageBridge.labelRef names what the user sees, not what the page claims
     });
     expect(await labelOf('<button id="b" aria-labelledby="h"></button><span id="h">Open cart</span>', 'id="b"')).toEqual({
       role: 'button',
-      name: 'Open cart'
+      name: 'Open cart',
+      unseen: true
     });
   });
 
@@ -146,6 +171,7 @@ describe('pageBridge.labelRef names what the user sees, not what the page claims
     expect(await labelOf('<input type="password" aria-label="Password">', 'type="password"')).toEqual({
       role: 'textbox',
       name: 'Password',
+      unseen: true,
       secret: true
     });
     expect(await labelOf('<input autocomplete="one-time-code" aria-label="Code">', 'Code')).toMatchObject({ secret: true });
@@ -250,6 +276,13 @@ describe('Ask-mode card input from the registry', () => {
     expect(input.title).toBe('Click “Delete account” (labelled “Cancel”)');
   });
 
+  it('passes unseen on to the card and the audit title', async () => {
+    const t = registryWith({ role: 'button', name: 'Cancel', unseen: true });
+    const input = await t.run('click', { ref: 1 });
+    expect(input.action).toEqual({ verb: 'click', role: 'button', name: 'Cancel', unseen: true });
+    expect(input.title).toBe('Click the button the page calls “Cancel” (nothing visible)');
+  });
+
   it('cleans the model’s own text: no bidi or invisible characters, cut by code points; a secret field’s text is masked', async () => {
     const t = registryWith({ role: 'textbox', name: 'Notes' });
     const input = await t.run('type', { ref: 1, text: 'ok\u202Eevil\u200B\u2066 😀'.padEnd(200, '😀') });
@@ -309,6 +342,21 @@ describe('ConfirmationCard from a plain action', () => {
     setLocale('zh-TW');
     expect(show({ action: { ...action, name: '刪除帳戶', alias: '取消' } }).querySelector('h2')?.textContent).toBe(
       '點擊「刪除帳戶」（標示為「取消」）'
+    );
+  });
+
+  it('says so when the name is not drawn on the element, in three languages', () => {
+    const action = { verb: 'click', role: 'button', name: 'Cancel', unseen: true } as const;
+    const card = show({ action });
+    expect(card.querySelector('h2')?.textContent).toBe('Click the button the page calls “Cancel” (nothing visible)');
+    expect([...card.querySelectorAll('h2 bdi')].map(el => el.textContent)).toEqual(['Cancel']);
+    setLocale('zh-CN');
+    expect(show({ action: { ...action, name: '取消' } }).querySelector('h2')?.textContent).toBe(
+      '点击该按钮（页面称为“取消”，界面上无可见文字）'
+    );
+    setLocale('zh-TW');
+    expect(show({ action: { ...action, name: '取消' } }).querySelector('h2')?.textContent).toBe(
+      '點擊該按鈕（頁面稱為「取消」，畫面上無可見文字）'
     );
   });
 

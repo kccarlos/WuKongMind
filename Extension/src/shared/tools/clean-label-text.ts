@@ -7,7 +7,7 @@ export function cleanLabelText(raw: unknown, limit: number): string | undefined 
     typeof raw === 'string'
       ? raw
           .replace(/\s+/g, ' ')
-          .replace(/[\p{Cf}\p{Cc}]/gu, '')
+          .replace(/[\p{Cf}\p{Cc}\u3164\u115F\u2800]/gu, '')
           .trim()
       : '';
   const points = Array.from(text);
