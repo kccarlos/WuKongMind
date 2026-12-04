@@ -1,6 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
+import { SENSITIVE_FIELD_PATTERNS } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -271,14 +272,22 @@ function isElementVisible(el: Element, win: Window | null, doc: Document): boole
   return true;
 }
 
-function extractVisibleText(root: Node, win: Window | null): string {
+// With a limit, stops collecting once about `limit` characters (or limit * 8 nodes) were seen.
+function extractVisibleText(root: Node, win: Window | null, limit = Number.POSITIVE_INFINITY): string {
   const chunks: string[] = [];
+  let size = 0;
+  let visits = 0;
 
   function walk(node: Node): void {
+    visits += 1;
+    if (size > limit || visits > limit * 8) {
+      return;
+    }
     if (node.nodeType === 3) {
       const val = node.nodeValue ?? '';
       if (val) {
         chunks.push(val);
+        size += val.trim().length;
       }
       return;
     }
@@ -418,6 +427,14 @@ function getDirectText(el: Element): string {
   return parts.join(' ').trim();
 }
 
+function isSensitiveField(el: Element): boolean {
+  const field = el as HTMLInputElement;
+  const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder'].map(name => el.getAttribute(name) ?? '');
+  const text = [field.type, ...attrs, ...labels].join(' ');
+  return SENSITIVE_FIELD_PATTERNS.some(pattern => pattern.test(text));
+}
+
 function describeControl(el: Element): string {
   const attrs: string[] = [];
   const tag = el.tagName;
@@ -437,7 +454,7 @@ function describeControl(el: Element): string {
       attrs.push('checked');
     }
     const rawVal = inputEl.value ?? el.getAttribute('value') ?? '';
-    if (type === 'password') {
+    if (isSensitiveField(el)) {
       if (rawVal.length > 0) {
         attrs.push('value=[masked]');
       }
@@ -454,7 +471,7 @@ function describeControl(el: Element): string {
       attrs.push('required');
     }
     if (ta.value) {
-      attrs.push(`value="${collapseSpaces(ta.value).slice(0, 80)}"`);
+      attrs.push(isSensitiveField(el) ? 'value=[masked]' : `value="${collapseSpaces(ta.value).slice(0, 80)}"`);
     }
   } else if (tag === 'SELECT') {
     const sel = el as HTMLSelectElement;
@@ -813,7 +830,7 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
   }
 
   if (mode === 'interactive') {
-    const built = buildInteractiveRead(doc, root, maxChars);
+    const built = buildInteractiveRead(doc, root, maxChars, Boolean(selector));
     return { url, title, lang, mode, ...built, linksCount, snapshot, refScope: getDocState(doc).refScope };
   }
 
@@ -874,8 +891,11 @@ const INTERACTIVE_ATTRS = [
 const INTERACTIVE_ATTR_LIMIT = 20;
 const INTERACTIVE_TEXT_LIMIT = 60;
 
+// Page text cannot forge ref lines or close a quoted value: these characters print as look-alikes.
+const NEUTRAL_CHARS: Readonly<Record<string, string>> = { '<': '‹', '>': '›', '[': '⟦', ']': '⟧', '"': '″' };
+
 function cutValue(value: string, limit: number): string {
-  const text = collapseSpaces(value);
+  const text = collapseSpaces(value).replace(/[<>[\]"]/g, ch => NEUTRAL_CHARS[ch] ?? ch);
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
@@ -934,7 +954,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
     const value = raw ? cutValue(raw, INTERACTIVE_ATTR_LIMIT) : '';
     if (value && !(LABEL_ATTRS.has(name) && seen.has(value)) && !(name === 'role' && value === tag)) {
       seen.add(value);
-      parts.push(`${name}=${value}`);
+      parts.push(`${name}="${value}"`);
     }
   };
   for (const name of INTERACTIVE_ATTRS) {
@@ -942,8 +962,12 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   }
   const field = el as HTMLInputElement;
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
-  if (isField && !['password', 'checkbox', 'radio'].includes(field.type)) {
-    add('value', field.value);
+  if (isField && field.value && !['checkbox', 'radio'].includes(field.type)) {
+    if (isSensitiveField(el)) {
+      parts.push('value=[masked]');
+    } else {
+      add('value', field.value);
+    }
   }
   for (const flag of ['checked', 'selected', 'disabled'] as const) {
     if ((el as unknown as Record<string, unknown>)[flag] === true) {
@@ -953,7 +977,8 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   if (!interactive) {
     return `<${parts.join(' ')}>${scroll}`;
   }
-  const text = isField ? '' : cutValue(extractVisibleText(el, el.ownerDocument.defaultView), INTERACTIVE_TEXT_LIMIT);
+  const raw = isField ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
+  const text = cutValue(raw, INTERACTIVE_TEXT_LIMIT);
   return `${text ? `<${parts.join(' ')}>${text} />` : `<${parts.join(' ')} />`}${scroll}`;
 }
 
@@ -969,95 +994,107 @@ function describeScroll(el: Element, style: CSSStyleDeclaration | null): string 
   return ` scrolls: ${pages(scrollTop)} pages above, ${pages(scrollHeight - clientHeight - scrollTop)} below`;
 }
 
-function buildInteractiveRead(doc: Document, root: Element, maxChars: number): { content: string; totalChars: number; truncated: boolean } {
+// Cheap match for counting what the budget cut off: no styles, no text.
+const INTERACTIVE_SELECTOR =
+  'a[href], button, input:not([type=hidden]), select, textarea, summary, [role], [tabindex], [onclick], [contenteditable]';
+
+function buildInteractiveRead(
+  doc: Document,
+  root: Element,
+  maxChars: number,
+  scoped: boolean
+): { content: string; totalChars: number; truncated: boolean } {
   const win = doc.defaultView;
   const state = getDocState(doc);
   const layout = hasRealLayout(doc);
-  const entries: Array<{ el: Element; depth: number; body: string }> = [];
-
-  function walk(el: Element, depth: number): void {
-    if (IGNORED_CONTENT_TAGS.has(el.tagName) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
-      return;
-    }
-    const style = getComputedStyleSafe(el, win);
-    const rect = layout ? el.getBoundingClientRect() : null;
-    const boxed = !rect || rect.width > 0 || rect.height > 0;
-    const scroll = boxed ? describeScroll(el, style) : '';
-    const interactive = boxed && isInteractiveElement(el, style, layout, doc);
-    let next = depth;
-    if (scroll || interactive) {
-      entries.push({ el, depth, body: describeInteractive(el, scroll, interactive) });
-      next = depth + 1;
-    }
-    for (const child of [...Array.from(el.children), ...Array.from(el.shadowRoot?.children ?? [])]) {
-      walk(child, next);
-    }
-  }
-  walk(root === doc.documentElement && doc.body ? doc.body : root, 0);
+  const viewportH = win?.innerHeight || doc.documentElement?.clientHeight || 1;
+  const scrollY = win?.scrollY ?? 0;
+  const pages = (px: number): string => (Math.max(0, px) / viewportH).toFixed(1);
+  const header = [
+    `Page: ${cutValue(doc.title || '(untitled)', 200)}`,
+    `URL: ${cutValue(String(win?.location?.href ?? doc.URL ?? ''), 500)}`,
+    'Each line is [ref]<tag attributes>text />; *[ref] appeared since your previous read; tabs show nesting. Page text shows < > [ ] " as ‹ › ⟦ ⟧ ″.',
+    `${pages(scrollY)} pages above`
+  ].join('\n');
+  const footer = `${pages(computeDocumentHeight(doc) - scrollY - viewportH)} pages below`;
+  const budget = maxChars - footer.length - 80;
 
   for (const [ref, weak] of state.refs) {
     if (!weak.deref()) {
       state.refs.delete(ref);
     }
   }
-
-  const viewportH = win?.innerHeight || doc.documentElement?.clientHeight || 1;
-  const scrollY = win?.scrollY ?? 0;
-  const pages = (px: number): string => (Math.max(0, px) / viewportH).toFixed(1);
-  const header = [
-    `Page: ${collapseSpaces(doc.title || '') || '(untitled)'}`,
-    `URL: ${String(win?.location?.href ?? doc.URL ?? '')}`,
-    'Each line is [ref]<tag attributes>text />; *[ref] appeared since your previous read; tabs show nesting.',
-    `${pages(scrollY)} pages above`
-  ].join('\n');
-  const footer = `${pages(computeDocumentHeight(doc) - scrollY - viewportH)} pages below`;
-  const reserve = footer.length + 80;
-
+  // A scoped read adds to what was shown, so the next full read does not mark everything outside the scope as new.
+  const previous = state.lastShown;
+  const shown = scoped && previous ? previous : new WeakSet<Element>();
   const lines: string[] = [header];
-  const shown = new WeakSet<Element>();
   let used = header.length;
-  let index = 0;
-  for (const { el, depth, body } of entries) {
-    const ref = state.refOf.get(el) ?? state.nextRef;
-    const isNew = state.lastShown !== null && !state.lastShown.has(el);
-    const line = `${'\t'.repeat(Math.min(depth, 8))}${isNew ? '*' : ''}[${ref}]${body}`;
-    if (used + line.length + 1 + reserve > maxChars) {
-      break;
+  let full = false;
+  let hidden = 0;
+
+  function walk(el: Element, depth: number): void {
+    if (full) {
+      hidden += el.matches(INTERACTIVE_SELECTOR) ? 1 : 0;
+    } else if (IGNORED_CONTENT_TAGS.has(el.tagName) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
+      return;
     }
-    if (ref === state.nextRef) {
-      state.nextRef += 1;
-      state.refOf.set(el, ref);
+    let next = depth;
+    if (!full) {
+      const style = getComputedStyleSafe(el, win);
+      const rect = layout ? el.getBoundingClientRect() : null;
+      // Skip empty boxes, 1px decoys and boxes placed off the page's left or top edge.
+      const boxed = !rect || (rect.width > 1 && rect.height > 1 && rect.right + (win?.scrollX ?? 0) > 0 && rect.bottom + scrollY > 0);
+      const scroll = boxed ? describeScroll(el, style) : '';
+      const interactive = boxed && isInteractiveElement(el, style, layout, doc);
+      if (scroll || interactive) {
+        const ref = state.refOf.get(el) ?? state.nextRef;
+        const isNew = previous !== null && !previous.has(el);
+        const line = `${'\t'.repeat(Math.min(depth, 8))}${isNew ? '*' : ''}[${ref}]${describeInteractive(el, scroll, interactive)}`;
+        if (used + line.length + 1 > budget) {
+          full = true;
+          hidden += 1;
+        } else {
+          if (ref === state.nextRef) {
+            state.nextRef += 1;
+            state.refOf.set(el, ref);
+          }
+          state.refs.set(ref, new WeakRef(el));
+          shown.add(el);
+          lines.push(line);
+          used += line.length + 1;
+          next = depth + 1;
+        }
+      }
     }
-    state.refs.set(ref, new WeakRef(el));
-    shown.add(el);
-    lines.push(line);
-    used += line.length + 1;
-    index += 1;
+    for (const child of [...Array.from(el.children), ...Array.from(el.shadowRoot?.children ?? [])]) {
+      walk(child, next);
+    }
   }
+  walk(root === doc.documentElement && doc.body ? doc.body : root, 0);
   state.lastShown = shown;
 
-  const hidden = entries.length - index;
   if (hidden > 0) {
-    lines.push(`[truncated: ${hidden} more elements not shown; read_page with a selector to see them]`);
+    lines.push(`[truncated: about ${hidden} more elements not shown; read_page with a selector to see them]`);
   }
   lines.push(footer);
   const content = lines.join('\n').slice(0, maxChars);
-  const totalChars = used + entries.slice(index).reduce((sum, entry) => sum + entry.body.length + 8, 0);
-  return { content, totalChars, truncated: hidden > 0 };
+  return { content, totalChars: used + hidden * 40, truncated: hidden > 0 };
 }
 
 function staleOrUnknown(code: 'STALE_REF' | 'UNKNOWN_REF', ref: unknown): PageBridgeError {
-  const reason = code === 'STALE_REF' ? 'is stale: the page changed or navigated since it was read' : 'was never shown on this page';
+  const reason =
+    code === 'STALE_REF' ? 'is stale: the page changed, hid it or navigated since it was read' : 'was never shown on this page';
   return new PageBridgeError(
     code,
     `Ref ${String(ref)} ${reason}. Call read_page with mode 'interactive' again and use a ref from that output.`
   );
 }
 
-// Resolves a ref from an interactive read to its live node. Fails closed; never picks a different element.
-export function resolveRef(ref: unknown, doc: Document = document, scope?: string): Element {
+// Resolves a ref from an interactive read to its live, rendered node. `scope` is the read's refScope: every document
+// numbers its refs from 1, so a ref alone could name another document's element. Fails closed; never guesses.
+export function resolveRef(ref: unknown, scope: string, doc: Document = document): Element {
   const state = getDocState(doc);
-  if (scope !== undefined && scope !== state.refScope) {
+  if (scope !== state.refScope) {
     throw staleOrUnknown('STALE_REF', ref);
   }
   const n = typeof ref === 'number' ? ref : typeof ref === 'string' && /^\d+$/.test(ref.trim()) ? Number(ref) : Number.NaN;
@@ -1065,7 +1102,7 @@ export function resolveRef(ref: unknown, doc: Document = document, scope?: strin
     throw staleOrUnknown('UNKNOWN_REF', ref);
   }
   const el = state.refs.get(n)?.deref();
-  if (!el?.isConnected || el.ownerDocument !== doc) {
+  if (!el || el.ownerDocument !== doc || !isElementVisible(el, doc.defaultView, doc)) {
     throw staleOrUnknown('STALE_REF', ref);
   }
   return el;
