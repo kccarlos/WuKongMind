@@ -31,17 +31,94 @@ const SENSITIVE_QUERY_KEY_LIST = [
   'state',
   'otp',
   'password',
+  'passwd',
+  'passcode',
+  'pass',
+  'pwd',
+  'pw',
+  'pin',
   'session',
   'sid',
   'sig',
   'signature',
-  'email'
+  'email',
+  'jwt',
+  'ticket',
+  'samlresponse',
+  'login_hint'
 ];
 const SENSITIVE_QUERY_KEYS = new Set(SENSITIVE_QUERY_KEY_LIST);
 const PARTIAL_URL_SECRET_PARAM = new RegExp(`([?&#](?:${SENSITIVE_QUERY_KEY_LIST.join('|')})=)(?!\\[REDACTED)([^&#\\s"'<>]+)`, 'gi');
 const PARTIAL_URL_USERINFO = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
+// Stems that make any key sensitive wherever they appear in it (j_password, newPasswd, client_secret, JSESSIONID).
+const SENSITIVE_KEY_STEMS = /password|passwd|pwd|passcode|secret|sess(ion)?id/;
+// Next-page cursors (pageToken, next_page_token): ordinary links the model must be able to follow.
+const PAGINATION_TOKEN = /^(?:(?:next|prev|previous)[_-]?)?(?:page|continuation|cursor)[_-]?token$|^(?:next|prev)[_-]?token$/;
+// Words that are secret only alone or beside an auth word (oauth_state, reset_code): country_code, sort_key, ticket_id stay.
+const WEAK_KEY_PARTS = new Set(['code', 'state', 'key', 'pin', 'jwt', 'ticket', 'samlresponse']);
+const AUTH_KEY_PARTS = new Set([
+  'auth',
+  'oauth',
+  'access',
+  'api',
+  'client',
+  'verify',
+  'verification',
+  'reset',
+  'login',
+  'otp',
+  'magic',
+  'confirm'
+]);
+
+function decodeKey(key: string): string {
+  try {
+    return decodeURIComponent(key.replace(/\+/g, ' '));
+  } catch {
+    return key;
+  }
+}
+
+/**
+ * Whether a query or fragment key names a secret. Decoded, camelCase split and lower-cased: a sensitive stem anywhere
+ * (password, secret), a name ending in token (csrftoken, accessToken) unless it is a next-page cursor, an exact sensitive
+ * key, or a part split on `_ - . [ ]` that is a sensitive key (user[password], otp_code, session.id). code, state, key and
+ * pin count as parts only beside an auth word (verification_code, api.key), so shop filters keep working.
+ */
+export function isSensitiveQueryKey(rawKey: string): boolean {
+  const decoded = decodeKey(rawKey).trim();
+  const key = decoded.toLowerCase();
+  if (PAGINATION_TOKEN.test(key)) {
+    return false;
+  }
+  if (SENSITIVE_QUERY_KEYS.has(key) || SENSITIVE_KEY_STEMS.test(key) || /token$/.test(key)) {
+    return true;
+  }
+  const parts = decoded
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[_\-.[\]\s]+/)
+    .filter(Boolean);
+  if (parts.some(part => SENSITIVE_QUERY_KEYS.has(part) && !WEAK_KEY_PARTS.has(part))) {
+    return true;
+  }
+  return parts.some(part => WEAK_KEY_PARTS.has(part)) && parts.some(part => AUTH_KEY_PARTS.has(part));
+}
+
+// A fragment written as key=value pairs (OAuth implicit returns): each sensitive value is redacted.
+function redactHashParams(hash: string): string {
+  if (!hash.includes('=')) {
+    return hash;
+  }
+  const body = hash
+    .slice(1)
+    .replace(/(^|[&?])([^&=?]+)=([^&]*)/g, (whole, sep: string, key: string) =>
+      isSensitiveQueryKey(key) ? `${sep}${key}=[REDACTED]` : whole
+    );
+  return `#${body}`;
+}
 
 let fallbackIdCounter = 0;
 
@@ -89,7 +166,7 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
 
       const rewrittenParams: string[] = [];
       for (const [k, v] of parsed.searchParams.entries()) {
-        if (SENSITIVE_QUERY_KEYS.has(k.toLowerCase())) {
+        if (isSensitiveQueryKey(k)) {
           mutated = true;
           rewrittenParams.push(`${encodeURIComponent(k)}=[REDACTED]`);
         } else {
@@ -97,7 +174,7 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
         }
       }
 
-      const redactedHash = parsed.hash ? parsed.hash.replace(PARTIAL_URL_SECRET_PARAM, '$1[REDACTED]') : '';
+      const redactedHash = parsed.hash ? redactHashParams(parsed.hash).replace(PARTIAL_URL_SECRET_PARAM, '$1[REDACTED]') : '';
       if (redactedHash !== parsed.hash) {
         mutated = true;
       }
@@ -120,6 +197,19 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
     output = redactCookieValues(output, cookies, false);
   }
   return output;
+}
+
+/**
+ * Redacts sensitive query and fragment values (codes, tokens, passwords, emails) in every URL in a tool result, as the
+ * page context does for the page URL: read_page's URL header, receipts, navigate and tabs JSON, summaries. A sign-in form
+ * sent with GET, a magic link or an OAuth return puts them there. Page text outside URLs is left alone.
+ */
+export function redactEmbeddedUrls(text: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
+  // Sentence and bracket punctuation after a URL is not part of it: `(https://a/t?code=1).` keeps its `).`.
+  return text.replace(EMBEDDED_URL_PATTERN, match => {
+    const url = match.replace(/[.,;:!?)\]]+$/, '');
+    return `${redactUrlQuerySecrets(url, secrets, cookies)}${match.slice(url.length)}`;
+  });
 }
 
 export function redactAuditText(text: string, options?: { secrets?: readonly string[]; cookies?: readonly KnownCookie[] }): string {
