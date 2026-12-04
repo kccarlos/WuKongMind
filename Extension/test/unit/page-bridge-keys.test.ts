@@ -4,7 +4,8 @@
 // receipts as click, keys from a fixed allow-list, and Enter's implicit submission.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+import { describeKeyTarget, handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+import { classifyToolAction } from '../../src/shared/tools/action-class';
 
 interface Box {
   left: number;
@@ -203,6 +204,92 @@ describe('press_key', () => {
     expect(forEnter).toContain('cc-number');
     expect(forEnter).toContain('Place order');
   });
+  it('Ctrl+Enter in a form field still submits it, judged as Enter with the form (submit: true)', async () => {
+    document.body.innerHTML = '<form id="f"><input id="q" aria-label="Search"><button>Search</button></form>';
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    (document.getElementById('f') as HTMLFormElement).addEventListener('submit', submitted);
+    (document.getElementById('q') as HTMLInputElement).focus();
+    const res = await send('pageBridge.pressKey', { target: await describeNow({ submit: true }), key: 'Enter', modifiers: ['ctrl'] });
+    expect(submitted).toHaveBeenCalledTimes(1);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: true });
+  });
+
+  it('does not submit when keydown removed the submit button the safety check saw', async () => {
+    document.body.innerHTML = '<form id="f"><input id="q" aria-label="Search"><button id="go">Search</button></form>';
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    (document.getElementById('f') as HTMLFormElement).addEventListener('submit', submitted);
+    const field = document.getElementById('q') as HTMLInputElement;
+    field.addEventListener('keydown', () => document.getElementById('go')?.remove());
+    field.focus();
+    const res = await send('pageBridge.pressKey', { target: await describeNow({ submit: true }), key: 'Enter' });
+    expect(submitted).not.toHaveBeenCalled();
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
+  });
+
+  it('with a ref inside a button, refuses NOT_TARGET: the key would reach an unjudged button', async () => {
+    document.body.innerHTML = '<button id="b"><span id="inner" tabindex="0">Buy</span></button>';
+    const inner = document.getElementById('inner') as HTMLElement;
+    const read = readPage({ mode: 'interactive' }, document);
+    const ref = refOf(read.content, 'span');
+    const scope = read.refScope ?? '';
+    const target = await describeNow({ ref, scope, submit: false });
+    setBox(inner, BOX);
+    hitTest(() => inner);
+    const seen = recordKeys(document);
+    const res = await send('pageBridge.pressKey', { ref, scope, target, key: 'Escape' });
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe('press_key Enter: the real description feeds Your step', () => {
+  const judge = (el: Element, submit: boolean) =>
+    classifyToolAction('press_key', { key: 'Enter' }, { pageUrl: 'https://shop.example.com/keys', target: describeKeyTarget(el, submit) });
+
+  it('a password field in a form with a long action is a Your step, with or without submit', () => {
+    const action = `https://id.example.com/api/v1/authn/session/continue?flow=${'f'.repeat(120)}&state=${'s'.repeat(160)}`;
+    document.body.innerHTML = `<form action="${action}"><input type="email" name="identifier" aria-label="Email"><input type="password" id="pw" name="credentials.passcode" aria-label="Your secret"><button>Next</button></form>`;
+    const pw = document.getElementById('pw') as HTMLElement;
+    expect(judge(pw, false)).toBe('yourStep');
+    expect(judge(pw, true)).toBe('yourStep');
+  });
+
+  it('a card number after ten labelled shipping fields is a Your step', () => {
+    const fields = Array.from(
+      { length: 10 },
+      (_, i) => `<label>Shipping line ${i} for the parcel<input name="ship${i}" id="s${i}"></label>`
+    ).join('');
+    document.body.innerHTML = `<form action="/orders/new">${fields}<input name="pan" autocomplete="cc-number" aria-label="Number"><button>Continue</button></form>`;
+    expect(judge(document.getElementById('s0') as Element, true)).toBe('yourStep');
+  });
+
+  it('a textarea, a form with no submit button and a contenteditable outside a form are judged with their surroundings', () => {
+    document.body.innerHTML =
+      '<form><textarea id="note" aria-label="Note"></textarea><input autocomplete="cc-number" aria-label="Number"></form>'
+      + '<form><input id="a" aria-label="Name"><input aria-label="Code" autocomplete="one-time-code"></form>'
+      + '<div class="checkout"><div id="ce" contenteditable="true" aria-label="Notes"></div><button>Pay now</button></div>';
+    for (const id of ['note', 'a', 'ce']) {
+      expect(judge(document.getElementById(id) as Element, true)).toBe('yourStep');
+    }
+  });
+
+  it('covers the cases A3 reuses: long action, 30 fields, textarea, editor and no submit button', () => {
+    const fields = Array.from({ length: 30 }, (_, i) => `<label>Shipping field ${i}<input id="ship${i}" name="ship${i}"></label>`).join('');
+    document.body.innerHTML =
+      `<form action="https://id.example.com/login/continue?state=${'x'.repeat(1500)}"><input id="email" type="email" aria-label="Email"><input type="password" aria-label="Password"><button>Sign in</button></form>`
+      + `<form action="/ship">${fields}<input autocomplete="cc-number" aria-label="Number"><button>Continue</button></form>`
+      + '<form><textarea id="ta" aria-label="Note"></textarea><input type="password" aria-label="Password"><button>Save</button></form>'
+      + '<form><div id="editor" contenteditable="true" aria-label="Message"></div><input autocomplete="cc-csc" aria-label="Code"><button>Send</button></form>'
+      + '<form><input id="user" aria-label="User"><input type="password" aria-label="Password"></form>';
+    for (const id of ['email', 'ship0', 'ta', 'editor', 'user']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+  });
+
+  it('a plain search form stays a write', () => {
+    document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
+    expect(judge(document.getElementById('q') as Element, true)).toBe('write');
+  });
 });
 
 describe('hover', () => {
@@ -251,6 +338,18 @@ describe('hover', () => {
     const res = await send('pageBridge.hover', { ref, scope });
     expect(res).toMatchObject({ success: false, code: 'NOT_COVERED' });
     expect((res as { error: string }).error).toMatch(/Nothing was hovered/);
+    expect(over).not.toHaveBeenCalled();
+  });
+
+  it('a stale ref fails closed and nothing is hovered', async () => {
+    document.body.innerHTML = '<button id="b">Products</button>';
+    const { ref, scope } = await prepare('Products');
+    const over = vi.fn();
+    const button = document.getElementById('b') as HTMLElement;
+    button.addEventListener('mouseover', over);
+    button.remove();
+    const res = await send('pageBridge.hover', { ref, scope });
+    expect(res).toMatchObject({ success: false, code: 'STALE_REF' });
     expect(over).not.toHaveBeenCalled();
   });
 });
