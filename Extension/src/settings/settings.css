@@ -497,6 +497,48 @@
     }
   }
 
+  /* Provider picker: select by default; wide desktop page (> the 960px default test/laptop panel) swaps it for a radio list. */
+  .wk-provider-radios {
+    display: none;
+  }
+
+  @media (min-width: 1100px) {
+    :root:not([data-embedded="true"]) .wk-provider-radios {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
+    }
+
+    :root:not([data-embedded="true"]) #wk-provider-select {
+      display: none;
+    }
+  }
+
+  .wk-provider-radio {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-block-size: 40px;
+    padding-inline: var(--space-3);
+    border: var(--hairline-width) solid var(--hairline);
+    border-radius: var(--radius-md);
+    background: var(--surface-raised);
+    color: var(--ink);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .wk-provider-radio[aria-checked="true"] {
+    border-color: var(--gold-ink);
+  }
+
+  .wk-provider-radio:focus-visible {
+    outline: 2px solid var(--gold-ink);
+    outline-offset: 2px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .wk-settings-nav-btn,
     .wk-input,
