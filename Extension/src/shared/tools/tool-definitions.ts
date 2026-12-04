@@ -332,15 +332,8 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'click',
     description:
-      "Click an element by its ref from read_page mode 'interactive'. It first checks that the element is still on the page, visible, enabled, not covered and not moving; a failed check is an error naming it and nothing is clicked. The receipt says whether the click was dispatched, whether the page reacted (DOM change, focus or navigation) and, with expect, whether the expected result was reached. A stale or unknown ref fails: read the page again.",
-    parameters: [
-      REF_PARAMETER,
-      {
-        name: 'expect',
-        type: 'object',
-        description: 'Optional result to check after the click: { url_contains?: string, text_appears?: string, element_gone?: boolean }.'
-      }
-    ],
+      "Click an element by its ref from read_page mode 'interactive'. It first checks that the element is still on the page, visible, enabled, not covered and not moving; a failed check is an error naming it and nothing is clicked. The receipt says whether the click was dispatched and the page URL after it; read the page again to see what changed. A stale or unknown ref fails: read the page again.",
+    parameters: [REF_PARAMETER],
     required: ['ref']
   }),
   buildToolDefinition({

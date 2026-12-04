@@ -20,15 +20,13 @@ interface Setup {
 
 const RESULTS: Record<string, unknown> = {
   'pageBridge.pressKey': {
-    dispatched: true,
     events: ['keydown', 'keyup'],
     key: 'Enter',
     tag: 'input',
     submitted: true,
-    reacted: 'dom',
     url: PAGE_URL
   },
-  'pageBridge.hover': { reacted: 'dom', url: PAGE_URL }
+  'pageBridge.hover': { url: PAGE_URL }
 };
 
 function setup(options: Setup = {}) {
@@ -97,7 +95,8 @@ describe('press_key tool', () => {
     expect(res.result.content).toContain('<untrusted_web_content tool="press_key">');
     expect(res.result.content).toMatch(/dispatched: yes \(keydown, keyup "Enter" on <input>\)/);
     expect(res.result.content).toMatch(/submitted: yes/);
-    expect(res.result.content).toMatch(/reacted: yes \(dom\)/);
+    expect(res.result.content).toContain(`url: ${PAGE_URL}`);
+    expect(res.result.content).not.toContain('navigating to:');
   });
 
   it('with a ref, passes the tab’s ref scope and modifiers; with no interactive read yet it fails closed', async () => {
@@ -131,9 +130,15 @@ describe('press_key tool', () => {
     });
     const res = await t.call('press_key', { key: 'Enter' });
     expect(res.result.isError).toBe(false);
-    expect(res.result.content).toMatch(/dispatched: unknown/);
-    expect(res.result.content).toMatch(/reacted: unknown \(the page navigated away/);
+    expect(res.result.content).toMatch(/dispatched: unknown \(the page navigated away before the receipt came back\)/);
     expect(res.result.content).toContain('https://shop.example.com/thanks');
+  });
+
+  it('names a navigation the key press started and counts its destination as touched', async () => {
+    const t = setup({ liveUrl: 'https://shop.example.com/results' });
+    const res = await t.call('press_key', { key: 'Enter' });
+    expect(res.result.content).toContain('navigating to: https://shop.example.com/results');
+    expect(res.result.touchedUrls).toEqual([PAGE_URL, 'https://shop.example.com/results']);
   });
 
   it('Ask mode asks first, showing the target, and presses nothing when declined', async () => {
@@ -167,7 +172,8 @@ describe('hover tool', () => {
     expect(t.actions('pageBridge.hover')[0]?.payload).toEqual({ ref: 1, scope: 'scope-1' });
     expect(res.result.content).toContain('<untrusted_web_content tool="hover">');
     expect(res.result.content).toMatch(/dispatched: yes \(pointerover.*mousemove at its centre\)/);
-    expect(res.result.content).toMatch(/reacted: yes \(dom\)/);
+    expect(res.result.content).toContain(`url: ${PAGE_URL}`);
+    expect(res.result.content).toContain('navigating to: https://shop.example.com/checkout');
   });
 
   it.each([

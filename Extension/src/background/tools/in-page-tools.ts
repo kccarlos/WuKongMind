@@ -18,7 +18,7 @@ import type {
   ToolNote,
   WaitForResult
 } from '@/shared/types';
-import type { ClickExpect, ClickResult, HoverResult, PageBridgeRequest, PressKeyResult } from '@/shared/types/messages';
+import type { ClickResult, PageBridgeRequest, PressKeyResult } from '@/shared/types/messages';
 import {
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
@@ -229,18 +229,8 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
-function reactedLine(r: { reacted: ClickResult['reacted'] }): string {
-  return `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`;
-}
-
 function formatClickReceipt(r: ClickResult): string {
-  const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
-  return [
-    'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
-    reactedLine(r),
-    ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
-    `url: ${r.url}`
-  ].join('\n');
+  return `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)\nurl: ${r.url}`;
 }
 
 function formatKeyReceipt(r: PressKeyResult): string {
@@ -248,14 +238,13 @@ function formatKeyReceipt(r: PressKeyResult): string {
   return [
     `dispatched: yes (${r.events.join(', ')} ${JSON.stringify(r.key)} on <${r.tag}>)`,
     ...(r.key === 'Enter' ? [`submitted: ${submitted}`] : []),
-    reactedLine(r),
     `url: ${r.url}`
   ].join('\n');
 }
 
-function formatHoverReceipt(r: HoverResult): string {
+function formatHoverReceipt(r: ClickResult): string {
   const events = 'pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove';
-  return [`dispatched: yes (${events} at its centre)`, reactedLine(r), `url: ${r.url}`].join('\n');
+  return [`dispatched: yes (${events} at its centre)`, `url: ${r.url}`].join('\n');
 }
 
 const NO_REFS: ToolHandlerOutput = { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
@@ -358,12 +347,11 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
   }
 
   // Sends one action to the page bridge and returns its receipt, or its typed error, as text.
-  async function runPageAction<T extends { url: string; reacted?: string }>(
+  async function runPageAction<T extends ClickResult>(
     ctx: ToolExecutionContext,
     request: PageBridgeRequest,
     verb: string,
-    format: (result: T) => string,
-    lostNote = ''
+    format: (result: T) => string
   ): Promise<ToolHandlerOutput> {
     if (ctx.tabId === undefined) {
       return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
@@ -371,7 +359,14 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     const api = resolveChromeToolsApi(deps.chrome);
     try {
       const result = await sendPageBridgeMessage<T>(ctx.tabId, request, api, ctx.signal);
-      return { content: format(result), summary: result.reacted ? `${verb} (${result.reacted})` : verb, touchedUrls: [result.url] };
+      // A navigation the action started may not have committed: its destination counts as touched (blocked-site check).
+      const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
+      const content = `${format(result)}${next ? `\nnavigating to: ${next}` : ''}`;
+      return {
+        content,
+        summary: verb,
+        touchedUrls: [result.url, ...(next ? [next] : [])]
+      };
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
         throw error;
@@ -380,7 +375,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       if (RECEIPT_LOST.test(message)) {
         const tab = await api?.tabs?.get?.(ctx.tabId);
         const url = tab?.pendingUrl ?? tab?.url ?? '';
-        const content = `dispatched: unknown\nreacted: unknown (the page navigated away before the receipt came back)${lostNote}\nurl: ${url}`;
+        const content = `dispatched: unknown (the page navigated away before the receipt came back)\nurl: ${url}`;
         return { content, summary: `${verb} (navigation)`, touchedUrls: url ? [url] : [] };
       }
       const code = (error as { code?: unknown }).code;
@@ -400,10 +395,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       if (!refs) {
         return NO_REFS;
       }
-      const expect = args.expect && typeof args.expect === 'object' ? (args.expect as ClickExpect) : undefined;
-      const payload = { ...refs, target: ctx.actionTarget ?? '', ...(expect ? { expect } : {}) };
-      const lost = expect ? '\nreached: unknown; read the page to check' : '';
-      return runPageAction<ClickResult>(ctx, { action: 'pageBridge.click', payload }, 'Clicked', formatClickReceipt, lost);
+      const payload = { ...refs, target: ctx.actionTarget ?? '' };
+      return runPageAction<ClickResult>(ctx, { action: 'pageBridge.click', payload }, 'Clicked', formatClickReceipt);
     }
   };
 
@@ -438,7 +431,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       if (!refs) {
         return NO_REFS;
       }
-      return runPageAction<HoverResult>(ctx, { action: 'pageBridge.hover', payload: refs }, 'Hovered', formatHoverReceipt);
+      return runPageAction<ClickResult>(ctx, { action: 'pageBridge.hover', payload: refs }, 'Hovered', formatHoverReceipt);
     }
   };
 

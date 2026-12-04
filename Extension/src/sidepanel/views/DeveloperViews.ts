@@ -270,6 +270,8 @@ export interface SiteInspectorCallbacks {
   readonly onClose: () => void;
   readonly onTrialTool: (tool: SiteInspectorDiscoveredTool) => void;
   readonly onForgetSite: (host: string) => Promise<void> | void;
+  /** Runs a switch back to the chat view (a cross-fade); default runs it at once. */
+  readonly changeView?: (update: () => void) => void;
 }
 
 export interface SiteInspectorViewHandle {
@@ -302,12 +304,16 @@ export function mountSiteInspectorView(container: HTMLElement, callbacks: SiteIn
   };
   doc.addEventListener('keydown', onKeyDown);
 
-  const close = (): void => {
-    confirmingForget = false;
-    container.hidden = true;
-    container.replaceChildren();
-    callbacks.onClose();
-  };
+  const close = (): void =>
+    (callbacks.changeView ?? ((update: () => void) => update()))(() => {
+      if (container.hidden) {
+        return;
+      }
+      confirmingForget = false;
+      container.hidden = true;
+      container.replaceChildren();
+      callbacks.onClose();
+    });
 
   const render = (): void => {
     if (!currentSnapshot) {

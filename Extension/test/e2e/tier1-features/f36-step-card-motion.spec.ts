@@ -1,6 +1,7 @@
 import { expect, type Page, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
+import { keyframeProperties } from '../helpers/motion';
 import { approveConfirmationCard, askInSidePanel, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
 import { goldRingLocator } from '../helpers/selectors';
 
@@ -66,7 +67,7 @@ test.describe('F36 — Agent steps and cards enter with a short fade, restored o
     }
   });
 
-  test('T1-F36-02: with Reduce Motion steps and cards have no animation and the card is still clickable at once', async () => {
+  test('T1-F36-02: with Reduce Motion steps and cards fade in, opacity only, and the card is still clickable at once', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -75,12 +76,14 @@ test.describe('F36 — Agent steps and cards enter with a short fade, restored o
       await sp.emulateMedia({ reducedMotion: 'reduce' });
       await runWithConfirmation(sp, tab.tabId, 'Stay still');
 
-      expect(await animationName(sp, '#confirmation-card')).toBe('none');
-      expect(await animationName(sp, '.wk-tool-row')).toBe('none');
-      expect(await animationName(sp, '.wk-tool-row .wk-tool-dot')).toBe('none');
+      expect(await animationName(sp, '#confirmation-card')).toBe('wk-enter');
+      expect(await animationName(sp, '.wk-tool-row')).toBe('wk-enter');
+      expect(await animationName(sp, '.wk-tool-row .wk-tool-dot')).toBe('wk-mark-in');
+      expect(await keyframeProperties(sp, 'wk-enter')).toEqual(['opacity']);
+      expect(await keyframeProperties(sp, 'wk-mark-in')).toEqual(['opacity']);
       await approveConfirmationCard(sp);
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
-      expect(await animationName(sp, '.wk-answer-card')).toBe('none');
+      expect(await animationName(sp, '.wk-answer-card')).toBe('wk-enter');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

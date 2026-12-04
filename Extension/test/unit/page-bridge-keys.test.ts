@@ -236,7 +236,7 @@ describe('hover', () => {
       'mousemove:60,40'
     ]);
     expect((document.getElementById('sub') as HTMLElement).hidden).toBe(false);
-    expect((res as { data: Record<string, unknown> }).data).toEqual({ reacted: 'dom', url: expect.stringContaining('/keys-lab') });
+    expect((res as { data: Record<string, unknown> }).data).toEqual({ url: expect.stringContaining('/keys-lab') });
     expect(onLabel).not.toHaveBeenCalled();
   });
 

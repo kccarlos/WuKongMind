@@ -324,7 +324,8 @@ describe('read_page interactive mode and refs', () => {
     // Scanning all 2000 buttons would cost about 6000 more.
     expect(styles.mock.calls.length).toBeLessThan(2_000 + shown * 4);
     expect(res.content).toContain(`about ${2_000 - shown} more elements not shown`);
-  });
+    // Builds 20k elements in happy-dom; the assertions count style lookups, not time, so a slow CI runner needs room.
+  }, 30_000);
 
   it('skips off-screen and 1px decoys when layout is real', () => {
     document.body.innerHTML = '<button id="real">Real</button><button id="far">Far away</button><button id="tiny">Tiny</button>';
@@ -441,6 +442,71 @@ describe('read_page interactive mode and refs', () => {
       return box(this.id === 'shrink' ? 1 : 100);
     });
     expectBridgeError(() => resolveRef(shrinkRef, scope, document), 'STALE_REF');
+  });
+
+  it('keeps text inside a sensitive editable host or any textarea out of children, ancestors and text mode', () => {
+    document.body.innerHTML = `
+      <div contenteditable="true" aria-label="card number"><span>4111111111111111</span><p>4242424242424242</p></div>
+      <div role="button" tabindex="0">Edit <div contenteditable="true" aria-label="CVC">987</div></div>
+      <div role="button" tabindex="0">Note <textarea name="ssn">123-45-6789</textarea></div>
+      <div role="button" tabindex="0">Plain <textarea name="comment">server filled draft</textarea></div>`;
+    for (const mode of ['interactive', 'structure', 'text'] as const) {
+      const { content } = readPage({ mode }, document);
+      for (const secret of ['4111111111111111', '4242424242424242', '987', '123-45-6789']) {
+        expect(content, `${mode} leaks ${secret}`).not.toContain(secret);
+      }
+      // A plain textarea shows its value as a value, never as its parent's text.
+      expect(content, mode).not.toMatch(/Plain\s+server filled draft/);
+    }
+    expect(readPage({ mode: 'text' }, document).content).not.toContain('server filled draft');
+    expect(interactive().content).toContain('<div role="button">Edit />');
+  });
+
+  it('masks expiry parts, totp, passcodes, trailing digits and disguised spellings', () => {
+    const fields = [
+      '<input name="exp_month">',
+      '<input name="exp_year">',
+      '<label>Exp MM/YY <input name="f3"></label>',
+      '<input name="totp">',
+      '<input name="passcode">',
+      '<input name="CardNumber2">',
+      '<label>card‑number <input name="f7"></label>',
+      '<label>Ｃａｒｄ ｎｕｍｂｅｒ <input name="f8"></label>',
+      '<input name="card​number">',
+      '<input name="cc­number">',
+      '<label>账户 <input name="f11"></label>',
+      '<label>身份证 <input name="f12"></label>',
+      '<label>动态码 <input name="f13"></label>',
+      '<label>カード番号 <input name="f14"></label>',
+      '<input type="tel" maxlength="6" name="f15">',
+      '<input type="tel" pattern="\\d{6}" name="f16">'
+    ];
+    document.body.innerHTML = `${fields.join('')}<input name="cc" value="team@example.org"><input name="bcc" value="boss@example.org">`;
+    document.querySelectorAll<HTMLInputElement>('input:not([name=cc]):not([name=bcc])').forEach((input, i) => {
+      input.value = `S3cr3t${i}`;
+    });
+    for (const mode of ['interactive', 'structure'] as const) {
+      const { content } = readPage({ mode }, document);
+      expect(content, mode).not.toContain('S3cr3t');
+      expect(content.match(/value=\[masked\]/g)?.length, mode).toBe(fields.length);
+      // A mail Cc field is not a card field.
+      expect(content, mode).toContain('team@example.org');
+    }
+  });
+
+  it('strips bidi controls and soft hyphens from output text', () => {
+    document.body.innerHTML = '<button id="b"></button>';
+    (document.getElementById('b') as HTMLElement).textContent = 'Pay‮ now⁦ later⁩ in­stant';
+    expect(interactive().content).toMatch(/^\[\d+\]<button id="b">Pay now later instant \/>$/m);
+  });
+
+  it('falls back to the interactive budget for a non-finite max_length', () => {
+    document.body.innerHTML = '<button>Button number x</button>'.repeat(2_000);
+    for (const maxChars of [Number.POSITIVE_INFINITY, Number.NaN]) {
+      const res = readPage({ mode: 'interactive', maxChars }, document);
+      expect(res.content.length).toBeLessThanOrEqual(DEFAULT_INTERACTIVE_MAX_CHARS);
+      expect(res.truncated).toBe(true);
+    }
   });
 
   it('serves interactive mode through the bridge envelope', async () => {
