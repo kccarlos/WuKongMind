@@ -135,12 +135,13 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
       // History: the drawer fades in over the chat and its controls take clicks at once; closing fades the chat in.
       await sp.getByTestId('history-btn').click();
       await expect(sp.locator('#history-drawer')).toBeVisible();
-      // The chat has left the DOM; the drawer is opaque at once (nothing behind it shows) and its contents fade in.
-      const historyIn = await viewFade(sp, '#history-drawer > :last-child', '[data-testid="activity-tab-tasks"]');
+      const historyIn = await viewFade(sp, '#history-drawer', '[data-testid="activity-tab-tasks"]');
       expect(historyIn.fade).toEqual({ duration: 180, from: '0', to: '1' });
       expect(historyIn.hittable).toBe(true);
-      expect(await sp.evaluate(() => getComputedStyle(document.getElementById('history-drawer') as HTMLElement).opacity)).toBe('1');
       expect(await sp.evaluate(() => document.getElementById('conversation-list'))).toBeNull();
+      // What moves up behind the fading drawer stays hidden until the drawer is opaque, then comes back.
+      expect(await sp.evaluate(() => getComputedStyle(document.getElementById('composer-dock') as HTMLElement).visibility)).toBe('hidden');
+      await expect(sp.locator('#composer-dock')).toHaveCSS('visibility', 'visible');
       await sp.getByTestId('activity-tab-tasks').click({ timeout: 1_000 });
       await sp.keyboard.press('Escape');
       await expect(sp.locator('#history-drawer')).toBeHidden();
@@ -194,6 +195,7 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
       const historyIn = await viewFade(sp, '#history-drawer', '[data-testid="activity-tab-tasks"]');
       expect(historyIn.fade).toBeNull();
       expect(historyIn.hittable).toBe(true);
+      expect(await sp.evaluate(() => document.getElementById('app')?.dataset.viewEnter)).toBeUndefined();
       await sp.keyboard.press('Escape');
       await expect(sp.locator('#history-drawer')).toBeHidden();
       expect((await viewFade(sp, '#app', '[data-testid="history-btn"]')).fade).toBeNull();

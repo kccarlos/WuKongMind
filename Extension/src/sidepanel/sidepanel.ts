@@ -571,11 +571,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const userScriptsNotice = (): HTMLElement | null =>
     userScriptsAvailable ? null : createUserScriptsNotice(doc, () => void openExtensionDetails());
 
-  const copyToClipboard = async (text: string): Promise<void> => {
+  const copyToClipboard = async (text: string): Promise<boolean> => {
     try {
-      await navigator.clipboard?.writeText(text);
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
-      // Ignore clipboard failures in restricted environments.
+      // Restricted environments refuse the clipboard; the card then shows no confirmation.
+      return false;
     }
   };
 
@@ -693,9 +695,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                       question: task.summary.prompt,
                       text: summaryData.summaryMarkdown
                     },
-                    onCopy: txt => {
-                      void copyToClipboard(txt);
-                    },
+                    onCopy: copyToClipboard,
                     onReadAloud: (txt, title) => {
                       void startReadAloud(txt, title);
                     },
@@ -786,9 +786,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   );
                   return res.success && res.data?.found ? 'found' : 'missing';
                 },
-                onCopy: txt => {
-                  void copyToClipboard(txt);
-                },
+                onCopy: copyToClipboard,
                 onReadAloud: (txt, title) => {
                   void startReadAloud(txt, title);
                 },
@@ -1723,7 +1721,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
 
-  const closeEmbeddedSettings = (): void => changeView(doc, closeEmbeddedSettingsNow, () => appEl);
+  const closeEmbeddedSettings = (): void => {
+    changeView(doc, closeEmbeddedSettingsNow, () => appEl);
+  };
 
   const closeEmbeddedSettingsNow = (): void => {
     if (settingsDrawerEl.hidden) {
@@ -1742,12 +1742,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     void refreshState();
   };
 
-  const openEmbeddedSettings = (section?: string): void =>
+  const openEmbeddedSettings = (section?: string): void => {
     changeView(
       doc,
       () => openEmbeddedSettingsNow(section),
       () => settingsDrawerEl
     );
+  };
 
   const openEmbeddedSettingsNow = (section?: string): void => {
     const frag = doc.createDocumentFragment();
@@ -1934,6 +1935,23 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
 
   const onHistoryClick = (): void => {
+    const fade = changeView(
+      doc,
+      () => {
+        detachConversationList();
+        historyView.open(null, 'saved');
+      },
+      () => historyDrawerEl
+    );
+    // The chat leaves the DOM as History opens; hide what moves up behind the fading drawer until it is opaque.
+    if (fade && appEl) {
+      appEl.dataset.viewEnter = 'history';
+      const reveal = (): void => {
+        delete appEl.dataset.viewEnter;
+      };
+      fade.onfinish = reveal;
+      fade.oncancel = reveal;
+    }
     void (async () => {
       const [ansRes, convoRes, watchRes] = await Promise.all([
         sendSidePanelMessage<{ answers: SavedAnswerRecord[] }>('listSavedAnswers', { limit: 100 }, chromeApi),
@@ -1943,22 +1961,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
       watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
-      changeView(
-        doc,
-        () => {
-          detachConversationList();
-          historyView.open(
-            {
-              savedAnswers: savedAnswersCache,
-              conversations: conversationsCache,
-              watched: watchedCache
-            },
-            'saved'
-          );
-        },
-        // The chat leaves the DOM as History opens, so the opaque drawer covers it at once and only its contents fade.
-        () => historyDrawerEl.children
-      );
+      historyView.updateData({
+        savedAnswers: savedAnswersCache,
+        conversations: conversationsCache,
+        watched: watchedCache
+      });
     })();
   };
 

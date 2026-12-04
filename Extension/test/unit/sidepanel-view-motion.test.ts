@@ -63,21 +63,6 @@ describe('changeView — main view switches update at once and fade the incoming
     expect(animate.mock.calls[0]?.[1]).not.toHaveProperty('fill');
   });
 
-  it('fades each element of a collection (History fades its contents, not the opaque drawer)', () => {
-    const doc = makeDoc(false);
-    const drawer = doc.createElement('aside');
-    drawer.append(doc.createElement('div'), doc.createElement('div'));
-    const spies = Array.from(drawer.children).map(child => spyAnimate(child));
-    const drawerSpy = spyAnimate(drawer);
-    changeView(
-      doc,
-      () => {},
-      () => drawer.children
-    );
-    for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
-    expect(drawerSpy).not.toHaveBeenCalled();
-  });
-
   it('only updates under Reduce Motion', () => {
     const doc = makeDoc(true);
     const drawer = doc.createElement('aside');

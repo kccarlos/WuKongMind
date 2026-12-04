@@ -3,6 +3,7 @@
 // and deferred 8s UndoToast deletion for Saved Answers & Conversations.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
+import { createSkeleton } from '@/shared/design/skeleton';
 import { t } from '@/shared/locales/i18n';
 import { showEntryQuotes } from '@/shared/entry-requests';
 import type { ConversationRecord, SavedAnswerRecord } from '@/shared/types/agent';
@@ -35,7 +36,8 @@ export interface HistoryViewCallbacks {
 
 export interface HistoryViewHandle {
   readonly element: HTMLElement;
-  open(data: HistoryData, initialTab?: HistoryTabId): void;
+  /** `null` opens the drawer at once with a skeleton until `updateData` brings the lists. */
+  open(data: HistoryData | null, initialTab?: HistoryTabId): void;
   updateData(data: HistoryData): void;
   updateLabels(): void;
   close(): void;
@@ -54,6 +56,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
   let siteFilter = '';
   let selectedAnswer: SavedAnswerRecord | null = null;
   let currentData: HistoryData = { savedAnswers: [], conversations: [], watched: [] };
+  let loading = false;
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (container.hidden) {
@@ -433,7 +436,10 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', `wk-history-tab-${activeTab}`);
 
-    if (activeTab !== 'following') {
+    if (loading) {
+      panel.setAttribute('aria-busy', 'true');
+      panel.appendChild(createSkeleton(doc));
+    } else if (activeTab !== 'following') {
       renderActivity(panel);
     } else {
       if (currentData.watched.length === 0) {
@@ -501,8 +507,9 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
 
   return {
     element: container,
-    open(data: HistoryData, initialTab: HistoryTabId = 'saved') {
-      currentData = data;
+    open(data: HistoryData | null, initialTab: HistoryTabId = 'saved') {
+      loading = data === null;
+      currentData = data ?? currentData;
       activeTab = initialTab;
       query = '';
       siteFilter = '';
@@ -511,6 +518,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
       render();
     },
     updateData(data: HistoryData) {
+      loading = false;
       currentData = data;
       if (selectedAnswer) {
         selectedAnswer = data.savedAnswers.find(a => a.id === selectedAnswer?.id) ?? null;

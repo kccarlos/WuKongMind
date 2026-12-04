@@ -1375,6 +1375,10 @@
   /* A main view switch (chat, History/Activity, Site Inspector, Settings) fades the incoming view in from
      view-motion.ts, honouring Reduce Motion there. */
 
+  .wk-sidepanel[data-view-enter="history"] > :not(#history-drawer) {
+    visibility: hidden;
+  }
+
   /* Popovers grow from the control that opened them: header menus downward, composer menus upward. */
   .wk-this-page-popover {
     transform-origin: top left;
