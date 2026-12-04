@@ -358,6 +358,49 @@ export function renderSafeMarkdown(container: HTMLElement, markdown: string, opt
   container.replaceChildren(fragment);
 }
 
+const STREAM_ENTER_CLASS = 'wk-stream-enter';
+
+/**
+ * Renders a growing streamed answer in place: blocks already shown keep their element (a growing block gets new
+ * children, so its entry fade is not restarted) and only blocks appended at the end fade in.
+ */
+export function renderStreamingMarkdown(container: HTMLElement, markdown: string, options: RenderMarkdownOptions = {}): void {
+  const doc = container.ownerDocument ?? document;
+  const rawHtml = markdown ? safeMarked.parse(markdown, { async: false }) : '';
+  const next = Array.from(sanitizeHtmlToFragment(typeof rawHtml === 'string' ? rawHtml : '', doc, options).childNodes);
+  const shown = Array.from(container.childNodes);
+  next.forEach((node, i) => {
+    const old = shown[i];
+    if (old && isElement(old) && isElement(node) && sameShell(old, node)) {
+      old.replaceChildren(...Array.from(node.childNodes));
+      return;
+    }
+    if (!old) {
+      if (isElement(node)) {
+        node.classList.add(STREAM_ENTER_CLASS);
+      }
+      container.append(node);
+      return;
+    }
+    old.replaceWith(node);
+  });
+  for (const extra of shown.slice(next.length)) {
+    extra.remove();
+  }
+}
+
+const isElement = (node: Node): node is Element => node.nodeType === 1;
+
+/** Same tag and attributes, ignoring the entry class this renderer added. */
+function sameShell(shown: Element, next: Element): boolean {
+  const bare = shown.cloneNode(false) as Element;
+  bare.classList.remove(STREAM_ENTER_CLASS);
+  if (!bare.classList.length) {
+    bare.removeAttribute('class');
+  }
+  return bare.isEqualNode(next.cloneNode(false));
+}
+
 export function isNearBottom(scrollEl: HTMLElement, thresholdPx: number = 48): boolean {
   const remaining = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
   return remaining <= thresholdPx;
@@ -415,7 +458,7 @@ export class MarkdownScheduler {
     const entries = Array.from(this.pending.entries());
     this.pending.clear();
     for (const [container, entry] of entries) {
-      renderSafeMarkdown(container, entry.markdown, entry.options);
+      renderStreamingMarkdown(container, entry.markdown, entry.options);
     }
     if (shouldScroll && this.scrollContainer) {
       this.scrollContainer.scrollTop = this.scrollContainer.scrollHeight;
