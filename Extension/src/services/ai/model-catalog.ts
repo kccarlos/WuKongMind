@@ -1,5 +1,6 @@
 // Live model catalog fetching across all 12 providers with 10-min SHA-256 session cache,
-// in-flight deduplication, curated fallbacks, vision capability heuristics, and 3-role resolution.
+// in-flight deduplication, vision capability heuristics, and 3-role resolution. Model lists come from each
+// provider's list endpoint; only providers without one (Chrome built-in AI, Vertex AI) have a hand-kept list.
 
 import { ConfigStore } from '@/services/storage/config-store';
 import type {
@@ -56,22 +57,6 @@ export interface ResolvedRoleModel {
   supportsImageInput: boolean;
   ready: boolean;
   unreadyReason?: 'unset' | 'unsupported_for_role' | 'missing_api_key' | 'builtin_unavailable';
-}
-
-function makeCurated(providerId: ProviderId, ids: readonly string[]): readonly ModelInfo[] {
-  return Object.freeze(
-    ids.map((id, index) => {
-      const supportsImg = inferModelSupportsImageInput(providerId, id);
-      return Object.freeze({
-        id,
-        supportsTools: PROVIDER_DEFAULTS[providerId].supportsToolCalling,
-        supportsImages: supportsImg,
-        supportsImageInput: supportsImg,
-        recommended: index === 0,
-        isFallback: true
-      });
-    })
-  );
 }
 
 const GROQ_VISION_PATTERN = /(?:llama-4-(?:scout|maverick)|vision|llava|pixtral)/i;
@@ -132,33 +117,16 @@ export function inferModelSupportsImageInput(providerId: ProviderId, modelId?: s
   }
 }
 
+const NO_HAND_KEPT_LIST: readonly ModelInfo[] = Object.freeze([]);
+
+// Hand-kept lists, only for providers with no model list endpoint. Every other provider lists live;
+// without a key or when listing fails it shows the user's custom models and the error, not a stale list.
 export const CURATED_MODELS: Readonly<Record<ProviderId, readonly ModelInfo[]>> = Object.freeze({
   chromeBuiltin: BUILTIN_AI_MODELS,
-  openrouter: makeCurated('openrouter', [
-    'moonshotai/kimi-k2',
-    'openai/gpt-6-luna',
-    'google/gemini-3.5-flash-lite',
-    'deepseek/deepseek-v4.1-flash',
-    'anthropic/claude-sonnet-5'
-  ]),
-  openai: makeCurated('openai', ['gpt-4o-mini', 'gpt-6-luna', 'gpt-5.6-luna', 'gpt-5.4-mini', 'gpt-4o']),
-  anthropic: makeCurated('anthropic', [
-    'claude-3-haiku-20240307',
-    'claude-sonnet-5',
-    'claude-haiku-5-5',
-    'claude-sonnet-5-5',
-    'claude-opus-5-5',
-    'claude-haiku-4-5',
-    'claude-sonnet-4-6'
-  ]),
-  gemini: makeCurated('gemini', [
-    'gemini-2.5-flash',
-    'gemini-3.8-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
-    'gemini-2.5-pro',
-    'gemini-2.5-flash-lite'
-  ]),
+  openrouter: NO_HAND_KEPT_LIST,
+  openai: NO_HAND_KEPT_LIST,
+  anthropic: NO_HAND_KEPT_LIST,
+  gemini: NO_HAND_KEPT_LIST,
   vertexai: Object.freeze(
     VERTEX_AI_MODELS.map((m, idx) =>
       Object.freeze({
@@ -168,18 +136,12 @@ export const CURATED_MODELS: Readonly<Record<ProviderId, readonly ModelInfo[]>> 
       })
     )
   ),
-  groq: makeCurated('groq', [
-    'llama-3.1-8b-instant',
-    'openai/gpt-oss-20b',
-    'openai/gpt-oss-120b',
-    'llama-3.3-70b-versatile',
-    'meta-llama/llama-4-scout-17b-16e-instruct'
-  ]),
-  xai: makeCurated('xai', ['grok-3', 'grok-4.3', 'grok-4.20-0309-non-reasoning', 'grok-3-mini']),
-  deepseek: makeCurated('deepseek', ['deepseek-chat', 'deepseek-flash', 'deepseek-reasoner', 'deepseek-v4-pro']),
-  nvidia: makeCurated('nvidia', ['deepseek-ai/deepseek-v4-flash-0731', 'meta/llama-3.3-70b-instruct', 'qwen/qwen3-235b-a22b']),
-  ollama: makeCurated('ollama', ['llama3.2', 'qwen3', 'gemma3', 'llama3.2-vision']),
-  lmstudio: makeCurated('lmstudio', ['local-model'])
+  groq: NO_HAND_KEPT_LIST,
+  xai: NO_HAND_KEPT_LIST,
+  deepseek: NO_HAND_KEPT_LIST,
+  nvidia: NO_HAND_KEPT_LIST,
+  ollama: NO_HAND_KEPT_LIST,
+  lmstudio: NO_HAND_KEPT_LIST
 });
 
 export function getCuratedModels(providerId: ProviderId): ModelInfo[] {

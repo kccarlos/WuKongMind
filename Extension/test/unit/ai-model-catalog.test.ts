@@ -77,10 +77,14 @@ function createSlowSessionStorage(base: StorageAreaLike): {
 }
 
 describe('ModelCatalogService & 3-role resolution', () => {
-  it('provides curated catalogs for all 12 providers with mirrored supportsImages and supportsImageInput', () => {
+  it('keeps a hand list only for providers with no model list endpoint (built-in AI, Vertex AI), with mirrored image flags', () => {
     for (const providerId of PROVIDER_IDS) {
       const curated = CURATED_MODELS[providerId];
-      expect(curated.length).toBeGreaterThan(0);
+      if (providerId === 'chromeBuiltin' || providerId === 'vertexai') {
+        expect(curated.length).toBeGreaterThan(0);
+      } else {
+        expect(curated).toEqual([]);
+      }
       for (const model of curated) {
         expect(typeof model.supportsImages).toBe('boolean');
         expect(model.supportsImageInput).toBe(model.supportsImages);
@@ -207,7 +211,7 @@ describe('ModelCatalogService & 3-role resolution', () => {
     const fallback = await service.listModels('openai', { apiKey: 'sk-test' }, { customModels: ['my-custom-gpt'] });
     expect(fallback.source).toBe('curated');
     expect(fallback.error).toBeDefined();
-    expect(fallback.models[0]?.id).toBe('my-custom-gpt');
+    expect(fallback.models.map(m => m.id)).toEqual(['my-custom-gpt']);
 
     // Session cache MUST remain empty so next call retries live.
     expect(harness.session.snapshot()).toEqual({});
@@ -221,6 +225,7 @@ describe('ModelCatalogService & 3-role resolution', () => {
     fetchImpl.mockClear();
     const noKeyOpenAI = await service.listModels('openai', {});
     expect(noKeyOpenAI.source).toBe('curated');
+    expect(noKeyOpenAI.models).toEqual([]);
     expect(fetchImpl).not.toHaveBeenCalled();
 
     const builtin = await service.listModels('chromeBuiltin');

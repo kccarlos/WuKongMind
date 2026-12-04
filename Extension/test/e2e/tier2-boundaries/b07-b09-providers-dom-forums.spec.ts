@@ -459,7 +459,7 @@ test.describe('F7 — Boundary & Security: 12 AI Providers, 3 Model Roles, Live 
     }
   });
 
-  test('T2-F07-06: Live model catalog HTTP 500 error in Settings degrades cleanly to curated fallback without wiping saved favorites or custom models', async () => {
+  test('T2-F07-06: Live model catalog HTTP 500 error in Settings degrades cleanly to an error (no stale hand-kept list) without wiping saved favorites or custom models', async () => {
     let modelsHits = 0;
     const errCatalogServer = createServer((req, res) => {
       if (req.method === 'GET' && req.url?.includes('/v1/models')) {
