@@ -29,6 +29,8 @@ export interface ProvidersSectionHandle extends SettingsSectionHandle {
   validateAndReadSecretEdit(): ProviderSecretEditPlan;
   markSavedFeedback(ok: boolean, detail?: string, receipt?: SavedProviderSecretReceipt): void;
   refreshDiscoveredFavorites(): void;
+  usableProviders(): ProviderId[];
+  edit(providerId: ProviderId | null): void;
 }
 
 function isProviderId(value: string): value is ProviderId {
@@ -362,7 +364,14 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
         actions.replaceChildren(actionButton('add-key', label, t('settings.providers.addKeyFor', { provider })));
       }
     }
+    ctx.notifyProvidersChanged();
   };
+
+  const usableProviders = (): ProviderId[] =>
+    PROVIDER_IDS.filter(pid => {
+      const kind = providerStatus(pid, ctx.getConfig(), checks.get(pid), builtinStatus?.languageModel ?? null).kind;
+      return kind !== 'notAdded' && kind !== 'error';
+    });
 
   const runCheck = async (pid: ProviderId): Promise<void> => {
     const res = await ctx.sendMessage<ModelCatalogResult>('listModels', { providerId: pid });
@@ -850,6 +859,15 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
     markSavedFeedback,
     refreshDiscoveredFavorites() {
       renderDiscoveredModels();
+    },
+    usableProviders,
+    edit(pid) {
+      if (!pid) {
+        radioRows.get(selectedProvider)?.row.focus();
+        return;
+      }
+      chooseProvider(pid);
+      (PROVIDER_DEFAULTS[pid].isLocalServer ? baseUrlInput : apiKeyInput).focus();
     }
   };
 }

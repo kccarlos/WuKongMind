@@ -92,6 +92,11 @@ export interface SettingsContext {
   readonly notifyModelsDiscovered: (providerId: ProviderId, models: readonly ModelInfo[]) => void;
   readonly getDiscoveredModels: (providerId: ProviderId) => readonly ModelInfo[];
   readonly notifyFavoritesChanged: () => void;
+  /** Providers the model pickers may offer: added (or built-in AI available) and not failing their check. */
+  readonly getUsableProviders: () => readonly ProviderId[];
+  readonly notifyProvidersChanged: () => void;
+  /** Goes to Providers; with an id, selects it and focuses its key or server field. */
+  readonly openProvider: (providerId: ProviderId | null) => void;
   readonly onLocaleUpdatedLocally: () => void;
 }
 
