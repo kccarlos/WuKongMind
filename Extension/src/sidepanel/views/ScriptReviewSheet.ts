@@ -19,6 +19,8 @@ export type ScriptReviewDecision =
 
 export interface ScriptReviewSheetCallbacks {
   readonly onDecision: (decision: ScriptReviewDecision) => Promise<void> | void;
+  /** Inline Allow User Scripts notice, or null while user scripts are on. */
+  readonly userScriptsNotice?: () => HTMLElement | null;
 }
 
 export interface ScriptReviewSheetView {
@@ -328,6 +330,11 @@ export function mountScriptReviewSheet(dialog: HTMLDialogElement, callbacks: Scr
     pre.appendChild(code);
     codeSec.appendChild(pre);
     frag.appendChild(codeSec);
+
+    const userScriptsNotice = callbacks.userScriptsNotice?.();
+    if (userScriptsNotice) {
+      frag.appendChild(userScriptsNotice);
+    }
 
     // Actions
     const actions = doc.createElement('div');

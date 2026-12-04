@@ -194,6 +194,34 @@
     display: none;
   }
 
+  /* Missing site access owns the panel: replaces the empty state and page card while shown. */
+  .wk-host-access {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-6) var(--space-4);
+  }
+
+  .wk-host-access[hidden] {
+    display: none;
+  }
+
+  .wk-conversation:has(> .wk-host-access:not([hidden])) > :is(.wk-empty-state, .wk-page-card) {
+    display: none;
+  }
+
+  .wk-host-access :is(h2, p, ol) {
+    margin: 0;
+  }
+
+  .wk-host-access ol {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-inline-start: var(--space-4);
+  }
+
   .wk-empty-mascot {
     inline-size: 64px;
     block-size: 64px;
@@ -854,14 +882,6 @@
   /* Service errors MUST remain muted ink, NEVER cinnabar! */
   .wk-service-notice {
     color: var(--ink-muted);
-  }
-
-  .wk-extensions-url {
-    display: block;
-    padding: var(--space-1) var(--space-2);
-    background-color: var(--surface);
-    border-radius: var(--radius-sm);
-    word-break: break-all;
   }
 
   /* Full overlay drawers (History, Site Inspector, Embedded Settings) */

@@ -2,16 +2,17 @@
 // Strictly scoped to targetTabId URL/host: Following switch, matching scripts with switches,
 // GM_registerMenuCommand buttons, Delete -> 8s UndoToast, `Let the Agent fix it` ONLY for script/api errors,
 // muted --ink-muted notice (ZERO fix button, ZERO cinnabar) for service-only errors,
-// synchronous host permission request, non-link Allow User Scripts banner, and Dev Mode Site Inspector button.
+// synchronous host permission request, inline Allow User Scripts notice (only with site scripts here), and Dev Mode Site Inspector button.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
-import { buildExtensionsSettingsUrl, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
+import { isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
 import { matchesUrlRules } from '@/shared/scripts';
 import type { PageContext } from '@/shared/types/agent';
 import type { ScriptMenuCommand, UserScriptRecord } from '@/shared/types/scripts';
 import { SITE_IDS } from '@/shared/types/sites';
 import { createIcon } from '../components/icons';
+import { createUserScriptsNotice } from '../components/UserScriptsNotice';
 
 const FORUM_SITE_SET: ReadonlySet<string> = new Set(SITE_IDS);
 
@@ -22,7 +23,6 @@ export interface ThisPagePopoverData {
   readonly developerMode: boolean;
   readonly userScriptsAvailable: boolean;
   readonly hasHostAccess: boolean;
-  readonly extensionId: string;
 }
 
 export interface ThisPagePopoverCallbacks {
@@ -35,6 +35,7 @@ export interface ThisPagePopoverCallbacks {
   readonly onHostPermissionResult?: (granted: boolean) => Promise<void> | void;
   readonly onRevokeHostPermission?: (url: string) => Promise<void> | void;
   readonly onOpenSiteInspector: () => Promise<void> | void;
+  readonly onOpenExtensionDetails?: () => Promise<void> | void;
   readonly requestHostPermissionFn?: (url: string) => Promise<boolean>;
 }
 
@@ -177,27 +178,10 @@ export function mountThisPagePopover(container: HTMLElement, callbacks: ThisPage
     header.appendChild(closeBtn);
     frag.appendChild(header);
 
-    // 2. Allow User Scripts warning (non-link chrome://extensions/?id=<id>)
-    if (!data.userScriptsAvailable) {
-      const banner = doc.createElement('div');
-      banner.className = 'wk-banner wk-banner-warning';
-
-      const bannerTitle = doc.createElement('p');
-      bannerTitle.className = 'wk-type-subheadline';
-      bannerTitle.textContent = t('settings.scripts.allowUserScriptsBanner');
-      banner.appendChild(bannerTitle);
-
-      const bannerDesc = doc.createElement('p');
-      bannerDesc.className = 'wk-type-footnote';
-      bannerDesc.textContent = t('sidepanel.composer.userScriptsBody');
-      banner.appendChild(bannerDesc);
-
-      const urlCode = doc.createElement('code');
-      urlCode.className = 'wk-type-code wk-extensions-url';
-      urlCode.textContent = buildExtensionsSettingsUrl(data.extensionId);
-      banner.appendChild(urlCode);
-
-      frag.appendChild(banner);
+    // 2. Allow User Scripts notice, only when this page has site scripts that cannot run
+    const matchingScripts = filterScriptsForPage(ctx, data.scripts);
+    if (!data.userScriptsAvailable && matchingScripts.length > 0) {
+      frag.appendChild(createUserScriptsNotice(doc, () => void callbacks.onOpenExtensionDetails?.()));
     }
 
     // 3. Following section (recognized forum thread)
@@ -256,7 +240,6 @@ export function mountThisPagePopover(container: HTMLElement, callbacks: ThisPage
     scriptsHeading.textContent = t('sidepanel.thisPage.scriptsSection');
     scriptsSection.appendChild(scriptsHeading);
 
-    const matchingScripts = filterScriptsForPage(ctx, data.scripts);
     if (matchingScripts.length === 0) {
       const empty = doc.createElement('p');
       empty.className = 'wk-type-footnote wk-muted';
