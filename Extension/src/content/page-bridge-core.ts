@@ -1,7 +1,13 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText, isStrongPayOrConsentText, isStrongPayText, yourStepWords } from '../shared/tools/action-class';
+import {
+  isCheckoutCommitText,
+  isSensitiveFieldText,
+  isStrongPayOrConsentText,
+  isStrongPayText,
+  yourStepWords
+} from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickRequest,
@@ -1621,10 +1627,14 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
   // Without a form: only controls after the field, not in another section, article, main or dialog, nor on a fixed
   // layer unless they pay (a cookie banner's "I agree" does not count; a mobile "Place order" bar does).
   const relevant = (c: Element): boolean => {
-    // An article's own footer or aside (ads, related links) is furniture, not the field's form.
-    const region = c.closest('section, article, main, [role=dialog], [role=alertdialog], [aria-modal=true], article footer, article aside');
+    const region = c.closest('section, article, main, [role=dialog], [role=alertdialog], [aria-modal=true]');
     if ((region && !region.contains(el)) || !(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) {
       return false;
+    }
+    // An article's own footer or aside holds ads and related links: only checkout commit words count there.
+    const furniture = c.closest('article footer, article aside');
+    if (furniture && !furniture.contains(el)) {
+      return isCheckoutCommitText(describeScopeControl(c));
     }
     for (let n: Element | null = c; n && !n.contains(el); n = n.parentElement) {
       if (getComputedStyleSafe(n, el.ownerDocument.defaultView)?.position === 'fixed') return isStrongPayText(describeScopeControl(c));

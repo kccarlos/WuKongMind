@@ -75,6 +75,11 @@ export function isStrongPayOrConsentText(text: string): boolean {
   return isStrongPayText(text) || CONSENT_WORDS.test(text);
 }
 
+/** Checkout commit words, without shopping-ad words ("Buy now", "Shop now", "Add to cart"): what counts in an article's ad slots. */
+export function isCheckoutCommitText(text: string): boolean {
+  return isStrongPayText(text.replace(/\b(buy|shop)(\s+now)?\b|\badd\s+to\s+(cart|bag|basket)\b/gi, ''));
+}
+
 /** Payment words without a lone "Subscribe": what still counts on a fixed bar, where cookie banners also sit. */
 export function isStrongPayText(text: string): boolean {
   return PAY_WORDS.test(text.replace(/\bsubscribe\b/gi, ''));

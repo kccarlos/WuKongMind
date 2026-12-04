@@ -400,6 +400,16 @@ describe('press_key Enter: the real description feeds Your step', () => {
     expect(judge(document.getElementById('e') as Element, true)).toBe('write');
   });
 
+  it("hands over on checkout words in an article's own footer or aside, but not on shopping-ad words there", () => {
+    document.body.innerHTML =
+      '<article class="checkout"><div class="body"><input id="art-footer" name="email"></div><footer><button>Place order</button></footer></article>'
+      + '<article><div><input id="art-aside" aria-label="Email"></div><aside><button>Pay now</button></aside></article>'
+      + '<article><div><textarea id="art-ad" aria-label="Comment"></textarea></div><footer><button>Shop now</button><button>Add to cart</button></footer></article>';
+    expect(judge(document.getElementById('art-footer') as Element, true)).toBe('yourStep');
+    expect(judge(document.getElementById('art-aside') as Element, true)).toBe('yourStep');
+    expect(judge(document.getElementById('art-ad') as Element, true)).toBe('write');
+  });
+
   it('a plain search form stays a write', () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');
