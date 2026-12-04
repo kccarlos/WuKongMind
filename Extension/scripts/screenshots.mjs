@@ -7,8 +7,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 register(
-  'data:text/javascript,' +
-    encodeURIComponent(`
+  'data:text/javascript,'
+    + encodeURIComponent(`
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 export async function resolve(specifier, context, next) {
@@ -73,7 +73,10 @@ const STATES = {
       ]
     });
     await askInSidePanel(sp, 'Summarize this page in three points');
-    await sp.locator('[data-testid="gold-ring"][data-state="done"]').waitFor({ timeout: 25_000 }).catch(() => {});
+    await sp
+      .locator('[data-testid="gold-ring"][data-state="done"]')
+      .waitFor({ timeout: 25_000 })
+      .catch(() => {});
     await pause(1200);
     await shot(sp);
   },
@@ -111,7 +114,9 @@ try {
             await pause(800);
             await take(settings);
           } else {
-            const tab = await harness.openTargetTab(suite.web.url(state === 'agent-your-step' ? '/login' : '/article'), { waitUntil: 'load' });
+            const tab = await harness.openTargetTab(suite.web.url(state === 'agent-your-step' ? '/login' : '/article'), {
+              waitUntil: 'load'
+            });
             const sp = await harness.openSidePanel(tab.tabId, { theme: scheme, viewport });
             await STATES[state]({ sp, shot: take });
           }
