@@ -301,7 +301,7 @@ export interface ToolHandler {
   describeLabel?(
     args: Record<string, unknown>,
     ctx: ToolExecutionContext
-  ): Promise<{ role?: string; name?: string; secret?: boolean } | undefined>;
+  ): Promise<{ role?: string; name?: string; alias?: string; secret?: boolean } | undefined>;
   execute(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolHandlerOutput>;
   executeVoice?(args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput>;
 }
@@ -537,7 +537,14 @@ export class ToolRegistry {
     const value = label?.secret && verb === 'type' && typeof raw === 'string' && raw ? '••••' : clean(raw, 60);
     const role = clean(label?.role, 20);
     const labelName = clean(label?.name, 60);
-    return { verb, ...(role ? { role } : {}), ...(labelName ? { name: labelName } : {}), ...(value ? { value } : {}) };
+    const alias = clean(label?.alias, 60);
+    return {
+      verb,
+      ...(role ? { role } : {}),
+      ...(labelName ? { name: labelName } : {}),
+      ...(alias ? { alias } : {}),
+      ...(value ? { value } : {})
+    };
   }
 
   private async siteContextFor(

@@ -292,6 +292,7 @@ export const en = {
   'confirm.do.press_key': 'Press {value}',
   'confirm.do.press_key_on': 'Press {value} on {target}',
   'confirm.target.named': '“{name}”',
+  'confirm.target.labelled': '“{name}” (labelled “{alias}”)',
   'confirm.role.button': 'the button',
   'confirm.role.link': 'the link',
   'confirm.role.textbox': 'the text field',

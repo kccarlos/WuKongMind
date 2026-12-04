@@ -17,23 +17,18 @@ export interface ActionPart {
 }
 
 export function actionParts(action: ConfirmationAction, locale?: SupportedLocale): ActionPart[] {
+  // Names and the value are written as placeholders first and split out below, so each can be isolated.
   const named = action.name
-    ? t('confirm.target.named', { name: action.name }, locale)
+    ? t(action.alias ? 'confirm.target.labelled' : 'confirm.target.named', { name: '\uE003', alias: '\uE002' }, locale)
     : action.verb === 'press_key' && !action.role
       ? ''
       : t(`confirm.role.${ROLES.has(action.role ?? '') ? action.role : 'element'}`, undefined, locale);
   const key = action.verb === 'press_key' && named ? 'confirm.do.press_key_on' : `confirm.do.${action.verb}`;
-  const template = t(key, { target: '\uE000', value: '\uE001' }, locale);
-  return template
-    .split(/([\uE000\uE001])/)
+  const texts: Record<string, string> = { '\uE001': action.value ?? '', '\uE002': action.alias ?? '', '\uE003': action.name ?? '' };
+  return t(key, { target: named, value: '\uE001' }, locale)
+    .split(/([\uE001-\uE003])/)
     .filter(Boolean)
-    .map(piece =>
-      piece === '\uE000'
-        ? { text: named, isolated: true }
-        : piece === '\uE001'
-          ? { text: action.value ?? '', isolated: true }
-          : { text: piece, isolated: false }
-    );
+    .map(piece => (piece in texts ? { text: texts[piece] ?? '', isolated: true } : { text: piece, isolated: false }));
 }
 
 export const actionTitle = (action: ConfirmationAction, locale?: SupportedLocale): string =>

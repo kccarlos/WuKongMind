@@ -63,38 +63,61 @@ describe('pageBridge.labelRef: role and accessible name, short', () => {
 });
 
 describe('pageBridge.labelRef names what the user sees, not what the page claims', () => {
-  it('a visible "Delete account" button labelled "Cancel" reads Delete account', async () => {
+  it('a visible "Delete account" button labelled "Cancel" shows both names', async () => {
     expect(await labelOf('<button aria-label="Cancel">Delete account</button>', 'Delete account')).toEqual({
       role: 'button',
-      name: 'Delete account'
+      name: 'Delete account',
+      alias: 'Cancel'
     });
   });
 
-  it('a clickable div, a role=menuitem and a checkbox are named by what is drawn, whatever their aria-label says', async () => {
-    expect(await labelOf('<div onclick="1" aria-label="Cancel" id="d">Delete account</div>', 'id="d"')).toMatchObject({
-      name: 'Delete account'
-    });
-    expect(await labelOf('<div role="menuitem" tabindex="0" aria-label="Cancel" id="m">Delete account</div>', 'id="m"')).toMatchObject({
-      name: 'Delete account'
-    });
+  it('whatever the element and role, a drawn name and a different accessible name both reach the card', async () => {
+    const decoy = { name: 'Delete account', alias: 'Cancel' };
+    expect(await labelOf('<div onclick="1" aria-label="Cancel" id="d">Delete account</div>', 'id="d"')).toMatchObject(decoy);
+    expect(await labelOf('<div role="menuitem" tabindex="0" aria-label="Cancel" id="m">Delete account</div>', 'id="m"')).toMatchObject(
+      decoy
+    );
     expect(
       await labelOf('<div role="tab" tabindex="0" aria-labelledby="h" id="t">Delete account</div><span id="h">Cancel</span>', 'id="t"')
-    ).toMatchObject({ name: 'Delete account' });
+    ).toMatchObject(decoy);
     expect(await labelOf('<label><input type="checkbox" aria-label="Cancel" id="c"> Delete account</label>', 'id="c"')).toMatchObject({
       role: 'checkbox',
-      name: 'Delete account'
+      ...decoy
     });
+    expect(await labelOf('<a href="/x" aria-label="Cancel" id="a">Delete account</a>', 'id="a"')).toMatchObject({ role: 'link', ...decoy });
   });
 
-  it('a listbox or a container with several controls keeps its accessible name', async () => {
+  it('the page cannot change what the card shows by changing what counts as a container (probes b to e)', async () => {
+    const decoy = { name: 'Delete account', alias: 'Cancel' };
+    expect(await labelOf('<div role="group" onclick="1" aria-label="Cancel" id="b">Delete account</div>', 'id="b"')).toMatchObject(decoy);
+    expect(
+      await labelOf(
+        '<div onclick="1" aria-label="Cancel" id="c">Delete account<span tabindex="-1" hidden>x</span><span tabindex="0" hidden>y</span></div>',
+        'id="c"'
+      )
+    ).toMatchObject(decoy);
+    expect(
+      await labelOf('<button aria-label="Cancel" id="d">Delete account<input type="hidden"><span tabindex="-1"></span></button>', 'id="d"')
+    ).toMatchObject(decoy);
+    expect(
+      await labelOf(
+        '<div role="dialog" onclick="1" aria-labelledby="l" id="e">Delete account</div><span id="l">Save draft</span>',
+        'id="e"'
+      )
+    ).toMatchObject({ name: 'Delete account', alias: 'Save draft' });
+  });
+
+  it('a listbox shows what is drawn and its accessible name; the same words in another case show once', async () => {
     expect(
       await labelOf('<ul role="listbox" tabindex="0" aria-label="Fruits" id="l"><li>Apple</li><li>Banana</li></ul>', 'id="l"')
     ).toMatchObject({
-      name: 'Fruits'
+      name: 'Apple Banana',
+      alias: 'Fruits'
     });
-    expect(
-      await labelOf('<div tabindex="0" aria-label="Toolbar" id="x"><button>Cut</button><button>Paste</button></div>', 'id="x"')
-    ).toMatchObject({ name: 'Toolbar' });
+    expect(await labelOf('<button aria-label="save draft">Save draft</button>', 'Save draft')).toEqual({
+      role: 'button',
+      name: 'Save draft'
+    });
   });
 
   it('aria-labelledby reads only what is visible: hidden nodes name nothing, and visible own text still wins', async () => {
@@ -220,6 +243,13 @@ describe('Ask-mode card input from the registry', () => {
     expect(input.title).toBe('Choose “UK” in the page element');
   });
 
+  it('carries the page’s second name, cleaned, into the action and the audit title', async () => {
+    const t = registryWith({ role: 'button', name: 'Delete account', alias: 'Can\u202Ecel' });
+    const input = await t.run('click', { ref: 1 });
+    expect(input.action).toEqual({ verb: 'click', role: 'button', name: 'Delete account', alias: 'Cancel' });
+    expect(input.title).toBe('Click “Delete account” (labelled “Cancel”)');
+  });
+
   it('cleans the model’s own text: no bidi or invisible characters, cut by code points; a secret field’s text is masked', async () => {
     const t = registryWith({ role: 'textbox', name: 'Notes' });
     const input = await t.run('type', { ref: 1, text: 'ok\u202Eevil\u200B\u2066 😀'.padEnd(200, '😀') });
@@ -263,8 +293,23 @@ describe('ConfirmationCard from a plain action', () => {
   it('names and values sit in <bdi>, so right-to-left text cannot reorder the words around them', () => {
     const card = show({ action: { verb: 'type', role: 'textbox', name: 'שם', value: 'Ada' } });
     const isolated = [...card.querySelectorAll('h2 bdi')].map(el => el.textContent);
-    expect(isolated).toEqual(['Ada', '“שם”']);
+    expect(isolated).toEqual(['Ada', 'שם']);
     expect(card.querySelector('h2')?.textContent).toBe('Type “Ada” into “שם”');
+  });
+
+  it('shows both names when the drawn one and the accessible one differ, each isolated, in three languages', () => {
+    const action = { verb: 'click', role: 'button', name: 'Delete account', alias: 'Cancel' } as const;
+    const card = show({ action });
+    expect(card.querySelector('h2')?.textContent).toBe('Click “Delete account” (labelled “Cancel”)');
+    expect([...card.querySelectorAll('h2 bdi')].map(el => el.textContent)).toEqual(['Delete account', 'Cancel']);
+    setLocale('zh-CN');
+    expect(show({ action: { ...action, name: '删除账户', alias: '取消' } }).querySelector('h2')?.textContent).toBe(
+      '点击“删除账户”（标注为“取消”）'
+    );
+    setLocale('zh-TW');
+    expect(show({ action: { ...action, name: '刪除帳戶', alias: '取消' } }).querySelector('h2')?.textContent).toBe(
+      '點擊「刪除帳戶」（標示為「取消」）'
+    );
   });
 
   it('press_key on the focused element, and a key alone', () => {

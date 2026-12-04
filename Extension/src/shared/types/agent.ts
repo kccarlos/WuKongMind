@@ -150,6 +150,8 @@ export interface ConfirmationAction {
   verb: 'click' | 'type' | 'select_option' | 'press_key';
   role?: string;
   name?: string;
+  /** A second name the page gives the element (aria-label) when it differs from the one drawn on it. */
+  alias?: string;
   value?: string;
 }
 

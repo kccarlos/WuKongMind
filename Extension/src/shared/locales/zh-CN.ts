@@ -284,6 +284,7 @@ export const zhCN = {
   'confirm.do.press_key': '按下 {value}',
   'confirm.do.press_key_on': '在{target}上按下 {value}',
   'confirm.target.named': '“{name}”',
+  'confirm.target.labelled': '“{name}”（标注为“{alias}”）',
   'confirm.role.button': '该按钮',
   'confirm.role.link': '该链接',
   'confirm.role.textbox': '该文本框',

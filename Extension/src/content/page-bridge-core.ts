@@ -1655,44 +1655,36 @@ function labelRole(el: Element): string {
   return 'element';
 }
 
-export function describeLabel(el: Element): { role: string; name?: string; secret?: true } {
+export function describeLabel(el: Element): { role: string; name?: string; alias?: string; secret?: true } {
   const role = labelRole(el);
   const doc = el.ownerDocument;
   const win = doc.defaultView;
-  // Only what the user can see names an element: a button or link by its visible text, aria-label only when nothing visible does.
+  // Only what the user can see counts as drawn: the element's own text, or a field's <label>.
   const seen = (node: Element | null | undefined): string =>
     cleanLabelText(node ? extractVisibleText(node, win, LABEL_LIMIT * 4) : '', LABEL_LIMIT) ?? '';
   // An icon or emoji alone is not a name; the accessible name then says what it is.
   const onlyIfWords = (text: string): string => (/[\p{L}\p{N}]/u.test(text) ? text : '');
   const field = el as HTMLInputElement;
   const isField = ['input', 'textarea', 'select'].includes(el.localName);
-  // Whatever is drawn on an element names it (a clickable div, a menu item, a tab), so a decoy aria-label cannot rename it.
-  // Only a container, whose drawn text is many items, is named by its accessible name first.
-  const containerRole = /^(listbox|list|grid|tree|menu|menubar|tablist|radiogroup|group|dialog)$/.test(
-    el.getAttribute('role')?.trim() ?? ''
-  );
-  const manyControls = el.querySelectorAll('a[href], button, input, select, textarea, [role=button], [tabindex]').length > 1;
-  const visibleFirst = !isField && !containerRole && !manyControls;
+  const aria = (name: string): string => cleanLabelText(el.getAttribute(name), LABEL_LIMIT) ?? '';
+  const drawn = isField ? (Array.from(field.labels ?? [], label => seen(label)).find(Boolean) ?? '') : onlyIfWords(seen(el));
   const byIds = (el.getAttribute('aria-labelledby') ?? '')
     .split(/\s+/)
     .map(id => seen(doc.getElementById(id)))
     .filter(Boolean)
     .join(' ');
-  const aria = (name: string): string => cleanLabelText(el.getAttribute(name), LABEL_LIMIT) ?? '';
-  const name =
-    [
-      visibleFirst ? onlyIfWords(seen(el)) : '',
-      ...Array.from(field.labels ?? [], label => seen(label)),
-      byIds,
-      aria('aria-label'),
-      el.localName === 'input' && role === 'button' ? (cleanLabelText(field.value, LABEL_LIMIT) ?? '') : '',
-      aria('alt'),
-      aria('title'),
-      aria('placeholder'),
-      isField || visibleFirst ? '' : onlyIfWords(seen(el))
-    ].find(Boolean) ?? '';
+  const accessible = byIds || aria('aria-label');
+  const fallback = [
+    el.localName === 'input' && role === 'button' ? (cleanLabelText(field.value, LABEL_LIMIT) ?? '') : '',
+    aria('alt'),
+    aria('title'),
+    aria('placeholder')
+  ].find(Boolean);
+  const name = drawn || accessible || fallback || '';
+  // The page may name an element one thing and draw another: the card shows what is drawn and, beside it, the other name.
+  const alias = drawn && accessible && accessible.toLowerCase() !== drawn.toLowerCase() ? accessible : '';
   // A password or one-time-code field: the card masks what is typed into it.
-  return { role, ...(name ? { name } : {}), ...(isSensitiveField(el) ? { secret: true as const } : {}) };
+  return { role, ...(name ? { name } : {}), ...(alias ? { alias } : {}), ...(isSensitiveField(el) ? { secret: true as const } : {}) };
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.
