@@ -95,12 +95,13 @@ export const HAND_OVER_LIMIT_MESSAGE = `You have already handed ${MAX_HAND_OVERS
  * HAND_OVER_INSTRUCTION_MAX_CHARS characters. The card renders it as text only.
  */
 export function handOverInstruction(raw: string): string {
-  const text = stripInvisibleChars(raw)
+  const text = stripInvisibleChars(raw.normalize('NFKC'))
     .replace(/<[^>]*>/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|javascript:|data:)\S*/gi, ' ')
     // No other place to go or write to: emails, bare domains and phone-like digit runs (7 or more digits).
     .replace(/\S+@\S+/g, ' ')
+    .replace(/\s*\[\.\]\s*|\s+\.\s+(?=\p{L})|。/gu, '.')
     .replace(/[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}\b\S*/gu, ' ')
     .replace(/\+?\d(?:[\s().-]*\d){6,}/g, ' ')
     .replace(/[<>]|\p{Cc}/gu, ' ')
