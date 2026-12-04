@@ -61,6 +61,7 @@ import { mountListenRow } from './components/ListenRow';
 import { MarkdownScheduler, renderSafeMarkdown } from './components/markdown';
 import {
   createAnswerCardElement,
+  createRunTabsElement,
   createForumListingCardElement,
   createScriptCardElement,
   createSummaryCardElement,
@@ -811,6 +812,29 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           streamEl.className = 'wk-markdown';
           streamingBodyByTaskId.set(task.id, streamEl);
           taskWrap.appendChild(streamEl);
+        }
+
+        const finished = task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled';
+        if (finished && task.summary.openedTabIds?.length) {
+          const taskId = task.id;
+          taskWrap.appendChild(
+            createRunTabsElement(
+              {
+                grouped: task.summary.tabGroupId !== undefined,
+                onGroup: () => {
+                  // MV3 Rule 20: permissions.request runs in the click turn, before any await.
+                  const granted = chromeApi?.permissions?.request({ permissions: ['tabGroups'] }) ?? Promise.resolve(false);
+                  void (async () => {
+                    if (await granted.catch(() => false)) {
+                      await sendSidePanelMessage('groupRunTabs', { taskId }, chromeApi);
+                    }
+                  })();
+                },
+                onClose: () => void sendSidePanelMessage('closeRunTabs', { taskId }, chromeApi)
+              },
+              doc
+            )
+          );
         }
 
         frag.appendChild(enterOnce(taskWrap, turn.id));
