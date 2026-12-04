@@ -56,15 +56,18 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|购买|購買|结账|結帳|下单|下單/i;
 const PERMISSION_APIS =
-  /\b(requestPermission|getUserMedia|getDisplayMedia|geolocation|requestStorageAccess)\b|credentials\s*\.\s*(get|create)\b/;
+  /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
 // A call to a function named for acting (`clickByText(`, `page.press(`, `helpers.confirm(`), not `querySelector(`.
 const ACTING_CALL =
   /(?:^|[^\w$])(click|press|tap|submit|confirm|choose|select|buy|pay|purchase|checkout|order|authori[sz]e|grant|allow)\w*\s*\(/i;
-const PAGE_PROMPT = /\b(window|self|globalThis)\s*\.\s*prompt\b|(?<!\.)\bprompt\s*\(/;
+const PAGE_PROMPT = /\b(window|self|globalThis)\s*\.\s*prompt\b|(?<![./])\bprompt\s*\(/;
 // Checkout, payment and OAuth consent URLs.
 const PAYMENT_URL = /\/(checkout|pay|payment|payments|purchase)\b|\bpaypal\.com|checkout\.stripe\.com|\bpay\.google\.com|\balipay\.com/i;
 const CONSENT_URL = /\/o\/oauth2\/|\/oauth2?\/(authorize|auth)\b|\/consent\b/i;
+// Sign-in pages, where typing into any field may be a password.
+const LOGIN_URL = /\/(log-?in|sign-?in|sign_in)\b/i;
+const TYPES_TEXT = /\.value\s*=(?!=)|\b(execCommand|insertText|setRangeText)\b/;
 
 // Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
 // windows, markup, CSS, workers, imported code).
@@ -198,21 +201,30 @@ function codeStep(code: string): YourStepKind | undefined {
 
 /**
  * What the user must do themselves for this call, or undefined when it is not a Your step call.
- * shortcut: judged from the tool name and arguments only. Missed: page_tool_call and unknown tools, fields named in
- * ways the text does not show (a variable selector, `form.elements[2]`), payment and consent pages on URLs without a
+ * shortcut: judged from the tool name, its arguments and the task's page URL. Missed: run_js with `tab_id` on another
+ * tab (judged by the task's page), page tools typing on a sign-in page, fields named in ways the text does not show
+ * (a variable selector, `form.elements[2]`) off a sign-in page, payment, consent and sign-in pages on URLs without a
  * telltale path or host, a click whose target only the page knows, and payment or consent words in code that shows
- * no write API (a page helper such as `clickByText('Pay')` is a write, not Your step). Upgrade when the action layer (section A)
- * reports the resolved target element (type, autocomplete, form action, text).
+ * no write API (a page helper such as `clickByText('Pay')` is a write, not Your step). Upgrade when the action layer
+ * (section A) reports the resolved target element (type, autocomplete, form action, text).
  */
 export function yourStepOf(toolName: string, args: Record<string, unknown>, context: ToolActionContext): YourStepKind | undefined {
   const url = typeof args.url === 'string' ? args.url : '';
-  if (toolName === 'run_js') {
-    return typeof args.code === 'string' ? codeStep(args.code) : undefined;
+  if (toolName === 'http_request') {
+    return classifyHttpRequest(args, context) === 'write' ? urlStep(url) : undefined;
   }
-  if (toolName === 'navigate' || toolName === 'tabs') {
-    return urlStep(url);
+  // Opening, switching and closing tabs keep their read or write class: reading a cart or docs page is not paying.
+  if (PAGE_FREE_TOOLS.has(toolName) || READ_TOOLS.has(toolName)) {
+    return undefined;
   }
-  return toolName === 'http_request' && classifyHttpRequest(args, context) === 'write' ? urlStep(url) : undefined;
+  // run_js, page_tool_call and unknown tools act on the page: on a checkout, consent or sign-in page, acting is the
+  // user's step. run_js that only reads stays a read.
+  const code = typeof args.code === 'string' ? args.code : '';
+  const step = toolName === 'run_js' ? codeStep(code) : undefined;
+  if (step || (toolName === 'run_js' && classifyCode(args.code) === 'read')) {
+    return step;
+  }
+  return urlStep(context.pageUrl) ?? (LOGIN_URL.test(context.pageUrl) && TYPES_TEXT.test(code) ? 'password' : undefined);
 }
 
 function codeWrites(code: string): boolean {
