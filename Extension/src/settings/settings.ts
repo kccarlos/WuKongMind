@@ -505,6 +505,7 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
       const btn = doc.createElement('button');
       btn.type = 'button';
       btn.className = 'wk-settings-nav-btn';
+      btn.dataset.testid = 'settings-nav-item';
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', 'false');
       btn.tabIndex = -1;
@@ -522,7 +523,7 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
       'keydown',
       event => {
         const key = event.key;
-        if (key !== 'ArrowRight' && key !== 'ArrowLeft' && key !== 'Home' && key !== 'End') {
+        if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
           return;
         }
         const orderedTabs = SETTINGS_SECTIONS.map(spec => navButtons.get(spec.id)).filter((b): b is HTMLButtonElement => b !== undefined);
@@ -531,9 +532,9 @@ export function initSettings(optionsOrDoc?: SettingsInitOptions | Document, lega
         }
         const currentIndex = orderedTabs.indexOf(doc.activeElement as HTMLButtonElement);
         let nextIndex = Math.max(currentIndex, 0);
-        if (key === 'ArrowRight') {
+        if (key === 'ArrowRight' || key === 'ArrowDown') {
           nextIndex = (nextIndex + 1) % orderedTabs.length;
-        } else if (key === 'ArrowLeft') {
+        } else if (key === 'ArrowLeft' || key === 'ArrowUp') {
           nextIndex = (nextIndex - 1 + orderedTabs.length) % orderedTabs.length;
         } else if (key === 'Home') {
           nextIndex = 0;

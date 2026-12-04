@@ -212,6 +212,8 @@ export const zhCN = {
   'sidepanel.thisPage.hostNotGranted': '尚未授予 {host} 的网站访问权限。',
   'sidepanel.thisPage.grantHost': '允许访问',
   'sidepanel.thisPage.revokeHost': '移除访问权限',
+  'sidepanel.thisPage.siteRule': '代理在此网站',
+  'sidepanel.thisPage.siteRuleDefault': '跟随模式',
   'sidepanel.thisPage.developerSection': '开发者',
   'sidepanel.thisPage.siteInspector': '网站检查器',
 
@@ -359,6 +361,9 @@ export const zhCN = {
   'settings.providers.consentStatus': 'AI 数据授权',
   'settings.providers.consentAllowed': '已允许',
   'settings.providers.consentDeclined': '已拒绝',
+  'settings.providers.statusReady': '就绪',
+  'settings.providers.statusNotSet': '未设置',
+  'settings.providers.statusConsent': '需要同意',
   'settings.providers.consentNotAsked': '尚未询问',
   'settings.providers.resetConsent': '重置授权',
   'settings.providers.save': '保存设置',

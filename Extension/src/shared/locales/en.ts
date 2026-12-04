@@ -220,6 +220,8 @@ export const en = {
   'sidepanel.thisPage.hostNotGranted': 'Site access not granted for {host}.',
   'sidepanel.thisPage.grantHost': 'Allow access',
   'sidepanel.thisPage.revokeHost': 'Remove access',
+  'sidepanel.thisPage.siteRule': 'Agent on this site',
+  'sidepanel.thisPage.siteRuleDefault': 'Follow the mode',
   'sidepanel.thisPage.developerSection': 'Developer',
   'sidepanel.thisPage.siteInspector': 'Site Inspector',
 
@@ -367,6 +369,9 @@ export const en = {
   'settings.providers.consentStatus': 'AI data consent',
   'settings.providers.consentAllowed': 'Allowed',
   'settings.providers.consentDeclined': 'Declined',
+  'settings.providers.statusReady': 'Ready',
+  'settings.providers.statusNotSet': 'Not set up',
+  'settings.providers.statusConsent': 'Needs consent',
   'settings.providers.consentNotAsked': 'Not asked yet',
   'settings.providers.resetConsent': 'Reset consent',
   'settings.providers.save': 'Save settings',
