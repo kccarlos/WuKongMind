@@ -155,7 +155,7 @@ const SETTINGS_STATES = {
   'settings-voice': null,
   // Providers › Google Gemini: a key typed (not saved), then Refresh models; Gemini's base URL points at the mock.
   async 'settings-gemini-refresh'(page) {
-    await page.locator('#wk-provider-select').selectOption('gemini');
+    await page.locator('[data-testid="provider-radio"][data-provider-id="gemini"]').click();
     await page.locator('#wk-api-key-input').fill('AIza-mock');
     await page.getByRole('button', { name: 'Refresh models' }).click();
     await page
@@ -176,7 +176,9 @@ const only = process.env.SHOT_STATES?.split(',').filter(Boolean);
 try {
   for (const scheme of SCHEMES) {
     for (const width of WIDTHS) {
-      for (const state of [...Object.keys(STATES), ...Object.keys(SETTINGS_STATES)].filter(name => !only || only.includes(name))) {
+      for (const state of [...Object.keys(STATES), ...Object.keys(SETTINGS_STATES), 'settings-providers', 'settings-models'].filter(
+        name => !only || only.includes(name)
+      )) {
         suite.resetAll();
         const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
         try {
@@ -198,6 +200,39 @@ try {
             await pause(1200);
             await SETTINGS_STATES[state]?.(settings);
             await take(settings);
+          } else if (state === 'settings-models') {
+            // Models with no connected provider: OpenAI's key is removed, so both roles show as unavailable.
+            for (const [kind, w] of [['embedded', width], ...(width === WIDTHS[0] ? [['desktop', 1280]] : [])]) {
+              const page = await harness.openSettings({
+                embedded: kind === 'embedded',
+                theme: scheme,
+                viewport: { width: w, height: HEIGHT }
+              });
+              await page.locator('[data-testid="provider-row"][data-provider-id="openai"] [data-testid="provider-remove"]').click();
+              await page.evaluate(() => window.scrollTo(0, 0)); // Models is the first section
+              await pause(800);
+              await shot(page, state, w, scheme);
+              await page.close();
+              if (kind === 'embedded') {
+                await seedConfiguredAgent(harness, suite, { general: { theme: scheme }, safety: { agentMode: 'ask' } });
+              }
+            }
+          } else if (state === 'settings-providers') {
+            // Providers in the embedded panel, then the desktop page at 1280 (once per scheme).
+            const settings = await harness.openSettings({ embedded: true, theme: scheme, viewport });
+            await settings
+              .locator('[data-section-target="providers"], .wk-settings-nav-btn')
+              .filter({ hasText: 'Providers' })
+              .first()
+              .click();
+            await pause(800);
+            await take(settings);
+            if (width === WIDTHS[0]) {
+              const desk = await harness.openSettings({ theme: scheme, viewport: { width: 1280, height: HEIGHT } });
+              await desk.locator('.wk-settings-nav-btn').filter({ hasText: 'Providers' }).first().click();
+              await pause(800);
+              await shot(desk, state, 1280, scheme);
+            }
           } else if (state === 'voice-no-key') {
             const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
             const sp = await harness.context.newPage();

@@ -20,7 +20,7 @@ import { createProvidersSection } from '@/settings/sections/providers-section';
 import type { SettingsContext } from '@/settings/types';
 import { GM_LIFECYCLE_MESSAGE_TYPE } from '@/shared/scripts';
 import type { BroadcastEvent, ExtensionConfig, PageContext, ProviderId } from '@/shared/types';
-import { AIProviderError } from '@/shared/types';
+import { AIProviderError, PROVIDER_IDS } from '@/shared/types';
 import type { ScriptApprovalRequest } from '@/shared/types/scripts';
 import type { SiteInspectorDiscoveredTool, SiteInspectorSnapshot } from '@/shared/types/webmcp';
 import { mountSiteInspectorView, mountToolTrialDialog } from '@/sidepanel/views/DeveloperViews';
@@ -1027,7 +1027,10 @@ describe('F-T4-4: Settings ProvidersSection markSavedFeedback race guard', () =>
       notifyModelsDiscovered: () => {},
       getDiscoveredModels: () => [],
       notifyFavoritesChanged: () => {},
-      onLocaleUpdatedLocally: () => {}
+      onLocaleUpdatedLocally: () => {},
+      getUsableProviders: () => PROVIDER_IDS,
+      notifyProvidersChanged: () => {},
+      openProvider: () => {}
     };
 
     const section = createProvidersSection(settingsCtx);

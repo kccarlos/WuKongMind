@@ -20,6 +20,7 @@ import {
   STATIC_ASSET_PATHS,
   goldRingLocator,
   onboardingLocators,
+  chooseProvider,
   settingsLocators,
   sidepanelLocators
 } from '../helpers/selectors';
@@ -200,7 +201,8 @@ test.describe('F1 — MV3 Manifest, Option A Permissions & Extension Lifecycle',
       const standaloneUi = settingsLocators(standalone);
       await expect(standaloneUi.root).toBeVisible();
       await expect(standaloneUi.nav).toBeVisible();
-      await expect(standaloneUi.providerSelect).toBeVisible();
+      await expect(standalone.getByTestId('provider-radio')).toHaveCount(12);
+      await expect(standalone.getByRole('radiogroup')).toBeVisible();
       await expect(standaloneUi.saveSettingsBtn).toBeVisible();
       expect(await standalone.evaluate(() => document.documentElement.dataset.embedded)).not.toBe('true');
 
@@ -714,7 +716,7 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
       const ui = settingsLocators(settings);
 
       await expect(ui.apiKeyInput).toHaveAttribute('type', 'password');
-      await ui.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       await ui.apiKeyInput.fill(secretKey);
       await ui.saveSettingsBtn.click();
 
@@ -858,7 +860,7 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
       });
 
       const settings = await harness.openSettings();
-      await settingsLocators(settings).providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       const refreshBtn = settings.getByRole('button', { name: /refresh models|load models|fetch models/i }).first();
       await expect(refreshBtn).toBeVisible();
       await refreshBtn.click();
@@ -866,7 +868,7 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
       await expect.poll(() => suite.ai.requests.filter(r => r.pathname === '/v1/models').length).toBe(1);
 
       await settings.reload({ waitUntil: 'domcontentloaded' });
-      await settingsLocators(settings).providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
 
       const session = await harness.readStorage('session', null);
       const local = await harness.readStorage('local', null);

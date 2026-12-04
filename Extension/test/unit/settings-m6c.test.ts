@@ -1681,8 +1681,9 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     baseUrlInput.dispatchEvent(new env.win.Event('input') as unknown as Event);
     expect(baseUrlInput.checkValidity()).toBe(true);
 
-    // 3. First button matching /import|install|add/i across entire Settings page hits Scripts Import
-    const allButtons = Array.from(env.doc.querySelectorAll<HTMLButtonElement>('button')).filter(
+    // 3. First button matching /import|install|add/i in the Scripts section (the e2e locator's scope) hits Import;
+    // Providers has its own "Add key" buttons, so the page-wide first match is no longer Scripts.
+    const allButtons = Array.from(mustById(env.doc, 'section-scripts').querySelectorAll<HTMLButtonElement>('button')).filter(
       b => b.getAttribute('role') !== 'tab' && !b.hidden && !b.closest('[hidden]')
     );
     const firstImportBtn = allButtons.find(b => {
@@ -1892,5 +1893,146 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
       { providerId: 'openai', modelId: 'gpt-4o-mini' },
       { providerId: 'openai', modelId: 'mock-vision-model' }
     ]);
+  });
+
+  it('lists every provider with a status seal in text and Add key / Edit / Remove actions', async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} }
+      },
+      modelsByProvider: { openai: { models: [], error: '401 Unauthorized' } }
+    });
+    cleanups.push(env.cleanup);
+    const row = (pid: string) => mustQuery<HTMLElement>(env.doc, `[data-testid="provider-row"][data-provider-id="${pid}"]`);
+    expect(env.doc.querySelectorAll('[data-testid="provider-row"]')).toHaveLength(12);
+
+    const openai = row('openai');
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Key not checked');
+    expect(getButtonByText(openai, /^Edit$/).getAttribute('aria-label')).toBe('Edit OpenAI');
+    // Visible text is part of the accessible name (WCAG 2.5.3); Remove says what goes, since it can't be undone.
+    expect(getButtonByText(openai, /^Remove key$/).getAttribute('aria-label')).toBe('Remove key for OpenAI');
+    const ollamaAdd = mustQuery<HTMLButtonElement>(row('ollama'), '[data-testid="provider-add-key"]');
+    expect(ollamaAdd.textContent).toBe('Add server');
+    expect(ollamaAdd.getAttribute('aria-label')).toBe('Add server for Ollama');
+    expect(openai.querySelector('[data-testid="provider-add-key"]')).toBeNull();
+
+    const groq = row('groq');
+    expect(mustQuery(groq, '[data-testid="provider-status"]').textContent).toBe('Not added');
+    expect(groq.querySelector('[data-testid="provider-remove"]')).toBeNull();
+    const addKey = mustQuery<HTMLButtonElement>(groq, '[data-testid="provider-add-key"]');
+    expect(addKey.textContent).toBe('Add key');
+    addKey.click();
+    await flushMicrotasks();
+    expect(mustQuery(groq, '[data-testid="provider-radio"]').getAttribute('aria-checked')).toBe('true');
+    expect(env.doc.activeElement?.getAttribute('data-testid')).toBe('api-key-input');
+
+    // A failed check shows Error and its reason as text.
+    mustQuery<HTMLButtonElement>(openai, '[data-testid="provider-radio"]').click();
+    getButtonByText(mustById(env.doc, 'section-providers'), /Refresh models/).click();
+    await flushMicrotasks(20);
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Error');
+    expect(mustQuery(openai, '[data-testid="provider-status-reason"]').textContent).toContain('401 Unauthorized');
+
+    // Remove clears the saved key.
+    mustQuery<HTMLButtonElement>(openai, '[data-testid="provider-remove"]').click();
+    await flushMicrotasks(20);
+    expect(env.calls).toContainEqual({ action: 'updateLocalSecrets', payload: { providerId: 'openai', secret: { apiKey: '' } } });
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Not added');
+  });
+
+  it("Refresh with a typed, unsaved key does not change the saved key's status", async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} }
+      },
+      modelsByProvider: { openai: { models: [{ id: 'gpt-4o-mini' }] } }
+    });
+    cleanups.push(env.cleanup);
+    const status = () =>
+      mustQuery(env.doc, '[data-testid="provider-row"][data-provider-id="openai"] [data-testid="provider-status"]').textContent;
+    const refresh = getButtonByText(mustById(env.doc, 'section-providers'), /Refresh models/);
+    const keyInput = mustQuery<HTMLInputElement>(env.doc, '[data-testid="api-key-input"]');
+
+    keyInput.value = 'sk-typed-not-saved';
+    refresh.click();
+    await flushMicrotasks(20);
+    const typedCall = env.calls.filter(c => c.action === 'listModels').at(-1);
+    expect((typedCall?.payload as { credentials?: { apiKey?: string } } | undefined)?.credentials?.apiKey).toBe('sk-typed-not-saved');
+    expect(status()).toBe('Key not checked');
+
+    keyInput.value = '';
+    refresh.click();
+    await flushMicrotasks(20);
+    expect(status()).toBe('Connected');
+  });
+
+  it('a provider whose key lists models live is Connected', async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} }
+      },
+      modelsByProvider: { openai: { models: [{ id: 'gpt-4o-mini' }] } }
+    });
+    cleanups.push(env.cleanup);
+    getButtonByText(mustById(env.doc, 'section-providers'), /Refresh models/).click();
+    await flushMicrotasks(20);
+    const openai = mustQuery<HTMLElement>(env.doc, '[data-testid="provider-row"][data-provider-id="openai"]');
+    expect(mustQuery(openai, '[data-testid="provider-status"]').textContent).toBe('Connected');
+  });
+
+  it('model pickers offer only connected providers; a role on a missing provider shows as unavailable with a fix', async () => {
+    const env = await mountSettingsEnv({
+      config: {
+        providers: { openai: { hasApiKey: true } },
+        consent: { providers: { openai: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } }, voice: {} },
+        roles: { ...DEFAULT_SYNC_ROLES_CONFIG, agent: { providerId: 'openai', modelId: 'gpt-4o-mini' }, favorites: [], customModels: {} }
+      }
+    });
+    cleanups.push(env.cleanup);
+    const values = (id: string) => Array.from(mustById<HTMLSelectElement>(env.doc, id).options).map(o => o.value);
+    expect(values('wk-agent-provider')).toEqual(['', 'openai']);
+    expect(values('wk-custom-model-provider')).toEqual(['openai']);
+    // Summaries default to OpenRouter, which has no key: kept as the value, marked, with a fix.
+    expect(values('wk-summary-provider')).toEqual(['openai', 'openrouter']);
+    const summarySelect = mustById<HTMLSelectElement>(env.doc, 'wk-summary-provider');
+    expect(summarySelect.value).toBe('openrouter');
+    expect(summarySelect.selectedOptions[0]?.textContent).toBe('OpenRouter (not connected)');
+    const notice = mustQuery<HTMLElement>(env.doc, '[data-testid="model-role-unavailable"][data-role="summary"]');
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toContain("OpenRouter isn't connected, so this model can't run.");
+    expect(env.doc.querySelector('[data-testid="model-role-unavailable"][data-role="agent"]')?.hasAttribute('hidden')).toBe(true);
+    expect(mustQuery<HTMLElement>(env.doc, '[data-testid="models-empty"]').hidden).toBe(true);
+
+    mustQuery<HTMLButtonElement>(notice, 'button').click();
+    await flushMicrotasks();
+    const openrouterRadio = mustQuery(env.doc, '[data-testid="provider-radio"][data-provider-id="openrouter"]');
+    expect(openrouterRadio.getAttribute('aria-checked')).toBe('true');
+    expect(env.doc.activeElement?.getAttribute('data-testid')).toBe('api-key-input');
+
+    // Removing OpenAI takes it out of the pickers; the agent role now shows as unavailable.
+    mustQuery<HTMLButtonElement>(
+      env.doc,
+      '[data-testid="provider-row"][data-provider-id="openai"] [data-testid="provider-remove"]'
+    ).click();
+    await flushMicrotasks(20);
+    expect(values('wk-agent-provider')).toEqual(['', 'openai']);
+    expect(mustById<HTMLSelectElement>(env.doc, 'wk-agent-provider').selectedOptions[0]?.textContent).toBe('OpenAI (not connected)');
+    expect(values('wk-custom-model-provider')).toEqual([]);
+    expect(mustById<HTMLSelectElement>(env.doc, 'wk-custom-model-provider').disabled).toBe(true);
+    expect(mustQuery<HTMLElement>(env.doc, '[data-testid="model-role-unavailable"][data-role="agent"]').hidden).toBe(false);
+  });
+
+  it('with no connected provider, Models says so and Add a provider opens Providers', async () => {
+    const env = await mountSettingsEnv();
+    cleanups.push(env.cleanup);
+    const empty = mustQuery<HTMLElement>(env.doc, '[data-testid="models-empty"]');
+    expect(empty.hidden).toBe(false);
+    expect(empty.textContent).toContain('No AI provider is connected yet.');
+    getButtonByText(empty, /^Add a provider$/).click();
+    await flushMicrotasks();
+    expect(env.doc.activeElement?.getAttribute('data-testid')).toBe('provider-radio');
   });
 });
