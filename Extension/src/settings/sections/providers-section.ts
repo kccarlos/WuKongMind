@@ -6,7 +6,7 @@
 import { checkBuiltInAvailability } from '@/services/ai/builtin-ai';
 import type { ModelCatalogResult } from '@/services/ai/model-catalog';
 import { t } from '@/shared/locales/i18n';
-import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
+import { evaluateProviderConsent, permitsProviderRequests } from '@/shared/safety/ai-consent';
 import type { BuiltInAIAvailability, BuiltInAIStatus, ModelInfo, ProviderId, ProviderSecrets, PublicConfigSnapshot } from '@/shared/types';
 import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
 import { type SettingsContext, type SettingsSectionHandle, validateHttpBaseUrl } from '../types';
@@ -67,6 +67,7 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
   providerField.className = 'wk-field';
   const providerLabel = doc.createElement('label');
   providerLabel.className = 'wk-field-label';
+  providerLabel.id = 'wk-provider-label';
   providerLabel.htmlFor = 'wk-provider-select';
   const providerSelect = doc.createElement('select');
   providerSelect.id = 'wk-provider-select';
@@ -80,7 +81,28 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
     providerSelect.appendChild(opt);
   }
   providerSelect.value = 'openai';
-  providerField.append(providerLabel, providerSelect);
+  // Wide desktop Settings shows this radio list instead of the select (CSS shows exactly one); both drive `selectedProvider`.
+  const radioList = doc.createElement('div');
+  radioList.className = 'wk-provider-radios';
+  radioList.setAttribute('role', 'radiogroup');
+  radioList.setAttribute('aria-labelledby', 'wk-provider-label');
+  const radioRows = new Map<ProviderId, { row: HTMLButtonElement; seal: HTMLSpanElement }>();
+  for (const pid of PROVIDER_IDS) {
+    const row = doc.createElement('button');
+    row.type = 'button';
+    row.className = 'wk-provider-radio';
+    row.setAttribute('role', 'radio');
+    row.setAttribute('data-testid', 'provider-radio');
+    row.dataset.providerId = pid;
+    const name = doc.createElement('span');
+    name.textContent = PROVIDER_DEFAULTS[pid].displayName;
+    const seal = doc.createElement('span');
+    seal.setAttribute('data-testid', 'provider-status');
+    row.append(name, seal);
+    radioList.appendChild(row);
+    radioRows.set(pid, { row, seal });
+  }
+  providerField.append(providerLabel, providerSelect, radioList);
   section.appendChild(providerField);
 
   // API key input (type="password", Show/Hide toggle, Clear key button, status hint)
@@ -278,7 +300,30 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
     }
   };
 
+  const renderRadios = (): void => {
+    const cfg = ctx.getConfig();
+    for (const [pid, { row, seal }] of radioRows) {
+      const saved = cfg.providers[pid];
+      const meta = PROVIDER_DEFAULTS[pid];
+      const configured = meta.isBuiltIn
+        ? pid === selectedProvider && builtinStatus?.languageModel === 'available'
+        : Boolean(saved?.hasApiKey) || (meta.isLocalServer && Boolean(saved?.baseUrl));
+      const needsConsent = configured && !permitsProviderRequests(evaluateProviderConsent(pid, cfg.consent, saved?.baseUrl));
+      seal.className = `wk-seal ${needsConsent ? 'wk-seal-gold' : configured ? 'wk-seal-jade' : ''}`.trim();
+      seal.textContent = t(
+        needsConsent
+          ? 'settings.providers.statusConsent'
+          : configured
+            ? 'settings.providers.statusReady'
+            : 'settings.providers.statusNotSet'
+      );
+      row.setAttribute('aria-checked', pid === selectedProvider ? 'true' : 'false');
+      row.tabIndex = pid === selectedProvider ? 0 : -1;
+    }
+  };
+
   const renderBuiltinStatus = (): void => {
+    renderRadios();
     builtinTitle.textContent = t('settings.models.builtinStatus');
     if (!builtinStatus) {
       builtinDetails.textContent = t('common.loading');
@@ -444,6 +489,7 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
 
     renderConsentStatus();
     renderDiscoveredModels();
+    renderRadios();
 
     if (isBuiltIn) {
       void probeBuiltinInDocument();
@@ -457,6 +503,27 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
     }
     selectedProvider = next;
     syncSelectedProviderFields(ctx.getConfig());
+  });
+
+  const chooseProvider = (pid: ProviderId): void => {
+    providerSelect.value = pid;
+    providerSelect.dispatchEvent(new Event('change'));
+    radioRows.get(pid)?.row.focus();
+  };
+  radioList.addEventListener('click', event => {
+    const pid = (event.target as Element).closest<HTMLElement>('[data-provider-id]')?.dataset.providerId;
+    if (pid && isProviderId(pid)) {
+      chooseProvider(pid);
+    }
+  });
+  radioList.addEventListener('keydown', event => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (step === undefined) {
+      return;
+    }
+    event.preventDefault();
+    const i = PROVIDER_IDS.indexOf(selectedProvider);
+    chooseProvider(PROVIDER_IDS[(i + step + PROVIDER_IDS.length) % PROVIDER_IDS.length] as ProviderId);
   });
 
   toggleKeyBtn.addEventListener('click', () => {
@@ -627,6 +694,7 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
       const hasSavedKey = Boolean(ctx.getConfig().providers[selectedProvider]?.hasApiKey);
       clearKeyBtn.hidden = !hasSavedKey;
       apiKeyStatusHint.textContent = hasSavedKey ? t('settings.providers.keySaved') : t('settings.providers.keyNotSet');
+      renderRadios();
       saveStatus.dataset.state = 'success';
       saveStatus.textContent = t('settings.providers.saved');
       ctx.announceStatus(t('settings.providers.saved'));
