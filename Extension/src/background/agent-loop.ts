@@ -378,14 +378,17 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
   const includesTabs = names.has('tabs');
   const actionTools = ['click', 'type', 'select_option', 'press_key', 'hover'].filter(name => names.has(name)).map(name => `\`${name}\``);
   const actionToolList = actionTools.length > 1 ? `${actionTools.slice(0, -1).join(', ')} or ${actionTools.at(-1)}` : actionTools[0];
+  const scrollRule = names.has('scroll')
+    ? ' To see more of the page or of a scrolling container (lazy-loading lists load more as you go), use `scroll` and repeat it until its receipt says the end was reached and no new content appeared; keys do not scroll and `run_js` is not needed for it.'
+    : '';
 
   const rulesLines: string[] = [
     "You are WukongMind's browser agent for Chrome. You help the user inspect, customize, extract information from, and automate the web page currently open in the browser.",
     '',
     'Operating rules:',
     actionTools.length > 0
-      ? `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`) before modifying DOM, styles, or state. To act on an element, take its ref from \`read_page\` mode 'interactive' and use ${actionToolList}: each checks the element first and its receipt says what happened. Use \`run_js\` only for what no action tool can do, such as reading computed data, bulk extraction or calling a page API.`
-      : "1. Look before acting: inspect the page with `read_page` (prefer `mode='structure'`) or `run_js` before modifying DOM, styles, or state.",
+      ? `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`) before modifying DOM, styles, or state. To act on an element, take its ref from \`read_page\` mode 'interactive' and use ${actionToolList}: each checks the element first and its receipt says what happened. Use \`run_js\` only for what no action tool can do, such as reading computed data, bulk extraction or calling a page API.${scrollRule}`
+      : `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`) or \`run_js\` before modifying DOM, styles, or state.${scrollRule}`,
     actionTools.length > 0
       ? '2. Verify after changing: after injecting CSS or mutating the page, check the result with `read_page` or `wait_for`.'
       : '2. Verify after changing: after injecting CSS or mutating the page with JS, check the result with `read_page`, `run_js`, or `wait_for`.',

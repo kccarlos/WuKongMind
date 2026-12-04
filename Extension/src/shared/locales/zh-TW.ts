@@ -146,6 +146,7 @@ export const zhTW = {
   'sidepanel.tool.verb.select_option': '已在頁面選擇選項',
   'sidepanel.tool.verb.press_key': '已在頁面按鍵',
   'sidepanel.tool.verb.hover': '已懸停頁面元素',
+  'sidepanel.tool.verb.scroll': '已捲動頁面',
   'sidepanel.tool.verb.screenshot': '已擷取頁面畫面',
   'sidepanel.tool.verb.network_log': '已檢視頁面網路活動',
   'sidepanel.tool.verb.navigate': '已開啟頁面',

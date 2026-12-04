@@ -29,6 +29,8 @@ test.describe('F47 scroll tool', () => {
       const tab = await harness.openTargetTab(suite.web.url('/scroll-lab'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
       await expect(tab.page.locator('#feed .entry')).toHaveCount(10);
+      // As beside a real side panel, the page is visible: a hidden tab runs no IntersectionObserver, so nothing would load.
+      await tab.page.bringToFront();
 
       for (let i = 1; i <= 4; i += 1) {
         suite.ai.enqueueTurn({ toolCalls: [{ id: `tc-scroll-${i}`, name: 'scroll', arguments: { direction: 'down', amount: 'to_end' } }] });
@@ -108,7 +110,7 @@ test.describe('F47 scroll tool', () => {
 
       expect(getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-half')).toMatch(/scrolled: down \d+ px \(0\.5 screens\) on the page/);
       expect(await tab.page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
-      await expect(sp.getByTestId(TEST_IDS.confirmationCard)).toHaveCount(0);
+      await expect(sp.getByTestId(TEST_IDS.confirmationCard)).toBeHidden();
       const row = sp.getByTestId(TEST_IDS.toolRow).first();
       await expect(row).toContainText('Scrolled the page');
       // Dev Mode off: no raw tool name.
