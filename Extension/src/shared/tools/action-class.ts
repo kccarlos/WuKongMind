@@ -110,8 +110,16 @@ const SEND_APIS = [
   /\b(cssText|insertRule|replaceSync|adoptedStyleSheets)\b/,
   // A click or synthetic event can follow a link or submit a form to another site.
   /\bdispatchEvent\b/,
-  // Handlers called directly, and the Navigation API.
-  /\.on[a-z]+\s*\(/,
+  // Handlers called directly, also framework props (`props.onClick(`) and through call, apply or bind.
+  /\.on[A-Za-z]+\s*(\(|\.\s*(call|apply|bind)\b)/,
+  // Markup parsed off the page loads its images once inserted; sanitized markup (setHTML) still loads them.
+  /^(?=[\s\S]*\bparseFromString\b)(?=[\s\S]*\b(append|prepend|appendChild|insertBefore|replaceChildren|replaceWith|before|after|adoptNode|importNode)\s*\()/,
+  /\b(setHTML|parseHTML)\b/,
+  // Worklets load modules from URLs.
+  /\baddModule\b/,
+  // jQuery events, requests and remote markup.
+  /\.(trigger(Handler)?|ajax|getJSON|getScript)\s*\(|(\$|\bjQuery)\s*\.\s*get\s*\(|\.load\s*\(\s*[^)\s]/,
+  // The Navigation API.
   /\bnavigation\s*\.\s*navigate\b/,
   // Obfuscation: code built from strings, imported, or reached by computed names.
   /\b(window|self|globalThis|document|location|navigator|top|parent|frames|opener)\s*(\?\.)?\s*\[/,
@@ -149,9 +157,26 @@ function decodeEscapes(code: string): string {
   });
 }
 
+// A timer whose callback is not a function written in the code may run a string: `setTimeout(s, 0)`. A bare name
+// counts as a function when the code binds it as a parameter, a function or an arrow (`r => setTimeout(r, 500)`).
+function hasStringTimer(text: string): boolean {
+  const timers = text.matchAll(
+    /\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|async\s*(?:\(|[\w$]+\s*=>|function\b)|\([^()]*\)\s*=>|[\w$]+\s*=>)(?:([\w$]+)\s*[,)])?/g
+  );
+  return [...timers].some(([, name]) => {
+    const own = `(?<![\\w$.])${name?.replace(/\$/g, '\\$')}(?![\\w$])`;
+    const fn = `\\([^()]*\\)\\s*=>|[\\w$]+\\s*=>|function\\b`;
+    const bound = `${own}\\s*=>|\\([^()]*${own}[^()]*\\)\\s*=>|function\\b[^(]*\\([^)]*${own}|function\\s+${own}|${own}\\s*=\\s*(async\\s*)?(${fn})`;
+    return name === undefined || !new RegExp(bound).test(text);
+  });
+}
+
 function matchesAny(code: string, patterns: readonly RegExp[]): boolean {
   return [code, decodeEscapes(code)].some(
-    text => patterns.some(pattern => pattern.test(text)) || BUILT_KEY.test(text.replace(/(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, '$1$1'))
+    text =>
+      patterns.some(pattern => pattern.test(text))
+      || BUILT_KEY.test(text.replace(/(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, '$1$1'))
+      || hasStringTimer(text)
   );
 }
 
@@ -286,10 +311,12 @@ function classifyCode(code: unknown): ToolActionClass {
   // beacons, sockets, workers, import, navigation, forms, clicks, events), resource-loading properties and attributes,
   // markup (innerHTML, insertAdjacentHTML, document.write, script and frame elements), CSS url(), @import and
   // stylesheets, and obfuscation signals (computed access on window, document, location and navigator, string keys
-  // built with +, computed calls, eval, Function, string timers, String.fromCharCode, \u and \x escapes). Missed: an
-  // aliased global read by a variable key and called later (`const w = window; const f = w[k]; f(url)`), a variable key
-  // assigned on an element (`el[k] = url`), CSS or markup assembled from fragments (`'ur' + 'l('`), and anything else
-  // the text hides. Upgrade when the action layer (section A) reports the resolved target element and its text, or
+  // built with +, computed calls, eval, Function, string timers, String.fromCharCode, \u and \x escapes), handlers
+  // called directly (`.onclick()`, React `props.onClick()`), parsed or sanitized markup inserted (DOMParser, setHTML),
+  // worklet modules and jQuery events and requests. Missed: an aliased global read by a variable key and called later
+  // (`const w = window; const f = w[k]; f(url)`), a variable key assigned on an element (`el[k] = url`), CSS or markup
+  // assembled from fragments (`'ur' + 'l('`), a handler or timer argument passed through an alias (`const h =
+  // el.onclick; h()`, a string timer whose name is also a parameter elsewhere), and anything else the text hides. Upgrade when the action layer (section A) reports the resolved target element and its text, or
   // run_js gets a send-blocking world in both environments.
   // A page helper named for acting on a payment or consent word may pay or grant: ask first.
   const helperActs = (PAY_WORDS.test(code) || CONSENT_WORDS.test(code)) && ACTING_CALL.test(decodeEscapes(code));
