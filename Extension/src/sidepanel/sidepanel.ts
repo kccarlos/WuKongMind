@@ -94,6 +94,7 @@ import { mountReportDialog } from './views/ReportDialog';
 import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
 import { filterScriptsForPage, mountThisPagePopover } from './views/ThisPagePopover';
 import { mountVoiceOverlay } from './views/VoiceOverlay';
+import { describeVoiceApiError, hasVoiceKey, isMicrophoneProblem, resolveMicMode } from '@/shared/voice/voice-requirements';
 import { VoiceController, type VoiceControllerDeps, type VoiceControllerEvent } from './voice-controller';
 
 export interface InitSidePanelOptions {
@@ -361,6 +362,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   let stoppedExplicitly = false;
   let hasPendingGate = false;
   let pendingRepairInfo: PendingRepairInfo | null = null;
+  let readAloudNotice = '';
   let dictationBaseText = '';
   let isDictationSession = false;
   let liveStartMicPermissionShown = false;
@@ -422,9 +424,26 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
 
+  const syncMicState = (): void => {
+    const hasKey = hasVoiceKey(config?.providers ?? {});
+    const mode = resolveMicMode({ hasKey, dictationAvailable: voiceController.isDictationAvailable() });
+    if (hasKey) {
+      readAloudNotice = '';
+    }
+    const onAddKey = hasKey ? undefined : () => openEmbeddedSettings('providers');
+    if (mode === 'unavailable') {
+      composer.setMicState({ unavailableReason: t('voice.needsKey'), ...(onAddKey ? { onAddKey } : {}) });
+    } else if (mode === 'dictation') {
+      composer.setMicState({ label: t('voice.micDictation'), ...(readAloudNotice ? { notice: readAloudNotice, onAddKey } : {}) });
+    } else {
+      composer.setMicState(readAloudNotice ? { notice: readAloudNotice } : null);
+    }
+  };
+
   const syncComposerGate = (): void => {
     const termsBlocked = isTermsBlocked();
     composer.setBlocked(!configResolved || termsBlocked, termsBlocked ? t('error.termsNotAccepted') : undefined);
+    syncMicState();
   };
 
   const syncRingAndComposer = (): void => {
@@ -604,7 +623,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (!clean) {
       return;
     }
-    await sendSidePanelMessage('ttsSpeak', { text: clean, ...(title ? { title } : {}) }, chromeApi);
+    const res = await sendSidePanelMessage('ttsSpeak', { text: clean, ...(title ? { title } : {}) }, chromeApi);
+    readAloudNotice = res.success
+      ? ''
+      : res.code === 'NEEDS_KEY'
+        ? t('voice.readAloudNeedsKey')
+        : describeVoiceApiError(res.error, config?.voice.provider ?? 'aistudio');
+    syncMicState();
   };
 
   const refreshRunTabSeals = async (): Promise<void> => {
@@ -1388,7 +1413,15 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (event.type === 'micPermissionRequired') {
       liveStartMicPermissionShown = true;
     }
-    voiceOverlay.handleVoiceEvent(event);
+    const liveProvider = config?.voice.provider ?? 'aistudio';
+    const liveFailure = !isDictationSession && !voiceController.isDictationActive();
+    if (liveFailure && event.type === 'ended' && event.reason === 'error') {
+      voiceOverlay.handleVoiceEvent({ ...event, detail: describeVoiceApiError(event.detail, liveProvider) });
+    } else if (liveFailure && event.type === 'error' && !isMicrophoneProblem(event.message)) {
+      voiceOverlay.handleVoiceEvent({ ...event, message: describeVoiceApiError(event.message, liveProvider) });
+    } else {
+      voiceOverlay.handleVoiceEvent(event);
+    }
 
     if (event.type === 'transcript' && event.finished && event.text.trim()) {
       turns.push({
@@ -2511,6 +2544,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       signal: abortController.signal,
       onLocaleChange: () => {
         composer.updateLabels();
+        syncMicState();
         composerSeals.render();
         commandMenu.updateLabels();
         tabMenu.updateLabels();
