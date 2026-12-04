@@ -18,7 +18,7 @@ import type {
   ToolNote,
   WaitForResult
 } from '@/shared/types';
-import type { ClickExpect, ClickResult } from '@/shared/types/messages';
+import type { ClickResult } from '@/shared/types/messages';
 import {
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
@@ -230,13 +230,9 @@ const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end d
 
 function formatClickReceipt(r: ClickResult): string {
   const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
-  const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
-  return [
-    'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
-    `reacted: ${reacted}`,
-    ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
-    `url: ${r.url}`
-  ].join('\n');
+  return ['dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)', `reacted: ${reacted}`, `url: ${r.url}`].join(
+    '\n'
+  );
 }
 
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
@@ -339,8 +335,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         return { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
       }
       const api = resolveChromeToolsApi(deps.chrome);
-      const expect = args.expect && typeof args.expect === 'object' ? (args.expect as ClickExpect) : undefined;
-      const payload = { ref: args.ref, scope, target: ctx.actionTarget ?? '', ...(expect ? { expect } : {}) };
+      const payload = { ref: args.ref, scope, target: ctx.actionTarget ?? '' };
       try {
         const result = await sendPageBridgeMessage<ClickResult>(ctx.tabId, { action: 'pageBridge.click', payload }, api, ctx.signal);
         return { content: formatClickReceipt(result), summary: `Clicked (${result.reacted})`, touchedUrls: [result.url] };
@@ -352,8 +347,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         if (RECEIPT_LOST.test(message)) {
           const tab = await api?.tabs?.get?.(ctx.tabId);
           const url = tab?.pendingUrl ?? tab?.url ?? '';
-          const reached = expect ? '\nreached: unknown; read the page to check' : '';
-          const content = `dispatched: unknown\nreacted: unknown (the page navigated away before the receipt came back)${reached}\nurl: ${url}`;
+          const content = `dispatched: unknown\nreacted: unknown (the page navigated away before the receipt came back)\nurl: ${url}`;
           return { content, summary: 'Clicked (navigation)', touchedUrls: url ? [url] : [] };
         }
         const code = (error as { code?: unknown }).code;

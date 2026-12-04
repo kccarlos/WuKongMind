@@ -61,6 +61,19 @@ function recordEvents(el: Element): Array<{ type: string; target: EventTarget | 
   return seen;
 }
 
+/** Reads, describes and clicks the element with this id, giving every element a box and the element the hit test. */
+async function clickById(id: string, root: Document | ShadowRoot = document) {
+  const read = readPage({ mode: 'interactive' }, document);
+  const ref = refOf(read.content, `id="${id}"`);
+  const el = root.getElementById(id) as HTMLElement;
+  setBox(el, BOX);
+  hitTest(() => el);
+  Object.defineProperty(root, 'elementFromPoint', { configurable: true, value: () => el });
+  const described = await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope: read.refScope } }, document);
+  const target = described.success ? (described as { data: string }).data : '';
+  return click({ ref, scope: read.refScope, target });
+}
+
 describe('click on a ref', () => {
   beforeEach(() => {
     document.body.replaceChildren();
@@ -276,6 +289,82 @@ describe('click on a ref', () => {
     expect((await prepare('id="marks"')).target).toContain('Place order');
   });
 
+  it.each([
+    [
+      'a span in a label in a link',
+      '<a href="/checkout/pay"><label><span role="button" tabindex="0" id="t">Details</span></label></a>',
+      'label'
+    ],
+    [
+      'a span in a label in a submit button',
+      '<form id="f1" action="/orders/new"></form><button form="f1">Pay <label><span role="button" tabindex="0" id="t">Details</span></label></button>',
+      'label'
+    ],
+    ['a span in editable content', '<div contenteditable="true"><span role="button" tabindex="0" id="t">Details</span></div>', 'div']
+  ])('refuses %s: any activating ancestor on the composed path is NOT_TARGET', async (_label, html, outer) => {
+    document.body.innerHTML = html;
+    const res = await clickById('t');
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect((res as { error: string }).error).toContain(`<${outer}>`);
+  });
+
+  it('refuses a shadow-DOM span whose host sits inside a link', async () => {
+    document.body.innerHTML = '<a href="/checkout/pay"><x-card id="host"></x-card></a>';
+    const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<span role="button" tabindex="0" id="t">Go</span>';
+    const res = await clickById('t', shadow);
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect((res as { error: string }).error).toContain('<a>');
+  });
+
+  it('refuses a light-DOM span slotted into a shadow submit button', async () => {
+    document.body.innerHTML = '<x-order id="host"><span tabindex="0" id="t">Extra</span></x-order>';
+    const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<form action="/orders"><button>Place order<slot></slot></button></form>';
+    // happy-dom does not assign slots; Chrome does (the E2E click lab covers it there).
+    Object.defineProperty(document.getElementById('t'), 'assignedSlot', { value: shadow.querySelector('slot') });
+    const res = await clickById('t');
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect((res as { error: string }).error).toContain('<button>');
+  });
+
+  it('still clicks a checkbox inside its own label (clicking the control itself is not forwarded)', async () => {
+    document.body.innerHTML = '<label><input type="checkbox" id="t"> Remember me</label>';
+    expect((await clickById('t')).success).toBe(true);
+  });
+
+  it('judges text as shown: inline parts spaced and joined, every ::before/::after, reversed order', async () => {
+    document.body.innerHTML = `
+      <button id="flex" style="display:flex"><span>Pay</span><span>now</span></button>
+      <button id="split"><span>Pla</span><span>ce order</span></button>
+      <button id="rev" style="display:flex;flex-direction:row-reverse"><span>order</span><span>Place</span></button>
+      <button id="bdo"><bdo dir="rtl">redro ecalP</bdo></button>
+      <button id="pseudo" form="f1"><span class="t"></span></button>`;
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+      pseudo === '::before' && el.classList.contains('t') ? ({ content: '"Place order"' } as CSSStyleDeclaration) : real(el, pseudo)
+    );
+    expect((await prepare('id="flex"')).target).toContain('Pay now');
+    for (const id of ['split', 'rev', 'bdo', 'pseudo']) {
+      expect((await prepare(`id="${id}"`)).target).toContain('Place order');
+    }
+  });
+
+  it('fails closed when the text is too long to judge (over 64 KB): nothing is cut and nothing is clicked', async () => {
+    document.body.innerHTML = `<button id="t"><span hidden>${'x'.repeat(70_000)}</span>Go</button>`;
+    const read = readPage({ mode: 'interactive' }, document);
+    const ref = refOf(read.content, 'id="t"');
+    const described = await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope: read.refScope } }, document);
+    expect(described).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect((described as { error: string }).error).toMatch(/too long/);
+    const el = document.getElementById('t') as HTMLElement;
+    setBox(el, BOX);
+    hitTest(() => el);
+    const seen = recordEvents(el);
+    expect(await click({ ref, scope: read.refScope, target: '' })).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect(seen).toHaveLength(0);
+  });
+
   it('clicks a button inside an open shadow root', async () => {
     document.body.innerHTML = '<div id="host"></div>';
     const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
@@ -408,53 +497,5 @@ describe('click on a ref', () => {
     const res = await click(prepared);
     expect(res.success).toBe(true);
     expect(seen.filter(e => e.type === 'click')).toHaveLength(1);
-  });
-
-  describe('reached, only when expect is given', () => {
-    it('holds for url_contains after an SPA route change, text_appears and element_gone', async () => {
-      document.body.innerHTML = '<button id="route">Open settings</button>';
-      const button = document.getElementById('route') as HTMLElement;
-      const prepared = await prepare('Open settings');
-      setBox(button, BOX);
-      hitTest(() => button);
-      button.addEventListener('click', () => {
-        history.pushState(null, '', '/settings');
-        const heading = document.createElement('h1');
-        heading.textContent = 'Settings loaded';
-        document.body.appendChild(heading);
-        button.remove();
-      });
-      const res = await click({
-        ...prepared,
-        expect: { url_contains: '/settings', text_appears: 'Settings loaded', element_gone: true }
-      });
-      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, missing: [] });
-      expect(String((res as { data: Record<string, unknown> }).data.url)).toContain('/settings');
-    });
-
-    it('says when the expected result was already true before the click', async () => {
-      document.body.innerHTML = '<p>Saved</p><button id="b">Save</button>';
-      const button = document.getElementById('b') as HTMLElement;
-      const prepared = await prepare('Save');
-      setBox(button, BOX);
-      hitTest(() => button);
-      const res = await click({ ...prepared, expect: { text_appears: 'Saved' } });
-      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, reachedBefore: true });
-    });
-
-    it('says which expectation did not hold, and leaves reached out without expect', async () => {
-      document.body.innerHTML = '<button id="b">Nothing</button>';
-      const button = document.getElementById('b') as HTMLElement;
-      const prepared = await prepare('Nothing');
-      setBox(button, BOX);
-      hitTest(() => button);
-      const res = await click({ ...prepared, expect: { url_contains: '/done', text_appears: 'Saved' } });
-      const data = (res as { data: Record<string, unknown> }).data;
-      expect(data.reached).toBe(false);
-      expect(data.missing).toEqual(['url_contains', 'text_appears']);
-
-      const plain = await click(await prepare('Nothing'));
-      expect((plain as { data: Record<string, unknown> }).data).not.toHaveProperty('reached');
-    });
   });
 });

@@ -356,6 +356,10 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       await askAndWaitForDone(sp, 'What can I click?');
       const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
       const ref = (label: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<button[^>]*>${label} />`))?.[1]);
+      const svgRef = Number(read.match(/\[(\d+)\]<text[^>]*>Svg details \/>/)?.[1]);
+      const slottedRef = Number(read.match(/\[(\d+)\]<span[^>]*>Slotted extra \/>/)?.[1]);
+      expect(svgRef).toBeGreaterThan(0);
+      expect(slottedRef).toBeGreaterThan(0);
       const linkRef = Number(read.match(/\[(\d+)\]<a id="article-link"[^>]*>Read the article \/>/)?.[1]);
       expect(ref('Add one')).toBeGreaterThan(0);
       expect(linkRef).toBeGreaterThan(0);
@@ -367,12 +371,10 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
           { id: 'tc-moving', name: 'click', arguments: { ref: ref('Moving button') } },
           { id: 'tc-disabled', name: 'click', arguments: { ref: ref('Disabled button') } },
           { id: 'tc-detached', name: 'click', arguments: { ref: ref('Detach me') } },
+          { id: 'tc-svg', name: 'click', arguments: { ref: svgRef } },
+          { id: 'tc-slotted', name: 'click', arguments: { ref: slottedRef } },
           { id: 'tc-count', name: 'click', arguments: { ref: ref('Add one') } },
-          {
-            id: 'tc-route',
-            name: 'click',
-            arguments: { ref: ref('Open settings'), expect: { url_contains: '/click-lab/settings', text_appears: 'Settings view' } }
-          },
+          { id: 'tc-route', name: 'click', arguments: { ref: ref('Open settings') } },
           { id: 'tc-link', name: 'click', arguments: { ref: linkRef } }
         ]
       });
@@ -380,18 +382,29 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       await askAndWaitForDone(sp, 'Click them all', 40_000);
 
       const result = (id: string): string => getToolMessageByCallId(suite.ai.requests[3]?.json, id) ?? '';
-      for (const id of ['tc-covered', 'tc-moving', 'tc-disabled', 'tc-detached', 'tc-count', 'tc-route', 'tc-link']) {
+      for (const id of [
+        'tc-covered',
+        'tc-moving',
+        'tc-disabled',
+        'tc-detached',
+        'tc-svg',
+        'tc-slotted',
+        'tc-count',
+        'tc-route',
+        'tc-link'
+      ]) {
         expect(result(id)).toContain('<untrusted_web_content tool="click">');
       }
       expect(result('tc-covered')).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
       expect(result('tc-moving')).toContain("Error: NOT_STABLE: Click not sent: the 'stable' check failed");
       expect(result('tc-disabled')).toContain("Error: NOT_ENABLED: Click not sent: the 'enabled' check failed");
       expect(result('tc-detached')).toContain('Error: STALE_REF:');
+      expect(result('tc-svg')).toContain('Error: NOT_TARGET: Click not sent: <a> would receive this click');
+      expect(result('tc-slotted')).toContain('Error: NOT_TARGET: Click not sent: <button> would receive this click');
       expect(result('tc-count')).toContain('dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)');
       expect(result('tc-count')).toContain('reacted: yes (dom)');
-      expect(result('tc-count')).not.toContain('reached:');
       expect(result('tc-route')).toContain('reacted: yes (navigation)');
-      expect(result('tc-route')).toContain('reached: yes');
+      expect(result('tc-route')).toContain('/click-lab/settings');
       expect(result('tc-link')).toMatch(/reacted: (yes \(navigation\)|unknown)/);
       expect(result('tc-link')).toContain('/article');
 

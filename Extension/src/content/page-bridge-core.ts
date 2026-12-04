@@ -4,7 +4,6 @@ import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
 import { isSensitiveFieldText } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
-  ClickExpect,
   ClickRequest,
   ClickResult,
   InjectCssRequest,
@@ -1107,25 +1106,56 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
   return el;
 }
 
-// Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a three-part receipt.
+// Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a receipt.
 type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
 type ClickPoint = { x: number; y: number };
 
+const CLICK_TEXT_LIMIT = 65_536;
+// Elements a click activates or forwards; one above the ref on the composed path would receive the click instead.
+// Any a or area counts, so an SVG link (xlink:href) is caught too.
+const ACTIVATING = 'a, area, button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"])';
+const composedParent = (node: Node): Node | null =>
+  (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
+
 /**
- * The element as the Your step check judges it, whole: visible text, all text (aria-hidden or sized away too), ::before
- * and ::after content, labels, alt text, href, formaction, owner form action, then type, name, autocomplete and the
- * rest. Normalised (NFKD) without marks or format characters; never cut, so nothing can push a word out of view.
+ * The element as the Your step check judges it, whole: visible text, every text node (hidden too), every ::before and ::after, open
+ * shadow roots and slotted nodes, joined with and without spaces and in reverse (word and character order), then
+ * labels, alt text, href, formaction, owner form action, type, name, autocomplete and the rest. Normalised (NFKD)
+ * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
  */
 export function describeClickTarget(el: Element): string {
+  const win = el.ownerDocument.defaultView;
   const root = el.getRootNode() as Document | ShadowRoot;
   const attr = (name: string): string => el.getAttribute(name) ?? '';
   const ids = attr('aria-labelledby').split(/\s+/).filter(Boolean);
   const form = root.getElementById?.(attr('form')) ?? (el as HTMLButtonElement).form ?? el.closest('form');
+  const texts: string[] = [];
+  let size = 0;
+  const pseudo = (node: Node, which: string): string => {
+    const content = node.nodeType === 1 ? (win?.getComputedStyle(node as Element, which).content ?? '') : '';
+    return /^(none|normal)?$/.test(content) ? '' : content;
+  };
+  const walk = (node: Node): void => {
+    texts.push(node.nodeType === 3 ? (node.nodeValue ?? '') : pseudo(node, '::before'));
+    size += texts[texts.length - 1]?.length ?? 0;
+    if (size > CLICK_TEXT_LIMIT) {
+      throw new PageBridgeError('NOT_TARGET', "Click not sent: the element's text is too long to check (over 64 KB). Nothing was clicked.");
+    }
+    const slotted = (node as HTMLSlotElement).assignedNodes?.() ?? [];
+    for (const child of [...((node as Element).shadowRoot?.childNodes ?? []), ...slotted, ...node.childNodes]) {
+      walk(child);
+    }
+    texts.push(pseudo(node, '::after'));
+  };
+  walk(el);
+  const shown = texts.join(' ');
   const parts = [
     el.tagName.toLowerCase(),
-    extractVisibleText(el, el.ownerDocument.defaultView),
-    el.textContent ?? '',
-    ...['::before', '::after'].map(pseudo => el.ownerDocument.defaultView?.getComputedStyle(el, pseudo).content ?? ''),
+    extractVisibleText(el, win),
+    shown,
+    texts.join(''),
+    shown.split(/\s+/).reverse().join(' '),
+    [...shown].reverse().join(''),
     ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
     ...Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? ''),
     ...[el, ...Array.from(el.querySelectorAll('img[alt]'))].map(img => img.getAttribute('alt') ?? ''),
@@ -1208,9 +1238,13 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): Element | n
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  // A synthetic click still activates an enclosing link, button or form control, and a label forwards it to its control.
-  const outer = el.closest('a[href], area[href], button, input, select, textarea, summary, label');
-  const activated = outer?.tagName === 'LABEL' ? (outer as HTMLLabelElement).control : outer;
+  // A synthetic click still activates every ancestor link, button, form control, label or editable host on its
+  // composed path, and a label forwards it to its control; clicking a control inside its own label is not forwarded.
+  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  for (let node = composedParent(el); node && !activated; node = composedParent(node)) {
+    const isActivating = node.nodeType === 1 && (node as Element).matches(ACTIVATING);
+    activated = isActivating && (node as HTMLLabelElement).control !== el ? (node as Element) : null;
+  }
   if (activated && activated !== el) {
     const name = `<${activated.tagName.toLowerCase()}>`;
     throw new PageBridgeError(
@@ -1241,18 +1275,6 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const win = doc.defaultView;
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
-  const expect: ClickExpect = request.expect ?? {};
-  const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
-  const missing = (): Array<keyof ClickExpect> => {
-    const text = doc.body ? extractVisibleText(doc.body, win) : '';
-    const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
-    return [
-      ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
-      ...(expect.text_appears && !text.includes(expect.text_appears) ? (['text_appears'] as const) : []),
-      ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
-    ];
-  };
-  const reachedBefore = hasExpect && missing().length === 0;
   // Changes next to the target, new elements and attribute changes count; text ticks elsewhere (a clock) do not.
   const counts = (r: MutationRecord): boolean =>
     Boolean(el.parentNode?.contains(r.target))
@@ -1268,17 +1290,13 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     mutated = mutated || observer.takeRecords().some(counts);
     return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
   };
-  // Wait up to half a second for a reaction, or 1.5 s for the expected result.
-  const deadline = Date.now() + (hasExpect ? 1_500 : 500);
-  while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
+  // Wait up to half a second for a reaction.
+  const deadline = Date.now() + 500;
+  while (Date.now() < deadline && reacted() === 'none') {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   const result: ClickResult = { reacted: reacted(), url: href() };
   observer.disconnect();
-  if (hasExpect) {
-    const miss = missing();
-    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
-  }
   return result;
 }
 

@@ -161,15 +161,13 @@ export interface ReadPageResult {
   refScope?: string;
 }
 
-export type ClickExpect = { url_contains?: string; text_appears?: string; element_gone?: boolean };
-
 /** scope: the refScope of the read the ref came from. target: the element as the permission check judged it. */
-export type ClickRequest = { ref?: unknown; scope?: string; target?: string; expect?: ClickExpect };
+export type ClickRequest = { ref?: unknown; scope?: string; target?: string };
 
 export type ClickReaction = 'navigation' | 'dom' | 'focus' | 'none';
 
-/** A result means the events were sent. reached, reachedBefore (it already held before the click) and missing only when expect was given. */
-export type ClickResult = { reacted: ClickReaction; url: string; reached?: boolean; reachedBefore?: boolean; missing?: string[] };
+/** A result means the events were sent. */
+export type ClickResult = { reacted: ClickReaction; url: string };
 
 export interface InjectCssRequest {
   id?: string;

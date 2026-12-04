@@ -102,18 +102,15 @@ describe('click tool', () => {
     expect(t.clicks()).toHaveLength(0);
   });
 
-  it('passes the tab’s ref scope, the judged target and expect, and returns the receipt as untrusted page content', async () => {
-    const t = setup({
-      clickResult: { reacted: 'navigation', reached: true, missing: [], url: `${PAGE_URL}/done` }
-    });
+  it('passes the tab’s ref scope and the judged target, and returns the receipt as untrusted page content', async () => {
+    const t = setup({ clickResult: { reacted: 'navigation', url: `${PAGE_URL}/done` } });
     await t.readInteractive();
-    const res = await t.clickRef({ ref: 1, expect: { url_contains: '/done' } });
-    expect(t.clicks()[0]?.payload).toEqual({ ref: 1, scope: 'scope-1', target: 'button Save draft', expect: { url_contains: '/done' } });
+    const res = await t.clickRef({ ref: 1 });
+    expect(t.clicks()[0]?.payload).toEqual({ ref: 1, scope: 'scope-1', target: 'button Save draft' });
     expect(res.result.isError).toBe(false);
     expect(res.result.content).toContain('<untrusted_web_content tool="click">');
     expect(res.result.content).toMatch(/dispatched: yes/);
     expect(res.result.content).toMatch(/reacted: yes \(navigation\)/);
-    expect(res.result.content).toMatch(/reached: yes/);
     expect(res.result.content).toMatch(/url: \S+\/done\n<\/untrusted_web_content>$/);
   });
 
@@ -131,14 +128,14 @@ describe('click tool', () => {
     expect(res.result.content).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
   });
 
-  it('says plainly when nothing reacted and expect did not hold', async () => {
-    const t = setup({
-      clickResult: { reacted: 'none', reached: false, missing: ['text_appears'], url: PAGE_URL }
-    });
+  it('says plainly when nothing reacted, and rejects an expect argument (not part of this tool yet)', async () => {
+    const t = setup({ clickResult: { reacted: 'none', url: PAGE_URL } });
     await t.readInteractive();
-    const res = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
+    const res = await t.clickRef({ ref: 1 });
     expect(res.result.content).toMatch(/reacted: no/);
-    expect(res.result.content).toMatch(/reached: no \(text_appears\)/);
+    expect(res.result.content).not.toContain('reached');
+    const withExpect = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
+    expect(withExpect.result.content).toContain("Invalid arguments for 'click'");
   });
 
   it('reports an unknown dispatch, a navigation and the new URL when the page unloads before the receipt comes back', async () => {

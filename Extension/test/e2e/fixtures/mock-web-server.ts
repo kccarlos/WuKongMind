@@ -792,8 +792,12 @@ function buildClickLabHtml(): string {
   <button id="detach-btn" type="button">Detach me</button>
   <button id="order-btn" type="button">Place order</button>
   <a id="article-link" href="/article">Read the article</a>
+  <svg width="220" height="40"><a xlink:href="/checkout/pay"><text x="8" y="24" tabindex="0">Svg details</text></a></svg>
+  <x-order id="slot-host"><span tabindex="0">Slotted extra</span></x-order>
   <div id="route-view"></div>
   <script>
+    document.getElementById('slot-host').attachShadow({ mode: 'open' }).innerHTML =
+      '<form action="/orders" onsubmit="window.shadowSubmits = (window.shadowSubmits || 0) + 1; return false"><button>Place order<slot></slot></button></form>';
     window.clicks = { covered: 0, moving: 0, disabled: 0, detach: 0, order: 0 };
     for (const name of Object.keys(window.clicks)) {
       document.getElementById(name + '-btn').addEventListener('click', () => { window.clicks[name] += 1; });
