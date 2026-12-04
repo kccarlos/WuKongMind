@@ -262,9 +262,22 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         }
       }
 
+      // The page's own load status, asked of the page itself (no webRequest permission); null when it cannot say.
+      let status: number | null = null;
+      if (waitMode !== 'none' && !timedOut) {
+        try {
+          const reported = await sendPageBridgeMessage<unknown>(ctx.tabId, { action: 'pageBridge.navStatus' }, api, ctx.signal);
+          status = typeof reported === 'number' ? reported : null;
+        } catch (error: unknown) {
+          if (ctx.signal.aborted) {
+            throw error;
+          }
+        }
+      }
+
       const payload = {
         load_ms: elapsedMs,
-        status: null,
+        status,
         ...(timedOut ? { timed_out: true } : {}),
         title: finalTitle,
         url: finalUrl

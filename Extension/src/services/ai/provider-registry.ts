@@ -40,6 +40,8 @@ export interface ProviderRegistryOptions {
   onConsentRequired?: ConsentPromptHandler;
   recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
   now?: () => number;
+  /** Wait before the one retry of an overloaded (529) provider; default 1.5 s. */
+  retryDelayMs?: number;
 }
 
 export interface StreamChatOptions {
@@ -66,8 +68,10 @@ export class ProviderRegistry {
   private readonly builtInAI: BuiltInAIAdapter;
   private readonly fetchImpl?: typeof fetch;
   private readonly now?: () => number;
+  private readonly retryDelayMs: number;
 
   constructor(options: ProviderRegistryOptions = {}) {
+    this.retryDelayMs = options.retryDelayMs ?? 1_500;
     this.configStore = options.configStore ?? new ConfigStore();
     this.consentGate =
       options.consentGate
@@ -132,7 +136,52 @@ export class ProviderRegistry {
     await this.modelCatalog.invalidate(providerId);
   }
 
+  /**
+   * Streams the reply, retrying once after a short wait when the provider says it is overloaded (HTTP 529) before any
+   * text or tool call reached the caller. A second 529, or any other error, is reported as it is.
+   */
   async *streamChat(request: AIRequest, options: StreamChatOptions = {}): AsyncGenerator<AIStreamEvent> {
+    for (let attempt = 0; ; attempt += 1) {
+      let delivered = false;
+      let overloaded = false;
+      try {
+        for await (const event of this.streamChatOnce(request, options)) {
+          if (event.type === 'error' && attempt === 0 && !delivered && /overload|\b529\b/i.test(event.error)) {
+            overloaded = true;
+            break;
+          }
+          delivered ||= event.type === 'text_delta' || event.type === 'tool_call';
+          yield event;
+        }
+      } catch (error: unknown) {
+        if (delivered || attempt > 0 || !(error instanceof AIProviderError) || error.status !== 529) {
+          throw error;
+        }
+        overloaded = true;
+      }
+      if (!overloaded) {
+        return;
+      }
+      await this.waitBeforeRetry(request.signal);
+    }
+  }
+
+  // The retry delay; a stop during the wait ends it at once.
+  private waitBeforeRetry(signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, this.retryDelayMs);
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        },
+        { once: true }
+      );
+    });
+  }
+
+  private async *streamChatOnce(request: AIRequest, options: StreamChatOptions): AsyncGenerator<AIStreamEvent> {
     assertValidProviderId(request.providerId);
 
     // Load stored credentials unless explicitly provided on options or request.

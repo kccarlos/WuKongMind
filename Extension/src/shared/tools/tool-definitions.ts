@@ -722,7 +722,14 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       { name: 'topic_id', type: 'string', description: 'Forum thread identifier to summarize.', minLength: 1 },
       { name: 'url', type: 'string', description: 'Forum thread URL to summarize.', minLength: 1 },
       { name: 'path', type: 'string', description: 'Workspace file path to summarize.', minLength: 1 },
-      { name: 'text', type: 'string', description: 'Plain text content to summarize.', minLength: 1 }
+      { name: 'text', type: 'string', description: 'Plain text content to summarize.', minLength: 1 },
+      {
+        name: 'instructions',
+        type: 'string',
+        description:
+          'Optional: the user\'s own format or length request for the summary, passed as they said it (e.g. "three bullet points").',
+        minLength: 1
+      }
     ]
   }),
   buildToolDefinition({

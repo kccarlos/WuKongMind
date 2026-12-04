@@ -73,6 +73,7 @@ import {
 import { mountPageCard } from './components/PageCard';
 import { mountSetupCard } from './components/SetupCard';
 import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
+import { createErrorBannerElement } from './components/ErrorBanner';
 import { createRunCardElement } from './components/RunCard';
 import { createToolRowElement } from './components/ToolRow';
 import { createUserScriptsNotice } from './components/UserScriptsNotice';
@@ -839,11 +840,18 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const finalAnswer = task.summary.answer || turn.streamingText || '';
         const hasSummaryStep = task.steps.some(s => !s.isError && s.toolName === 'summarize_topic');
         if (failed) {
-          const errBanner = doc.createElement('div');
-          errBanner.className = 'wk-banner wk-banner-danger';
-          errBanner.setAttribute('role', 'alert');
-          errBanner.textContent = redactAuditText(task.error || task.summary.error || t('sidepanel.status.failed'));
-          taskWrap.appendChild(errBanner);
+          // Retry sends the same question again; it is offered on the latest run only, and not for a step limit.
+          const retryPrompt = question || task.summary.prompt;
+          const canRetry = task.summary.status === 'failed' && retryPrompt && turn === latestTaskTurn;
+          taskWrap.appendChild(
+            createErrorBannerElement(
+              {
+                message: redactAuditText(task.error || task.summary.error || t('sidepanel.status.failed')),
+                ...(canRetry ? { onRetry: () => void submitTaskPrompt(retryPrompt) } : {})
+              },
+              doc
+            )
+          );
         } else if (finalAnswer) {
           if (working) {
             const streamEl = doc.createElement('div');

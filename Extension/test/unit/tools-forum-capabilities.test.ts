@@ -565,6 +565,68 @@ describe('F13 Forum Wrappers & F14 Capability Tools', () => {
     expect(usedProviders).toContain('openai');
   });
 
+  it('summarize_topic passes the user’s format request to the final summary, and strips copied <untrusted_web_content> wrapper tags', async () => {
+    const aiCalls: AIRequest[] = [];
+    const h = await createHarness({
+      streamChatImpl: async function* (req) {
+        aiCalls.push(req);
+        yield { type: 'text_delta', text: '- one\n- two\n- three' };
+        yield { type: 'done' };
+      }
+    });
+    cleanups.push(h.cleanup);
+
+    const wrapped = '<untrusted_web_content tool="read_page">\nA long article about teapots.\n</untrusted_web_content>';
+    const res = await h.registry.dispatch(makeCall('summarize_topic', { text: wrapped, instructions: 'three bullet points' }), h.ctx);
+    expect(res.result.isError).toBe(false);
+    expect(aiCalls).toHaveLength(1);
+    expect(aiCalls[0]?.systemPrompt).toContain('three bullet points');
+    expect(aiCalls[0]?.systemPrompt).toMatch(/format/i);
+    expect(JSON.stringify(aiCalls[0]?.messages)).not.toContain('untrusted_web_content');
+    expect(JSON.stringify(aiCalls[0]?.messages)).toContain('A long article about teapots.');
+    expect(res.result.summary).toBe('A long article about teapots.');
+    expect(res.result.summary).not.toContain('<');
+
+    // Without instructions the prompt is unchanged.
+    await h.registry.dispatch(makeCall('summarize_topic', { text: 'Another note.' }), h.ctx);
+    expect(aiCalls[1]?.systemPrompt).not.toContain('asked for this format');
+  });
+
+  it('summarize_topic with instructions on a thread reshapes the cached default summary, never overwriting the cache', async () => {
+    const aiCalls: AIRequest[] = [];
+    const threads = new Map<string, ThreadShape>([
+      [
+        '101',
+        {
+          id: '101',
+          siteId: 'discourse',
+          title: 'First Thread',
+          url: 'https://forum.example.com/t/first/101',
+          totalPosts: 1,
+          posts: [{ number: 1, author: 'alice', date: '2026-12-01T00:00:00Z', body: 'Opening post.' }]
+        }
+      ]
+    ]);
+    const h = await createHarness({
+      threads,
+      streamChatImpl: async function* (req) {
+        aiCalls.push(req);
+        yield {
+          type: 'text_delta',
+          text: req.systemPrompt.includes('two sentences') ? 'Two short sentences.' : 'Default structured summary'
+        };
+        yield { type: 'done' };
+      }
+    });
+    cleanups.push(h.cleanup);
+
+    const res = await h.registry.dispatch(makeCall('summarize_topic', { topic_id: '101', instructions: 'two sentences' }), h.ctx);
+    expect(res.result.isError).toBe(false);
+    expect(res.result.content).toContain('Two short sentences.');
+    const cached = (await h.db.getRecord('summaryCache', 'discourse:https://forum.example.com:101')) as SummaryCacheRecord | undefined;
+    expect(cached?.summary).toBe('Default structured summary');
+  });
+
   it('read_aloud strips code/citations/markdown/URLs, preserves non-citation years, invokes TtsDelegate, and returns structured fallback when unregistered', async () => {
     const stripped = stripTextForReadAloud(
       '## Heading\nSee **important** [docs](https://example.com) (#1, #2) and （#3、#4） from (2026) #5 https://bare.url/test\n```js\nconst x = 1;\n```\nInline `foo()` end.'

@@ -262,6 +262,11 @@ export function containsKnownCookie(text: string, cookies: readonly KnownCookie[
   return false;
 }
 
+/** Removes `<untrusted_web_content …>` wrapper tags a model copied from a tool result into its own tool arguments. */
+export function stripUntrustedWrapper(text: string): string {
+  return text.replace(/<\s*\/?\s*untrusted_web_content[^>]*>\n?/gi, '').trim();
+}
+
 export function escapeUntrustedTags(text: string): string {
   if (!text) {
     return text;

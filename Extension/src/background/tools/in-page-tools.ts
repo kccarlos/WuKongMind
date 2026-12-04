@@ -302,6 +302,7 @@ function formatKeyReceipt(r: PressKeyResult): string {
   return [
     `dispatched: yes (${r.events.join(', ')} ${JSON.stringify(r.key)} on <${r.tag}>)`,
     ...(r.key === 'Enter' ? [`submitted: ${submitted}`] : []),
+    ...reactionLines(r, ['pressing', 'key press']),
     `url: ${r.url}`
   ].join('\n');
 }
@@ -491,7 +492,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const modifiers = args.modifiers === undefined ? {} : { modifiers: args.modifiers };
       const payload = refs && { ...refs, key: args.key, target: ctx.actionTarget ?? '', ...modifiers };
       const request = payload && ({ action: 'pageBridge.pressKey', payload } as const);
-      return runPageAction<PressKeyResult>(ctx, request, ['Pressed', 'Key press'], formatKeyReceipt);
+      return runPageAction<PressKeyResult>(ctx, request, ['Pressed', 'Key press'], formatKeyReceipt, true);
     }
   };
 
