@@ -92,12 +92,15 @@
     --seal-min-height: 24px;
 
     /* Motion tokens (functional transitions <= 250ms, no bounce) */
+    --motion-fast: 120ms;
     --motion-quick: 180ms;
     --motion-smooth: 240ms;
     --motion-done-close: 250ms;
     --motion-done-check: 120ms;
     --motion-fade-reduced: 150ms;
     --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* How far a new message rises as it fades in */
+    --motion-rise: 4px;
     /* Continuous live-signal rotation period for the turning working ring only */
     --motion-ring-turn: 1100ms;
 

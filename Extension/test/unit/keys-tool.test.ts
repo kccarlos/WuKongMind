@@ -28,7 +28,7 @@ const RESULTS: Record<string, unknown> = {
     reacted: 'dom',
     url: PAGE_URL
   },
-  'pageBridge.hover': { dispatched: true, reacted: 'dom', url: PAGE_URL, x: 60, y: 40 }
+  'pageBridge.hover': { reacted: 'dom', url: PAGE_URL }
 };
 
 function setup(options: Setup = {}) {
@@ -132,7 +132,7 @@ describe('press_key tool', () => {
     const res = await t.call('press_key', { key: 'Enter' });
     expect(res.result.isError).toBe(false);
     expect(res.result.content).toMatch(/dispatched: unknown/);
-    expect(res.result.content).toMatch(/reacted: yes \(navigation\)/);
+    expect(res.result.content).toMatch(/reacted: unknown \(the page navigated away/);
     expect(res.result.content).toContain('https://shop.example.com/thanks');
   });
 
@@ -166,7 +166,7 @@ describe('hover tool', () => {
     expect(t.ask).not.toHaveBeenCalled();
     expect(t.actions('pageBridge.hover')[0]?.payload).toEqual({ ref: 1, scope: 'scope-1' });
     expect(res.result.content).toContain('<untrusted_web_content tool="hover">');
-    expect(res.result.content).toMatch(/dispatched: yes \(pointerover.*mousemove at 60,40\)/);
+    expect(res.result.content).toMatch(/dispatched: yes \(pointerover.*mousemove at its centre\)/);
     expect(res.result.content).toMatch(/reacted: yes \(dom\)/);
   });
 

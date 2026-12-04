@@ -346,6 +346,103 @@ describe('read_page interactive mode and refs', () => {
     expect(interactive().content).not.toMatch(/^\t*\*\[/m);
   });
 
+  it('masks fields named or labelled for cards, codes, passwords and IDs in plain human words, in both modes', () => {
+    const fields = [
+      '<label>Card number <input name="f1"></label>',
+      '<input name="f2" placeholder="Card number">',
+      '<input name="card_number">',
+      '<input name="cardNum">',
+      '<input name="cvv2">',
+      '<input name="cardCvv">',
+      '<input name="card_cvc">',
+      '<input name="security_code">',
+      '<label>Security code <input name="f9"></label>',
+      '<label>Expiration date <input name="f10"></label>',
+      '<input name="expiry">',
+      '<input name="otp_code">',
+      '<input id="otpCode">',
+      '<input name="sms-code">',
+      '<input name="2fa_code">',
+      '<input type="text" id="pw" name="pass">',
+      '<input name="pwd_field">',
+      '<input name="pin">',
+      '<input name="routing">',
+      '<label>卡号 <input name="f20"></label>',
+      '<label>安全码 <input name="f21"></label>',
+      '<label>验证码 <input name="f22"></label>',
+      '<label>有效期 <input name="f23"></label>',
+      '<label>密码 <input name="f24"></label>',
+      '<span id="lbl">Card number</span><input aria-labelledby="lbl" name="f25">',
+      '<input title="CVC" name="f26">',
+      '<input inputmode="numeric" maxlength="3" name="f27">',
+      '<input inputmode="numeric" maxlength="6" name="f28">'
+    ];
+    document.body.innerHTML = `${fields.join('')}<input name="city" value="Berlin"><input inputmode="numeric" name="qty" value="12">`;
+    document.querySelectorAll<HTMLInputElement>('input:not([name=city]):not([name=qty])').forEach((input, i) => {
+      input.value = `S3cr3t${i}`;
+    });
+    for (const mode of ['interactive', 'structure'] as const) {
+      const { content } = readPage({ mode }, document);
+      expect(content, mode).not.toContain('S3cr3t');
+      expect(content.match(/value=\[masked\]/g)?.length, mode).toBe(fields.length);
+      expect(content, mode).toContain('value="Berlin"');
+      expect(content, mode).toContain('value="12"');
+    }
+  });
+
+  it('masks sensitive selects, textareas and contenteditable hosts, including their option and body text', () => {
+    document.body.innerHTML = `
+      <select autocomplete="cc-exp-month" name="m"><option value="01">MonthOne</option><option value="07" selected>MonthSeven</option></select>
+      <textarea name="ssn">123-45-6789</textarea>
+      <div contenteditable="true" role="textbox" aria-label="card number">4111111111111111</div>`;
+    for (const mode of ['interactive', 'structure'] as const) {
+      const { content } = readPage({ mode }, document);
+      for (const secret of ['MonthOne', 'MonthSeven', 'value="07"', '123-45-6789', '4111111111111111']) {
+        expect(content, `${mode} leaks ${secret}`).not.toContain(secret);
+      }
+      expect(content.match(/value=\[masked\]/g)?.length, mode).toBe(3);
+    }
+  });
+
+  it('prints an unsafe tag name as el, and strips control and zero-width characters', () => {
+    document.body.innerHTML = '<zz]q[9]<a tabindex="0">X</zz]q[9]<a><button id="zw"></button>';
+    (document.getElementById('zw') as HTMLElement).textContent = 'Sub​mit\u0085\u0007 now﻿';
+    const { content } = interactive();
+    expect(content).not.toMatch(/\[9\]<a/);
+    expect(content).toMatch(/^\[\d+\]<el>X \/>$/m);
+    expect(content).toMatch(/^\[\d+\]<button id="zw">Submit now \/>$/m);
+  });
+
+  it('gives STALE_REF for a node hidden through its shadow host, or shrunk to a decoy box after the read', () => {
+    document.body.innerHTML = '<div id="host"></div><button id="shrink">Shrink</button>';
+    const host = document.getElementById('host') as HTMLElement;
+    const inner = document.createElement('button');
+    inner.textContent = 'In shadow';
+    host.attachShadow({ mode: 'open' }).appendChild(inner);
+    const read = interactive();
+    const scope = read.refScope ?? '';
+    const innerRef = refOf(read.content, 'In shadow');
+    expect(resolveRef(innerRef, scope, document)).toBe(inner);
+    for (const [name, value] of <Array<[string, string]>>[
+      ['inert', ''],
+      ['aria-hidden', 'true'],
+      ['style', 'opacity: 0']
+    ]) {
+      host.setAttribute(name, value);
+      expectBridgeError(() => resolveRef(innerRef, scope, document), 'STALE_REF');
+      host.removeAttribute(name);
+    }
+    expect(resolveRef(innerRef, scope, document)).toBe(inner);
+
+    const shrinkRef = refOf(read.content, 'Shrink');
+    const box = (width: number) =>
+      ({ x: 0, y: 0, left: 0, top: 0, width, height: width, right: width, bottom: width, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return box(this.id === 'shrink' ? 1 : 100);
+    });
+    expectBridgeError(() => resolveRef(shrinkRef, scope, document), 'STALE_REF');
+  });
+
   it('serves interactive mode through the bridge envelope', async () => {
     document.body.innerHTML = '<button>A</button>';
     const ok = await handlePageBridgeMessage({ action: 'pageBridge.readPage', payload: { mode: 'interactive' } }, document);

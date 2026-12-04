@@ -482,8 +482,8 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       {
         name: 'mode',
         type: 'string',
-        description: "Read mode for action='read': 'structure' (default), 'text', or 'html'.",
-        enumValues: ['structure', 'text', 'html']
+        description: "Read mode for action='read': 'structure' (default), 'text', 'html', or 'interactive'.",
+        enumValues: ['structure', 'text', 'html', 'interactive']
       },
       {
         name: 'selector',

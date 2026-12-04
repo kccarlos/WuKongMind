@@ -383,16 +383,16 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       for (const id of ['tc-covered', 'tc-moving', 'tc-disabled', 'tc-detached', 'tc-count', 'tc-route', 'tc-link']) {
         expect(result(id)).toContain('<untrusted_web_content tool="click">');
       }
-      expect(result('tc-covered')).toContain("Error: COVERED: Click not sent: the 'covered' check failed");
+      expect(result('tc-covered')).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
       expect(result('tc-moving')).toContain("Error: NOT_STABLE: Click not sent: the 'stable' check failed");
       expect(result('tc-disabled')).toContain("Error: NOT_ENABLED: Click not sent: the 'enabled' check failed");
       expect(result('tc-detached')).toContain('Error: STALE_REF:');
-      expect(result('tc-count')).toMatch(/dispatched: yes \(pointerdown, mousedown, pointerup, mouseup, click at \d+,\d+\)/);
+      expect(result('tc-count')).toContain('dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)');
       expect(result('tc-count')).toContain('reacted: yes (dom)');
       expect(result('tc-count')).not.toContain('reached:');
       expect(result('tc-route')).toContain('reacted: yes (navigation)');
       expect(result('tc-route')).toContain('reached: yes');
-      expect(result('tc-link')).toContain('reacted: yes (navigation)');
+      expect(result('tc-link')).toMatch(/reacted: (yes \(navigation\)|unknown)/);
       expect(result('tc-link')).toContain('/article');
 
       await expect(tab.page).toHaveURL(/\/article$/);
@@ -475,7 +475,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       const result = (id: string): string => getToolMessageByCallId(suite.ai.requests[3]?.json, id) ?? '';
       expect(result('tc-hover')).toContain('<untrusted_web_content tool="hover">');
       expect(result('tc-hover')).toMatch(
-        /dispatched: yes \(pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove at \d+,\d+\)/
+        /dispatched: yes \(pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove at its centre\)/
       );
       expect(result('tc-hover')).toContain('reacted: yes (dom)');
       await expect(tab.page.locator('#menu-list')).toBeVisible();

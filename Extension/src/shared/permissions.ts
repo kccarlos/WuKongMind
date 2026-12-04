@@ -21,7 +21,7 @@ export const REQUIRED_HOST_PATTERNS = Object.freeze([
 
 export const OPTIONAL_HOST_PATTERNS = Object.freeze(['https://*/*', 'http://*/*'] as const);
 
-export const OPTIONAL_PERMISSIONS = Object.freeze(['cookies'] as const);
+export const OPTIONAL_PERMISSIONS = Object.freeze(['cookies', 'tabGroups'] as const);
 
 const REQUIRED_HOST_PATTERN_SET: ReadonlySet<string> = new Set(REQUIRED_HOST_PATTERNS);
 const VERTEX_REGIONAL_PATTERN = /^https:\/\/[a-z0-9-]+-aiplatform\.googleapis\.com\/\*$/i;

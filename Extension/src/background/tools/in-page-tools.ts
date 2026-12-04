@@ -229,28 +229,16 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
-function clickExpectOf(raw: unknown): ClickExpect | undefined {
-  if (raw === null || typeof raw !== 'object') {
-    return undefined;
-  }
-  const { url_contains: url, text_appears: text, element_gone: gone } = raw as Record<string, unknown>;
-  const expect: ClickExpect = {
-    ...(typeof url === 'string' && url ? { url_contains: url } : {}),
-    ...(typeof text === 'string' && text ? { text_appears: text } : {}),
-    ...(gone === true ? { element_gone: true } : {})
-  };
-  return Object.keys(expect).length > 0 ? expect : undefined;
-}
-
 function reactedLine(r: { reacted: ClickResult['reacted'] }): string {
   return `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`;
 }
 
 function formatClickReceipt(r: ClickResult): string {
+  const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
   return [
-    `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at ${Math.round(r.x)},${Math.round(r.y)})`,
+    'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
     reactedLine(r),
-    ...(r.reached === undefined ? [] : [`reached: ${r.reached ? 'yes' : `no (${(r.missing ?? []).join(', ')})`}`]),
+    ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
     `url: ${r.url}`
   ].join('\n');
 }
@@ -267,10 +255,9 @@ function formatKeyReceipt(r: PressKeyResult): string {
 
 function formatHoverReceipt(r: HoverResult): string {
   const events = 'pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove';
-  return [`dispatched: yes (${events} at ${Math.round(r.x)},${Math.round(r.y)})`, reactedLine(r), `url: ${r.url}`].join('\n');
+  return [`dispatched: yes (${events} at its centre)`, reactedLine(r), `url: ${r.url}`].join('\n');
 }
 
-const NO_TAB = 'Error: No active browser tab is attached to this task.';
 const NO_REFS: ToolHandlerOutput = { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
 
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
@@ -279,6 +266,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
   const captureDelayMs = deps.fullPageCaptureDelayMs ?? DEFAULT_CAPTURE_PACING_MS;
   // Each tab's ref scope from its last interactive read; a ref from another document then fails closed.
   const refScopes = new Map<number, string>();
+  // A navigation already makes old refs stale (a new document has a new scope); a closed tab's entry is dropped.
+  globalThis.chrome?.tabs?.onRemoved?.addListener(tabId => refScopes.delete(tabId));
 
   const readPageHandler: ToolHandler = {
     name: 'read_page',
@@ -377,7 +366,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     lostNote = ''
   ): Promise<ToolHandlerOutput> {
     if (ctx.tabId === undefined) {
-      return { content: NO_TAB, summary: 'No active tab', isError: true };
+      return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
     }
     const api = resolveChromeToolsApi(deps.chrome);
     try {
@@ -391,7 +380,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       if (RECEIPT_LOST.test(message)) {
         const tab = await api?.tabs?.get?.(ctx.tabId);
         const url = tab?.pendingUrl ?? tab?.url ?? '';
-        const content = `dispatched: unknown (the page navigated away before the receipt came back)\nreacted: yes (navigation)${lostNote}\nurl: ${url}`;
+        const content = `dispatched: unknown\nreacted: unknown (the page navigated away before the receipt came back)${lostNote}\nurl: ${url}`;
         return { content, summary: `${verb} (navigation)`, touchedUrls: url ? [url] : [] };
       }
       const code = (error as { code?: unknown }).code;
@@ -411,7 +400,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       if (!refs) {
         return NO_REFS;
       }
-      const expect = clickExpectOf(args.expect);
+      const expect = args.expect && typeof args.expect === 'object' ? (args.expect as ClickExpect) : undefined;
       const payload = { ...refs, target: ctx.actionTarget ?? '', ...(expect ? { expect } : {}) };
       const lost = expect ? '\nreached: unknown; read the page to check' : '';
       return runPageAction<ClickResult>(ctx, { action: 'pageBridge.click', payload }, 'Clicked', formatClickReceipt, lost);

@@ -1,7 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { SENSITIVE_FIELD_PATTERNS } from '../shared/tools/action-class';
+import { isSensitiveFieldText } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -31,31 +31,19 @@ export const DEFAULT_TEXT_MAX_CHARS = 20_000;
 export const DEFAULT_HTML_MAX_CHARS = 20_000;
 // Token budget for interactive reads: about 2k tokens, roughly 150 to 250 element lines.
 export const DEFAULT_INTERACTIVE_MAX_CHARS = 8_000;
-const READ_PAGE_DEFAULT_MAX: Readonly<Record<ReadPageMode, number>> = {
-  structure: DEFAULT_STRUCTURE_MAX_CHARS,
-  text: DEFAULT_TEXT_MAX_CHARS,
-  html: DEFAULT_HTML_MAX_CHARS,
-  interactive: DEFAULT_INTERACTIVE_MAX_CHARS
-};
 export const DEFAULT_WAIT_TIMEOUT_MS = 5_000;
 export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-type ClickRefusal = 'UNSUPPORTED_KEY' | 'TARGET_CHANGED' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'COVERED' | 'NOT_STABLE';
-export type PageBridgeErrorCode =
-  | 'invalidSelector'
-  | 'notFound'
-  | 'invalidArguments'
-  | 'internalError'
-  | 'STALE_REF'
-  | 'UNKNOWN_REF'
-  | ClickRefusal;
+type KeyRefusal = 'UNSUPPORTED_KEY';
+type ClickRefusal = 'TARGET_CHANGED' | 'NOT_TARGET' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
+export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
 
 export class PageBridgeError extends Error {
-  readonly code: PageBridgeErrorCode;
+  readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
 
-  constructor(code: PageBridgeErrorCode, message: string, options?: ErrorOptions) {
+  constructor(code: PageBridgeErrorCode | ClickRefusal | KeyRefusal, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'PageBridgeError';
     this.code = code;
@@ -190,8 +178,14 @@ const CONTROL_ROLES = new Set([
 const URL_BEARING_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'poster', 'cite', 'data', 'background']);
 const FEED_MIME_TYPES = new Set(['application/rss+xml', 'application/atom+xml', 'application/feed+json', 'application/json', 'text/xml']);
 
+// Also drops zero-width characters and turns control characters into spaces, so page text cannot hide words.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
+const SPACES_AND_CONTROLS = /[\s\u0000-\u001f\u007f-\u009f]+/g;
 function collapseSpaces(value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(SPACES_AND_CONTROLS, ' ')
+    .trim();
 }
 
 function getComputedStyleSafe(el: Element, win: Window | null): CSSStyleDeclaration | null {
@@ -241,13 +235,14 @@ function isInsideClosedDetails(el: Element): boolean {
   return el.tagName !== 'SUMMARY';
 }
 
+// Walks the composed tree: from the top of a shadow root on to its host.
 function hasHiddenAncestorOrSelf(el: Element, win: Window | null): boolean {
   let current: Element | null = el;
   while (current) {
     if (IGNORED_CONTENT_TAGS.has(current.tagName) || isHiddenBySelf(current, win) || isInsideClosedDetails(current)) {
       return true;
     }
-    current = current.parentElement;
+    current = current.parentElement ?? (current.parentNode as ShadowRoot | null)?.host ?? null;
   }
   return false;
 }
@@ -430,18 +425,31 @@ function getDirectText(el: Element): string {
   return parts.join(' ').trim();
 }
 
+function isEditableHost(el: Element): boolean {
+  const editable = el.getAttribute('contenteditable');
+  return editable !== null && editable !== 'false';
+}
+
+// A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, or a
+// short numeric code field (3, 4 or 6 digits).
 function isSensitiveField(el: Element): boolean {
+  if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !isEditableHost(el)) {
+    return false;
+  }
   const field = el as HTMLInputElement;
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
   const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
-  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder'].map(name => el.getAttribute(name) ?? '');
-  const text = [field.type, ...attrs, ...labels].join(' ');
-  return SENSITIVE_FIELD_PATTERNS.some(pattern => pattern.test(text));
+  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+  const labelledBy = ids.map(id => el.ownerDocument.getElementById(id)?.textContent ?? '');
+  const shortCode = el.getAttribute('inputmode') === 'numeric' && [3, 4, 6].includes(field.maxLength);
+  return shortCode || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '));
 }
 
 function describeControl(el: Element): string {
   const attrs: string[] = [];
   const tag = el.tagName;
   const role = el.getAttribute('role')?.trim();
+  const sensitive = isSensitiveField(el);
 
   if (tag === 'INPUT') {
     const inputEl = el as HTMLInputElement;
@@ -457,7 +465,7 @@ function describeControl(el: Element): string {
       attrs.push('checked');
     }
     const rawVal = inputEl.value ?? el.getAttribute('value') ?? '';
-    if (isSensitiveField(el)) {
+    if (sensitive) {
       if (rawVal.length > 0) {
         attrs.push('value=[masked]');
       }
@@ -474,7 +482,7 @@ function describeControl(el: Element): string {
       attrs.push('required');
     }
     if (ta.value) {
-      attrs.push(isSensitiveField(el) ? 'value=[masked]' : `value="${collapseSpaces(ta.value).slice(0, 80)}"`);
+      attrs.push(sensitive ? 'value=[masked]' : `value="${collapseSpaces(ta.value).slice(0, 80)}"`);
     }
   } else if (tag === 'SELECT') {
     const sel = el as HTMLSelectElement;
@@ -483,7 +491,7 @@ function describeControl(el: Element): string {
       attrs.push('disabled');
     }
     if (sel.value) {
-      attrs.push(`value="${collapseSpaces(sel.value).slice(0, 80)}"`);
+      attrs.push(sensitive ? 'value=[masked]' : `value="${collapseSpaces(sel.value).slice(0, 80)}"`);
     }
   } else if (tag === 'BUTTON') {
     const btn = el as HTMLButtonElement;
@@ -502,6 +510,9 @@ function describeControl(el: Element): string {
   if (el.getAttribute('aria-checked') === 'true' && !attrs.includes('checked')) {
     attrs.push('checked');
   }
+  if (sensitive && isEditableHost(el) && el.textContent?.trim()) {
+    attrs.push('value=[masked]');
+  }
 
   const label = collapseSpaces(
     el.getAttribute('aria-label')
@@ -512,7 +523,7 @@ function describeControl(el: Element): string {
           ? (el as HTMLInputElement).value
           : ''
         : '')
-      || el.textContent
+      || (sensitive ? '' : el.textContent)
       || ''
   ).slice(0, 120);
 
@@ -601,7 +612,7 @@ function buildStructureSummary(
       nextDepth = depth + 1;
     }
 
-    const directText = getDirectText(el);
+    const directText = isSensitiveField(el) ? '' : getDirectText(el);
     if (directText) {
       const textIndent = '  '.repeat(Math.min(nextDepth, 8));
       lines.push(`${textIndent}[text ${sel}] ${directText.slice(0, 240)}`);
@@ -774,10 +785,11 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
   const mode: ReadPageMode = request.mode ?? 'structure';
-  if (!Object.hasOwn(READ_PAGE_DEFAULT_MAX, mode)) {
+  if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
   }
-  const defaultMax = READ_PAGE_DEFAULT_MAX[mode];
+
+  const defaultMax = mode === 'structure' ? DEFAULT_STRUCTURE_MAX_CHARS : mode === 'text' ? DEFAULT_TEXT_MAX_CHARS : DEFAULT_HTML_MAX_CHARS;
   const rawMaxChars = typeof request.maxChars === 'number' && Number.isFinite(request.maxChars) ? request.maxChars : defaultMax;
   const maxChars = Math.max(1, Math.floor(rawMaxChars));
 
@@ -833,7 +845,8 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
   }
 
   if (mode === 'interactive') {
-    const built = buildInteractiveRead(doc, root, maxChars, Boolean(selector));
+    const budget = request.maxChars === undefined ? DEFAULT_INTERACTIVE_MAX_CHARS : maxChars;
+    const built = buildInteractiveRead(doc, root, budget, Boolean(selector));
     return { url, title, lang, mode, ...built, linksCount, snapshot, refScope: getDocState(doc).refScope };
   }
 
@@ -877,20 +890,7 @@ const INTERACTIVE_TAGS = new Set(['BUTTON', 'SELECT', 'TEXTAREA', 'SUMMARY']);
 const INTERACTIVE_ROLES = new Set([...CONTROL_ROLES, 'link', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem']);
 // Order matters: a label-like value (LABEL_ATTRS) repeating an earlier value is dropped.
 const LABEL_ATTRS = new Set(['aria-label', 'placeholder', 'title', 'alt']);
-const INTERACTIVE_ATTRS = [
-  'id',
-  'type',
-  'name',
-  'role',
-  'aria-label',
-  'placeholder',
-  'title',
-  'alt',
-  'href',
-  'aria-expanded',
-  'aria-checked',
-  'aria-selected'
-];
+const INTERACTIVE_ATTRS = 'id type name role aria-label placeholder title alt href aria-expanded aria-checked aria-selected'.split(' ');
 const INTERACTIVE_ATTR_LIMIT = 20;
 const INTERACTIVE_TEXT_LIMIT = 60;
 
@@ -905,6 +905,12 @@ function cutValue(value: string, limit: number): string {
 function hasRealLayout(doc: Document): boolean {
   const rect = doc.body?.getBoundingClientRect?.();
   return Boolean(rect && (rect.width > 0 || rect.height > 0));
+}
+
+// False for empty boxes, 1px decoys and boxes placed off the page's left or top edge (call only with real layout).
+function isBoxed(el: Element, win: Window | null): boolean {
+  const rect = el.getBoundingClientRect();
+  return rect.width > 1 && rect.height > 1 && rect.right + (win?.scrollX ?? 0) > 0 && rect.bottom + (win?.scrollY ?? 0) > 0;
 }
 
 // Top-layer hit test for cursor-only candidates: the centre must hit the element or a descendant when it is on screen.
@@ -930,15 +936,8 @@ function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, la
     return el.hasAttribute('href');
   }
   const role = el.getAttribute('role')?.trim().toLowerCase() ?? '';
-  const editable = el.getAttribute('contenteditable');
   const tabIndex = Number.parseInt(el.getAttribute('tabindex') ?? '', 10);
-  if (
-    INTERACTIVE_TAGS.has(tag)
-    || INTERACTIVE_ROLES.has(role)
-    || el.hasAttribute('onclick')
-    || (editable !== null && editable !== 'false')
-    || tabIndex >= 0
-  ) {
+  if (INTERACTIVE_TAGS.has(tag) || INTERACTIVE_ROLES.has(role) || el.hasAttribute('onclick') || isEditableHost(el) || tabIndex >= 0) {
     return true;
   }
   if (style?.cursor !== 'pointer') {
@@ -950,7 +949,8 @@ function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, la
 }
 
 function describeInteractive(el: Element, scroll: string, interactive: boolean): string {
-  const tag = el.tagName.toLowerCase();
+  const tagName = el.tagName.toLowerCase();
+  const tag = /^[a-z][a-z0-9-]*$/.test(tagName) ? tagName : 'el';
   const parts: string[] = [tag];
   const seen = new Set<string>();
   const add = (name: string, raw: string | null | undefined): void => {
@@ -965,8 +965,10 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   }
   const field = el as HTMLInputElement;
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
-  if (isField && field.value && !['checkbox', 'radio'].includes(field.type)) {
-    if (isSensitiveField(el)) {
+  const sensitive = isSensitiveField(el);
+  const raw = isField || !interactive ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
+  if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && raw.trim())) {
+    if (sensitive) {
       parts.push('value=[masked]');
     } else {
       add('value', field.value);
@@ -980,8 +982,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   if (!interactive) {
     return `<${parts.join(' ')}>${scroll}`;
   }
-  const raw = isField ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
-  const text = cutValue(raw, INTERACTIVE_TEXT_LIMIT);
+  const text = sensitive ? '' : cutValue(raw, INTERACTIVE_TEXT_LIMIT);
   return `${text ? `<${parts.join(' ')}>${text} />` : `<${parts.join(' ')} />`}${scroll}`;
 }
 
@@ -1044,9 +1045,7 @@ function buildInteractiveRead(
     let next = depth;
     if (!full) {
       const style = getComputedStyleSafe(el, win);
-      const rect = layout ? el.getBoundingClientRect() : null;
-      // Skip empty boxes, 1px decoys and boxes placed off the page's left or top edge.
-      const boxed = !rect || (rect.width > 1 && rect.height > 1 && rect.right + (win?.scrollX ?? 0) > 0 && rect.bottom + scrollY > 0);
+      const boxed = !layout || isBoxed(el, win);
       const scroll = boxed ? describeScroll(el, style) : '';
       const interactive = boxed && isInteractiveElement(el, style, layout, doc);
       if (scroll || interactive) {
@@ -1105,32 +1104,45 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
     throw staleOrUnknown('UNKNOWN_REF', ref);
   }
   const el = state.refs.get(n)?.deref();
-  if (!el || el.ownerDocument !== doc || !isElementVisible(el, doc.defaultView, doc)) {
+  const win = doc.defaultView;
+  if (!el?.isConnected || el.ownerDocument !== doc || hasHiddenAncestorOrSelf(el, win) || (hasRealLayout(doc) && !isBoxed(el, win))) {
     throw staleOrUnknown('STALE_REF', ref);
   }
   return el;
 }
 
 // Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a three-part receipt.
-const CLICK_ATTEMPTS = 3;
-const CLICK_REACT_MS = 500;
-const CLICK_EXPECT_MS = 1_500;
 type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
-const CLICK_CHECK_CODES: Readonly<Record<ClickCheck, PageBridgeErrorCode>> = {
-  connected: 'NOT_CONNECTED',
-  visible: 'NOT_VISIBLE',
-  enabled: 'NOT_ENABLED',
-  covered: 'COVERED',
-  stable: 'NOT_STABLE'
-};
-type ClickPoint = { x: number; y: number; hit: Element };
+type ClickPoint = { x: number; y: number };
 
-/** The element as the Your step check judges it: tag, type, name, autocomplete, labels, value, form action and text. */
+/**
+ * The element as the Your step check judges it, whole: visible text, all text (aria-hidden or sized away too), ::before
+ * and ::after content, labels, alt text, href, formaction, owner form action, then type, name, autocomplete and the
+ * rest. Normalised (NFKD) without marks or format characters; never cut, so nothing can push a word out of view.
+ */
 export function describeClickTarget(el: Element): string {
-  const attrs = ['type', 'name', 'id', 'autocomplete', 'role', 'aria-label', 'title', 'value', 'placeholder'];
-  const form = el.closest('form')?.getAttribute('action') ?? '';
-  const parts = [el.tagName.toLowerCase(), ...attrs.map(name => el.getAttribute(name) ?? ''), form, el.textContent ?? ''];
-  return collapseSpaces(parts.join(' ')).slice(0, 300);
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const attr = (name: string): string => el.getAttribute(name) ?? '';
+  const ids = attr('aria-labelledby').split(/\s+/).filter(Boolean);
+  const form = root.getElementById?.(attr('form')) ?? (el as HTMLButtonElement).form ?? el.closest('form');
+  const parts = [
+    el.tagName.toLowerCase(),
+    extractVisibleText(el, el.ownerDocument.defaultView),
+    el.textContent ?? '',
+    ...['::before', '::after'].map(pseudo => el.ownerDocument.defaultView?.getComputedStyle(el, pseudo).content ?? ''),
+    ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
+    ...Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? ''),
+    ...[el, ...Array.from(el.querySelectorAll('img[alt]'))].map(img => img.getAttribute('alt') ?? ''),
+    ...['aria-label', 'href', 'formaction', 'form'].map(attr),
+    form?.getAttribute('action') ?? '',
+    ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
+  ];
+  return collapseSpaces(
+    parts
+      .join(' ')
+      .normalize('NFKD')
+      .replace(/[\p{M}\p{Cf}]/gu, '')
+  );
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.
@@ -1139,6 +1151,19 @@ function nextFrame(win: Window | null): Promise<void> {
     win?.requestAnimationFrame?.(() => resolve());
     setTimeout(resolve, 100);
   });
+}
+
+// The element at the centre, or why the click would not reach the element there.
+function coveredReason(el: Element, { x, y }: ClickPoint): string | undefined {
+  const hit = (el.getRootNode() as Document | ShadowRoot).elementFromPoint?.(x, y) ?? null;
+  if (hit && /^I?FRAME$/.test(hit.tagName)) {
+    return 'a frame is at its centre; content in frames is not reachable';
+  }
+  return hit && el.contains(hit)
+    ? undefined
+    : hit
+      ? `<${hit.tagName.toLowerCase()}> is on top of its centre`
+      : 'its centre is outside the window';
 }
 
 async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | [ClickCheck, string]> {
@@ -1154,12 +1179,10 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   if (el.matches(':disabled') || el.closest('[aria-disabled="true"], [inert]')) {
     return ['enabled', 'it or a container is disabled'];
   }
-  const x = box.left + box.width / 2;
-  const y = box.top + box.height / 2;
-  const root = el.getRootNode() as Document | ShadowRoot;
-  const hit = root.elementFromPoint?.(x, y) ?? null;
-  if (!hit || !el.contains(hit)) {
-    return ['covered', hit ? `<${hit.tagName.toLowerCase()}> is on top of its centre` : 'its centre is outside the window'];
+  const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const covered = coveredReason(el, point);
+  if (covered) {
+    return ['covered', covered];
   }
   await nextFrame(win);
   await nextFrame(win);
@@ -1167,97 +1190,42 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   if (after.left !== box.left || after.top !== box.top || after.width !== box.width || after.height !== box.height) {
     return ['stable', 'it is still moving'];
   }
-  return { x, y, hit };
+  return point;
 }
 
-// Pointer and mouse events in W3C order on the innermost element at the centre, focusing as a real press does.
-function dispatchPointerSequence(el: Element, { x, y, hit }: ClickPoint): Element | null {
+// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child).
+function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
-  const Mouse = MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-  hit.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
-  if (hit.dispatchEvent(new Mouse('mousedown', { ...init, buttons: 1 }))) {
+  el.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
+  if (el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }))) {
     (el as HTMLElement).focus?.({ preventScroll: true });
   }
   const focused = el.ownerDocument.activeElement;
-  hit.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
-  hit.dispatchEvent(new Mouse('mouseup', { ...init, buttons: 0 }));
-  hit.dispatchEvent(new Mouse('click', { ...init, buttons: 0 }));
+  el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
+  el.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+  el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
   return focused;
-}
-
-// Words for one action's refusals: 'Click not sent … Nothing was clicked'.
-type ActionWords = { noun: string; past: string };
-const CLICK_WORDS: ActionWords = { noun: 'Click', past: 'clicked' };
-
-function targetChanged(ref: unknown, words: ActionWords): PageBridgeError {
-  return new PageBridgeError(
-    'TARGET_CHANGED',
-    `Ref ${String(ref)} changed since it was checked. Nothing was ${words.past}; call read_page with mode 'interactive' again.`
-  );
-}
-
-/** Resolves a ref, runs the click checks, then refuses an element other than the one judged (`target`, null to skip). */
-async function actionableRef(
-  request: { ref?: unknown; scope?: string },
-  target: string | null,
-  doc: Document,
-  words: ActionWords,
-  describe: (el: Element) => string = describeClickTarget
-): Promise<{ el: Element; point: ClickPoint }> {
-  const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  let checked = await checkClickable(el, doc);
-  for (let attempt = 1; attempt < CLICK_ATTEMPTS && Array.isArray(checked); attempt += 1) {
-    await nextFrame(doc.defaultView);
-    checked = await checkClickable(el, doc);
-  }
-  if (Array.isArray(checked)) {
-    const [check, detail] = checked;
-    throw new PageBridgeError(
-      CLICK_CHECK_CODES[check],
-      `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
-    );
-  }
-  if (target !== null && describe(el) !== target) {
-    throw targetChanged(request.ref, words);
-  }
-  return { el, point: checked };
-}
-
-// Watches for the page's reaction from now on: navigation, a DOM mutation, or focus moving away from `focused`.
-function watchReaction(doc: Document) {
-  const win = doc.defaultView;
-  const href = (): string => String(win?.location?.href ?? doc.URL);
-  const startUrl = href();
-  let mutated = false;
-  const observer = new MutationObserver(() => {
-    mutated = true;
-  });
-  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
-  const reacted = (focused: Element | null): ClickResult['reacted'] => {
-    mutated = mutated || observer.takeRecords().length > 0;
-    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
-  };
-  /** Waits up to half a second for a reaction, then stops watching. */
-  const settle = async (focused: Element | null): Promise<ClickResult['reacted']> => {
-    const deadline = Date.now() + CLICK_REACT_MS;
-    while (Date.now() < deadline && reacted(focused) === 'none') {
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-    observer.disconnect();
-    return reacted(focused);
-  };
-  return { href, reacted, settle, stop: () => observer.disconnect() };
 }
 
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
-  const { el, point: checked } = await actionableRef(request, request.target ?? '', doc, CLICK_WORDS);
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+  // A synthetic click still activates an enclosing link, button or form control, and a label forwards it to its control.
+  const outer = el.closest('a[href], area[href], button, input, select, textarea, summary, label');
+  const activated = outer?.tagName === 'LABEL' ? (outer as HTMLLabelElement).control : outer;
+  if (activated && activated !== el) {
+    const name = `<${activated.tagName.toLowerCase()}>`;
+    throw new PageBridgeError(
+      'NOT_TARGET',
+      `Click not sent: ${name} would receive this click. Nothing was clicked; use the ref of that ${name}.`
+    );
+  }
+  const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
   const win = doc.defaultView;
-  const watch = watchReaction(doc);
+  const watch = watchReaction(doc, el);
   const href = watch.href;
-  const focused = dispatchPointerSequence(el, checked);
   const expect: ClickExpect = request.expect ?? {};
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
   const missing = (): Array<keyof ClickExpect> => {
@@ -1269,18 +1237,90 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
     ];
   };
+  const reachedBefore = hasExpect && missing().length === 0;
+  const focused = dispatchPointerSequence(el, checked);
   const reacted = (): ClickResult['reacted'] => watch.reacted(focused);
-  const deadline = Date.now() + (hasExpect ? CLICK_EXPECT_MS : CLICK_REACT_MS);
+  // Wait up to half a second for a reaction, or 1.5 s for the expected result.
+  const deadline = Date.now() + (hasExpect ? 1_500 : 500);
   while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  const result: ClickResult = { dispatched: true, reacted: reacted(), url: href(), x: checked.x, y: checked.y };
+  const result: ClickResult = { reacted: reacted(), url: href() };
   watch.stop();
   if (hasExpect) {
     const miss = missing();
-    return { ...result, reached: miss.length === 0, missing: miss };
+    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
   }
   return result;
+}
+
+// Words for an action's refusals: 'Click not sent … Nothing was clicked'.
+type ActionWords = { noun: string; past: string };
+const CLICK_WORDS: ActionWords = { noun: 'Click', past: 'clicked' };
+
+/** Runs the click checks (retried, all before anything is sent), then refuses an element other than the one judged. */
+async function actionableRef(
+  el: Element,
+  ref: unknown,
+  target: string | null,
+  doc: Document,
+  words: ActionWords,
+  describe: (node: Element) => string
+): Promise<ClickPoint> {
+  let checked = await checkClickable(el, doc);
+  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
+    await nextFrame(doc.defaultView);
+    checked = await checkClickable(el, doc);
+  }
+  if (Array.isArray(checked)) {
+    const [check, detail] = checked;
+    throw new PageBridgeError(
+      `NOT_${check.toUpperCase()}` as ClickRefusal,
+      `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
+    );
+  }
+  // Checked again synchronously right before sending: the element judged (null: nothing judged), still on top.
+  if ((target !== null && describe(el) !== target) || coveredReason(el, checked)) {
+    throw targetChanged(ref, words);
+  }
+  return checked;
+}
+
+function targetChanged(ref: unknown, words: ActionWords): PageBridgeError {
+  return new PageBridgeError(
+    'TARGET_CHANGED',
+    `Ref ${String(ref)} changed or was covered since it was checked. Nothing was ${words.past}; call read_page with mode 'interactive' again.`
+  );
+}
+
+// Navigation, focus leaving `focused`, or a DOM change: next to the target, new elements, attributes; not a far clock tick.
+function watchReaction(doc: Document, el: Element) {
+  const href = (): string => String(doc.defaultView?.location?.href ?? doc.URL);
+  const startUrl = href();
+  const counts = (r: MutationRecord): boolean =>
+    Boolean(el.parentNode?.contains(r.target))
+    || r.type === 'attributes'
+    || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
+  let mutated = false;
+  const observer = new MutationObserver(records => {
+    mutated = mutated || records.some(counts);
+  });
+  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const reacted = (focused: Element | null): ClickResult['reacted'] => {
+    mutated = mutated || observer.takeRecords().some(counts);
+    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+  };
+  return { href, reacted, stop: () => observer.disconnect() };
+}
+
+/** Waits up to half a second for a reaction, then stops watching. */
+async function settle(watch: ReturnType<typeof watchReaction>, focused: Element | null): Promise<ClickResult['reacted']> {
+  const deadline = Date.now() + 500;
+  while (Date.now() < deadline && watch.reacted(focused) === 'none') {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  watch.stop();
+  return watch.reacted(focused);
 }
 
 // press_key: a fixed allow-list of keys; code equals key for the named ones.
@@ -1353,10 +1393,11 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
       throw targetChanged('(focused element)', KEY_WORDS);
     }
   } else {
-    el = (await actionableRef(request, request.target ?? '', doc, KEY_WORDS, describe)).el;
+    el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+    await actionableRef(el, request.ref, request.target ?? '', doc, KEY_WORDS, describe);
     (el as HTMLElement).focus?.({ preventScroll: true });
   }
-  const watch = watchReaction(doc);
+  const watch = watchReaction(doc, el);
   const focused = doc.activeElement;
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
   const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
@@ -1366,28 +1407,28 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const implicit = proceed && submit ? implicitSubmission(el) : null;
   implicit?.form.requestSubmit(implicit.submitter);
   el.dispatchEvent(new KeyboardEvent('keyup', init));
-  const reacted = await watch.settle(focused);
-  return { dispatched: true, events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), reacted, url: watch.href() };
+  const reacted = await settle(watch, focused);
+  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), reacted, url: watch.href() };
 }
 
-/** Moves the pointer onto a ref after the click checks: over, enter (on every ancestor, outermost first) and move. */
+/** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
 // shortcut: CSS :hover never matches synthetic events, only script-driven menus open. Upgrade with Precise input.
 export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<HoverResult> {
-  const { point } = await actionableRef(request, null, doc, { noun: 'Hover', past: 'hovered' });
-  const { x, y, hit } = point;
-  const watch = watchReaction(doc);
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+  const { x, y } = await actionableRef(el, request.ref, null, doc, { noun: 'Hover', past: 'hovered' }, describeClickTarget);
+  const watch = watchReaction(doc, el);
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   const chain: Element[] = [];
-  for (let node: Element | null = hit; node; node = node.parentElement) chain.unshift(node);
-  hit.dispatchEvent(new Pointer('pointerover', pointer));
+  for (let node: Element | null = el; node; node = node.parentElement) chain.unshift(node);
+  el.dispatchEvent(new Pointer('pointerover', pointer));
   for (const node of chain) node.dispatchEvent(new Pointer('pointerenter', { ...pointer, bubbles: false, cancelable: false }));
-  hit.dispatchEvent(new MouseEvent('mouseover', init));
+  el.dispatchEvent(new MouseEvent('mouseover', init));
   for (const node of chain) node.dispatchEvent(new MouseEvent('mouseenter', { ...init, bubbles: false, cancelable: false }));
-  hit.dispatchEvent(new Pointer('pointermove', pointer));
-  hit.dispatchEvent(new MouseEvent('mousemove', init));
-  return { dispatched: true, reacted: await watch.settle(doc.activeElement), url: watch.href(), x, y };
+  el.dispatchEvent(new Pointer('pointermove', pointer));
+  el.dispatchEvent(new MouseEvent('mousemove', init));
+  return { reacted: await settle(watch, doc.activeElement), url: watch.href() };
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {

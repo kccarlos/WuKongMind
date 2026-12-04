@@ -97,7 +97,12 @@ describe('press_key', () => {
       expect(event.cancelable).toBe(true);
       expect(event.composed).toBe(true);
     }
-    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, key: 'ArrowDown', submitted: false });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({
+      events: ['keydown', 'keyup'],
+      key: 'ArrowDown',
+      tag: 'ul',
+      submitted: false
+    });
   });
 
   it('sends keypress for printable keys only, with modifiers and the matching code', async () => {
@@ -149,7 +154,7 @@ describe('press_key', () => {
     hitTest(() => document.getElementById('overlay'));
     const seen = recordKeys(button);
     const res = await send('pageBridge.pressKey', { ref, scope, target, key: 'Enter' });
-    expect(res).toMatchObject({ success: false, code: 'COVERED' });
+    expect(res).toMatchObject({ success: false, code: 'NOT_COVERED' });
     expect((res as { error: string }).error).toMatch(/Nothing was pressed/);
     expect(seen).toHaveLength(0);
   });
@@ -201,7 +206,7 @@ describe('press_key', () => {
 });
 
 describe('hover', () => {
-  it('runs the click checks, then sends pointer and mouse over, enter and move at the centre; enter reaches ancestors', async () => {
+  it('runs the click checks, then sends over, enter and move at the centre to the judged element, never a child; enter reaches ancestors', async () => {
     document.body.innerHTML = '<li id="menu"><button id="b"><span id="label">Products</span></button><ul hidden id="sub"></ul></li>';
     const menu = document.getElementById('menu') as HTMLElement;
     const button = document.getElementById('b') as HTMLElement;
@@ -213,8 +218,10 @@ describe('hover', () => {
     setBox(button, BOX);
     hitTest(() => label);
     const seen: string[] = [];
+    const onLabel = vi.fn();
+    label.addEventListener('mouseover', onLabel);
     for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove', 'click']) {
-      label.addEventListener(type, event => seen.push(`${type}:${(event as MouseEvent).clientX},${(event as MouseEvent).clientY}`));
+      button.addEventListener(type, event => seen.push(`${type}:${(event as MouseEvent).clientX},${(event as MouseEvent).clientY}`));
     }
 
     const res = await send('pageBridge.hover', { ref, scope });
@@ -229,7 +236,8 @@ describe('hover', () => {
       'mousemove:60,40'
     ]);
     expect((document.getElementById('sub') as HTMLElement).hidden).toBe(false);
-    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reacted: 'dom' });
+    expect((res as { data: Record<string, unknown> }).data).toEqual({ reacted: 'dom', url: expect.stringContaining('/keys-lab') });
+    expect(onLabel).not.toHaveBeenCalled();
   });
 
   it('a covered element is a typed error and nothing is hovered', async () => {
@@ -241,7 +249,7 @@ describe('hover', () => {
     const over = vi.fn();
     button.addEventListener('mouseover', over);
     const res = await send('pageBridge.hover', { ref, scope });
-    expect(res).toMatchObject({ success: false, code: 'COVERED' });
+    expect(res).toMatchObject({ success: false, code: 'NOT_COVERED' });
     expect((res as { error: string }).error).toMatch(/Nothing was hovered/);
     expect(over).not.toHaveBeenCalled();
   });

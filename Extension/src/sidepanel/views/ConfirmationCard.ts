@@ -12,7 +12,8 @@ export interface ConfirmationCardCallbacks {
 
 export interface ConfirmationCardView {
   readonly element: HTMLElement;
-  show(request: ConfirmationRequest): void;
+  /** `restored`: the card was already waiting when the panel opened, so it appears without the entry animation. */
+  show(request: ConfirmationRequest, options?: { readonly restored?: boolean }): void;
   hide(): void;
   getCurrentRequestId(): string | null;
   updateLabels(): void;
@@ -83,6 +84,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     allowBtnEl = null;
     continueBtnEl = null;
     container.hidden = true;
+    container.classList.remove('wk-enter');
     container.replaceChildren();
   };
 
@@ -96,7 +98,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     void callbacks.onResolve(reqId, allow);
   };
 
-  const show = (request: ConfirmationRequest): void => {
+  const show = (request: ConfirmationRequest, options: { readonly restored?: boolean } = {}): void => {
     currentRequest = request;
     resolving = false;
     urlLabelEl = null;
@@ -202,6 +204,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     frag.appendChild(actions);
 
     container.replaceChildren(frag);
+    container.classList.toggle('wk-enter', !options.restored);
     container.hidden = false;
   };
 
