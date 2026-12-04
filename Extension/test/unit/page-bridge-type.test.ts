@@ -245,6 +245,25 @@ describe('type on a ref', () => {
     expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
   });
 
+  it.each(['headphones_serial', 'automobile_vin'])('refuses an SSN-shaped value in %s', async name => {
+    document.body.innerHTML = `<input id="f" name="${name}">`;
+    const { el, ...prepared } = await prepare('#f');
+    expect(await send('pageBridge.type', { ...prepared, text: '123-45-6789' })).toMatchObject({ success: false, code: 'SENSITIVE_FIELD' });
+    expect((el as HTMLInputElement).value).toBe('');
+  });
+
+  it('does not describe the form when there is no submit, so a very long editor still types', async () => {
+    document.body.innerHTML = '<div id="ed" contenteditable="true" aria-label="Notes"></div>';
+    const { el, ...prepared } = await prepare('#ed');
+    el.addEventListener('beforeinput', event => {
+      event.preventDefault();
+      el.textContent = (event as InputEvent).data ?? '';
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'x'.repeat(70_000) });
+    expect(res.success).toBe(true);
+    expect(el.textContent?.length).toBe(70_000);
+  });
+
   it('types a 9-digit phone number into a phone field', async () => {
     document.body.innerHTML = '<input id="phone" name="phone" type="tel">';
     const { el, ...prepared } = await prepare('#phone');
