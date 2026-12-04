@@ -1,4 +1,5 @@
-// ConfirmationCard (`data-testid="confirmation-card"`) for interactive write/cookie/page_tool/notify confirmations.
+// ConfirmationCard (`data-testid="confirmation-card"`) for interactive write/cookie/page_tool/notify confirmations, and
+// the Your step card (`data-testid="your-step-card"`), which has only Continue: the user does the step on the page.
 // Sends resolveConfirmation({ requestId, allow }) back to background SW.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
@@ -21,6 +22,9 @@ function normalizeAsciiApostrophe(value: string): string {
   return value.replace(/\u2019/g, "'");
 }
 
+const isYourStep = (request: ConfirmationRequest | null): boolean => request?.kind.startsWith('your_step_') === true;
+const cardTitle = (request: ConfirmationRequest | null): string => t(isYourStep(request) ? 'confirm.yourStep' : 'confirm.title');
+
 export function mountConfirmationCard(container: HTMLElement, callbacks: ConfirmationCardCallbacks): ConfirmationCardView {
   const doc = container.ownerDocument ?? document;
 
@@ -38,14 +42,18 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
   let argsLabelEl: HTMLParagraphElement | null = null;
   let declineBtnEl: HTMLButtonElement | null = null;
   let allowBtnEl: HTMLButtonElement | null = null;
+  let continueBtnEl: HTMLButtonElement | null = null;
 
   const updateLabels = (): void => {
-    container.setAttribute('aria-label', t('confirm.title'));
+    container.setAttribute('aria-label', cardTitle(currentRequest));
     if (!currentRequest) {
       return;
     }
-    if (headingEl && !currentRequest.title) {
-      headingEl.textContent = t('confirm.title');
+    if (headingEl && (isYourStep(currentRequest) || !currentRequest.title)) {
+      headingEl.textContent = isYourStep(currentRequest) ? t(`confirm.kind.${currentRequest.kind}`) : t('confirm.title');
+    }
+    if (continueBtnEl) {
+      continueBtnEl.textContent = t('confirm.continue');
     }
     if (kindLineEl) {
       kindLineEl.textContent = t(`confirm.kind.${currentRequest.kind}`);
@@ -73,6 +81,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     argsLabelEl = null;
     declineBtnEl = null;
     allowBtnEl = null;
+    continueBtnEl = null;
     container.hidden = true;
     container.replaceChildren();
   };
@@ -92,10 +101,36 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     resolving = false;
     urlLabelEl = null;
     argsLabelEl = null;
+    kindLineEl = null;
+    declineBtnEl = null;
+    allowBtnEl = null;
+    continueBtnEl = null;
 
-    container.setAttribute('aria-label', t('confirm.title'));
+    container.setAttribute('aria-label', cardTitle(request));
+    container.setAttribute('data-testid', isYourStep(request) ? 'your-step-card' : 'confirmation-card');
 
     const frag = doc.createDocumentFragment();
+
+    if (isYourStep(request)) {
+      // The background never runs the call; Continue only tells the agent the user did the step. Stop is the composer's.
+      const heading = doc.createElement('h2');
+      heading.className = 'wk-type-headline';
+      heading.textContent = t(`confirm.kind.${request.kind}`);
+      headingEl = heading;
+      const actions = doc.createElement('div');
+      actions.className = 'wk-dialog-actions';
+      const continueBtn = doc.createElement('button');
+      continueBtn.type = 'button';
+      continueBtn.className = 'wk-btn wk-btn-primary';
+      continueBtn.setAttribute('data-testid', 'your-step-continue');
+      continueBtn.textContent = t('confirm.continue');
+      continueBtn.addEventListener('click', () => resolveDecision(true));
+      continueBtnEl = continueBtn;
+      actions.appendChild(continueBtn);
+      container.replaceChildren(heading, actions);
+      container.hidden = false;
+      return;
+    }
 
     const heading = doc.createElement('h2');
     heading.className = 'wk-type-headline';
