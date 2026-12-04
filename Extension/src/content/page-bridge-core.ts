@@ -642,9 +642,10 @@ function isCodeBoxSeparator(el: Element, labelledBy: Set<string>): boolean {
 // "Quantity", an "Initial" or "Suffix" label next to the code, or two "Initial N" labels over four boxes). Records
 // each run's verdict and returns whether `el` is in a masked run.
 function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInputElement): boolean {
-  type Cluster = { labels: number; ones: number; twos: number; wider: number; prev?: Cluster };
+  type Cluster = { labels: number; ones: number; twos: number; wider: number; prev?: Cluster; perBox?: boolean };
   const last = new Map<string, { boxesAt: number; cluster: Cluster }>();
   const clusters: (Cluster | undefined)[] = [];
+  const created: Cluster[] = [];
   let boxes = 0;
   segment.forEach((item, index) => {
     if (typeof item !== 'string') {
@@ -654,6 +655,9 @@ function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInp
     const seen = last.get(item);
     const gap = seen ? boxes - seen.boxesAt : Number.POSITIVE_INFINITY;
     const cluster = seen && gap <= 3 ? seen.cluster : { labels: 0, ones: 0, twos: 0, wider: 0, prev: seen?.cluster };
+    if (cluster.labels === 0) {
+      created.push(cluster);
+    }
     cluster.labels += 1;
     cluster.ones += gap === 1 ? 1 : 0;
     cluster.twos += gap === 2 ? 1 : 0;
@@ -661,11 +665,14 @@ function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInp
     last.set(item, { boxesAt: boxes, cluster });
     clusters[index] = cluster;
   });
-  const perBox = (cluster: Cluster): boolean =>
-    (cluster.ones >= 1 && cluster.wider <= cluster.ones + 1)
-    || (cluster.ones === 0 && cluster.labels >= 3 && cluster.twos === cluster.wider && cluster.twos === cluster.labels - 1)
-    || (cluster.ones === 0 && cluster.wider === 0 && cluster.labels >= Math.max(2, boxes - 1))
-    || (cluster.labels === 1 && cluster.prev !== undefined && perBox(cluster.prev));
+  // In creation order, so a lone label's previous cluster is judged before it: one pass, no recursion.
+  for (const cluster of created) {
+    cluster.perBox =
+      (cluster.ones >= 1 && cluster.wider <= cluster.ones + 1)
+      || (cluster.ones === 0 && cluster.labels >= 3 && cluster.twos === cluster.wider && cluster.twos === cluster.labels - 1)
+      || (cluster.ones === 0 && cluster.wider === 0 && cluster.labels >= Math.max(2, boxes - 1))
+      || (cluster.labels === 1 && cluster.prev?.perBox === true);
+  }
   let verdict = false;
   let run: HTMLInputElement[] = [];
   for (const [index, item] of [...segment, ''].entries()) {
@@ -674,7 +681,7 @@ function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInp
       continue;
     }
     const cluster = clusters[index];
-    if (item && cluster && perBox(cluster)) {
+    if (item && cluster?.perBox) {
       continue;
     }
     const code = run.length >= 4 || (run.length >= 2 && run.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box))));
@@ -698,6 +705,16 @@ function isInCodeBoxGroup(el: HTMLInputElement): boolean {
   if (cached !== undefined) {
     return cached;
   }
+  try {
+    return judgeCodeBoxRow(el);
+  } catch {
+    // Fail closed: a row the page made impossible to judge is masked.
+    codeBoxVerdicts?.set(el, true);
+    return true;
+  }
+}
+
+function judgeCodeBoxRow(el: HTMLInputElement): boolean {
   const outer = el.parentElement?.parentElement;
   const wrapper =
     outer?.tagName === 'LABEL' && codeBoxIn(outer, true) === el

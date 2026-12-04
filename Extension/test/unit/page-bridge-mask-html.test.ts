@@ -631,6 +631,34 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
+  it('judges thousands of lone same-key labels between code boxes in linear time without deep recursion', () => {
+    const box = '<input type="text" maxlength="1">';
+    document.body.innerHTML = `<div id="root"><div>${`<label>Digit</label>${box.repeat(4)}`.repeat(5000)}</div></div>`;
+    const control = Object.getOwnPropertyDescriptor(HTMLLabelElement.prototype, 'control');
+    let controlReads = 0;
+    vi.spyOn(HTMLLabelElement.prototype, 'control', 'get').mockImplementation(function (this: HTMLLabelElement) {
+      controlReads += 1;
+      return control?.get?.call(this) ?? null;
+    });
+    expect(() => read('interactive')).not.toThrow();
+    expect(controlReads).toBeLessThan(5000 * 20);
+  });
+
+  it('masks a code-box row when judging its labels throws (fails closed)', () => {
+    const layout = Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label><input type="text" maxlength="1">`).join('');
+    document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+    document.querySelectorAll<HTMLInputElement>('input').forEach(input => {
+      input.value = 'Q';
+      input.setAttribute('value', 'Q');
+    });
+    vi.spyOn(HTMLLabelElement.prototype, 'control', 'get').mockImplementation(() => {
+      throw new Error('hostile page');
+    });
+    for (const mode of MODES) {
+      expect(read(mode), mode).not.toContain('value="Q"');
+    }
+  });
+
   it('ends a code-box run at another form control or real content', () => {
     document.body.innerHTML = `<div id="root"><div>
       <input type="text" maxlength="1"><span>-</span><input type="text" maxlength="1">
