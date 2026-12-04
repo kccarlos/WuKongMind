@@ -149,7 +149,11 @@ const SEND_APIS = [
   /\bconstructor\s*[([]|["'`]constructor["'`]/,
   /\bReflect\s*\.\s*(get|set|apply|construct)\b/,
   /\bset(Timeout|Interval|Immediate)\s*\(\s*["'`]/,
-  /\bString\s*\.\s*(fromCharCode|fromCodePoint)\b/
+  /\bString\s*\.\s*(fromCharCode|fromCodePoint)\b/,
+  // `with` makes any bare name a property the text does not show. Matched on the raw text where only a statement can
+  // start (after ; { } ) : a line terminator, a comment, else or do), with spaces or comments before its `(`, so a
+  // desync cannot hide it and `'.with (x)'` stays a read.
+  /(^|[;{}):\n\r\u2028\u2029/]|\belse|\bdo)\s*with(\s|\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*)*\(/
 ];
 
 // A computed key built with +, matched on the code with string contents blanked so CSS selectors such as
@@ -165,7 +169,7 @@ const WRITE_APIS = [
   // Typed values change the page, also through the native setter or the value attribute.
   /\.value\s*=(?!=)/,
   /\.(checked|selected|selectedIndex|default(Value|Checked|Selected))\s*=(?!=)/,
-  /^(?=[\s\S]*textarea)(?=[\s\S]*\.(textContent|innerText)\s*=(?!=))/i,
+  /^(?=[\s\S]*(textarea|contenteditable))(?=[\s\S]*\.(textContent|innerText)\s*=(?!=))/i,
   /\bgetOwnPropertyDescriptor\b|\.set\s*\.\s*call\b/,
   /setAttribute\s*\(\s*["'`]value/i
 ];
@@ -178,15 +182,24 @@ function decodeEscapes(code: string): string {
   });
 }
 
-// A timer whose callback is not a function written in the code may run a string: `setTimeout(s, 0)`.
+// A timer whose callback is not a function written in the code may run a string: `setTimeout(s, 0)`. Comments, strings
+// and templates are blanked first; a name that also appears inside one counts as a string.
 function hasStringTimer(text: string): boolean {
-  const code = text.replace(/(["'])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, '$1$1');
+  const code = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, ' ');
   const timers = code.matchAll(
     /\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|async\s*(?:\(|[\w$]+\s*=>|function\b)|\([^()]*\)\s*=>|[\w$]+\s*=>)(?:([\w$]+)\s*[,)])?/g
   );
-  return [...timers].some(({ 1: name, index }) => !name || !isFunctionName(code, name, index));
+  const count = (source: string, name: string) => source.match(identifier(name))?.length ?? 0;
+  const timerCount = (source: string) => count(source, 'setTimeout') + count(source, 'setInterval');
+  // A regex literal or a quote inside `${}` can pair quotes wrongly and blank a timer call itself.
+  if (timerCount(text) > timerCount(code)) {
+    return true;
+  }
+  return [...timers].some(({ 1: name, index }) => !name || count(text, name) !== count(code, name) || !isFunctionName(code, name, index));
 }
 
+// Every standalone use of a name, `$` included.
+const identifier = (name: string) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g');
 const FUNCTION_VALUE = /^\s*=\s*(async\s*)?(\([^()]*\)\s*=>|[\w$]+\s*=>|function\b)/;
 const PROMISE_EXECUTOR = /\bnew\s+Promise\s*\(\s*(async\s*)?(function\b[^(]*)?$/;
 
@@ -196,7 +209,7 @@ const PROMISE_EXECUTOR = /\bnew\s+Promise\s*\(\s*(async\s*)?(function\b[^(]*)?$/
 // (reassigned, shadowed, a property) counts as a string.
 function isFunctionName(code: string, name: string, timerAt: number): boolean {
   let bindings = 0;
-  for (const { index: at } of code.matchAll(new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g'))) {
+  for (const { index: at } of code.matchAll(identifier(name))) {
     const before = code.slice(0, at);
     const after = code.slice(at + name.length);
     const open = before.lastIndexOf('(');
@@ -374,7 +387,7 @@ function classifyCode(code: unknown): ToolActionClass {
   // beacons, sockets, workers, import, navigation, forms, clicks, events), resource-loading properties and attributes,
   // markup (innerHTML, insertAdjacentHTML, document.write, script and frame elements), CSS url(), @import and
   // stylesheets, and obfuscation signals (computed access on window, document, location and navigator, string keys
-  // built with +, computed calls, eval, Function, string timers, String.fromCharCode, \u and \x escapes), handlers
+  // built with +, computed calls, eval, Function, `with`, string timers, String.fromCharCode, \u and \x escapes), handlers
   // called directly (`.onclick()`, React `props.onClick()`), parsed or sanitized markup inserted (DOMParser, setHTML),
   // worklet modules and jQuery events and requests. Missed: an aliased global read by a variable key and called later
   // (`const w = window; const f = w[k]; f(url)`), a variable key assigned on an element (`el[k] = url`), CSS or markup
