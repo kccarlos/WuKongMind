@@ -22,6 +22,8 @@ interface Setup {
 function setup(options: Setup = {}) {
   const sent: Array<{ action: string; payload?: Record<string, unknown> }> = [];
   const liveUrl = options.liveUrl ?? PAGE_URL;
+  let pending: string | undefined;
+  let clickSent = false;
   const sendMessage = vi.fn(async (_tabId: number, raw: unknown) => {
     const msg = raw as { action: string; payload?: Record<string, unknown> };
     sent.push(msg);
@@ -47,6 +49,7 @@ function setup(options: Setup = {}) {
       case 'pageBridge.describeRef':
         return { success: true, data: options.target ?? 'button Save draft' };
       case 'pageBridge.click':
+        clickSent = true;
         if (options.clickThrows) {
           throw new Error(options.clickThrows);
         }
@@ -59,7 +62,11 @@ function setup(options: Setup = {}) {
   });
   const chromeApi: ChromeToolsApi = {
     tabs: {
-      get: vi.fn(async () => ({ id: 10, url: PAGE_URL, ...(liveUrl === PAGE_URL ? {} : { pendingUrl: liveUrl }), active: true })),
+      // A navigation is pending once the click went out (liveUrl), or from the start (setPending).
+      get: vi.fn(async () => {
+        const pendingUrl = pending ?? (clickSent && liveUrl !== PAGE_URL ? liveUrl : undefined);
+        return { id: 10, url: PAGE_URL, ...(pendingUrl ? { pendingUrl } : {}), active: true };
+      }),
       sendMessage
     }
   };
@@ -89,7 +96,10 @@ function setup(options: Setup = {}) {
   const clicks = () => sent.filter(m => m.action === 'pageBridge.click');
   const readInteractive = () => registry.dispatch({ id: 'r1', name: 'read_page', arguments: { mode: 'interactive' } }, ctx);
   const clickRef = (args: Record<string, unknown> = { ref: 1 }) => registry.dispatch({ id: 'c1', name: 'click', arguments: args }, ctx);
-  return { registry, ctx, ask, sent, clicks, readInteractive, clickRef };
+  const setPending = (url: string): void => {
+    pending = url;
+  };
+  return { registry, ctx, ask, sent, clicks, readInteractive, clickRef, setPending };
 }
 
 describe('click tool', () => {
@@ -128,14 +138,31 @@ describe('click tool', () => {
     expect(res.result.content).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
   });
 
-  it('says plainly when nothing reacted, and rejects an expect argument (not part of this tool yet)', async () => {
-    const t = setup({ clickResult: { reacted: 'none', url: PAGE_URL } });
+  it('passes expect through and reports reached, already true, missing parts and a target changed during the click', async () => {
+    const t = setup({
+      clickResult: { reacted: 'none', reached: false, missing: ['text_appears'], url: PAGE_URL, changedDuringClick: true }
+    });
     await t.readInteractive();
-    const res = await t.clickRef({ ref: 1 });
+    const res = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
+    expect(t.clicks()[0]?.payload).toMatchObject({ expect: { text_appears: 'Saved' } });
     expect(res.result.content).toMatch(/reacted: no/);
-    expect(res.result.content).not.toContain('reached');
-    const withExpect = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
-    expect(withExpect.result.content).toContain("Invalid arguments for 'click'");
+    expect(res.result.content).toMatch(/reached: no \(text_appears\)/);
+    expect(res.result.content).toMatch(/target changed during click/);
+    const before = setup({ clickResult: { reacted: 'none', reached: true, reachedBefore: true, missing: [], url: PAGE_URL } });
+    await before.readInteractive();
+    const already = await before.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
+    expect(already.result.content).toMatch(/reached: yes \(already true before the click\)/);
+    expect(already.result.content).not.toMatch(/target changed/);
+  });
+
+  it('says the page was already navigating when it was before the click and the receipt is lost', async () => {
+    const t = setup({ clickThrows: 'The message channel closed before a response was received' });
+    await t.readInteractive();
+    const chromeTabs = (t.ctx as unknown as { tabId: number }).tabId;
+    expect(chromeTabs).toBe(10);
+    t.setPending('https://shop.example.com/elsewhere');
+    const res = await t.clickRef();
+    expect(res.result.content).toMatch(/already navigating before the click/);
   });
 
   it('reports an unknown dispatch, a navigation and the new URL when the page unloads before the receipt comes back', async () => {

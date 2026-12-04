@@ -498,4 +498,79 @@ describe('click on a ref', () => {
     expect(res.success).toBe(true);
     expect(seen.filter(e => e.type === 'click')).toHaveLength(1);
   });
+  describe('reached, only when expect is given', () => {
+    it('holds for url_contains after an SPA route change, text_appears and element_gone', async () => {
+      document.body.innerHTML = '<button id="route">Open settings</button>';
+      const button = document.getElementById('route') as HTMLElement;
+      const prepared = await prepare('Open settings');
+      setBox(button, BOX);
+      hitTest(() => button);
+      button.addEventListener('click', () => {
+        history.pushState(null, '', '/settings');
+        const heading = document.createElement('h1');
+        heading.textContent = 'Settings loaded';
+        document.body.appendChild(heading);
+        button.remove();
+      });
+      const res = await click({
+        ...prepared,
+        expect: { url_contains: '/settings', text_appears: 'Settings loaded', element_gone: true }
+      });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, missing: [] });
+      expect(String((res as { data: Record<string, unknown> }).data.url)).toContain('/settings');
+    });
+
+    it('says when the expected result was already true before the click', async () => {
+      document.body.innerHTML = '<p>Saved</p><button id="b">Save</button>';
+      const button = document.getElementById('b') as HTMLElement;
+      const prepared = await prepare('Save');
+      setBox(button, BOX);
+      hitTest(() => button);
+      const res = await click({ ...prepared, expect: { text_appears: 'Saved' } });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, reachedBefore: true });
+    });
+
+    it('says which expectation did not hold, and leaves reached out without expect', async () => {
+      document.body.innerHTML = '<button id="b">Nothing</button>';
+      const button = document.getElementById('b') as HTMLElement;
+      const prepared = await prepare('Nothing');
+      setBox(button, BOX);
+      hitTest(() => button);
+      const res = await click({ ...prepared, expect: { url_contains: '/done', text_appears: 'Saved' } });
+      const data = (res as { data: Record<string, unknown> }).data;
+      expect(data.reached).toBe(false);
+      expect(data.missing).toEqual(['url_contains', 'text_appears']);
+
+      const plain = await click(await prepare('Nothing'));
+      expect((plain as { data: Record<string, unknown> }).data).not.toHaveProperty('reached');
+    });
+  });
+
+  it('says in the receipt when the target changed while it was pressed', async () => {
+    document.body.innerHTML = '<form action="/search"><button id="b">Continue</button></form>';
+    const button = document.getElementById('b') as HTMLButtonElement;
+    const prepared = await prepare('Continue');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('pointerdown', () => button.setAttribute('formaction', '/checkout/place'));
+    button.addEventListener('click', event => event.preventDefault());
+    const res = await click(prepared);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ changedDuringClick: true });
+    document.body.innerHTML = '<button id="c">Stay</button>';
+    const steady = document.getElementById('c') as HTMLElement;
+    const again = await prepare('Stay');
+    setBox(steady, BOX);
+    hitTest(() => steady);
+    expect((await click(again)) as { data: Record<string, unknown> }).not.toMatchObject({ data: { changedDuringClick: true } });
+  });
+
+  it('focuses the nearest focusable ancestor when the ref itself cannot take focus', async () => {
+    document.body.innerHTML = '<div tabindex="-1" id="panel"><div role="button" id="opener" style="cursor:pointer">Open</div></div>';
+    const opener = document.getElementById('opener') as HTMLElement;
+    const prepared = await prepare('role="button"');
+    setBox(opener, BOX);
+    hitTest(() => opener);
+    await click(prepared);
+    expect(document.activeElement?.id).toBe('panel');
+  });
 });

@@ -372,7 +372,15 @@ describe('click: the ref’d element feeds the Your step signals', () => {
     ['a Continue to payment button', { ...ON_PAGE, target: 'button Continue to payment' }, 'payment'],
     ['a Jetzt kaufen button', { ...ON_PAGE, target: 'button Jetzt kaufen' }, 'payment'],
     ['a Zahlungspflichtig bestellen button', { ...ON_PAGE, target: 'button Zahlungspflichtig bestellen' }, 'payment'],
-    ['a Comprar button', { ...ON_PAGE, target: 'button Comprar' }, 'payment']
+    ['a Comprar button', { ...ON_PAGE, target: 'button Comprar' }, 'payment'],
+    ['Cyrillic Р in Place order', { ...ON_PAGE, target: 'button Рlace order' }, 'payment'],
+    ['an all-Cyrillic Pay', { ...ON_PAGE, target: 'button Рау' }, 'payment'],
+    ['a Greek Rho in Pay', { ...ON_PAGE, target: 'button Ρay now' }, 'payment'],
+    ['購入', { ...ON_PAGE, target: 'button 購入' }, 'payment'],
+    ['注文を確定', { ...ON_PAGE, target: 'button 注文を確定する' }, 'payment'],
+    ['購入手続き', { ...ON_PAGE, target: 'button 購入手続きへ' }, 'payment'],
+    ['결제 after NFKD', { ...ON_PAGE, target: 'button 결제하기' }, 'payment'],
+    ['구매 after NFKD', { ...ON_PAGE, target: 'button 구매' }, 'payment']
   ];
   it.each(handedOver)('%s is a Your step', (_label, context, step) => {
     expect(yourStepOf('click', { ref: 3 }, context)).toBe(step);
@@ -381,6 +389,7 @@ describe('click: the ref’d element feeds the Your step signals', () => {
 
   it.each([
     ['a Save draft button', 'button Save draft'],
+    ['a Russian Cancel button', 'button Отмена'],
     ['a link', 'a Read the article'],
     ['an unknown target', undefined]
   ])('%s is a write, never a read', (_label, target) => {

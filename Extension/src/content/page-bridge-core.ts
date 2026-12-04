@@ -4,6 +4,7 @@ import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
 import { isSensitiveFieldText } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
+  ClickExpect,
   ClickRequest,
   ClickResult,
   InjectCssRequest,
@@ -1219,14 +1220,17 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   return point;
 }
 
-// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child).
+const FOCUSABLE = 'a[href], area[href], button, input, select, textarea, summary, [tabindex], [contenteditable]';
+
+// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child). The
+// press focuses the element, or its nearest focusable ancestor, as a real press does.
 function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   el.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
   if (el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }))) {
-    (el as HTMLElement).focus?.({ preventScroll: true });
+    ((el.matches(FOCUSABLE) ? el : (el.closest('[tabindex]') ?? el)) as HTMLElement).focus?.({ preventScroll: true });
   }
   const focused = el.ownerDocument.activeElement;
   el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
@@ -1275,6 +1279,18 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const win = doc.defaultView;
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
+  const expect: ClickExpect = request.expect ?? {};
+  const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
+  const missing = (): Array<keyof ClickExpect> => {
+    const text = doc.body ? extractVisibleText(doc.body, win) : '';
+    const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
+    return [
+      ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
+      ...(expect.text_appears && !text.includes(expect.text_appears) ? (['text_appears'] as const) : []),
+      ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
+    ];
+  };
+  const reachedBefore = hasExpect && missing().length === 0;
   // Changes next to the target, new elements and attribute changes count; text ticks elsewhere (a clock) do not.
   const counts = (r: MutationRecord): boolean =>
     Boolean(el.parentNode?.contains(r.target))
@@ -1286,17 +1302,28 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   });
   observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
   const focused = dispatchPointerSequence(el, checked);
+  // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
+  let changedDuringClick = true;
+  try {
+    changedDuringClick = describeClickTarget(el) !== request.target;
+  } catch {
+    // Too long to judge now: report it as changed.
+  }
   const reacted = (): ClickResult['reacted'] => {
     mutated = mutated || observer.takeRecords().some(counts);
     return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
   };
-  // Wait up to half a second for a reaction.
-  const deadline = Date.now() + 500;
-  while (Date.now() < deadline && reacted() === 'none') {
+  // Wait up to half a second for a reaction, or 1.5 s for the expected result.
+  const deadline = Date.now() + (hasExpect ? 1_500 : 500);
+  while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  const result: ClickResult = { reacted: reacted(), url: href() };
+  const result: ClickResult = { reacted: reacted(), url: href(), ...(changedDuringClick ? { changedDuringClick } : {}) };
   observer.disconnect();
+  if (hasExpect) {
+    const miss = missing();
+    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
+  }
   return result;
 }
 

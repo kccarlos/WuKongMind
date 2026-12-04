@@ -73,7 +73,10 @@ export function isSensitiveFieldText(text: string): boolean {
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS =
-  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
+  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|購入|注文を確定|결제|구매|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
+// Cyrillic and Greek letters that look Latin, folded before click targets are matched ("Рlace order" with a Cyrillic Р).
+const LOOKALIKE_FROM = 'АВЕКМНОРСТХаеорсухіјѕΑΒΕΖΗΙΚΜΝΟΡΤΥΧαορικντυχε';
+const LOOKALIKE_TO = 'ABEKMHOPCTXaeopcyxijsABEZHIKMNOPTYXaopikvtuxe';
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
@@ -326,7 +329,8 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const pageStep = pages.map(urlStep).find(Boolean);
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
   if (toolName === 'click') {
-    const target = context.target ?? '';
+    // NFKC recomposes Hangul the page bridge decomposed (NFKD); look-alike letters are folded to Latin.
+    const target = (context.target ?? '').normalize('NFKC').replace(/[\u0370-\u04ff]/g, c => LOOKALIKE_TO[LOOKALIKE_FROM.indexOf(c)] ?? c);
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
     const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
     const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
