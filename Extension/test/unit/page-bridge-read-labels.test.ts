@@ -80,18 +80,46 @@ describe('read_page interactive mode: labels and options', () => {
     expect(lineOf(content, 'id="g"')).not.toContain('typed private note');
   });
 
-  it('masks runs of 4 or more digits and email addresses in option text and values, but keeps a plain year', () => {
+  it('masks card numbers, phone numbers, last-four patterns and emails in option text and values', () => {
     document.body.innerHTML = `<select id="pay" name="pay">
-      <option value="card_4242">Visa ending 4242</option>
+      <option value="tok_visa">Visa ending 4242</option>
       <option value="acct">ada.lovelace@example.com</option>
       <option value="grace@example.org">Grace</option>
+      <option value="c1">Card 5555-4444-3333-1111</option>
+      <option value="c2">Amex **** 1005</option>
+      <option value="c3">Account x7781</option>
+      <option value="p1">Call +1 (555) 123-4567</option>
+      <option value="w">Wide ４１１１ ２２２２ ３３３３ ４４４４</option>
       <option value="1990">1990</option></select>`;
     const line = lineOf(interactive(), 'id="pay"');
-    expect(line).not.toContain('4242');
-    expect(line).not.toContain('lovelace');
-    expect(line).not.toContain('grace@');
-    expect(line).toContain('"Visa ending ••••" (card_••••)');
+    for (const secret of ['4242', 'lovelace', 'grace@', '5555', '1111', '1005', '7781', '123-4567', '４４４４', '4444']) {
+      expect(line).not.toContain(secret);
+    }
+    expect(line).toContain('"Visa ending ••••" (tok_visa)');
+    expect(line).toContain('"Amex **** ••••"');
     expect(line).toContain('"1990"');
+  });
+
+  it('keeps ordinary numbers: sizes, prices, zip codes and year ranges stay distinct', () => {
+    document.body.innerHTML = `<select id="size" name="size">
+      <option value="1024">1024 GB</option><option value="2048">2048 GB</option>
+      <option>$1299</option><option>90210</option><option>2024-2025</option><option>Model 12345</option></select>`;
+    const line = lineOf(interactive(), 'id="size"');
+    for (const kept of ['"1024 GB"', '"2048 GB"', '"$1299"', '"90210"', '"2024-2025"', '"Model 12345"']) {
+      expect(line).toContain(kept);
+    }
+  });
+
+  it('masks personal data on listbox option lines, in their text and aria-label', () => {
+    document.body.innerHTML = `<div id="pay" role="listbox" aria-label="Pay with">
+      <div id="o1" role="option">Visa 4242 4242 4242 4242</div>
+      <div id="o2" role="option" aria-label="dana@example.com">Dana</div>
+      <div id="o3" role="treeitem" title="Call 555 123 4567">Office</div></div>`;
+    const content = interactive();
+    expect(content).not.toContain('4242');
+    expect(content).not.toContain('dana@');
+    expect(content).not.toContain('123 4567');
+    expect(lineOf(content, 'id="o2"')).toContain('aria-label="…@…"');
   });
 
   it('labels an ARIA control by aria-labelledby', () => {

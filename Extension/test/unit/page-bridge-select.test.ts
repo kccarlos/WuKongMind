@@ -115,6 +115,22 @@ describe('select_option on a ref', () => {
     expect(el.value).toBe('x');
   });
 
+  it('never echoes a card number in the receipt, picks a masked option by its shown text, and keeps sizes apart', async () => {
+    document.body.innerHTML =
+      '<select id="s" name="s"><option value="v">Visa 4242 4242 4242 4242</option><option value="a">Amex ending 1005</option><option value="1024">1024 GB</option><option value="2048">2048 GB</option></select>';
+    const prepared = await prepare('#s');
+    const el = prepared.el as HTMLSelectElement;
+    const byValue = await select(prepared, 'v');
+    expect(el.value).toBe('v');
+    expect(JSON.stringify(byValue)).not.toContain('4242');
+    await select(prepared, 'Amex ending ••••');
+    expect(el.value).toBe('a');
+    await select(prepared, '2048 GB');
+    expect(el.value).toBe('2048');
+    await select(prepared, '1024 gb');
+    expect(el.value).toBe('1024');
+  });
+
   it('never matches a hidden duplicate, skips a disabled one, and refuses visible duplicates with different values', async () => {
     document.body.innerHTML = [
       '<select id="a" name="a"><option value="premium" hidden>Free</option><option value="free">Free</option></select>',
