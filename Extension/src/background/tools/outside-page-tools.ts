@@ -430,7 +430,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
 
         return {
           content: serializeTabsList(updatedTabs, createdId),
-          summary: `Opened tab ${createdId !== undefined ? createdId : ''}`.trim(),
+          summary: `Opened ${URL.parse(finalUrl)?.hostname || 'tab'}`,
           ...(createdId !== undefined ? { openedTabId: createdId } : {}),
           touchedUrls: [finalUrl]
         };
