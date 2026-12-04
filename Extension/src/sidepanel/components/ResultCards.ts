@@ -90,7 +90,7 @@ export interface AnswerCardOptions {
   readonly reportTarget: OutputReportTarget;
   /** Asks the page to scroll to and mark a cited passage; 'off-page' when the source is not the current page. */
   readonly onCitationPassage?: (ref: CitationReference, source: SourceCitation | undefined) => Promise<'found' | 'missing' | 'off-page'>;
-  readonly onCopy?: (text: string) => void;
+  readonly onCopy?: CopyHandler;
   readonly onReadAloud?: (text: string, title?: string) => void;
   readonly onReport?: (target: OutputReportTarget) => void;
   readonly onInspectWire?: () => void;
@@ -136,6 +136,41 @@ function createActionButton(doc: Document, icon: IconName, label: string, onClic
   return btn;
 }
 
+/** Resolves false when the clipboard refused the text; the card then shows no confirmation. */
+export type CopyHandler = (text: string) => Promise<boolean>;
+
+/** How long the check icon and "Copied." stay, then how long the note's fade-out (--motion-smooth) runs. */
+const COPIED_MS = 1400;
+const COPIED_FADE_MS = 240;
+
+/** Copy button plus its polite status line; the caller places the status last so the note never shifts the buttons. */
+function createCopyAction(doc: Document, text: string, onCopy: CopyHandler): [HTMLButtonElement, HTMLElement] {
+  const status = doc.createElement('span');
+  status.className = 'wk-type-caption wk-muted wk-copy-status';
+  status.dataset.testid = 'copy-status';
+  status.setAttribute('role', 'status');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const btn = createActionButton(doc, 'copy', t('common.copy'), () => {
+    void (async () => {
+      if (!(await onCopy(text))) return;
+      clearTimeout(timer);
+      btn.replaceChildren(createIcon('check', doc, 16));
+      btn.dataset.copied = 'true';
+      const note = doc.createElement('span');
+      note.className = 'wk-copy-note';
+      note.textContent = t('common.copied');
+      status.replaceChildren(note);
+      timer = setTimeout(() => {
+        btn.replaceChildren(createIcon('copy', doc, 16));
+        delete btn.dataset.copied;
+        note.dataset.leaving = 'true';
+        timer = setTimeout(() => status.replaceChildren(), COPIED_FADE_MS);
+      }, COPIED_MS);
+    })();
+  });
+  return [btn, status];
+}
+
 export function createAnswerCardElement(options: AnswerCardOptions, doc: Document = document): HTMLElement {
   const article = doc.createElement('article');
   article.className = 'wk-answer-card';
@@ -170,8 +205,9 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
   const footer = doc.createElement('div');
   footer.className = 'wk-card-actions';
 
-  if (options.onCopy) {
-    footer.appendChild(createActionButton(doc, 'copy', t('common.copy'), () => options.onCopy?.(options.answer)));
+  const [copyBtn, copyStatus] = options.onCopy ? createCopyAction(doc, options.answer, options.onCopy) : [];
+  if (copyBtn) {
+    footer.appendChild(copyBtn);
   }
 
   if (options.onReadAloud) {
@@ -209,6 +245,10 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
     }
   }
 
+  if (copyStatus) {
+    footer.appendChild(copyStatus);
+  }
+
   if (footer.childNodes.length > 0) {
     article.appendChild(footer);
   }
@@ -221,16 +261,39 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
 }
 
 export interface RunTabsOptions {
+  readonly tabIds: readonly number[];
+  /** Group and Close actions appear once the run has finished. */
+  readonly finished: boolean;
   /** The run's tabs are in its tab group; otherwise "Group tabs" is offered (it asks Chrome for `tabGroups`). */
   readonly grouped: boolean;
+  readonly onSwitch: (tabId: number) => void;
   readonly onGroup: () => void;
   readonly onClose: () => void;
 }
 
-/** Actions for the tabs a finished run opened. */
+/** "Working on:" seals for the tabs a run opened (named later by `fillRunTabSeals`), then actions once it finished. */
 export function createRunTabsElement(options: RunTabsOptions, doc: Document = document): HTMLElement {
   const row = doc.createElement('div');
   row.className = 'wk-card-actions';
+  const seals = doc.createElement('span');
+  seals.className = 'wk-run-tab-seals';
+  seals.dataset.runTabSeals = 'true';
+  seals.hidden = true;
+  const caption = doc.createElement('span');
+  caption.className = 'wk-type-caption wk-muted';
+  caption.textContent = t('sidepanel.runTabs.workingOn');
+  seals.appendChild(caption);
+  for (const tabId of options.tabIds) {
+    const seal = doc.createElement('button');
+    seal.type = 'button';
+    seal.className = 'wk-seal wk-seal-jade wk-run-tab';
+    seal.dataset.testid = 'run-tab-seal';
+    seal.dataset.runTabId = String(tabId);
+    seal.hidden = true;
+    seal.addEventListener('click', () => options.onSwitch(tabId));
+    seals.appendChild(seal);
+  }
+  row.appendChild(seals);
   const add = (testId: string, label: string, onClick: () => void): void => {
     const btn = doc.createElement('button');
     btn.type = 'button';
@@ -240,11 +303,44 @@ export function createRunTabsElement(options: RunTabsOptions, doc: Document = do
     btn.addEventListener('click', onClick);
     row.appendChild(btn);
   };
-  if (!options.grouped) {
+  if (options.finished && !options.grouped) {
     add('run-group-tabs', t('sidepanel.runTabs.group'), options.onGroup);
   }
-  add('run-close-tabs', t('sidepanel.runTabs.close'), options.onClose);
+  if (options.finished) {
+    add('run-close-tabs', t('sidepanel.runTabs.close'), options.onClose);
+  }
   return row;
+}
+
+/** A tab's title, or its host when the title is empty or just the URL. Page text: set as textContent only. */
+function runTabLabel(tab: { title?: string; url?: string }): string {
+  const title = tab.title?.trim();
+  if (title && title !== tab.url) {
+    return title;
+  }
+  try {
+    return new URL(tab.url ?? '').hostname;
+  } catch {
+    return '';
+  }
+}
+
+/** Names each run tab seal under `root` from the open tabs; seals of closed tabs, and empty lines, are hidden. */
+export function fillRunTabSeals(root: ParentNode, tabs: readonly { id?: number; title?: string; url?: string }[]): void {
+  const open = new Map(tabs.map(tab => [tab.id, tab]));
+  for (const line of Array.from(root.querySelectorAll<HTMLElement>('[data-run-tab-seals]'))) {
+    let shown = 0;
+    for (const seal of Array.from(line.querySelectorAll<HTMLElement>('[data-run-tab-id]'))) {
+      const tab = open.get(Number(seal.dataset.runTabId));
+      const label = tab ? runTabLabel(tab) : '';
+      seal.textContent = label;
+      seal.title = label;
+      seal.setAttribute('aria-label', t('sidepanel.runTabs.switchTo', { title: label }));
+      seal.hidden = !label;
+      shown += label ? 1 : 0;
+    }
+    line.hidden = shown === 0;
+  }
 }
 
 export interface SummaryCardOptions {
@@ -252,7 +348,7 @@ export interface SummaryCardOptions {
   readonly summaryMarkdown: string;
   readonly sources?: readonly SourceCitation[];
   readonly reportTarget: OutputReportTarget;
-  readonly onCopy?: (text: string) => void;
+  readonly onCopy?: CopyHandler;
   readonly onReadAloud?: (text: string, title?: string) => void;
   readonly onReport?: (target: OutputReportTarget) => void;
 }
@@ -288,8 +384,9 @@ export function createSummaryCardElement(options: SummaryCardOptions, doc: Docum
   const actions = doc.createElement('div');
   actions.className = 'wk-card-actions';
 
-  if (options.onCopy) {
-    actions.appendChild(createActionButton(doc, 'copy', t('common.copy'), () => options.onCopy?.(options.summaryMarkdown)));
+  const [copyBtn, copyStatus] = options.onCopy ? createCopyAction(doc, options.summaryMarkdown, options.onCopy) : [];
+  if (copyBtn) {
+    actions.appendChild(copyBtn);
   }
 
   if (options.onReadAloud) {
@@ -302,6 +399,10 @@ export function createSummaryCardElement(options: SummaryCardOptions, doc: Docum
 
   if (options.onReport) {
     actions.appendChild(createActionButton(doc, 'flag', t('report.title.summary'), () => options.onReport?.(options.reportTarget)));
+  }
+
+  if (copyStatus) {
+    actions.appendChild(copyStatus);
   }
 
   card.appendChild(actions);

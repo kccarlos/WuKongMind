@@ -180,6 +180,8 @@ export const zhCN = {
   'sidepanel.card.cacheUsage': '缓存读取 {read} · 写入 {write}',
   'sidepanel.runTabs.group': '将标签页分组',
   'sidepanel.runTabs.close': '关闭标签页',
+  'sidepanel.runTabs.workingOn': '正在处理：',
+  'sidepanel.runTabs.switchTo': '切换到 {title}',
 
   // Side Panel — ListenRow
   'sidepanel.listen.title': '正在朗读',

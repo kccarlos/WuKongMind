@@ -264,6 +264,12 @@
     }
   }
 
+  @keyframes wk-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+
   /* A finished step's mark settles in (opacity and transform only) */
   @keyframes wk-mark-in {
     from {
@@ -285,6 +291,29 @@
 
     .wk-stream-enter {
       animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
+    }
+
+    /* Press feedback: a pressed button or seal button dips slightly */
+    button.wk-seal {
+      transition: transform var(--motion-fast) var(--motion-ease-out);
+    }
+
+    :is(.wk-btn, button.wk-seal):active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    /* A skeleton waits 150ms before it shows, so a fast load never flashes it */
+    .wk-skeleton {
+      animation: wk-fade-in var(--motion-quick) var(--motion-ease-out) 150ms backwards;
+    }
+
+    /* "Copied." fades in, and fades out once the card marks it leaving */
+    .wk-copy-note {
+      animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
+    }
+
+    .wk-copy-note[data-leaving] {
+      animation: wk-fade-out var(--motion-smooth) var(--motion-ease-out) forwards;
     }
 
     .wk-ring[data-state="working"][data-motion="turning"] .wk-ring-arc {
@@ -363,7 +392,8 @@
       background-color var(--motion-quick) var(--motion-ease-out),
       border-color var(--motion-quick) var(--motion-ease-out),
       color var(--motion-quick) var(--motion-ease-out),
-      opacity var(--motion-quick) var(--motion-ease-out);
+      opacity var(--motion-quick) var(--motion-ease-out),
+      transform var(--motion-fast) var(--motion-ease-out);
   }
 
   .wk-btn:disabled {
@@ -409,6 +439,25 @@
 
   .wk-btn-danger:hover:not(:disabled) {
     opacity: 0.92;
+  }
+
+  /* Skeleton: static hairline blocks standing in for content that is loading (no shimmer, no gradient) */
+  .wk-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-block: var(--space-1);
+  }
+
+  .wk-skeleton-line {
+    display: block;
+    block-size: 12px;
+    border-radius: var(--radius-sm);
+    background-color: var(--hairline);
+  }
+
+  .wk-skeleton-line:last-child {
+    inline-size: 60%;
   }
 
   /* Surface card primitive */

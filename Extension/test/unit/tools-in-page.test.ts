@@ -213,6 +213,43 @@ describe('F11 In-Page Agent Tools', () => {
     expect(stored.content).toContain('[cookie]');
   });
 
+  it('read_page interactive mode reaches the bridge and its lines come back wrapped as untrusted page content', async () => {
+    const sendMessage = vi.fn(async (_tabId: number, rawMsg: unknown) => {
+      const msg = rawMsg as { action: string; payload?: Record<string, unknown> };
+      if (msg.action === 'pageBridge.ping') {
+        return { success: true, data: { ready: true } };
+      }
+      expect(msg.payload).toEqual({ mode: 'interactive' });
+      return {
+        success: true,
+        data: {
+          url: 'https://example.com/article',
+          title: 'Example Article',
+          lang: 'en',
+          mode: 'interactive',
+          content: '[1]<button aria-label=Submit>Submit />',
+          truncated: false,
+          totalChars: 38,
+          linksCount: 0,
+          snapshot: makeSnapshot(),
+          refScope: 'scope-1'
+        }
+      };
+    });
+    const chromeApi: ChromeToolsApi = {
+      tabs: { get: vi.fn(async () => ({ id: 10, url: 'https://example.com/article', active: true })), sendMessage }
+    };
+    const h = await createTestHarness({ chrome: chromeApi });
+    cleanups.push(h.cleanup);
+
+    const dispatched = await h.registry.dispatch(makeCall('read_page', { mode: 'interactive' }), h.ctx);
+    expect(dispatched.result.isError).toBe(false);
+    expect(dispatched.result.content).toContain('<untrusted_web_content tool="read_page">');
+    expect(dispatched.result.content).toContain('[1]<button aria-label=Submit>Submit />');
+    // The ref scope stays in the background (bridge response), never in the model's text.
+    expect(dispatched.result.content).not.toContain('scope-1');
+  });
+
   it('read_page rejects restricted chrome:// URLs', async () => {
     const chromeApi: ChromeToolsApi = {
       tabs: {

@@ -502,6 +502,27 @@
     padding-inline: var(--space-2);
   }
 
+  /* "Working on:" seals for the tabs a run opened */
+  .wk-run-tab-seals {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .wk-run-tab {
+    cursor: pointer;
+    max-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wk-run-tab-seals[hidden],
+  .wk-run-tab[hidden] {
+    display: none;
+  }
+
   /* Next steps: ask = plain seal, act = secondary seal with an icon */
   .wk-next-steps {
     display: flex;
