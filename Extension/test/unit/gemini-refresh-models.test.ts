@@ -16,6 +16,7 @@ import {
   DEFAULT_SYNC_SAFETY_CONFIG,
   DEFAULT_SYNC_VOICE_CONFIG,
   type ModelInfo,
+  PROVIDER_IDS,
   type PublicConfigSnapshot,
   type ResponseEnvelope
 } from '@/shared/types';
@@ -139,7 +140,10 @@ function mountProviders(reply: (payload: unknown) => Promise<ResponseEnvelope<un
     notifyModelsDiscovered: (pid, models) => discovered.set(pid, models),
     getDiscoveredModels: pid => discovered.get(pid) ?? [],
     notifyFavoritesChanged: () => {},
-    onLocaleUpdatedLocally: () => {}
+    onLocaleUpdatedLocally: () => {},
+    getUsableProviders: () => PROVIDER_IDS,
+    notifyProvidersChanged: () => {},
+    openProvider: () => {}
   };
   const section = createProvidersSection(ctx);
   doc.body.append(section.element);
