@@ -488,6 +488,50 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
+  it('keeps a code-box run going across per-box labels without for, aria-labelledby texts and wrapping labels', () => {
+    const text = '<input type="text" maxlength="1">';
+    const numeric = '<input maxlength="1" inputmode="numeric">';
+    const six = (make: (i: number) => string) => Array.from({ length: 6 }, (_, i) => make(i + 1)).join('');
+    const layouts = {
+      labelNoFor: six(i => `<label>Digit ${i}</label>${text}`),
+      labelNoForNumeric: six(i => `<label>Digit ${i}</label>${numeric}`),
+      labelledBy: six(i => `<span id="l${i}">Digit ${i} of 6</span><input type="text" maxlength="1" aria-labelledby="l${i}">`),
+      wrappingLabel: six(i => `<label><span>Digit ${i}</span>${text}</label>`),
+      wrappedLabelAndBox: six(i => `<div><label>Digit ${i}</label></div><div>${text}</div>`)
+    };
+    for (const [name, layout] of Object.entries(layouts)) {
+      document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+      document.querySelectorAll<HTMLInputElement>('input').forEach((input, i) => {
+        input.value = `${(i * 7 + 3) % 10}`;
+        input.setAttribute('value', input.value);
+      });
+      for (const mode of MODES) {
+        expect.soft(read(mode), `${name} ${mode}`).not.toMatch(/value="?\d/);
+      }
+    }
+  });
+
+  it('ends a code-box run at visible text drawn by a wrapper hack, a gradient heading or not-sr-only, and at labels for only some boxes', () => {
+    const text = '<input type="text" maxlength="1">';
+    const pair = text.repeat(2);
+    const layouts = {
+      fontSizeHack: `${pair}<div style="font-size:0"> <span style="font-size:14px">Middle initial</span> </div>${pair}`,
+      gradientHeading: `${pair}<h3 style="background-image:linear-gradient(red, blue);background-clip:text;-webkit-background-clip:text;color:transparent">Middle initial</h3>${pair}`,
+      notSrOnly: `${pair}<span class="not-sr-only">Middle initial</span>${pair}`,
+      twoInitials: `<label>Initial 1</label>${pair}<label>Initial 2</label>${pair}`
+    };
+    for (const [name, layout] of Object.entries(layouts)) {
+      document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+      document.querySelectorAll<HTMLInputElement>('input').forEach(input => {
+        input.value = 'Q';
+        input.setAttribute('value', 'Q');
+      });
+      for (const mode of MODES) {
+        expect.soft(read(mode).match(/value="Q"/g)?.length, `${name} ${mode}`).toBe(4);
+      }
+    }
+  });
+
   it('ends a code-box run at another form control or real content', () => {
     document.body.innerHTML = `<div id="root"><div>
       <input type="text" maxlength="1"><span>-</span><input type="text" maxlength="1">
