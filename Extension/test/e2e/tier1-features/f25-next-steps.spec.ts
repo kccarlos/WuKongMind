@@ -51,10 +51,10 @@ test.describe('F25 — Next steps from the model', () => {
       await seals.nth(1).click();
       await expect(ui.composerInput).toHaveValue('Draft a reply to this article:');
       await expect(ui.composerInput).toBeFocused();
-      await expect(sp.locator('.wk-user-bubble')).toHaveCount(1);
+      await expect(sp.locator('.wk-run-card-title')).toHaveCount(1);
 
       await seals.nth(0).click();
-      await expect(sp.locator('.wk-user-bubble').nth(1)).toHaveText('Please explain the first point in detail.');
+      await expect(sp.locator('.wk-run-card-title').nth(1)).toHaveText('Please explain the first point in detail.');
       await expect(sp.getByTestId('next-steps')).toHaveCount(0, { timeout: 20_000 });
       await expect.poll(() => suite.ai.requests.at(-1)?.body).toContain('Please explain the first point in detail.');
       assertNoHarnessErrors(harness);

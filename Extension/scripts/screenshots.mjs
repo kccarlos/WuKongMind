@@ -1,5 +1,6 @@
 // Review screenshots of the side panel (mock data only). Not part of the test suites.
 // Usage (from Extension/): pnpm build && CHROMIUM_PATH=/opt/pw-browsers/chromium node scripts/screenshots.mjs [outDir]
+// SHOT_STATES=first-run,settings limits the run to those states.
 // Reuses the e2e harness and mock servers; Node strips the TypeScript types, a resolver hook adds the .ts extension.
 import { register } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -56,6 +57,33 @@ const STATES = {
     await pause(800);
     await shot(sp);
   },
+  // Fresh profile (no agent model, see FRESH_STATES): the setup card, then its model step after the key is checked.
+  async 'first-run'({ sp, shot }) {
+    await sp.getByTestId('setup-card').waitFor({ state: 'visible' });
+    await sp.getByTestId('setup-provider').and(sp.locator('[value="openai"]')).click();
+    await shot(sp);
+  },
+  async 'first-run-models'({ sp, shot }) {
+    await sp.getByTestId('setup-card').waitFor({ state: 'visible' });
+    await sp.getByTestId('setup-provider').and(sp.locator('[value="openai"]')).click();
+    await sp.getByTestId('setup-key').fill('sk-mock');
+    await sp.getByTestId('setup-test-save').click();
+    await pause(800);
+    await shot(sp);
+  },
+  // After setup: the composer's model seal names the chosen model (older builds save on the first click, without a model step).
+  async 'first-run-done'({ sp, shot }) {
+    await sp.getByTestId('setup-card').waitFor({ state: 'visible' });
+    await sp.getByTestId('setup-provider').and(sp.locator('[value="openai"]')).click();
+    await sp.getByTestId('setup-key').fill('sk-mock');
+    await sp.getByTestId('setup-test-save').click();
+    const finish = sp.getByTestId('setup-finish');
+    await finish.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => {});
+    if (await finish.isVisible()) await finish.click();
+    await sp.getByTestId('setup-card').waitFor({ state: 'hidden' });
+    await pause(800);
+    await shot(sp);
+  },
   async 'page-popover'({ sp, shot }) {
     await pause(800);
     await sp.getByTestId('this-page-btn').click();
@@ -105,15 +133,26 @@ const STATES = {
   }
 };
 
+const FRESH_STATES = new Set(['first-run', 'first-run-models', 'first-run-done']);
+const freshSeed = () => ({
+  includeOpenAi: false,
+  roles: { agent: null },
+  secrets: { openai: { baseUrl: `${suite.ai.origin}/v1` } }
+});
+const only = process.env.SHOT_STATES?.split(',').filter(Boolean);
+
 try {
   for (const scheme of SCHEMES) {
     for (const width of WIDTHS) {
-      for (const state of [...Object.keys(STATES), 'settings', 'settings-voice']) {
-        if (process.env.SHOTS_ONLY && !new RegExp(process.env.SHOTS_ONLY).test(state)) continue;
+      for (const state of [...Object.keys(STATES), 'settings', 'settings-voice'].filter(name => !only || only.includes(name))) {
         suite.resetAll();
         const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
         try {
-          await seedConfiguredAgent(harness, suite, { general: { theme: scheme }, safety: { agentMode: 'ask' } });
+          await seedConfiguredAgent(harness, suite, {
+            general: { theme: scheme },
+            safety: { agentMode: 'ask' },
+            ...(FRESH_STATES.has(state) ? freshSeed() : {})
+          });
           const viewport = { width, height: HEIGHT };
           const take = page => shot(page, state, width, scheme);
           if (state === 'settings' || state === 'settings-voice') {

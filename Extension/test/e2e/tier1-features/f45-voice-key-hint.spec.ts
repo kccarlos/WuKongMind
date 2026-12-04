@@ -18,8 +18,8 @@ test.afterAll(async () => {
   await suite.stop();
 });
 
-test.describe('F44 — Voice says what it needs', () => {
-  test('T1-F44-01: with no Gemini key and no Chrome speech the mic shows why, the button opens the key setup, and a saved key enables the mic without a reload', async () => {
+test.describe('F45 — Voice says what it needs', () => {
+  test('T1-F45-01: with no Gemini key and no Chrome speech the mic shows why, the button opens the key setup, and a saved key enables the mic without a reload', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { includeOpenAi: true, includeGemini: false });
@@ -50,7 +50,7 @@ test.describe('F44 — Voice says what it needs', () => {
     }
   });
 
-  test('T1-F44-02: with a Gemini key the mic is enabled and has no unavailable reason', async () => {
+  test('T1-F45-02: with a Gemini key the mic is enabled and has no unavailable reason', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { includeOpenAi: true, includeGemini: true });

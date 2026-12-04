@@ -271,8 +271,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   // Inject crisp inline SVG icons into header buttons (zero <img src="brand/mark.svg"> < 40px!).
   const historyBtn = doc.getElementById('history-btn') as HTMLButtonElement | null;
   const settingsBtn = doc.getElementById('settings-btn') as HTMLButtonElement | null;
+  const newConversationBtn = doc.getElementById('new-conversation-btn') as HTMLButtonElement | null;
   const overflowBtn = doc.getElementById('overflow-menu-btn') as HTMLButtonElement | null;
   const thisPageBtn = doc.getElementById('this-page-btn') as HTMLButtonElement | null;
+  newConversationBtn?.replaceChildren(createIcon('plus', doc, 16));
   historyBtn?.replaceChildren(createIcon('history', doc, 16));
   settingsBtn?.replaceChildren(createIcon('settings', doc, 16));
   overflowBtn?.replaceChildren(createIcon('more', doc, 16));
@@ -664,9 +666,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       .taskId;
     let question = '';
     const renderedTaskIds = new Set<string>();
+    // A question whose run has started shows once, as that run card's title; notices between them go inside the card.
+    const foldedQuestionIds = new Set<string>();
+    turns.forEach((turn, i) => {
+      const next = turns.slice(i + 1).find(item => item.kind !== 'notice');
+      if (turn.kind === 'user' && next?.kind === 'task') foldedQuestionIds.add(turn.id);
+    });
+    let cardNotices: DocumentFragment | null = null;
     for (const turn of turns) {
       if (turn.kind === 'user') {
         question = turn.text ?? '';
+        if (foldedQuestionIds.has(turn.id)) {
+          cardNotices = doc.createDocumentFragment();
+          continue;
+        }
         const bubble = doc.createElement('div');
         bubble.className = 'wk-user-bubble';
         bubble.textContent = turn.text ?? '';
@@ -688,7 +701,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         notice.className = 'wk-banner';
         notice.setAttribute('data-testid', 'run-notice');
         notice.textContent = turn.text ?? '';
-        frag.appendChild(enterOnce(notice, turn.id));
+        (cardNotices ?? frag).append(enterOnce(notice, turn.id));
         continue;
       }
 
@@ -722,6 +735,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           doc
         );
         question = '';
+        if (cardNotices) taskWrap.firstElementChild?.after(cardNotices);
+        cardNotices = null;
         taskWrap.classList.add('wk-task-turn');
         taskWrap.dataset.taskId = task.id;
 
@@ -1935,6 +1950,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     overflowOpen = false;
   };
 
+  // Header button, Alt+N and the … menu all start a conversation here; the old one stays in History.
+  const startNewConversation = (): void => {
+    activeConversationId = undefined;
+    activeTaskId = null;
+    latestCompletedTask = null;
+    activeStartAttempt = 0;
+    stoppedExplicitly = false;
+    isWorking = false;
+    turns.length = 0;
+    renderTranscript();
+    syncRingAndComposer();
+    composer.input.focus();
+  };
+
   const renderOverflowMenu = (): void => {
     const frag = doc.createDocumentFragment();
 
@@ -1944,15 +1973,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     newConvoBtn.textContent = t('sidepanel.newConversation');
     newConvoBtn.addEventListener('click', () => {
       closeOverflowMenu();
-      activeConversationId = undefined;
-      activeTaskId = null;
-      latestCompletedTask = null;
-      activeStartAttempt = 0;
-      stoppedExplicitly = false;
-      isWorking = false;
-      turns.length = 0;
-      renderTranscript();
-      syncRingAndComposer();
+      startNewConversation();
     });
     frag.appendChild(newConvoBtn);
 
@@ -2088,6 +2109,19 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   thisPageBtn?.addEventListener('pointercancel', onThisPagePointerCancelOrBlur);
   thisPageBtn?.addEventListener('blur', onThisPagePointerCancelOrBlur);
   thisPageBtn?.addEventListener('click', onThisPageClick);
+  const isMac = /mac|iphone|ipad/i.test(doc.defaultView?.navigator?.platform ?? '');
+  newConversationBtn?.setAttribute('title', t('sidepanel.newConversationHover', { shortcut: isMac ? '⌥N' : 'Alt+N' }));
+  const onNewConversationKey = (event: KeyboardEvent): void => {
+    // Alt+N by physical key: Option+N is a dead key on macOS. Not in IME, not with other modifiers, not in History.
+    const { altKey, ctrlKey, metaKey, shiftKey, isComposing, repeat, code } = event;
+    if (code !== 'KeyN' || !altKey || ctrlKey || metaKey || shiftKey || isComposing || repeat || !conversationListEl.isConnected) {
+      return;
+    }
+    event.preventDefault();
+    startNewConversation();
+  };
+  doc.addEventListener('keydown', onNewConversationKey);
+  newConversationBtn?.addEventListener('click', startNewConversation);
   historyBtn?.addEventListener('click', onHistoryClick);
   settingsBtn?.addEventListener('click', onSettingsClick);
   overflowBtn?.addEventListener('click', onOverflowClick);
@@ -2608,6 +2642,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     thisPageBtn?.removeEventListener('pointercancel', onThisPagePointerCancelOrBlur);
     thisPageBtn?.removeEventListener('blur', onThisPagePointerCancelOrBlur);
     thisPageBtn?.removeEventListener('click', onThisPageClick);
+    doc.removeEventListener('keydown', onNewConversationKey);
+    newConversationBtn?.removeEventListener('click', startNewConversation);
     historyBtn?.removeEventListener('click', onHistoryClick);
     settingsBtn?.removeEventListener('click', onSettingsClick);
     overflowBtn?.removeEventListener('click', onOverflowClick);
