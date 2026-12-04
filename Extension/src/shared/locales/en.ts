@@ -90,6 +90,7 @@ export const en = {
   'sidepanel.composer.pickElement': 'Pick an element on the page',
   'sidepanel.composer.removeElement': 'Remove {label} from the request',
   'sidepanel.composer.elementSeal': 'Element: {label}',
+  'sidepanel.notice.siteBlocked': 'Not shared: {sites} is blocked in Settings > Sites & permissions.',
   'sidepanel.composer.emptyHint': 'Type a question or pick a suggestion to begin.',
   'sidepanel.composer.termsBanner': 'Accept Terms of Use v1 before asking WukongMind.',
   'sidepanel.composer.termsAction': 'Accept Terms of Use',

@@ -589,6 +589,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       if (turn.kind === 'notice') {
         const notice = doc.createElement('div');
         notice.className = 'wk-banner';
+        notice.setAttribute('data-testid', 'run-notice');
         notice.textContent = turn.text ?? '';
         frag.appendChild(notice);
         continue;
@@ -1137,7 +1138,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       const clientRequestId = typeof globalThis.crypto?.randomUUID === 'function' ? globalThis.crypto.randomUUID() : `req_${Date.now()}`;
 
-      const res = await sendSidePanelMessage<{ taskId: string; task: StoredTaskRecord; summary: AgentRunSummary }>(
+      const res = await sendSidePanelMessage<{ taskId: string; task: StoredTaskRecord; summary: AgentRunSummary; blockedSites?: string[] }>(
         'startTask',
         {
           prompt: finalPrompt,
@@ -1193,6 +1194,16 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           task: res.data.task,
           ...(pendingRepairInfo ? { repairRollback: pendingRepairInfo } : {})
         });
+      }
+
+      // Attached content from a blocked site was left out: say so quietly, just above the run.
+      if (res.data.blockedSites?.length) {
+        const text = t('sidepanel.notice.siteBlocked', { sites: res.data.blockedSites.join(', ') });
+        turns.splice(
+          turns.findIndex(item => item.kind === 'task' && item.id === res.data?.taskId),
+          0,
+          { kind: 'notice', id: `n-${res.data.taskId}`, text }
+        );
       }
 
       const terminal = res.data.task.status === 'completed' || res.data.task.status === 'failed' || res.data.task.status === 'cancelled';
