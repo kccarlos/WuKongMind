@@ -3,6 +3,9 @@
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
+  ClickExpect,
+  ClickRequest,
+  ClickResult,
   InjectCssRequest,
   InjectCssResult,
   NetworkLogEntry,
@@ -35,7 +38,15 @@ export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
+type ClickRefusal = 'TARGET_CHANGED' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'COVERED' | 'NOT_STABLE';
+export type PageBridgeErrorCode =
+  | 'invalidSelector'
+  | 'notFound'
+  | 'invalidArguments'
+  | 'internalError'
+  | 'STALE_REF'
+  | 'UNKNOWN_REF'
+  | ClickRefusal;
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode;
@@ -1060,6 +1071,140 @@ export function resolveRef(ref: unknown, doc: Document = document, scope?: strin
   return el;
 }
 
+// Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a three-part receipt.
+const CLICK_ATTEMPTS = 3;
+const CLICK_REACT_MS = 500;
+const CLICK_EXPECT_MS = 1_500;
+type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
+const CLICK_CHECK_CODES: Readonly<Record<ClickCheck, PageBridgeErrorCode>> = {
+  connected: 'NOT_CONNECTED',
+  visible: 'NOT_VISIBLE',
+  enabled: 'NOT_ENABLED',
+  covered: 'COVERED',
+  stable: 'NOT_STABLE'
+};
+type ClickPoint = { x: number; y: number; hit: Element };
+
+/** The element as the Your step check judges it: tag, type, name, autocomplete, labels, value, form action and text. */
+export function describeClickTarget(el: Element): string {
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'role', 'aria-label', 'title', 'value', 'placeholder'];
+  const form = el.closest('form')?.getAttribute('action') ?? '';
+  const parts = [el.tagName.toLowerCase(), ...attrs.map(name => el.getAttribute(name) ?? ''), form, el.textContent ?? ''];
+  return collapseSpaces(parts.join(' ')).slice(0, 300);
+}
+
+// One animation frame; a hidden tab runs none, so a short timer stands in.
+function nextFrame(win: Window | null): Promise<void> {
+  return new Promise(resolve => {
+    win?.requestAnimationFrame?.(() => resolve());
+    setTimeout(resolve, 100);
+  });
+}
+
+async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | [ClickCheck, string]> {
+  const win = doc.defaultView;
+  if (!el.isConnected) {
+    return ['connected', 'the element was removed from the page'];
+  }
+  el.scrollIntoView?.({ block: 'center', inline: 'center' });
+  const box = el.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0 || getComputedStyleSafe(el, win)?.visibility === 'hidden') {
+    return ['visible', 'it has no visible box on the page'];
+  }
+  if (el.matches(':disabled') || el.closest('[aria-disabled="true"], [inert]')) {
+    return ['enabled', 'it or a container is disabled'];
+  }
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const hit = root.elementFromPoint?.(x, y) ?? null;
+  if (!hit || !el.contains(hit)) {
+    return ['covered', hit ? `<${hit.tagName.toLowerCase()}> is on top of its centre` : 'its centre is outside the window'];
+  }
+  await nextFrame(win);
+  await nextFrame(win);
+  const after = el.getBoundingClientRect();
+  if (after.left !== box.left || after.top !== box.top || after.width !== box.width || after.height !== box.height) {
+    return ['stable', 'it is still moving'];
+  }
+  return { x, y, hit };
+}
+
+// Pointer and mouse events in W3C order on the innermost element at the centre, focusing as a real press does.
+function dispatchPointerSequence(el: Element, { x, y, hit }: ClickPoint): Element | null {
+  const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+  const Mouse = MouseEvent;
+  const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
+  const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  hit.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
+  if (hit.dispatchEvent(new Mouse('mousedown', { ...init, buttons: 1 }))) {
+    (el as HTMLElement).focus?.({ preventScroll: true });
+  }
+  const focused = el.ownerDocument.activeElement;
+  hit.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
+  hit.dispatchEvent(new Mouse('mouseup', { ...init, buttons: 0 }));
+  hit.dispatchEvent(new Mouse('click', { ...init, buttons: 0 }));
+  return focused;
+}
+
+/** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
+export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
+  const el = resolveRef(request.ref, doc, String(request.scope ?? ''));
+  if (describeClickTarget(el) !== request.target) {
+    throw new PageBridgeError(
+      'TARGET_CHANGED',
+      `Ref ${String(request.ref)} changed since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
+    );
+  }
+  let checked = await checkClickable(el, doc);
+  for (let attempt = 1; attempt < CLICK_ATTEMPTS && Array.isArray(checked); attempt += 1) {
+    await nextFrame(doc.defaultView);
+    checked = await checkClickable(el, doc);
+  }
+  if (Array.isArray(checked)) {
+    const [check, detail] = checked;
+    throw new PageBridgeError(
+      CLICK_CHECK_CODES[check],
+      `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
+    );
+  }
+  const win = doc.defaultView;
+  const href = (): string => String(win?.location?.href ?? doc.URL);
+  const startUrl = href();
+  let mutated = false;
+  const observer = new MutationObserver(() => {
+    mutated = true;
+  });
+  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const focused = dispatchPointerSequence(el, checked);
+  const expect: ClickExpect = request.expect ?? {};
+  const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
+  const missing = (): Array<keyof ClickExpect> => {
+    const text = doc.body ? extractVisibleText(doc.body, win) : '';
+    const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
+    return [
+      ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
+      ...(expect.text_appears && !text.includes(expect.text_appears) ? (['text_appears'] as const) : []),
+      ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
+    ];
+  };
+  const reacted = (): ClickResult['reacted'] => {
+    mutated = mutated || observer.takeRecords().length > 0;
+    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+  };
+  const deadline = Date.now() + (hasExpect ? CLICK_EXPECT_MS : CLICK_REACT_MS);
+  while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const result: ClickResult = { dispatched: true, reacted: reacted(), url: href(), x: checked.x, y: checked.y };
+  observer.disconnect();
+  if (hasExpect) {
+    const miss = missing();
+    return { ...result, reached: miss.length === 0, missing: miss };
+  }
+  return result;
+}
+
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
   const roots: ShadowRoot[] = [];
   const rootEl = doc.documentElement;
@@ -1948,6 +2093,11 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     }
     return pickElement(doc);
   },
+  'pageBridge.describeRef': (payload, doc) => {
+    const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
+    return describeClickTarget(resolveRef(ref, doc, String(scope ?? '')));
+  },
+  'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
     const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
     return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);

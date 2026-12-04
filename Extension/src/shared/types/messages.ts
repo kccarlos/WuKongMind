@@ -159,6 +159,32 @@ export interface ReadPageResult {
   refScope?: string;
 }
 
+export interface ClickExpect {
+  url_contains?: string;
+  text_appears?: string;
+  element_gone?: boolean;
+}
+
+export interface ClickRequest {
+  ref?: unknown;
+  /** The refScope of the read the ref came from; another document's scope is STALE_REF. */
+  scope?: string;
+  /** The element as the safety check judged it (describeRef); a different element is TARGET_CHANGED. */
+  target?: string;
+  expect?: ClickExpect;
+}
+
+export interface ClickResult {
+  dispatched: true;
+  reacted: 'navigation' | 'dom' | 'focus' | 'none';
+  /** Only when expect was given. */
+  reached?: boolean;
+  missing?: Array<keyof ClickExpect>;
+  url: string;
+  x: number;
+  y: number;
+}
+
 export interface InjectCssRequest {
   id?: string;
   css?: string;
@@ -244,7 +270,9 @@ export type PageBridgeAction =
   | 'pageBridge.clearNetworkLog'
   | 'pageBridge.goldEdge'
   | 'pageBridge.highlightCitation'
-  | 'pageBridge.pickElement';
+  | 'pageBridge.pickElement'
+  | 'pageBridge.describeRef'
+  | 'pageBridge.click';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -258,6 +286,8 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.clearNetworkLog'; payload?: undefined }
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
-  | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } };
+  | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
+  | { action: 'pageBridge.describeRef'; payload: { ref: unknown; scope: string } }
+  | { action: 'pageBridge.click'; payload: ClickRequest };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

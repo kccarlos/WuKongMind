@@ -1,0 +1,280 @@
+// @vitest-environment happy-dom
+
+// The click action layer (design-chrome-extension.md section A): refs from an interactive read, actionability checks
+// before anything is sent, the full pointer sequence at the centre, and a receipt in three parts.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const BOX: Box = { left: 10, top: 20, width: 100, height: 40 };
+
+function setBox(el: Element, box: Box | (() => Box)): void {
+  vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() => {
+    const b = typeof box === 'function' ? box() : box;
+    return { ...b, x: b.left, y: b.top, right: b.left + b.width, bottom: b.top + b.height, toJSON: () => b } as DOMRect;
+  });
+}
+
+function hitTest(fn: (x: number, y: number) => Element | null): void {
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: vi.fn(fn) });
+}
+
+function refOf(content: string, needle: string): number {
+  const match = content
+    .split('\n')
+    .find(line => line.includes(needle))
+    ?.match(/\[(\d+)\]/);
+  if (!match) {
+    throw new Error(`No ref for ${needle} in:\n${content}`);
+  }
+  return Number(match[1]);
+}
+
+/** Reads the page, then returns what the background would send: the ref, the read's scope and the described target. */
+async function prepare(needle: string): Promise<{ ref: number; scope: string; target: string }> {
+  const read = readPage({ mode: 'interactive' }, document);
+  const ref = refOf(read.content, needle);
+  const scope = read.refScope ?? '';
+  const described = await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope } }, document);
+  expect(described.success).toBe(true);
+  return { ref, scope, target: (described as { data: string }).data };
+}
+
+async function click(payload: Record<string, unknown>) {
+  return handlePageBridgeMessage({ action: 'pageBridge.click', payload }, document) as Promise<
+    { success: true; data: Record<string, unknown> } | { success: false; error: string; code: string }
+  >;
+}
+
+function recordEvents(el: Element): Array<{ type: string; target: EventTarget | null; event: MouseEvent }> {
+  const seen: Array<{ type: string; target: EventTarget | null; event: MouseEvent }> = [];
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    el.addEventListener(type, event => seen.push({ type, target: event.target, event: event as MouseEvent }));
+  }
+  return seen;
+}
+
+describe('click on a ref', () => {
+  beforeEach(() => {
+    document.body.replaceChildren();
+    resetPageBridgeState(document);
+    history.replaceState(null, '', '/start');
+  });
+
+  afterEach(() => {
+    resetPageBridgeState(document);
+    vi.restoreAllMocks();
+  });
+
+  it('sends pointerdown, mousedown, pointerup, mouseup and click at the centre to the innermost target, once', async () => {
+    document.body.innerHTML = '<button id="go"><span id="label">Go</span></button><p id="out"></p>';
+    const button = document.getElementById('go') as HTMLButtonElement;
+    const label = document.getElementById('label') as HTMLElement;
+    const { ref, scope, target } = await prepare('Go');
+    setBox(button, BOX);
+    hitTest(() => label);
+    const seen = recordEvents(button);
+    button.addEventListener('click', () => {
+      (document.getElementById('out') as HTMLElement).textContent = 'clicked';
+    });
+
+    const res = await click({ ref, scope, target });
+
+    expect(res.success).toBe(true);
+    expect(seen.map(e => e.type)).toEqual(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']);
+    for (const { event, target: eventTarget } of seen) {
+      expect(eventTarget).toBe(label);
+      expect(event.bubbles).toBe(true);
+      expect(event.composed).toBe(true);
+      expect(event.clientX).toBe(60);
+      expect(event.clientY).toBe(40);
+      expect(event.button).toBe(0);
+    }
+    expect(seen.map(e => e.event.buttons)).toEqual([1, 1, 0, 0, 0]);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reacted: 'dom' });
+  });
+
+  it('reports reacted: none when the page does not change, and focus when focus moves', async () => {
+    document.body.innerHTML = '<button id="idle">Idle</button><button id="focuser">Focus</button><input id="field">';
+    const idle = document.getElementById('idle') as HTMLElement;
+    const focuser = document.getElementById('focuser') as HTMLElement;
+    const first = await prepare('Idle');
+    setBox(idle, BOX);
+    hitTest(() => idle);
+    const quiet = await click(first);
+    expect((quiet as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reacted: 'none' });
+
+    const second = await prepare('Focus');
+    setBox(focuser, BOX);
+    hitTest(() => focuser);
+    focuser.addEventListener('click', () => (document.getElementById('field') as HTMLInputElement).focus());
+    const focused = await click(second);
+    expect((focused as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reacted: 'focus' });
+  });
+
+  it('fails closed with STALE_REF for a node detached after the read, and with a scope from another document', async () => {
+    document.body.innerHTML = '<button id="gone">Gone</button>';
+    const { ref, scope, target } = await prepare('Gone');
+    const wrongScope = await click({ ref, scope: 'other-document', target });
+    expect(wrongScope).toMatchObject({ success: false, code: 'STALE_REF' });
+
+    document.getElementById('gone')?.remove();
+    const detached = await click({ ref, scope, target });
+    expect(detached).toMatchObject({ success: false, code: 'STALE_REF' });
+    expect(await click({ ref: 999, scope, target })).toMatchObject({ success: false, code: 'UNKNOWN_REF' });
+  });
+
+  it('refuses with TARGET_CHANGED when the element no longer matches what the safety check judged', async () => {
+    document.body.innerHTML = '<button id="b">Save draft</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const { ref, scope } = await prepare('Save draft');
+    setBox(button, BOX);
+    hitTest(() => button);
+    const seen = recordEvents(button);
+    const res = await click({ ref, scope, target: '' });
+    expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('describes the target with its tag, type, name, autocomplete, labels, text and form action', async () => {
+    document.body.innerHTML =
+      '<form action="/checkout/pay"><input type="text" name="card" autocomplete="cc-number" aria-label="Card number"><button type="submit">Place order</button></form>';
+    const field = await prepare('name=card');
+    expect(field.target).toContain('input');
+    expect(field.target).toContain('cc-number');
+    expect(field.target).toContain('Card number');
+    const order = await prepare('Place order');
+    expect(order.target).toContain('button');
+    expect(order.target).toContain('Place order');
+    expect(order.target).toContain('/checkout/pay');
+  });
+
+  describe('actionability checks, in order, nothing dispatched on failure', () => {
+    async function expectCheckFails(html: string, needle: string, code: string, check: string, setup: (el: HTMLElement) => void) {
+      document.body.innerHTML = html;
+      const el = document.querySelector('[data-target]') as HTMLElement;
+      const prepared = await prepare(needle);
+      setup(el);
+      const seen = recordEvents(el);
+      const res = await click(prepared);
+      expect(res).toMatchObject({ success: false, code });
+      expect((res as { error: string }).error).toContain(`'${check}'`);
+      expect((res as { error: string }).error).toMatch(/nothing was clicked/i);
+      expect(seen).toHaveLength(0);
+    }
+
+    it('connected: the node left the page while being checked', async () => {
+      await expectCheckFails('<button data-target>Leaving</button>', 'Leaving', 'NOT_CONNECTED', 'connected', el => {
+        setBox(el, () => {
+          el.remove();
+          return { left: 0, top: 0, width: 0, height: 0 };
+        });
+      });
+    });
+
+    it('scrolls into view, then visible: a zero box fails', async () => {
+      const scroll = vi.fn();
+      await expectCheckFails('<button data-target>Hidden</button>', 'Hidden', 'NOT_VISIBLE', 'visible', el => {
+        el.scrollIntoView = scroll;
+        setBox(el, { left: 0, top: 0, width: 0, height: 0 });
+      });
+      expect(scroll).toHaveBeenCalled();
+    });
+
+    // A read already leaves out inert content, so the inert container appears after the read (a modal opening).
+    it.each([
+      ['disabled', '<button data-target disabled>Send</button>', () => undefined],
+      ['aria-disabled', '<div role="button" data-target aria-disabled="true">Send</div>', () => undefined],
+      [
+        'inert ancestor',
+        '<div id="wrap"><button data-target>Send</button></div>',
+        () => document.getElementById('wrap')?.setAttribute('inert', '')
+      ]
+    ])('enabled: %s fails', async (_label, html, after) => {
+      await expectCheckFails(html, 'Send', 'NOT_ENABLED', 'enabled', el => {
+        after();
+        setBox(el, BOX);
+        hitTest(() => el);
+      });
+    });
+
+    it('not covered: elementFromPoint at the centre hits an overlay', async () => {
+      await expectCheckFails('<button data-target>Covered</button><div id="overlay"></div>', 'Covered', 'COVERED', 'covered', el => {
+        setBox(el, BOX);
+        hitTest(() => document.getElementById('overlay'));
+      });
+    });
+
+    it('stable: a box that moves between animation frames fails', async () => {
+      let left = 0;
+      await expectCheckFails('<button data-target>Moving</button>', 'Moving', 'NOT_STABLE', 'stable', el => {
+        setBox(el, () => {
+          left += 5;
+          return { ...BOX, left };
+        });
+        hitTest(() => el);
+      });
+    });
+  });
+
+  it('retries a failed check before dispatch, then clicks once when the overlay is gone', async () => {
+    document.body.innerHTML = '<button id="b">Later</button><div id="overlay"></div>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Later');
+    setBox(button, BOX);
+    let calls = 0;
+    hitTest(() => {
+      calls += 1;
+      return calls === 1 ? document.getElementById('overlay') : button;
+    });
+    const seen = recordEvents(button);
+    const res = await click(prepared);
+    expect(res.success).toBe(true);
+    expect(seen.filter(e => e.type === 'click')).toHaveLength(1);
+  });
+
+  describe('reached, only when expect is given', () => {
+    it('holds for url_contains after an SPA route change, text_appears and element_gone', async () => {
+      document.body.innerHTML = '<button id="route">Open settings</button>';
+      const button = document.getElementById('route') as HTMLElement;
+      const prepared = await prepare('Open settings');
+      setBox(button, BOX);
+      hitTest(() => button);
+      button.addEventListener('click', () => {
+        history.pushState(null, '', '/settings');
+        const heading = document.createElement('h1');
+        heading.textContent = 'Settings loaded';
+        document.body.appendChild(heading);
+        button.remove();
+      });
+      const res = await click({
+        ...prepared,
+        expect: { url_contains: '/settings', text_appears: 'Settings loaded', element_gone: true }
+      });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reached: true, missing: [] });
+      expect(String((res as { data: Record<string, unknown> }).data.url)).toContain('/settings');
+    });
+
+    it('says which expectation did not hold, and leaves reached out without expect', async () => {
+      document.body.innerHTML = '<button id="b">Nothing</button>';
+      const button = document.getElementById('b') as HTMLElement;
+      const prepared = await prepare('Nothing');
+      setBox(button, BOX);
+      hitTest(() => button);
+      const res = await click({ ...prepared, expect: { url_contains: '/done', text_appears: 'Saved' } });
+      const data = (res as { data: Record<string, unknown> }).data;
+      expect(data.reached).toBe(false);
+      expect(data.missing).toEqual(['url_contains', 'text_appears']);
+
+      const plain = await click(await prepare('Nothing'));
+      expect((plain as { data: Record<string, unknown> }).data).not.toHaveProperty('reached');
+    });
+  });
+});
