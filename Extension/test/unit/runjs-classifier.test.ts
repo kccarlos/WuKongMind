@@ -123,6 +123,9 @@ const SENDS = [
   // biome-ignore lint/suspicious/noTemplateCurlyInString: run_js source text, not a template here.
   'const s = "document.forms[0].requestSub" + "mit()"; const t = `a${\'`\'}b`; setTimeout(s, 0); const u = `c`',
   'const s = () => 0; const o = Object.fromEntries([[atob("cw=="), x]]); /\'/.test(""); with (o) { /\'/.test(""); setTimeout(s, 0) }',
+  '/\'/.test(""); with (document.querySelector("form")) requestSubmit(); /\'/.test("")',
+  'if (/\'/.test("")) with (document.querySelector("form")) requestSubmit(/\'/)',
+  '/* x */with (form) requestSubmit()',
   'function s() {} with ({ "s": "document.forms[0].requestSub" + "mit()" }) setTimeout(s)',
   // biome-ignore lint/suspicious/noTemplateCurlyInString: run_js source text, not a template here.
   'function s() {} const t = `${(s = "document.forms[0].requestSub" + "mit()")}`; setTimeout(s)'
@@ -212,7 +215,8 @@ const READS = [
   "// wait for the page's banner, then read it\nawait new Promise(r => setTimeout(r, 300)); return document.title;",
   "function tick() {} /* don't poll */ setTimeout(tick, 100); return `done`;",
   "return document.querySelector('[contenteditable]').innerText;",
-  "return document.querySelector('.with (x)')?.textContent;"
+  "return document.querySelector('.with (x)')?.textContent;",
+  "return [...document.querySelectorAll('button')].find(b => b.textContent.includes('Sign in with (Google)'))?.id;"
 ];
 
 describe('run_js classifier', () => {
