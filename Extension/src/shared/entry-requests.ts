@@ -78,6 +78,11 @@ export function showEntryQuotes(text: string): string {
   return text
     .replace(/<untrusted_web_content tool="selection">\n([\s\S]*?)\n<\/untrusted_web_content>/g, (_m, body: string) => quoteSelection(body))
     .replace(/The user attached these other tabs;[^\n]*\n/g, '')
+    .replace(/The user picked this element on the page;[^\n]*\n/g, '')
+    .replace(
+      /<untrusted_web_content tool="page_element">\n([^\n]*)[\s\S]*?<\/untrusted_web_content>\n?/g,
+      (_m, label: string) => `${t('sidepanel.composer.elementSeal', { label: label.slice(0, 24) })} `
+    )
     .replace(
       /<untrusted_web_content tool="tab_context">\n([^\n]*)[\s\S]*?<\/untrusted_web_content>\n?/g,
       (_m, title: string) => `@${title.slice(0, 20)} `

@@ -1542,6 +1542,136 @@ export function highlightCitation(quote: string | undefined, postNumber: number 
   return { found: true };
 }
 
+// --- Element picker: a gold outline follows the hovered element; a click picks it, Esc cancels. ---
+
+const PICKER_ATTR = 'data-wukong-element-picker';
+const PICKER_TEXT_MAX = 1_500;
+const PICKER_HTML_MAX = 2_000;
+const PICKER_ATTRS = new Set(['id', 'class', 'href', 'src', 'alt', 'title', 'type', 'name', 'role', 'aria-label', 'placeholder']);
+const PICKER_BLOCKED_EVENTS = ['pointerdown', 'mousedown', 'mouseup', 'click'] as const;
+let stopPicking: (() => void) | undefined;
+
+export interface PickedElement {
+  readonly picked: boolean;
+  readonly label?: string;
+  readonly description?: string;
+}
+
+function elementLabel(el: Element): string {
+  const cls = el.classList[0];
+  return `${el.localName}${el.id ? `#${el.id}` : ''}${cls ? `.${cls}` : ''}`;
+}
+
+// Shortest selector that matches only this element: its id, else tag:nth-of-type segments joined upward until unique.
+function uniqueSelector(el: Element, doc: Document): string {
+  const segments: string[] = [];
+  for (let node: Element | null = el; node && node !== doc.documentElement; node = node.parentElement) {
+    if (node.id && doc.querySelectorAll(`#${CSS.escape(node.id)}`).length === 1) {
+      segments.unshift(`#${CSS.escape(node.id)}`);
+    } else {
+      const same = node.parentElement ? [...node.parentElement.children].filter(child => child.localName === node.localName) : [];
+      segments.unshift(same.length > 1 ? `${node.localName}:nth-of-type(${same.indexOf(node) + 1})` : node.localName);
+    }
+    const selector = segments.join(' > ');
+    if (doc.querySelectorAll(selector).length === 1) return selector;
+  }
+  return segments.join(' > ');
+}
+
+function describeElement(el: Element, doc: Document): PickedElement {
+  const label = elementLabel(el);
+  const clone = el.cloneNode(true) as Element;
+  for (const node of [clone, ...clone.querySelectorAll('*')]) {
+    for (const attr of [...node.attributes]) if (!PICKER_ATTRS.has(attr.name)) node.removeAttribute(attr.name);
+  }
+  const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, PICKER_TEXT_MAX);
+  const description = [
+    label,
+    `selector: ${uniqueSelector(el, doc)}`,
+    `role: ${el.getAttribute('role') ?? ''} aria-label: ${el.getAttribute('aria-label') ?? ''}`,
+    `text: ${text}`,
+    `html: ${clone.outerHTML.slice(0, PICKER_HTML_MAX)}`
+  ].join('\n');
+  return { picked: true, label, description };
+}
+
+function pickElement(doc: Document): Promise<PickedElement> {
+  stopPicking?.();
+  return new Promise(resolve => {
+    const view = doc.defaultView ?? window;
+    const box = doc.createElement('div');
+    box.setAttribute(PICKER_ATTR, '');
+    box.setAttribute('aria-hidden', 'true');
+    const dark = view.matchMedia?.('(prefers-color-scheme: dark)').matches === true;
+    const gold = dark ? '#e0b040' : '#b07f0c';
+    const tag = doc.createElement('span');
+    const styles: Record<string, string> = {
+      all: 'initial',
+      position: 'fixed',
+      'box-sizing': 'border-box',
+      border: `2px solid ${gold}`,
+      'pointer-events': 'none',
+      'z-index': '2147483647',
+      display: 'none'
+    };
+    for (const [name, value] of Object.entries(styles)) box.style.setProperty(name, value, 'important');
+    const tagStyles: Record<string, string> = {
+      all: 'initial',
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      background: gold,
+      color: dark ? '#1a1612' : '#ffffff',
+      font: '11px/1.4 ui-monospace, monospace',
+      padding: '0 4px',
+      'pointer-events': 'none'
+    };
+    for (const [name, value] of Object.entries(tagStyles)) tag.style.setProperty(name, value, 'important');
+    box.appendChild(tag);
+    doc.documentElement.appendChild(box);
+
+    const move = (event: MouseEvent): void => {
+      if (!(event.target instanceof Element)) return;
+      const rect = event.target.getBoundingClientRect();
+      tag.textContent = elementLabel(event.target);
+      for (const [name, value] of Object.entries({ left: rect.left, top: rect.top, width: rect.width, height: rect.height })) {
+        box.style.setProperty(name, `${value}px`, 'important');
+      }
+      box.style.setProperty('display', 'block', 'important');
+    };
+    const swallow = (event: Event): void => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const click = (event: MouseEvent): void => {
+      swallow(event);
+      finish(event.target instanceof Element ? describeElement(event.target, doc) : { picked: false });
+    };
+    const key = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      swallow(event);
+      finish({ picked: false });
+    };
+    const finish = (result: PickedElement): void => {
+      doc.removeEventListener('mousemove', move, true);
+      doc.removeEventListener('click', click, true);
+      doc.removeEventListener('keydown', key, true);
+      for (const type of PICKER_BLOCKED_EVENTS) doc.removeEventListener(type, swallow, true);
+      view.removeEventListener('pagehide', cancel);
+      box.remove();
+      stopPicking = undefined;
+      resolve(result);
+    };
+    const cancel = (): void => finish({ picked: false });
+    doc.addEventListener('mousemove', move, true);
+    doc.addEventListener('click', click, true);
+    doc.addEventListener('keydown', key, true);
+    for (const type of PICKER_BLOCKED_EVENTS) if (type !== 'click') doc.addEventListener(type, swallow, true);
+    view.addEventListener('pagehide', cancel);
+    stopPicking = cancel;
+  });
+}
+
 type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<unknown>;
 
 const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
@@ -1566,6 +1696,13 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     queryNetworkLogFromBridge(doc, (payload as NetworkLogQuery | undefined) ?? {}),
   'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc),
   'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc),
+  'pageBridge.pickElement': (payload, doc) => {
+    if ((payload as { cancel?: unknown } | undefined)?.cancel === true) {
+      stopPicking?.();
+      return { picked: false };
+    }
+    return pickElement(doc);
+  },
   'pageBridge.highlightCitation': (payload, doc) => {
     const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
     return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);

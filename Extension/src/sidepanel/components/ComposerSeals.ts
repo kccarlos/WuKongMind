@@ -17,7 +17,14 @@ export interface AttachedTab {
   readonly title: string;
 }
 
+export interface PickedElement {
+  readonly label: string;
+  readonly description: string;
+}
+
 export interface ComposerSealsView {
+  setElement(element: PickedElement | null): void;
+  getElement(): PickedElement | null;
   addTab(tab: AttachedTab): void;
   getTabs(): readonly AttachedTab[];
   clearTabs(): void;
@@ -53,6 +60,7 @@ export function mountComposerSeals(row: HTMLElement, callbacks: ComposerSealsCal
   let pageScope = false;
   let config: PublicConfigSnapshot | null = null;
   let tabs: AttachedTab[] = [];
+  let element: PickedElement | null = null;
 
   const usesSelection = (): boolean => words > 0 && !pageScope;
 
@@ -87,6 +95,24 @@ export function mountComposerSeals(row: HTMLElement, callbacks: ComposerSealsCal
         return seal;
       })
     );
+  };
+
+  // The element picked on the page: one removable seal after the tab seals.
+  const renderElement = (): void => {
+    row.querySelector('[data-testid="element-seal"]')?.remove();
+    if (!element) return;
+    const seal = doc.createElement('button');
+    seal.type = 'button';
+    seal.className = 'wk-seal wk-seal-jade wk-composer-seal';
+    seal.setAttribute('data-testid', 'element-seal');
+    seal.textContent = t('sidepanel.composer.elementSeal', { label: element.label.slice(0, 24) });
+    seal.title = t('sidepanel.composer.removeElement', { label: element.label });
+    seal.setAttribute('aria-label', seal.title);
+    seal.addEventListener('click', () => {
+      element = null;
+      renderElement();
+    });
+    (row.querySelector('[data-testid="tab-seal"]:last-of-type') ?? scopeSeal).after(seal);
   };
 
   const render = (): void => {
@@ -127,6 +153,11 @@ export function mountComposerSeals(row: HTMLElement, callbacks: ComposerSealsCal
   render();
 
   return {
+    setElement(next) {
+      element = next;
+      renderElement();
+    },
+    getElement: () => element,
     addTab(tab) {
       if (!tabs.some(other => other.id === tab.id)) {
         tabs = [...tabs, tab];

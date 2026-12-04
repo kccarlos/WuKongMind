@@ -736,6 +736,11 @@
     border-radius: var(--radius-full);
   }
 
+  .wk-composer-mic-btn[aria-pressed="true"] {
+    background-color: var(--gold-wash);
+    color: var(--gold-ink);
+  }
+
   /* Scope and model seals: one row under the input, inside the composer box. */
   .wk-composer-seals {
     flex-basis: 100%;

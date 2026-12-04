@@ -1088,10 +1088,17 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       // The history shows the tab names; the tab text only travels in the request.
       const attachedTabs = composerSeals.getTabs();
       composerSeals.clearTabs();
+      const pickedElement = composerSeals.getElement();
+      composerSeals.setElement(null);
+      void cancelPicking();
       turns.push({
         kind: 'user',
         id: `u-${Date.now()}`,
-        text: [trimmed, ...attachedTabs.map(tab => `@${tab.title.slice(0, 20)}`)].join(' ')
+        text: [
+          trimmed,
+          ...attachedTabs.map(tab => `@${tab.title.slice(0, 20)}`),
+          ...(pickedElement ? [t('sidepanel.composer.elementSeal', { label: pickedElement.label.slice(0, 24) })] : [])
+        ].join(' ')
       });
       if (config && config.flags.sentMessageCount < HINT_SEND_LIMIT) {
         const sentMessageCount = config.flags.sentMessageCount + 1;
@@ -1149,6 +1156,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(pageContext ? { pageContext } : {}),
           ...(composerSeals.usesSelection() ? { scope: 'selection' } : {}),
           ...(attachedTabs.length > 0 ? { attachedTabs: attachedTabs.map(tab => tab.id) } : {}),
+          ...(pickedElement ? { pickedElement: pickedElement.description } : {}),
           ...(voiceContextLines.length > 0 ? { voiceContextLines } : {}),
           ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
         },
@@ -1457,6 +1465,43 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       })();
     },
     onOpenModels: () => openEmbeddedSettings('models')
+  });
+  // Pick an element: the page-bridge outlines what is hovered; the click becomes a seal. Esc, the button or sending cancels.
+  let pickToken = 0;
+  const cancelPicking = async (): Promise<void> => {
+    if (composer.pickButton.getAttribute('aria-pressed') !== 'true') return;
+    pickToken += 1;
+    composer.pickButton.setAttribute('aria-pressed', 'false');
+    const tabId = await getTabId();
+    await sendSidePanelMessage('pickElement', { ...(tabId !== undefined ? { tabId } : {}), cancel: true }, chromeApi);
+  };
+  composer.pickButton.addEventListener(
+    'click',
+    () => {
+      if (composer.pickButton.getAttribute('aria-pressed') === 'true') {
+        void cancelPicking();
+        return;
+      }
+      const mine = ++pickToken;
+      composer.pickButton.setAttribute('aria-pressed', 'true');
+      void (async () => {
+        const tabId = await getTabId();
+        const res = await sendSidePanelMessage<{ picked: boolean; label?: string; description?: string }>(
+          'pickElement',
+          tabId !== undefined ? { tabId } : {},
+          chromeApi
+        );
+        if (mine !== pickToken) return;
+        composer.pickButton.setAttribute('aria-pressed', 'false');
+        if (res.success && res.data?.picked && res.data.label && res.data.description) {
+          composerSeals.setElement({ label: res.data.label, description: res.data.description });
+        }
+      })();
+    },
+    { signal: abortController.signal }
+  );
+  composer.pickButton.ownerDocument.addEventListener('keydown', event => event.key === 'Escape' && void cancelPicking(), {
+    signal: abortController.signal
   });
   // Scope seal: the page's selection, read again when the user comes back to the composer.
   const refreshSelection = async (): Promise<void> => {

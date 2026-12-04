@@ -19,6 +19,7 @@ export interface ComposerView {
   readonly sendButton: HTMLButtonElement;
   readonly stopButton: HTMLButtonElement;
   readonly micButton: HTMLButtonElement;
+  readonly pickButton: HTMLButtonElement;
   readonly seals: HTMLElement;
   setWorking(working: boolean): void;
   setBlocked(blocked: boolean, reason?: string): void;
@@ -65,6 +66,16 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   micButton.setAttribute('data-i18n-attr', 'aria-label:sidepanel.composer.mic;title:sidepanel.composer.mic');
   micButton.appendChild(createIcon('mic', doc, 16));
 
+  const pickButton = doc.createElement('button');
+  pickButton.type = 'button';
+  pickButton.className = 'wk-btn wk-btn-icon wk-composer-mic-btn';
+  pickButton.setAttribute('data-testid', 'pick-element');
+  pickButton.setAttribute('aria-pressed', 'false');
+  pickButton.setAttribute('aria-label', t('sidepanel.composer.pickElement'));
+  pickButton.setAttribute('title', t('sidepanel.composer.pickElement'));
+  pickButton.setAttribute('data-i18n-attr', 'aria-label:sidepanel.composer.pickElement;title:sidepanel.composer.pickElement');
+  pickButton.appendChild(createIcon('crosshair', doc, 16));
+
   const sendButton = doc.createElement('button');
   sendButton.type = 'submit';
   sendButton.className = 'wk-btn wk-btn-primary wk-composer-ring-btn wk-composer-send-btn';
@@ -91,6 +102,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   hint.setAttribute('data-i18n', 'sidepanel.composer.hint');
   hint.textContent = t('sidepanel.composer.hint');
 
+  actions.appendChild(pickButton);
   actions.appendChild(micButton);
   actions.appendChild(sendButton);
   actions.appendChild(stopButton);
@@ -151,6 +163,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
     sendButton.hidden = working;
     sendButton.disabled = blocked || submitLock || working;
     micButton.disabled = blocked;
+    pickButton.disabled = blocked;
   };
 
   const markTrustedSendPointer = (): void => {
@@ -322,6 +335,7 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
     sendButton,
     stopButton,
     micButton,
+    pickButton,
     seals,
     setWorking(nextWorking: boolean) {
       working = nextWorking;

@@ -22,6 +22,7 @@ export type MessageAction =
   | 'getPageContext'
   | 'getPageSelection'
   | 'highlightCitation'
+  | 'pickElement'
   | 'startTask'
   | 'stopTask'
   | 'getTask'
@@ -240,7 +241,8 @@ export type PageBridgeAction =
   | 'pageBridge.networkLog'
   | 'pageBridge.clearNetworkLog'
   | 'pageBridge.goldEdge'
-  | 'pageBridge.highlightCitation';
+  | 'pageBridge.highlightCitation'
+  | 'pageBridge.pickElement';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -253,6 +255,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.networkLog'; payload?: NetworkLogQuery }
   | { action: 'pageBridge.clearNetworkLog'; payload?: undefined }
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
-  | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } };
+  | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
+  | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

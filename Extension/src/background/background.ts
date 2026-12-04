@@ -1227,6 +1227,19 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         return { found: false };
       }
     },
+    pickElement: async request => {
+      const payload = isPlainRecord(request.payload) ? request.payload : {};
+      const tabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
+      try {
+        return await sendPageBridgeMessage<{ picked: boolean; label?: string; description?: string }>(
+          tabId ?? (await resolvePageContext()).tabId ?? -1,
+          { action: 'pageBridge.pickElement', payload: { cancel: payload.cancel === true } },
+          api as ChromeToolsApi | undefined
+        );
+      } catch {
+        return { picked: false };
+      }
+    },
     startTask: async request => {
       const payload = isPlainRecord(request.payload) ? request.payload : {};
       const prompt = requireNonEmptyString(payload, 'prompt');
@@ -1316,6 +1329,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         ? payload.attachedTabs.filter((id): id is number => Number.isInteger(id)).slice(0, 5)
         : [];
       const attached = attachedTabIds.length > 0 ? await readAttachedTabs(attachedTabIds, extractSecretStrings(cfg.secrets)) : undefined;
+      const pickedElement =
+        typeof payload.pickedElement === 'string' && payload.pickedElement.trim()
+          ? `The user picked this element on the page; the request is about it:\n${wrapUntrustedWebContent('page_element', payload.pickedElement.slice(0, 4_000), { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
+          : '';
       const startInput: StartTaskInput = {
         prompt,
         ...(typeof payload.conversationId === 'string' && payload.conversationId.trim()
@@ -1338,12 +1355,13 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         ...(m4Context?.pageToolsSummary ? { pageToolsSummary: m4Context.pageToolsSummary } : {}),
         ...(repairTarget ? { repairTarget: { scriptId: repairTarget.scriptId, scriptName: repairTarget.scriptName } } : {}),
         pageContext: effectivePageContext,
-        ...(selectionText || attached
+        ...(selectionText || attached || pickedElement
           ? {
               attachedContextBlock: [
                 selectionText
                   ? `The user selected this text on the page; the request is about it:\n${wrapUntrustedWebContent('page_selection', selectionText, { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
                   : '',
+                pickedElement,
                 attached?.block ?? ''
               ]
                 .filter(Boolean)
