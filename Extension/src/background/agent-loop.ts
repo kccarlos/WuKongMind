@@ -1937,7 +1937,11 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           exportTurn.tool_results.push({
             callId: call.id,
             name: call.name,
-            arguments: redactUnknownValueForPersistence(call.arguments, secrets, stepCookies) as Record<string, unknown>,
+            arguments: redactUnknownValueForPersistence(
+              JSON.parse(withheldTypeArgs(call, toolResult.summary, JSON.stringify(call.arguments))),
+              secrets,
+              stepCookies
+            ) as Record<string, unknown>,
             ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubbedArgsJson } : {}),
             output: exportToolOutput,
             isError: toolResult.isError,

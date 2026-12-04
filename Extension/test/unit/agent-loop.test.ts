@@ -1517,5 +1517,6 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     expect(result.steps[0]?.argumentsJson).not.toContain('hunter2');
     expect(steps[0]?.arguments).not.toContain('hunter2');
     expect(result.steps[1]?.argumentsJson).toContain('teapots');
+    expect(JSON.stringify(result.exportTrace.turns[0]?.tool_results[0])).not.toContain('hunter2');
   });
 });

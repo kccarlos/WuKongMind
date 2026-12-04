@@ -119,7 +119,13 @@ describe('read_page masks sensitive form values', () => {
       '暗証番号',
       '認証コード',
       '카드 번호',
-      '인증 번호'
+      '인증 번호',
+      'Numero de tarjeta',
+      'numero de carte',
+      'Codigo de seguridad',
+      'Contrasena',
+      '카드번호',
+      '인증번호'
     ]) {
       expect(isSensitiveFieldText(text), text).toBe(true);
     }
