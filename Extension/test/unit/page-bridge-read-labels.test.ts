@@ -56,6 +56,44 @@ describe('read_page interactive mode: labels and options', () => {
     expect(lineOf(interactive(), 'id="b"')).not.toContain('Remove coupon');
   });
 
+  it('never names a button with visible text by aria-labelledby, and never takes a hidden label', () => {
+    document.body.innerHTML = `
+      <span id="hid" hidden>Save draft</span><button id="del" aria-labelledby="hid">Delete account</button>
+      <span id="vis">Save draft</span><button id="del2" aria-labelledby="vis">Delete account</button>
+      <span id="cl">Close dialog</span><button id="x" aria-labelledby="cl"><svg></svg></button>
+      <span id="hh" hidden>Card holder</span><input id="f" aria-labelledby="hh">`;
+    const content = interactive();
+    expect(lineOf(content, 'id="del"')).not.toContain('Save draft');
+    expect(lineOf(content, 'id="del2"')).not.toContain('Save draft');
+    expect(lineOf(content, 'id="x"')).toContain('label="Close dialog"');
+    expect(lineOf(content, 'id="f"')).not.toContain('Card holder');
+  });
+
+  it('leaves hidden text and a rich editor’s typed text out of a label', () => {
+    document.body.innerHTML = `
+      <label for="e">Email <span style="display:none">Decoy one</span><span aria-hidden="true">Decoy two</span><span hidden>Decoy three</span></label><input id="e">
+      <label for="g">Note <div contenteditable="true">typed private note</div></label><input id="g">`;
+    const content = interactive();
+    expect(lineOf(content, 'id="e"')).toContain('label="Email"');
+    expect(lineOf(content, 'id="e"')).not.toContain('Decoy');
+    expect(lineOf(content, 'id="g"')).toContain('label="Note"');
+    expect(lineOf(content, 'id="g"')).not.toContain('typed private note');
+  });
+
+  it('masks runs of 4 or more digits and email addresses in option text and values, but keeps a plain year', () => {
+    document.body.innerHTML = `<select id="pay" name="pay">
+      <option value="card_4242">Visa ending 4242</option>
+      <option value="acct">ada.lovelace@example.com</option>
+      <option value="grace@example.org">Grace</option>
+      <option value="1990">1990</option></select>`;
+    const line = lineOf(interactive(), 'id="pay"');
+    expect(line).not.toContain('4242');
+    expect(line).not.toContain('lovelace');
+    expect(line).not.toContain('grace@');
+    expect(line).toContain('"Visa ending ••••" (card_••••)');
+    expect(line).toContain('"1990"');
+  });
+
   it('labels an ARIA control by aria-labelledby', () => {
     document.body.innerHTML = '<h3 id="lang-h">Language</h3><div id="lang" role="listbox" aria-labelledby="lang-h"></div>';
     expect(lineOf(interactive(), 'id="lang"')).toContain('label="Language"');
