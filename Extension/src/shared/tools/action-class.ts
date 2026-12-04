@@ -175,29 +175,30 @@ function urlStep(text: string): YourStepKind | undefined {
   return PAYMENT_URL.test(text) ? 'payment' : CONSENT_URL.test(text) ? 'permission' : undefined;
 }
 
-// A sensitive field counts only when the code changes the page or reads a value, so checking that a login form exists
-// stays a read. When unsure between write and Your step, the answer is Your step.
+// Fields count when the code changes the page or reads a value; payment and consent words count only when the code
+// writes, so reading a pricing table or a notice stays a read. Calling a permission or prompt API is always acting.
 function codeStep(code: string): YourStepKind | undefined {
   const text = decodeEscapes(code);
-  const changes = classifyCode(code) === 'write' || /\.value\b/.test(text);
+  const writes = classifyCode(code) === 'write';
   const field = STEP_FIELDS.find(([, pattern]) => pattern.test(text))?.[0];
-  if (field && changes) {
+  if (field && (writes || /\.value\b/.test(text))) {
     return field;
   }
-  if (PAY_WORDS.test(text)) {
+  if (writes && PAY_WORDS.test(text)) {
     return 'payment';
   }
-  if (PERMISSION_APIS.test(text) || CONSENT_WORDS.test(text)) {
+  if (PERMISSION_APIS.test(text) || (writes && CONSENT_WORDS.test(text))) {
     return 'permission';
   }
-  return PAGE_PROMPT.test(text) ? 'prompt' : changes ? urlStep(text) : undefined;
+  return PAGE_PROMPT.test(text) ? 'prompt' : writes ? urlStep(text) : undefined;
 }
 
 /**
  * What the user must do themselves for this call, or undefined when it is not a Your step call.
  * shortcut: judged from the tool name and arguments only. Missed: page_tool_call and unknown tools, fields named in
  * ways the text does not show (a variable selector, `form.elements[2]`), payment and consent pages on URLs without a
- * telltale path or host, and a click whose target only the page knows. Upgrade when the action layer (section A)
+ * telltale path or host, a click whose target only the page knows, and payment or consent words in code that shows
+ * no write API (a page helper such as `clickByText('Pay')` reads as a read). Upgrade when the action layer (section A)
  * reports the resolved target element (type, autocomplete, form action, text).
  */
 export function yourStepOf(toolName: string, args: Record<string, unknown>, context: ToolActionContext): YourStepKind | undefined {

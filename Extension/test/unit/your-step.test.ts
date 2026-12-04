@@ -35,17 +35,17 @@ describe('Your step classification', () => {
       'payment'
     ],
     ['cvc field', 'run_js', { code: "document.querySelector('#cvc').value = '123';" }, 'payment'],
-    ['en Pay button', 'run_js', { code: "clickByText('Pay')" }, 'payment'],
-    ['en Buy now', 'run_js', { code: "clickByText('Buy now')" }, 'payment'],
-    ['en Place order', 'run_js', { code: "clickByText('Place order')" }, 'payment'],
-    ['zh-CN 支付', 'run_js', { code: "clickByText('支付')" }, 'payment'],
-    ['zh-CN 购买', 'run_js', { code: "clickByText('购买')" }, 'payment'],
-    ['zh-TW 結帳', 'run_js', { code: "clickByText('結帳')" }, 'payment'],
+    ['en Pay button', 'run_js', { code: "findButton('Pay').click()" }, 'payment'],
+    ['en Buy now', 'run_js', { code: "findButton('Buy now').click()" }, 'payment'],
+    ['en Place order', 'run_js', { code: "findButton('Place order').click()" }, 'payment'],
+    ['zh-CN 支付', 'run_js', { code: "findButton('支付').click()" }, 'payment'],
+    ['zh-CN 购买', 'run_js', { code: "findButton('购买').click()" }, 'payment'],
+    ['zh-TW 結帳', 'run_js', { code: "findButton('結帳').click()" }, 'payment'],
     ['submit a checkout form', 'run_js', { code: 'document.querySelector(\'form[action="/checkout"]\').requestSubmit();' }, 'payment'],
     ['grant a browser permission', 'run_js', { code: 'Notification.requestPermission();' }, 'permission'],
     ['camera access', 'run_js', { code: 'navigator.mediaDevices.getUserMedia({ video: true });' }, 'permission'],
     ['click Authorize on a consent screen', 'run_js', { code: "document.querySelector('#authorize').click();" }, 'permission'],
-    ['zh 授权', 'run_js', { code: "clickByText('授权')" }, 'permission'],
+    ['zh 授权', 'run_js', { code: "findButton('授权').click()" }, 'permission'],
     ['answer a page prompt', 'run_js', { code: "window.prompt = () => 'yes'; button.click();" }, 'prompt'],
     ['call prompt', 'run_js', { code: "return prompt('Name?');" }, 'prompt'],
     ['navigate to checkout', 'navigate', { url: 'https://shop.example.com/checkout' }, 'payment'],
@@ -70,6 +70,16 @@ describe('Your step classification', () => {
     ['read a page', 'read_page', { mode: 'text' }, 'read'],
     ['navigate to an article', 'navigate', { url: 'https://example.com/payload/notes' }, 'read'],
     ['GET a billing page stays a read', 'http_request', { url: 'https://shop.example.com/pay/history' }, 'read'],
+    ['read text that mentions pay', 'run_js', { code: "return document.body.innerText.includes('pay');" }, 'read'],
+    [
+      'read a pricing table',
+      'run_js',
+      { code: "return [...document.querySelectorAll('.plan')].map(p => p.textContent + ' Buy');" },
+      'read'
+    ],
+    ['read a checkout link', 'run_js', { code: "return document.querySelector('a[href*=checkout]')?.href;" }, 'read'],
+    ['read an Authorize label', 'run_js', { code: "return document.querySelector('#authorize').textContent;" }, 'read'],
+    ['read a 授权 notice', 'run_js', { code: "return document.body.innerText.includes('授权');" }, 'read'],
     ['words inside longer words', 'run_js', { code: 'return document.querySelectorAll(".payload, .buyer-note").length;' }, 'read']
   ];
 
