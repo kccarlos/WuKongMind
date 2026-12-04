@@ -292,6 +292,14 @@ describe('type classification on the form’s destination', () => {
     'https://bank.example.com/verify',
     'https://shop.example.com/login',
     'https://shop.example.com/sign-in#form',
+    'https://shop.example.com/security-code',
+    'https://shop.example.com/cvv2',
+    'https://bank.example.com/pin1/check',
+    'https://bank.example.com/otp2',
+    'https://bank.example.com/two-factor',
+    'https://bank.example.com/two_factor/sms',
+    'https://bank.example.com/2-step',
+    'https://bank.example.com/auth/challenge',
     '/session/signin'
   ])('a field in a form posting to %s is the user’s step', action => {
     const target = `input text f ${action}`;
@@ -315,7 +323,12 @@ describe('type classification on the form’s destination', () => {
     'https://shop.example.com/account/search',
     'https://shop.example.com/pinned/notes',
     'https://shop.example.com/verifyd/x',
-    'https://shop.example.com/products/otpauth-guide'
+    'https://shop.example.com/products/otpauth-guide',
+    'https://login.example.com/search',
+    '/search?next=/login',
+    'https://shop.example.com/pinterest',
+    'https://shop.example.com/cards-games',
+    'https://shop.example.com/sign-up-newsletter'
   ])('a field in a form posting to %s stays a write', action => {
     const target = `input search q Search ${action}`;
     expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('write');

@@ -70,9 +70,12 @@ const SENSITIVE_FIELD = new RegExp(
 
 // URLs in a target: tokens starting with a scheme or a slash (Password/PIN is a label, not a URL).
 const URL_TOKEN = /(?<!\S)(?:[a-z][\w+.-]*:\/\/|\/)\S*/gi;
-// URL path segments of forms that take a password, a code or a card: sign-in, verification and card pages.
+// URL path segments of forms that take a password, a code or a card: sign-in, verification and card pages. Judged on the
+// path alone: the host (login.example.com) and the query (?next=/login) say nothing about this form.
 const PRIVATE_PATH =
-  /(^|[/._-])(otp|totp|2fa|mfa|pin|passcode|password|passwd|verify|verification|cvv|cvc|card|log-?in|sign-?in|sign_in)([/._?#-]|$)/i;
+  /(^|[/._-])(otp|totp|2fa|mfa|pin|passcode|password|passwd|verify|verification|security-?code|two[-_]?factor|2-?step|challenge|cvv|cvc|card|log-?in|sign-?in|sign_in)\d*([/._-]|$)/i;
+const urlPath = (url: string): string =>
+  /^[a-z][\w+.-]*:\/\//i.test(url) && URL.canParse(url) ? new URL(url).pathname : (url.split(/[?#]/)[0] ?? '');
 
 /** Put ahead of type's target when the page bridge judges the field, or with submit a field of its form, private. */
 export const PRIVATE_FIELD_MARK = '[private field]';
@@ -427,8 +430,8 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     const isPrivate =
       target.includes(PRIVATE_FIELD_MARK)
       || isSensitiveFieldText(target.replace(URL_TOKEN, ' '))
-      || urls.some(url => PRIVATE_PATH.test(url));
-    const signIn = urls.some(url => LOGIN_URL.test(url)) ? 'password' : 'private';
+      || urls.some(url => PRIVATE_PATH.test(urlPath(url)));
+    const signIn = urls.some(url => LOGIN_URL.test(urlPath(url))) ? 'password' : 'private';
     const field = isPrivate ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? signIn) : undefined;
     const submit = args.submit === true ? triggerStep(target) : undefined;
     return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);

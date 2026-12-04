@@ -2103,9 +2103,6 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
       'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
     );
   }
-  const watch = watchTyping(doc);
-  outlineTarget(el, doc);
-  (el as HTMLElement).focus?.({ preventScroll: true });
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
   // A person cannot type past maxLength but the value setter can, so the text is cut there (never inside a surrogate
@@ -2118,6 +2115,10 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
       `Typing not sent: the field takes no more characters (maxLength ${field.maxLength}). Nothing was typed.`
     );
   }
+  // Watching starts only once the call will type, so a refused call leaves no observer behind.
+  const watch = watchTyping(doc);
+  outlineTarget(el, doc);
+  (el as HTMLElement).focus?.({ preventScroll: true });
   // Editors add their own spacing and line breaks, so editable text is compared without whitespace.
   const norm = (value: string): string => (field ? value : value.replace(/\s+/g, ''));
   const expected = request.clear ? typed : current() + typed;

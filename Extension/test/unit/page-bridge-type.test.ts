@@ -148,6 +148,16 @@ describe('type on a ref', () => {
     });
   });
 
+  it('leaves no page observer running when a full field refuses the text', async () => {
+    document.body.innerHTML = '<input id="z" name="z" maxlength="0">';
+    const { el: _el, ...prepared } = await prepare('#z');
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const res = await send('pageBridge.type', { ...prepared, text: 'c' });
+    expect(res).toMatchObject({ success: false, code: 'NOT_ENABLED' });
+    expect(disconnect.mock.calls.length).toBeGreaterThanOrEqual(observe.mock.calls.length);
+  });
+
   it('types nothing into a field with no room left and says so as an error, so the text counts as not typed', async () => {
     document.body.innerHTML = '<input id="z" name="z" maxlength="0"><input id="full" name="full" maxlength="2" value="ab">';
     for (const id of ['#z', '#full']) {

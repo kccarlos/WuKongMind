@@ -692,14 +692,14 @@ function buildStateDigest(pageContext: PageContext, secrets?: readonly string[],
 }
 
 // A type call that typed nothing (handed over, declined, refused) keeps only its text's length in records and the audit.
-// Without a string text (the arguments did not parse), the raw JSON may still hold it: only the parsed arguments are kept.
+// Without a string text (unparsed, or not a string), the raw JSON is dropped and any text withheld.
 function withheldTypeArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
   const text = call.arguments.text;
   if (call.name !== 'type') {
     return json;
   }
   if (typeof text !== 'string') {
-    return stableSerializeToolValue(call.arguments);
+    return stableSerializeToolValue('text' in call.arguments ? { ...call.arguments, text: '[withheld]' } : call.arguments);
   }
   return !summary.startsWith('Typed') ? stableSerializeToolValue({ ...call.arguments, text: `[withheld: ${text.length} chars]` }) : json;
 }

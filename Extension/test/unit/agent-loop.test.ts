@@ -1622,6 +1622,10 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
             type: 'tool_call' as const,
             call: { id: 'call_bad', name: 'type', arguments: {}, rawArgumentsJson: '{"text":"hunter2",' }
           };
+          yield {
+            type: 'tool_call' as const,
+            call: { id: 'call_arr', name: 'type', arguments: { text: ['hunter3'] }, rawArgumentsJson: '{"text":["hunter3"]}' }
+          };
           yield { type: 'done' as const };
         }
       } as unknown as ProviderRegistry,
@@ -1635,6 +1639,8 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     });
     expect(JSON.stringify(result.exportTrace.turns)).not.toContain('hunter2');
     expect(JSON.stringify(result.steps)).not.toContain('hunter2');
+    expect(JSON.stringify(result.exportTrace.turns)).not.toContain('hunter3');
+    expect(JSON.stringify(result.steps)).not.toContain('hunter3');
   });
 
   it('withholds the text of type calls skipped at the step limit from the export', async () => {
