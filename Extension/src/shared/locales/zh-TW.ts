@@ -405,6 +405,18 @@ export const zhTW = {
   'settings.sites.learnedSites': '已學習的網站',
   'settings.sites.noLearnedSites': '尚無已學習的網站。',
   'settings.sites.forget': '忘記',
+  'settings.sites.rules': '依網站設定代理規則',
+  'settings.sites.rulesHint': '允許：變更直接進行，不再詢問。詢問：變更前一律先詢問。封鎖：代理不讀取也不操作該網站。',
+  'settings.sites.ruleHost': '網站，例如 example.com',
+  'settings.sites.ruleFor': '規則：',
+  'settings.sites.ruleAdd': '新增',
+  'settings.sites.ruleRemove': '移除',
+  'settings.sites.ruleInvalid': '請輸入網站名稱，例如 example.com。',
+  'settings.sites.ruleSaveFailed': '規則未儲存。請移除一條規則後再試。',
+  'settings.sites.noRules': '尚無網站規則。所有網站都跟隨模式。',
+  'siteRule.allow': '允許',
+  'siteRule.ask': '詢問',
+  'siteRule.block': '封鎖',
 
   // Settings — Audit Log
   'settings.audit.filterAll': '全部事件',

@@ -1,12 +1,15 @@
 // Section 6: Sites & Permissions (`id="section-sites"`, `data-section="sites"`).
-// Covers synchronous MV3 all-sites permission toggle, reactive granted origins list with inline Revoke,
-// watched topics list (Check now + Unfollow), and learned site states (Forget).
+// Covers synchronous MV3 all-sites permission toggle, agent rules by site (Allow / Ask / Block), reactive granted
+// origins list with inline Revoke, watched topics list (Check now + Unfollow), and learned site states (Forget).
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
 import { listGrantedSiteOrigins, OPTIONAL_HOST_PATTERNS, revokeHostPermission } from '@/shared/permissions';
-import type { PublicConfigSnapshot, SiteToolState, WatchedTopic } from '@/shared/types';
+import { siteRuleKey } from '@/shared/tools/action-class';
+import type { PublicConfigSnapshot, SiteRule, SiteToolState, WatchedTopic } from '@/shared/types';
 import type { SettingsContext, SettingsSectionHandle } from '../types';
+
+const SITE_RULES: readonly SiteRule[] = ['allow', 'ask', 'block'];
 
 export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle {
   const { doc } = ctx;
@@ -51,6 +54,50 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
   sitesAlert.hidden = true;
   section.appendChild(sitesAlert);
 
+  // Agent rules by site, enforced in the tool registry before every tool call.
+  const rulesFieldset = doc.createElement('fieldset');
+  rulesFieldset.className = 'wk-settings-fieldset';
+  rulesFieldset.setAttribute('data-testid', 'site-rules');
+  const rulesLegend = doc.createElement('legend');
+  rulesLegend.className = 'wk-settings-legend';
+  const rulesHint = doc.createElement('p');
+  rulesHint.className = 'wk-field-hint';
+  const rulesList = doc.createElement('ul');
+  rulesList.className = 'wk-list';
+  const makeRuleSelect = (value: SiteRule): HTMLSelectElement => {
+    const select = doc.createElement('select');
+    select.className = 'wk-select';
+    for (const rule of SITE_RULES) {
+      const option = doc.createElement('option');
+      option.value = rule;
+      option.textContent = t(`siteRule.${rule}`);
+      select.appendChild(option);
+    }
+    select.value = value;
+    return select;
+  };
+  const addRow = doc.createElement('div');
+  addRow.className = 'wk-input-row';
+  const addInput = doc.createElement('input');
+  addInput.type = 'text';
+  addInput.className = 'wk-input';
+  addInput.name = 'siteRuleHost';
+  addInput.autocomplete = 'off';
+  addInput.spellcheck = false;
+  addInput.placeholder = 'example.com';
+  const addSelect = makeRuleSelect('block');
+  const addBtn = doc.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'wk-btn wk-btn-secondary';
+  addBtn.setAttribute('data-testid', 'site-rule-add');
+  addRow.append(addInput, addSelect, addBtn);
+  const rulesAlert = doc.createElement('p');
+  rulesAlert.className = 'wk-field-error';
+  rulesAlert.setAttribute('role', 'alert');
+  rulesAlert.hidden = true;
+  rulesFieldset.append(rulesLegend, rulesHint, rulesList, addRow, rulesAlert);
+  section.appendChild(rulesFieldset);
+
   // Granted origins list
   const originsFieldset = doc.createElement('fieldset');
   originsFieldset.className = 'wk-settings-fieldset';
@@ -84,6 +131,79 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
   let grantedOrigins: string[] = [];
   let watchedTopics: WatchedTopic[] = [];
   let learnedSites: SiteToolState[] = [];
+
+  const showRulesAlert = (message: string): void => {
+    rulesAlert.textContent = message;
+    rulesAlert.hidden = !message;
+    if (message) {
+      ctx.announceAlert(message);
+    }
+  };
+
+  const saveRules = async (siteRules: Record<string, SiteRule>): Promise<boolean> => {
+    const res = await ctx.sendMessage<PublicConfigSnapshot>('updateSyncConfig', { safety: { siteRules } });
+    if (res.success && res.data) {
+      ctx.setConfig(res.data);
+    }
+    showRulesAlert(res.success ? '' : t('settings.sites.ruleSaveFailed'));
+    renderRules();
+    return res.success;
+  };
+
+  const renderRules = (): void => {
+    const current = ctx.getConfig().safety.siteRules ?? {};
+    const rows = Object.entries(current).map(([site, rule]) => {
+      const li = doc.createElement('li');
+      li.className = 'wk-list-row';
+      li.setAttribute('data-testid', 'site-rule-row');
+      const top = doc.createElement('div');
+      top.className = 'wk-list-row-top';
+      const title = doc.createElement('span');
+      title.className = 'wk-list-row-title wk-type-code';
+      title.textContent = site;
+      const actions = doc.createElement('div');
+      actions.className = 'wk-actions-row';
+      const select = makeRuleSelect(rule);
+      select.setAttribute('aria-label', `${t('settings.sites.ruleFor')} ${site}`);
+      select.addEventListener('change', () => {
+        void saveRules({ ...current, [site]: select.value as SiteRule });
+      });
+      const removeBtn = doc.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'wk-btn wk-btn-danger wk-btn-sm';
+      removeBtn.setAttribute('aria-label', `${t('settings.sites.ruleRemove')} ${site}`);
+      removeBtn.textContent = t('settings.sites.ruleRemove');
+      removeBtn.addEventListener('click', () => {
+        const { [site]: _removed, ...rest } = current;
+        void saveRules(rest);
+      });
+      actions.append(select, removeBtn);
+      top.append(title, actions);
+      li.appendChild(top);
+      return li;
+    });
+    if (rows.length === 0) {
+      const li = doc.createElement('li');
+      li.className = 'wk-field-hint';
+      li.textContent = t('settings.sites.noRules');
+      rows.push(li);
+    }
+    rulesList.replaceChildren(...rows);
+  };
+
+  addBtn.addEventListener('click', () => {
+    const site = siteRuleKey(addInput.value);
+    addInput.setAttribute('aria-invalid', String(!site));
+    if (!site) {
+      showRulesAlert(t('settings.sites.ruleInvalid'));
+      return;
+    }
+    void (async () => {
+      if (await saveRules({ ...(ctx.getConfig().safety.siteRules ?? {}), [site]: addSelect.value as SiteRule })) {
+        addInput.value = '';
+      }
+    })();
+  });
 
   const renderOrigins = (): void => {
     const frag = doc.createDocumentFragment();
@@ -326,6 +446,15 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
     originsLegend.textContent = t('settings.sites.grantedOrigins');
     watchedLegend.textContent = t('settings.sites.watchedTopics');
     learnedLegend.textContent = t('settings.sites.learnedSites');
+    rulesLegend.textContent = t('settings.sites.rules');
+    rulesHint.textContent = t('settings.sites.rulesHint');
+    addInput.setAttribute('aria-label', t('settings.sites.ruleHost'));
+    addSelect.setAttribute('aria-label', t('settings.sites.ruleFor'));
+    for (const option of addSelect.querySelectorAll('option')) {
+      option.textContent = t(`siteRule.${option.value}`);
+    }
+    addBtn.textContent = t('settings.sites.ruleAdd');
+    renderRules();
     if (!sitesAlert.hidden) {
       sitesAlert.textContent = t('settings.sites.allSitesDenied');
     }
@@ -336,6 +465,7 @@ export function createSitesSection(ctx: SettingsContext): SettingsSectionHandle 
 
   const hydrate = async (config: PublicConfigSnapshot): Promise<void> => {
     allSitesSwitch.checked = config.flags.allSitesGranted;
+    renderRules();
     await Promise.all([refreshOrigins(), refreshWatched(), refreshLearnedSites()]);
   };
 

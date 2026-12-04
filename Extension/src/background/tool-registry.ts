@@ -15,7 +15,7 @@ import {
   formatGroupedInteger,
   prefixSummaryWithPageFeedback
 } from '@/shared/tools/page-feedback';
-import { classifyToolAction, type ToolActionClass } from '@/shared/tools/action-class';
+import { classifyToolAction, siteKeysOfToolCall, siteRuleKey, strictestSiteRule, type ToolActionClass } from '@/shared/tools/action-class';
 import { validateToolArguments } from '@/shared/tools/schema-validator';
 import {
   CANONICAL_TOOL_ORDER,
@@ -44,6 +44,7 @@ import type {
   PageStateSnapshot,
   ProviderId,
   ReadTopicArgs,
+  SiteRule,
   SearchForumArgs,
   SiteToolSlot,
   TaskLimitsSnapshot,
@@ -143,23 +144,55 @@ export interface ToolExecutionContext {
 }
 
 export type ToolWriteDecision = 'go' | 'ask';
+export type ToolDecision = ToolWriteDecision | 'block';
+
+/** The site rule that applies to a call, and whether the call stays on the page's own site with nothing read beyond it. */
+export interface ToolSiteContext {
+  readonly rule?: SiteRule;
+  readonly staysOnPage: boolean;
+}
 
 /**
- * The one decision point for whether a tool call goes ahead or asks first. Reads only the task's settings snapshot,
- * never tool arguments or page text. B2 adds per-site Allow/Ask/Block rules here; B3 adds the 'yourStep' class.
+ * The one decision point for whether a tool call goes ahead, asks first or is refused. Reads only the task's settings
+ * snapshot and the sites the call touches, never page text. Block refuses reads too. Allow skips the card only when
+ * every site the call touches is Allowed, it stays on the page's site and the task has read nothing from another site
+ * or tab, so data never goes to a different site unasked. B3 adds the 'yourStep' class.
  */
 export function decideToolAction(
   toolName: string,
   actionClass: ToolActionClass,
-  limits: Pick<TaskLimitsSnapshot, 'agentMode' | 'agentSaveScriptsWithoutAsking'>
-): ToolWriteDecision {
+  limits: Pick<TaskLimitsSnapshot, 'agentMode' | 'agentSaveScriptsWithoutAsking'>,
+  site: ToolSiteContext = { staysOnPage: false }
+): ToolDecision {
+  if (site.rule === 'block') {
+    return 'block';
+  }
   if (actionClass === 'read') {
+    return 'go';
+  }
+  if (site.rule === 'ask') {
+    return 'ask';
+  }
+  if (site.rule === 'allow' && site.staysOnPage) {
     return 'go';
   }
   if (toolName === 'script_save' || toolName === 'script_update') {
     return limits.agentSaveScriptsWithoutAsking ? 'go' : 'ask';
   }
   return limits.agentMode === 'auto' ? 'go' : 'ask';
+}
+
+/** The plain-language refusal the model sees for a call that touches a blocked site. */
+export function siteBlockedMessage(site: string): string {
+  return `Error: The user has blocked the agent on ${site} in WukongMind (Settings > Sites). Do not read or act on this site; tell the user if the task needs it.`;
+}
+
+async function chromeTabUrl(tabId: number): Promise<string | undefined> {
+  try {
+    return (await chrome.tabs.get(tabId)).url;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface ToolHandlerOutput {
@@ -267,6 +300,8 @@ export interface DispatchedToolResult {
 export interface ToolRegistryOptions {
   canonicalOrder?: readonly string[];
   now?: () => number;
+  /** Live URL of a tab, for site rules (defaults to chrome.tabs.get). */
+  tabUrl?: (tabId: number) => Promise<string | undefined>;
 }
 
 function sanitizePathSegment(raw: string): string {
@@ -382,12 +417,45 @@ export class ToolRegistry {
   private readonly handlers = new Map<string, ToolHandler>();
   private readonly canonicalOrder: readonly string[];
   private readonly now: () => number;
+  private readonly tabUrl: (tabId: number) => Promise<string | undefined>;
   private learnedSlots?: LearnedSlotDelegate;
   private tts?: TtsDelegate;
 
   constructor(options: ToolRegistryOptions = {}) {
     this.canonicalOrder = options.canonicalOrder ?? CANONICAL_TOOL_ORDER;
     this.now = options.now ?? (() => Date.now());
+    this.tabUrl = options.tabUrl ?? chromeTabUrl;
+  }
+
+  /** The site rule for a call: the page (as the task knows it and as the tab is now), URL arguments and a named tab. */
+  private async siteContextFor(
+    call: ToolCall,
+    args: Record<string, unknown>,
+    ctx: ToolExecutionContext,
+    readBeyond: boolean
+  ): Promise<ToolSiteContext & { readonly blockedSite?: string }> {
+    const rules = ctx.limits.siteRules ?? {};
+    if (Object.keys(rules).length === 0) {
+      return { staysOnPage: false };
+    }
+    const pageUrls = [ctx.pageContext.url];
+    if (ctx.tabId !== undefined) {
+      pageUrls.push((await this.tabUrl(ctx.tabId)) ?? '');
+    }
+    const sites = siteKeysOfToolCall(call.name, args, pageUrls);
+    const namedTab = call.name === 'tabs' && typeof args.tab_id === 'string' ? Number(args.tab_id) : Number.NaN;
+    if (Number.isSafeInteger(namedTab)) {
+      const tabSite = siteRuleKey((await this.tabUrl(namedTab)) ?? '');
+      if (tabSite) {
+        sites.push(tabSite);
+      }
+    }
+    const pageSite = siteRuleKey(ctx.pageContext.url);
+    return {
+      rule: strictestSiteRule(sites, rules),
+      staysOnPage: !readBeyond && Boolean(pageSite) && sites.length > 0 && sites.every(site => site === pageSite),
+      blockedSite: sites.find(site => rules[site] === 'block')
+    };
   }
 
   register(handler: ToolHandler): void {
@@ -576,14 +644,18 @@ export class ToolRegistry {
       return errorResult(errorText, `Invalid arguments for ${call.name}`);
     }
 
-    const writeDecision = decideToolAction(
+    const readBeyond = ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: ctx.pageContext.url }) === true;
+    const site = await this.siteContextFor(call, validation.value, ctx, readBeyond);
+    const decision = decideToolAction(
       call.name,
-      classifyToolAction(call.name, validation.value, {
-        pageUrl: ctx.pageContext.url,
-        readBeyondPage: ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: ctx.pageContext.url }) === true
-      }),
-      ctx.limits
+      classifyToolAction(call.name, validation.value, { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond }),
+      ctx.limits,
+      site
     );
+    if (decision === 'block') {
+      return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
+    }
+    const writeDecision: ToolWriteDecision = decision;
     if (writeDecision === 'ask' && !handler.ownsWriteConfirmation) {
       const argumentsPreview = redactSecrets(JSON.stringify(validation.value), secrets, { scrubPatterns: true }).slice(0, 500);
       const allowed = await ctx.askConfirmation({

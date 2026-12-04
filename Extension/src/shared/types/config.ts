@@ -59,8 +59,12 @@ export interface SyncRolesConfig {
 /** Ask: changes (the 'write' action class) ask first. Auto: the agent acts on its own. */
 export type AgentMode = 'ask' | 'auto';
 
+/** Per-site rule, keyed by registrable domain. Allow: changes on the site go ahead. Ask: they ask first. Block: no access. */
+export type SiteRule = 'allow' | 'ask' | 'block';
+
 export interface SyncSafetyConfig {
   agentMode: AgentMode;
+  siteRules: Record<string, SiteRule>;
   agentSaveScriptsWithoutAsking: boolean;
   agentShareCookieValues: boolean;
   agentPageToolsEnabled: boolean;
@@ -193,6 +197,7 @@ export const DEFAULT_SYNC_ROLES_CONFIG: Readonly<SyncRolesConfig> = Object.freez
 
 export const DEFAULT_SYNC_SAFETY_CONFIG: Readonly<SyncSafetyConfig> = Object.freeze({
   agentMode: 'ask',
+  siteRules: Object.freeze({}) as Record<string, SiteRule>,
   agentSaveScriptsWithoutAsking: false,
   agentShareCookieValues: false,
   agentPageToolsEnabled: true,

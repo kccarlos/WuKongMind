@@ -1,7 +1,7 @@
 // BrowserAgent loop, tool definitions, trusted ToolNote brand, PageFeedback, and task records.
 
 import type { AgentRunStatus } from '../design/ring-state';
-import type { AgentMode } from './config';
+import type { AgentMode, SiteRule } from './config';
 import type { AIMessage, AIWireExchange, ProviderId } from './providers';
 import type { ForumShape, SiteId } from './sites';
 
@@ -193,6 +193,8 @@ export interface TaskLimitsSnapshot {
   forumContextLimit: number;
   summaryBatchLimit: number;
   agentMode: AgentMode;
+  /** Missing in tasks stored before site rules. */
+  siteRules?: Record<string, SiteRule>;
   agentSaveScriptsWithoutAsking: boolean;
   agentShareCookieValues: boolean;
   agentPageToolsEnabled: boolean;

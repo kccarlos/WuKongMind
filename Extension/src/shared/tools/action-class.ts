@@ -3,6 +3,7 @@
 // Layer: shared (zero DOM globals, zero chrome.* calls).
 
 import { registrableDomainOf } from '@/shared/public-suffix';
+import type { SiteRule } from '@/shared/types';
 
 /** B3 adds 'yourStep' (payment, password and one-time-code fields, permission prompts): handed over in both modes. */
 export type ToolActionClass = 'read' | 'write';
@@ -117,4 +118,58 @@ export function classifyToolAction(toolName: string, args: Record<string, unknow
   }
   // script_save, script_update, script_delete, notify, page_tool_call (page claims are unverified), unknown tools.
   return 'write';
+}
+
+// Tools that never read or act on the current page: the sites they touch come from their arguments only.
+const PAGE_FREE_TOOLS = new Set([
+  'file_read',
+  'file_write',
+  'file_list',
+  'notify',
+  'script_list',
+  'script_read',
+  'script_save',
+  'script_update',
+  'script_delete',
+  'navigate',
+  'tabs',
+  'http_request',
+  'cookies_get'
+]);
+
+/** The key site rules use: the registrable domain of a URL or bare host, or '' when there is none. */
+export function siteRuleKey(urlOrHost: string): string {
+  const raw = urlOrHost.trim().replace(/^\.+/, '');
+  try {
+    const site = registrableDomainOf(new URL(raw.includes('://') ? raw : `http://${raw}`).hostname);
+    return /^[a-z0-9.:-]+$/.test(site) ? site : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Sites a tool call reads or acts on, apart from another tab named by `tab_id` (the registry resolves that one). */
+export function siteKeysOfToolCall(toolName: string, args: Record<string, unknown>, pageUrls: readonly string[]): string[] {
+  const urls = PAGE_FREE_TOOLS.has(toolName) ? [] : [...pageUrls];
+  for (const value of [args.url, toolName === 'cookies_get' ? args.domain : undefined]) {
+    if (typeof value === 'string') {
+      urls.push(value);
+    }
+  }
+  return [...new Set(urls.map(siteRuleKey).filter(Boolean))];
+}
+
+const RULE_STRICTNESS: Record<SiteRule | 'none', number> = { allow: 0, none: 1, ask: 2, block: 3 };
+
+/** The strictest rule over `sites`: Allow only when every site is Allowed; undefined when none applies. */
+export function strictestSiteRule(sites: readonly string[], rules: Readonly<Record<string, SiteRule>> = {}): SiteRule | undefined {
+  let strictest: SiteRule | 'none' | undefined;
+  for (const site of sites) {
+    const rule = Object.hasOwn(rules, site) ? rules[site] : undefined;
+    const candidate = rule ?? 'none';
+    if (strictest === undefined || RULE_STRICTNESS[candidate] > RULE_STRICTNESS[strictest]) {
+      strictest = candidate;
+    }
+  }
+  return strictest === 'none' ? undefined : strictest;
 }

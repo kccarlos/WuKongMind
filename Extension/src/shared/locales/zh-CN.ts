@@ -405,6 +405,18 @@ export const zhCN = {
   'settings.sites.learnedSites': '已学习的网站',
   'settings.sites.noLearnedSites': '暂无已学习的网站。',
   'settings.sites.forget': '忘记',
+  'settings.sites.rules': '按网站设置代理规则',
+  'settings.sites.rulesHint': '允许：更改直接进行，不再询问。询问：更改前总是先询问。阻止：代理不读取也不操作该网站。',
+  'settings.sites.ruleHost': '网站，例如 example.com',
+  'settings.sites.ruleFor': '规则：',
+  'settings.sites.ruleAdd': '添加',
+  'settings.sites.ruleRemove': '移除',
+  'settings.sites.ruleInvalid': '请输入网站名称，例如 example.com。',
+  'settings.sites.ruleSaveFailed': '规则未保存。请移除一条规则后重试。',
+  'settings.sites.noRules': '还没有网站规则。所有网站都跟随模式。',
+  'siteRule.allow': '允许',
+  'siteRule.ask': '询问',
+  'siteRule.block': '阻止',
 
   // Settings — Audit Log
   'settings.audit.filterAll': '全部事件',

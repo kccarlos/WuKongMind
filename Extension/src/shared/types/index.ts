@@ -57,6 +57,7 @@ export type {
   PublicConfigSnapshot,
   PublicProviderStatus,
   SessionStorageKey,
+  SiteRule,
   SupportedLocale,
   SyncGeneralConfig,
   SyncRolesConfig,
