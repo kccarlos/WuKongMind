@@ -76,7 +76,7 @@ test.describe('F27 — @ picks other tabs as context', () => {
       // Reopening the conversation from History shows the same: seal names, no raw tab block.
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       await ui.historyBtn.click();
-      await sp.getByRole('tab', { name: /conversations/i }).click();
+      await sp.getByTestId('activity-tab-tasks').click();
       await sp.locator('.wk-history-open-btn').first().click();
       const reopened = sp.locator('.wk-user-bubble').first();
       await expect(reopened).toContainText('@WukongMind Mock');

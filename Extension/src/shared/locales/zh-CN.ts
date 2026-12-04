@@ -79,6 +79,9 @@ export const zhCN = {
   'sidepanel.commandMenu.label': '命令',
   'sidepanel.tabMenu.label': '已打开的标签页',
   'sidepanel.composer.removeTab': '从请求中移除 {title}',
+  'sidepanel.composer.pickElement': '选取页面上的元素',
+  'sidepanel.composer.removeElement': '从请求中移除 {label}',
+  'sidepanel.composer.elementSeal': '元素：{label}',
   'sidepanel.composer.emptyHint': '输入问题或选择建议即可开始。',
   'sidepanel.composer.termsBanner': '向 WukongMind 提问前，请先同意使用条款第 1 版。',
   'sidepanel.composer.termsAction': '同意使用条款',
@@ -208,6 +211,8 @@ export const zhCN = {
   'sidepanel.thisPage.hostNotGranted': '尚未授予 {host} 的网站访问权限。',
   'sidepanel.thisPage.grantHost': '允许访问',
   'sidepanel.thisPage.revokeHost': '移除访问权限',
+  'sidepanel.thisPage.siteRule': '代理在此网站',
+  'sidepanel.thisPage.siteRuleDefault': '跟随模式',
   'sidepanel.thisPage.developerSection': '开发者',
   'sidepanel.thisPage.siteInspector': '网站检查器',
 

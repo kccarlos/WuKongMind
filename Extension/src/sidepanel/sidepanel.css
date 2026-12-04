@@ -819,6 +819,11 @@
     border-radius: var(--radius-full);
   }
 
+  .wk-composer-mic-btn[aria-pressed="true"] {
+    background-color: var(--gold-wash);
+    color: var(--gold-ink);
+  }
+
   /* Scope and model seals: one row under the input, inside the composer box. */
   .wk-composer-seals {
     flex-basis: 100%;
@@ -1046,6 +1051,16 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+  }
+
+  .wk-popover-select {
+    min-block-size: var(--control-height-compact);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-md);
+    border: var(--hairline-width) solid var(--border-strong);
+    background-color: var(--surface);
+    color: var(--ink);
+    font-size: var(--type-footnote-size);
   }
 
   .wk-popover-script-list {

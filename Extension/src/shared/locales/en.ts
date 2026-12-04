@@ -87,6 +87,9 @@ export const en = {
   'sidepanel.commandMenu.label': 'Commands',
   'sidepanel.tabMenu.label': 'Open tabs',
   'sidepanel.composer.removeTab': 'Remove {title} from the request',
+  'sidepanel.composer.pickElement': 'Pick an element on the page',
+  'sidepanel.composer.removeElement': 'Remove {label} from the request',
+  'sidepanel.composer.elementSeal': 'Element: {label}',
   'sidepanel.composer.emptyHint': 'Type a question or pick a suggestion to begin.',
   'sidepanel.composer.termsBanner': 'Accept Terms of Use v1 before asking WukongMind.',
   'sidepanel.composer.termsAction': 'Accept Terms of Use',
@@ -216,6 +219,8 @@ export const en = {
   'sidepanel.thisPage.hostNotGranted': 'Site access not granted for {host}.',
   'sidepanel.thisPage.grantHost': 'Allow access',
   'sidepanel.thisPage.revokeHost': 'Remove access',
+  'sidepanel.thisPage.siteRule': 'Agent on this site',
+  'sidepanel.thisPage.siteRuleDefault': 'Follow the mode',
   'sidepanel.thisPage.developerSection': 'Developer',
   'sidepanel.thisPage.siteInspector': 'Site Inspector',
 
