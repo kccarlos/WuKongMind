@@ -367,7 +367,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     }
   });
 
-  it('registers exact 34 text tools, 14 voice tools, 42 total handlers, learned-slot & TTS delegates, and exploration-cap wrappers', async () => {
+  it('registers exact 35 text tools, 14 voice tools, 43 total handlers, learned-slot & TTS delegates, and exploration-cap wrappers', async () => {
     const env = createWiredFakeChrome();
     const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
     const broadcasts: BroadcastEvent[] = [];
@@ -401,14 +401,14 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       await db.close();
     });
 
-    // 1. Exact tool counts & names: 34 text, 14 voice (6 both + 8 voice-only), 42 total.
+    // 1. Exact tool counts & names: 35 text, 14 voice (6 both + 8 voice-only), 43 total.
     const textHandlers = controller.toolRegistry.listHandlers('text');
     const voiceHandlers = controller.toolRegistry.listHandlers('voice');
     const allHandlers = controller.toolRegistry.listHandlers();
 
-    expect(textHandlers).toHaveLength(34);
+    expect(textHandlers).toHaveLength(35);
     expect(voiceHandlers).toHaveLength(14);
-    expect(allHandlers).toHaveLength(42);
+    expect(allHandlers).toHaveLength(43);
 
     const textNames = textHandlers.map(h => h.name);
     expect(textNames).toEqual(expect.arrayContaining([...CANONICAL_TOOL_ORDER]));
@@ -419,13 +419,13 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(voiceHandlers.filter(h => h.surface === 'both').map(h => h.name)).toEqual(expect.arrayContaining([...SHARED_VOICE_TOOL_NAMES]));
     expect(voiceHandlers.filter(h => h.surface === 'voice').map(h => h.name)).toEqual(expect.arrayContaining([...VOICE_ONLY_TOOL_NAMES]));
 
-    // Text declarations expose all 34 tools when flags are enabled.
+    // Text declarations expose all 35 tools when flags are enabled.
     const textDecls = controller.toolRegistry.getTextDeclarations({
       supportsImageInput: true,
       agentPageToolsEnabled: true,
       browserScriptsEnabled: true
     });
-    expect(textDecls).toHaveLength(34);
+    expect(textDecls).toHaveLength(35);
     expect(textDecls.map(d => d.name)).toEqual([...CANONICAL_TOOL_ORDER]);
 
     // Voice declarations expose all 14 voice tools.

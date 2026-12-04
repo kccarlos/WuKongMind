@@ -146,6 +146,7 @@ export const en = {
   'sidepanel.tool.verb.wait_for': 'Waited for page',
   'sidepanel.tool.verb.click': 'Clicked on page',
   'sidepanel.tool.verb.type': 'Typed on page',
+  'sidepanel.tool.verb.select_option': 'Chose an option on page',
   'sidepanel.tool.verb.press_key': 'Pressed a key on page',
   'sidepanel.tool.verb.hover': 'Hovered on page',
   'sidepanel.tool.verb.screenshot': 'Captured page view',

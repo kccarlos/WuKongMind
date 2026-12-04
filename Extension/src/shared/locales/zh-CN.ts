@@ -138,6 +138,7 @@ export const zhCN = {
   'sidepanel.tool.verb.wait_for': '已等待页面就绪',
   'sidepanel.tool.verb.click': '已点击页面',
   'sidepanel.tool.verb.type': '已在页面输入',
+  'sidepanel.tool.verb.select_option': '已在页面选择选项',
   'sidepanel.tool.verb.press_key': '已在页面按键',
   'sidepanel.tool.verb.hover': '已悬停页面元素',
   'sidepanel.tool.verb.screenshot': '已截取页面画面',
