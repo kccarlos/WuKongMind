@@ -788,8 +788,8 @@ function buildKeysLabHtml(): string {
   <p>Chosen: <span id="chosen">Apple</span></p>
   <button id="open-dialog" type="button">Open dialog</button>
   <div id="dialog" role="dialog" aria-label="Settings" hidden><button id="dialog-ok" type="button">Dialog OK</button></div>
-  <form id="news" action="/keys-lab/subscribed"><input id="news-email" name="email" aria-label="Email" /><button>Subscribe</button></form>
-  <p id="news-status"></p>
+  <form id="search" action="/keys-lab/search"><input id="search-q" name="q" aria-label="Search notes" /><button>Search</button></form>
+  <p id="search-status"></p>
   <form id="pay" action="/checkout/pay">
     <input id="pay-name" name="cardname" aria-label="Name on card" /><input id="pay-cc" name="cc" autocomplete="cc-number" aria-label="Card number" />
     <button>Place order</button>
@@ -806,9 +806,9 @@ function buildKeysLabHtml(): string {
     });
     document.getElementById('open-dialog').addEventListener('click', () => { document.getElementById('dialog').hidden = false; });
     document.addEventListener('keydown', event => { if (event.key === 'Escape') document.getElementById('dialog').hidden = true; });
-    document.getElementById('news').addEventListener('submit', event => {
+    document.getElementById('search').addEventListener('submit', event => {
       event.preventDefault();
-      document.getElementById('news-status').textContent = 'Subscribed ' + document.getElementById('news-email').value;
+      document.getElementById('search-status').textContent = 'Searched ' + document.getElementById('search-q').value;
     });
     document.getElementById('pay').addEventListener('submit', event => { event.preventDefault(); window.payments += 1; });
   </script>

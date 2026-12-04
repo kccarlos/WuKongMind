@@ -455,17 +455,17 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
       expect(ref('menu-btn')).toBeGreaterThan(0);
       expect(ref('fruits')).toBeGreaterThan(0);
-      expect(ref('news-email')).toBeGreaterThan(0);
+      expect(ref('search-q')).toBeGreaterThan(0);
 
       await tab.page.click('#open-dialog');
-      await tab.page.fill('#news-email', 'reader@example.com');
+      await tab.page.fill('#search-q', 'reader');
       await expect(tab.page.locator('#dialog')).toBeVisible();
       suite.ai.enqueueTurn({
         toolCalls: [
           { id: 'tc-hover', name: 'hover', arguments: { ref: ref('menu-btn') } },
           { id: 'tc-down', name: 'press_key', arguments: { key: 'ArrowDown', ref: ref('fruits') } },
           { id: 'tc-f5', name: 'press_key', arguments: { key: 'F5' } },
-          { id: 'tc-enter', name: 'press_key', arguments: { key: 'Enter', ref: ref('news-email') } },
+          { id: 'tc-enter', name: 'press_key', arguments: { key: 'Enter', ref: ref('search-q') } },
           { id: 'tc-escape', name: 'press_key', arguments: { key: 'Escape' } }
         ]
       });
@@ -485,7 +485,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       await expect(tab.page.locator('#chosen')).toHaveText('Banana');
       expect(result('tc-f5')).toContain('Error: UNSUPPORTED_KEY:');
       expect(result('tc-enter')).toContain('submitted: yes');
-      await expect(tab.page.locator('#news-status')).toHaveText('Subscribed reader@example.com');
+      await expect(tab.page.locator('#search-status')).toHaveText('Searched reader');
       expect(result('tc-escape')).toContain('dispatched: yes (keydown, keyup "Escape" on <input>)');
       await expect(tab.page.locator('#dialog')).toBeHidden();
       assertNoHarnessErrors(harness);
