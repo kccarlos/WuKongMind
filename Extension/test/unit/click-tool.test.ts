@@ -135,11 +135,20 @@ describe('click tool', () => {
     expect((await blocked.clickRef()).result.content).toMatch(/blocked the agent on example\.net/);
   });
 
+  it('labels the step with the reaction, or the bare verb when nothing visibly changed', async () => {
+    const quiet = setup({ clickResult: { reacted: 'none', url: PAGE_URL } });
+    await quiet.readInteractive();
+    expect((await quiet.clickRef()).result.summary).toBe('Clicked');
+    const dom = setup({ clickResult: { reacted: 'dom', url: PAGE_URL } });
+    await dom.readInteractive();
+    expect((await dom.clickRef()).result.summary).toBe('Clicked (dom)');
+  });
+
   it('says plainly that no change was seen, and treats an unknown reaction as none', async () => {
     const t = setup({ clickResult: { reacted: 'bogus<script>', url: PAGE_URL } });
     await t.readInteractive();
     const res = await t.clickRef();
-    expect(res.result.summary).not.toContain('bogus');
+    expect(res.result.summary).toBe('Clicked');
     expect(res.result.content).toContain(
       'reacted: no change seen within 0.5 s (it may still be loading; read the page before clicking again)'
     );

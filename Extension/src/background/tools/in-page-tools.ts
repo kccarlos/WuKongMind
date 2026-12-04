@@ -433,7 +433,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
       const content = `${format(result)}${next ? `\nnavigating to: ${next}` : ''}`;
       const reacted = (result as Partial<ReactionReceipt>).reacted;
-      const summary = reacted ? `${verb} (${REACTIONS.includes(reacted) ? reacted : 'none'})` : verb;
+      // The step row shows how the page reacted; with no visible reaction just the verb ("Typed (none)" read as nothing typed).
+      const summary = reacted && REACTIONS.includes(reacted) ? `${verb} (${reacted})` : verb;
       return { content, summary, touchedUrls: [result.url, ...(next ? [next] : [])] };
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
