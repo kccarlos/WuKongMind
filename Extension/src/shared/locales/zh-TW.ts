@@ -208,6 +208,8 @@ export const zhTW = {
   'sidepanel.thisPage.hostNotGranted': '尚未授予 {host} 的網站存取權限。',
   'sidepanel.thisPage.grantHost': '允許存取',
   'sidepanel.thisPage.revokeHost': '移除存取權限',
+  'sidepanel.thisPage.siteRule': '代理在此網站',
+  'sidepanel.thisPage.siteRuleDefault': '跟隨模式',
   'sidepanel.thisPage.developerSection': '開發者',
   'sidepanel.thisPage.siteInspector': '網站檢查器',
 

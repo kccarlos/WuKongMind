@@ -208,6 +208,8 @@ export const zhCN = {
   'sidepanel.thisPage.hostNotGranted': '尚未授予 {host} 的网站访问权限。',
   'sidepanel.thisPage.grantHost': '允许访问',
   'sidepanel.thisPage.revokeHost': '移除访问权限',
+  'sidepanel.thisPage.siteRule': '代理在此网站',
+  'sidepanel.thisPage.siteRuleDefault': '跟随模式',
   'sidepanel.thisPage.developerSection': '开发者',
   'sidepanel.thisPage.siteInspector': '网站检查器',
 
