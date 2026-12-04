@@ -69,11 +69,14 @@ beforeEach(() => {
   document.body.replaceChildren();
   resetPageBridgeState(document);
   history.replaceState(null, '', '/keys-lab');
+  // Chrome gives content scripts chrome.dom.openOrClosedShadowRoot; happy-dom only knows open roots.
+  vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot } });
 });
 
 afterEach(() => {
   resetPageBridgeState(document);
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('press_key', () => {

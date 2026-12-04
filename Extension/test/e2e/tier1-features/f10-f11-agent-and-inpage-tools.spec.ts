@@ -378,7 +378,11 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
           { id: 'tc-closed', name: 'click', arguments: { ref: closedRef } },
           { id: 'tc-details', name: 'click', arguments: { ref: ref('Inside details') } },
           { id: 'tc-count', name: 'click', arguments: { ref: ref('Add one') } },
-          { id: 'tc-route', name: 'click', arguments: { ref: ref('Open settings') } },
+          {
+            id: 'tc-route',
+            name: 'click',
+            arguments: { ref: ref('Open settings'), expect: { url_contains: '/click-lab/settings', text_appears: 'Settings view' } }
+          },
           { id: 'tc-link', name: 'click', arguments: { ref: linkRef } }
         ]
       });
@@ -411,8 +415,11 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       expect(result('tc-details')).toContain('dispatched: yes');
       expect(result('tc-slotted')).toContain('Error: NOT_TARGET: Click not sent: <button> would receive this click');
       expect(result('tc-count')).toContain('dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)');
-      expect(result('tc-route')).toContain('/click-lab/settings');
-      expect(result('tc-link')).toMatch(/dispatched: (yes|unknown)/);
+      expect(result('tc-count')).toContain('reacted: yes (dom)');
+      expect(result('tc-route')).toContain('reacted: yes (navigation)');
+      expect(result('tc-route')).toContain('reached: yes');
+      expect(result('tc-count')).not.toContain('reached:');
+      expect(result('tc-link')).toMatch(/reacted: (yes \(navigation\)|unknown)/);
       expect(result('tc-link')).toContain('/article');
 
       await expect(tab.page).toHaveURL(/\/article$/);
