@@ -275,7 +275,9 @@ function formatTypeReceipt(r: TypeResult, submit: boolean): string {
 }
 
 function formatKeyReceipt(r: PressKeyResult): string {
-  const submitted = r.submitted ? 'yes (form.requestSubmit(), as a real Enter in a form field does)' : 'no';
+  const submitted = r.submitted
+    ? 'yes (form.requestSubmit(), as a real Enter in a form field does)'
+    : `no${r.notSubmitted ? `: ${r.notSubmitted}` : ''}`;
   return [
     `dispatched: yes (${r.events.join(', ')} ${JSON.stringify(r.key)} on <${r.tag}>)`,
     ...(r.key === 'Enter' ? [`submitted: ${submitted}`] : []),

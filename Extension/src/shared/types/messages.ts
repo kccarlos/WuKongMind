@@ -204,7 +204,8 @@ export interface TypeResult {
 export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
 
 /** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
-export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean };
+/** notSubmitted: why Enter did not submit although the form would have (keydown pointed it at a Your step page). */
+export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean; notSubmitted?: string };
 
 export interface InjectCssRequest {
   id?: string;

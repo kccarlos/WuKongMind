@@ -1923,16 +1923,22 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
   // Judged before keydown; submitted only if keydown left the same form and submitter (Ctrl/Meta+Enter included).
   const planned = submit ? implicitSubmission(el) : null;
+  const destination = (s: typeof planned): string => s?.submitter?.getAttribute('formaction') ?? s?.form.getAttribute('action') ?? '';
+  const plannedTo = destination(planned);
   const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
   const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
   if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
   // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
   const now = planned && proceed ? implicitSubmission(el) : null;
-  const implicit = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
+  const same = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
+  // A keydown handler that pointed the form somewhere else is judged again: a checkout, consent or sign-in page is the user's.
+  const moved = same && destination(same) !== plannedTo && yourStepOf('press_key', { key }, { pageUrl: '', target: destination(same) });
+  const implicit = moved ? null : same;
   implicit?.form.requestSubmit(implicit.submitter);
   el.dispatchEvent(new KeyboardEvent('keyup', init));
   const url = String(doc.defaultView?.location?.href ?? doc.URL);
-  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), url };
+  const notSubmitted = 'keydown pointed the form at a checkout, consent or sign-in page; the user submits it.';
+  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), ...(moved ? { notSubmitted } : {}), url };
 }
 
 function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
@@ -2068,7 +2074,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
   } else if (request.submit === true) {
     try {
-      submitted = (await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc)).submitted;
+      ({ submitted, notSubmitted } = await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc));
     } catch (error: unknown) {
       if (!(error instanceof PageBridgeError)) {
         throw error;

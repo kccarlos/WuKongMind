@@ -1584,8 +1584,8 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     const turn = JSON.stringify(result.exportTrace.turns[0]);
     expect(turn).not.toContain('hunter2');
     expect(turn).toContain('[withheld: 7 chars]');
-    expect(result.exportTrace.turns[0]?.response.toolCalls[0]?.arguments).toEqual({ text: 'teapots' });
-    expect(result.exportTrace.turns[0]?.response.toolCalls[0]?.rawArgumentsJson).toContain('teapots');
+    expect(result.exportTrace.turns[0]?.response?.toolCalls[0]?.arguments).toEqual({ text: 'teapots' });
+    expect(result.exportTrace.turns[0]?.response?.toolCalls[0]?.rawArgumentsJson).toContain('teapots');
   });
 
   it('withholds the text of type calls skipped at the step limit from the export', async () => {

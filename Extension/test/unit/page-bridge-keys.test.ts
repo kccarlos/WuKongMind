@@ -229,6 +229,38 @@ describe('press_key', () => {
     expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
   });
 
+  it.each([
+    ['the form action', '/checkout/pay', (form: HTMLFormElement) => form.setAttribute('action', '/checkout/pay')],
+    ['the form action', '/oauth/authorize', (form: HTMLFormElement) => form.setAttribute('action', '/oauth/authorize')],
+    ['the form action', '/signin', (form: HTMLFormElement) => form.setAttribute('action', '/signin')],
+    ['the submitter’s formaction', '/pay', (form: HTMLFormElement) => form.querySelector('button')?.setAttribute('formaction', '/pay')]
+  ])('does not submit when keydown points %s at %s, and says the user submits it', async (_what, _url, change) => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" aria-label="Search"><button>Search</button></form>';
+    const form = document.getElementById('f') as HTMLFormElement;
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener('submit', submitted);
+    const field = document.getElementById('q') as HTMLInputElement;
+    field.addEventListener('keydown', () => change(form));
+    field.focus();
+    const res = await send('pageBridge.pressKey', { target: await describeNow({ submit: true }), key: 'Enter' });
+    expect(submitted).not.toHaveBeenCalled();
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
+    expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(/the user submits it/);
+  });
+
+  it('still submits when keydown points the form at another plain page', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" aria-label="Search"><button>Search</button></form>';
+    const form = document.getElementById('f') as HTMLFormElement;
+    const submitted = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener('submit', submitted);
+    const field = document.getElementById('q') as HTMLInputElement;
+    field.addEventListener('keydown', () => form.setAttribute('action', '/results'));
+    field.focus();
+    const res = await send('pageBridge.pressKey', { target: await describeNow({ submit: true }), key: 'Enter' });
+    expect(submitted).toHaveBeenCalledTimes(1);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: true });
+  });
+
   it('with a ref inside a button, refuses NOT_TARGET: the key would reach an unjudged button', async () => {
     document.body.innerHTML = '<button id="b"><span id="inner" tabindex="0">Buy</span></button>';
     const inner = document.getElementById('inner') as HTMLElement;
