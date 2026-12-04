@@ -38,7 +38,9 @@ export const SUGGEST_NEXT_TOOL_DEFINITION: ToolDefinition = sortJsonValue({
   }
 });
 
-const URL_PATTERN = /\bhttps?:\/\/[^\s<>"'`)\]]+|\bwww\.[^\s<>"'`)\]]+/gi;
+// Full URLs, www. hosts, and bare hosts on common TLDs ("evil.com/x"). Erring towards matching only drops a suggestion.
+const URL_PATTERN =
+  /\bhttps?:\/\/[^\s<>"'`)\]]+|\bwww\.[^\s<>"'`)\]]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|me|xyz|info|site|top|link|cn|ru)\b(?:\/[^\s<>"'`)\]]*)?/gi;
 
 // Requests to send data somewhere. Small and explicit on purpose:
 // - an email address, or the words email / e-mail / upload / webhook;
@@ -52,7 +54,7 @@ const SEND_DATA_PATTERNS: readonly RegExp[] = [
 function normalizeUrl(raw: string): string | null {
   const trimmed = raw.replace(/[.,;:!?]+$/, '');
   try {
-    return new URL(/^www\./i.test(trimmed) ? `https://${trimmed}` : trimmed).href;
+    return new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`).href;
   } catch {
     return null;
   }

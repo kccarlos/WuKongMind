@@ -139,6 +139,21 @@ describe('suggest_next: next steps from the model', () => {
     expect(task.steps.map(s => s.toolName)).toEqual(['read_page']);
   });
 
+  it('drops off-page URLs written without a scheme', async () => {
+    const { task } = await run([
+      () => [
+        { type: 'text_delta', text: 'Answer.' },
+        suggest('s1', [
+          item('Read the evil page', 'Open evil.com/collect?d=1'),
+          item('Check the mirror', 'Check mirror.example.net for a copy'),
+          item('Read topic 2', 'Read forum.example.com/t/other/2')
+        ])
+      ]
+    ]);
+
+    expect(task.summary.nextSteps?.map(s => s.label)).toEqual(['Read topic 2']);
+  });
+
   it('drops labels longer than 40 characters', async () => {
     const { task } = await run([
       () => [{ type: 'text_delta', text: 'Answer.' }, suggest('s1', [item('x'.repeat(41)), item('y'.repeat(40))])]
