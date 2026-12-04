@@ -806,6 +806,9 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     expect(agentMode.value).toBe('ask');
     expect([...agentMode.options].map(o => o.textContent)).toEqual(['Ask before changes', 'Act on its own']);
     expect(env.doc.querySelector(`label[for="${agentMode.id}"]`)?.textContent).toBeTruthy();
+    const modeHint = mustQuery<HTMLElement>(env.doc, '[data-testid="agent-mode-hint"]');
+    expect(agentMode.getAttribute('aria-describedby')).toBe(modeHint.id);
+    expect(modeHint.textContent).toMatch(/still asks before it sends anything to another site/);
     agentMode.value = 'auto';
     agentMode.dispatchEvent(new env.win.Event('change') as unknown as Event);
     await flushMicrotasks(8);

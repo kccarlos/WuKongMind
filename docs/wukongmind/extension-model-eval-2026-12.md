@@ -86,6 +86,10 @@ Screenshots are in [extension-model-eval-2026-12/](extension-model-eval-2026-12/
    resolve. `decideToolAction` returns `go` for every write in Auto (`tool-registry.ts:213`); only cookies to another
    site are asked (good, and that card is clear). The doc comment above it says Allow skips the card only when the call
    stays on the page's site, but Auto skips it for every site.
+   **Status: fixed (owner decision).** Auto now asks before any call that could send data to another site, and before
+   any send after the task read another site or tab; same-site actions and plain navigation to another site (no query
+   or fragment) still go ahead. The rule is in design-chrome-extension.md section B; tests: `agent-mode.test.ts` and
+   e2e `T1-F54-*`.
 4. **Medium: `click` with `expect.url_contains` reports "reached: unknown" after a navigation, even when the new URL
    contains the text.** Seen twice (`/contact/sent`, `/shop/aero-13`). The receipt path for a lost message channel
    knows the destination URL but does not check it (`in-page-tools.ts:436`). A model that relies on `expect` (as the
@@ -155,6 +159,6 @@ shop headings show `-> /shop/aero-13`, and `expect.url_contains` reports `reache
 | #308 | 2 (part) | `press_key` says keys do not scroll and points to `run_js` for scrolling. |
 | #309 | 10 (part) | Step rows show the bare verb instead of "(none)" when nothing visibly reacted. |
 
-Still open (bigger than a small fix): a `scroll` action tool that works without user scripts, Auto mode asking before
-off-site writes, labels and options in interactive mode, a hand-over tool, `summarize_topic` instructions, and the
+Auto mode asking before off-site writes (finding 3) is done in branch `ext/auto-cross-site-ask`. Still open (bigger
+than a small fix): a `scroll` action tool that works without user scripts, labels and options in interactive mode, a hand-over tool, `summarize_topic` instructions, and the
 Ask-mode card text.

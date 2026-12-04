@@ -442,6 +442,8 @@ export const en = {
   'settings.safety.agentMode': 'When the agent would change something',
   'settings.safety.agentModeAsk': 'Ask before changes',
   'settings.safety.agentModeAuto': 'Act on its own',
+  'settings.safety.agentModeAutoHint':
+    'Act on its own: the agent works on the page’s own site without asking, but still asks before it sends anything to another site.',
   'settings.safety.saveScriptsWithoutAsking': 'Save scripts without asking',
   'settings.safety.shareCookieValues': 'Give cookie values to the model',
   'settings.safety.pageToolsEnabled': 'Enable page tools',

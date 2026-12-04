@@ -432,6 +432,8 @@ export const zhTW = {
   'settings.safety.agentMode': '代理要做出變更時',
   'settings.safety.agentModeAsk': '變更前先詢問',
   'settings.safety.agentModeAuto': '自行操作',
+  'settings.safety.agentModeAutoHint':
+    '自行操作：代理在目前網頁所在的網站上直接操作，不再詢問；但要把任何內容傳送到其他網站之前，仍會先問你。',
   'settings.safety.saveScriptsWithoutAsking': '不詢問直接儲存腳本',
   'settings.safety.shareCookieValues': '向模型提供 Cookie 值',
   'settings.safety.pageToolsEnabled': '啟用頁面工具',

@@ -18,6 +18,7 @@ import {
 } from '@/shared/tools/page-feedback';
 import {
   blockedSiteOf,
+  callLeavesPageSite,
   classifyToolAction,
   codeMaySendOffPage,
   EVERY_SITE,
@@ -179,6 +180,8 @@ export type ToolDecision = ToolWriteDecision | 'block' | 'yourStep';
 export interface ToolSiteContext {
   readonly rule?: SiteRule;
   readonly staysOnPage: boolean;
+  /** From `callLeavesPageSite`: the call could send data to another site, so Auto asks. Unset counts as staying. */
+  readonly leavesPageSite?: boolean;
 }
 
 /**
@@ -186,6 +189,8 @@ export interface ToolSiteContext {
  * snapshot and the sites the call touches, never page text. Block refuses reads too. Allow skips the card only when
  * every site the call touches is Allowed, it stays on the page's site and the task has read nothing from another site
  * or tab, so data never goes to a different site unasked. Your step is handed over in both modes, whatever the rule.
+ * Auto acts on its own only while the call stays on the page's site: a call that could send data to another site
+ * (`leavesPageSite`), a navigation carrying data in its URL included, asks as in Ask mode.
  */
 export function decideToolAction(
   toolName: string,
@@ -200,7 +205,7 @@ export function decideToolAction(
     return 'yourStep';
   }
   if (actionClass === 'read') {
-    return 'go';
+    return limits.agentMode === 'auto' && site.leavesPageSite ? 'ask' : 'go';
   }
   if (site.rule === 'ask') {
     return 'ask';
@@ -211,7 +216,7 @@ export function decideToolAction(
   if (toolName === 'script_save' || toolName === 'script_update') {
     return limits.agentSaveScriptsWithoutAsking ? 'go' : 'ask';
   }
-  return limits.agentMode === 'auto' ? 'go' : 'ask';
+  return limits.agentMode === 'auto' && !site.leavesPageSite ? 'go' : 'ask';
 }
 
 /** The plain-language refusal the model sees for a call that touches a blocked site. */
@@ -476,16 +481,16 @@ export class ToolRegistry {
     args: Record<string, unknown>,
     ctx: ToolExecutionContext,
     readBeyond: boolean
-  ): Promise<ToolSiteContext & { readonly blockedSite?: string }> {
+  ): Promise<ToolSiteContext & { readonly blockedSite?: string; readonly targets: readonly string[] }> {
     const rules = ctx.limits.siteRules ?? {};
-    if (Object.keys(rules).length === 0) {
-      return { staysOnPage: false };
-    }
     const pageUrls = [ctx.pageContext.url, ...(ctx.tabId === undefined ? [] : await this.tabUrls(ctx.tabId))];
     const targets = siteTargetsOfToolCall(call.name, args, pageUrls);
     const namedTab = call.name === 'tabs' && typeof args.tab_id === 'string' ? Number(args.tab_id) : Number.NaN;
     if (Number.isSafeInteger(namedTab)) {
       targets.push(...(await this.tabUrls(namedTab)));
+    }
+    if (Object.keys(rules).length === 0) {
+      return { staysOnPage: false, targets };
     }
     const sites = targets.includes(EVERY_SITE)
       ? [...Object.keys(rules), EVERY_SITE]
@@ -500,7 +505,8 @@ export class ToolRegistry {
     return {
       rule: strictestSiteRule(sites, rules),
       staysOnPage,
-      blockedSite: sites.find(site => Object.hasOwn(rules, site) && rules[site] === 'block')
+      blockedSite: sites.find(site => Object.hasOwn(rules, site) && rules[site] === 'block'),
+      targets
     };
   }
 
@@ -697,7 +703,9 @@ export class ToolRegistry {
     // Block refuses reads too, so a blocked page is never asked to describe its element.
     const target = site.rule === 'block' ? undefined : await handler.describeTarget?.(validation.value, ctx);
     const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target };
-    const decision = decideToolAction(call.name, classifyToolAction(call.name, validation.value, actionContext), ctx.limits, site);
+    const actionClass = classifyToolAction(call.name, validation.value, actionContext);
+    const leavesPageSite = callLeavesPageSite(call.name, validation.value, site.targets, actionContext);
+    const decision = decideToolAction(call.name, actionClass, ctx.limits, { ...site, leavesPageSite });
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
     }

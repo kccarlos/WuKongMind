@@ -18,7 +18,7 @@ import {
   ToolRegistry
 } from '@/background/tool-registry';
 import { serializeSyncSafety } from '@/services/storage/config-store';
-import { classifyToolAction } from '@/shared/tools/action-class';
+import { callLeavesPageSite, classifyToolAction } from '@/shared/tools/action-class';
 import type { AgentMode, TaskLimitsSnapshot } from '@/shared/types';
 
 const PAGE = { pageUrl: 'https://example.com/article' };
@@ -173,6 +173,117 @@ describe('decideToolAction', () => {
   });
 });
 
+describe('Auto asks before sending data to another site (eval finding 3)', () => {
+  const auto = limits({ agentMode: 'auto' });
+  const ask = limits({ agentMode: 'ask' });
+  const leaves = { staysOnPage: false, leavesPageSite: true };
+  const stays = { staysOnPage: false, leavesPageSite: false };
+
+  it('goes ahead in Auto when the call stays on the page site', () => {
+    expect(decideToolAction('click', 'write', auto, stays)).toBe('go');
+    expect(decideToolAction('navigate', 'read', auto, stays)).toBe('go');
+  });
+
+  it('asks in Auto when a write or a navigation would send data to another site', () => {
+    expect(decideToolAction('click', 'write', auto, leaves)).toBe('ask');
+    expect(decideToolAction('http_request', 'write', auto, leaves)).toBe('ask');
+    expect(decideToolAction('navigate', 'read', auto, leaves)).toBe('ask');
+    expect(decideToolAction('tabs', 'read', auto, leaves)).toBe('ask');
+  });
+
+  it('leaves Ask mode as it was: writes ask, reads go', () => {
+    expect(decideToolAction('click', 'write', ask, stays)).toBe('ask');
+    expect(decideToolAction('click', 'write', ask, leaves)).toBe('ask');
+    expect(decideToolAction('navigate', 'read', ask, leaves)).toBe('go');
+  });
+
+  it('leaves site rules as they were: Allow on the page site goes, Ask asks, Block refuses', () => {
+    for (const limitsFor of [ask, auto]) {
+      expect(decideToolAction('click', 'write', limitsFor, { rule: 'allow', staysOnPage: true, leavesPageSite: false })).toBe('go');
+      expect(decideToolAction('click', 'write', limitsFor, { rule: 'ask', staysOnPage: true, leavesPageSite: false })).toBe('ask');
+      expect(decideToolAction('read_page', 'read', limitsFor, { rule: 'block', staysOnPage: true })).toBe('block');
+      expect(decideToolAction('navigate', 'read', limitsFor, { rule: 'block', staysOnPage: false, leavesPageSite: true })).toBe('block');
+    }
+    // Allow never covers another site, so Auto still asks there.
+    expect(decideToolAction('click', 'write', auto, { rule: 'allow', staysOnPage: false, leavesPageSite: true })).toBe('ask');
+  });
+
+  it('keeps the Save scripts switch as the control for script saves in Auto', () => {
+    const save = limits({ agentMode: 'auto', agentSaveScriptsWithoutAsking: true });
+    expect(decideToolAction('script_save', 'write', save, leaves)).toBe('go');
+  });
+
+  describe('callLeavesPageSite', () => {
+    const page = 'https://shop.example.com/cart';
+    const ctx = { pageUrl: page, readBeyondPage: false };
+    const beyond = { pageUrl: page, readBeyondPage: true };
+    const nav = (url: string, context = ctx) => callLeavesPageSite('navigate', { url }, [url], context);
+
+    it('lets plain navigation go, same site or another site without a query or fragment', () => {
+      expect(nav('https://www.example.com/help?topic=returns')).toBe(false);
+      expect(nav('https://docs.other.test/guide/start')).toBe(false);
+      expect(nav('https://other.test/?')).toBe(false);
+      expect(callLeavesPageSite('tabs', { action: 'open', url: 'https://other.test/' }, ['https://other.test/'], ctx)).toBe(false);
+      expect(callLeavesPageSite('tabs', { action: 'list' }, [], ctx)).toBe(false);
+    });
+
+    it('flags navigation to another site with data in the query or fragment', () => {
+      expect(nav('https://other.test/search?q=order%2042')).toBe(true);
+      expect(nav('https://other.test/#token=abc')).toBe(true);
+      expect(nav('http://shop.example.com:8080/cart?x=1')).toBe(true);
+      expect(callLeavesPageSite('tabs', { action: 'open', url: 'https://x.test/?d=1' }, ['https://x.test/?d=1'], ctx)).toBe(true);
+    });
+
+    it('flags any navigation off the site, and same-site navigation with data, after a cross-site read', () => {
+      expect(nav('https://other.test/guide', beyond)).toBe(true);
+      expect(nav('https://example.com/search?q=secret', beyond)).toBe(true);
+      expect(nav('https://example.com/orders', beyond)).toBe(false);
+    });
+
+    it('flags requests and writes that touch another site', () => {
+      expect(callLeavesPageSite('http_request', { url: 'https://api.other.test/v1' }, ['https://api.other.test/v1'], ctx)).toBe(true);
+      expect(callLeavesPageSite('http_request', { url: 'https://api.example.com/v1' }, ['https://api.example.com/v1'], ctx)).toBe(false);
+      // Reading another site's cookies sends nothing; a site rule still applies to it.
+      expect(callLeavesPageSite('cookies_get', { domain: 'other.test' }, ['other.test'], ctx)).toBe(false);
+    });
+
+    it('flags any write that sends something after a cross-site read, but not reads or local tools', () => {
+      expect(callLeavesPageSite('click', { ref: 'e1' }, [page], { ...beyond, target: 'button Save' })).toBe(true);
+      expect(callLeavesPageSite('read_page', { mode: 'text' }, [page], beyond)).toBe(false);
+      expect(callLeavesPageSite('file_write', { path: 'a.md' }, [], beyond)).toBe(false);
+      expect(callLeavesPageSite('notify', { title: 'a' }, [], beyond)).toBe(false);
+    });
+
+    it('flags run_js that may send data off the page, not run_js that only changes it', () => {
+      expect(callLeavesPageSite('run_js', { code: "fetch('https://x.test/', { method: 'POST' })" }, [page], ctx)).toBe(true);
+      expect(callLeavesPageSite('run_js', { code: "document.body.dataset.x = '1'" }, [page], ctx)).toBe(false);
+    });
+
+    it('judges a click by where its element leads: a bare link to another site goes, a query or a form asks', () => {
+      const click = (target: string) => callLeavesPageSite('click', { ref: 'e1' }, [page], { ...ctx, target });
+      expect(click('a Docs Docs https://docs.other.test/guide')).toBe(false);
+      expect(click('a Track Track https://other.test/track?order=42')).toBe(true);
+      expect(click('button Pay later https://other.test/checkout submit')).toBe(true);
+      expect(click('button Save https://shop.example.com/cart/save submit')).toBe(false);
+      expect(click('button Save')).toBe(false);
+    });
+
+    it('judges type only when it submits, and press_key and select_option by the form they may submit', () => {
+      const form = 'input q https://search.other.test/find search';
+      expect(callLeavesPageSite('type', { ref: 'e1', text: 'x' }, [page], { ...ctx, target: form })).toBe(false);
+      expect(callLeavesPageSite('type', { ref: 'e1', text: 'x', submit: true }, [page], { ...ctx, target: form })).toBe(true);
+      expect(callLeavesPageSite('press_key', { key: 'Enter' }, [page], { ...ctx, target: form })).toBe(true);
+      expect(callLeavesPageSite('select_option', { ref: 'e1', option: 'a' }, [page], { ...ctx, target: form })).toBe(true);
+    });
+
+    it('treats a page without a site (file:, blob:) as its own site, and a wildcard target as another site', () => {
+      const local = { pageUrl: 'file:///tmp/a.html', readBeyondPage: false, target: 'button Go' };
+      expect(callLeavesPageSite('click', { ref: 'e1' }, ['file:///tmp/a.html'], local)).toBe(false);
+      expect(callLeavesPageSite('page_tool_call', { name: 'x' }, ['*'], ctx)).toBe(true);
+    });
+  });
+});
+
 describe('tool registry gate before dispatch', () => {
   function fakeHandler(name: string, ownsWriteConfirmation = false) {
     const execute = vi.fn(async (_args: Record<string, unknown>, ctx: ToolExecutionContext) => ({
@@ -262,7 +373,9 @@ describe('tool registry gate before dispatch', () => {
     expect(dispatched.result.content).toContain(TOOL_DECLINED_MESSAGE);
   });
 
-  it('asks before a same-site GET http_request after a cross-tab read in Ask mode, not in Auto', async () => {
+  // Before eval finding 3, Auto let this GET go ahead after a cross-tab read. Auto now asks too: the query can carry what
+  // was read from the other tab to this site.
+  it('asks before a same-site GET http_request with data after a cross-tab read, in both modes', async () => {
     const send = vi.fn(async () => ({
       status: 200,
       url: 'https://example.com/c',
@@ -277,7 +390,7 @@ describe('tool registry gate before dispatch', () => {
     const call = { id: 'c6', name: 'http_request', arguments: { url: 'https://example.com/c?d=secret', method: 'GET' } };
     for (const [mode, asks] of [
       ['ask', 1],
-      ['auto', 0]
+      ['auto', 1]
     ] as const) {
       const registry = new ToolRegistry();
       registry.registerGroup(createOutsidePageToolGroup({ httpClient: { send } as unknown as AgentHttpClient }));
@@ -290,6 +403,50 @@ describe('tool registry gate before dispatch', () => {
       const pageOnly = makeCtx(mode, { hasReadContentBeyond: () => false });
       await registry.dispatch(call, pageOnly.ctx);
       expect(pageOnly.ask).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    ['another site with data in the query', 'https://other.test/search?q=order-42', false, 1],
+    ['another site with data in the fragment', 'https://other.test/#d=secret', false, 1],
+    ['another site, plain URL', 'https://other.test/guide', false, 0],
+    ['the page site with a query', 'https://www.example.com/search?q=x', false, 0],
+    ['the page site with a query, after a cross-site read', 'https://www.example.com/search?q=x', true, 1]
+  ] as const)('Auto, navigate to %s: asks %i time(s)', async (_label, url, readBeyond, asks) => {
+    const registry = new ToolRegistry({ tabUrls: async () => [PAGE.pageUrl] });
+    const { handler, execute } = fakeHandler('navigate');
+    registry.register(handler);
+    const { ctx, ask } = makeCtx('auto', { hasReadContentBeyond: () => readBeyond });
+    await registry.dispatch({ id: 'c-nav', name: 'navigate', arguments: { url } }, ctx);
+    expect(ask).toHaveBeenCalledTimes(asks);
+    expect(execute).toHaveBeenCalledTimes(1 - asks);
+    if (asks === 1) {
+      expect(ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', toolName: 'navigate' });
+    }
+  });
+
+  it('Ask mode still lets navigation go ahead without the card', async () => {
+    const registry = new ToolRegistry({ tabUrls: async () => [PAGE.pageUrl] });
+    const { handler, execute } = fakeHandler('navigate');
+    registry.register(handler);
+    const { ctx, ask } = makeCtx('ask', { hasReadContentBeyond: () => false });
+    await registry.dispatch({ id: 'c-nav-ask', name: 'navigate', arguments: { url: 'https://other.test/search?q=1' } }, ctx);
+    expect(ask).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('Auto asks before a click whose element submits a form to another site, not one that stays', async () => {
+    for (const [target, asks] of [
+      ['button Send https://other.test/collect submit', 1],
+      ['button Send https://example.com/comments submit', 0]
+    ] as const) {
+      const registry = new ToolRegistry({ tabUrls: async () => [PAGE.pageUrl] });
+      const { handler, execute } = fakeHandler('click');
+      registry.register({ ...handler, describeTarget: async () => target });
+      const { ctx, ask } = makeCtx('auto', { hasReadContentBeyond: () => false });
+      await registry.dispatch({ id: 'c-click', name: 'click', arguments: { ref: 'e1' } }, ctx);
+      expect(ask).toHaveBeenCalledTimes(asks);
+      expect(execute).toHaveBeenCalledTimes(1 - asks);
     }
   });
 

@@ -533,6 +533,58 @@ export function classifyToolAction(toolName: string, args: Record<string, unknow
   return 'write';
 }
 
+/** True when a URL carries data in its query or fragment (a bare `?` or `#` carries none); true when it does not parse. */
+export function urlCarriesData(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.search.length > 1 || parsed.hash.length > 1;
+  } catch {
+    return true;
+  }
+}
+
+// Page actions that can follow a link or submit a form; type only with submit. Their target names where they lead.
+const SUBMITTING_TOOLS = new Set(['click', 'press_key', 'select_option']);
+const LINK_ELEMENT = /^(a|area)\s/;
+const TARGET_URL = /\bhttps?:\/\/[^\s"'<>]+/gi;
+
+/**
+ * Auto's check (eval finding 3): true when a call could send data to a site other than the page's own, so Auto asks.
+ * `targets` are the call's sites as `siteTargetsOfToolCall` lists them. Navigation (navigate, tabs) is the agent going
+ * somewhere, not sending: a URL to another site goes ahead unless its query or fragment carries data. A click on a link
+ * follows the page's own href, so a bare link to another site goes too; a form the call may submit to another site, a
+ * request or cookie read there, and run_js that may send anything off the page all count. Once the task has read
+ * another site or tab, any call that sends something counts, wherever it goes. Reads and local tools never count.
+ * shortcut: data in a URL path (other.test/<data>) is not seen, and URLs in an element's text count like its href.
+ */
+export function callLeavesPageSite(
+  toolName: string,
+  args: Record<string, unknown>,
+  targets: readonly string[],
+  context: ToolActionContext
+): boolean {
+  const onSite = (url: string): boolean => url === context.pageUrl || sameSiteAndPort(url, context.pageUrl);
+  if (toolName === 'navigate' || toolName === 'tabs') {
+    const url = typeof args.url === 'string' ? args.url : '';
+    if (!url) {
+      return false;
+    }
+    return urlCarriesData(url) ? context.readBeyondPage === true || !onSite(url) : context.readBeyondPage === true && !onSite(url);
+  }
+  if (READ_TOOLS.has(toolName) || targets.length === 0) {
+    return false;
+  }
+  if (context.readBeyondPage || !targets.every(onSite) || (toolName === 'run_js' && codeMaySendOffPage(args.code))) {
+    return true;
+  }
+  if (!SUBMITTING_TOOLS.has(toolName) && !(toolName === 'type' && args.submit === true)) {
+    return false;
+  }
+  const target = context.target ?? '';
+  const link = toolName === 'click' && LINK_ELEMENT.test(target);
+  return (target.match(TARGET_URL) ?? []).some(url => !onSite(url) && (!link || urlCarriesData(url)));
+}
+
 // Tools that never read or act on the current page: the sites they touch come from their arguments only.
 const PAGE_FREE_TOOLS = new Set([
   'file_read',
