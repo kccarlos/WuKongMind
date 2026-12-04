@@ -18,6 +18,7 @@ export interface SidePanelChromeRuntimeLike {
 export interface SidePanelChromeTabsLike {
   readonly query?: (queryInfo: chrome.tabs.QueryInfo) => Promise<chrome.tabs.Tab[]>;
   readonly create?: (createProperties: chrome.tabs.CreateProperties) => Promise<chrome.tabs.Tab>;
+  readonly update?: (tabId: number, updateProperties: chrome.tabs.UpdateProperties) => Promise<chrome.tabs.Tab | undefined>;
   readonly onActivated?: typeof chrome.tabs.onActivated;
   readonly onUpdated?: typeof chrome.tabs.onUpdated;
 }
@@ -25,6 +26,7 @@ export interface SidePanelChromeTabsLike {
 export interface SidePanelChromeApiLike {
   readonly runtime?: SidePanelChromeRuntimeLike;
   readonly tabs?: SidePanelChromeTabsLike;
+  readonly windows?: { update?: (windowId: number, updateInfo: chrome.windows.UpdateInfo) => Promise<unknown> };
   readonly permissions?: {
     contains: (permissions: chrome.permissions.Permissions) => Promise<boolean>;
     request: (permissions: chrome.permissions.Permissions) => Promise<boolean>;
