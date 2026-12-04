@@ -229,25 +229,13 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
-function clickExpectOf(raw: unknown): ClickExpect | undefined {
-  if (raw === null || typeof raw !== 'object') {
-    return undefined;
-  }
-  const { url_contains: url, text_appears: text, element_gone: gone } = raw as Record<string, unknown>;
-  const expect: ClickExpect = {
-    ...(typeof url === 'string' && url ? { url_contains: url } : {}),
-    ...(typeof text === 'string' && text ? { text_appears: text } : {}),
-    ...(gone === true ? { element_gone: true } : {})
-  };
-  return Object.keys(expect).length > 0 ? expect : undefined;
-}
-
 function formatClickReceipt(r: ClickResult): string {
   const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
+  const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
   return [
-    `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at ${Math.round(r.x)},${Math.round(r.y)})`,
+    'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
     `reacted: ${reacted}`,
-    ...(r.reached === undefined ? [] : [`reached: ${r.reached ? 'yes' : `no (${(r.missing ?? []).join(', ')})`}`]),
+    ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
     `url: ${r.url}`
   ].join('\n');
 }
@@ -258,6 +246,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
   const captureDelayMs = deps.fullPageCaptureDelayMs ?? DEFAULT_CAPTURE_PACING_MS;
   // Each tab's ref scope from its last interactive read; a ref from another document then fails closed.
   const refScopes = new Map<number, string>();
+  // A navigation already makes old refs stale (a new document has a new scope); a closed tab's entry is dropped.
+  globalThis.chrome?.tabs?.onRemoved?.addListener(tabId => refScopes.delete(tabId));
 
   const readPageHandler: ToolHandler = {
     name: 'read_page',
@@ -366,7 +356,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         const tab = await api?.tabs?.get?.(ctx.tabId);
         const url = tab?.pendingUrl ?? tab?.url ?? '';
         const reached = payload.expect ? '\nreached: unknown; read the page to check' : '';
-        const content = `dispatched: unknown (the page navigated away before the receipt came back)\nreacted: yes (navigation)${reached}\nurl: ${url}`;
+        const content = `dispatched: unknown\nreacted: unknown (the page navigated away before the receipt came back)${reached}\nurl: ${url}`;
         return { content, summary: 'Page navigated', touchedUrls: url ? [url] : [] };
       }
       const code = (error as { code?: unknown }).code;
@@ -382,7 +372,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     definition: requireBuiltInDefinition('click'),
     describeTarget: describeRefTarget,
     async execute(args, ctx) {
-      const expect = clickExpectOf(args.expect);
+      const expect = args.expect && typeof args.expect === 'object' ? (args.expect as ClickExpect) : undefined;
       return runRefAction<ClickResult>(
         ctx,
         'pageBridge.click',

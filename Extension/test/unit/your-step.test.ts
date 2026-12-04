@@ -347,7 +347,32 @@ describe('click: the ref’d element feeds the Your step signals', () => {
       'payment'
     ],
     ['any button on a consent page', { pageUrl: 'https://accounts.example.com/o/oauth2/auth?x=1', target: 'button Next' }, 'permission'],
-    ['any button on a sign-in page', { pageUrl: 'https://example.com/login', target: 'button Next' }, 'password']
+    ['any button on a sign-in page', { pageUrl: 'https://example.com/login', target: 'button Next' }, 'password'],
+    ['a link whose href points at checkout', { ...ON_PAGE, target: 'a /checkout Go on' }, 'payment'],
+    [
+      'a link whose href points at OAuth consent',
+      { ...ON_PAGE, target: 'a https://accounts.example.com/o/oauth2/auth Connect' },
+      'permission'
+    ],
+    ['a link whose href points at a sign-in page', { ...ON_PAGE, target: 'a /login Continue' }, 'password'],
+    ['a Place your order button', { ...ON_PAGE, target: 'button Place your order' }, 'payment'],
+    ['a Check out button', { ...ON_PAGE, target: 'button Check out' }, 'payment'],
+    ['a Confirm purchase button', { ...ON_PAGE, target: 'button Confirm purchase' }, 'payment'],
+    ['a Confirm order button', { ...ON_PAGE, target: 'button Confirm order' }, 'payment'],
+    ['a Subscribe button', { ...ON_PAGE, target: 'button Subscribe' }, 'payment'],
+    ['a Donate button', { ...ON_PAGE, target: 'button Donate' }, 'payment'],
+    ['a Book now button', { ...ON_PAGE, target: 'button Book now' }, 'payment'],
+    ['a 提交订单 button', { ...ON_PAGE, target: 'button 提交订单' }, 'payment'],
+    ['a 确认支付 button', { ...ON_PAGE, target: 'button 确认支付' }, 'payment'],
+    ['a 立即购买 button', { ...ON_PAGE, target: 'button 立即购买' }, 'payment'],
+    ['a 立即購買 button', { ...ON_PAGE, target: 'button 立即購買' }, 'payment'],
+    ['a Complete order button', { ...ON_PAGE, target: 'button Complete order' }, 'payment'],
+    ['a Submit order button', { ...ON_PAGE, target: 'button Submit order' }, 'payment'],
+    ['a Order now button', { ...ON_PAGE, target: 'button Order now' }, 'payment'],
+    ['a Continue to payment button', { ...ON_PAGE, target: 'button Continue to payment' }, 'payment'],
+    ['a Jetzt kaufen button', { ...ON_PAGE, target: 'button Jetzt kaufen' }, 'payment'],
+    ['a Zahlungspflichtig bestellen button', { ...ON_PAGE, target: 'button Zahlungspflichtig bestellen' }, 'payment'],
+    ['a Comprar button', { ...ON_PAGE, target: 'button Comprar' }, 'payment']
   ];
   it.each(handedOver)('%s is a Your step', (_label, context, step) => {
     expect(yourStepOf('click', { ref: 3 }, context)).toBe(step);

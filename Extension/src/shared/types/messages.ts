@@ -53,6 +53,8 @@ export type MessageAction =
   | 'exportTask'
   | 'listPendingConfirmations'
   | 'deleteTask'
+  | 'groupRunTabs'
+  | 'closeRunTabs'
   | 'addWatch'
   | 'removeWatch'
   | 'checkWatchedNow'
@@ -159,31 +161,15 @@ export interface ReadPageResult {
   refScope?: string;
 }
 
-export interface ClickExpect {
-  url_contains?: string;
-  text_appears?: string;
-  element_gone?: boolean;
-}
+export type ClickExpect = { url_contains?: string; text_appears?: string; element_gone?: boolean };
 
-export interface ClickRequest {
-  ref?: unknown;
-  /** The refScope of the read the ref came from; another document's scope is STALE_REF. */
-  scope?: string;
-  /** The element as the safety check judged it (describeRef); a different element is TARGET_CHANGED. */
-  target?: string;
-  expect?: ClickExpect;
-}
+/** scope: the refScope of the read the ref came from. target: the element as the permission check judged it. */
+export type ClickRequest = { ref?: unknown; scope?: string; target?: string; expect?: ClickExpect };
 
-export interface ClickResult {
-  dispatched: true;
-  reacted: 'navigation' | 'dom' | 'focus' | 'none';
-  /** Only when expect was given. */
-  reached?: boolean;
-  missing?: Array<keyof ClickExpect>;
-  url: string;
-  x: number;
-  y: number;
-}
+export type ClickReaction = 'navigation' | 'dom' | 'focus' | 'none';
+
+/** A result means the events were sent. reached, reachedBefore (it already held before the click) and missing only when expect was given. */
+export type ClickResult = { reacted: ClickReaction; url: string; reached?: boolean; reachedBefore?: boolean; missing?: string[] };
 
 export interface TypeRequest extends Omit<ClickRequest, 'expect'> {
   text?: unknown;

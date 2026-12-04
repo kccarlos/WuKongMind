@@ -5,6 +5,7 @@
 
 import { checkBuiltInAvailability } from '@/services/ai/builtin-ai';
 import type { ModelCatalogResult } from '@/services/ai/model-catalog';
+import { createSkeleton } from '@/shared/design/skeleton';
 import { t } from '@/shared/locales/i18n';
 import { evaluateProviderConsent, permitsProviderRequests } from '@/shared/safety/ai-consent';
 import type { BuiltInAIAvailability, BuiltInAIStatus, ModelInfo, ProviderId, ProviderSecrets, PublicConfigSnapshot } from '@/shared/types';
@@ -601,6 +602,9 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
       }
 
       refreshModelsBtn.disabled = true;
+      discoveredList.replaceChildren(createSkeleton(doc, 'li'));
+      discoveredList.setAttribute('aria-busy', 'true');
+      discoveredContainer.hidden = false;
       try {
         const res = await ctx.sendMessage<ModelCatalogResult>('listModels', {
           providerId,
@@ -620,11 +624,10 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
           ctx.announceAlert(modelsErrorEl.textContent);
         }
         ctx.notifyModelsDiscovered(providerId, models);
-        if (selectedProvider === providerId) {
-          renderDiscoveredModels();
-        }
       } finally {
         refreshModelsBtn.disabled = false;
+        discoveredList.removeAttribute('aria-busy');
+        renderDiscoveredModels();
       }
     })();
   });
