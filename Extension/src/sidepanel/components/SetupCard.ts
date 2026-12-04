@@ -129,6 +129,16 @@ export function mountSetupCard(container: HTMLElement, seal: HTMLElement, callba
       return (await checkBuiltInAvailability()).languageModel === 'unavailable' ? t('sidepanel.setup.builtinUnavailable') : null;
     }
     if (PROVIDER_DEFAULTS[id].requiresApiKey && !apiKey) return t('sidepanel.setup.missingKey');
+    if (id === 'openrouter') {
+      // OpenRouter's /models is public, so the key is checked against its authenticated /key endpoint (host access already granted).
+      try {
+        const base = baseUrl || PROVIDER_DEFAULTS.openrouter.defaultBaseUrl;
+        const keyRes = await fetch(`${base.replace(/\/+$/, '')}/key`, { headers: { Authorization: `Bearer ${apiKey}` } });
+        return keyRes.ok ? null : `${t('sidepanel.setup.failed')} HTTP ${keyRes.status}`;
+      } catch {
+        return t('sidepanel.setup.failed');
+      }
+    }
     const res = await sendSidePanelMessage<ModelCatalogResult>('listModels', {
       providerId: id,
       forceRefresh: true,

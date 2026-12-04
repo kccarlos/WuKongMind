@@ -21,7 +21,7 @@ const seedFreshProfile = (harness: Awaited<ReturnType<typeof launchExtensionCont
   seedConfiguredAgent(harness, suite, {
     includeOpenAi: false,
     roles: { agent: null },
-    secrets: { openai: { baseUrl: `${suite.ai.origin}/v1` } }
+    secrets: { openai: { baseUrl: `${suite.ai.origin}/v1` }, openrouter: { baseUrl: `${suite.ai.origin}/v1` } }
   });
 
 test.describe('F30 — First-run provider setup in the panel', () => {
@@ -61,6 +61,25 @@ test.describe('F30 — First-run provider setup in the panel', () => {
       await ui.composerSend.click();
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F30-03: OpenRouter verifies the key against its authenticated endpoint, so a wrong key is not saved', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedFreshProfile(harness);
+      suite.ai.setRequiredApiKey('sk-or-right', true);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      await sp.getByTestId('setup-key').fill('sk-or-wrong');
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-error')).toBeVisible();
+      expect(JSON.stringify(await harness.readStorage('local', 'wk_local_secrets'))).not.toContain('sk-or-wrong');
+      await sp.getByTestId('setup-key').fill('sk-or-right');
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-card')).toBeHidden();
     } finally {
       await harness.close();
     }
