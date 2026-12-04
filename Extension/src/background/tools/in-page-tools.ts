@@ -442,13 +442,11 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     },
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
-      if (!refs) {
-        return NO_REFS;
-      }
       const options = { ...(args.clear === true ? { clear: true } : {}), ...(args.submit === true ? { submit: true } : {}) };
-      const payload = { ...refs, text: args.text, target: ctx.actionTarget ?? '', ...options };
+      const payload = refs && { ...refs, text: args.text, target: ctx.actionTarget ?? '', ...options };
+      const request = payload && ({ action: 'pageBridge.type', payload } as const);
       const format = (r: TypeResult): string => formatTypeReceipt(r, args.submit === true);
-      return runPageAction<TypeResult>(ctx, { action: 'pageBridge.type', payload }, 'Typed', format);
+      return runPageAction<TypeResult>(ctx, request, ['Typed', 'Typing'], format);
     }
   };
 
