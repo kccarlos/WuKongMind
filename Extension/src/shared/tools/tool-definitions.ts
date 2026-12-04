@@ -11,6 +11,7 @@ export const M3_IN_PAGE_TOOL_NAMES = [
   'select_option',
   'press_key',
   'hover',
+  'scroll',
   'run_js',
   'inject_css',
   'wait_for',
@@ -290,7 +291,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'run_js',
     description:
-      "Fallback: use only for what no action tool (click, type, select_option, press_key, hover) can do, such as reading computed data, bulk extraction or calling a page API. Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval CSP, invisible to page scripts; its own fetch/XHR reach only the page's own origin, so use await wukong.fetch(url) for other sites). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
+      "Fallback: use only for what no action tool (click, type, select_option, press_key, hover) can do, such as reading computed data, bulk extraction or calling a page API. To scroll, use scroll. Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval CSP, invisible to page scripts; its own fetch/XHR reach only the page's own origin, so use await wukong.fetch(url) for other sites). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
     parameters: [
       {
         name: 'code',
@@ -357,7 +358,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'press_key',
     description:
-      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Keys only run the page's own key handlers: no text is typed, focus does not move, the page does not scroll (End and PageDown included) and buttons are not pressed; only Enter's form submit is replayed. To scroll, for example to load more of a list, use run_js with window.scrollBy or element.scrollIntoView. The receipt says whether a form was submitted.",
+      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Keys only run the page's own key handlers: no text is typed, focus does not move, the page does not scroll (End and PageDown included) and buttons are not pressed; only Enter's form submit is replayed. To scroll, for example to load more of a list, use scroll. The receipt says whether a form was submitted.",
     parameters: [
       { name: 'key', type: 'string', description: 'The key, e.g. Enter, Escape, ArrowDown or a.', minLength: 1 },
       REF_PARAMETER,
@@ -371,6 +372,22 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. The receipt says whether the pointer events were dispatched; read the page again to see what opened.",
     parameters: [REF_PARAMETER],
     required: ['ref']
+  }),
+  buildToolDefinition({
+    name: 'scroll',
+    description:
+      "Scroll the page, or a scrolling container by its ref from read_page mode 'interactive' (lines marked 'scrolls:'; a ref inside one scrolls that container). Works without user scripts, so run_js is not needed; press_key End or PageDown does not scroll. It waits up to 1 s for content the scroll loads. The receipt says how far it moved, what is above and below, whether the end was reached and whether new content appeared: on lazy-loading lists, repeat until the end is reached with no new content, then read the page.",
+    parameters: [
+      { name: 'direction', type: 'string', description: 'down or up.', enumValues: ['down', 'up'] },
+      {
+        name: 'amount',
+        type: 'string',
+        description: 'page (most of a screen, the default), half, or to_end / to_top (all the way, whatever direction says).',
+        enumValues: ['page', 'half', 'to_end', 'to_top']
+      },
+      { ...REF_PARAMETER, description: `Optional: a scrolling container. ${REF_PARAMETER.description} Leave out to scroll the page.` }
+    ],
+    required: ['direction']
   }),
   buildToolDefinition({
     name: 'type',

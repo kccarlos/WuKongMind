@@ -872,6 +872,54 @@ function buildClickLabHtml(): string {
 </html>`;
 }
 
+// scroll checks: a feed that loads ten more entries each time its bottom comes into view (three times, then it ends), a
+// smooth-scrolling page (the tool must still land at once), and an inbox that scrolls inside its own box.
+function buildScrollLabHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Scroll Lab</title><style>html { scroll-behavior: smooth; } body { font: 16px sans-serif; margin: 0; } .entry { height: 120px; border-bottom: 1px solid #ccc; } #inbox { height: 200px; overflow-y: auto; border: 1px solid #888; } #inbox li { height: 40px; }</style></head>
+<body>
+  <h1>Scroll Lab</h1>
+  <ul id="inbox" aria-label="Inbox"></ul>
+  <ol id="feed"></ol>
+  <p id="feed-status">Loading…</p>
+  <div id="sentinel" style="height: 1px"></div>
+  <script>
+    const inbox = document.getElementById('inbox');
+    for (let i = 1; i <= 30; i += 1) {
+      const li = document.createElement('li');
+      li.textContent = 'Message ' + i;
+      inbox.appendChild(li);
+    }
+    const feed = document.getElementById('feed');
+    let batches = 0;
+    function addBatch() {
+      const start = feed.children.length;
+      for (let i = 1; i <= 10; i += 1) {
+        const li = document.createElement('li');
+        li.className = 'entry';
+        li.textContent = 'Entry ' + (start + i);
+        feed.appendChild(li);
+      }
+      batches += 1;
+      window.feedLoads = batches;
+    }
+    addBatch();
+    let loading = false;
+    new IntersectionObserver(entries => {
+      if (!entries.some(e => e.isIntersecting) || loading || batches >= 4) return;
+      loading = true;
+      setTimeout(() => {
+        addBatch();
+        loading = false;
+        if (batches >= 4) document.getElementById('feed-status').textContent = 'End of feed';
+      }, 150);
+    }).observe(document.getElementById('sentinel'));
+  </script>
+</body>
+</html>`;
+}
+
 // select_option checks (design section A): a select React controls (its state follows change; every render writes the
 // state back, so a choice the page never saw is undone), a native select, an ARIA listbox, and a cart select that submits
 // its form on change next to a Place order button.
@@ -1313,6 +1361,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/keys-lab') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildKeysLabHtml());
+      return;
+    }
+
+    if (pathname === '/scroll-lab') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildScrollLabHtml());
       return;
     }
 
