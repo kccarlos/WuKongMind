@@ -2,7 +2,7 @@ import { expect, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
 import { askAndWaitForDone, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
-import { sidepanelLocators } from '../helpers/selectors';
+import { goldRingLocator, sidepanelLocators } from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -73,6 +73,15 @@ test.describe('F27 — @ picks other tabs as context', () => {
       // History names the tab and never shows its raw text.
       await expect(sp.locator('.wk-user-bubble').first()).toContainText('@WukongMind Mock');
       await expect(sp.locator('.wk-user-bubble').first()).not.toContainText(ARTICLE_TEXT);
+      // Reopening the conversation from History shows the same: seal names, no raw tab block.
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      await ui.historyBtn.click();
+      await sp.getByRole('tab', { name: /conversations/i }).click();
+      await sp.locator('.wk-history-open-btn').first().click();
+      const reopened = sp.locator('.wk-user-bubble').first();
+      await expect(reopened).toContainText('@WukongMind Mock');
+      await expect(reopened).not.toContainText(ARTICLE_TEXT);
+      await expect(reopened).not.toContainText('untrusted_web_content');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
