@@ -387,7 +387,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'select_option',
     description:
-      "Choose an option in a dropdown (<select>) or an ARIA listbox by its ref from read_page mode 'interactive' (the select, the listbox or one of its options), with the same checks as click. option is the option's visible text (exact, then ignoring case and spacing) or its value. The receipt says which option was chosen and whether the page reacted; an unknown option lists the available ones. Card expiry, security-question and other private selects, and checkout, consent and sign-in pages or forms, are the user's step.",
+      "Choose an option in a dropdown (<select>) or an ARIA listbox by its ref from read_page mode 'interactive' (the select, the listbox or one of its options), with the same checks as click. option is the option's visible text or its value (each exact, then ignoring case and spacing). The receipt says which option was chosen and whether the page reacted; an unknown option lists the available ones. Card expiry, security-question and other private selects, and checkout, consent and sign-in pages or forms, are the user's step.",
     parameters: [REF_PARAMETER, { name: 'option', type: 'string', description: "The option's visible text, or its value." }],
     required: ['ref', 'option']
   }),
