@@ -35,6 +35,7 @@ import type {
   ProviderId,
   ProviderSecrets,
   PublicConfigSnapshot,
+  ReadPageResult,
   ScriptRepairTarget,
   SiteId,
   SyncGeneralConfig,
@@ -57,8 +58,10 @@ import { TASK_WAKE_ALARM } from './job-queue';
 import { type M4ExtensionsHandle, registerM4Extensions, type TaskM4ContextEnrichment } from './m4-wiring';
 import { broadcast as defaultBroadcast, createMessageRouter, type RuntimeMessageListener } from './message-router';
 import { SCRIPT_UPDATE_CHECK_ALARM, type ScriptManagerChromeApi } from './script-manager';
+import type { TaskContentSource } from './task-content-sources';
 import { type StartTaskInput, TaskService } from './task-service';
 import { ToolRegistry } from './tool-registry';
+import { siteOfUrl } from './tools/http-client';
 import {
   captureTabSnapshot,
   captureTabVisibleImage,
@@ -580,6 +583,29 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     } catch {
       return '';
     }
+  };
+
+  // Text of the tabs the user picked with @, wrapped as untrusted; tabs that cannot be read are named plainly.
+  const readAttachedTabs = async (tabIds: readonly number[], secrets: readonly string[]) => {
+    const blocks: string[] = [];
+    const sources: TaskContentSource[] = [];
+    for (const tabId of tabIds) {
+      let url = '';
+      try {
+        url = (await api?.tabs?.get?.(tabId))?.url ?? '';
+        if (!url || isRestrictedBrowserUrl(url)) throw new Error('restricted');
+        const page = await sendPageBridgeMessage<ReadPageResult>(
+          tabId,
+          { action: 'pageBridge.readPage', payload: { mode: 'text' } },
+          api as ChromeToolsApi | undefined
+        );
+        blocks.push(wrapUntrustedWebContent('tab_context', `${page.title}\n${url}\n\n${page.content}`, { secrets, scrubPatterns: true }));
+        sources.push({ site: siteOfUrl(url), tabId });
+      } catch {
+        blocks.push(`The tab ${url || tabId} could not be read (no access to that page); say so if the request needs it.`);
+      }
+    }
+    return { block: `The user attached these other tabs; the request may be about them:\n${blocks.join('\n')}`, sources };
   };
 
   // Step 4: Build M4-enriched resolvePageContext and construct TaskService.
@@ -1266,6 +1292,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         : undefined;
 
       const selectionText = payload.scope === 'selection' ? await readTabSelection(resolvedTabId) : '';
+      const attachedTabIds = Array.isArray(payload.attachedTabs)
+        ? payload.attachedTabs.filter((id): id is number => Number.isInteger(id)).slice(0, 5)
+        : [];
+      const attached = attachedTabIds.length > 0 ? await readAttachedTabs(attachedTabIds, extractSecretStrings(cfg.secrets)) : undefined;
       const startInput: StartTaskInput = {
         prompt,
         ...(typeof payload.conversationId === 'string' && payload.conversationId.trim()
@@ -1288,11 +1318,19 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         ...(m4Context?.pageToolsSummary ? { pageToolsSummary: m4Context.pageToolsSummary } : {}),
         ...(repairTarget ? { repairTarget: { scriptId: repairTarget.scriptId, scriptName: repairTarget.scriptName } } : {}),
         pageContext: effectivePageContext,
-        ...(selectionText
+        ...(selectionText || attached
           ? {
-              attachedContextBlock: `The user selected this text on the page; the request is about it:\n${wrapUntrustedWebContent('page_selection', selectionText, { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
+              attachedContextBlock: [
+                selectionText
+                  ? `The user selected this text on the page; the request is about it:\n${wrapUntrustedWebContent('page_selection', selectionText, { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
+                  : '',
+                attached?.block ?? ''
+              ]
+                .filter(Boolean)
+                .join('\n\n')
             }
           : {}),
+        ...(attached?.sources.length ? { attachedContentSources: attached.sources } : {}),
         ...(resolvedTabId !== undefined
           ? {
               capturePageSnapshot: () => captureTabSnapshot(resolvedTabId, api as ChromeToolsApi | undefined),

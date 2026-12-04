@@ -75,9 +75,13 @@ export function wrapEntrySelections(prompt: string, selections: readonly string[
 
 /** History side: stored prompts carry the wrapper; show the quote the user saw. */
 export function showEntryQuotes(text: string): string {
-  return text.replace(/<untrusted_web_content tool="selection">\n([\s\S]*?)\n<\/untrusted_web_content>/g, (_m, body: string) =>
-    quoteSelection(body)
-  );
+  return text
+    .replace(/<untrusted_web_content tool="selection">\n([\s\S]*?)\n<\/untrusted_web_content>/g, (_m, body: string) => quoteSelection(body))
+    .replace(/The user attached these other tabs;[^\n]*\n/g, '')
+    .replace(
+      /<untrusted_web_content tool="tab_context">\n([^\n]*)[\s\S]*?<\/untrusted_web_content>\n?/g,
+      (_m, title: string) => `@${title.slice(0, 20)} `
+    );
 }
 
 /** The shortcut has no default key (fixed keys clash with sites' own); onboarding and Settings link here. */

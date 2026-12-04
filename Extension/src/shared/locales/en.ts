@@ -85,6 +85,8 @@ export const en = {
   'sidepanel.composer.scopeSelection.other': 'Selection ({count} words)',
   'sidepanel.composer.scopeTitle': 'What the request is about. Select text on the page to ask about it.',
   'sidepanel.commandMenu.label': 'Commands',
+  'sidepanel.tabMenu.label': 'Open tabs',
+  'sidepanel.composer.removeTab': 'Remove {title} from the request',
   'sidepanel.composer.emptyHint': 'Type a question or pick a suggestion to begin.',
   'sidepanel.composer.termsBanner': 'Accept Terms of Use v1 before asking WukongMind.',
   'sidepanel.composer.termsAction': 'Accept Terms of Use',
