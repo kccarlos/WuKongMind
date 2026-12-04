@@ -139,4 +139,22 @@ Screenshots are in [extension-model-eval-2026-12/](extension-model-eval-2026-12/
 | 10 | Build the card from the tool and a short element label (role + accessible name), not the classifier string; offer "Allow for this task" on one site; drop "(none)" from step summaries. | Medium (UI) |
 | 11 | Report the HTTP status in `navigate`; add `reacted:` to key receipts; retry 529 once with backoff and add Retry to the error card. | Small each |
 
-Follow-up PRs with fixes are listed in the pull request for this report.
+## Follow-up fixes
+
+Each is a separate PR against `feat/exciting-gauss-6y7gpj` with unit tests and `pnpm check` passing. Together with
+this harness they merge cleanly. A local build of all of them was re-run through the harness: the card now says "enter
+your password" (T7), the OTP URL reaches the model as `pw=[REDACTED]` and the password is absent from saved history,
+shop headings show `-> /shop/aero-13`, and `expect.url_contains` reports `reached: yes` after the navigation (T6).
+
+| PR | Finding | Change |
+|----|---------|--------|
+| #303 | 1 | Redact sensitive query values in tool-result address lines; add `pw`, `pwd`, `pass`, `passwd`, `passcode`, `pin`. |
+| #304 | 4 | Judge a `url_contains`-only expectation on the destination URL when the receipt is lost to a navigation. |
+| #305 | 5 | Name the Your step from the field's words, then the sign-in page, then the form URL. |
+| #307 | 6 | Mark cut structure text with "…"; show the target of a link inside a heading. |
+| #308 | 2 (part) | `press_key` says keys do not scroll and points to `run_js` for scrolling. |
+| #309 | 10 (part) | Step rows show the bare verb instead of "(none)" when nothing visibly reacted. |
+
+Still open (bigger than a small fix): a `scroll` action tool that works without user scripts, Auto mode asking before
+off-site writes, labels and options in interactive mode, a hand-over tool, `summarize_topic` instructions, and the
+Ask-mode card text.
