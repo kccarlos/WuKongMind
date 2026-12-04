@@ -6,7 +6,7 @@
 import { checkBuiltInAvailability } from '@/services/ai/builtin-ai';
 import type { ModelCatalogResult } from '@/services/ai/model-catalog';
 import { createSkeleton } from '@/shared/design/skeleton';
-import { t } from '@/shared/locales/i18n';
+import { t, tn } from '@/shared/locales/i18n';
 import { evaluateProviderConsent, permitsProviderRequests } from '@/shared/safety/ai-consent';
 import type { BuiltInAIAvailability, BuiltInAIStatus, ModelInfo, ProviderId, ProviderSecrets, PublicConfigSnapshot } from '@/shared/types';
 import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
@@ -278,6 +278,14 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
   section.appendChild(actionsRow);
 
   // Models fetch alert + discovered models list
+  // What Refresh is doing or found: "Loading models…", then the count or "No models found." (failures go to the alert below).
+  const modelsStatusEl = doc.createElement('p');
+  modelsStatusEl.className = 'wk-field-hint';
+  modelsStatusEl.setAttribute('role', 'status');
+  modelsStatusEl.setAttribute('data-testid', 'models-refresh-status');
+  modelsStatusEl.hidden = true;
+  section.appendChild(modelsStatusEl);
+
   const modelsErrorEl = doc.createElement('p');
   modelsErrorEl.className = 'wk-field-error';
   modelsErrorEl.setAttribute('role', 'alert');
@@ -355,13 +363,26 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
       if (meta.isBuiltIn) {
         actions.replaceChildren();
       } else if (isProviderAdded(pid, cfg)) {
+        // Remove says what goes (a removed key can't be restored); each name starts with its visible text.
+        const server = meta.isLocalServer;
         actions.replaceChildren(
           actionButton('edit', t('common.edit'), t('settings.providers.editProvider', { provider })),
-          actionButton('remove', t('common.remove'), t('settings.providers.removeProvider', { provider }), true)
+          actionButton(
+            'remove',
+            t(server ? 'settings.providers.removeServer' : 'settings.providers.removeKey'),
+            t(server ? 'settings.providers.removeServerFor' : 'settings.providers.removeKeyFor', { provider }),
+            true
+          )
         );
       } else {
-        const label = t(meta.isLocalServer ? 'settings.providers.addServer' : 'settings.providers.addKey');
-        actions.replaceChildren(actionButton('add-key', label, t('settings.providers.addKeyFor', { provider })));
+        const server = meta.isLocalServer;
+        actions.replaceChildren(
+          actionButton(
+            'add-key',
+            t(server ? 'settings.providers.addServer' : 'settings.providers.addKey'),
+            t(server ? 'settings.providers.addServerFor' : 'settings.providers.addKeyFor', { provider })
+          )
+        );
       }
     }
     ctx.notifyProvidersChanged();
@@ -565,6 +586,7 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
 
     modelsErrorEl.hidden = true;
     modelsErrorEl.textContent = '';
+    modelsStatusEl.hidden = true;
 
     renderConsentStatus();
     renderDiscoveredModels();
@@ -678,6 +700,7 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
       const providerId = selectedProvider;
       modelsErrorEl.hidden = true;
       modelsErrorEl.textContent = '';
+      modelsStatusEl.hidden = true;
 
       if (providerId === 'chromeBuiltin') {
         await probeBuiltinInDocument();
@@ -690,17 +713,34 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
         return;
       }
 
+      // A key typed but not saved yet is the one to check; otherwise the background uses the saved key.
+      const typedKey = apiKeyInput.value.trim();
+      const typedBase = baseCheck.normalized ? { baseUrl: baseCheck.normalized } : {};
+      const credentials = typedKey
+        ? { apiKey: typedKey, ...typedBase }
+        : PROVIDER_DEFAULTS[providerId].isLocalServer && baseUrlDirty
+          ? typedBase
+          : undefined;
+
       refreshModelsBtn.disabled = true;
       discoveredList.replaceChildren(createSkeleton(doc, 'li'));
       discoveredList.setAttribute('aria-busy', 'true');
       discoveredContainer.hidden = false;
+      modelsStatusEl.textContent = t('settings.providers.modelsLoading');
+      modelsStatusEl.hidden = false;
       try {
         const res = await ctx.sendMessage<ModelCatalogResult>('listModels', {
           providerId,
-          forceRefresh: true
+          forceRefresh: true,
+          ...(credentials ? { credentials } : {})
         });
+        modelsStatusEl.hidden = true;
+        // Only a check of the saved key or server says anything about the row's status.
+        const checksSaved = !credentials;
         if (!res.success) {
-          checks.set(providerId, { ok: false, reason: res.error });
+          if (checksSaved) {
+            checks.set(providerId, { ok: false, reason: res.error });
+          }
           modelsErrorEl.textContent = `${t('settings.providers.modelsFetchError')} ${res.error}`;
           modelsErrorEl.hidden = false;
           ctx.announceAlert(modelsErrorEl.textContent);
@@ -708,7 +748,7 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
         }
         const data = res.data;
         const check = checkFromCatalog(res);
-        if (check) {
+        if (check && checksSaved) {
           checks.set(providerId, check);
         }
         const models: readonly ModelInfo[] = Array.isArray(data?.models) ? data.models : [];
@@ -716,6 +756,10 @@ export function createProvidersSection(ctx: SettingsContext): ProvidersSectionHa
           modelsErrorEl.textContent = `${t('settings.providers.modelsFetchError')} ${data.error}`;
           modelsErrorEl.hidden = false;
           ctx.announceAlert(modelsErrorEl.textContent);
+        } else {
+          modelsStatusEl.textContent =
+            models.length > 0 ? tn('settings.providers.modelsFound', models.length) : t('settings.providers.modelsNone');
+          modelsStatusEl.hidden = false;
         }
         ctx.notifyModelsDiscovered(providerId, models);
       } finally {

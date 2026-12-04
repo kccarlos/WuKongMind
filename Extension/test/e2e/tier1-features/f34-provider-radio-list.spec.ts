@@ -116,7 +116,7 @@ test.describe('F34 — Providers are a radio list with status seals and row acti
       // Edit selects OpenAI and focuses its key field; Remove clears the key.
       await row('openai').getByRole('button', { name: 'Edit OpenAI' }).click();
       await expect(ui.apiKeyInput).toBeFocused();
-      await row('openai').getByRole('button', { name: 'Remove OpenAI' }).click();
+      await row('openai').getByRole('button', { name: 'Remove key for OpenAI' }).click();
       await expect(status('openai')).toHaveText('Not added');
       await expect(row('openai').getByTestId('provider-add-key')).toBeVisible();
 
