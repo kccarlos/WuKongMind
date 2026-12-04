@@ -2114,20 +2114,35 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   if (el !== doc.body && el !== doc.documentElement) {
     outlineTarget(el, doc);
   }
-  const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
-  const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
-  if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
-  // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
-  const now = planned && proceed ? implicitSubmission(el) : null;
-  const same = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
-  // A keydown handler that pointed the form somewhere else is judged again: a checkout, consent or sign-in page is the user's.
-  const moved = same && destination(same) !== plannedTo && yourStepOf('press_key', { key }, { pageUrl: '', target: destination(same) });
-  const implicit = moved ? null : same;
-  implicit?.form.requestSubmit(implicit.submitter);
-  el.dispatchEvent(new KeyboardEvent('keyup', init));
-  const url = String(doc.defaultView?.location?.href ?? doc.URL);
+  // Watched like a click: Escape closing a dialog, or Enter submitting a form, shows as a reaction in the receipt.
+  let events: string[] = [];
+  let moved: unknown;
+  let submitted = false;
+  const receipt = await watchReaction(el, doc, {}, () => {
+    const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
+    events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
+    if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
+    // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
+    const now = planned && proceed ? implicitSubmission(el) : null;
+    const same = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
+    // A keydown handler that pointed the form somewhere else is judged again: a checkout, consent or sign-in page is the user's.
+    moved = same && destination(same) !== plannedTo && yourStepOf('press_key', { key }, { pageUrl: '', target: destination(same) });
+    const implicit = moved ? null : same;
+    implicit?.form.requestSubmit(implicit.submitter);
+    submitted = Boolean(implicit);
+    el.dispatchEvent(new KeyboardEvent('keyup', init));
+    return doc.activeElement;
+  });
   const notSubmitted = 'keydown pointed the form at a checkout, consent or sign-in page; the user submits it.';
-  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), ...(moved ? { notSubmitted } : {}), url };
+  return {
+    events,
+    key,
+    tag: el.tagName.toLowerCase(),
+    submitted,
+    ...(moved ? { notSubmitted } : {}),
+    reacted: receipt.reacted,
+    url: receipt.url
+  };
 }
 
 function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
@@ -3559,6 +3574,14 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     }
     const el = ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc);
     return describeKeyTarget(el, submit);
+  },
+  // The HTTP status of the document's own load (Navigation Timing); null when the browser does not say, or when a hash
+  // or pushState navigation moved the page on from the URL that load was for.
+  'pageBridge.navStatus': (_payload, doc) => {
+    const view = doc.defaultView;
+    const entry = view?.performance?.getEntriesByType?.('navigation')?.[0] as { name?: string; responseStatus?: number } | undefined;
+    const current = entry?.name === String(view?.location?.href);
+    return current && typeof entry?.responseStatus === 'number' && entry.responseStatus > 0 ? entry.responseStatus : null;
   },
   'pageBridge.labelRef': (payload, doc) => {
     const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
