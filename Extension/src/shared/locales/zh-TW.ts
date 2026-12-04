@@ -136,6 +136,7 @@ export const zhTW = {
   'sidepanel.tool.verb.run_js': '已執行頁面動作',
   'sidepanel.tool.verb.inject_css': '已更新頁面樣式',
   'sidepanel.tool.verb.wait_for': '已等待頁面就緒',
+  'sidepanel.tool.verb.click': '已點擊頁面',
   'sidepanel.tool.verb.screenshot': '已擷取頁面畫面',
   'sidepanel.tool.verb.network_log': '已檢視頁面網路活動',
   'sidepanel.tool.verb.navigate': '已開啟頁面',

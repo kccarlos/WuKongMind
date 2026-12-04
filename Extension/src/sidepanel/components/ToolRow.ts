@@ -8,6 +8,7 @@ import type { AgentTaskStepRecord } from '@/shared/types/agent';
 
 const KNOWN_TOOL_VERB_KEYS: ReadonlySet<string> = new Set([
   'read_page',
+  'click',
   'run_js',
   'inject_css',
   'wait_for',

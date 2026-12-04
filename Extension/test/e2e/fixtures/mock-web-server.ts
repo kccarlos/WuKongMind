@@ -765,6 +765,64 @@ function buildInteractiveHtml(): string {
 </html>`;
 }
 
+// Click checks (design section A): a covered button, a moving element, a disabled control, an SPA route change, a
+// button removed after the read, a payment button and a link that navigates. window.clicks counts what was clicked.
+function buildClickLabHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Click Lab</title>
+  <style>
+    body { margin: 0; font: 16px sans-serif; }
+    button, a { display: block; margin: 8px; }
+    .stack { position: relative; width: 220px; }
+    .overlay { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.9); }
+    #moving-btn { position: relative; }
+  </style>
+</head>
+<body>
+  <h1>Click Lab</h1>
+  <p>Clicks: <span id="count">0</span></p>
+  <button id="count-btn" type="button">Add one</button>
+  <div class="stack"><button id="covered-btn" type="button">Covered button</button><div class="overlay"></div></div>
+  <button id="moving-btn" type="button">Moving button</button>
+  <button id="disabled-btn" type="button" disabled>Disabled button</button>
+  <button id="route-btn" type="button">Open settings</button>
+  <button id="detach-btn" type="button">Detach me</button>
+  <button id="order-btn" type="button">Place order</button>
+  <a id="article-link" href="/article">Read the article</a>
+  <svg width="220" height="40"><a xlink:href="/checkout/pay"><text x="8" y="24" tabindex="0">Svg details</text></a></svg>
+  <x-order id="slot-host"><span tabindex="0">Slotted extra</span></x-order>
+  <details open><summary>More</summary><button id="details-btn" type="button">Inside details</button></details>
+  <x-closed id="closed-host"><span tabindex="0">Closed extra</span></x-closed>
+  <div id="route-view"></div>
+  <script>
+    document.getElementById('slot-host').attachShadow({ mode: 'open' }).innerHTML =
+      '<form action="/orders" onsubmit="window.shadowSubmits = (window.shadowSubmits || 0) + 1; return false"><button>Place order<slot></slot></button></form>';
+    document.getElementById('closed-host').attachShadow({ mode: 'closed' }).innerHTML = '<a href="/checkout/pay">Pay <slot></slot></a>';
+    window.clicks = { covered: 0, moving: 0, disabled: 0, detach: 0, order: 0 };
+    for (const name of Object.keys(window.clicks)) {
+      document.getElementById(name + '-btn').addEventListener('click', () => { window.clicks[name] += 1; });
+    }
+    document.getElementById('count-btn').addEventListener('click', () => {
+      const count = document.getElementById('count');
+      count.textContent = String(Number(count.textContent) + 1);
+    });
+    document.getElementById('route-btn').addEventListener('click', () => {
+      history.pushState({}, '', '/click-lab/settings');
+      document.getElementById('route-view').textContent = 'Settings view';
+    });
+    let x = 0;
+    setInterval(() => {
+      x = (x + 3) % 200;
+      document.getElementById('moving-btn').style.left = x + 'px';
+    }, 10);
+  </script>
+</body>
+</html>`;
+}
+
 function buildCommunityListHtml(origin: string, mode: CommunityFixtureMode): string {
   if (mode === 'login-wall') {
     return `<!doctype html>
@@ -1095,6 +1153,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/prompt-injection') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildPromptInjectionHtml());
+      return;
+    }
+
+    if (pathname === '/click-lab') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildClickLabHtml());
       return;
     }
 

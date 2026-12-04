@@ -16,6 +16,8 @@ export interface ToolActionContext {
   readonly readBeyondPage?: boolean;
   /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
   readonly liveUrls?: readonly string[];
+  /** For click: the ref'd element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
+  readonly target?: string;
 }
 
 const READ_TOOLS = new Set([
@@ -74,7 +76,8 @@ export function isSensitiveFieldText(text: string): boolean {
   );
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
-const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|购买|購買|结账|結帳|下单|下單/i;
+const PAY_WORDS =
+  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
@@ -320,9 +323,10 @@ function codeStep(code: string): YourStepKind | undefined {
  * shortcut: judged from the tool name, its arguments and the tab's live URL. Missed: page tools typing on a sign-in
  * page, fields named in ways the text does not show
  * (a variable selector, `form.elements[2]`) off a sign-in page, payment, consent and sign-in pages on URLs without a
- * telltale path or host, a click whose target only the page knows, and payment or consent words in code that shows
- * no write API (a page helper such as `clickByText('Pay')` is a write, not Your step). Upgrade when the action layer
- * (section A) reports the resolved target element (type, autocomplete, form action, text).
+ * telltale path or host, a run_js click whose target only the page knows, and payment or consent words in code that
+ * shows no write API (a page helper such as `clickByText('Pay')` is a write, not Your step). The click tool is judged
+ * on its resolved target element (type, autocomplete, form action, text); a password word anywhere in it (a "Forgot
+ * password" link) hands over too. Upgrade run_js when it gets the same resolved target.
  */
 export function yourStepOf(toolName: string, args: Record<string, unknown>, context: ToolActionContext): YourStepKind | undefined {
   const url = typeof args.url === 'string' ? args.url : '';
@@ -338,6 +342,15 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const pages = context.liveUrls?.length ? context.liveUrls : [context.pageUrl];
   const pageStep = pages.map(urlStep).find(Boolean);
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
+  if (toolName === 'click') {
+    const target = context.target ?? '';
+    const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
+    const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
+    const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
+    // A link or form leading to a checkout, consent or sign-in page is judged like that page.
+    const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
+    return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
+  }
   const step = toolName === 'run_js' && typeof args.code === 'string' ? codeStep(args.code) : undefined;
   if (step || toolName !== 'run_js') {
     return step ?? pageStep;

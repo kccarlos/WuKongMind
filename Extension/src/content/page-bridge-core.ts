@@ -4,6 +4,8 @@ import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
 import { isSensitiveFieldText } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
+  ClickRequest,
+  ClickResult,
   InjectCssRequest,
   InjectCssResult,
   NetworkLogEntry,
@@ -30,12 +32,13 @@ export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
+type ClickRefusal = 'TARGET_CHANGED' | 'NOT_TARGET' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
 export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
 
 export class PageBridgeError extends Error {
-  readonly code: PageBridgeErrorCode;
+  readonly code: PageBridgeErrorCode | ClickRefusal;
 
-  constructor(code: PageBridgeErrorCode, message: string, options?: ErrorOptions) {
+  constructor(code: PageBridgeErrorCode | ClickRefusal, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'PageBridgeError';
     this.code = code;
@@ -1112,6 +1115,202 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
   return el;
 }
 
+// Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a receipt.
+// shortcut: the receipt reports dispatch and the URL only; add whether the page reacted when A2b lands.
+type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
+type ClickPoint = { x: number; y: number };
+
+const CLICK_TEXT_LIMIT = 65_536;
+// Elements a click activates or forwards; one above the ref on the composed path would receive the click instead.
+// Any a or area counts, so an SVG link (xlink:href) is caught too. Editable content has no activation behaviour.
+const ACTIVATING = 'a, area, button, input, select, textarea, summary, label';
+const composedParent = (node: Node): Node | null =>
+  (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
+
+/**
+ * The element as the Your step check judges it, whole: visible text, every text node (hidden too) and again without
+ * text drawn invisibly (font-size 0, transparent, opacity 0), every ::marker, ::before and ::after, open shadow roots
+ * and slotted nodes, joined with and without spaces and in reverse (word and character order), then labels, alt text,
+ * the resolved destinations (href or SVG xlink:href, formaction, owner form action), type, name, autocomplete and the rest. Normalised (NFKD)
+ * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
+ */
+export function describeClickTarget(el: Element): string {
+  const win = el.ownerDocument.defaultView;
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const attr = (name: string): string => el.getAttribute(name) ?? '';
+  const ids = attr('aria-labelledby').split(/\s+/).filter(Boolean);
+  const form = root.getElementById?.(attr('form')) ?? (el as HTMLButtonElement).form ?? el.closest('form');
+  const resolved = (value: string | null): string =>
+    value && URL.canParse(value, el.baseURI) ? new URL(value, el.baseURI).href : (value ?? '');
+  const texts: string[] = [];
+  const drawn: string[] = [];
+  let size = 0;
+  const pseudo = (node: Node, which: string): string => {
+    const content = node.nodeType === 1 ? (win?.getComputedStyle(node as Element, which).content ?? '') : '';
+    return /^(none|normal)?$/.test(content) ? '' : content;
+  };
+  const style = (node: Node): CSSStyleDeclaration | undefined =>
+    (node.nodeType === 1 ? win?.getComputedStyle(node as Element) : undefined) ?? undefined;
+  const invisible = (s?: CSSStyleDeclaration): boolean =>
+    s?.fontSize === '0px' || s?.opacity === '0' || /^(transparent|rgba\(.*,\s*0\))$/.test(s?.color ?? '');
+  const walk = (node: Node): void => {
+    const listStyle = style(node)?.listStyleType ?? '';
+    const marker = `${pseudo(node, '::marker')}${/^["']/.test(listStyle) ? listStyle : ''}`;
+    texts.push(node.nodeType === 3 ? (node.nodeValue ?? '') : `${marker}${pseudo(node, '::before')}`);
+    if (node.nodeType === 3 && node.parentElement && !invisible(style(node.parentElement))) {
+      drawn.push(node.nodeValue ?? '');
+    }
+    size += texts[texts.length - 1]?.length ?? 0;
+    if (size > CLICK_TEXT_LIMIT) {
+      throw new PageBridgeError('NOT_TARGET', "Click not sent: the element's text is too long to check (over 64 KB). Nothing was clicked.");
+    }
+    const slotted = (node as HTMLSlotElement).assignedNodes?.() ?? [];
+    for (const child of [...((node as Element).shadowRoot?.childNodes ?? []), ...slotted, ...node.childNodes]) {
+      walk(child);
+    }
+    texts.push(pseudo(node, '::after'));
+  };
+  walk(el);
+  const shown = texts.join(' ');
+  const parts = [
+    el.tagName.toLowerCase(),
+    extractVisibleText(el, win),
+    shown,
+    texts.join(''),
+    drawn.join(''),
+    shown.split(/\s+/).reverse().join(' '),
+    [...shown].reverse().join(''),
+    ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
+    ...Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? ''),
+    ...[el, ...Array.from(el.querySelectorAll('img[alt]'))].map(img => img.getAttribute('alt') ?? ''),
+    attr('aria-label'),
+    attr('form'),
+    resolved(el.getAttribute('href') ?? el.getAttributeNS('http://www.w3.org/1999/xlink', 'href')),
+    resolved(el.getAttribute('formaction')),
+    resolved(form?.getAttribute('action') ?? null),
+    ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
+  ];
+  return collapseSpaces(
+    parts
+      .join(' ')
+      .normalize('NFKD')
+      .replace(/[\p{M}\p{Cf}]/gu, '')
+  );
+}
+
+// One animation frame; a hidden tab runs none, so a short timer stands in.
+function nextFrame(win: Window | null): Promise<void> {
+  return new Promise(resolve => {
+    win?.requestAnimationFrame?.(() => resolve());
+    setTimeout(resolve, 100);
+  });
+}
+
+// The element at the centre, or why the click would not reach the element there.
+function coveredReason(el: Element, { x, y }: ClickPoint): string | undefined {
+  const hit = (el.getRootNode() as Document | ShadowRoot).elementFromPoint?.(x, y) ?? null;
+  if (hit && /^I?FRAME$/.test(hit.tagName)) {
+    return 'a frame is at its centre; content in frames is not reachable';
+  }
+  return hit && el.contains(hit)
+    ? undefined
+    : hit
+      ? `<${hit.tagName.toLowerCase()}> is on top of its centre`
+      : 'its centre is outside the window';
+}
+
+async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | [ClickCheck, string]> {
+  const win = doc.defaultView;
+  if (!el.isConnected) {
+    return ['connected', 'the element was removed from the page'];
+  }
+  el.scrollIntoView?.({ block: 'center', inline: 'center' });
+  const box = el.getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0 || getComputedStyleSafe(el, win)?.visibility === 'hidden') {
+    return ['visible', 'it has no visible box on the page'];
+  }
+  if (el.matches(':disabled') || el.closest('[aria-disabled="true"], [inert]')) {
+    return ['enabled', 'it or a container is disabled'];
+  }
+  const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const covered = coveredReason(el, point);
+  if (covered) {
+    return ['covered', covered];
+  }
+  await nextFrame(win);
+  await nextFrame(win);
+  const after = el.getBoundingClientRect();
+  if (after.left !== box.left || after.top !== box.top || after.width !== box.width || after.height !== box.height) {
+    return ['stable', 'it is still moving'];
+  }
+  return point;
+}
+
+// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child).
+function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): void {
+  const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+  const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
+  const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  el.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
+  if (el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }))) {
+    (el as HTMLElement).focus?.({ preventScroll: true });
+  }
+  el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
+  el.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+  el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
+}
+
+/** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
+export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+  // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
+  // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
+  // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
+  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
+    const host = (node as Element).assignedSlot ? null : node.parentElement;
+    const closed = host instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(host) : null;
+    if (host && (closed ?? host.shadowRoot)) {
+      throw new PageBridgeError(
+        'NOT_TARGET',
+        'Click not sent: it is placed in a closed shadow root that cannot be checked. Nothing was clicked.'
+      );
+    }
+    const label = node as HTMLLabelElement;
+    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
+    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
+  }
+  if (activated && activated !== el) {
+    const name = `<${activated.tagName.toLowerCase()}>`;
+    throw new PageBridgeError(
+      'NOT_TARGET',
+      `Click not sent: ${name} would receive this click. Nothing was clicked; use the ref of that ${name}.`
+    );
+  }
+  let checked = await checkClickable(el, doc);
+  // Up to 3 attempts, all before anything is sent.
+  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
+    await nextFrame(doc.defaultView);
+    checked = await checkClickable(el, doc);
+  }
+  if (Array.isArray(checked)) {
+    const [check, detail] = checked;
+    throw new PageBridgeError(
+      `NOT_${check.toUpperCase()}` as ClickRefusal,
+      `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
+    );
+  }
+  // Checked again synchronously right before sending: the element judged, still on top at its centre.
+  if (describeClickTarget(el) !== request.target || coveredReason(el, checked)) {
+    throw new PageBridgeError(
+      'TARGET_CHANGED',
+      `Ref ${String(request.ref)} changed or was covered since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
+    );
+  }
+  dispatchPointerSequence(el, checked);
+  return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
+}
+
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
   const roots: ShadowRoot[] = [];
   const rootEl = doc.documentElement;
@@ -2000,6 +2199,11 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     }
     return pickElement(doc);
   },
+  'pageBridge.describeRef': (payload, doc) => {
+    const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
+    return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
+  },
+  'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
     const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
     return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);

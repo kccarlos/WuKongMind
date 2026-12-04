@@ -161,6 +161,12 @@ export interface ReadPageResult {
   refScope?: string;
 }
 
+/** scope: the refScope of the read the ref came from. target: the element as the permission check judged it. */
+export type ClickRequest = { ref?: unknown; scope?: string; target?: string };
+
+/** A result means the events were sent. */
+export type ClickResult = { url: string };
+
 export interface InjectCssRequest {
   id?: string;
   css?: string;
@@ -246,7 +252,9 @@ export type PageBridgeAction =
   | 'pageBridge.clearNetworkLog'
   | 'pageBridge.goldEdge'
   | 'pageBridge.highlightCitation'
-  | 'pageBridge.pickElement';
+  | 'pageBridge.pickElement'
+  | 'pageBridge.describeRef'
+  | 'pageBridge.click';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -260,6 +268,8 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.clearNetworkLog'; payload?: undefined }
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
-  | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } };
+  | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
+  | { action: 'pageBridge.describeRef'; payload: { ref: unknown; scope: string } }
+  | { action: 'pageBridge.click'; payload: ClickRequest };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

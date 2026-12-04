@@ -344,6 +344,123 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
     }
   });
 
+  test('T1-F11-01c: click on refs checks covered, moving, disabled and detached targets, then returns three-part receipts', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/click-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the click lab.'] });
+      await askAndWaitForDone(sp, 'What can I click?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (label: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<button[^>]*>${label} />`))?.[1]);
+      const svgRef = Number(read.match(/\[(\d+)\]<text[^>]*>Svg details \/>/)?.[1]);
+      const slottedRef = Number(read.match(/\[(\d+)\]<span[^>]*>Slotted extra \/>/)?.[1]);
+      expect(svgRef).toBeGreaterThan(0);
+      expect(slottedRef).toBeGreaterThan(0);
+      const closedRef = Number(read.match(/\[(\d+)\]<span[^>]*>Closed extra \/>/)?.[1]);
+      expect(closedRef).toBeGreaterThan(0);
+      const linkRef = Number(read.match(/\[(\d+)\]<a id="article-link"[^>]*>Read the article \/>/)?.[1]);
+      expect(ref('Add one')).toBeGreaterThan(0);
+      expect(linkRef).toBeGreaterThan(0);
+
+      await tab.page.evaluate(() => document.getElementById('detach-btn')?.remove());
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-covered', name: 'click', arguments: { ref: ref('Covered button') } },
+          { id: 'tc-moving', name: 'click', arguments: { ref: ref('Moving button') } },
+          { id: 'tc-disabled', name: 'click', arguments: { ref: ref('Disabled button') } },
+          { id: 'tc-detached', name: 'click', arguments: { ref: ref('Detach me') } },
+          { id: 'tc-svg', name: 'click', arguments: { ref: svgRef } },
+          { id: 'tc-slotted', name: 'click', arguments: { ref: slottedRef } },
+          { id: 'tc-closed', name: 'click', arguments: { ref: closedRef } },
+          { id: 'tc-details', name: 'click', arguments: { ref: ref('Inside details') } },
+          { id: 'tc-count', name: 'click', arguments: { ref: ref('Add one') } },
+          { id: 'tc-route', name: 'click', arguments: { ref: ref('Open settings') } },
+          { id: 'tc-link', name: 'click', arguments: { ref: linkRef } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Clicked what could be clicked.'] });
+      await askAndWaitForDone(sp, 'Click them all', 40_000);
+
+      const result = (id: string): string => getToolMessageByCallId(suite.ai.requests[3]?.json, id) ?? '';
+      for (const id of [
+        'tc-covered',
+        'tc-moving',
+        'tc-disabled',
+        'tc-detached',
+        'tc-svg',
+        'tc-slotted',
+        'tc-closed',
+        'tc-count',
+        'tc-route',
+        'tc-link'
+      ]) {
+        expect(result(id)).toContain('<untrusted_web_content tool="click">');
+      }
+      expect(result('tc-covered')).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
+      expect(result('tc-moving')).toContain("Error: NOT_STABLE: Click not sent: the 'stable' check failed");
+      expect(result('tc-disabled')).toContain("Error: NOT_ENABLED: Click not sent: the 'enabled' check failed");
+      expect(result('tc-detached')).toContain('Error: STALE_REF:');
+      expect(result('tc-svg')).toContain('Error: NOT_TARGET: Click not sent: <a> would receive this click');
+      expect(result('tc-closed')).toContain('Error: NOT_TARGET: Click not sent:');
+      expect(result('tc-closed')).toContain('closed shadow root');
+      // Built-in shadow roots (details) are not author shadow roots: elements inside stay clickable.
+      expect(result('tc-details')).toContain('dispatched: yes');
+      expect(result('tc-slotted')).toContain('Error: NOT_TARGET: Click not sent: <button> would receive this click');
+      expect(result('tc-count')).toContain('dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)');
+      expect(result('tc-route')).toContain('/click-lab/settings');
+      expect(result('tc-link')).toMatch(/dispatched: (yes|unknown)/);
+      expect(result('tc-link')).toContain('/article');
+
+      await expect(tab.page).toHaveURL(/\/article$/);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-01d: click asks first in Ask mode, showing its target, and hands a Place order button to the user', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/click-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the click lab.'] });
+      await askAndWaitForDone(sp, 'What can I click?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (label: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<button[^>]*>${label} />`))?.[1]);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-count', name: 'click', arguments: { ref: ref('Add one') } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Added one.'] });
+      await askInSidePanel(sp, 'Add one');
+      await expect(ui.confirmationCard).toContainText('Add one', { timeout: 20_000 });
+      await expect(tab.page.locator('#count')).toHaveText('0');
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      await expect(tab.page.locator('#count')).toHaveText('1');
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-order', name: 'click', arguments: { ref: ref('Place order') } }] });
+      suite.ai.enqueueTurn({ textChunks: ['You placed the order yourself.'] });
+      await askInSidePanel(sp, 'Place the order');
+      const card = sp.getByTestId('your-step-card');
+      await expect(card).toBeVisible({ timeout: 20_000 });
+      await expect(card).toContainText('Your turn: complete the payment on the page, then press Continue.');
+      await expect(card.getByRole('button', { name: /allow|approve/i })).toHaveCount(0);
+      await card.getByTestId('your-step-continue').click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      expect(await tab.page.evaluate(() => (window as unknown as { clicks: { order: number } }).clicks.order)).toBe(0);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
   test('T1-F11-02: run_js in isolated and page worlds via chrome.userScripts.execute() (with tryEnableAllowUserScripts)', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {

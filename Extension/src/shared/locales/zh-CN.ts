@@ -136,6 +136,7 @@ export const zhCN = {
   'sidepanel.tool.verb.run_js': '已执行页面操作',
   'sidepanel.tool.verb.inject_css': '已更新页面样式',
   'sidepanel.tool.verb.wait_for': '已等待页面就绪',
+  'sidepanel.tool.verb.click': '已点击页面',
   'sidepanel.tool.verb.screenshot': '已截取页面画面',
   'sidepanel.tool.verb.network_log': '已查看页面网络活动',
   'sidepanel.tool.verb.navigate': '已打开页面',
