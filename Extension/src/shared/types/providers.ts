@@ -343,7 +343,7 @@ export type AIStreamEvent =
   | { type: 'usage'; usage: AgentTokenUsage }
   | { type: 'wire'; exchange: AIWireExchange }
   | { type: 'done'; stopReason?: string; usage?: AgentTokenUsage }
-  | { type: 'error'; error: string; code?: string; retryable?: boolean };
+  | { type: 'error'; error: string; code?: string; retryable?: boolean; status?: number };
 
 export interface AIProviderAdapter {
   streamChat(request: AIRequest, credentials: ProviderCredentials): AsyncIterable<AIStreamEvent>;

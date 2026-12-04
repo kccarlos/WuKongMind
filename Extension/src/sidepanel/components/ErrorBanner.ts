@@ -9,6 +9,19 @@ export interface ErrorBannerOptions {
   readonly onRetry?: () => void;
 }
 
+// Steps that only read or move around: replaying them is harmless. Anything else (a click, a typed field, a script, a
+// request, a file write) may already have changed something, so the run is not replayed from the start.
+const REPLAYABLE_TOOLS = new Set(
+  'read_page scroll hover wait_for screenshot network_log navigate cookies_get file_read file_list search_forum search_comments list_latest read_topic summarize_topic script_list script_read page_tools_list ask_user_step'.split(
+    ' '
+  )
+);
+
+/** True when no step that can change state succeeded, so Try again cannot repeat an action. */
+export function retryIsSafe(steps: readonly { toolName: string; isError: boolean }[]): boolean {
+  return steps.every(step => step.isError || REPLAYABLE_TOOLS.has(step.toolName));
+}
+
 export function createErrorBannerElement(options: ErrorBannerOptions, doc: Document = document): HTMLElement {
   const banner = doc.createElement('div');
   banner.className = 'wk-banner wk-banner-danger';

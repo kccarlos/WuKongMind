@@ -274,7 +274,10 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
       let status: number | null = null;
       if (waitMode !== 'none' && !timedOut) {
         try {
-          const reported = await sendPageBridgeMessage<unknown>(ctx.tabId, { action: 'pageBridge.navStatus' }, api, ctx.signal);
+          // A page whose main thread is blocked never answers; after about a second the status is unknown.
+          const asked = sendPageBridgeMessage<unknown>(ctx.tabId, { action: 'pageBridge.navStatus' }, api, ctx.signal);
+          asked.catch(() => undefined);
+          const reported = await Promise.race([asked, new Promise(resolve => setTimeout(resolve, 1_000, null))]);
           status = typeof reported === 'number' ? reported : null;
         } catch (error: unknown) {
           if (ctx.signal.aborted) {

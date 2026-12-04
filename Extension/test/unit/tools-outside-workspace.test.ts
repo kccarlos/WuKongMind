@@ -640,6 +640,7 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
             const action = (raw as { action: string }).action;
             if (action === 'pageBridge.ping') return { success: true, data: { ready: true } };
             if (navStatus === 'none') throw new Error('Could not establish connection. Receiving end does not exist.');
+            if (navStatus === 'hang') return new Promise(() => undefined);
             return { success: true, data: navStatus };
           }),
           onUpdated: {
@@ -655,6 +656,10 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(await run(500)).toContain('"status":500');
     expect(await run(200)).toContain('"status":200');
     expect(await run('none')).toContain('"status":null');
+    // A page whose main thread is blocked does not hang navigate: about a second, then null.
+    const started = Date.now();
+    expect(await run('hang')).toContain('"status":null');
+    expect(Date.now() - started).toBeLessThan(2_500);
   });
 
   it('D12: scriptFetch (wukong.fetch) blocks same-site to cross-site and localhost redirects when confirmBeforeWrites is ON, and validateRequestHeaders rejects whitespace-padded names', async () => {

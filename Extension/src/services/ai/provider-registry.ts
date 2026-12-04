@@ -141,25 +141,37 @@ export class ProviderRegistry {
    * text or tool call reached the caller. A second 529, or any other error, is reported as it is.
    */
   async *streamChat(request: AIRequest, options: StreamChatOptions = {}): AsyncGenerator<AIStreamEvent> {
+    // The status decides; the text is read only when the error carries none and does not rule out a retry.
+    const isOverload = (e: { error: string; retryable?: boolean; status?: number }) =>
+      e.status === 529 || (e.status === undefined && e.retryable !== false && /overload|\b529\b/i.test(e.error));
     for (let attempt = 0; ; attempt += 1) {
       let delivered = false;
       let overloaded = false;
+      // Usage and wire events of the first attempt wait until it delivers, so a retried attempt is not counted twice.
+      const held: AIStreamEvent[] = [];
       try {
         for await (const event of this.streamChatOnce(request, options)) {
-          if (event.type === 'error' && attempt === 0 && !delivered && /overload|\b529\b/i.test(event.error)) {
+          if (event.type === 'error' && attempt === 0 && !delivered && isOverload(event)) {
             overloaded = true;
             break;
           }
+          if (attempt === 0 && !delivered && (event.type === 'usage' || event.type === 'wire')) {
+            held.push(event);
+            continue;
+          }
           delivered ||= event.type === 'text_delta' || event.type === 'tool_call';
+          yield* held.splice(0);
           yield event;
         }
       } catch (error: unknown) {
         if (delivered || attempt > 0 || !(error instanceof AIProviderError) || error.status !== 529) {
+          yield* held;
           throw error;
         }
         overloaded = true;
       }
       if (!overloaded) {
+        yield* held;
         return;
       }
       await this.waitBeforeRetry(request.signal);
@@ -169,15 +181,19 @@ export class ProviderRegistry {
   // The retry delay; a stop during the wait ends it at once.
   private waitBeforeRetry(signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(resolve, this.retryDelayMs);
-      signal?.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(timer);
-          reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-        },
-        { once: true }
-      );
+      const stop = () => {
+        clearTimeout(timer);
+        reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', stop);
+        resolve();
+      }, this.retryDelayMs);
+      if (signal?.aborted) {
+        stop();
+        return;
+      }
+      signal?.addEventListener('abort', stop, { once: true });
     });
   }
 

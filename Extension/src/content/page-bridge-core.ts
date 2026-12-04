@@ -3507,10 +3507,13 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     const el = ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc);
     return describeKeyTarget(el, submit);
   },
-  // The HTTP status of the document's own load (Navigation Timing); null when the browser does not say.
+  // The HTTP status of the document's own load (Navigation Timing); null when the browser does not say, or when a hash
+  // or pushState navigation moved the page on from the URL that load was for.
   'pageBridge.navStatus': (_payload, doc) => {
-    const entry = doc.defaultView?.performance?.getEntriesByType?.('navigation')?.[0] as { responseStatus?: number } | undefined;
-    return typeof entry?.responseStatus === 'number' && entry.responseStatus > 0 ? entry.responseStatus : null;
+    const view = doc.defaultView;
+    const entry = view?.performance?.getEntriesByType?.('navigation')?.[0] as { name?: string; responseStatus?: number } | undefined;
+    const current = entry?.name === String(view?.location?.href);
+    return current && typeof entry?.responseStatus === 'number' && entry.responseStatus > 0 ? entry.responseStatus : null;
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),
