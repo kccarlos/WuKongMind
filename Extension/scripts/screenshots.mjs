@@ -37,9 +37,11 @@ const SCHEMES = ['light', 'dark'];
 // The harness cannot set deviceScaleFactor, so capture 2x through CDP (clip with scale 2).
 const shot = async (page, state, width, scheme) => {
   const cdp = await page.context().newCDPSession(page);
+  // The clip is in page coordinates, so follow the scroll position.
+  const y = await page.evaluate(() => window.scrollY);
   const { data } = await cdp.send('Page.captureScreenshot', {
     format: 'png',
-    clip: { x: 0, y: 0, width, height: HEIGHT, scale: 2 }
+    clip: { x: 0, y, width, height: HEIGHT, scale: 2 }
   });
   writeFileSync(`${outDir}/${state}-${width}-${scheme}.png`, Buffer.from(data, 'base64'));
   await cdp.detach().catch(() => {});
@@ -102,7 +104,9 @@ const STATES = {
 try {
   for (const scheme of SCHEMES) {
     for (const width of WIDTHS) {
-      for (const state of [...Object.keys(STATES), 'settings']) {
+      // SHOT_STATES=a,b limits the run to those states (the default is all of them).
+      const only = process.env.SHOT_STATES?.split(',');
+      for (const state of [...Object.keys(STATES), 'settings', 'settings-providers'].filter(s => !only || only.includes(s))) {
         suite.resetAll();
         const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
         try {
@@ -113,6 +117,22 @@ try {
             const settings = await harness.openSettings({ embedded: true, theme: scheme, viewport });
             await pause(800);
             await take(settings);
+          } else if (state === 'settings-providers') {
+            // Providers in the embedded panel, then the desktop page at 1280 (once per scheme).
+            const settings = await harness.openSettings({ embedded: true, theme: scheme, viewport });
+            await settings
+              .locator('[data-section-target="providers"], .wk-settings-nav-btn')
+              .filter({ hasText: 'Providers' })
+              .first()
+              .click();
+            await pause(800);
+            await take(settings);
+            if (width === WIDTHS[0]) {
+              const desk = await harness.openSettings({ theme: scheme, viewport: { width: 1280, height: HEIGHT } });
+              await desk.locator('.wk-settings-nav-btn').filter({ hasText: 'Providers' }).first().click();
+              await pause(800);
+              await shot(desk, state, 1280, scheme);
+            }
           } else {
             const tab = await harness.openTargetTab(suite.web.url(state === 'agent-your-step' ? '/login' : '/article'), {
               waitUntil: 'load'

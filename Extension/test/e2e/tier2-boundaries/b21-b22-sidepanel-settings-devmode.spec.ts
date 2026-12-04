@@ -12,7 +12,14 @@ import {
   requireUserScriptsEnabled,
   seedConfiguredAgent
 } from '../helpers/scenario-helpers';
-import { DESIGN_TOKENS, goldRingLocator, onboardingLocators, settingsLocators, sidepanelLocators } from '../helpers/selectors';
+import {
+  DESIGN_TOKENS,
+  goldRingLocator,
+  onboardingLocators,
+  chooseProvider,
+  settingsLocators,
+  sidepanelLocators
+} from '../helpers/selectors';
 
 interface ScriptListEntry {
   readonly id: string;
@@ -452,7 +459,7 @@ test.describe('F22 — Boundary & Security: Developer Mode Gating, Embedded Sett
       const validBaseUrl = `${suite.ai.origin}/v1`;
 
       // 1. Save valid OpenAI key and base URL
-      await ui.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       await ui.apiKeyInput.fill('sk-valid-secret-123');
       const baseUrlInput = settings.getByLabel(/base url|server url|endpoint/i).first();
       await expect(baseUrlInput).toBeVisible();

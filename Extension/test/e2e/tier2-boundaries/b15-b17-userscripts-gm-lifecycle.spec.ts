@@ -1139,7 +1139,10 @@ test.describe('F17 — Boundary & Security: Auto-Disable, Repair Guardrails, URL
       const urlInput = settings.locator('input[type="url"], input[placeholder*=".user.js"], input[aria-label*="URL" i]').first();
       if (await urlInput.isVisible().catch(() => false)) {
         await urlInput.fill('http://public.example/evil.user.js');
-        const importBtn = settings.getByRole('button', { name: /import|install|add/i }).first();
+        const importBtn = settings
+          .locator('#section-scripts')
+          .getByRole('button', { name: /import|install|add/i })
+          .first();
         if (await importBtn.isVisible().catch(() => false)) {
           await importBtn.click();
           await expect(settingsLocators(settings).root).toContainText(/https|invalid|error|failed/i);
@@ -1180,7 +1183,10 @@ test.describe('F17 — Boundary & Security: Auto-Disable, Repair Guardrails, URL
       const urlInput = settings.locator('input[type="url"], input[placeholder*=".user.js"], input[aria-label*="URL" i]').first();
       if (await urlInput.isVisible().catch(() => false)) {
         await urlInput.fill(suite.web.url('/scripts/bad.user.js'));
-        const importBtn = settings.getByRole('button', { name: /import|install|add/i }).first();
+        const importBtn = settings
+          .locator('#section-scripts')
+          .getByRole('button', { name: /import|install|add/i })
+          .first();
         if (await importBtn.isVisible().catch(() => false)) {
           await importBtn.click();
           await expect(settingsLocators(settings).root).toContainText(/userscript|header|invalid|error/i);

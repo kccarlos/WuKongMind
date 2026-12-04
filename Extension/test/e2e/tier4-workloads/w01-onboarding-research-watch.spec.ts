@@ -22,6 +22,7 @@ import {
   TEST_IDS,
   goldRingLocator,
   onboardingLocators,
+  chooseProvider,
   settingsLocators,
   sidepanelLocators
 } from '../helpers/selectors';
@@ -155,7 +156,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
       const settings = await harness.openSettings({ section: 'providers' });
       const sUi = settingsLocators(settings);
 
-      await sUi.providerSelect.selectOption('openai');
+      await chooseProvider(settings, 'openai');
       await sUi.apiKeyInput.fill(openAiKey);
       const baseUrlInput = settings.getByLabel(/base url|endpoint/i).first();
       if (await baseUrlInput.isVisible()) {
@@ -163,7 +164,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
       }
       await sUi.saveSettingsBtn.click();
 
-      await sUi.providerSelect.selectOption('gemini');
+      await chooseProvider(settings, 'gemini');
       await sUi.apiKeyInput.fill(geminiKey);
       if (await baseUrlInput.isVisible()) {
         await baseUrlInput.fill(`${suite.ai.origin}/v1beta`);
@@ -600,8 +601,7 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
       );
 
       const settings = await harness.openSettings({ section: 'providers' });
-      const sUi = settingsLocators(settings);
-      await sUi.providerSelect.selectOption('ollama');
+      await chooseProvider(settings, 'ollama');
       const refreshBtn = settings.getByRole('button', { name: /refresh|fetch|models|load/i }).first();
       await expect(refreshBtn).toBeVisible();
       await refreshBtn.click();
