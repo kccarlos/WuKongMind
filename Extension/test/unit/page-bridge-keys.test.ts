@@ -445,6 +445,14 @@ describe('press_key Enter: the real description feeds Your step', () => {
     expect(judge(document.getElementById('art-ad') as Element, true)).toBe('write');
   });
 
+  it('keeps kana voicing marks in the form’s other controls, as the field’s own description does', () => {
+    document.body.innerHTML =
+      '<form action="/x"><input id="id" name="id" aria-label="ID"><input name="k" aria-label="パスワード"><button>ログイン</button></form>';
+    const target = describeKeyTarget(document.getElementById('id') as Element, true);
+    expect(target).toContain('input k パスワード');
+    expect(target).not.toContain('ハスワート');
+  });
+
   it('a plain search form stays a write', () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" aria-label="Search notes"><button>Search</button></form>';
     expect(judge(document.getElementById('q') as Element, true)).toBe('write');

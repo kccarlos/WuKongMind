@@ -1469,6 +1469,18 @@ function clipsAll(clip = ''): boolean {
 const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
+// Text as Your step judges it: NFKD without marks or format characters, but kana voicing marks (U+3099, U+309A)
+// recompose so パスワード stays itself; a mark left over is dropped.
+function judgedText(text: string): string {
+  return collapseSpaces(
+    text
+      .normalize('NFKD')
+      .replace(/(?![\u3099\u309a])[\p{M}\p{Cf}]/gu, '')
+      .normalize('NFKC')
+      .replace(/\p{M}/gu, '')
+  );
+}
+
 /**
  * The element as the Your step check judges it, whole: visible text, every text node (hidden too) and again without
  * text drawn invisibly (a wide variant and a narrow one that skips only exact zeros), every ::marker, ::before and ::after, open shadow roots
@@ -1560,15 +1572,7 @@ export function describeClickTarget(el: Element): string {
     resolved(form?.getAttribute('action') ?? null),
     ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
   ];
-  // Kana voicing marks (U+3099, U+309A) recompose (パスワード stays itself); every other mark, and one left over, is dropped.
-  return collapseSpaces(
-    parts
-      .join(' ')
-      .normalize('NFKD')
-      .replace(/(?![\u3099\u309a])[\p{M}\p{Cf}]/gu, '')
-      .normalize('NFKC')
-      .replace(/\p{M}/gu, '')
-  );
+  return judgedText(parts.join(' '));
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.
@@ -1887,10 +1891,9 @@ function describeScopeControl(c: Element): string {
   const copy = c.querySelector('style, script') ? (c.cloneNode(true) as Element) : c;
   for (const node of copy === c ? [] : Array.from(copy.querySelectorAll('style, script'))) node.remove();
   const raw = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? copy.textContent : '');
-  const norm = (s: string): string => collapseSpaces(s.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, ''));
-  const text = norm(raw ?? '');
+  const text = judgedText(raw ?? '');
   const short = text.length > 80 ? [text.slice(0, 80), ...yourStepWords(text)].join(' ') : text;
-  return norm([c.tagName.toLowerCase(), ...attrs, ...labels, short].join(' '));
+  return judgedText([c.tagName.toLowerCase(), ...attrs, ...labels, short].join(' '));
 }
 
 /** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
