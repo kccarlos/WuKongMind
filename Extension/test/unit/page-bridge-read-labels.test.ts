@@ -103,9 +103,9 @@ describe('read_page interactive mode: labels and options', () => {
   it('keeps ordinary numbers: sizes, prices, zip codes and year ranges stay distinct', () => {
     document.body.innerHTML = `<select id="size" name="size">
       <option value="1024">1024 GB</option><option value="2048">2048 GB</option>
-      <option>$1299</option><option>90210</option><option>2024-2025</option><option>Model 12345</option></select>`;
+      <option>$1299</option><option>90210</option><option>2024-2025</option><option>Model 12345</option><option>Choose…</option><option>ﬁne ①</option></select>`;
     const line = lineOf(interactive(), 'id="size"');
-    for (const kept of ['"1024 GB"', '"2048 GB"', '"$1299"', '"90210"', '"2024-2025"', '"Model 12345"']) {
+    for (const kept of ['"1024 GB"', '"2048 GB"', '"$1299"', '"90210"', '"2024-2025"', '"Model 12345"', '"Choose…"', '"ﬁne ①"']) {
       expect(line).toContain(kept);
     }
   });
