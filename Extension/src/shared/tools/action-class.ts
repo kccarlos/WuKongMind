@@ -59,20 +59,21 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 // lower case, camelCase and acronyms split, dashes, `_` and spaces as one space, soft hyphens, zero-width and bidi
 // characters dropped). High-signal stems also match inside one-word names (newpassword, creditcardnumber, otpcode).
 const SENSITIVE_FIELD_WORDS =
-  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin|iban|account|acct|mot de passe';
+  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
 );
 
+// Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off.
 export function isSensitiveFieldText(text: string): boolean {
-  return SENSITIVE_FIELD.test(
-    text
-      .normalize('NFKC')
-      .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
-      .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-      .replace(/([a-z\d])([A-Z])/g, '$1 $2')
-      .toLowerCase()
-      .replace(/[_\s\p{Pd}]+/gu, ' ')
+  const clean = text.normalize('NFKC').replace(/[­​-‏‪-‮⁠-⁩﻿]/g, '');
+  return [clean, clean.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')].some(variant =>
+    SENSITIVE_FIELD.test(
+      variant
+        .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+        .toLowerCase()
+        .replace(/[_\s\p{Pd}]+/gu, ' ')
+    )
   );
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.

@@ -433,7 +433,7 @@ function isEditableHost(el: Element): boolean {
 // the field is labelled as a zip, postal, order or tracking number.
 function looksLikeSecretValue(value: string, text: string): boolean {
   const digits = value.replace(/[\s-]/g, '');
-  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|order|tracking/i.test(text)) {
+  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|\border\b|tracking/i.test(text)) {
     return true;
   }
   if (!/^\d{13,19}$/.test(digits)) {
@@ -470,19 +470,39 @@ function fieldText(el: Element): string {
   const labels = Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
   const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
   const root = el.getRootNode() as Document | ShadowRoot;
-  const labelledBy = ids.map(id => root.getElementById?.(id)?.textContent ?? '');
+  const labelledBy = ids.map(id => (root.getElementById?.(id) ?? el.ownerDocument.getElementById(id))?.textContent ?? '');
   return [...attrs, ...labels, ...labelledBy].join(' ');
 }
 
-// Two or more code boxes side by side (siblings, or each the only child of sibling wrappers), where any box is numeric
-// or sensitive: the whole group holds one code.
+// Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
+let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
+
+// Two or more adjacent code boxes (consecutive siblings, or each the only child of consecutive sibling wrappers) hold
+// one code when any box is numeric or sensitive, or when there are four or more of them: the whole run is masked.
 // shortcut: boxes nested deeper than one wrapper are not grouped; upgrade if sites nest them deeper.
-function isInCodeBoxGroup(el: Element): boolean {
+function isInCodeBoxGroup(el: HTMLInputElement): boolean {
+  const cached = codeBoxVerdicts?.get(el);
+  if (cached !== undefined) {
+    return cached;
+  }
   const wrapped = el.parentElement?.childElementCount === 1;
-  const boxes = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? [], peer =>
-    wrapped ? (peer.childElementCount === 1 ? peer.firstElementChild : null) : peer
-  ).filter(isCodeBox);
-  return boxes.length >= 2 && boxes.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box)));
+  const peers = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? []);
+  let verdict = false;
+  let run: HTMLInputElement[] = [];
+  for (const peer of [...peers, null]) {
+    const box = wrapped ? (peer?.childElementCount === 1 ? peer.firstElementChild : null) : peer;
+    if (isCodeBox(box)) {
+      run.push(box);
+      continue;
+    }
+    const code = run.length >= 4 || (run.length >= 2 && run.some(item => isNumericField(item) || isSensitiveFieldText(fieldText(item))));
+    for (const item of run) {
+      codeBoxVerdicts?.set(item, code);
+      verdict ||= item === el && code;
+    }
+    run = [];
+  }
+  return verdict;
 }
 
 // A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
@@ -496,11 +516,13 @@ function isSensitiveField(el: Element): boolean {
   const text = fieldText(el);
   const length = field.maxLength;
   const numericCode = isNumericField(el) && ([3, 4, 6].includes(length) || el.getAttribute('pattern') === '\\d{6}');
+  const sinNumber = length >= 9 && length <= 11 && /\bsin\b/i.test(text);
   const namedCode = length >= 4 && length <= 8 && /\bcode\b/i.test(text) && !/zip|postal|promo|coupon|discount|gift/i.test(text);
   const values = el.tagName === 'SELECT' ? [] : [field.value ?? '', el.getAttribute('value') ?? ''];
   return (
     numericCode
     || namedCode
+    || sinNumber
     || (isCodeBox(el) && isInCodeBoxGroup(el))
     || values.some(value => looksLikeSecretValue(value, text))
     || isSensitiveFieldText(text)
@@ -876,6 +898,15 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 }
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
+  codeBoxVerdicts = new WeakMap();
+  try {
+    return readPageOnce(request, doc);
+  } finally {
+    codeBoxVerdicts = undefined;
+  }
+}
+
+function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {
   const mode: ReadPageMode = request.mode ?? 'structure';
   if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);

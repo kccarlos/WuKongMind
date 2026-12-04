@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
 import { isSensitiveFieldText } from '../../src/shared/tools/action-class';
 
@@ -14,6 +14,10 @@ describe('read_page masks sensitive form values', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     resetPageBridgeState(document);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('masks sensitive fields in html mode, judged on the live node, without changing the live page', () => {
@@ -112,7 +116,9 @@ describe('read_page masks sensitive form values', () => {
       'Account',
       'Social insurance number',
       'acct_no',
-      'SIN',
+      'SIN number',
+      'SIN #',
+      'sin_no',
       'account_number',
       'Social Security Number'
     ]) {
@@ -205,7 +211,14 @@ describe('read_page masks sensitive form values', () => {
       'passwd',
       'One time code',
       'Verification code',
-      'MM/YY exp date'
+      'MM/YY exp date',
+      'SMScode',
+      'PASScode',
+      'userSMScode',
+      'CCnumber',
+      'CCnum',
+      'CCno',
+      'PASSword'
     ];
     for (const text of corpus) {
       if (a1b.test(a1bNormalise(text))) {
@@ -281,5 +294,63 @@ describe('read_page masks sensitive form values', () => {
       expect(html, `html leaks ${secret}`).not.toContain(secret);
     }
     expect(html).toContain('value="Berlin"');
+  });
+
+  it('masks all-caps names the A1b normalisation caught, on the page too', () => {
+    document.body.innerHTML = `<div id="root">${['SMScode', 'PASScode', 'CCno']
+      .map(name => `<input name="${name}" maxlength="6" value="SEC123">`)
+      .join('')}</div>`;
+    for (const mode of MODES) {
+      expect(read(mode), mode).not.toContain('SEC123');
+    }
+  });
+
+  it('finds an aria-labelledby label in the shadow root or, failing that, in the document', () => {
+    document.body.innerHTML = '<div id="root"><span id="lbl">Password</span><div id="host"></div></div>';
+    const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<input aria-labelledby="lbl" value="SHPW-1">';
+    for (const mode of ['interactive', 'structure'] as const) {
+      expect(read(mode), mode).not.toContain('SHPW-1');
+    }
+  });
+
+  it('masks only adjacent one-character boxes as a group, and any run of four or more', () => {
+    const digit = '<input maxlength="1" inputmode="numeric">';
+    document.body.innerHTML = `<div id="root">
+      <div>${digit}<input name="note" value="Gap">${digit}</div>
+      <div>${'<input type="text" maxlength="1">'.repeat(4)}</div>
+    </div>`;
+    document.querySelectorAll<HTMLInputElement>('input[maxlength]').forEach((input, i) => {
+      input.value = `K${i}`;
+    });
+    for (const mode of MODES.slice(0, 2)) {
+      const content = read(mode);
+      expect(content.match(/value="K[01]"/g)?.length, mode).toBe(2);
+      expect(content, mode).not.toMatch(/K[2-5]/);
+    }
+  });
+
+  it('judges a long row of one-character boxes in linear work', () => {
+    const count = 400;
+    document.body.innerHTML = `<div id="root"><div>${'<input type="text" maxlength="1" aria-label="Cell">'.repeat(count)}</div></div>`;
+    const reads = vi.spyOn(Element.prototype, 'getAttribute');
+    read('interactive');
+    expect(reads.mock.calls.length).toBeLessThan(count * 100);
+  });
+
+  it('matches SIN only with a number word or a 9-11 character field, and order only as a word', () => {
+    expect(isSensitiveFieldText('Sin azúcar')).toBe(false);
+    document.body.innerHTML = `<div id="root">
+      <label>SIN <input maxlength="9" value="046454286"></label>
+      <label>Sin comentarios <input value="Hola"></label>
+      <label>Border width <input value="123456789"></label>
+    </div>`;
+    for (const mode of MODES) {
+      const content = read(mode);
+      expect(content, mode).not.toContain('046454286');
+      expect(content, mode).toContain('Hola');
+      // "border" is not "order": a nine-digit value there is SSN-shaped and stays masked.
+      expect(content, mode).not.toContain('123456789');
+    }
   });
 });
