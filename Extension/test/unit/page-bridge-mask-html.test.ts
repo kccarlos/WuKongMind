@@ -578,7 +578,13 @@ describe('read_page masks sensitive form values', () => {
     const layouts: Record<string, [string, number]> = {
       twoInitials: [`<label>Initial 1</label>${pair}<label>Initial 2</label>${pair}`, 4],
       codeThenInitials: [`${labelled}<span>Initials</span>${text.repeat(3)}`, 3],
-      codeThenBackupCode: [`${labelled}<p>Or enter the backup code</p>${text.repeat(6)}`, 0]
+      codeThenBackupCode: [`${labelled}<p>Or enter the backup code</p>${text.repeat(6)}`, 0],
+      codeThenInitialSuffix: [`${labelled}<label>Initial</label>${text}<label>Suffix</label>${text}`, 2],
+      initialSuffixThenCode: [`<label>Initial</label>${text}<label>Suffix</label>${text}${labelled}`, 2],
+      codeAfterLabelsThenInitialSuffix: [
+        `${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}<label>Initial</label>${text}<label>Suffix</label>${text}`,
+        2
+      ]
     };
     for (const [name, [layout, shown]] of Object.entries(layouts)) {
       document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
