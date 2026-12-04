@@ -1406,11 +1406,12 @@ function optionOwner(el: Element, win: Window | null): Element | null {
 
 // Saved cards, account emails and phone numbers sit in plain selects and listboxes: emails, card-like runs (12+ digits),
 // phone-like runs (7+ digits, not a date or year range) and last-four forms ("ending 4242", "**** 4242", "x4242") are
-// masked. Sizes, prices, zip codes and other short numbers stay, so choices remain distinct. Fullwidth digits count.
+// masked. Sizes, prices, zip codes and other short numbers stay, so choices remain distinct. Fullwidth digits are
+// folded to ASCII; other text is left as the page shows it.
 const DATE_OR_RANGE = /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(19|20)\d\d\s?[-–/]\s?(19|20)\d\d)$/;
 function maskPersonal(text: string): string {
   return text
-    .normalize('NFKC')
+    .replace(/[\uff10-\uff19]/g, digit => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '…@…')
     .replace(/\d(?:[ -]?\d){11,}/g, '••••')
     .replace(/\+?\(?\d(?:[ ().-]{0,2}\d){6,}/g, run => (DATE_OR_RANGE.test(run) ? run : '••••'))
