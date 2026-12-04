@@ -625,53 +625,46 @@ function isCodeBoxSeparator(el: Element, labelledBy: Set<string>): boolean {
 }
 
 // Judges one stretch of a row between real run enders: its boxes and the keys of its visible labels for no field. A
-// label key is per-box ("Digit 1" ... "Digit 6") when it appears at least twice with exactly one box between each of
-// its labels and the next; those labels join the run, and any other label ends it (a lone "Quantity", an "Initial" or
-// "Suffix" label next to the code, or two "Initial N" labels over four boxes). Per-box labels sit before their boxes
-// when a box follows the last of them (the run then starts at the first label), else after them (it ends at the last).
-// Records each run's verdict and returns whether `el` is in a masked run.
+// label key is per-box ("Digit 1" ... "Digit 6") when it appears at least twice, no two of its labels are more than 3
+// boxes apart, and more of its gaps hold exactly one box than more (so a label that joined the run another way, by
+// `for` or by being screen-reader-only, or an extra unlabelled box, still leaves it per-box). Per-box labels never end
+// the run; any other label does (a lone "Quantity", an "Initial" or "Suffix" label next to the code, or two "Initial N"
+// labels over four boxes). Records each run's verdict and returns whether `el` is in a masked run.
 function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInputElement): boolean {
-  const keys = new Map<string, { count: number; first: number; last: number; boxesAt: number; spaced: boolean }>();
+  const keys = new Map<string, { boxesAt: number; ones: number; wider: number; tooWide: boolean }>();
   let boxes = 0;
-  segment.forEach((item, index) => {
+  for (const item of segment) {
     if (typeof item !== 'string') {
       boxes += 1;
-      return;
+      continue;
     }
     const seen = keys.get(item);
+    const gap = seen ? boxes - seen.boxesAt : 0;
     keys.set(item, {
-      count: (seen?.count ?? 0) + 1,
-      first: seen?.first ?? index,
-      last: index,
       boxesAt: boxes,
-      spaced: !seen || (seen.spaced && boxes - seen.boxesAt === 1)
+      ones: (seen?.ones ?? 0) + (seen && gap === 1 ? 1 : 0),
+      wider: (seen?.wider ?? 0) + (seen && gap !== 1 ? 1 : 0),
+      tooWide: (seen?.tooWide ?? false) || gap > 3
     });
-  });
+  }
   let verdict = false;
   let run: HTMLInputElement[] = [];
-  const endRun = (): void => {
+  for (const item of [...segment, '']) {
+    if (typeof item !== 'string') {
+      run.push(item);
+      continue;
+    }
+    const seen = keys.get(item);
+    if (item && seen && !seen.tooWide && seen.ones > seen.wider) {
+      continue;
+    }
     const code = run.length >= 4 || (run.length >= 2 && run.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box))));
     for (const box of run) {
       codeBoxVerdicts?.set(box, code);
       verdict ||= box === el && code;
     }
     run = [];
-  };
-  [...segment, ''].forEach((item, index) => {
-    if (typeof item !== 'string') {
-      run.push(item);
-      return;
-    }
-    const seen = keys.get(item);
-    if (!item || !seen || seen.count < 2 || !seen.spaced) {
-      endRun();
-      return;
-    }
-    const before = typeof segment[seen.last + 1] === 'object';
-    if (index === (before ? seen.first : seen.last)) {
-      endRun();
-    }
-  });
+  }
   return verdict;
 }
 

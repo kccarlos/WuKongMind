@@ -580,7 +580,21 @@ describe('read_page masks sensitive form values', () => {
       codeThenInitials: [`${labelled}<span>Initials</span>${text.repeat(3)}`, 3],
       codeThenBackupCode: [`${labelled}<p>Or enter the backup code</p>${text.repeat(6)}`, 0],
       codeThenInitialSuffix: [`${labelled}<label>Initial</label>${text}<label>Suffix</label>${text}`, 2],
-      initialSuffixThenCode: [`<label>Initial</label>${text}<label>Suffix</label>${text}${labelled}`, 2],
+      missingLabel: [[1, 2, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      missingLabelExtraBox: [[1, 2, 3, 0, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      forLabelFirst: [
+        `<label for="d1">Digit 1</label><input id="d1" type="text" maxlength="1">${Array.from({ length: 5 }, (_, i) => `<label>Digit ${i + 2}</label>${text}`).join('')}`,
+        0
+      ],
+      labelsAfterTrailingBox: [`${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}${text}`, 0],
+      labelsAfterBoxEachSide: [`${text}${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}${text}`, 0],
+      // The Suffix box sits right before the first per-box label, so it is masked with the code: splitting it off would
+      // leak a digit whenever the labels sit after their boxes (next case).
+      initialSuffixThenCode: [`<label>Initial</label>${text}<label>Suffix</label>${text}${labelled}`, 1],
+      initialSuffixThenCodeLabelsAfter: [
+        `${text}<label>Initial</label>${text}<label>Suffix</label>${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}`,
+        2
+      ],
       codeAfterLabelsThenInitialSuffix: [
         `${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}<label>Initial</label>${text}<label>Suffix</label>${text}`,
         2
