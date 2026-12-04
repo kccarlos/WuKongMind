@@ -496,12 +496,19 @@ describe('read_page masks sensitive form values', () => {
       labelNoFor: six(i => `<label>Digit ${i}</label>${text}`),
       labelNoForNumeric: six(i => `<label>Digit ${i}</label>${numeric}`),
       labelledBy: six(i => `<span id="l${i}">Digit ${i} of 6</span><input type="text" maxlength="1" aria-labelledby="l${i}">`),
+      labelledBySeveral: `<span id="hint">Enter the code we sent</span>${six(i => `<span id="l${i}">Digit ${i}</span><input type="text" maxlength="1" aria-labelledby="hint l${i}">`)}`,
+      labelledByNested: six(
+        i => `<div><span><span id="l${i}">Digit ${i} of 6</span></span></div><input type="text" maxlength="1" aria-labelledby="l${i}">`
+      ),
+      labelNestedBox: six(i => `<label><span>Digit ${i}</span><span>${text}</span></label>`),
+      labelWithHiddenInput: six(i => `<label>Digit ${i}<input type="hidden" name="d${i}">${text}</label>`),
+      clipTextNoImage: `${text}<span style="color:transparent;background-clip:text;-webkit-background-clip:text">Enter the next digit</span>${text.repeat(3)}`,
       wrappingLabel: six(i => `<label><span>Digit ${i}</span>${text}</label>`),
       wrappedLabelAndBox: six(i => `<div><label>Digit ${i}</label></div><div>${text}</div>`)
     };
     for (const [name, layout] of Object.entries(layouts)) {
       document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
-      document.querySelectorAll<HTMLInputElement>('input').forEach((input, i) => {
+      document.querySelectorAll<HTMLInputElement>('input[maxlength]').forEach((input, i) => {
         input.value = `${(i * 7 + 3) % 10}`;
         input.setAttribute('value', input.value);
       });
@@ -511,14 +518,13 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
-  it('ends a code-box run at visible text drawn by a wrapper hack, a gradient heading or not-sr-only, and at labels for only some boxes', () => {
+  it('ends a code-box run at visible text inside a font-size 0 wrapper, a gradient heading or not-sr-only', () => {
     const text = '<input type="text" maxlength="1">';
     const pair = text.repeat(2);
     const layouts = {
       fontSizeHack: `${pair}<div style="font-size:0"> <span style="font-size:14px">Middle initial</span> </div>${pair}`,
       gradientHeading: `${pair}<h3 style="background-image:linear-gradient(red, blue);background-clip:text;-webkit-background-clip:text;color:transparent">Middle initial</h3>${pair}`,
-      notSrOnly: `${pair}<span class="not-sr-only">Middle initial</span>${pair}`,
-      twoInitials: `<label>Initial 1</label>${pair}<label>Initial 2</label>${pair}`
+      notSrOnly: `${pair}<span class="not-sr-only">Middle initial</span>${pair}`
     };
     for (const [name, layout] of Object.entries(layouts)) {
       document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
@@ -528,6 +534,27 @@ describe('read_page masks sensitive form values', () => {
       });
       for (const mode of MODES) {
         expect.soft(read(mode).match(/value="Q"/g)?.length, `${name} ${mode}`).toBe(4);
+      }
+    }
+  });
+
+  it('counts per-box labels only against the boxes of their own run', () => {
+    const text = '<input type="text" maxlength="1">';
+    const pair = text.repeat(2);
+    const labelled = Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label>${text}`).join('');
+    const layouts: Record<string, [string, number]> = {
+      twoInitials: [`<label>Initial 1</label>${pair}<label>Initial 2</label>${pair}`, 4],
+      codeThenInitials: [`${labelled}<span>Initials</span>${text.repeat(3)}`, 3],
+      codeThenBackupCode: [`${labelled}<p>Or enter the backup code</p>${text.repeat(6)}`, 0]
+    };
+    for (const [name, [layout, shown]] of Object.entries(layouts)) {
+      document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+      document.querySelectorAll<HTMLInputElement>('input').forEach(input => {
+        input.value = 'Q';
+        input.setAttribute('value', 'Q');
+      });
+      for (const mode of MODES) {
+        expect.soft(read(mode).match(/value="Q"/g)?.length ?? 0, `${name} ${mode}`).toBe(shown);
       }
     }
   });
