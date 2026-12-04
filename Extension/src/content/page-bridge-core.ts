@@ -268,6 +268,10 @@ function isElementVisible(el: Element, win: Window | null, doc: Document): boole
 
 // With a limit, stops collecting once about `limit` characters (or limit * 8 nodes) were seen.
 function extractVisibleText(root: Node, win: Window | null, limit = Number.POSITIVE_INFINITY): string {
+  return withCodeBoxVerdicts(() => extractVisibleTextOnce(root, win, limit));
+}
+
+function extractVisibleTextOnce(root: Node, win: Window | null, limit: number): string {
   const chunks: string[] = [];
   let size = 0;
   let visits = 0;
@@ -433,20 +437,135 @@ function isEditableHost(el: Element): boolean {
   return editable !== null && editable !== 'false';
 }
 
-// A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, or a
-// short numeric code field (3, 4 or 6 digits).
+// A value shaped like a card number (13-19 digits passing the Luhn check), or a US SSN (both dashes or none) unless
+// the field is labelled as a zip, postal, order or tracking number.
+function looksLikeSecretValue(value: string, text: string): boolean {
+  const digits = value.replace(/[\s-]/g, '');
+  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|\border\b|tracking/i.test(text)) {
+    return true;
+  }
+  if (!/^\d{13,19}$/.test(digits)) {
+    return false;
+  }
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    const digit = Number(digits[digits.length - 1 - i]) * (i % 2 ? 2 : 1);
+    sum += digit > 9 ? digit - 9 : digit;
+  }
+  return sum % 10 === 0;
+}
+
+function isNumericField(el: Element): boolean {
+  const type = (el as HTMLInputElement).type;
+  return (
+    el.getAttribute('inputmode') === 'numeric'
+    || type === 'tel'
+    || type === 'number'
+    || /^(\\d|\[0-9\])/.test(el.getAttribute('pattern') ?? '')
+  );
+}
+
+// One box of a code split character by character.
+function isCodeBox(el: Element | null): el is HTMLInputElement {
+  return (
+    el?.tagName === 'INPUT' && (el as HTMLInputElement).maxLength === 1 && !['checkbox', 'radio'].includes((el as HTMLInputElement).type)
+  );
+}
+
+// A field's name, id, autocomplete, type, accessible label attributes and label texts, joined.
+function fieldText(el: Element): string {
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
+  const labels = Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
+  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const labelledBy = ids.map(id => (root.getElementById?.(id) ?? el.ownerDocument.getElementById(id))?.textContent ?? '');
+  return [...attrs, ...labels, ...labelledBy].join(' ');
+}
+
+// Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
+let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
+
+// Sits between code boxes without ending their run: a label, a hidden input, or an element holding no form control and
+// at most 2 characters of text (a dash, a dot, an empty spacer).
+function isCodeBoxSeparator(el: Element): boolean {
+  if (el.tagName === 'LABEL' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden')) {
+    return true;
+  }
+  return (
+    !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(el.tagName)
+    && !isEditableHost(el)
+    && (el.textContent ?? '').trim().length <= 2
+    && !el.querySelector('input, select, textarea, button, [contenteditable]')
+  );
+}
+
+// Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers, with
+// separators allowed between them) hold one code when any box is numeric or sensitive, or when there are four or
+// more of them: the whole run is masked. Another form control or real content ends the run.
+// shortcut: boxes nested deeper than one wrapper are not grouped; upgrade if sites nest them deeper.
+function isInCodeBoxGroup(el: HTMLInputElement): boolean {
+  const cached = codeBoxVerdicts?.get(el);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const wrapped = el.parentElement?.childElementCount === 1;
+  const peers = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? []);
+  let verdict = false;
+  let run: HTMLInputElement[] = [];
+  for (const peer of [...peers, null]) {
+    const box = wrapped ? (peer?.childElementCount === 1 ? peer.firstElementChild : null) : peer;
+    if (isCodeBox(box)) {
+      run.push(box);
+      continue;
+    }
+    if (peer && isCodeBoxSeparator(peer)) {
+      continue;
+    }
+    const code = run.length >= 4 || (run.length >= 2 && run.some(item => isNumericField(item) || isSensitiveFieldText(fieldText(item))));
+    for (const item of run) {
+      codeBoxVerdicts?.set(item, code);
+      verdict ||= item === el && code;
+    }
+    run = [];
+  }
+  return verdict;
+}
+
+// Runs `read` with code-box verdicts cached for its duration, unless a caller already holds a cache.
+function withCodeBoxVerdicts<T>(read: () => T): T {
+  if (codeBoxVerdicts) {
+    return read();
+  }
+  codeBoxVerdicts = new WeakMap();
+  try {
+    return read();
+  } finally {
+    codeBoxVerdicts = undefined;
+  }
+}
+
+// A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
+// short code field (numeric with 3, 4 or 6 digits, named or labelled "code" with 4 to 8 characters, or one box of a
+// split code), or a value shaped like a card number or SSN.
 function isSensitiveField(el: Element): boolean {
   if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !isEditableHost(el)) {
     return false;
   }
   const field = el as HTMLInputElement;
-  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
-  const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
-  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
-  const labelledBy = ids.map(id => el.ownerDocument.getElementById(id)?.textContent ?? '');
-  const numeric = el.getAttribute('inputmode') === 'numeric' || field.type === 'tel';
-  const shortCode = numeric && ([3, 4, 6].includes(field.maxLength) || el.getAttribute('pattern') === '\\d{6}');
-  return shortCode || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '));
+  const text = fieldText(el);
+  const length = field.maxLength;
+  const numericCode = isNumericField(el) && ([3, 4, 6].includes(length) || el.getAttribute('pattern') === '\\d{6}');
+  const sinNumber = length >= 9 && length <= 11 && /\bsin\b/i.test(text);
+  const namedCode = length >= 4 && length <= 8 && /\bcode\b/i.test(text) && !/zip|postal|promo|coupon|discount|gift/i.test(text);
+  const values = el.tagName === 'SELECT' ? [] : [field.value ?? '', el.getAttribute('value') ?? ''];
+  return (
+    numericCode
+    || namedCode
+    || sinNumber
+    || (isCodeBox(el) && isInCodeBoxGroup(el))
+    || values.some(value => looksLikeSecretValue(value, text))
+    || isSensitiveFieldText(text)
+  );
 }
 
 function describeControl(el: Element): string {
@@ -674,6 +793,36 @@ function isDangerousUrlAttrValue(value: string): boolean {
   return lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:text/html');
 }
 
+// The clone has the live tree's shape, so element i of one is element i of the other: each field is judged on its live
+// node (current value, labels, aria-labelledby), then its clone's value, text and options are masked.
+function maskSensitiveClone(live: Element, clone: Element): void {
+  const liveElements = [live, ...Array.from(live.querySelectorAll('*'))];
+  const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))];
+  cloneElements.forEach((el, i) => {
+    const source = liveElements[i];
+    if (!source || !isSensitiveField(source)) {
+      return;
+    }
+    if (el.getAttribute('value')) {
+      el.setAttribute('value', '[masked]');
+    }
+    const listId = el.getAttribute('list');
+    const datalist = listId ? Array.from(clone.querySelectorAll('datalist')).find(list => list.id === listId) : undefined;
+    for (const option of [...Array.from(el.querySelectorAll('option')), ...Array.from(datalist?.querySelectorAll('option') ?? [])]) {
+      option.removeAttribute('selected');
+      option.removeAttribute('label');
+      option.setAttribute('value', '[masked]');
+      option.textContent = '[masked]';
+    }
+    for (const shown of Array.from(el.querySelectorAll('selectedcontent'))) {
+      shown.textContent = '[masked]';
+    }
+    if (el.tagName !== 'SELECT' && el.textContent?.trim()) {
+      el.textContent = '[masked]';
+    }
+  });
+}
+
 function sanitizeDetachedClone(clone: Element): string {
   const rootTag = clone.tagName.toUpperCase();
   if (rootTag === 'SCRIPT' || rootTag === 'STYLE' || rootTag === 'NOSCRIPT' || rootTag === 'TEMPLATE') {
@@ -788,6 +937,10 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 }
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
+  return withCodeBoxVerdicts(() => readPageOnce(request, doc));
+}
+
+function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {
   const mode: ReadPageMode = request.mode ?? 'structure';
   if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
@@ -874,6 +1027,7 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
 
   // mode === 'html' (clone detached node; never mutate live DOM)
   const clone = root.cloneNode(true) as Element;
+  maskSensitiveClone(root, clone);
   const sanitizedHtml = sanitizeDetachedClone(clone);
   const totalChars = sanitizedHtml.length;
   const truncated = totalChars > maxChars;
