@@ -219,6 +219,8 @@ export const en = {
   'sidepanel.thisPage.hostNotGranted': 'Site access not granted for {host}.',
   'sidepanel.thisPage.grantHost': 'Allow access',
   'sidepanel.thisPage.revokeHost': 'Remove access',
+  'sidepanel.thisPage.siteRule': 'Agent on this site',
+  'sidepanel.thisPage.siteRuleDefault': 'Follow the mode',
   'sidepanel.thisPage.developerSection': 'Developer',
   'sidepanel.thisPage.siteInspector': 'Site Inspector',
 
