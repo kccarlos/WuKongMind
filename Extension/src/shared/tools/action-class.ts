@@ -578,9 +578,9 @@ function namedInQuery(url: string): string[] {
 
 function runJsMaySendOffPage(args: Record<string, unknown>): boolean {
   const code = args.code;
-  // The page world has no fence: anything it sends may go anywhere.
+  // The page world has no fence: code that may send, or that changes the page (its handlers may send), counts.
   if (args.environment === 'page' || typeof code !== 'string') {
-    return args.environment === 'page' || codeMaySendOffPage(code);
+    return codeMaySendOffPage(code) || classifyCode(code) === 'write';
   }
   return WUKONG_SEND.test(code) || codeMaySendOffPage(code.replace(FENCED_CONNECTIONS, 'fenced'));
 }
@@ -594,7 +594,8 @@ function runJsMaySendOffPage(args: Record<string, unknown>): boolean {
  *   same-site URL whose query or fragment names another site (an open redirect) counts as going there.
  * - A link click follows the page's own href and goes ahead. A form the call may submit to another site counts.
  * - Any request to another site counts, as does run_js that may send anything off the page: in the isolated world,
- *   past its same-origin fetch fence (any use of `wukong` but its files API); in the page world, always.
+ *   past its same-origin fetch fence (any use of `wukong` but its files API); in the page world, any code that may
+ *   send or changes the page, since the page's own handlers then run unfenced.
  * - Once the task has read another site or tab, any call that sends something counts, wherever it goes.
  * - Reads and local tools never count.
  *
@@ -612,7 +613,8 @@ export function callLeavesPageSite(
   const goesThere = (url: string): boolean => !onSite(url) || namedInQuery(url).some(named => !onSite(named));
   const url = typeof args.url === 'string' ? args.url : '';
   if (toolName === 'navigate' || toolName === 'tabs') {
-    if (!url) {
+    // The tools refuse anything but http(s) and about:blank themselves.
+    if (!/^https?:\/\/[^/]/i.test(url.trim())) {
       return false;
     }
     if (context.readBeyondPage) {
