@@ -2192,6 +2192,7 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   if (native) {
     const select = el as HTMLSelectElement;
     const receipt = await watchReaction(select, doc, {}, () => {
+      outlineTarget(select, doc);
       select.focus({ preventScroll: true });
       // A multiple select keeps its other choices.
       const [node, prop, value] = select.multiple
@@ -2212,7 +2213,10 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     throw targetChanged(request.ref, SELECT_WORDS);
   }
   const judged = describeClickTarget(option);
-  const receipt = await watchReaction(option, doc, {}, () => dispatchPointerSequence(option, at, judged));
+  const receipt = await watchReaction(option, doc, {}, () => {
+    outlineTarget(option, doc);
+    return dispatchPointerSequence(option, at, judged);
+  });
   return { ...receipt, selected, matches: option.getAttribute('aria-selected') === 'true' };
 }
 

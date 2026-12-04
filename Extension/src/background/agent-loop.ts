@@ -376,7 +376,7 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
   const includesWorkspace = names.has('file_read');
   const includesScripts = names.has('script_save');
   const includesTabs = names.has('tabs');
-  const actionTools = ['click', 'type', 'press_key', 'hover'].filter(name => names.has(name)).map(name => `\`${name}\``);
+  const actionTools = ['click', 'type', 'select_option', 'press_key', 'hover'].filter(name => names.has(name)).map(name => `\`${name}\``);
   const actionToolList = actionTools.length > 1 ? `${actionTools.slice(0, -1).join(', ')} or ${actionTools.at(-1)}` : actionTools[0];
 
   const rulesLines: string[] = [

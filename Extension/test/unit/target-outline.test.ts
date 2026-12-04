@@ -325,6 +325,22 @@ describe('target outline', () => {
       expect(seen.added).toHaveLength(1);
     });
 
+    it('outlines the select an option is chosen in without counting as the page reacting, and never a refused private select', async () => {
+      media({});
+      document.body.innerHTML =
+        '<select id="size"><option>S</option><option>M</option></select><select id="exp" autocomplete="cc-exp-month"><option>01</option></select>';
+      const seen = watchHosts();
+      const size = await prepare('size');
+      const res = await send('pageBridge.selectOption', { ...size.payload, option: 'M' });
+      expect(res).toMatchObject({ success: true, data: { selected: 'M', matches: true } });
+      expect(seen.added).toHaveLength(1);
+      expect(seen.added[0]?.style.getPropertyValue('left')).toBe('8px');
+
+      const exp = await prepare('exp');
+      expect((await send('pageBridge.selectOption', { ...exp.payload, option: '01' })).success).toBe(false);
+      expect(seen.added).toHaveLength(1);
+    });
+
     it('draws nothing for a refused key press or a key pressed on the page itself', async () => {
       media({});
       document.body.innerHTML = '<input id="name" />';
