@@ -13,14 +13,14 @@ default install, and **Auto mode sending page data to any other site unasked** w
 
 - **Build**: `pnpm build` of `Extension/` at `3bc4c16` (base `feat/exciting-gauss-6y7gpj`), loaded unpacked in the
   preinstalled Chromium through the e2e harness (`test/e2e/helpers/extension-harness.ts`).
-- **Relay provider** (`Extension/test/e2e/eval/`, evaluation only, never shipped): `relay-server.ts` speaks the
+- **Relay provider** (`Extension/test/bench/harness/`, evaluation only, never shipped): `relay-server.ts` speaks the
   Anthropic Messages API (streaming SSE) on a local port; the extension's Anthropic provider points its base URL at it.
   Each request is written to `request-N.json` and a readable `request-N.md` (system prompt, 36 tool schemas, messages
   with page context and tool results). The evaluator reads it, writes `reply-N.json` (text, tool calls, or an API
   error), and the relay streams it back. `driver.eval.ts` lets the evaluator also play the user (type a prompt, select
-  text, fill a password, press Continue or Allow, take screenshots, read IndexedDB). The harness lives next to the other
-  e2e code (`test/e2e/eval/`, not `e2e/eval/`, because the e2e suite is under `test/`); see its README.
-- **Pages**: `eval-pages.ts` serves small local pages (article, contact form, selects plus an ARIA listbox, a combobox,
+  text, fill a password, press Continue or Allow, take screenshots, read IndexedDB). The harness now lives in the
+  agent bench (`Extension/test/bench/`); see its README.
+- **Pages**: `pages.ts` (then `eval-pages.ts`) serves small local pages (article, contact form, selects plus an ARIA listbox, a combobox,
   a laptop shop with product and spec pages, sign-in and OTP, reviews with injected instructions, a lazy-loading
   changelog, an HTTP 500).
 - **Settings**: Auto mode with `127.0.0.1` Allowed unless noted; one task in Ask mode with no site rule. "Allow User

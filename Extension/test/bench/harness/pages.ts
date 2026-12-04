@@ -1,4 +1,4 @@
-// Evaluation only: small, realistic local pages for the model-driven eval (see README.md in this folder).
+// Bench and eval only: small, realistic local pages (see ../README.md).
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
