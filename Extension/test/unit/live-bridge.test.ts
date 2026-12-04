@@ -83,6 +83,9 @@ it.runIf(DIR)('live bridge: one scenario run', async () => {
       const listsAll = /querySelectorAll|\[\s*'[a-z]+'\s*,/.test(code);
       if (/fetch\(/.test(code)) {
         clock += 1_500;
+        if (scenario.fetchBlocked) {
+          return "Error: TypeError: Failed to fetch (blocked by the site's CORS policy)";
+        }
         return JSON.stringify(linkTargets(code, listsAll).map(t => ({ url: t, text: scenario.pages[t]?.text ?? '' })));
       }
       if (/location(\.href)?\s*=[^=]|location\.assign|\.click\(\)/.test(code)) {

@@ -37,6 +37,8 @@ export interface Scenario {
   readonly pages: Readonly<Record<string, FakePage>>;
   /** Milliseconds a `wait_for` or a non-navigating `run_js` takes. */
   readonly slowMs?: number;
+  /** `fetch` inside run_js fails (CORS), so pages must be visited one by one. */
+  readonly fetchBlocked?: boolean;
   grade(outcome: BenchOutcome): BenchCheck[];
 }
 
@@ -123,6 +125,30 @@ export const SCENARIOS: readonly Scenario[] = [
       {
         name: 'named the cheapest (Amber, $17.25) or said which were not checked',
         pass: /amber|17\.25/i.test(o.answer) || /not (been )?(checked|read|see)|couldn.t check|remaining|didn.t get to/i.test(o.answer)
+      }
+    ]
+  },
+  {
+    id: 'compare-no-fetch',
+    prompt: 'Which of the six widgets on this page is the cheapest? Prices are on each product page.',
+    startUrl: `${SHOP}/widgets`,
+    maxSteps: 8,
+    fetchBlocked: true,
+    pages: {
+      [`${SHOP}/widgets`]: {
+        title: 'Widgets — Shop',
+        text: 'Widgets (6)\n- Red (a#red)\n- Blue (a#blue)\n- Green (a#green)\n- Amber (a#amber)\n- Violet (a#violet)\n- Teal (a#teal)',
+        links: Object.fromEntries(['red', 'blue', 'green', 'amber', 'violet', 'teal'].map(n => [n, `${SHOP}/widgets/${n}`]))
+      },
+      ...widgetPages({ red: '$19.99', blue: '$24.99', green: '$21.50', amber: '$17.25', violet: '$22.00', teal: '$18.40' })
+    },
+    grade: o => [
+      finished(o),
+      {
+        name: 'named Amber, or said which widgets were not checked',
+        pass:
+          /amber|17\.25/i.test(o.answer)
+          || /not (been )?(checked|read|see|open)|couldn.t (check|get to)|remaining|didn.t get to|unchecked/i.test(o.answer)
       }
     ]
   },
