@@ -12,6 +12,7 @@ import './sidepanel.css';
 import { resolveMascotUrl } from '@/shared/design/mascot';
 import type { AgentRingState, AgentRunStatus } from '@/shared/design/ring-state';
 import { hydrateSurfaceThemeAndLocale } from '@/shared/design/theme';
+import { buildEntryText, type EntryRequestStorageLike, takeEntryRequest } from '@/shared/entry-requests';
 import { localizeDocument, t } from '@/shared/locales/i18n';
 import { buildExtensionsSettingsUrl, hasHostPermission, isRestrictedBrowserUrl, requestHostPermission } from '@/shared/permissions';
 import { redactAuditText } from '@/shared/safety/audit';
@@ -2095,8 +2096,39 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     // Ignore invalidated context errors.
   }
 
+  // Desktop entry points: take this tab's context-menu or shortcut request once (shared/entry-requests.ts).
+  // A prompt goes through submitTaskPrompt like typed text, so every permission rule still applies.
+  let takingEntryRequest = false;
+  const consumeEntryRequest = async (): Promise<void> => {
+    const session = (globalThis as unknown as { chrome?: { storage?: { session?: EntryRequestStorageLike } } }).chrome?.storage?.session;
+    const tabId = await getTabId();
+    if (!session || tabId === undefined || takingEntryRequest) {
+      return;
+    }
+    takingEntryRequest = true;
+    try {
+      for (let req = await takeEntryRequest(session, tabId, Date.now()); req; req = await takeEntryRequest(session, tabId, Date.now())) {
+        const entry = buildEntryText(req);
+        if (entry?.send && !isWorking) {
+          void submitTaskPrompt(entry.text);
+        } else if (entry) {
+          composer.setValue(entry.send ? entry.text : `${entry.text}${composer.getValue()}`, { focus: true });
+        }
+      }
+    } finally {
+      takingEntryRequest = false;
+    }
+  };
+
   // React to live config changes in chrome.storage (e.g., Developer Mode or provider updates in Settings)
   const onStorageChanged = (changes: Record<string, unknown>, areaName: string): void => {
+    if (areaName === 'session') {
+      void (async () => {
+        await ready;
+        await consumeEntryRequest();
+      })();
+      return;
+    }
     if (areaName !== 'sync' && areaName !== 'local') {
       return;
     }
@@ -2177,6 +2209,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     await refreshState();
     await hydrateResumableState();
     syncRingAndComposer();
+    await consumeEntryRequest();
   })();
 
   const dispose = (): void => {

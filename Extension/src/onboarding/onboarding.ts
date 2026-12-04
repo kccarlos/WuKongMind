@@ -6,6 +6,7 @@ import '../shared/design/base.css';
 import './onboarding.css';
 import { resolveMascotUrl } from '@/shared/design/mascot';
 import { hydrateSurfaceThemeAndLocale } from '@/shared/design/theme';
+import { openShortcutSettings } from '@/shared/entry-requests';
 import { localizeDocument, t } from '@/shared/locales/i18n';
 import { needsTermsAcceptance, TERMS_VERSION } from '@/shared/safety/terms';
 import { LOCAL_STORAGE_KEYS, SYNC_STORAGE_KEYS } from '@/shared/types/config';
@@ -187,6 +188,7 @@ export function initOnboarding(doc: Document = document, deps: OnboardingDeps = 
   const acceptBtn = doc.querySelector<HTMLButtonElement>('[data-testid="terms-accept-btn"]');
   const openBtn = doc.querySelector<HTMLButtonElement>('[data-testid="open-sidepanel-btn"]');
   const statusEl = doc.getElementById('onboarding-status');
+  const shortcutBtn = doc.querySelector<HTMLButtonElement>('[data-testid="shortcut-settings-btn"]');
 
   localizeDocument(doc);
 
@@ -459,12 +461,14 @@ export function initOnboarding(doc: Document = document, deps: OnboardingDeps = 
 
   acceptBtn?.addEventListener('click', onAcceptClick);
   openBtn?.addEventListener('click', onOpenClick);
+  shortcutBtn?.addEventListener('click', openShortcutSettings);
 
   const destroy = (): void => {
     destroyed = true;
     abortController.abort();
     acceptBtn?.removeEventListener('click', onAcceptClick);
     openBtn?.removeEventListener('click', onOpenClick);
+    shortcutBtn?.removeEventListener('click', openShortcutSettings);
     if (disposeTheme) {
       disposeTheme();
       disposeTheme = null;

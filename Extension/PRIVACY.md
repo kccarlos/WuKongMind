@@ -20,7 +20,9 @@ WukongMind uses Chrome's least-privilege optional permission model:
 - **Optional Cookie Access (`cookies`)**:
   - Disabled by default and never requested at install. Requested only if you manually turn on "Give cookie values to the model" in Settings and approve Chrome's prompt. Even when enabled, every cookie read requires your explicit per-request confirmation.
 - **Core Extension Permissions**:
-  - `sidePanel`, `storage`, `alarms`, `scripting`, `userScripts` (requires Chrome 138+ and your explicit "Allow User Scripts" toggle), `tabs`, `notifications`, and `declarativeNetRequestWithHostAccess` (used solely to remove the `Origin` header on extension-initiated requests to `localhost`, `127.0.0.1`, and user-allowed custom local model servers so local AI servers accept browser requests; it never inspects, blocks, or modifies web page traffic).
+  - `sidePanel`, `contextMenus` (right-click "Ask WukongMind", "Explain", "Summarize", "Translate" and "Summarize this link"; used only when you click one), `storage`, `alarms`, `scripting`, `userScripts` (requires Chrome 138+ and your explicit "Allow User Scripts" toggle), `tabs`, `notifications`, and `declarativeNetRequestWithHostAccess` (used solely to remove the `Origin` header on extension-initiated requests to `localhost`, `127.0.0.1`, and user-allowed custom local model servers so local AI servers accept browser requests; it never inspects, blocks, or modifies web page traffic).
+- **Keyboard Command (`commands` manifest key, no permission prompt)**:
+  - One command that opens the side panel and focuses its input box. It has no default key; you choose one in `chrome://extensions/shortcuts` if you want it.
 
 ## 3. How Data Is Stored
 
@@ -34,7 +36,7 @@ WukongMind separates data across four Chrome storage tiers:
    - Stores provider API keys, custom server URLs, per-provider AI data consent timestamps, voice consent state, and local setup flags.
    - Stored strictly on your device and never synced. Note that Chrome does not encrypt `chrome.storage.local` at rest; anyone with access to your OS user account or Chrome profile could read stored keys. You can remove keys in Settings or uninstall the extension at any time.
 3. **Session Storage (`chrome.storage.session`)**:
-   - Stores an ephemeral 10-minute cache of available model lists (keyed by a one-way SHA-256 hash of credentials, never the raw key), pending confirmation prompts, and active live-voice session state. Cleared automatically when Chrome closes.
+   - Stores an ephemeral 10-minute cache of available model lists (keyed by a one-way SHA-256 hash of credentials, never the raw key), pending confirmation prompts, active live-voice session state, and, for up to a minute, the text or link you sent from the right-click menu until the side panel picks it up. Cleared automatically when Chrome closes.
 4. **Local Database (`IndexedDB`, database `wukongmind_db`)**:
    - Stores conversations, saved answers, resumable task records, userscripts and version history, SHA-256-pinned `@require` script libraries, per-script `GM_*` values, SHA-256-keyed `GM_ai` response cache (cache keys are hashes; raw page text is not persisted), thread summary cache, learned site states, followed discussions, local audit log (with API keys redacted), and workspace text files. Stored solely on your device.
 

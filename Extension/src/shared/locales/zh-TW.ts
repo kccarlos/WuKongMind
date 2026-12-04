@@ -492,6 +492,19 @@ export const zhTW = {
   'onboarding.openSidePanelError': '無法從此分頁直接開啟側邊欄。請點擊工具列中的 WukongMind 圖示開啟。',
   'onboarding.acceptedStatus': '已同意使用條款第 1 版，現在可以開啟側邊欄。',
 
+  // Desktop entry points (context menu, keyboard shortcut)
+  'entry.menu.ask': '問 WukongMind',
+  'entry.menu.explain': '解釋',
+  'entry.menu.summarize': '摘要',
+  'entry.menu.translate': '翻譯',
+  'entry.menu.summarizeLink': '摘要此連結',
+  'entry.prompt.explain': '解釋這段內容：',
+  'entry.prompt.summarize': '摘要這段內容：',
+  'entry.prompt.translate': '把這段內容翻譯成我的閱讀語言：',
+  'entry.prompt.summarizeLink': '摘要此連結：{url}',
+  'entry.shortcutHint': '用鍵盤開啟 WukongMind：在 Chrome 中設定快速鍵。',
+  'entry.shortcutAction': '設定鍵盤快速鍵',
+
   // Mic Permission
   'micPermission.title': '麥克風權限 — WukongMind',
   'micPermission.heading': '麥克風權限',

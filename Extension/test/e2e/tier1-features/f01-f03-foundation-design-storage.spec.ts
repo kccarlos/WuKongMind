@@ -80,6 +80,7 @@ test.describe('F1 — MV3 Manifest, Option A Permissions & Extension Lifecycle',
 
       const expectedPermissions = [
         'alarms',
+        'contextMenus',
         'declarativeNetRequestWithHostAccess',
         'notifications',
         'scripting',

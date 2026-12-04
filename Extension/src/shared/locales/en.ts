@@ -502,6 +502,19 @@ export const en = {
   'onboarding.openSidePanelError': 'Could not open the Side Panel from this tab. Click the WukongMind toolbar icon to open it.',
   'onboarding.acceptedStatus': 'Terms of Use v1 accepted. You can now open the Side Panel.',
 
+  // Desktop entry points (context menu, keyboard shortcut)
+  'entry.menu.ask': 'Ask WukongMind',
+  'entry.menu.explain': 'Explain',
+  'entry.menu.summarize': 'Summarize',
+  'entry.menu.translate': 'Translate',
+  'entry.menu.summarizeLink': 'Summarize this link',
+  'entry.prompt.explain': 'Explain this:',
+  'entry.prompt.summarize': 'Summarize this:',
+  'entry.prompt.translate': 'Translate this into my reading language:',
+  'entry.prompt.summarizeLink': 'Summarize this link: {url}',
+  'entry.shortcutHint': 'Open WukongMind from the keyboard: set a shortcut in Chrome.',
+  'entry.shortcutAction': 'Set keyboard shortcut',
+
   // Mic Permission
   'micPermission.title': 'Microphone Access — WukongMind',
   'micPermission.heading': 'Microphone access',
