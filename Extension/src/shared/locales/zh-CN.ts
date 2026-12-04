@@ -213,6 +213,8 @@ export const zhCN = {
   'sidepanel.thisPage.hostNotGranted': '尚未授予 {host} 的网站访问权限。',
   'sidepanel.thisPage.grantHost': '允许访问',
   'sidepanel.thisPage.revokeHost': '移除访问权限',
+  'sidepanel.thisPage.siteRule': '代理在此网站',
+  'sidepanel.thisPage.siteRuleDefault': '跟随模式',
   'sidepanel.thisPage.developerSection': '开发者',
   'sidepanel.thisPage.siteInspector': '网站检查器',
 
@@ -287,6 +289,10 @@ export const zhCN = {
   'voice.sessionLimitNotice': '已达到单次语音时长上限。',
   'voice.dailyLimitNotice': '已达到每日语音时长上限。',
   'voice.closedError': '语音会话已断开，请重试。',
+  'voice.dictationMicBlocked': 'WukongMind 还不能使用麦克风。请打开麦克风权限页并允许访问，然后再次点按麦克风。',
+  'voice.dictationNoMic': '未找到麦克风。请检查麦克风是否已连接，且未被其他应用占用。',
+  'voice.dictationNetwork': '听写无法连接 Chrome 的在线语音服务。请检查网络连接后重试。',
+  'voice.dictationFailed': '听写已停止（{code}）。请重试。',
   'voice.typedPlaceholder': '在语音期间输入消息…',
 
   // Developer Mode views
@@ -360,6 +366,9 @@ export const zhCN = {
   'settings.providers.consentStatus': 'AI 数据授权',
   'settings.providers.consentAllowed': '已允许',
   'settings.providers.consentDeclined': '已拒绝',
+  'settings.providers.statusReady': '就绪',
+  'settings.providers.statusNotSet': '未设置',
+  'settings.providers.statusConsent': '需要同意',
   'settings.providers.consentNotAsked': '尚未询问',
   'settings.providers.resetConsent': '重置授权',
   'settings.providers.save': '保存设置',

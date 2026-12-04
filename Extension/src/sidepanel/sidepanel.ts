@@ -29,6 +29,7 @@ import {
 } from '@/shared/permissions';
 import { redactAuditText } from '@/shared/safety/audit';
 import { needsTermsAcceptance, TERMS_VERSION } from '@/shared/safety/terms';
+import { siteRuleKey } from '@/shared/tools/action-class';
 import type {
   AgentRunSummary,
   AgentTaskStepRecord,
@@ -1341,11 +1342,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (!hasGeminiKey && !hasVertexKey) {
       dictationBaseText = composer.getValue().trim();
       isDictationSession = true;
+      // Visible "Dictating…" card with End, live interim text, and room for errors.
+      voiceOverlay.show({ mode: 'dictation' });
       const dictRes = voiceController.startDictation({
         onEnd: () => {
           isDictationSession = false;
           dictationBaseText = '';
-          voiceOverlay.hide();
+          // The overlay hides itself on idle unless it shows an error the user must read.
           syncRingAndComposer();
         }
       });
@@ -1604,7 +1607,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     onOpenSiteInspector: async () => {
       await openSiteInspector();
     },
-    onOpenExtensionDetails: openExtensionDetails
+    onOpenExtensionDetails: openExtensionDetails,
+    onSetSiteRule: async rule => {
+      const site = siteRuleKey(pageContext?.url ?? '');
+      if (!site || !config) {
+        return;
+      }
+      const { [site]: _previous, ...others } = config.safety.siteRules ?? {};
+      const siteRules = rule ? { ...others, [site]: rule } : others;
+      const res = await sendSidePanelMessage<PublicConfigSnapshot>('updateSyncConfig', { safety: { siteRules } }, chromeApi);
+      if (res.success && res.data) {
+        config = res.data;
+      }
+      renderThisPagePopoverData();
+    }
   });
 
   // Embedded Settings iframe drawer
@@ -1900,7 +1916,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       menuCommands,
       developerMode: isDevMode(),
       userScriptsAvailable,
-      hasHostAccess
+      hasHostAccess,
+      siteRule: config?.safety.siteRules?.[siteRuleKey(pageContext?.url ?? '')]
     });
   };
 

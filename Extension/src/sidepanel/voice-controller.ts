@@ -21,6 +21,7 @@ import type {
   VoiceSessionState,
   VoiceToolDispatchResponse
 } from '@/shared/types/voice';
+import { t } from '@/shared/locales/i18n';
 import { decodeBase64Bytes, GEMINI_LIVE_PCM_OUTPUT_RATE, scrubVoiceSecrets } from '@/shared/voice/live-protocol';
 
 export const VOICE_WORKLET_MODULE_PATH = 'src/worklets/pcm-capture-worklet.js';
@@ -377,6 +378,16 @@ function isMicPermissionDeniedError(error: unknown): boolean {
   return false;
 }
 
+function dictationErrorMessage(code: string): string {
+  if (code === 'audio-capture') {
+    return t('voice.dictationNoMic');
+  }
+  if (code === 'network') {
+    return t('voice.dictationNetwork');
+  }
+  return t('voice.dictationFailed', { code });
+}
+
 function isVoiceRuntimeEvent(value: unknown): value is VoiceRuntimeEvent {
   if (typeof value !== 'object' || value === null || !('action' in value)) {
     return false;
@@ -705,8 +716,16 @@ export class VoiceController {
           callbacks?.onFinal?.(text);
         },
         onError: err => {
+          if (err === 'aborted') {
+            return;
+          }
           this.setState('error');
-          this.emit({ type: 'error', message: err });
+          if (err === 'not-allowed' || err === 'service-not-allowed') {
+            // Side panels cannot show Chrome's mic prompt, so point the user at mic-permission.html.
+            this.emit({ type: 'micPermissionRequired', tabOpened: false, message: t('voice.dictationMicBlocked') });
+          } else {
+            this.emit({ type: 'error', message: dictationErrorMessage(err) });
+          }
           callbacks?.onError?.(err);
         },
         onEnd: finalText => {
