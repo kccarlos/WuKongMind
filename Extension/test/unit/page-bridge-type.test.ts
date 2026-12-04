@@ -116,6 +116,19 @@ describe('type on a ref', () => {
     expect((prepared.el as HTMLTextAreaElement).value).toBe('Fresh');
   });
 
+  it('types only what fits the field’s maxLength, as a person typing would, and reports typed vs requested length', async () => {
+    document.body.innerHTML = '<input id="city" name="city" maxlength="6" value="ab">';
+    const { el, ...prepared } = await prepare('#city');
+    const res = await send('pageBridge.type', { ...prepared, text: 'cdefgh' });
+    expect((el as HTMLInputElement).value).toBe('abcdef');
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ matches: true, cut: { typed: 4, requested: 6, maxLength: 6 } });
+    const replaced = await send('pageBridge.type', { ...prepared, text: 'Springfield', clear: true });
+    expect((el as HTMLInputElement).value).toBe('Spring');
+    expect((replaced as { data: Record<string, unknown> }).data).toMatchObject({ cut: { typed: 6, requested: 11, maxLength: 6 } });
+    const fits = await send('pageBridge.type', { ...prepared, text: 'Paris', clear: true });
+    expect((fits as { data: Record<string, unknown> }).data).not.toHaveProperty('cut');
+  });
+
   it('reports the read-back mismatch (non-sensitive) when the page rewrites the value', async () => {
     document.body.innerHTML = '<input id="phone" name="phone">';
     const { el, ...prepared } = await prepare('#phone');

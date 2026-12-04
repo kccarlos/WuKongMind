@@ -125,6 +125,19 @@ describe('type tool', () => {
     expect(res.result.content).toMatch(/submitted: yes \(Enter\)/);
   });
 
+  it('says when the field’s maxLength cut the text, with lengths only', async () => {
+    const t = setup({
+      reply: {
+        success: true,
+        data: { dispatched: true, reacted: 'dom', matches: true, cut: { typed: 6, requested: 11, maxLength: 6 }, submitted: false, url: PAGE_URL }
+      }
+    });
+    await t.readInteractive();
+    const res = await t.type({ ref: 1, text: 'Springfield' });
+    expect(res.result.content).toMatch(/value: filled, read back matches; typed 6 of 11 characters: the field takes at most 6/);
+    expect(res.result.content).not.toContain('Spring');
+  });
+
   it('says Enter was not sent when the field or its form changed after the check', async () => {
     const t = setup({
       reply: {

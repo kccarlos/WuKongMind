@@ -259,9 +259,11 @@ function formatClickReceipt(r: ClickResult): string {
 
 // Never repeats the typed text: the field may hold something private the classifier did not recognise.
 function formatTypeReceipt(r: TypeResult, submit: boolean): string {
-  const value = r.matches
+  const read = r.matches
     ? 'filled, read back matches'
     : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : JSON.stringify(r.readBack)}`;
+  const cut = r.cut ? `; typed ${r.cut.typed} of ${r.cut.requested} characters: the field takes at most ${r.cut.maxLength}` : '';
+  const value = `${read}${cut}`;
   const held = r.notSubmitted ? `Enter was not sent: ${r.notSubmitted}` : 'the page handled Enter itself or the field is not in a form';
   return [
     `dispatched: yes (focus, beforeinput, input, change${submit ? ', Enter' : ''})`,

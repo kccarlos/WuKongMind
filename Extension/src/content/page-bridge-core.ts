@@ -2023,14 +2023,18 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   (el as HTMLElement).focus?.({ preventScroll: true });
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
+  // A person cannot type past maxLength but the value setter can, so the text is cut there (never inside a surrogate
+  // pair) and the receipt gives both lengths.
+  const room = field && field.maxLength >= 0 ? Math.max(0, field.maxLength - (request.clear ? 0 : current().length)) : text.length;
+  const typed = text.slice(0, room).replace(/[\uD800-\uDBFF]$/, '');
   // Editors add their own spacing and line breaks, so editable text is compared without whitespace.
   const norm = (value: string): string => (field ? value : value.replace(/\s+/g, ''));
-  const expected = request.clear ? text : current() + text;
+  const expected = request.clear ? typed : current() + typed;
   const holds = (): boolean => norm(current()) === norm(expected);
   if (field) {
-    if (field.dispatchEvent(inputEvent('beforeinput', text))) {
+    if (field.dispatchEvent(inputEvent('beforeinput', typed))) {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, expected);
-      field.dispatchEvent(inputEvent('input', text));
+      field.dispatchEvent(inputEvent('input', typed));
       field.dispatchEvent(new Event('change', { bubbles: true }));
     }
   } else {
@@ -2079,6 +2083,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     reacted,
     matches,
     ...(matches || isSensitiveField(el) || looksLikeSecretValue(current(), fieldText(el)) ? {} : { readBack: current().slice(0, 80) }),
+    ...(field && typed.length < text.length ? { cut: { typed: typed.length, requested: text.length, maxLength: field.maxLength } } : {}),
     submitted,
     ...(notSubmitted ? { notSubmitted } : {}),
     url: watch.href()

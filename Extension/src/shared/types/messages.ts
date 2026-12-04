@@ -192,6 +192,8 @@ export interface TypeResult {
   matches: boolean;
   /** What the field holds, only when it does not match and the field is not sensitive. */
   readBack?: string;
+  /** Lengths (UTF-16 units) when the field's maxLength cut the text. */
+  cut?: { typed: number; requested: number; maxLength: number };
   submitted: boolean;
   /** Why Enter was not sent: a check failed or the field or its form changed after the permission check. */
   notSubmitted?: string;
