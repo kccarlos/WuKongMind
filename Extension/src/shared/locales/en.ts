@@ -184,6 +184,7 @@ export const en = {
   'sidepanel.card.answerTitle': 'Answer',
   'sidepanel.card.citationMissing': 'Could not find that passage on this page.',
   'sidepanel.card.sourcesTitle': 'Sources',
+  'sidepanel.run.justNow': 'Just now',
   'sidepanel.card.scriptTitle': 'Site script',
   'sidepanel.card.scriptViewCode': 'View code',
   'sidepanel.card.scriptManage': 'Manage scripts',

@@ -167,6 +167,8 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await askAndWaitForDone(sp, 'Show latest topics, summarize this thread, and save a highlighter style');
 
       expect(await ui.toolRows.count()).toBeGreaterThanOrEqual(3);
+      // The steps fold into the run card's steps row; open it before opening the first step.
+      await sp.getByTestId('run-steps-toggle').click();
       await ui.toolRows.first().click();
 
       await expect(ui.conversationList).toContainText('Mock Discourse Discussion on Caching');

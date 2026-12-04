@@ -73,6 +73,7 @@ import {
 import { mountPageCard } from './components/PageCard';
 import { mountSetupCard } from './components/SetupCard';
 import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
+import { createRunCardElement } from './components/RunCard';
 import { createToolRowElement } from './components/ToolRow';
 import { createUserScriptsNotice } from './components/UserScriptsNotice';
 import { mountUndoToast } from './components/UndoToast';
@@ -129,6 +130,8 @@ interface TranscriptTurn {
   streamingText?: string;
   repairRollback?: PendingRepairInfo;
 }
+
+const hostOf = (url: string | undefined): string | undefined => (url && URL.canParse(url) ? new URL(url).hostname || undefined : undefined);
 
 /** Index into the 8 `forumPalette` site tile colours: FNV-1a over the site host, as `DCTheme.forumTint` on iOS. */
 function forumTintIndex(siteUrl: string): number {
@@ -370,6 +373,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   // When each turn, step and result card first showed. Restored ones never animate; a re-render mid-entry resumes the
   // entry where it was.
   const shownAtByKey = new Map<string, number>();
+  /** Runs whose folded steps the user opened; kept across re-renders. */
+  const openRunSteps = new Set<string>();
   const stepKey = (taskId: string, step: AgentTaskStepRecord): string => `${taskId}:${step.toolCallId}`;
   const markTurnsRestored = (): void => {
     for (const turn of turns) {
@@ -630,8 +635,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     const devMode = isDevMode();
 
     const latestTaskTurn = turns.findLast(item => item.kind === 'task');
+    const focusedRunToggle = (doc.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-testid="run-steps-toggle"]')?.dataset
+      .taskId;
+    let question = '';
     for (const turn of turns) {
       if (turn.kind === 'user') {
+        question = turn.text ?? '';
         const bubble = doc.createElement('div');
         bubble.className = 'wk-user-bubble';
         bubble.textContent = turn.text ?? '';
@@ -668,8 +677,24 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       if (turn.kind === 'task' && turn.task) {
         const task = turn.task;
-        const taskWrap = doc.createElement('div');
-        taskWrap.className = 'wk-task-turn';
+        const working = task.status === 'running' || task.status === 'queued' || task.status === 'waiting_user_action';
+        const { card: taskWrap, steps: stepsEl } = createRunCardElement(
+          {
+            taskId: task.id,
+            question: question || task.summary.prompt,
+            host: hostOf(task.summary.pageUrl) ?? pageContext?.host,
+            stepCount: task.steps.length,
+            sourceCount: task.summary.sources?.length ?? 0,
+            startedAt: task.createdAt,
+            now: Date.now(),
+            working,
+            expanded: openRunSteps.has(task.id),
+            onToggle: open => (open ? openRunSteps.add(task.id) : openRunSteps.delete(task.id))
+          },
+          doc
+        );
+        question = '';
+        taskWrap.classList.add('wk-task-turn');
         taskWrap.dataset.taskId = task.id;
 
         // Render ToolRows
@@ -686,7 +711,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               },
               doc
             );
-            taskWrap.appendChild(enterOnce(row, stepKey(task.id, step)));
+            stepsEl.appendChild(enterOnce(row, stepKey(task.id, step)));
             const notice = step.isError && step.resultSummary === USER_SCRIPTS_REQUIRED_SUMMARY ? userScriptsNotice() : null;
             if (notice) {
               taskWrap.appendChild(notice);
@@ -777,7 +802,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           errBanner.textContent = redactAuditText(task.error || task.summary.error || t('sidepanel.status.failed'));
           taskWrap.appendChild(errBanner);
         } else if (finalAnswer) {
-          if (task.status === 'running' || task.status === 'queued' || task.status === 'waiting_user_action') {
+          if (working) {
             const streamEl = doc.createElement('div');
             streamEl.className = 'wk-markdown';
             renderSafeMarkdown(streamEl, finalAnswer);
@@ -873,6 +898,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
 
     messagesSlotEl.replaceChildren(frag);
+    if (focusedRunToggle) {
+      for (const el of messagesSlotEl.querySelectorAll<HTMLElement>('[data-testid="run-steps-toggle"]')) {
+        if (el.dataset.taskId === focusedRunToggle) el.focus();
+      }
+    }
     void refreshRunTabSeals();
   };
 
