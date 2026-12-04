@@ -79,14 +79,16 @@ export const TOOL_DECLINED_MESSAGE = 'The user declined this action.';
 
 /** What the model sees after the user did a Your step themselves and pressed Continue. */
 export const YOUR_STEP_DONE_MESSAGE =
-  'The user did this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see its new state.';
+  'The user pressed Continue after being asked to do this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see whether the step is done.';
 
 /** The hand-over tool: only a model call by this name opens a hand-over card (pages register no handlers). */
 export const ASK_USER_STEP_TOOL = 'ask_user_step';
 /** What the model sees after the user did a step it handed over with `ask_user_step` and pressed Continue. */
 export const ASK_USER_STEP_DONE_MESSAGE =
-  'The user did the step you handed over and pressed Continue. Read the page again to see its new state before you go on.';
+  'The user pressed Continue on the step you handed over. Read the page again to see whether it is done before you go on.';
 export const HAND_OVER_INSTRUCTION_MAX_CHARS = 160;
+export const MAX_HAND_OVERS_PER_RUN = 3;
+export const HAND_OVER_LIMIT_MESSAGE = `You have already handed ${MAX_HAND_OVERS_PER_RUN} steps to the user in this run. Do not hand over another: finish what you can and tell the user what is left.`;
 
 /**
  * The model-written instruction as the card shows it: one plain line, no markup, links or invisible characters, at most
@@ -97,6 +99,10 @@ export function handOverInstruction(raw: string): string {
     .replace(/<[^>]*>/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|javascript:|data:)\S*/gi, ' ')
+    // No other place to go or write to: emails, bare domains and phone-like digit runs (7 or more digits).
+    .replace(/\S+@\S+/g, ' ')
+    .replace(/[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}\b\S*/gu, ' ')
+    .replace(/\+?\d(?:[\s().-]*\d){6,}/g, ' ')
     .replace(/[<>]|\p{Cc}/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -148,6 +154,8 @@ export interface ToolConfirmationInput {
 export interface ToolExecutionBudget {
   topicReadsUsed: number;
   readonly maxTopicReads: number;
+  /** ask_user_step cards shown in this run (at most MAX_HAND_OVERS_PER_RUN). */
+  handOversUsed?: number;
 }
 
 export interface ToolExecutionContext {
@@ -743,6 +751,12 @@ export class ToolRegistry {
         : '';
       if (handOver && !instruction) {
         return errorResult("Error: give ask_user_step a short plain instruction (no links), such as 'Enter the code'.", 'No instruction');
+      }
+      if (handOver && (ctx.budget.handOversUsed ?? 0) >= MAX_HAND_OVERS_PER_RUN) {
+        return trustedResult(HAND_OVER_LIMIT_MESSAGE, 'Hand-over limit reached', true);
+      }
+      if (handOver) {
+        ctx.budget.handOversUsed = (ctx.budget.handOversUsed ?? 0) + 1;
       }
       const continued = await ctx.askConfirmation({
         kind: `your_step_${step}`,

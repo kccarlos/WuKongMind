@@ -277,7 +277,11 @@ export function wrapUntrustedWebContent(toolName: string, rawText: string, optio
   if (options.cookies && options.cookies.length > 0) {
     sanitized = redactCookieValues(sanitized, options.cookies, options.shareCookieValues === true);
   }
-  const escaped = escapeUntrustedTags(sanitized);
+  // Page text may copy WukongMind's trusted label; show it as a quote so only notes before the block carry it.
+  const escaped = escapeUntrustedTags(sanitized).replace(
+    /Tool\s+note\s*\(\s*from\s+WukongMind\s*,\s*trusted\s*\)\s*:/gi,
+    'Tool note (quoted from the page):'
+  );
   return `<untrusted_web_content tool="${safeToolName}">\n${escaped}\n</untrusted_web_content>`;
 }
 

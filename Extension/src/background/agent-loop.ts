@@ -61,7 +61,9 @@ import type {
 import { extractUrls, parseNextSteps, SUGGEST_NEXT_TOOL_DEFINITION, SUGGEST_NEXT_TOOL_NAME } from './suggest-next';
 import { type TaskContentSource, TaskContentSources } from './task-content-sources';
 import {
+  ASK_USER_STEP_TOOL,
   chromeTabUrls,
+  handOverInstruction,
   TOOL_DECLINED_MESSAGE,
   type ToolConfirmationInput,
   type ToolExecutionBudget,
@@ -467,7 +469,7 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
 
   if (names.has('ask_user_step')) {
     sections.push(
-      "Your step: when a step needs the user themselves (a one-time code you don't have, a CAPTCHA, a payment confirmation, signing in, anything only they can do), call `ask_user_step` with one short instruction instead of ending the run. The run waits for their Continue; then read the page again."
+      "Your step: when a step needs the user themselves (a one-time code you don't have, a CAPTCHA, a payment confirmation, anything only they can do on the page), call `ask_user_step` with one short instruction instead of ending the run. The run waits for their Continue; then read the page again."
     );
   }
 
@@ -708,6 +710,9 @@ const WITHHELD_ARG = new Map<string, [string, string]>([
 function withheldActionArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
   const [key, done] = WITHHELD_ARG.get(call.name) ?? ['', ''];
   const text = call.arguments[key];
+  if (call.name === ASK_USER_STEP_TOOL) {
+    return stableSerializeToolValue(withheldArguments(call.name, call.arguments));
+  }
   if (!key) {
     return json;
   }
@@ -745,6 +750,10 @@ function redactUnknownValueForPersistence(value: unknown, secrets: readonly stri
 const PRIVATE_ARGUMENTS: Readonly<Record<string, string>> = { type: 'text', select_option: 'option' };
 
 function withheldArguments(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  // A hand-over is saved as the card showed it: the cleaned instruction.
+  if (name === ASK_USER_STEP_TOOL && typeof args.instruction === 'string') {
+    return { ...args, instruction: handOverInstruction(args.instruction) };
+  }
   const key = Object.hasOwn(PRIVATE_ARGUMENTS, name) ? PRIVATE_ARGUMENTS[name] : undefined;
   if (key === undefined) {
     return args;

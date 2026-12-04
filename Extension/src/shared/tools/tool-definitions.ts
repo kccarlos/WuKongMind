@@ -415,7 +415,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'ask_user_step',
     description:
-      'Hand a step only the user can do (a one-time code, a CAPTCHA, a payment confirmation, signing in) to the user. The run waits until they press Continue.',
+      'Hand a step only the user can do on the page (a one-time code, a CAPTCHA, a payment confirmation) to the user. The run waits until they press Continue.',
     parameters: [
       {
         name: 'instruction',
