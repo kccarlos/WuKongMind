@@ -202,7 +202,7 @@ export const zhTW = {
   'sidepanel.thisPage.siteInspector': '網站檢查器',
 
   // Side Panel — History & Saved Answers
-  'sidepanel.history.title': '歷史記錄',
+  'sidepanel.history.title': '動態',
   'sidepanel.history.tabAll': '全部',
   'sidepanel.history.tabSaved': '已儲存的回答',
   'sidepanel.history.tabTasks': '任務',

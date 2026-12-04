@@ -304,7 +304,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
 
   const renderActivityItem = (item: ActivityItem): HTMLElement => {
     const card = doc.createElement('article');
-    card.className = 'wk-card wk-history-item';
+    card.className = 'wk-card wk-history-item wk-activity-item';
     card.dataset[item.dataAttr] = item.id;
     card.dataset.testid = 'activity-item';
 
@@ -313,7 +313,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     openBtn.className = 'wk-history-open-btn';
     const lines: Array<[string, string, string]> = [
       ['wk-type-subheadline', item.title, ''],
-      ['wk-type-caption wk-muted', [item.host, timeFormat.format(item.at), item.status].filter(Boolean).join(' · '), ''],
+      ['wk-type-caption wk-muted', [timeFormat.format(item.at), item.status].filter(Boolean).join(' · '), ''],
       ['wk-type-footnote wk-muted wk-line-clamp-2', item.excerpt, 'wk-activity-excerpt']
     ];
     for (const [cls, text, extra] of lines) {
@@ -325,17 +325,15 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     }
     openBtn.addEventListener('click', item.open);
 
-    const rowActions = doc.createElement('div');
-    rowActions.className = 'wk-card-actions';
     const delBtn = doc.createElement('button');
     delBtn.type = 'button';
-    delBtn.className = 'wk-btn wk-btn-danger wk-btn-compact';
-    delBtn.textContent = t('common.delete');
+    delBtn.className = 'wk-btn wk-btn-quiet wk-btn-icon';
+    delBtn.title = t('common.delete');
     delBtn.setAttribute('aria-label', item.deleteLabel);
+    delBtn.appendChild(createIcon('trash', doc, 16));
     delBtn.addEventListener('click', item.remove);
-    rowActions.appendChild(delBtn);
 
-    card.append(openBtn, rowActions);
+    card.append(openBtn, delBtn);
     return card;
   };
 

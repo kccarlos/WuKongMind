@@ -210,7 +210,7 @@ export const en = {
   'sidepanel.thisPage.siteInspector': 'Site Inspector',
 
   // Side Panel — History & Saved Answers
-  'sidepanel.history.title': 'History',
+  'sidepanel.history.title': 'Activity',
   'sidepanel.history.tabAll': 'All',
   'sidepanel.history.tabSaved': 'Saved answers',
   'sidepanel.history.tabTasks': 'Tasks',

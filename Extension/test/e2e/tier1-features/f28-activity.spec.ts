@@ -78,6 +78,13 @@ test.describe('F28 — History as Activity', () => {
       await expect(groups.nth(1)).toContainText(ELSEWHERE);
       await expect(groups.nth(1)).not.toContainText('This site');
 
+      // Calm list: header says Activity, delete is a quiet icon button, meta line has no host.
+      await expect(drawer.getByRole('heading', { level: 2 })).toHaveText('Activity');
+      const del = items.first().getByRole('button', { name: /delete/i });
+      await expect(del).toHaveText('');
+      await expect(del).toHaveAttribute('title', 'Delete');
+      await expect(items.first().locator('.wk-history-open-btn p').nth(1)).not.toContainText(HERE);
+
       // Tabs switch.
       await expect(sp.getByTestId('activity-tab-saved')).toHaveAttribute('aria-selected', 'true');
       await sp.getByTestId('activity-tab-tasks').click();

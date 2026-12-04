@@ -202,7 +202,7 @@ export const zhCN = {
   'sidepanel.thisPage.siteInspector': '网站检查器',
 
   // Side Panel — History & Saved Answers
-  'sidepanel.history.title': '历史记录',
+  'sidepanel.history.title': '动态',
   'sidepanel.history.tabAll': '全部',
   'sidepanel.history.tabSaved': '已保存的回答',
   'sidepanel.history.tabTasks': '任务',

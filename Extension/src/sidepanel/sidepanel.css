@@ -1105,6 +1105,16 @@
     border-block-end: var(--hairline-width) solid var(--hairline);
   }
 
+  .wk-activity-item {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .wk-activity-item .wk-history-open-btn {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
   .wk-history-open-btn {
     border: 0;
     background-color: transparent;
