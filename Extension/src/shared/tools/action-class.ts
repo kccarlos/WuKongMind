@@ -16,7 +16,7 @@ export interface ToolActionContext {
   readonly readBeyondPage?: boolean;
   /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
   readonly liveUrls?: readonly string[];
-  /** For click: the ref'd element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
+  /** For click and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
   readonly target?: string;
 }
 
@@ -25,6 +25,8 @@ const READ_TOOLS = new Set([
   'screenshot',
   'network_log',
   'wait_for',
+  // Moving the pointer; a site Block still refuses it, and on checkout, consent or sign-in pages it hands over.
+  'hover',
   // Local styling the user can undo by reloading; nothing leaves the browser.
   'inject_css',
   'reload_page',
@@ -81,7 +83,16 @@ export function isSensitiveFieldText(text: string): boolean {
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS =
-  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
+  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|購入|注文を確定|결제|구매|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
+// Letters that look Latin (Cyrillic, Greek, Armenian, Cherokee, Latin extensions), folded before click targets are
+// matched ("Рlace order" with a Cyrillic Р). A subset of Unicode TR39 confusables covering the letters of the pay,
+// consent and field words.
+const LOOKALIKE_FROM = 'АВЕКМНОРСТХаеорсухіјѕΑΒΕΖΗΙΚΜΝΟΡΤΥΧαορικντυχεһԁԀսӏӀҮүІЈЅϲϹϳԛԝԜɡɑıȷօհոցՏՕᎪᏴᏟᎬᏀᎻᎫᏦᏞᎷᎮᏚᎢᏙᎳᏔᏃϱϰ';
+const LOOKALIKE_TO = 'ABEKMHOPCTXaeopcyxijsABEZHIKMNOPTYXaopikvtuxehdDulIYyIJScCjqwWgaijohngSOABCEGHJKLMPSTVWWZpk';
+const foldLookalikes = (word: string): string =>
+  /[a-z]/i.test(word) || [...word].every(c => !/\p{L}/u.test(c) || LOOKALIKE_FROM.includes(c))
+    ? [...word].map(c => LOOKALIKE_TO[LOOKALIKE_FROM.indexOf(c)] ?? c).join('')
+    : word;
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
@@ -338,7 +349,7 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     return classifyHttpRequest(args, context) === 'write' ? urlStep(url) : undefined;
   }
   // Opening, switching and closing tabs keep their read or write class: reading a cart or docs page is not paying.
-  if (PAGE_FREE_TOOLS.has(toolName) || READ_TOOLS.has(toolName)) {
+  if (PAGE_FREE_TOOLS.has(toolName) || (READ_TOOLS.has(toolName) && toolName !== 'hover')) {
     return undefined;
   }
   // run_js, page_tool_call and unknown tools act on the page: on a checkout, consent or sign-in page (judged on the
@@ -346,14 +357,29 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const pages = context.liveUrls?.length ? context.liveUrls : [context.pageUrl];
   const pageStep = pages.map(urlStep).find(Boolean);
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
-  if (toolName === 'click') {
-    const target = context.target ?? '';
+  // press_key: the focused element, plus the form Enter would submit (its fields and submit button).
+  if (toolName === 'click' || toolName === 'press_key') {
+    // NFKC recomposes Hangul the page bridge decomposed (NFKD). Look-alike letters are folded to Latin only in words
+    // that contain a Latin letter or are made only of look-alikes, so real Cyrillic or Greek words stay themselves; the
+    // raw text is judged too.
+    // Hangul fillers draw as a blank and so separate words; other default-ignorables (zero-width) draw nothing.
+    const raw = (context.target ?? '')
+      .normalize('NFKC')
+      .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
+      .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+    const target = `${raw} ${raw
+      .split(/([\s\p{P}]+)/u)
+      .map(foldLookalikes)
+      .join('')}`;
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
     const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
     const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
     // A link or form leading to a checkout, consent or sign-in page is judged like that page.
     const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
     return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
+  }
+  if (toolName === 'hover') {
+    return pageStep ?? (onSignIn ? 'password' : undefined);
   }
   const step = toolName === 'run_js' && typeof args.code === 'string' ? codeStep(args.code) : undefined;
   if (step || toolName !== 'run_js') {
@@ -419,11 +445,11 @@ function classifyCode(code: unknown): ToolActionClass {
 }
 
 export function classifyToolAction(toolName: string, args: Record<string, unknown>, context: ToolActionContext): ToolActionClass {
-  if (READ_TOOLS.has(toolName)) {
-    return 'read';
-  }
   if (yourStepOf(toolName, args, context)) {
     return 'yourStep';
+  }
+  if (READ_TOOLS.has(toolName)) {
+    return 'read';
   }
   if (toolName === 'http_request') {
     return classifyHttpRequest(args, context);

@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  describeKeyTarget,
   GOLD_TOKEN,
   handlePageBridgeMessage,
   readPage,
@@ -152,7 +153,16 @@ describe('target outline', () => {
     expect(hosts()).toHaveLength(0);
   });
 
-  describe('on click', () => {
+  describe('on page actions', () => {
+    beforeEach(() => {
+      // Chrome gives content scripts chrome.dom.openOrClosedShadowRoot; without it every action is refused.
+      vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot } });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
     async function prepare(id: string) {
       const read = readPage({ mode: 'interactive' }, document);
       const line = read.content.split('\n').find(l => l.includes(`id="${id}"`)) ?? '';
@@ -164,47 +174,100 @@ describe('target outline', () => {
       return { el, payload: { ref, scope: read.refScope, target: (described as { data: string }).data } };
     }
 
-    async function click(payload: Record<string, unknown>) {
-      const pending = handlePageBridgeMessage({ action: 'pageBridge.click', payload }, document);
-      await vi.advanceTimersByTimeAsync(1_000);
+    /** Every outline host added to or removed from <html> while the action ran, as the page would see it. */
+    function watchHosts() {
+      const seen = { added: [] as HTMLElement[], removed: [] as HTMLElement[] };
+      const isHost = (n: Node): n is HTMLElement => n instanceof HTMLElement && n.matches('[inert][aria-hidden="true"]');
+      new MutationObserver(records => {
+        for (const r of records) {
+          seen.added.push(...[...r.addedNodes].filter(isHost));
+          seen.removed.push(...[...r.removedNodes].filter(isHost));
+        }
+      }).observe(document.documentElement, { childList: true });
+      return seen;
+    }
+
+    async function send(action: string, payload: Record<string, unknown>, ms = 2_000) {
+      const pending = handlePageBridgeMessage({ action, payload }, document) as Promise<
+        { success: true; data: Record<string, unknown> } | { success: false; error: string; code: string }
+      >;
+      await vi.advanceTimersByTimeAsync(ms);
       return pending;
     }
 
     it('outlines the clicked element without touching it, its focus or the click itself', async () => {
       media({});
       document.body.innerHTML = '<button id="go" class="cta" style="color: red">Go</button><input id="other" />';
-      const other = document.getElementById('other') as HTMLInputElement;
-      other.focus();
+      (document.getElementById('other') as HTMLInputElement).focus();
       const { el, payload } = await prepare('go');
       const before = el.outerHTML;
-      const clicks: string[] = [];
-      el.addEventListener('click', () => clicks.push(`${hosts().length}`));
-      const added: Node[] = [];
-      new MutationObserver(records => {
-        for (const r of records) added.push(...r.addedNodes);
-      }).observe(document.documentElement, { childList: true });
+      const clicks: number[] = [];
+      el.addEventListener('click', () => clicks.push(hosts().length));
+      const seen = watchHosts();
 
-      vi.useRealTimers();
-      const res = await handlePageBridgeMessage({ action: 'pageBridge.click', payload }, document);
-      await Promise.resolve();
+      const res = await send('pageBridge.click', payload);
 
-      expect(res).toEqual({ success: true, data: { url: expect.any(String) } });
+      expect(res.success).toBe(true);
       // The outline appears only after the click was sent, so it cannot change what the click reaches.
-      expect(clicks).toEqual(['0']);
+      expect(clicks).toEqual([0]);
       expect(el.outerHTML).toBe(before);
-      expect(hosts()).toHaveLength(1);
-      expect(added).toContain(hosts()[0]);
-      expect((hosts()[0] as HTMLElement).style.getPropertyValue('left')).toBe('8px');
-      expect(document.activeElement).not.toBe(hosts()[0]);
+      expect(seen.added).toHaveLength(1);
+      expect(seen.added[0]?.style.getPropertyValue('left')).toBe('8px');
+      expect(document.activeElement).toBe(el);
+    });
+
+    it('never counts as the page reacting: a click on a static button still reports no reaction', async () => {
+      media({});
+      document.body.innerHTML = '<button id="go">Go</button>';
+      const { payload } = await prepare('go');
+      const seen = watchHosts();
+      // With expect, the receipt waits 1.5 s, long enough for the outline to be drawn and removed inside the window.
+      const res = await send('pageBridge.click', { ...payload, expect: { text_appears: 'Never shown' } });
+
+      expect(seen.added).toHaveLength(1);
+      expect(seen.removed).toHaveLength(1);
+      expect(res).toMatchObject({ success: true, data: { reacted: 'none', reached: false } });
     });
 
     it('draws nothing when the click is refused', async () => {
       media({});
       document.body.innerHTML = '<button id="go">Go</button>';
       const { payload } = await prepare('go');
-      const res = await click({ ...payload, target: 'something else' });
+      const seen = watchHosts();
+      const res = await send('pageBridge.click', { ...payload, target: 'something else' });
       expect(res.success).toBe(false);
-      expect(hosts()).toHaveLength(0);
+      expect(seen.added).toHaveLength(0);
+    });
+
+    it('outlines the element a key is pressed on (by ref, or the focused field) and the element hovered', async () => {
+      media({});
+      document.body.innerHTML = '<input id="name" /><button id="menu">Menu</button>';
+      const seen = watchHosts();
+
+      const name = await prepare('name');
+      expect((await send('pageBridge.pressKey', { ...name.payload, key: 'a' })).success).toBe(true);
+      expect(seen.added).toHaveLength(1);
+
+      name.el.focus();
+      expect((await send('pageBridge.pressKey', { key: 'b', target: describeKeyTarget(name.el, false) })).success).toBe(true);
+      expect(seen.added).toHaveLength(2);
+
+      const menu = await prepare('menu');
+      expect((await send('pageBridge.hover', menu.payload)).success).toBe(true);
+      expect(seen.added).toHaveLength(3);
+      expect(seen.added.every(host => host.style.getPropertyValue('left') === '8px')).toBe(true);
+    });
+
+    it('draws nothing for a refused key press or a key pressed on the page itself', async () => {
+      media({});
+      document.body.innerHTML = '<input id="name" />';
+      const seen = watchHosts();
+      const name = await prepare('name');
+      expect((await send('pageBridge.pressKey', { ...name.payload, key: 'a', target: 'other' })).success).toBe(false);
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      expect(document.activeElement).toBe(document.body);
+      expect((await send('pageBridge.pressKey', { key: 'Escape', target: describeKeyTarget(document.body, false) })).success).toBe(true);
+      expect(seen.added).toHaveLength(0);
     });
   });
 });

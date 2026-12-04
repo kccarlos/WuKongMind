@@ -378,7 +378,11 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
           { id: 'tc-closed', name: 'click', arguments: { ref: closedRef } },
           { id: 'tc-details', name: 'click', arguments: { ref: ref('Inside details') } },
           { id: 'tc-count', name: 'click', arguments: { ref: ref('Add one') } },
-          { id: 'tc-route', name: 'click', arguments: { ref: ref('Open settings') } },
+          {
+            id: 'tc-route',
+            name: 'click',
+            arguments: { ref: ref('Open settings'), expect: { url_contains: '/click-lab/settings', text_appears: 'Settings view' } }
+          },
           { id: 'tc-link', name: 'click', arguments: { ref: linkRef } }
         ]
       });
@@ -411,8 +415,11 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       expect(result('tc-details')).toContain('dispatched: yes');
       expect(result('tc-slotted')).toContain('Error: NOT_TARGET: Click not sent: <button> would receive this click');
       expect(result('tc-count')).toContain('dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)');
-      expect(result('tc-route')).toContain('/click-lab/settings');
-      expect(result('tc-link')).toMatch(/dispatched: (yes|unknown)/);
+      expect(result('tc-count')).toContain('reacted: yes (dom)');
+      expect(result('tc-route')).toContain('reacted: yes (navigation)');
+      expect(result('tc-route')).toContain('reached: yes');
+      expect(result('tc-count')).not.toContain('reached:');
+      expect(result('tc-link')).toMatch(/reacted: (yes \(navigation\)|unknown)/);
       expect(result('tc-link')).toContain('/article');
 
       await expect(tab.page).toHaveURL(/\/article$/);
@@ -455,6 +462,96 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       await card.getByTestId('your-step-continue').click();
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       expect(await tab.page.evaluate(() => (window as unknown as { clicks: { order: number } }).clicks.order)).toBe(0);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-01e: press_key and hover on refs open a hover menu, move a listbox, close a dialog and submit a form', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/keys-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the keys lab.'] });
+      await askAndWaitForDone(sp, 'What can I use here?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
+      expect(ref('menu-btn')).toBeGreaterThan(0);
+      expect(ref('fruits')).toBeGreaterThan(0);
+      expect(ref('search-q')).toBeGreaterThan(0);
+
+      await tab.page.click('#open-dialog');
+      await tab.page.fill('#search-q', 'reader');
+      await expect(tab.page.locator('#dialog')).toBeVisible();
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-hover', name: 'hover', arguments: { ref: ref('menu-btn') } },
+          { id: 'tc-down', name: 'press_key', arguments: { key: 'ArrowDown', ref: ref('fruits') } },
+          { id: 'tc-f5', name: 'press_key', arguments: { key: 'F5' } },
+          { id: 'tc-enter', name: 'press_key', arguments: { key: 'Enter', ref: ref('search-q') } },
+          { id: 'tc-escape', name: 'press_key', arguments: { key: 'Escape' } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Done with the keys.'] });
+      await askAndWaitForDone(sp, 'Try the keys', 40_000);
+
+      const result = (id: string): string => getToolMessageByCallId(suite.ai.requests[3]?.json, id) ?? '';
+      expect(result('tc-hover')).toContain('<untrusted_web_content tool="hover">');
+      expect(result('tc-hover')).toMatch(
+        /dispatched: yes \(pointerover, pointerenter, mouseover, mouseenter, pointermove, mousemove at its centre\)/
+      );
+      await expect(tab.page.locator('#menu-list')).toBeVisible();
+      expect(result('tc-down')).toContain('<untrusted_web_content tool="press_key">');
+      expect(result('tc-down')).toContain('dispatched: yes (keydown, keyup "ArrowDown" on <ul>)');
+      await expect(tab.page.locator('#chosen')).toHaveText('Banana');
+      expect(result('tc-f5')).toContain('Error: UNSUPPORTED_KEY:');
+      expect(result('tc-enter')).toContain('submitted: yes');
+      await expect(tab.page.locator('#search-status')).toHaveText('Searched reader');
+      expect(result('tc-escape')).toContain('dispatched: yes (keydown, keyup "Escape" on <input>)');
+      await expect(tab.page.locator('#dialog')).toBeHidden();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-01f: press_key asks first in Ask mode, and Enter in a card form hands over without submitting', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/keys-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the keys lab.'] });
+      await askAndWaitForDone(sp, 'What can I use here?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-down', name: 'press_key', arguments: { key: 'ArrowDown', ref: ref('fruits') } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Moved down.'] });
+      await askInSidePanel(sp, 'Pick the next fruit');
+      await expect(ui.confirmationCard).toContainText('Apple', { timeout: 20_000 });
+      await expect(tab.page.locator('#chosen')).toHaveText('Apple');
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      await expect(tab.page.locator('#chosen')).toHaveText('Banana');
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-pay', name: 'press_key', arguments: { key: 'Enter', ref: ref('pay-name') } }] });
+      suite.ai.enqueueTurn({ textChunks: ['You submit the payment yourself.'] });
+      await askInSidePanel(sp, 'Submit the payment form');
+      const card = sp.getByTestId('your-step-card');
+      await expect(card).toBeVisible({ timeout: 20_000 });
+      await expect(card).toContainText('Your turn: complete the payment on the page, then press Continue.');
+      await expect(card.getByRole('button', { name: /allow|approve/i })).toHaveCount(0);
+      await card.getByTestId('your-step-continue').click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      expect(await tab.page.evaluate(() => (window as unknown as { payments: number }).payments)).toBe(0);
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

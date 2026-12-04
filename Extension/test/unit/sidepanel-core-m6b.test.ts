@@ -874,6 +874,56 @@ describe('M6b initSidePanel integration (?tabId, Terms gate, Embedded Settings, 
     void win.close();
   });
 
+  it.each([
+    { termsVersionAccepted: 0, sendDisabledOnceLoaded: true },
+    { termsVersionAccepted: 1, sendDisabledOnceLoaded: false }
+  ])(
+    'keeps Send disabled until getConfig answers, then applies the Terms gate before page data loads (terms=$termsVersionAccepted)',
+    async ({ termsVersionAccepted, sendDisabledOnceLoaded }) => {
+      const { win, doc } = createDoc();
+      let answerConfig = (): void => undefined;
+      const configAnswered = new Promise<void>(resolveConfig => {
+        answerConfig = resolveConfig;
+      });
+      const chromeMock: SidePanelChromeApiLike = {
+        runtime: {
+          id: 'ext-test-id',
+          getURL: p => `chrome-extension://ext-test-id/${p}`,
+          sendMessage: vi.fn(async (msg: unknown) => {
+            const req = msg as { action: string };
+            if (req.action === 'getConfig') {
+              await configAnswered;
+              return { success: true, data: makeConfig({ general: { ...DEFAULT_SYNC_GENERAL_CONFIG, termsVersionAccepted } }) };
+            }
+            if (req.action === 'getPageContext') {
+              // A slow target tab: page data never arrives during this test.
+              return await new Promise(() => undefined);
+            }
+            return { success: true, data: {} };
+          }),
+          onMessage: { addListener: vi.fn(), removeListener: vi.fn() }
+        }
+      };
+
+      const handle = initSidePanel({ doc, search: '?tabId=77', chrome: chromeMock, hasHostPermissionFn: async () => true });
+      const sendBtn = doc.querySelector<HTMLButtonElement>('[data-testid="composer-send"]') as HTMLButtonElement;
+      expect(sendBtn.disabled).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(chromeMock.runtime?.sendMessage).toHaveBeenCalledWith({ action: 'getConfig' });
+      });
+      expect(sendBtn.disabled).toBe(true);
+
+      answerConfig();
+      await vi.waitFor(() => {
+        expect(sendBtn.disabled).toBe(sendDisabledOnceLoaded);
+      });
+
+      handle.dispose();
+      void win.close();
+    }
+  );
+
   it('falls back to Web Speech dictation into composer-input with 0 WebSockets when no Gemini/Vertex key is configured', async () => {
     const { win, doc } = createDoc();
     const wsFactory = vi.fn();

@@ -252,4 +252,71 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
       await harness.close();
     }
   });
+
+  test('T1-F42-05: hover and press_key outline the exact element they act on', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/keys-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the keys lab.'] });
+      await askAndWaitForDone(sp, 'What can I use here?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
+      expect(ref('menu-btn')).toBeGreaterThan(0);
+      expect(ref('fruits')).toBeGreaterThan(0);
+
+      // Each host as it appears, with the boxes of both targets at that moment.
+      await tab.page.evaluate(OUTLINE_HOST => {
+        const w = window as unknown as { hosts: Array<Record<string, { left: number; top: number; width: number; height: number }>> };
+        w.hosts = [];
+        const box = (el: Element | null) => {
+          const r = (el as Element).getBoundingClientRect();
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        };
+        new MutationObserver(records => {
+          for (const r of records) {
+            for (const node of r.addedNodes) {
+              if (node instanceof HTMLElement && node.matches(OUTLINE_HOST)) {
+                w.hosts.push({
+                  host: box(node),
+                  menu: box(document.getElementById('menu-btn')),
+                  fruits: box(document.getElementById('fruits'))
+                });
+              }
+            }
+          }
+        }).observe(document.documentElement, { childList: true });
+      }, OUTLINE_HOST);
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-hover', name: 'hover', arguments: { ref: ref('menu-btn') } },
+          { id: 'tc-down', name: 'press_key', arguments: { key: 'ArrowDown', ref: ref('fruits') } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Hovered and pressed.'] });
+      await askAndWaitForDone(sp, 'Hover the menu, then move the list');
+
+      expect(getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-hover')).toContain('dispatched: yes');
+      expect(getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-down')).toContain('dispatched: yes');
+      await expect(tab.page.locator('#chosen')).toHaveText('Banana');
+      type Box = { left: number; top: number; width: number; height: number };
+      const hosts = await tab.page.evaluate(() => (window as unknown as { hosts: Array<Record<string, Box>> }).hosts);
+      expect(hosts).toHaveLength(2);
+      const around = (host: Box | undefined, target: Box | undefined): void => {
+        expect(host?.left).toBeCloseTo((target?.left ?? 0) - 2, 0);
+        expect(host?.top).toBeCloseTo((target?.top ?? 0) - 2, 0);
+        expect(host?.width).toBeCloseTo((target?.width ?? 0) + 4, 0);
+        expect(host?.height).toBeCloseTo((target?.height ?? 0) + 4, 0);
+      };
+      around(hosts[0]?.host, hosts[0]?.menu);
+      around(hosts[1]?.host, hosts[1]?.fruits);
+      await expect(tab.page.locator(OUTLINE_HOST)).toHaveCount(0, { timeout: 5_000 });
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });

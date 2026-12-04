@@ -145,6 +145,8 @@ export const en = {
   'sidepanel.tool.verb.inject_css': 'Updated page style',
   'sidepanel.tool.verb.wait_for': 'Waited for page',
   'sidepanel.tool.verb.click': 'Clicked on page',
+  'sidepanel.tool.verb.press_key': 'Pressed a key on page',
+  'sidepanel.tool.verb.hover': 'Hovered on page',
   'sidepanel.tool.verb.screenshot': 'Captured page view',
   'sidepanel.tool.verb.network_log': 'Checked page network activity',
   'sidepanel.tool.verb.navigate': 'Opened page',
