@@ -896,7 +896,8 @@ function buildTypeLabHtml(): string {
     Object.defineProperty(input, 'value', { configurable: true, get() { return native.get.call(this); }, set(v) { tracked = v; native.set.call(this, v); } });
     input.addEventListener('input', () => {
       const now = native.get.call(input);
-      if (now !== tracked) { tracked = now; document.getElementById('react-echo').textContent = now; }
+      // React also keeps the value attribute in sync with a controlled input.
+      if (now !== tracked) { tracked = now; input.setAttribute('value', now); document.getElementById('react-echo').textContent = now; }
     });
     const editor = document.getElementById('editor');
     editor.addEventListener('input', () => { document.getElementById('editor-echo').textContent = editor.textContent; });

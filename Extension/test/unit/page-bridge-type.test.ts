@@ -152,7 +152,52 @@ describe('type on a ref', () => {
     expect(submits).toBe(0);
     expect(seen).toHaveLength(0);
     expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false });
-    expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(/changed or was covered since it was checked/);
+    expect((res as { data: { notSubmitted?: string } }).data.notSubmitted).toMatch(
+      /now asks for a password, a payment, consent or other private data/
+    );
+  });
+
+  it('submits a React-style input that syncs its value attribute, and a form that adds a clear button on input', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q', true);
+    el.addEventListener('input', () => {
+      el.setAttribute('value', (el as HTMLInputElement).value);
+      document.getElementById('f')?.insertAdjacentHTML('beforeend', '<button type="button" aria-label="Clear">×</button>');
+    });
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: true });
+    expect(submits).toBe(1);
+  });
+
+  it('never shows a read-back from a field that turned private, or that looks like a card number', async () => {
+    document.body.innerHTML = '<input id="a" name="a"><input id="b" name="b">';
+    const first = await prepare('#a');
+    first.el.addEventListener('input', () => {
+      first.el.setAttribute('autocomplete', 'cc-number');
+      (first.el as HTMLInputElement).value = 'rewritten';
+    });
+    const turned = await send('pageBridge.type', { ...first, el: undefined, text: 'x' });
+    expect((turned as { data: Record<string, unknown> }).data).toMatchObject({ matches: false });
+    expect((turned as { data: Record<string, unknown> }).data).not.toHaveProperty('readBack');
+    const second = await prepare('#b');
+    second.el.addEventListener('input', () => {
+      (second.el as HTMLInputElement).value = '4111 1111 1111 1111';
+    });
+    const card = await send('pageBridge.type', { ...second, el: undefined, text: 'x' });
+    expect(JSON.stringify(card)).not.toContain('4111');
+  });
+
+  it('refuses to type a card number or SSN even into an unlabelled field', async () => {
+    document.body.innerHTML = '<input id="f1" name="f1">';
+    const { el, ...prepared } = await prepare('#f1');
+    const res = await send('pageBridge.type', { ...prepared, text: '4111 1111 1111 1111' });
+    expect(res).toMatchObject({ success: false, code: 'SENSITIVE_FIELD' });
+    expect((el as HTMLInputElement).value).toBe('');
   });
 
   it('does not submit when the page handles Enter itself', async () => {
@@ -196,6 +241,27 @@ describe('type on a ref', () => {
       const res = await send('pageBridge.type', { ...prepared, text: 'Ship it', submit: true });
       expect(keys).toEqual(['keydown:Enter']);
       expect((res as { data: Record<string, unknown> }).data).not.toHaveProperty('notSubmitted');
+    });
+
+    it('never inserts twice into an editor that cancels beforeinput and renders the text a moment later', async () => {
+      document.body.innerHTML = '<div id="ed" contenteditable="true" aria-label="Message">Hi</div>';
+      const { el, ...prepared } = await prepare('#ed');
+      el.addEventListener('beforeinput', event => {
+        event.preventDefault();
+        const data = (event as InputEvent).data ?? '';
+        setTimeout(() => {
+          el.textContent = `${el.textContent ?? ''}${data}`;
+        }, 20);
+      });
+      const exec = vi.fn((_cmd: string, _ui: boolean, value: string) => {
+        el.textContent = `${el.textContent ?? ''}${value}`;
+        return true;
+      });
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: exec });
+      const res = await send('pageBridge.type', { ...prepared, text: ' there' });
+      expect(exec).not.toHaveBeenCalled();
+      expect(el.textContent).toBe('Hi there');
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ matches: true });
     });
 
     it('falls back to execCommand insertText when synthetic beforeinput inserts nothing', async () => {
@@ -294,6 +360,8 @@ describe('type with submit judges the field, its form and the submitter, whole',
       'a form whose Pay button sits outside it, linked with form="id"',
       '<form id="f" action="/x"><input id="amount" name="amount"></form><button form="f" formaction="/pay/confirm">Pay now</button>'
     ],
+    ['a Place order button on a neutral page', '<form action="/orders"><input id="qty" name="qty"><button>Place order</button></form>'],
+    ['an Authorize app button', '<form action="/apps"><input id="app" name="app"><button>Authorize app</button></form>'],
     [
       'a form without a submit button and a password field',
       '<form action="/x"><input id="user" name="user"><input name="secret" type="password"></form>'

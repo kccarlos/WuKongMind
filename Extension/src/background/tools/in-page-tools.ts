@@ -237,7 +237,7 @@ function formatClickReceipt(r: ClickResult): string {
 function formatTypeReceipt(r: TypeResult, submit: boolean): string {
   const value = r.matches
     ? 'filled, read back matches'
-    : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : `"${r.readBack}"`}`;
+    : `read back does not match; the field now holds ${r.readBack === undefined ? '[masked]' : JSON.stringify(r.readBack)}`;
   const held = r.notSubmitted ? `Enter was not sent: ${r.notSubmitted}` : 'the page handled Enter itself or the field is not in a form';
   return [
     `dispatched: yes (focus, beforeinput, input, change${submit ? ', Enter' : ''})`,

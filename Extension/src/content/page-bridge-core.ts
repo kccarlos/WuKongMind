@@ -1,7 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText } from '../shared/tools/action-class';
+import { isSensitiveFieldText, yourStepOf } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickRequest,
@@ -1740,10 +1740,10 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     throw new PageBridgeError('invalidArguments', 'type needs text.');
   }
   const el = await editableRef(request, doc);
-  if (isSensitiveField(el)) {
+  if (isSensitiveField(el) || looksLikeSecretValue(text, fieldText(el))) {
     throw new PageBridgeError(
       'SENSITIVE_FIELD',
-      'This is a password, code, card or other private field: the user fills it in. Nothing was typed.'
+      'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
     );
   }
   const watch = watchReaction(doc);
@@ -1766,23 +1766,28 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     if (!request.clear) {
       selection?.collapseToEnd();
     }
-    el.dispatchEvent(inputEvent('beforeinput', text));
+    // An editor that cancels beforeinput inserts the text itself, maybe a frame later: never insert it a second time.
+    const taken = !el.dispatchEvent(inputEvent('beforeinput', text));
+    if (taken) {
+      await nextFrame(doc.defaultView);
+      await nextFrame(doc.defaultView);
+    }
     if (holds()) {
       el.dispatchEvent(inputEvent('input', text));
-    } else {
+    } else if (!taken) {
       doc.execCommand?.('insertText', false, text);
     }
     // The edit's own mutations are not the page reacting.
     watch.forget();
   }
-  // Enter through press_key, which runs the checks again and sends it only if the field and the form it would submit are
-  // still what the permission check judged.
-  // shortcut: an editor's description holds its own text, so an editor is judged afresh here; upgrade when the
-  // description can leave out the typed text.
+  // Enter through press_key, which runs the checks again. The typed text changes the description (React syncs the value
+  // attribute, a page adds a clear button, an editor holds the text), so the field and its form are judged afresh.
   let submitted = false;
   let notSubmitted: string | undefined;
-  if (request.submit === true) {
-    const target = field ? request.target : describeKeyTarget(el, true);
+  const target = request.submit === true ? describeKeyTarget(el, true) : '';
+  if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: '', target })) {
+    notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
+  } else if (request.submit === true) {
     try {
       submitted = (await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc)).submitted;
     } catch (error: unknown) {
@@ -1798,7 +1803,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     dispatched: true,
     reacted,
     matches,
-    ...(matches ? {} : { readBack: current().slice(0, 80) }),
+    ...(matches || isSensitiveField(el) || looksLikeSecretValue(current(), fieldText(el)) ? {} : { readBack: current().slice(0, 80) }),
     submitted,
     ...(notSubmitted ? { notSubmitted } : {}),
     url: watch.href()
