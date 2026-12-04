@@ -79,11 +79,14 @@ describe('click on a ref', () => {
     document.body.replaceChildren();
     resetPageBridgeState(document);
     history.replaceState(null, '', '/start');
+    // Chrome gives content scripts chrome.dom.openOrClosedShadowRoot; happy-dom only knows open roots.
+    vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot } });
   });
 
   afterEach(() => {
     resetPageBridgeState(document);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('sends pointerdown, mousedown, pointerup, mouseup and click at the centre to the judged element itself, once', async () => {
@@ -403,6 +406,48 @@ describe('click on a ref', () => {
     for (const id of ['size', 'clear', 'fade', 'mark']) {
       expect((await prepare(`id="${id}"`)).target).toContain('Place order');
     }
+  });
+
+  it('fails closed without chrome.dom: an unslotted child of an element that can host a shadow root is refused', async () => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '<x-widget><span tabindex="0" id="t">Extra</span></x-widget>';
+    const res = await clickById('t');
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+  });
+
+  it('leaves out text drawn too small to see (under 1 px²) when the page has layout', async () => {
+    document.body.innerHTML = '<button id="t">P<span id="tiny">x</span>ay now</button>';
+    const read = readPage({ mode: 'interactive' }, document);
+    const ref = refOf(read.content, 'id="t"');
+    vi.spyOn(document.body, 'getBoundingClientRect').mockReturnValue({ width: 800, height: 600 } as DOMRect);
+    setBox(document.getElementById('t') as HTMLElement, BOX);
+    const tiny = document.getElementById('tiny') as HTMLElement;
+    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+      const inTiny = tiny.contains(this.startContainer);
+      return [{ width: inTiny ? 0.1 : 20, height: inTiny ? 0.1 : 16 }] as unknown as DOMRectList;
+    });
+    const described = await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope: read.refScope } }, document);
+    expect((described as { data: string }).data).toContain('Pay now');
+  });
+
+  it.each([
+    ['a clip-path', 'clip-path:inset(50%)'],
+    ['a near-zero opacity', 'opacity:0.001'],
+    ['a near-transparent colour', 'color:rgba(0, 0, 0, 0.05)'],
+    ['a transparent text fill', '-webkit-text-fill-color:transparent']
+  ])('leaves out text under %s on any ancestor up to the element', async (_label, css) => {
+    document.body.innerHTML = `<button id="t">P<span style="${css}"><b>x</b></span>ay now</button>`;
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      if (pseudo || !(el as HTMLElement).getAttribute('style')) {
+        return style;
+      }
+      const [name, value] = css.split(':') as [string, string];
+      const key = name === '-webkit-text-fill-color' ? 'webkitTextFillColor' : name.replace(/-(\w)/g, (_m, c: string) => c.toUpperCase());
+      return new Proxy(style, { get: (t, p) => (p === key ? value : Reflect.get(t, p)) });
+    });
+    expect((await prepare('id="t"')).target).toContain('Pay now');
   });
 
   it('refuses a shadow-DOM span whose host sits inside a link', async () => {

@@ -1115,6 +1115,7 @@ const CLICK_TEXT_LIMIT = 65_536;
 // Elements a click activates or forwards; one above the ref on the composed path would receive the click instead.
 // Any a or area counts, so an SVG link (xlink:href) is caught too. Editable content has no activation behaviour.
 const ACTIVATING = 'a, area, button, input, select, textarea, summary, label';
+const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
 const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
@@ -1142,13 +1143,31 @@ export function describeClickTarget(el: Element): string {
   };
   const style = (node: Node): CSSStyleDeclaration | undefined =>
     (node.nodeType === 1 ? win?.getComputedStyle(node as Element) : undefined) ?? undefined;
-  const invisible = (s?: CSSStyleDeclaration): boolean =>
-    s?.fontSize === '0px' || s?.opacity === '0' || /^(transparent|rgba\(.*,\s*0\))$/.test(s?.color ?? '');
+  const alpha = (color = ''): number =>
+    color === 'transparent' ? 0 : Number(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(color)?.[1] ?? 1);
+  const layout = hasRealLayout(el.ownerDocument);
+  // Text drawn invisibly: under 1 px² on screen, or under an ancestor (up to el) with a clip-path, a combined opacity
+  // under 0.1, or a text colour or fill under 0.1 alpha.
+  const invisible = (text: Node): boolean => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(text);
+    const area = Array.from(range.getClientRects()).reduce((sum, r) => sum + r.width * r.height, 0);
+    let opacity = 1;
+    for (let node = text.parentElement; node; node = node === el ? null : node.parentElement) {
+      const s = style(node);
+      opacity *= Number(s?.opacity || 1);
+      const clipped = Boolean(s?.clipPath) && s?.clipPath !== 'none';
+      if (s?.fontSize === '0px' || clipped || opacity < 0.1 || alpha(s?.color) < 0.1 || alpha(s?.webkitTextFillColor) < 0.1) {
+        return true;
+      }
+    }
+    return layout && area < 1;
+  };
   const walk = (node: Node): void => {
     const listStyle = style(node)?.listStyleType ?? '';
     const marker = `${pseudo(node, '::marker')}${/^["']/.test(listStyle) ? listStyle : ''}`;
     texts.push(node.nodeType === 3 ? (node.nodeValue ?? '') : `${marker}${pseudo(node, '::before')}`);
-    if (node.nodeType === 3 && node.parentElement && !invisible(style(node.parentElement))) {
+    if (node.nodeType === 3 && !invisible(node)) {
       drawn.push(node.nodeValue ?? '');
     }
     size += texts[texts.length - 1]?.length ?? 0;
@@ -1265,8 +1284,10 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
   for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
     const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const closed = host instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(host) : null;
-    if (host && (closed ?? host.shadowRoot)) {
+    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot;
+    // Without chrome.dom, any element that can host a shadow root may hide one: fail closed.
+    const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
+    if (hosts) {
       throw new PageBridgeError(
         'NOT_TARGET',
         'Click not sent: it is placed in a closed shadow root that cannot be checked. Nothing was clicked.'
