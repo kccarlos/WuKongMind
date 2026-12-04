@@ -24,8 +24,8 @@ test.afterAll(async () => {
   await suite.stop();
 });
 
-test.describe('F52 — Step rows speak plain words', () => {
-  test('T1-F52-01: a step that fails with a code shows words, not the code', async () => {
+test.describe('F55 — Step rows speak plain words', () => {
+  test('T1-F55-01: a step that fails with a code shows words, not the code', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'ask' } });
