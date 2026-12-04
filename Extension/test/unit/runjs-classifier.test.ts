@@ -117,6 +117,7 @@ const SENDS = [
   'function s() {} // don\'t\ns = "document.forms[0].requestSub" + "mit()"; // won\'t\nsetTimeout(s)',
   'function s() {}\nconst q = `\'`; s = "document.forms[0].requestSub" + "mit()"; const r = `\'`;\nsetTimeout(s)',
   'function s() {} with ({ "s": "document.forms[0].requestSub" + "mit()" }) setTimeout(s)',
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: run_js source text, not a template here.
   'function s() {} const t = `${(s = "document.forms[0].requestSub" + "mit()")}`; setTimeout(s)'
 ];
 
