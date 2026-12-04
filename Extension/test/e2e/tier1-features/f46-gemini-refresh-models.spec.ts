@@ -16,8 +16,8 @@ test.afterAll(async () => {
   await suite.stop();
 });
 
-test.describe('F45 — Refresh models with Google Gemini always says what happened', () => {
-  test('T1-F45-01: a Gemini key typed but not saved is checked; Refresh shows Loading, then the count and the models', async () => {
+test.describe('F46 — Refresh models with Google Gemini always says what happened', () => {
+  test('T1-F46-01: a Gemini key typed but not saved is checked; Refresh shows Loading, then the count and the models', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       // Gemini's base URL points at the mock, with no key saved yet (the owner typed one and pressed Refresh).
@@ -40,7 +40,7 @@ test.describe('F45 — Refresh models with Google Gemini always says what happen
     }
   });
 
-  test('T1-F45-02: with no Gemini key anywhere Refresh says the key is missing and sends nothing', async () => {
+  test('T1-F46-02: with no Gemini key anywhere Refresh says the key is missing and sends nothing', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { secrets: { gemini: { baseUrl: `${suite.ai.origin}/v1beta` } } });
