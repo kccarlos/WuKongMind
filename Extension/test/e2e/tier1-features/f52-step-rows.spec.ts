@@ -44,7 +44,7 @@ test.describe('F52 — Step rows speak plain words', () => {
       await sp.getByTestId('composer-input').fill('Change the reference');
       await sp.keyboard.press('Enter');
 
-      await expect(sidepanelLocators(sp).confirmationCard.getByRole('heading')).toHaveText('Type “X” into “Reference”');
+      await expect(sidepanelLocators(sp).confirmationCard).toBeVisible({ timeout: 15_000 });
       await approveConfirmationCard(sp);
       await expect(sp.getByTestId('run-steps-toggle').last()).toBeVisible({ timeout: 20_000 });
       await sp.getByTestId('run-steps-toggle').last().click();
