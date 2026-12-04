@@ -10,7 +10,7 @@ import {
   type ToolHandler,
   ToolRegistry
 } from '@/background/tool-registry';
-import { classifyToolAction, yourStepOf } from '@/shared/tools/action-class';
+import { classifyToolAction, type ToolActionContext, yourStepOf } from '@/shared/tools/action-class';
 import type { AgentMode, SiteRule, TaskLimitsSnapshot } from '@/shared/types';
 
 const PAGE = { pageUrl: 'https://shop.example.com/cart' };
@@ -58,6 +58,15 @@ describe('Your step classification', () => {
   });
 
   const others: Array<[string, string, Record<string, unknown>, 'read' | 'write']> = [
+    ['a form handler call counts as a write', 'run_js', { code: 'document.forms[0].onsubmit();' }, 'write'],
+    ['the navigation API counts as a write', 'run_js', { code: "navigation.navigate('/next');" }, 'write'],
+    [
+      'a native value setter counts as a write',
+      'run_js',
+      { code: "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'x');" },
+      'write'
+    ],
+    ['a value attribute counts as a write', 'run_js', { code: "i.setAttribute('value','x');" }, 'write'],
     ['plain value write', 'run_js', { code: "document.querySelector('#search').value = 'cats';" }, 'write'],
     ['plain submit', 'run_js', { code: "document.querySelector('form').submit();" }, 'write'],
     ['a page helper clicks Pay (asks first)', 'run_js', { code: "clickByText('Pay')" }, 'write'],
@@ -120,22 +129,56 @@ describe('Your step from the page the call acts on', () => {
   const CHECKOUT = { pageUrl: 'https://shop.example/checkout' };
   const CONSENT = { pageUrl: 'https://id.example.com/oauth/consent?client_id=1' };
   const LOGIN = { pageUrl: 'https://example.com/login' };
-  const steps: Array<[string, string, Record<string, unknown>, { pageUrl: string }, string]> = [
+  // The task still thinks it is on the cart; the tab moved to checkout after a click.
+  const LIVE_CHECKOUT = { pageUrl: 'https://shop.example/cart', liveUrls: ['https://shop.example/checkout'] };
+  const steps: Array<[string, string, Record<string, unknown>, ToolActionContext, string]> = [
     ['submit a form on a checkout page', 'run_js', { code: "document.querySelector('form').submit();" }, CHECKOUT, 'payment'],
     ['click a button on a checkout page', 'run_js', { code: "document.querySelector('button.primary').click();" }, CHECKOUT, 'payment'],
     ['page tool on a checkout page', 'page_tool_call', { name: 'shop.placeOrder' }, CHECKOUT, 'payment'],
     ['click on a consent page', 'run_js', { code: "document.querySelector('button').click();" }, CONSENT, 'permission'],
-    ['type into a login page field', 'run_js', { code: "document.querySelectorAll('input')[1].value = 'hunter2';" }, LOGIN, 'password']
+    ['type into a login page field', 'run_js', { code: "document.querySelectorAll('input')[1].value = 'hunter2';" }, LOGIN, 'password'],
+    // Anything on a sensitive page that is not a plain read is handed over.
+    ['click a help link on a login page', 'run_js', { code: "document.querySelector('a.help').click();" }, LOGIN, 'password'],
+    ['call a form handler on a checkout page', 'run_js', { code: 'document.forms[0].onsubmit();' }, CHECKOUT, 'payment'],
+    ['navigation API on a checkout page', 'run_js', { code: "navigation.navigate('/checkout/confirm');" }, CHECKOUT, 'payment'],
+    [
+      'native value setter on a login page',
+      'run_js',
+      { code: "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'hunter2');" },
+      LOGIN,
+      'password'
+    ],
+    ['value attribute on a login page', 'run_js', { code: "input.setAttribute('value','hunter2');" }, LOGIN, 'password'],
+    ['an unrecognised call on a checkout page', 'run_js', { code: 'return helper(1);' }, CHECKOUT, 'payment'],
+    ['read a value on a login page', 'run_js', { code: "return document.querySelector('#user').value;" }, LOGIN, 'password'],
+    ['submit on a live checkout URL the task has not seen', 'run_js', { code: 'form.requestSubmit();' }, LIVE_CHECKOUT, 'payment']
   ];
   it.each(steps)('%s', (_label, tool, args, context, step) => {
     expect(yourStepOf(tool, args, context)).toBe(step);
     expect(classifyToolAction(tool, args, context)).toBe('yourStep');
   });
 
-  const others: Array<[string, string, Record<string, unknown>, { pageUrl: string }, 'read' | 'write']> = [
+  const others: Array<[string, string, Record<string, unknown>, ToolActionContext, 'read' | 'write']> = [
     ['read a checkout page', 'run_js', { code: 'return document.title;' }, CHECKOUT, 'read'],
+    ['read the total on a checkout page', 'run_js', { code: "return document.querySelector('.total').textContent;" }, CHECKOUT, 'read'],
+    [
+      'read item names on a checkout page',
+      'run_js',
+      { code: "const rows = [...document.querySelectorAll('.item')]; return rows.map(r => r.textContent.trim()).join(', ');" },
+      CHECKOUT,
+      'read'
+    ],
     ['read the cart', 'read_page', { mode: 'text' }, CHECKOUT, 'read'],
-    ['click a help link on a login page', 'run_js', { code: "document.querySelector('a.help').click();" }, LOGIN, 'write']
+    [
+      'click on the cart once the live tab left checkout',
+      'run_js',
+      { code: "document.querySelector('#more').click();" },
+      {
+        pageUrl: 'https://shop.example/checkout',
+        liveUrls: ['https://shop.example/cart']
+      },
+      'write'
+    ]
   ];
   it.each(others)('%s', (_label, tool, args, context, expected) => {
     expect(yourStepOf(tool, args, context)).toBeUndefined();
@@ -155,7 +198,7 @@ describe('decideToolAction for Your step', () => {
 });
 
 describe('tool registry hands Your step over without running it', () => {
-  function setup(mode: AgentMode, rule: SiteRule | undefined, continued: boolean) {
+  function setup(mode: AgentMode, rule: SiteRule | undefined, continued: boolean, liveUrls: readonly string[] = []) {
     const execute = vi.fn(async () => ({ content: 'typed', summary: 'typed' }));
     const handler: ToolHandler = {
       name: 'run_js',
@@ -165,7 +208,7 @@ describe('tool registry hands Your step over without running it', () => {
       ownsWriteConfirmation: true,
       execute
     };
-    const registry = new ToolRegistry();
+    const registry = new ToolRegistry({ tabUrls: async () => liveUrls });
     registry.register(handler);
     const ask = vi.fn(async (_input: ToolConfirmationInput) => continued);
     const ctx = {
@@ -211,5 +254,12 @@ describe('tool registry hands Your step over without running it', () => {
     expect(execute).not.toHaveBeenCalled();
     expect(dispatched.result.isError).toBe(true);
     expect(dispatched.result.content).toContain(TOOL_DECLINED_MESSAGE);
+  });
+
+  it('judges the live tab URL, not the page the task last saw', async () => {
+    const { registry, execute, ask, ctx } = setup('auto', undefined, true, ['https://shop.example.com/checkout']);
+    await registry.dispatch({ id: 's2', name: 'run_js', arguments: { code: 'form.requestSubmit();' } }, ctx);
+    expect(execute).not.toHaveBeenCalled();
+    expect(ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'your_step_payment' });
   });
 });
