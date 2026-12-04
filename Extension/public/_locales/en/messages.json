@@ -10,5 +10,9 @@
   "actionTitle": {
     "message": "WukongMind",
     "description": "Tooltip of the toolbar button."
+  },
+  "commandOpenPanel": {
+    "message": "Open WukongMind and focus the input box",
+    "description": "Keyboard shortcut description shown in chrome://extensions/shortcuts."
   }
 }

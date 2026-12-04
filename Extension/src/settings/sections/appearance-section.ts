@@ -4,6 +4,7 @@
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
 import { applyThemeToDocument } from '@/shared/design/theme';
+import { openShortcutSettings } from '@/shared/entry-requests';
 import { getLocale, localizeDocument, setLocale, t } from '@/shared/locales/i18n';
 import type { LocalePreference, PublicConfigSnapshot, SyncGeneralConfig, ThemePreference } from '@/shared/types';
 import type { SettingsContext, SettingsSectionHandle } from '../types';
@@ -111,6 +112,18 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
   promptField.append(promptLabel, promptTextarea);
   section.appendChild(promptField);
 
+  // Keyboard shortcut: Chrome owns the key binding, so this only points there.
+  const shortcutRow = doc.createElement('p');
+  shortcutRow.className = 'wk-type-footnote';
+  const shortcutHint = doc.createElement('span');
+  const shortcutBtn = doc.createElement('button');
+  shortcutBtn.type = 'button';
+  shortcutBtn.className = 'wk-btn wk-btn-quiet';
+  shortcutBtn.dataset.testid = 'shortcut-settings-btn';
+  shortcutBtn.addEventListener('click', openShortcutSettings);
+  shortcutRow.append(shortcutHint, ' ', shortcutBtn);
+  section.appendChild(shortcutRow);
+
   const persistGeneralPatch = async (patch: Partial<SyncGeneralConfig>): Promise<void> => {
     const res = await ctx.sendMessage<PublicConfigSnapshot>('updateSyncConfig', { general: patch });
     if (res.success && res.data) {
@@ -168,6 +181,8 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
     themeDarkOpt.textContent = t('settings.appearance.themeDark');
     readingLabel.textContent = t('settings.appearance.readingLanguage');
     promptLabel.textContent = t('settings.appearance.systemPrompt');
+    shortcutHint.textContent = t('entry.shortcutHint');
+    shortcutBtn.textContent = t('entry.shortcutAction');
   };
 
   const hydrate = (config: PublicConfigSnapshot): void => {

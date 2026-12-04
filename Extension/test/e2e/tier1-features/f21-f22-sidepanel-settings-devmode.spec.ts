@@ -525,6 +525,91 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await harness.close();
     }
   });
+
+  const longRun = { textChunks: Array.from({ length: 40 }, (_, idx) => `Slow segment ${idx} with some text. `), chunkDelayMs: 500 };
+
+  test('T1-F21-11: Esc stops a running task like the stop button; Esc with a popover open only closes the popover', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn(longRun);
+      await askInSidePanel(sp, 'Write a long answer');
+      await expect(goldRingLocator(sp, 'working')).toBeVisible({ timeout: 10_000 });
+      await expect(ui.composerStop).toBeVisible();
+      await ui.thisPageBtn.click();
+      await expect(ui.thisPagePopover).toBeVisible();
+      await sp.keyboard.press('Escape');
+      await expect(ui.thisPagePopover).toBeHidden();
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(ui.composerStop).toBeVisible();
+
+      // Esc with the history drawer open closes the drawer only.
+      await ui.historyBtn.click();
+      await expect(sp.locator('#history-drawer')).toBeVisible();
+      await sp.keyboard.press('Escape');
+      await expect(sp.locator('#history-drawer')).toBeHidden();
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      await expect(ui.composerStop).toBeVisible();
+
+      await sp.keyboard.press('Escape');
+      await expect(goldRingLocator(sp, 'working')).toBeHidden({ timeout: 3_000 });
+      await expect(ui.composerStop).toBeHidden();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F21-12: ArrowUp in an empty composer restores the last question; not when the composer has text', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({ textChunks: ['First answer.'] });
+      await askAndWaitForDone(sp, 'First question');
+      suite.ai.enqueueTurn({ textChunks: ['Second answer.'] });
+      await askAndWaitForDone(sp, 'Second question');
+
+      await ui.composerInput.focus();
+      await sp.keyboard.press('ArrowUp');
+      await expect(ui.composerInput).toHaveValue('Second question');
+      await sp.keyboard.type('!');
+      await expect(ui.composerInput).toHaveValue('Second question!');
+      await sp.keyboard.press('ArrowUp');
+      await expect(ui.composerInput).toHaveValue('Second question!');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F21-13: The keyboard hint shows on a fresh profile and disappears after three sent messages', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      await expect(ui.composerHint).toHaveText('Enter to send · Shift+Enter for a new line');
+      for (const n of [1, 2, 3]) {
+        await expect(ui.composerHint).toBeVisible();
+        suite.ai.enqueueTurn({ textChunks: [`Answer ${n}.`] });
+        await askAndWaitForDone(sp, `Question ${n}`);
+      }
+      await expect(ui.composerHint).toBeHidden();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });
 
 test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer Mode UI', () => {

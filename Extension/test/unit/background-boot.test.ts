@@ -161,7 +161,8 @@ describe('MV3 Background Service Worker Boot', () => {
         allSitesGranted: false,
         onboardingCompleted,
         voiceEnabled: false,
-        didMigrateConfirmBeforeWritesDefault: true
+        didMigrateConfirmBeforeWritesDefault: true,
+        sentMessageCount: 0
       })
     });
 

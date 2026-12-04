@@ -504,7 +504,8 @@ export function normalizeLocalFlags(raw: unknown): LocalFlagsState {
     didMigrateConfirmBeforeWritesDefault: readBool(
       input.didMigrateConfirmBeforeWritesDefault,
       DEFAULT_LOCAL_FLAGS_STATE.didMigrateConfirmBeforeWritesDefault
-    )
+    ),
+    sentMessageCount: clampNonNegInt(input.sentMessageCount, DEFAULT_LOCAL_FLAGS_STATE.sentMessageCount)
   };
 }
 

@@ -1,7 +1,7 @@
 // F11 In-Page Agent Tools: read_page, run_js, inject_css, wait_for, screenshot, network_log.
 // Layer: background (zero DOM globals, zero .then() chains).
 
-import { buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
+import { USER_SCRIPTS_REQUIRED_SUMMARY, buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { comparePageSnapshots } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { redactCookieValues, redactSecrets, TOOL_NOTES } from '@/shared/tools/untrusted-content';
@@ -306,7 +306,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         const settingsUrl = buildExtensionsSettingsUrl(api?.runtime?.id);
         return {
           content: `Error: User scripts are not enabled in Chrome. Open ${settingsUrl} and turn on "Allow User Scripts" so WukongMind can run JavaScript safely on pages.`,
-          summary: 'Allow User Scripts required',
+          summary: USER_SCRIPTS_REQUIRED_SUMMARY,
           isError: true,
           touchedUrls: tabUrl ? [tabUrl] : []
         };

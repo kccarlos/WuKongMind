@@ -20,6 +20,7 @@ export type MessageAction =
   | 'importBackup'
   | 'getUserScriptsStatus'
   | 'getPageContext'
+  | 'getPageSelection'
   | 'startTask'
   | 'stopTask'
   | 'getTask'
@@ -232,6 +233,7 @@ export type PageBridgeAction =
   | 'pageBridge.readPage'
   | 'pageBridge.snapshot'
   | 'pageBridge.pageFacts'
+  | 'pageBridge.selection'
   | 'pageBridge.injectCss'
   | 'pageBridge.waitFor'
   | 'pageBridge.networkLog'
@@ -242,6 +244,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.readPage'; payload?: ReadPageRequest }
   | { action: 'pageBridge.snapshot'; payload?: undefined }
   | { action: 'pageBridge.pageFacts'; payload?: PageFactKeys }
+  | { action: 'pageBridge.selection'; payload?: undefined }
   | { action: 'pageBridge.injectCss'; payload: InjectCssRequest }
   | { action: 'pageBridge.waitFor'; payload: WaitForRequest }
   | { action: 'pageBridge.networkLog'; payload?: NetworkLogQuery }

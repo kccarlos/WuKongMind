@@ -44,7 +44,7 @@ const M4_TEXT_TOOLS = [
 ] as const;
 
 /**
- * Compile-time exhaustiveness table asserting every single `MessageAction` literal (76 total)
+ * Compile-time exhaustiveness table asserting every single `MessageAction` literal (77 total)
  * is accounted for by the wired background router (40 base + 27 M4 + 9 M5).
  */
 const ALL_EXPECTED_MESSAGE_ACTIONS: Record<MessageAction, true> = {
@@ -65,6 +65,7 @@ const ALL_EXPECTED_MESSAGE_ACTIONS: Record<MessageAction, true> = {
   listAuditLog: true,
   clearAuditLog: true,
   getPageContext: true,
+  getPageSelection: true,
   startTask: true,
   stopTask: true,
   getTask: true,
@@ -848,7 +849,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(pageCtx.success).toBe(true);
   });
 
-  it('enforces complete 76-route MessageAction parity with zero collisions and executes M4 + M5 routes end-to-end', async () => {
+  it('enforces complete 77-route MessageAction parity with zero collisions and executes M4 + M5 routes end-to-end', async () => {
     const env = createWiredFakeChrome();
     const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
     const broadcasts: BroadcastEvent[] = [];
@@ -865,7 +866,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       await db.close();
     });
 
-    // 1. Zero collision between M4 and M5 routes; every expected MessageAction (76 total) is handled by router.
+    // 1. Zero collision between M4 and M5 routes; every expected MessageAction (77 total) is handled by router.
     const m4Keys = Object.keys(controller.m4.routes);
     const m5Keys = Object.keys(controller.m5.messageRoutes);
     const m4Set = new Set(m4Keys);
@@ -876,12 +877,12 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     }
 
     const expectedActions = Object.keys(ALL_EXPECTED_MESSAGE_ACTIONS) as MessageAction[];
-    expect(expectedActions).toHaveLength(76);
+    expect(expectedActions).toHaveLength(77);
     for (const key of [...m4Keys, ...m5Keys]) {
       expect(Object.hasOwn(ALL_EXPECTED_MESSAGE_ACTIONS, key)).toBe(true);
     }
 
-    // Live runtime verification against an isolated probe router: all 76 MessageAction literals
+    // Live runtime verification against an isolated probe router: all 77 MessageAction literals
     // MUST return true synchronously, and unknown/prototype keys MUST return false synchronously.
     const probeEnv = createWiredFakeChrome();
     const probeDb = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });

@@ -104,6 +104,7 @@ export interface LocalFlagsState {
   onboardingCompleted: boolean;
   voiceEnabled: boolean;
   didMigrateConfirmBeforeWritesDefault: boolean;
+  sentMessageCount: number;
 }
 
 export interface ExtensionConfig {
@@ -239,5 +240,6 @@ export const DEFAULT_LOCAL_FLAGS_STATE: Readonly<LocalFlagsState> = Object.freez
   allSitesGranted: false,
   onboardingCompleted: false,
   voiceEnabled: false,
-  didMigrateConfirmBeforeWritesDefault: true
+  didMigrateConfirmBeforeWritesDefault: true,
+  sentMessageCount: 0
 });

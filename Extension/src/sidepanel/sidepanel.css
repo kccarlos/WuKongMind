@@ -194,6 +194,34 @@
     display: none;
   }
 
+  /* Missing site access owns the panel: replaces the empty state and page card while shown. */
+  .wk-host-access {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-6) var(--space-4);
+  }
+
+  .wk-host-access[hidden] {
+    display: none;
+  }
+
+  .wk-conversation:has(> .wk-host-access:not([hidden])) > :is(.wk-empty-state, .wk-page-card) {
+    display: none;
+  }
+
+  .wk-host-access :is(h2, p, ol) {
+    margin: 0;
+  }
+
+  .wk-host-access ol {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-inline-start: var(--space-4);
+  }
+
   .wk-empty-mascot {
     inline-size: 64px;
     block-size: 64px;
@@ -615,6 +643,8 @@
   /* Composer form & ring action buttons */
   .wk-composer-form {
     display: flex;
+    flex-wrap: wrap;
+    anchor-name: --wk-composer;
     align-items: flex-end;
     gap: var(--space-1);
     padding: var(--space-1);
@@ -642,6 +672,17 @@
     line-height: var(--type-subheadline-line-height);
   }
 
+  .wk-composer-hint {
+    margin: var(--space-1) 0 0;
+    color: var(--ink-muted);
+    font-size: var(--type-caption-size);
+    text-align: center;
+  }
+
+  .wk-composer-hint[hidden] {
+    display: none;
+  }
+
   .wk-composer-actions {
     display: flex;
     align-items: center;
@@ -662,6 +703,86 @@
   .wk-composer-mic-btn {
     background-color: transparent;
     border-radius: var(--radius-full);
+  }
+
+  /* Scope and model seals: one row under the input, inside the composer box. */
+  .wk-composer-seals {
+    flex-basis: 100%;
+    display: flex;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .wk-composer-seal {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .wk-composer-seal:disabled {
+    cursor: default;
+  }
+
+  .wk-composer-seal[hidden] {
+    display: none;
+  }
+
+  .wk-composer-seal svg {
+    flex-shrink: 0;
+    rotate: 90deg;
+  }
+
+  [data-testid="composer-model-seal"] {
+    anchor-name: --wk-model-seal;
+  }
+
+  .wk-model-popover {
+    position-anchor: --wk-model-seal;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-inline;
+    margin-block-end: var(--space-1);
+    inline-size: max-content;
+    max-inline-size: calc(100vw - 24px);
+  }
+
+  .wk-model-popover .wk-btn {
+    justify-content: flex-start;
+  }
+
+  .wk-model-popover [aria-current="true"] {
+    font-weight: 600;
+    background-color: var(--surface-raised);
+  }
+
+  .wk-model-popover:popover-open {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  /* The / command menu sits above the composer box, as wide as it. */
+  .wk-command-menu {
+    position-anchor: --wk-composer;
+    position-area: block-start;
+    inline-size: anchor-size(inline);
+    max-block-size: 50vh;
+    overflow-y: auto;
+    margin-block-end: var(--space-1);
+    padding: var(--space-1);
+  }
+
+  .wk-command-menu-item {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+
+  .wk-command-menu-item:hover,
+  .wk-command-menu-item[aria-selected="true"] {
+    background-color: var(--surface-raised);
+    outline: var(--hairline-width) solid var(--border-strong);
   }
 
   .wk-composer-send-btn[hidden],
@@ -864,14 +985,6 @@
   /* Service errors MUST remain muted ink, NEVER cinnabar! */
   .wk-service-notice {
     color: var(--ink-muted);
-  }
-
-  .wk-extensions-url {
-    display: block;
-    padding: var(--space-1) var(--space-2);
-    background-color: var(--surface);
-    border-radius: var(--radius-sm);
-    word-break: break-all;
   }
 
   /* Full overlay drawers (History, Site Inspector, Embedded Settings) */

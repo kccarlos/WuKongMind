@@ -1,5 +1,5 @@
 // MV3 Service Worker entrypoint.
-// - Registers all 10 Chrome event listeners synchronously at top level (no await before registration).
+// - Registers all 12 Chrome event listeners (incl. context menu and keyboard command) synchronously at top level (no await before registration).
 // - Configures Side Panel with exact `openPanelOnActionClick: true` (chrome-extensions Skill Rule 2).
 // - Keeps local-model DNR rule synchronized on boot, install, startup, permission changes, and local secret changes.
 // - Opens onboarding page ONLY on fresh install when onboarding has not been completed.
@@ -23,7 +23,7 @@ import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { isRestrictedBrowserUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { needsTermsAcceptance } from '@/shared/safety/terms';
 import { redditIdFromTopicId } from '@/shared/sites/reddit';
-import type { KnownCookie } from '@/shared/tools/untrusted-content';
+import { type KnownCookie, wrapUntrustedWebContent } from '@/shared/tools/untrusted-content';
 import type {
   AgentRunOrigin,
   AuditLogEntry,
@@ -52,6 +52,7 @@ import {
   syncLocalModelDnrRule
 } from './dnr-headers';
 import { clearDnrRedirectSessionRules } from './dnr-redirect-guard';
+import { createEntryMenus, type EntryPointsChromeLike, registerEntryPoints } from './entry-points';
 import { TASK_WAKE_ALARM } from './job-queue';
 import { type M4ExtensionsHandle, registerM4Extensions, type TaskM4ContextEnrichment } from './m4-wiring';
 import { broadcast as defaultBroadcast, createMessageRouter, type RuntimeMessageListener } from './message-router';
@@ -72,7 +73,8 @@ import {
   hasInvalidUtf8Content,
   NETWORK_HOOK_SCRIPT_FILE,
   registerAllM3Tools,
-  type RunJsBridge
+  type RunJsBridge,
+  sendPageBridgeMessage
 } from './tools';
 import type { ChromeScriptingContentRegistrationApiLike, PageToolChromeApi } from './tools/page-tools';
 import { type RegisteredM5VoiceExtensions, registerM5VoiceExtensions, type VoiceChromeApiLike } from './voice-bridge';
@@ -185,7 +187,10 @@ export interface BackgroundChromeLike {
   };
   sidePanel?: {
     setPanelBehavior?: (behavior: chrome.sidePanel.PanelBehavior) => Promise<void>;
+    open?: (options: { tabId?: number; windowId?: number }) => Promise<void>;
   };
+  contextMenus?: EntryPointsChromeLike['contextMenus'];
+  commands?: EntryPointsChromeLike['commands'];
   permissions?: PermissionsApiLike & {
     onAdded?: { addListener: (cb: () => void) => void };
     onRemoved?: { addListener: (cb: () => void) => void };
@@ -561,6 +566,21 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     now
   });
   const m4Handle = m4;
+
+  // The page's text selection via page-bridge; '' when there is none or the tab is out of reach.
+  const readTabSelection = async (tabId?: number): Promise<string> => {
+    if (tabId === undefined) return '';
+    try {
+      const data = await sendPageBridgeMessage<{ text?: string }>(
+        tabId,
+        { action: 'pageBridge.selection' },
+        api as ChromeToolsApi | undefined
+      );
+      return typeof data?.text === 'string' ? data.text : '';
+    } catch {
+      return '';
+    }
+  };
 
   // Step 4: Build M4-enriched resolvePageContext and construct TaskService.
   const resolvePageContext =
@@ -1155,6 +1175,12 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         adapter: pageContext.siteId ?? null
       };
     },
+    getPageSelection: async request => {
+      const payload = isPlainRecord(request.payload) ? request.payload : {};
+      const tabId = typeof payload.tabId === 'number' && Number.isFinite(payload.tabId) ? Math.trunc(payload.tabId) : undefined;
+      const text = await readTabSelection(tabId ?? (await resolvePageContext()).tabId);
+      return { words: [...new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)].filter(part => part.isWordLike).length };
+    },
     startTask: async request => {
       const payload = isPlainRecord(request.payload) ? request.payload : {};
       const prompt = requireNonEmptyString(payload, 'prompt');
@@ -1239,6 +1265,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
             .slice(-20)
         : undefined;
 
+      const selectionText = payload.scope === 'selection' ? await readTabSelection(resolvedTabId) : '';
       const startInput: StartTaskInput = {
         prompt,
         ...(typeof payload.conversationId === 'string' && payload.conversationId.trim()
@@ -1261,6 +1288,11 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
         ...(m4Context?.pageToolsSummary ? { pageToolsSummary: m4Context.pageToolsSummary } : {}),
         ...(repairTarget ? { repairTarget: { scriptId: repairTarget.scriptId, scriptName: repairTarget.scriptName } } : {}),
         pageContext: effectivePageContext,
+        ...(selectionText
+          ? {
+              attachedContextBlock: `The user selected this text on the page; the request is about it:\n${wrapUntrustedWebContent('page_selection', selectionText, { secrets: extractSecretStrings(cfg.secrets), scrubPatterns: true })}`
+            }
+          : {}),
         ...(resolvedTabId !== undefined
           ? {
               capturePageSnapshot: () => captureTabSnapshot(resolvedTabId, api as ChromeToolsApi | undefined),
@@ -1484,9 +1516,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     ...m5.messageRoutes
   });
 
-  // Register all 10 Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
+  // Register all 12 Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
   api?.runtime?.onInstalled?.addListener(details => {
     void handleInstalled(details);
+    void createEntryMenus(api);
   });
   api?.runtime?.onStartup?.addListener(() => {
     void handleStartup();
@@ -1510,6 +1543,9 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     void handleNotificationClicked(notificationId);
   });
   api?.runtime?.onUserScriptMessage?.addListener(handleUserScriptMessage);
+  if (api) {
+    registerEntryPoints(api);
+  }
   api?.tabs?.onRemoved?.addListener(tabId => {
     m4Handle.scriptManager.retireTabMenuCommands(tabId);
   });
