@@ -287,6 +287,10 @@ export const zhCN = {
   'voice.sessionLimitNotice': '已达到单次语音时长上限。',
   'voice.dailyLimitNotice': '已达到每日语音时长上限。',
   'voice.closedError': '语音会话已断开，请重试。',
+  'voice.dictationMicBlocked': 'WukongMind 还不能使用麦克风。请打开麦克风权限页并允许访问，然后再次点按麦克风。',
+  'voice.dictationNoMic': '未找到麦克风。请检查麦克风是否已连接，且未被其他应用占用。',
+  'voice.dictationNetwork': '听写无法连接 Chrome 的在线语音服务。请检查网络连接后重试。',
+  'voice.dictationFailed': '听写已停止（{code}）。请重试。',
   'voice.typedPlaceholder': '在语音期间输入消息…',
 
   // Developer Mode views

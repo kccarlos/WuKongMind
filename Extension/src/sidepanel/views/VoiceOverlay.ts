@@ -274,6 +274,7 @@ export function mountVoiceOverlay(container: HTMLElement, callbacks: VoiceOverla
     micPermBtn.hidden = true;
     typedForm.hidden = mode === 'dictation';
     muteBtn.hidden = mode === 'dictation';
+    timerEl.hidden = mode === 'dictation';
     container.hidden = false;
     updateLabels();
     startClock();

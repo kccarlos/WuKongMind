@@ -1342,11 +1342,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (!hasGeminiKey && !hasVertexKey) {
       dictationBaseText = composer.getValue().trim();
       isDictationSession = true;
+      // Visible "Dictating…" card with End, live interim text, and room for errors.
+      voiceOverlay.show({ mode: 'dictation' });
       const dictRes = voiceController.startDictation({
         onEnd: () => {
           isDictationSession = false;
           dictationBaseText = '';
-          voiceOverlay.hide();
+          // The overlay hides itself on idle unless it shows an error the user must read.
           syncRingAndComposer();
         }
       });

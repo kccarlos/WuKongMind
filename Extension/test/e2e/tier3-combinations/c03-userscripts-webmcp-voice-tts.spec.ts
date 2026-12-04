@@ -1880,4 +1880,35 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 3: Userscrip
       }
     }
   });
+  test('T3-C03-11: composer mic dictation without microphone permission (real Chromium SpeechRecognition not-allowed) shows a plain message and opens mic-permission.html', async () => {
+    let harness: ExtensionHarness | null = null;
+    try {
+      // No fake media flags: the extension origin has no microphone grant, as on a fresh install,
+      // so the real webkitSpeechRecognition raises `not-allowed` (what a side panel gets in Chrome).
+      harness = await launchExtensionContext({ dismissOnboarding: true });
+      await seedConfiguredAgent(harness, suite, { includeOpenAi: true, consentedProviders: ['openai'] });
+
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      await ui.composerMic.click();
+      await expect(ui.voiceOverlay).toBeVisible({ timeout: 10_000 });
+      await expect(ui.voiceOverlay.getByRole('alert')).toContainText(/microphone/i);
+      // The message must stay up after recognition ends, not flash and vanish.
+      await sp.waitForTimeout(1_000);
+      await expect(ui.voiceOverlay.getByRole('alert')).toBeVisible();
+      await expect(ui.voiceOverlay.getByRole('alert')).not.toContainText('not-allowed');
+
+      const pagePromise = harness.context.waitForEvent('page');
+      await ui.voiceOverlay.getByRole('button', { name: /open microphone permission/i }).click();
+      const micPage = await pagePromise;
+      await expect(micPermissionLocators(micPage).root).toBeAttached({ timeout: 10_000 });
+      expect(getExtensionOnlyErrors(harness).pageErrors).toEqual([]);
+    } finally {
+      if (harness) {
+        await harness.close();
+      }
+    }
+  });
 });
