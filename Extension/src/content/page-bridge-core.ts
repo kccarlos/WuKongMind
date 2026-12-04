@@ -1285,7 +1285,7 @@ const LABEL_ATTRS = new Set(['aria-label', 'placeholder', 'title', 'alt', 'label
 const INTERACTIVE_ATTRS = 'id type name role aria-label placeholder title alt href aria-expanded aria-checked aria-selected'.split(' ');
 const INTERACTIVE_ATTR_LIMIT = 20;
 const INTERACTIVE_TEXT_LIMIT = 60;
-const LABEL_LIMIT = 40;
+const FIELD_LABEL_LIMIT = 40;
 const READ_OPTION_LIMIT = 12;
 const READ_OPTION_TEXT_LIMIT = 30;
 // Inside a label these carry values or option lists, not the label's words.
@@ -1358,7 +1358,7 @@ function labelWords(root: Element, field: Element): string {
   let visits = 0;
   const walk = (node: Node): void => {
     visits += 1;
-    if (size > LABEL_LIMIT * 4 || visits > 400) {
+    if (size > FIELD_LABEL_LIMIT * 4 || visits > 400) {
       return;
     }
     if (node.nodeType === 3) {
@@ -1491,7 +1491,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   // Only a field, or an element with no text of its own, is named by a label: a button shows what it says.
   const named = isField || isEditableHost(el) || /^(textbox|searchbox|combobox|listbox)$/.test(el.getAttribute('role') ?? '');
   if (interactive && (named || !raw.trim())) {
-    add('label', fieldLabel(el), LABEL_LIMIT);
+    add('label', fieldLabel(el), FIELD_LABEL_LIMIT);
   }
   if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && el.textContent?.trim())) {
     if (sensitive) {
