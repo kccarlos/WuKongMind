@@ -109,6 +109,22 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
+  it('knows placeholder words for passwords, cards and codes in Russian, Spanish, French, Japanese and Korean', () => {
+    for (const text of [
+      'Пароль',
+      'Número de tarjeta',
+      'Numéro de carte',
+      'Código de verificación',
+      'Código de seguridad',
+      '暗証番号',
+      '認証コード',
+      '카드 번호',
+      '인증 번호'
+    ]) {
+      expect(isSensitiveFieldText(text), text).toBe(true);
+    }
+  });
+
   it('masks account, acct, social and SIN labels in every form (over-masking beats leaking)', () => {
     for (const text of [
       'Account #',

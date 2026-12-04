@@ -65,7 +65,7 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 const SENSITIVE_FIELD_WORDS =
   '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号|пароль|número de tarjeta|numéro de carte|código de (verificación|seguridad)|暗証番号|認証コード|카드 번호|인증 번호`
 );
 
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
@@ -302,6 +302,14 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
   return isRead && !context.readBeyondPage && sameSite(url, context.pageUrl) ? 'read' : 'write';
 }
 
+// What a button, link or form in `target` would do: pay, grant consent, or lead to a checkout, consent or sign-in page.
+// Shared by click, press_key and type's submit.
+function triggerStep(target: string): YourStepKind | undefined {
+  const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
+  const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
+  return button ?? (LOGIN_URL.test(target) ? 'password' : undefined);
+}
+
 function urlStep(text: string): YourStepKind | undefined {
   return PAYMENT_URL.test(text) ? 'payment' : CONSENT_URL.test(text) ? 'permission' : undefined;
 }
@@ -352,18 +360,14 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   if (toolName === 'click' || toolName === 'press_key') {
     const target = context.target ?? '';
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
-    const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
-    const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
-    // A link or form leading to a checkout, consent or sign-in page is judged like that page.
-    const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
-    return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
+    return field ?? triggerStep(target) ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   // Typing: private fields (the same signals that mask read_page values, judged on the field's own description), and a
   // submit to a checkout, consent or sign-in form, are the user's step; any write on those pages too.
   if (toolName === 'type') {
     const target = context.target ?? '';
     const field = isSensitiveFieldText(target) ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
-    const submit = args.submit === true ? (urlStep(target) ?? (LOGIN_URL.test(target) ? 'password' : undefined)) : undefined;
+    const submit = args.submit === true ? triggerStep(target) : undefined;
     return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   if (toolName === 'hover') {
