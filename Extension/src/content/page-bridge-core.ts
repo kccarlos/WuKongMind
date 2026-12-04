@@ -1279,6 +1279,15 @@ const CLICK_TEXT_LIMIT = 65_536;
 // Any a or area counts, so an SVG link (xlink:href) is caught too. Editable content has no activation behaviour.
 const ACTIVATING = 'a, area, button, input, select, textarea, summary, label';
 const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
+// A clip-path that leaves nothing: a zero circle or ellipse, or inset() whose top+bottom or left+right reach 100%.
+function clipsAll(clip = ''): boolean {
+  const inset = /^inset\(([^)]*)\)/.exec(clip)?.[1]?.split(/\s+round\s+/)[0] ?? '';
+  const [top = 0, right = top, bottom = top, left = right] = inset
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(v => (v.endsWith('%') ? Number.parseFloat(v) : 0));
+  return /^(circle|ellipse)\(\s*0(px|%)?[\s)]/.test(clip) || top + bottom >= 100 || left + right >= 100;
+}
 const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
@@ -1311,8 +1320,8 @@ export function describeClickTarget(el: Element): string {
     color === 'transparent' ? 0 : Number(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(color)?.[1] ?? 1);
   const layout = hasRealLayout(el.ownerDocument);
   // Text surely drawn invisibly: under 1 px² on screen, or under an ancestor (up to el) with a clip-path that clips to
-  // nothing (inset 50% or more), a combined opacity under 0.1, or a text colour or fill under 0.1 alpha that no
-  // text-shadow draws (a transparent fill with background-clip: text is gradient text, shown).
+  // nothing (clipsAll), a combined opacity under 0.1, or a text colour or fill under 0.1 alpha that no visible
+  // text-shadow draws (a transparent fill with background-clip: text over a background image is gradient text, shown).
   const invisible = (text: Node): boolean => {
     const range = el.ownerDocument.createRange();
     range.selectNodeContents(text);
@@ -1321,11 +1330,10 @@ export function describeClickTarget(el: Element): string {
     for (let node = text.parentElement; node; node = node === el ? null : node.parentElement) {
       const s = style(node);
       opacity *= Number(s?.opacity || 1);
-      const clipped = Number(/^inset\(\s*([\d.]+)%/.exec(s?.clipPath ?? '')?.[1] ?? 0) >= 50;
-      const shadowed = Boolean(s?.textShadow) && s?.textShadow !== 'none';
-      const gradient = [s?.backgroundClip, s?.webkitBackgroundClip].includes('text');
+      const shadowed = [...(s?.textShadow ?? '').matchAll(/rgba?\([^)]*\)/g)].some(([color]) => alpha(color) >= 0.1);
+      const gradient = [s?.backgroundClip, s?.webkitBackgroundClip].includes('text') && (s?.backgroundImage ?? 'none') !== 'none';
       const faded = !shadowed && (alpha(s?.color) < 0.1 || (!gradient && alpha(s?.webkitTextFillColor) < 0.1));
-      if (s?.fontSize === '0px' || clipped || opacity < 0.1 || faded) {
+      if (s?.fontSize === '0px' || clipsAll(s?.clipPath) || opacity < 0.1 || faded) {
         return true;
       }
     }
@@ -1521,6 +1529,10 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
   // Nodes added or changed since the click: a toast at the end of a page too big to read whole is still found there.
   const added: Node[] = [];
+  const shownText = (node: Node): string => {
+    const host = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    return host?.isConnected && !hasHiddenAncestorOrSelf(host, win) ? extractVisibleText(host, win, 200_000) : '';
+  };
   const missing = (): Array<keyof ClickExpect> => {
     const text = doc.body ? extractVisibleText(doc.body, win, 200_000) : '';
     const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
@@ -1528,7 +1540,7 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
       ...(expect.text_appears
       && !text.includes(expect.text_appears)
-      && !added.some(node => node.textContent?.includes(expect.text_appears ?? ''))
+      && !added.some(node => shownText(node).includes(expect.text_appears ?? ''))
         ? (['text_appears'] as const)
         : []),
       ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])

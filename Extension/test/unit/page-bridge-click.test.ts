@@ -528,6 +528,43 @@ describe('click on a ref', () => {
     expect((await prepare('id="t"')).target).toMatch(/\bPay now\b/);
   });
 
+  it.each([
+    ['a clip-path inset hiding all rows', { clipPath: 'inset(0px 0px 100%)' }],
+    ['a clip-path inset hiding all columns', { clipPath: 'inset(0px 60% 0px 40%)' }],
+    ['a zero circle clip', { clipPath: 'circle(0px at 50% 50%)' }],
+    ['a zero ellipse clip', { clipPath: 'ellipse(0px 0px at 50% 50%)' }],
+    [
+      'a transparent fill with background-clip: text but no background image',
+      { webkitTextFillColor: 'rgba(0, 0, 0, 0)', backgroundClip: 'text', backgroundImage: 'none' }
+    ],
+    ['transparent text with a transparent text-shadow', { color: 'rgba(0, 0, 0, 0)', textShadow: 'rgba(0, 0, 0, 0) 0px 0px 2px' }]
+  ])('the wide variant hides filler under %s', async (_label, extra) => {
+    document.body.innerHTML = '<button id="t">Pa<span class="f">zz</span>y now</button>';
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const own: Record<string, string> = (el as Element).className === 'f' ? extra : {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in own ? own[p] : Reflect.get(t, p)) });
+    });
+    expect((await prepare('id="t"')).target).toContain('Pay now');
+  });
+
+  it('does not count expected text added but hidden', async () => {
+    document.body.innerHTML = '<button id="b">Order</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('id="b"');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', () => {
+      const note = document.createElement('div');
+      note.hidden = true;
+      note.textContent = 'Order placed';
+      document.body.appendChild(note);
+    });
+    const res = await click({ ...prepared, expect: { text_appears: 'Order placed' } });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: false, missing: ['text_appears'] });
+  });
+
   it('a clip-path that clips to nothing (inset 50%) still hides its text in the wide variant', async () => {
     document.body.innerHTML = '<button id="t">Pa<span class="half">zz</span>y now</button>';
     const real = window.getComputedStyle.bind(window);

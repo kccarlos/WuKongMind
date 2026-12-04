@@ -381,7 +381,7 @@ describe('click: look-alike letters in every pay word', () => {
     expect(fake(word)).not.toBe(word);
     expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${fake(word)}` })).toBe('payment');
   });
-  it.each(['Cһeck out', 'Purcһase', 'ԁonate', 'Bսy now', 'Ꭾay', 'Рау', 'Pаy', 'payı', 'Payӏ'])(
+  it.each(['Cһeck out', 'Purcһase', 'ԁonate', 'Bսy now', 'Ꭾay', 'Рау', 'Pаy', 'payı', 'Payӏ', 'Рау\u3164 now', 'Рау\uffa0', 'Рау-сейчас'])(
     'the review repro %s is a payment step',
     label => {
       expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
