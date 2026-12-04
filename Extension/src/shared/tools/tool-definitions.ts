@@ -240,13 +240,13 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'read_page',
     description:
-      "Read the current web page as a condensed structure summary ('structure'), visible plain text ('text'), or raw HTML ('html'). Prefer 'structure' first to inspect visible headings, text, links, interactive controls, and stable CSS selectors before acting.",
+      "Read the current web page as a condensed structure summary ('structure'), visible plain text ('text'), raw HTML ('html'), or a list of its clickable and editable elements ('interactive'). Prefer 'structure' first to inspect visible headings, text, links, interactive controls, and stable CSS selectors before acting. 'interactive' prints one line per element as [ref]<tag attributes>text />, marks elements new since your previous read with *, and finds div buttons that selectors miss.",
     parameters: [
       {
         name: 'mode',
         type: 'string',
-        description: "Output mode: 'structure' (default), 'text', or 'html'.",
-        enumValues: ['structure', 'text', 'html']
+        description: "Output mode: 'structure' (default), 'text', 'html', or 'interactive'.",
+        enumValues: ['structure', 'text', 'html', 'interactive']
       },
       {
         name: 'selector',
@@ -433,8 +433,8 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       {
         name: 'mode',
         type: 'string',
-        description: "Read mode for action='read': 'structure' (default), 'text', or 'html'.",
-        enumValues: ['structure', 'text', 'html']
+        description: "Read mode for action='read': 'structure' (default), 'text', 'html', or 'interactive'.",
+        enumValues: ['structure', 'text', 'html', 'interactive']
       },
       {
         name: 'selector',

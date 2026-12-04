@@ -1,6 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
+import { isSensitiveFieldText } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   InjectCssRequest,
@@ -22,12 +23,14 @@ import { clearNetworkLogViaBridge, queryNetworkLogFromBridge, queryPageErrorCoun
 export const DEFAULT_STRUCTURE_MAX_CHARS = 12_000;
 export const DEFAULT_TEXT_MAX_CHARS = 20_000;
 export const DEFAULT_HTML_MAX_CHARS = 20_000;
+// Token budget for interactive reads: about 2k tokens, roughly 150 to 250 element lines.
+export const DEFAULT_INTERACTIVE_MAX_CHARS = 8_000;
 export const DEFAULT_WAIT_TIMEOUT_MS = 5_000;
 export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError';
+export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode;
@@ -44,6 +47,12 @@ interface DocumentBridgeState {
   fallbackStyles: Map<string, HTMLStyleElement>;
   nextStyleId: number;
   isolatedErrorCount: number;
+  // Refs from interactive reads: issued once per element, valid only in this document.
+  refScope: string;
+  refs: Map<number, WeakRef<Element>>;
+  refOf: WeakMap<Element, number>;
+  nextRef: number;
+  lastShown: WeakSet<Element> | null;
 }
 
 const PAGE_BRIDGE_SYMBOL = Symbol.for('wukongmind.pageBridge.v1');
@@ -68,7 +77,12 @@ function getDocState(doc: Document): DocumentBridgeState {
     sheets: new Map(),
     fallbackStyles: new Map(),
     nextStyleId: 0,
-    isolatedErrorCount: 0
+    isolatedErrorCount: 0,
+    refScope: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+    refs: new Map(),
+    refOf: new WeakMap(),
+    nextRef: 1,
+    lastShown: null
   };
   Object.defineProperty(doc, PAGE_BRIDGE_STATE_SYMBOL, {
     value: state,
@@ -156,8 +170,14 @@ const CONTROL_ROLES = new Set([
 const URL_BEARING_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'poster', 'cite', 'data', 'background']);
 const FEED_MIME_TYPES = new Set(['application/rss+xml', 'application/atom+xml', 'application/feed+json', 'application/json', 'text/xml']);
 
+// Also drops zero-width characters and turns control characters into spaces, so page text cannot hide words.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
+const SPACES_AND_CONTROLS = /[\s\u0000-\u001f\u007f-\u009f]+/g;
 function collapseSpaces(value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(SPACES_AND_CONTROLS, ' ')
+    .trim();
 }
 
 function getComputedStyleSafe(el: Element, win: Window | null): CSSStyleDeclaration | null {
@@ -207,13 +227,14 @@ function isInsideClosedDetails(el: Element): boolean {
   return el.tagName !== 'SUMMARY';
 }
 
+// Walks the composed tree: from the top of a shadow root on to its host.
 function hasHiddenAncestorOrSelf(el: Element, win: Window | null): boolean {
   let current: Element | null = el;
   while (current) {
     if (IGNORED_CONTENT_TAGS.has(current.tagName) || isHiddenBySelf(current, win) || isInsideClosedDetails(current)) {
       return true;
     }
-    current = current.parentElement;
+    current = current.parentElement ?? (current.parentNode as ShadowRoot | null)?.host ?? null;
   }
   return false;
 }
@@ -241,14 +262,22 @@ function isElementVisible(el: Element, win: Window | null, doc: Document): boole
   return true;
 }
 
-function extractVisibleText(root: Node, win: Window | null): string {
+// With a limit, stops collecting once about `limit` characters (or limit * 8 nodes) were seen.
+function extractVisibleText(root: Node, win: Window | null, limit = Number.POSITIVE_INFINITY): string {
   const chunks: string[] = [];
+  let size = 0;
+  let visits = 0;
 
   function walk(node: Node): void {
+    visits += 1;
+    if (size > limit || visits > limit * 8) {
+      return;
+    }
     if (node.nodeType === 3) {
       const val = node.nodeValue ?? '';
       if (val) {
         chunks.push(val);
+        size += val.trim().length;
       }
       return;
     }
@@ -388,10 +417,31 @@ function getDirectText(el: Element): string {
   return parts.join(' ').trim();
 }
 
+function isEditableHost(el: Element): boolean {
+  const editable = el.getAttribute('contenteditable');
+  return editable !== null && editable !== 'false';
+}
+
+// A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, or a
+// short numeric code field (3, 4 or 6 digits).
+function isSensitiveField(el: Element): boolean {
+  if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !isEditableHost(el)) {
+    return false;
+  }
+  const field = el as HTMLInputElement;
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
+  const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
+  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+  const labelledBy = ids.map(id => el.ownerDocument.getElementById(id)?.textContent ?? '');
+  const shortCode = el.getAttribute('inputmode') === 'numeric' && [3, 4, 6].includes(field.maxLength);
+  return shortCode || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '));
+}
+
 function describeControl(el: Element): string {
   const attrs: string[] = [];
   const tag = el.tagName;
   const role = el.getAttribute('role')?.trim();
+  const sensitive = isSensitiveField(el);
 
   if (tag === 'INPUT') {
     const inputEl = el as HTMLInputElement;
@@ -407,7 +457,7 @@ function describeControl(el: Element): string {
       attrs.push('checked');
     }
     const rawVal = inputEl.value ?? el.getAttribute('value') ?? '';
-    if (type === 'password') {
+    if (sensitive) {
       if (rawVal.length > 0) {
         attrs.push('value=[masked]');
       }
@@ -424,7 +474,7 @@ function describeControl(el: Element): string {
       attrs.push('required');
     }
     if (ta.value) {
-      attrs.push(`value="${collapseSpaces(ta.value).slice(0, 80)}"`);
+      attrs.push(sensitive ? 'value=[masked]' : `value="${collapseSpaces(ta.value).slice(0, 80)}"`);
     }
   } else if (tag === 'SELECT') {
     const sel = el as HTMLSelectElement;
@@ -433,7 +483,7 @@ function describeControl(el: Element): string {
       attrs.push('disabled');
     }
     if (sel.value) {
-      attrs.push(`value="${collapseSpaces(sel.value).slice(0, 80)}"`);
+      attrs.push(sensitive ? 'value=[masked]' : `value="${collapseSpaces(sel.value).slice(0, 80)}"`);
     }
   } else if (tag === 'BUTTON') {
     const btn = el as HTMLButtonElement;
@@ -452,6 +502,9 @@ function describeControl(el: Element): string {
   if (el.getAttribute('aria-checked') === 'true' && !attrs.includes('checked')) {
     attrs.push('checked');
   }
+  if (sensitive && isEditableHost(el) && el.textContent?.trim()) {
+    attrs.push('value=[masked]');
+  }
 
   const label = collapseSpaces(
     el.getAttribute('aria-label')
@@ -462,7 +515,7 @@ function describeControl(el: Element): string {
           ? (el as HTMLInputElement).value
           : ''
         : '')
-      || el.textContent
+      || (sensitive ? '' : el.textContent)
       || ''
   ).slice(0, 120);
 
@@ -551,7 +604,7 @@ function buildStructureSummary(
       nextDepth = depth + 1;
     }
 
-    const directText = getDirectText(el);
+    const directText = isSensitiveField(el) ? '' : getDirectText(el);
     if (directText) {
       const textIndent = '  '.repeat(Math.min(nextDepth, 8));
       lines.push(`${textIndent}[text ${sel}] ${directText.slice(0, 240)}`);
@@ -724,7 +777,7 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
   const mode: ReadPageMode = request.mode ?? 'structure';
-  if (mode !== 'structure' && mode !== 'text' && mode !== 'html') {
+  if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
   }
 
@@ -783,6 +836,12 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
     };
   }
 
+  if (mode === 'interactive') {
+    const budget = request.maxChars === undefined ? DEFAULT_INTERACTIVE_MAX_CHARS : maxChars;
+    const built = buildInteractiveRead(doc, root, budget, Boolean(selector));
+    return { url, title, lang, mode, ...built, linksCount, snapshot, refScope: getDocState(doc).refScope };
+  }
+
   if (mode === 'text') {
     const textRoot = !selector && doc.body ? doc.body : root;
     const fullText = extractVisibleText(textRoot, win);
@@ -817,6 +876,231 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
     linksCount,
     snapshot
   };
+}
+
+const INTERACTIVE_TAGS = new Set(['BUTTON', 'SELECT', 'TEXTAREA', 'SUMMARY']);
+const INTERACTIVE_ROLES = new Set([...CONTROL_ROLES, 'link', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem']);
+// Order matters: a label-like value (LABEL_ATTRS) repeating an earlier value is dropped.
+const LABEL_ATTRS = new Set(['aria-label', 'placeholder', 'title', 'alt']);
+const INTERACTIVE_ATTRS = 'id type name role aria-label placeholder title alt href aria-expanded aria-checked aria-selected'.split(' ');
+const INTERACTIVE_ATTR_LIMIT = 20;
+const INTERACTIVE_TEXT_LIMIT = 60;
+
+// Page text cannot forge ref lines or close a quoted value: these characters print as look-alikes.
+const NEUTRAL_CHARS: Readonly<Record<string, string>> = { '<': '‹', '>': '›', '[': '⟦', ']': '⟧', '"': '″' };
+
+function cutValue(value: string, limit: number): string {
+  const text = collapseSpaces(value).replace(/[<>[\]"]/g, ch => NEUTRAL_CHARS[ch] ?? ch);
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function hasRealLayout(doc: Document): boolean {
+  const rect = doc.body?.getBoundingClientRect?.();
+  return Boolean(rect && (rect.width > 0 || rect.height > 0));
+}
+
+// False for empty boxes, 1px decoys and boxes placed off the page's left or top edge (call only with real layout).
+function isBoxed(el: Element, win: Window | null): boolean {
+  const rect = el.getBoundingClientRect();
+  return rect.width > 1 && rect.height > 1 && rect.right + (win?.scrollX ?? 0) > 0 && rect.bottom + (win?.scrollY ?? 0) > 0;
+}
+
+// Top-layer hit test for cursor-only candidates: the centre must hit the element or a descendant when it is on screen.
+function isCoveredAtCentre(el: Element, doc: Document): boolean {
+  const win = doc.defaultView;
+  const rect = el.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  if (!win || x < 0 || y < 0 || x > win.innerWidth || y > win.innerHeight) {
+    return false;
+  }
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const hit = typeof root.elementFromPoint === 'function' ? root.elementFromPoint(x, y) : null;
+  return hit !== null && !el.contains(hit);
+}
+
+function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, layout: boolean, doc: Document): boolean {
+  const tag = el.tagName;
+  if (tag === 'INPUT') {
+    return (el.getAttribute('type') ?? '').toLowerCase() !== 'hidden';
+  }
+  if (tag === 'A') {
+    return el.hasAttribute('href');
+  }
+  const role = el.getAttribute('role')?.trim().toLowerCase() ?? '';
+  const tabIndex = Number.parseInt(el.getAttribute('tabindex') ?? '', 10);
+  if (INTERACTIVE_TAGS.has(tag) || INTERACTIVE_ROLES.has(role) || el.hasAttribute('onclick') || isEditableHost(el) || tabIndex >= 0) {
+    return true;
+  }
+  if (style?.cursor !== 'pointer') {
+    return false;
+  }
+  const parent = el.parentElement;
+  const parentCursor = parent ? getComputedStyleSafe(parent, doc.defaultView)?.cursor : undefined;
+  return parentCursor !== 'pointer' && !(layout && isCoveredAtCentre(el, doc));
+}
+
+function describeInteractive(el: Element, scroll: string, interactive: boolean): string {
+  const tagName = el.tagName.toLowerCase();
+  const tag = /^[a-z][a-z0-9-]*$/.test(tagName) ? tagName : 'el';
+  const parts: string[] = [tag];
+  const seen = new Set<string>();
+  const add = (name: string, raw: string | null | undefined): void => {
+    const value = raw ? cutValue(raw, INTERACTIVE_ATTR_LIMIT) : '';
+    if (value && !(LABEL_ATTRS.has(name) && seen.has(value)) && !(name === 'role' && value === tag)) {
+      seen.add(value);
+      parts.push(`${name}="${value}"`);
+    }
+  };
+  for (const name of INTERACTIVE_ATTRS) {
+    add(name, el.getAttribute(name));
+  }
+  const field = el as HTMLInputElement;
+  const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
+  const sensitive = isSensitiveField(el);
+  const raw = isField || !interactive ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
+  if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && raw.trim())) {
+    if (sensitive) {
+      parts.push('value=[masked]');
+    } else {
+      add('value', field.value);
+    }
+  }
+  for (const flag of ['checked', 'selected', 'disabled'] as const) {
+    if ((el as unknown as Record<string, unknown>)[flag] === true) {
+      parts.push(flag);
+    }
+  }
+  if (!interactive) {
+    return `<${parts.join(' ')}>${scroll}`;
+  }
+  const text = sensitive ? '' : cutValue(raw, INTERACTIVE_TEXT_LIMIT);
+  return `${text ? `<${parts.join(' ')}>${text} />` : `<${parts.join(' ')} />`}${scroll}`;
+}
+
+function describeScroll(el: Element, style: CSSStyleDeclaration | null): string {
+  if (!style || !/^(auto|scroll|overlay)$/.test(style.overflowY) || el === el.ownerDocument.body) {
+    return '';
+  }
+  const { scrollHeight, clientHeight, scrollTop } = el as HTMLElement;
+  if (!(clientHeight > 0) || scrollHeight <= clientHeight + 4) {
+    return '';
+  }
+  const pages = (px: number): string => (Math.max(0, px) / clientHeight).toFixed(1);
+  return ` scrolls: ${pages(scrollTop)} pages above, ${pages(scrollHeight - clientHeight - scrollTop)} below`;
+}
+
+// Cheap match for counting what the budget cut off: no styles, no text.
+const INTERACTIVE_SELECTOR =
+  'a[href], button, input:not([type=hidden]), select, textarea, summary, [role], [tabindex], [onclick], [contenteditable]';
+
+function buildInteractiveRead(
+  doc: Document,
+  root: Element,
+  maxChars: number,
+  scoped: boolean
+): { content: string; totalChars: number; truncated: boolean } {
+  const win = doc.defaultView;
+  const state = getDocState(doc);
+  const layout = hasRealLayout(doc);
+  const viewportH = win?.innerHeight || doc.documentElement?.clientHeight || 1;
+  const scrollY = win?.scrollY ?? 0;
+  const pages = (px: number): string => (Math.max(0, px) / viewportH).toFixed(1);
+  const header = [
+    `Page: ${cutValue(doc.title || '(untitled)', 200)}`,
+    `URL: ${cutValue(String(win?.location?.href ?? doc.URL ?? ''), 500)}`,
+    'Each line is [ref]<tag attributes>text />; *[ref] appeared since your previous read; tabs show nesting. Page text shows < > [ ] " as ‹ › ⟦ ⟧ ″.',
+    `${pages(scrollY)} pages above`
+  ].join('\n');
+  const footer = `${pages(computeDocumentHeight(doc) - scrollY - viewportH)} pages below`;
+  const budget = maxChars - footer.length - 80;
+
+  for (const [ref, weak] of state.refs) {
+    if (!weak.deref()) {
+      state.refs.delete(ref);
+    }
+  }
+  // A scoped read adds to what was shown, so the next full read does not mark everything outside the scope as new.
+  const previous = state.lastShown;
+  const shown = scoped && previous ? previous : new WeakSet<Element>();
+  const lines: string[] = [header];
+  let used = header.length;
+  let full = false;
+  let hidden = 0;
+
+  function walk(el: Element, depth: number): void {
+    if (full) {
+      hidden += el.matches(INTERACTIVE_SELECTOR) ? 1 : 0;
+    } else if (IGNORED_CONTENT_TAGS.has(el.tagName) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
+      return;
+    }
+    let next = depth;
+    if (!full) {
+      const style = getComputedStyleSafe(el, win);
+      const boxed = !layout || isBoxed(el, win);
+      const scroll = boxed ? describeScroll(el, style) : '';
+      const interactive = boxed && isInteractiveElement(el, style, layout, doc);
+      if (scroll || interactive) {
+        const ref = state.refOf.get(el) ?? state.nextRef;
+        const isNew = previous !== null && !previous.has(el);
+        const line = `${'\t'.repeat(Math.min(depth, 8))}${isNew ? '*' : ''}[${ref}]${describeInteractive(el, scroll, interactive)}`;
+        if (used + line.length + 1 > budget) {
+          full = true;
+          hidden += 1;
+        } else {
+          if (ref === state.nextRef) {
+            state.nextRef += 1;
+            state.refOf.set(el, ref);
+          }
+          state.refs.set(ref, new WeakRef(el));
+          shown.add(el);
+          lines.push(line);
+          used += line.length + 1;
+          next = depth + 1;
+        }
+      }
+    }
+    for (const child of [...Array.from(el.children), ...Array.from(el.shadowRoot?.children ?? [])]) {
+      walk(child, next);
+    }
+  }
+  walk(root === doc.documentElement && doc.body ? doc.body : root, 0);
+  state.lastShown = shown;
+
+  if (hidden > 0) {
+    lines.push(`[truncated: about ${hidden} more elements not shown; read_page with a selector to see them]`);
+  }
+  lines.push(footer);
+  const content = lines.join('\n').slice(0, maxChars);
+  return { content, totalChars: used + hidden * 40, truncated: hidden > 0 };
+}
+
+function staleOrUnknown(code: 'STALE_REF' | 'UNKNOWN_REF', ref: unknown): PageBridgeError {
+  const reason =
+    code === 'STALE_REF' ? 'is stale: the page changed, hid it or navigated since it was read' : 'was never shown on this page';
+  return new PageBridgeError(
+    code,
+    `Ref ${String(ref)} ${reason}. Call read_page with mode 'interactive' again and use a ref from that output.`
+  );
+}
+
+// Resolves a ref from an interactive read to its live, rendered node. `scope` is the read's refScope: every document
+// numbers its refs from 1, so a ref alone could name another document's element. Fails closed; never guesses.
+export function resolveRef(ref: unknown, scope: string, doc: Document = document): Element {
+  const state = getDocState(doc);
+  if (scope !== state.refScope) {
+    throw staleOrUnknown('STALE_REF', ref);
+  }
+  const n = typeof ref === 'number' ? ref : typeof ref === 'string' && /^\d+$/.test(ref.trim()) ? Number(ref) : Number.NaN;
+  if (!Number.isInteger(n) || n < 1 || n >= state.nextRef) {
+    throw staleOrUnknown('UNKNOWN_REF', ref);
+  }
+  const el = state.refs.get(n)?.deref();
+  const win = doc.defaultView;
+  if (!el?.isConnected || el.ownerDocument !== doc || hasHiddenAncestorOrSelf(el, win) || (hasRealLayout(doc) && !isBoxed(el, win))) {
+    throw staleOrUnknown('STALE_REF', ref);
+  }
+  return el;
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
