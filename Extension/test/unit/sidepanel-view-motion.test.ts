@@ -63,14 +63,27 @@ describe('changeView — main view switches update at once and fade the incoming
     expect(animate.mock.calls[0]?.[1]).not.toHaveProperty('fill');
   });
 
-  it('only updates under Reduce Motion', () => {
+  it('under Reduce Motion the incoming view still fades: opacity only, no transform, at most 200ms', () => {
     const doc = makeDoc(true);
+    doc.documentElement.style.setProperty('--motion-quick', '150ms');
     const drawer = doc.createElement('aside');
     const animate = spyAnimate(drawer);
     const update = vi.fn();
     changeView(doc, update, () => drawer);
     expect(update).toHaveBeenCalledTimes(1);
-    expect(animate).not.toHaveBeenCalled();
+    expect(animate).toHaveBeenCalledTimes(1);
+    const frames = animate.mock.calls[0]?.[0] as Record<string, unknown>[];
+    expect(frames).toEqual([{ opacity: 0 }, { opacity: 1 }]);
+    expect(frames.every(frame => Object.keys(frame).every(key => key === 'opacity'))).toBe(true);
+    expect(animate.mock.calls[0]?.[1].duration).toBeLessThanOrEqual(200);
+  });
+
+  it('under Reduce Motion the fade stays within 200ms even without tokens', () => {
+    const doc = makeDoc(true);
+    const drawer = doc.createElement('aside');
+    const animate = spyAnimate(drawer);
+    changeView(doc, vi.fn(), () => drawer);
+    expect(animate.mock.calls[0]?.[1].duration).toBeLessThanOrEqual(200);
   });
 
   it('only updates when matchMedia or Element.animate is missing', () => {
@@ -177,5 +190,44 @@ describe('Motion CSS contract', () => {
     const block = noPreference.slice(0, noPreference.indexOf('/* End view and popover motion */'));
     expect(block).not.toMatch(/\b\d+m?s\b/);
     expect(block).not.toContain('--motion-done-close');
+  });
+});
+
+describe('Reduce Motion CSS contract: a fade, not nothing', () => {
+  const read = (file: string) => readFileSync(resolve(__dirname, '../../src', file), 'utf8');
+  const base = read('shared/design/base.css');
+  const reduce = base.slice(base.indexOf('@media (prefers-reduced-motion: reduce)'));
+  const sidepanel = read('sidepanel/sidepanel.css');
+
+  it('redefines the entry keyframes as opacity only under reduce', () => {
+    for (const name of ['wk-enter', 'wk-mark-in']) {
+      const frames = reduce.slice(reduce.indexOf(`@keyframes ${name}`));
+      const body = frames.slice(0, frames.indexOf('}\n    }') + 1);
+      expect(body, name).toContain('opacity: 0');
+      expect(body, name).not.toContain('transform');
+    }
+  });
+
+  it('runs the fade animations outside the no-preference block', () => {
+    const before = base.slice(0, base.indexOf('@media (prefers-reduced-motion: no-preference)'));
+    for (const rule of ['.wk-enter {', '.wk-stream-enter {', '.wk-skeleton {', '.wk-copy-note {']) {
+      expect(before, rule).toContain(rule);
+    }
+  });
+
+  it('keeps the ring still and the indeterminate bar pulsing under reduce', () => {
+    expect(reduce).toMatch(/\.wk-ring-arc[\s\S]*animation: none/);
+    expect(reduce).toContain('animation: wk-progress-pulse');
+    expect(reduce).not.toMatch(/\.wk-btn[^{]*\{\s*transition: none/);
+  });
+
+  it('fades popovers and dialogs under reduce without scale', () => {
+    const before = sidepanel.slice(
+      0,
+      sidepanel.indexOf('@media (prefers-reduced-motion: no-preference)', sidepanel.indexOf('/* View and popover motion */'))
+    );
+    const block = before.slice(before.indexOf('/* View and popover motion */'));
+    expect(block).toContain('opacity var(--motion-fast)');
+    expect(block).not.toContain('scale');
   });
 });

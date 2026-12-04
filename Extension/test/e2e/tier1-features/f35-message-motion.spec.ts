@@ -1,6 +1,7 @@
 import { expect, type Page, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
+import { keyframeProperties } from '../helpers/motion';
 import { askInSidePanel, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
 import { goldRingLocator } from '../helpers/selectors';
 
@@ -56,7 +57,7 @@ test.describe('F35 — Messages enter with a short fade, restored history and Re
     }
   });
 
-  test('T1-F35-02: with Reduce Motion a new message and streamed blocks have no animation', async () => {
+  test('T1-F35-02: with Reduce Motion a new message and streamed blocks fade in, opacity only', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -70,10 +71,13 @@ test.describe('F35 — Messages enter with a short fade, restored history and Re
       });
       await askInSidePanel(sp, 'Stay still');
       const slot = sp.locator('#messages-slot');
-      await expect.poll(() => animationName(sp, '.wk-stream-enter')).toBe('none');
+      await expect.poll(() => animationName(sp, '.wk-stream-enter')).toBe('wk-fade-in');
       await expect(slot.locator('.wk-user-bubble.wk-enter')).toHaveCount(1);
-      expect(await animationName(sp, '.wk-user-bubble')).toBe('none');
-      expect(await animationName(sp, '.wk-task-turn')).toBe('none');
+      expect(await animationName(sp, '.wk-user-bubble')).toBe('wk-enter');
+      expect(await animationName(sp, '.wk-task-turn')).toBe('wk-enter');
+      // Same animations, but nothing rises: the keyframes set opacity only.
+      expect(await keyframeProperties(sp, 'wk-enter')).toEqual(['opacity']);
+      expect(await keyframeProperties(sp, 'wk-fade-in')).toEqual(['opacity']);
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       assertNoHarnessErrors(harness);
     } finally {

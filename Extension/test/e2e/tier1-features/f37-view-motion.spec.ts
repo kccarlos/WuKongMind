@@ -1,8 +1,9 @@
 import { expect, type Page, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
-import { assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
-import { sidepanelLocators } from '../helpers/selectors';
+import { keyframeProperties } from '../helpers/motion';
+import { askInSidePanel, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
+import { goldRingLocator, sidepanelLocators } from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -175,7 +176,7 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
     }
   });
 
-  test('T1-F37-02: with Reduce Motion nothing transitions and views switch at once', async () => {
+  test('T1-F37-02: with Reduce Motion menus and views fade (opacity only, no scale) and stay usable at once', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -186,8 +187,9 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
 
       await sp.getByTestId('overflow-menu-btn').click();
       const overflow = await motionOf(sp, '#overflow-menu', 'button');
-      expect(overflow.opacity).toBe(1);
-      expect(overflow.transitionDuration.split(', ').every(d => d === '0s')).toBe(true);
+      expect(overflow.transitionProperty).toContain('opacity');
+      expect(overflow.transitionProperty).not.toContain('scale');
+      expect(overflow.transitionDuration.split(', ')[0]).toBe('0.12s');
       expect(overflow.hittable).toBe(true);
       await sp.keyboard.press('Escape');
       await expect(sp.locator('#overflow-menu')).toBeHidden();
@@ -196,20 +198,41 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
       await sp.keyboard.type('/');
       await expect(sp.getByTestId('command-menu')).toBeVisible();
       const command = await motionOf(sp, '#command-menu');
-      expect(command.opacity).toBe(1);
-      expect(command.transitionDuration.split(', ').every(d => d === '0s')).toBe(true);
+      expect(command.transitionProperty).toContain('opacity');
+      expect(command.transitionProperty).not.toContain('scale');
       await sp.keyboard.press('Escape');
 
       await sp.getByTestId('history-btn').click();
       await expect(sp.locator('#history-drawer')).toBeVisible();
       const historyIn = await viewFade(sp, '#history-drawer', '[data-testid="activity-tab-tasks"]');
-      expect(historyIn.fade).toBeNull();
+      expect(historyIn.fade).toEqual({ duration: 150, from: '0', to: '1' });
       expect(historyIn.hittable).toBe(true);
-      expect(await sp.evaluate(() => document.getElementById('app')?.dataset.viewEnter)).toBeUndefined();
       await sp.keyboard.press('Escape');
       await expect(sp.locator('#history-drawer')).toBeHidden();
-      expect((await viewFade(sp, '#app', '[data-testid="history-btn"]')).fade).toBeNull();
+      expect((await viewFade(sp, '#app', '[data-testid="history-btn"]')).fade).toEqual({ duration: 150, from: '0', to: '1' });
       await expect(sp.getByTestId('history-btn')).toBeFocused();
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+  test('T1-F37-03: with Reduce Motion the working Gold Ring stands still while new results still fade in', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      await sp.emulateMedia({ reducedMotion: 'reduce' });
+      suite.ai.enqueueTurn({ chunkDelayMs: 600, textChunks: ['Working ', 'slowly ', 'for ', 'motion ', 'check.'] });
+      await askInSidePanel(sp, 'Stream slowly');
+      await expect(goldRingLocator(sp, 'working')).toBeVisible();
+      const ring = await sp.evaluate(() => {
+        const arc = document.querySelector('[data-testid="gold-ring"] .wk-ring-arc, .wk-ring-arc');
+        return arc ? { name: getComputedStyle(arc).animationName, anims: arc.getAnimations().length } : null;
+      });
+      expect(ring).toEqual({ name: 'none', anims: 0 });
+      expect(await keyframeProperties(sp, 'wk-enter')).toEqual(['opacity']);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

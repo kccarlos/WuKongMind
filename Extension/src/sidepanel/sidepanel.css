@@ -1417,9 +1417,37 @@
     transform-origin: bottom left;
   }
 
+  /* Popovers, menus and dialogs fade in on open and out on close, whatever the Reduce Motion setting. Opacity only
+     here, so the menu is laid out and clickable from the first frame; the block below adds the zoom. */
+  [popover],
+  dialog,
+  dialog::backdrop {
+    transition:
+      opacity var(--motion-fast) var(--motion-ease-out),
+      overlay var(--motion-fast) allow-discrete,
+      display var(--motion-fast) allow-discrete;
+  }
+
+  [popover]:not(:popover-open, [data-fallback-open="true"]),
+  dialog:not([open]),
+  dialog::backdrop {
+    opacity: 0;
+  }
+
+  dialog[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    [popover]:popover-open,
+    dialog[open],
+    dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
-    /* Popovers, menus and dialogs fade and scale in on open and fade out on close. Opacity and scale only, so the
-       menu is laid out and clickable from the first frame. */
+    /* The same fade, plus a scale from 0.97 */
     [popover],
     dialog,
     dialog::backdrop {
@@ -1432,27 +1460,13 @@
 
     [popover]:not(:popover-open, [data-fallback-open="true"]),
     dialog:not([open]) {
-      opacity: 0;
       scale: 0.97;
-    }
-
-    dialog::backdrop {
-      opacity: 0;
-    }
-
-    dialog[open]::backdrop {
-      opacity: 1;
     }
 
     @starting-style {
       [popover]:popover-open,
       dialog[open] {
-        opacity: 0;
         scale: 0.97;
-      }
-
-      dialog[open]::backdrop {
-        opacity: 0;
       }
     }
   }
