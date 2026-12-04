@@ -85,7 +85,8 @@ export const DEFAULT_SYNC_GENERAL: Readonly<Record<string, unknown>> = Object.fr
   developerMode: false,
   termsVersionAccepted: 1,
   readingLanguage: '',
-  systemPrompt: ''
+  systemPrompt: '',
+  agentGoldEdge: true
 });
 
 export const DEFAULT_SYNC_ROLES: Readonly<Record<string, unknown>> = Object.freeze({
@@ -97,7 +98,7 @@ export const DEFAULT_SYNC_ROLES: Readonly<Record<string, unknown>> = Object.free
 });
 
 export const DEFAULT_SYNC_SAFETY: Readonly<Record<string, unknown>> = Object.freeze({
-  agentConfirmBeforeWrites: true,
+  agentMode: 'ask',
   agentSaveScriptsWithoutAsking: false,
   agentShareCookieValues: false,
   agentPageToolsEnabled: true,

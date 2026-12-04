@@ -83,7 +83,7 @@ function makeTestLimits() {
     agentReadLimit: 20_000,
     forumContextLimit: 20_000,
     summaryBatchLimit: 10,
-    agentConfirmBeforeWrites: false,
+    agentMode: 'auto' as const,
     agentSaveScriptsWithoutAsking: true,
     agentShareCookieValues: false,
     agentPageToolsEnabled: true,
@@ -122,7 +122,7 @@ function makeMemoryWorkspace(): WorkspaceStore {
 
 function makeMemoryConfigStore(initialConfirmBeforeWrites = false): ConfigStore {
   const syncData: Record<string, unknown> = {
-    safety: { ...DEFAULT_SYNC_SAFETY_CONFIG, agentConfirmBeforeWrites: initialConfirmBeforeWrites }
+    safety: { ...DEFAULT_SYNC_SAFETY_CONFIG, agentMode: initialConfirmBeforeWrites ? ('ask' as const) : ('auto' as const) }
   };
   const localData: Record<string, unknown> = {};
   const makeArea = (store: Record<string, unknown>) => ({

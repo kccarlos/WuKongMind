@@ -799,8 +799,14 @@ describe('M6c Settings surface (standalone + ?embedded=1 + all 10 sections)', ()
     });
     cleanups.push(env.cleanup);
 
-    const confirmWrites = mustQuery<HTMLInputElement>(env.doc, '[data-testid="toggle-confirm-writes"]');
-    expect(confirmWrites.checked).toBe(true);
+    const agentMode = mustQuery<HTMLSelectElement>(env.doc, '[data-testid="select-agent-mode"]');
+    expect(agentMode.value).toBe('ask');
+    expect([...agentMode.options].map(o => o.textContent)).toEqual(['Ask before changes', 'Act on its own']);
+    expect(env.doc.querySelector(`label[for="${agentMode.id}"]`)?.textContent).toBeTruthy();
+    agentMode.value = 'auto';
+    agentMode.dispatchEvent(new env.win.Event('change') as unknown as Event);
+    await flushMicrotasks(8);
+    expect(env.getConfig().safety.agentMode).toBe('auto');
 
     const cookieSwitch = getControlByLabel<HTMLInputElement>(env.doc, /cookie values/i);
     expect(cookieSwitch.checked).toBe(false);

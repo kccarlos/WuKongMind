@@ -572,7 +572,7 @@ test.describe('F16 — Tampermonkey GM_* / GM.* Subset & GM_ai / GM_ai.map', () 
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentSaveScriptsWithoutAsking: true, agentConfirmBeforeWrites: true }
+        safety: { agentSaveScriptsWithoutAsking: true, agentMode: 'ask' }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });

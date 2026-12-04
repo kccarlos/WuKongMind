@@ -735,7 +735,7 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
       payload: {
         general: { termsVersionAccepted: 1 },
         roles: { agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } },
-        safety: { agentShareCookieValues: true, agentConfirmBeforeWrites: false }
+        safety: { agentShareCookieValues: true, agentMode: 'auto' }
       }
     });
     await invokeRoute(controller.router, {

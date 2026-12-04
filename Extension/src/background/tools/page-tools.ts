@@ -909,6 +909,7 @@ export function createPageToolsGroup(deps: PageToolsDeps): ToolGroupRegistration
     group: 'page_tools',
     surface: 'text',
     definition: requireBuiltInDefinition('page_tool_call'),
+    ownsWriteConfirmation: true,
     isVisible: ctx => ctx.agentPageToolsEnabled,
     async execute(args, ctx): Promise<ToolHandlerOutput> {
       if (!isPageToolsEnabled(ctx)) {
@@ -988,9 +989,9 @@ export function createPageToolsGroup(deps: PageToolsDeps): ToolGroupRegistration
         const argsPreview = formatArgsPreview(schemaValidation.value);
 
         // Confirmation policy:
-        // - `site.*` tools ALWAYS ask confirmation, EVEN WHEN `agentConfirmBeforeWrites` is OFF AND `readOnlyHint` is true!
-        // - `script.*` tools ask confirmation iff `agentConfirmBeforeWrites && !tool.annotations.readOnlyHint`.
-        const mustConfirm = tool.source === 'site' ? true : Boolean(ctx.limits.agentConfirmBeforeWrites && !tool.annotations.readOnlyHint);
+        // - `site.*` tools ALWAYS ask confirmation, in both modes, EVEN WHEN `readOnlyHint` is true!
+        // - `script.*` tools (the user's saved scripts) ask iff Ask mode decided to ask and `!tool.annotations.readOnlyHint`.
+        const mustConfirm = tool.source === 'site' ? true : ctx.writeDecision !== 'go' && !tool.annotations.readOnlyHint;
 
         if (mustConfirm) {
           const title =

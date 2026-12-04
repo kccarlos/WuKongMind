@@ -409,7 +409,7 @@ test.describe('F2 — WukongMind Design System & Visual Assets', () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: true }
+        safety: { agentMode: 'ask' }
       });
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
@@ -674,7 +674,7 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
       const ui = settingsLocators(settings);
 
       await ui.toggleDeveloperMode.check();
-      await ui.toggleConfirmWrites.uncheck();
+      await ui.selectAgentMode.selectOption('auto');
 
       const themeSelect = settings.getByLabel(/theme/i).first();
       if (await themeSelect.isVisible().catch(() => false)) {
@@ -686,8 +686,8 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
         .poll(async () => {
           const sync = await harness.readStorage('sync', null);
           const general = sync.wk_sync_general as { developerMode?: boolean } | undefined;
-          const safety = sync.wk_sync_safety as { agentConfirmBeforeWrites?: boolean } | undefined;
-          return general?.developerMode === true && safety?.agentConfirmBeforeWrites === false;
+          const safety = sync.wk_sync_safety as { agentMode?: string } | undefined;
+          return general?.developerMode === true && safety?.agentMode === 'auto';
         })
         .toBe(true);
 
@@ -699,7 +699,7 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
 
       await settings.reload({ waitUntil: 'domcontentloaded' });
       await expect(settingsLocators(settings).toggleDeveloperMode).toBeChecked();
-      await expect(settingsLocators(settings).toggleConfirmWrites).not.toBeChecked();
+      await expect(settingsLocators(settings).selectAgentMode).toHaveValue('auto');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
@@ -742,7 +742,7 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
     try {
       await seedConfiguredAgent(harness, suite, {
         general: { locale: 'zh-CN', theme: 'dark', developerMode: true, termsVersionAccepted: 1 },
-        safety: { agentConfirmBeforeWrites: false },
+        safety: { agentMode: 'auto' },
         secrets: { openai: { apiKey: 'sk-tier1-must-not-export-default', baseUrl: `${suite.ai.origin}/v1` } }
       });
 
@@ -758,13 +758,13 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
       const parsed = JSON.parse(text) as {
         version?: number;
         general?: { locale?: string; theme?: string; developerMode?: boolean };
-        safety?: { agentConfirmBeforeWrites?: boolean };
+        safety?: { agentMode?: string };
       };
       expect(parsed.version ?? 0).toBeGreaterThanOrEqual(1);
       expect(parsed.general?.locale).toBe('zh-CN');
       expect(parsed.general?.theme).toBe('dark');
       expect(parsed.general?.developerMode).toBe(true);
-      expect(parsed.safety?.agentConfirmBeforeWrites).toBe(false);
+      expect(parsed.safety?.agentMode).toBe('auto');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
@@ -776,7 +776,7 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
     try {
       await seedConfiguredAgent(harness, suite, {
         general: { theme: 'dark', developerMode: true, termsVersionAccepted: 1 },
-        safety: { agentConfirmBeforeWrites: false },
+        safety: { agentMode: 'auto' },
         roles: {
           agent: { providerId: 'openai', modelId: 'gpt-4o-mini' },
           summary: { providerId: 'openai', modelId: 'gpt-4o-mini' },
@@ -798,21 +798,21 @@ test.describe('F3 — Storage Tiers, chrome.storage.sync & JSON Backup', () => {
       await harness.clearStorage(['sync', 'local']);
       await settings.reload({ waitUntil: 'domcontentloaded' });
       await expect(settingsLocators(settings).toggleDeveloperMode).not.toBeChecked();
-      await expect(settingsLocators(settings).toggleConfirmWrites).toBeChecked();
+      await expect(settingsLocators(settings).selectAgentMode).toHaveValue('ask');
 
       await settingsLocators(settings).importJsonInput.setInputFiles(exportedPath);
       await expect
         .poll(async () => {
           const sync = await harness.readStorage('sync', null);
           const general = sync.wk_sync_general as { developerMode?: boolean; theme?: string } | undefined;
-          const safety = sync.wk_sync_safety as { agentConfirmBeforeWrites?: boolean } | undefined;
-          return general?.developerMode === true && general?.theme === 'dark' && safety?.agentConfirmBeforeWrites === false;
+          const safety = sync.wk_sync_safety as { agentMode?: string } | undefined;
+          return general?.developerMode === true && general?.theme === 'dark' && safety?.agentMode === 'auto';
         })
         .toBe(true);
 
       await settings.reload({ waitUntil: 'domcontentloaded' });
       await expect(settingsLocators(settings).toggleDeveloperMode).toBeChecked();
-      await expect(settingsLocators(settings).toggleConfirmWrites).not.toBeChecked();
+      await expect(settingsLocators(settings).selectAgentMode).toHaveValue('auto');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

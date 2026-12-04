@@ -86,7 +86,7 @@ async function createTestHarness(
     },
     config,
     limits: {
-      agentConfirmBeforeWrites: options.confirmBeforeWrites ?? true,
+      agentMode: (options.confirmBeforeWrites ?? true) ? 'ask' : 'auto',
       agentSaveScriptsWithoutAsking: false,
       agentShareCookieValues: options.shareCookieValues ?? false,
       agentPageToolsEnabled: true,
@@ -288,14 +288,14 @@ describe('F11 In-Page Agent Tools', () => {
       );
       expect(wrote.ok).toBe(true);
 
-      // 3. Cross-site wukong.fetch refused while confirmBeforeWrites is ON.
+      // 3. Cross-site wukong.fetch refused in Ask mode.
       const crossSite = await runJsBridge.dispatchRpc(
         { type: RUN_JS_RPC_TYPE, token: capturedToken, method: 'fetch', args: ['https://other-site.org/data'] },
         10
       );
       expect(crossSite.ok).toBe(false);
       if (!crossSite.ok) {
-        expect(crossSite.error).toContain('Confirm before writes');
+        expect(crossSite.error).toContain('asks before changes');
       }
 
       // 4. Same-site wukong.fetch succeeds and emits a fetch audit entry.

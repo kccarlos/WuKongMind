@@ -9,6 +9,7 @@ import {
   sanitizePageContextField
 } from '@/background/agent-loop';
 import { InteractionGate, TaskService } from '@/background/task-service';
+import { type ChromeToolsApi, createInPageToolGroup, RunJsBridge } from '@/background/tools';
 import type { LearnedSlotDelegate, ToolHandler, TtsDelegate } from '@/background/tool-registry';
 import { ToolRegistry, VOICE_RESULT_MAX_CHARS } from '@/background/tool-registry';
 import { ConsentGate } from '@/services/ai/consent-gate';
@@ -39,7 +40,7 @@ function defaultLimits(overrides: Partial<TaskLimitsSnapshot> = {}): TaskLimitsS
     agentReadLimit: 30_000,
     forumContextLimit: 30_000,
     summaryBatchLimit: 55_000,
-    agentConfirmBeforeWrites: true,
+    agentMode: 'ask',
     agentSaveScriptsWithoutAsking: false,
     agentShareCookieValues: false,
     agentPageToolsEnabled: true,
@@ -583,6 +584,7 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
       name: 'notify',
       group: 'capabilities',
       surface: 'text',
+      ownsWriteConfirmation: true,
       definition: getBuiltInToolDefinition('notify') ?? buildToolDefinition({ name: 'notify', description: 'notify' }),
       execute: async (args, ctx) => {
         const ok = await ctx.askConfirmation({
@@ -1126,6 +1128,7 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
       name: 'notify',
       group: 'capabilities',
       surface: 'text',
+      ownsWriteConfirmation: true,
       definition: getBuiltInToolDefinition('notify') ?? buildToolDefinition({ name: 'notify', description: 'notify' }),
       execute: async (args, ctx) => {
         const ok = await ctx.askConfirmation({
@@ -1255,6 +1258,63 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     const allowedToolMsg = allowedSeen[0]?.find(m => m.role === 'tool');
     const allowedPart = Array.isArray(allowedToolMsg?.content) ? allowedToolMsg.content[0] : undefined;
     expect(allowedPart?.type === 'tool_result' && allowedPart.content).toContain('Notified: Hi');
+  });
+
+  it('runs an approved Ask-mode run_js write on resume without a second card', async () => {
+    const { db, configStore, workspace, sites, config } = await createEnv();
+    const execute = vi.fn(async () => [{ result: { ok: true, isString: false, valueJson: '1', consoleLines: [] } }]);
+    const chromeApi = {
+      tabs: { get: vi.fn(async () => ({ id: 10, url: 'https://example.com/', active: true })) },
+      userScripts: { getScripts: vi.fn(async () => []), configureWorld: vi.fn(async () => undefined), execute }
+    } as unknown as ChromeToolsApi;
+    const registry = new ToolRegistry();
+    registry.registerGroup(createInPageToolGroup({ chrome: chromeApi, runJsBridge: new RunJsBridge() }));
+    const call = { id: 'c2', name: 'run_js', arguments: { code: "document.querySelector('form').submit();", environment: 'page' } };
+    const askConfirmation = vi.fn(async () => false);
+
+    const result = await runAgentLoop({
+      taskId: 't-resume-run-js',
+      prompt: 'Send the form',
+      origin: 'typed',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      supportsImageInput: false,
+      config,
+      limits: defaultLimits({ agentMode: 'ask' }),
+      tabId: 10,
+      pageContext: { tabId: 10, url: 'https://example.com/', title: 'Ex', host: 'example.com', kind: 'ordinaryPage' },
+      checkpoint: {
+        messages: [
+          { role: 'user', content: 'Send the form' },
+          { role: 'assistant', content: [{ type: 'tool_call', ...call }] }
+        ],
+        stepCount: 1,
+        usage: { inputTokens: 10, outputTokens: 5 },
+        pendingToolCall: call,
+        resolvedDecision: { requestId: 'req-run-js', allow: true }
+      },
+      signal: new AbortController().signal,
+      db,
+      configStore,
+      workspace,
+      providers: {
+        streamChat: async function* () {
+          yield { type: 'text_delta' as const, text: 'Sent.' };
+          yield { type: 'done' as const };
+        }
+      } as unknown as ProviderRegistry,
+      sites,
+      toolRegistry: registry,
+      askConfirmation,
+      recordAudit: async () => {},
+      broadcast: async () => {},
+      collectKnownSecrets: () => [],
+      collectKnownCookies: async () => []
+    });
+
+    expect(result.status).toBe('completed');
+    expect(askConfirmation).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('enforces Gemini Live uppercased parameter types and rejects unknown parameters in ToolRegistry.dispatchVoice', async () => {

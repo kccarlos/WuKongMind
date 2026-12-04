@@ -75,7 +75,7 @@ test.describe('F18 — Boundary & Security: WebMCP Shim & Learn-on-Ask System', 
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false, agentPageToolsEnabled: true }
+        safety: { agentMode: 'auto', agentPageToolsEnabled: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/webmcp'), { waitUntil: 'load' });
@@ -115,7 +115,7 @@ test.describe('F18 — Boundary & Security: WebMCP Shim & Learn-on-Ask System', 
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: true, agentPageToolsEnabled: true }
+        safety: { agentMode: 'ask', agentPageToolsEnabled: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/webmcp'), { waitUntil: 'load' });
@@ -159,7 +159,7 @@ test.describe('F18 — Boundary & Security: WebMCP Shim & Learn-on-Ask System', 
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false, agentPageToolsEnabled: true }
+        safety: { agentMode: 'auto', agentPageToolsEnabled: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/webmcp'), { waitUntil: 'load' });
@@ -473,7 +473,7 @@ test.describe('F18 — Boundary & Security: WebMCP Shim & Learn-on-Ask System', 
     try {
       await requireUserScriptsEnabled(harness);
       await seedConfiguredAgent(harness, suite, {
-        safety: { agentConfirmBeforeWrites: false, agentPageToolsEnabled: true, browserScriptsEnabled: true }
+        safety: { agentMode: 'auto', agentPageToolsEnabled: true, browserScriptsEnabled: true }
       });
 
       const tab = await harness.openTargetTab(suite.web.url('/community/thread-101'), { waitUntil: 'load' });

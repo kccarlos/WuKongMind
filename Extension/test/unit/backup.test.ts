@@ -44,7 +44,7 @@ describe('JSON Backup export & import', () => {
 
   async function seedSource(): Promise<void> {
     await source.configStore.updateGeneral({ locale: 'zh-TW', theme: 'dark', developerMode: true, termsVersionAccepted: 1 });
-    await source.configStore.updateSafety({ agentConfirmBeforeWrites: true, browserAgentMaxSteps: 40 });
+    await source.configStore.updateSafety({ agentMode: 'ask', browserAgentMaxSteps: 40 });
     await source.configStore.flushSync();
     await source.configStore.setProviderSecret('openai', { apiKey: 'sk-super-secret-source' });
     await source.configStore.setProviderConsent('openai', 'allowed', '2026-12-01T00:00:00.000Z');
@@ -856,7 +856,7 @@ describe('JSON Backup export & import', () => {
     await importBackup({ configStore: target.configStore, db: target.db }, parsed, { mode: 'replace' });
     const loaded = await target.configStore.loadConfig();
     expect(loaded.general).toMatchObject({ locale: 'zh-TW', theme: 'dark', developerMode: true });
-    expect(loaded.safety).toMatchObject({ agentConfirmBeforeWrites: true, browserAgentMaxSteps: 40 });
+    expect(loaded.safety).toMatchObject({ agentMode: 'ask', browserAgentMaxSteps: 40 });
 
     // Conflicting version alias or non-object general/safety aliases MUST be rejected without mutating target
     const badVersion = { ...parsed, version: 99 };
@@ -875,5 +875,31 @@ describe('JSON Backup export & import', () => {
     );
     expect(validateBackupPayload(pollutedAlias).valid).toBe(true);
     expect(({} as Record<string, unknown>).pollutedAlias).toBeUndefined();
+  });
+
+  it('imports a legacy safety section (Confirm before writes) as a mode in replace and merge, without the old key', async () => {
+    const legacy = (safety: Record<string, unknown>) => ({
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      exportedAt: '2026-12-01T00:00:00Z',
+      sync: { wk_sync_safety: safety },
+      stores: {}
+    });
+    const deps = { configStore: target.configStore, db: target.db };
+
+    await importBackup(deps, legacy({ agentConfirmBeforeWrites: false, browserAgentMaxSteps: 41 }), { mode: 'replace' });
+    let loaded = await target.configStore.loadConfig();
+    expect(loaded.safety).toMatchObject({ agentMode: 'auto', browserAgentMaxSteps: 41 });
+    expect(loaded.safety).not.toHaveProperty('agentConfirmBeforeWrites');
+
+    await importBackup(deps, legacy({ agentConfirmBeforeWrites: true }), { mode: 'merge' });
+    loaded = await target.configStore.loadConfig();
+    expect(loaded.safety.agentMode).toBe('ask');
+    expect(loaded.safety).not.toHaveProperty('agentConfirmBeforeWrites');
+
+    await importBackup(deps, legacy({ agentConfirmBeforeWrites: false }), { mode: 'merge' });
+    expect((await target.configStore.loadConfig()).safety.agentMode).toBe('auto');
+
+    await importBackup(deps, legacy({ agentMode: 'AUTO', agentConfirmBeforeWrites: false }), { mode: 'replace' });
+    expect((await target.configStore.loadConfig()).safety.agentMode).toBe('ask');
   });
 });

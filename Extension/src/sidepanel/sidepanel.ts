@@ -34,6 +34,7 @@ import type {
   AgentTaskStepRecord,
   ConfirmationRequest,
   ConversationRecord,
+  NextStep,
   PageContext,
   SavedAnswerRecord,
   StoredTaskRecord
@@ -575,6 +576,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     const frag = doc.createDocumentFragment();
     const devMode = isDevMode();
 
+    const latestTaskTurn = turns.findLast(item => item.kind === 'task');
     for (const turn of turns) {
       if (turn.kind === 'user') {
         const bubble = doc.createElement('div');
@@ -757,7 +759,14 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                 },
                 onReport: target => reportDialog.open(target),
                 onInspectWire: devMode && hasWireExchanges ? () => wireModal.open(task.wireExchanges ?? []) : undefined,
-                onExportTask: devMode && hasWireExchanges ? () => taskExportDialog.open(task.id) : undefined
+                onExportTask: devMode && hasWireExchanges ? () => taskExportDialog.open(task.id) : undefined,
+                ...(turn === latestTaskTurn && !isWorking && task.summary.nextSteps?.length
+                  ? {
+                      nextSteps: task.summary.nextSteps,
+                      onNextStep: (step: NextStep) =>
+                        step.label.endsWith('…') ? composer.setValue(step.prompt, { focus: true }) : void submitTaskPrompt(step.prompt)
+                    }
+                  : {})
               },
               doc
             );

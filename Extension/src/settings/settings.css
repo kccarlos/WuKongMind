@@ -214,6 +214,10 @@
     min-inline-size: 0;
   }
 
+  .wk-switch-row > .wk-select {
+    inline-size: auto;
+  }
+
   .wk-switch-row:last-child {
     border-block-end: none;
   }

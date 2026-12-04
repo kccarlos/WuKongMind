@@ -437,6 +437,59 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
+// Gold edge: tabs the agent is working on. The edge lives in the page, so it is removed around screenshots and
+// redrawn after a navigation (a new document starts without it). shortcut: only the run's target tab is marked,
+// tabs the agent opens or switches to via tools are not; upgrade when the run card lists its tabs (design section C).
+const goldEdgeTabs = new Set<number>();
+
+async function sendGoldEdge(tabId: number, visible: boolean, chromeApi?: ChromeToolsApi): Promise<void> {
+  try {
+    await sendPageBridgeMessage(tabId, { action: 'pageBridge.goldEdge', payload: { visible } }, chromeApi);
+  } catch {
+    // Restricted pages, closed tabs and missing host access just go without the edge.
+  }
+}
+
+const redrawGoldEdgeAfterLoad = (tabId: number, changeInfo: { status?: string }): void => {
+  if (changeInfo.status === 'complete' && goldEdgeTabs.has(tabId)) {
+    void sendGoldEdge(tabId, true);
+  }
+};
+
+export async function setGoldEdge(tabId: number, on: boolean, chromeApi?: ChromeToolsApi): Promise<void> {
+  const onUpdated = resolveChromeToolsApi(chromeApi)?.tabs?.onUpdated;
+  if (on) {
+    goldEdgeTabs.add(tabId);
+    onUpdated?.addListener(redrawGoldEdgeAfterLoad);
+  } else {
+    if (!goldEdgeTabs.delete(tabId)) {
+      return;
+    }
+    if (goldEdgeTabs.size === 0) {
+      onUpdated?.removeListener(redrawGoldEdgeAfterLoad);
+    }
+  }
+  await sendGoldEdge(tabId, on, chromeApi);
+}
+
+export async function withGoldEdgeHidden<T>(
+  tabId: number | undefined,
+  chromeApi: ChromeToolsApi | undefined,
+  capture: () => Promise<T> | undefined
+): Promise<T | undefined> {
+  if (tabId === undefined || !goldEdgeTabs.has(tabId)) {
+    return capture();
+  }
+  await sendGoldEdge(tabId, false, chromeApi);
+  try {
+    return await capture();
+  } finally {
+    if (goldEdgeTabs.has(tabId)) {
+      await sendGoldEdge(tabId, true, chromeApi);
+    }
+  }
+}
+
 export async function captureTabVisibleImage(tabId: number, chromeApi?: ChromeToolsApi): Promise<AgentImage | null> {
   const api = resolveChromeToolsApi(chromeApi);
   if (!api?.tabs?.get || !api.tabs.captureVisibleTab) {
@@ -447,7 +500,9 @@ export async function captureTabVisibleImage(tabId: number, chromeApi?: ChromeTo
     if (!tab.active || isRestrictedBrowserUrl(tab.url)) {
       return null;
     }
-    const dataUrl = await api.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 80 });
+    const dataUrl = await withGoldEdgeHidden(tabId, api, () =>
+      api.tabs?.captureVisibleTab?.(tab.windowId, { format: 'jpeg', quality: 80 })
+    );
     if (typeof dataUrl !== 'string' || !dataUrl.trim()) {
       return null;
     }

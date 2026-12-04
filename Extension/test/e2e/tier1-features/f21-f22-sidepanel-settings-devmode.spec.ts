@@ -101,7 +101,7 @@ test.describe('F21 — "Just Ask" Side Panel, Suggestion Row, This page & Histor
       await expect(goldRingLocator(sp, 'unavailable')).toBeVisible({ timeout: 10_000 });
 
       // Phase B: idle -> working -> needsYou -> done
-      await seedConfiguredAgent(harness, suite, { safety: { agentConfirmBeforeWrites: true } });
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'ask' } });
       await sp.reload({ waitUntil: 'domcontentloaded' });
       await expect(goldRingLocator(sp, 'idle')).toBeVisible({ timeout: 10_000 });
 
@@ -809,16 +809,16 @@ test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer 
       const settings = await harness.openSettings();
       const ui = settingsLocators(settings);
 
-      await expect(ui.toggleConfirmWrites).toBeChecked();
-      await ui.toggleConfirmWrites.uncheck();
+      await expect(ui.selectAgentMode).toHaveValue('ask');
+      await ui.selectAgentMode.selectOption('auto');
       await ui.saveSettingsBtn.click();
 
       await expect
         .poll(async () => {
           const sync = await harness.readStorage('sync', 'wk_sync_safety');
-          return (sync.wk_sync_safety as { agentConfirmBeforeWrites?: boolean } | undefined)?.agentConfirmBeforeWrites;
+          return (sync.wk_sync_safety as { agentMode?: string } | undefined)?.agentMode;
         })
-        .toBe(false);
+        .toBe('auto');
 
       const downloadPromise = settings.waitForEvent('download');
       await ui.exportJsonBtn.click();
@@ -830,25 +830,21 @@ test.describe('F22 — Settings (Standalone + Embedded), Onboarding & Developer 
       }
 
       expect(text).not.toContain('sk-mock-openai-key');
-      const parsed = JSON.parse(text) as { safety?: { agentConfirmBeforeWrites?: boolean } };
-      expect(parsed.safety?.agentConfirmBeforeWrites).toBe(false);
+      const parsed = JSON.parse(text) as { safety?: { agentMode?: string } };
+      expect(parsed.safety?.agentMode).toBe('auto');
 
-      await ui.toggleConfirmWrites.check();
+      await ui.selectAgentMode.selectOption('ask');
       await ui.saveSettingsBtn.click();
-      await expect(ui.toggleConfirmWrites).toBeChecked();
+      await expect(ui.selectAgentMode).toHaveValue('ask');
 
       await ui.importJsonInput.setInputFiles(exportedPath);
       await expect
         .poll(async () => {
-          const cfg = await harness.sendMessage<SwResponse<{ safety: { agentConfirmBeforeWrites: boolean } }>>(
-            'getConfig',
-            undefined,
-            settings
-          );
-          return cfg.data?.safety.agentConfirmBeforeWrites;
+          const cfg = await harness.sendMessage<SwResponse<{ safety: { agentMode: string } }>>('getConfig', undefined, settings);
+          return cfg.data?.safety.agentMode;
         })
-        .toBe(false);
-      await expect(ui.toggleConfirmWrites).not.toBeChecked();
+        .toBe('auto');
+      await expect(ui.selectAgentMode).toHaveValue('auto');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

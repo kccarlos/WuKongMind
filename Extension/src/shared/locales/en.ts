@@ -358,7 +358,9 @@ export const en = {
   'settings.providers.saved': 'Settings saved.',
 
   // Settings — Safety & Privacy
-  'settings.safety.confirmBeforeWrites': 'Confirm before writes',
+  'settings.safety.agentMode': 'When the agent would change something',
+  'settings.safety.agentModeAsk': 'Ask before changes',
+  'settings.safety.agentModeAuto': 'Act on its own',
   'settings.safety.saveScriptsWithoutAsking': 'Save scripts without asking',
   'settings.safety.shareCookieValues': 'Give cookie values to the model',
   'settings.safety.pageToolsEnabled': 'Enable page tools',
@@ -446,6 +448,7 @@ export const en = {
   'settings.appearance.themeLight': 'Light',
   'settings.appearance.themeDark': 'Dark',
   'settings.appearance.readingLanguage': 'Reading language',
+  'settings.appearance.goldEdge': 'Mark the tab the agent is working on with a gold edge',
   'settings.appearance.systemPrompt': 'Custom instructions',
 
   // Settings — Developer Mode

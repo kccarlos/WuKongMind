@@ -301,7 +301,7 @@ async function createHarness(
     },
     config,
     limits: {
-      agentConfirmBeforeWrites: options.confirmBeforeWrites ?? true,
+      agentMode: (options.confirmBeforeWrites ?? true) ? 'ask' : 'auto',
       agentSaveScriptsWithoutAsking: false,
       agentShareCookieValues: false,
       agentPageToolsEnabled: true,

@@ -43,6 +43,7 @@ import type { AlarmsApiLike, JobRunHelpers, TransitionOptions } from './job-queu
 import { JobQueue } from './job-queue';
 import { broadcast as defaultBroadcast } from './message-router';
 import type { TaskContentSource } from './task-content-sources';
+import { setGoldEdge } from './tools/page-bridge-client';
 import type { ToolConfirmationInput, ToolRegistry } from './tool-registry';
 
 export const PERSIST_THROTTLE_MS = 1_000;
@@ -221,7 +222,7 @@ function snapshotLimits(config: ExtensionConfig): TaskLimitsSnapshot {
     agentReadLimit: config.safety.agentReadLimit,
     forumContextLimit: config.safety.forumContextLimit,
     summaryBatchLimit: config.safety.summaryBatchLimit,
-    agentConfirmBeforeWrites: config.safety.agentConfirmBeforeWrites,
+    agentMode: config.safety.agentMode,
     agentSaveScriptsWithoutAsking: config.safety.agentSaveScriptsWithoutAsking,
     agentShareCookieValues: config.safety.agentShareCookieValues,
     agentPageToolsEnabled: config.safety.agentPageToolsEnabled,
@@ -2460,6 +2461,9 @@ export class TaskService {
           }
         });
 
+      if (config.general.agentGoldEdge && task.tabId !== undefined) {
+        await setGoldEdge(task.tabId, true);
+      }
       const result = await runAgentLoop({
         taskId: task.id,
         conversationId: task.conversationId,
@@ -2649,6 +2653,9 @@ export class TaskService {
         ...(safeError ? { error: safeError } : {})
       };
     } finally {
+      if (task.tabId !== undefined) {
+        await setGoldEdge(task.tabId, false);
+      }
       this.runtimePayloads.delete(task.id);
       this.runningExecutions.delete(task.id);
       executionDeferred.resolve();

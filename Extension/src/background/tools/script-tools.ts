@@ -234,6 +234,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
     group: 'scripts',
     surface: 'text',
     definition: requireBuiltInDefinition('script_save'),
+    ownsWriteConfirmation: true,
     maxArgumentBytes: SCRIPT_TOOL_MAX_ARG_BYTES,
     isVisible: ctx => ctx.browserScriptsEnabled,
     async execute(args, ctx): Promise<ToolHandlerOutput> {
@@ -327,7 +328,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
         }
 
         let desiredEnabled = true;
-        if (!ctx.limits.agentSaveScriptsWithoutAsking) {
+        if (ctx.writeDecision !== 'go') {
           const decision = await askScriptApproval(
             deps,
             {
@@ -582,6 +583,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
     group: 'scripts',
     surface: 'text',
     definition: requireBuiltInDefinition('script_update'),
+    ownsWriteConfirmation: true,
     maxArgumentBytes: SCRIPT_TOOL_MAX_ARG_BYTES,
     isVisible: ctx => ctx.browserScriptsEnabled,
     async execute(args, ctx): Promise<ToolHandlerOutput> {
@@ -714,9 +716,9 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
           }
         }
 
-        // Script approval gate when !agentSaveScriptsWithoutAsking AND update touches code/rules/permissions/re-enables
+        // Script approval gate (Save scripts without asking is off) when the update touches code/rules/permissions/re-enables
         let desiredEnabled = candidate.enabled;
-        if (!ctx.limits.agentSaveScriptsWithoutAsking && scriptManager.scriptUpdateRequiresApproval(existing, candidate)) {
+        if (ctx.writeDecision !== 'go' && scriptManager.scriptUpdateRequiresApproval(existing, candidate)) {
           const decision = await askScriptApproval(
             deps,
             {
@@ -887,6 +889,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
     group: 'scripts',
     surface: 'text',
     definition: requireBuiltInDefinition('script_delete'),
+    ownsWriteConfirmation: true,
     isVisible: ctx => ctx.browserScriptsEnabled,
     async execute(args, ctx): Promise<ToolHandlerOutput> {
       try {
@@ -900,7 +903,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
           };
         }
 
-        if (ctx.limits.agentConfirmBeforeWrites) {
+        if (ctx.writeDecision !== 'go') {
           const confirmed = await ctx.askConfirmation({
             kind: 'write',
             toolName: 'script_delete',
