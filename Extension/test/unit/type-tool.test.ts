@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type ToolConfirmationInput, type ToolExecutionContext, ToolRegistry } from '@/background/tool-registry';
 import { type ChromeToolsApi, createInPageToolGroup } from '@/background/tools';
-import { classifyToolAction } from '@/shared/tools/action-class';
+import { classifyToolAction, yourStepOf } from '@/shared/tools/action-class';
 import type { AgentMode, SiteRule } from '@/shared/types';
 
 const PAGE_URL = 'https://shop.example.com/products';
@@ -278,5 +278,46 @@ describe('type classification on look-alike text', () => {
     // р and а below are Cyrillic.
     const target = 'input text p1 Раssword';
     expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
+  });
+});
+
+// A form posting to a sign-in or verification path holds a password or a code whatever the field is called; a generic
+// path that merely contains a sensitive word (/account/search) does not.
+describe('type classification on the form’s destination', () => {
+  it.each([
+    'https://bank.example.com/pin/verify',
+    'https://bank.example.com/otp',
+    'https://bank.example.com/auth/2fa?step=1',
+    'https://bank.example.com/mfa/challenge',
+    'https://bank.example.com/verify',
+    'https://shop.example.com/login',
+    'https://shop.example.com/sign-in#form',
+    '/session/signin'
+  ])('a field in a form posting to %s is the user’s step', action => {
+    const target = `input text f ${action}`;
+    expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
+  });
+
+  it.each([
+    ['input text code https://bank.example.com/2fa/verify', 'code'],
+    ['input text value https://bank.example.com/pin/verify', 'private'],
+    ['input text code https://bank.example.com/otp/verify', 'code'],
+    ['input text Password/PIN', 'password'],
+    ['input text CVV/CVC', 'payment'],
+    ['input text PIN/Passcode', 'private']
+  ])('the review probe %s stays the user’s step (%s), with and without submit', (target, kind) => {
+    for (const submit of [false, true]) {
+      expect(yourStepOf('type', { ref: 1, text: 'x', submit }, { pageUrl: 'https://shop.example/', target })).toBe(kind);
+    }
+  });
+
+  it.each([
+    'https://shop.example.com/account/search',
+    'https://shop.example.com/pinned/notes',
+    'https://shop.example.com/verifyd/x',
+    'https://shop.example.com/products/otpauth-guide'
+  ])('a field in a form posting to %s stays a write', action => {
+    const target = `input search q Search ${action}`;
+    expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('write');
   });
 });

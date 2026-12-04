@@ -503,6 +503,7 @@ describe('type with submit judges the field, its form and the submitter, whole',
   });
 
   it.each([
+    ['an unlabelled field in a form posting to /pin/verify', '<form action="/pin/verify"><input id="f" name="v"></form>'],
     ['a password field under /account/search', '<form action="/account/search"><input id="f" name="p" type="password"></form>'],
     ['a card field under /account/search', '<form action="/account/search"><input id="f" name="n" autocomplete="cc-number"></form>'],
     ['an unlabelled six-digit code field only the bridge recognises', '<input id="f" type="tel" maxlength="6">']
