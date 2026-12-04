@@ -126,6 +126,13 @@ const SENDS = [
   '/\'/.test(""); with (document.querySelector("form")) requestSubmit(); /\'/.test("")',
   'if (/\'/.test("")) with (document.querySelector("form")) requestSubmit(/\'/)',
   '/* x */with (form) requestSubmit()',
+  // Other line terminators and comments around `with` still start a statement.
+  'a = 1\rwith (form) requestSubmit()',
+  'a = 1\u2028with (form) requestSubmit()',
+  'a = 1\u2029with (form) requestSubmit()',
+  'with/**/(form) requestSubmit()',
+  'with//x\n(form) requestSubmit()',
+  ';/**/with (form) requestSubmit()',
   'function s() {} with ({ "s": "document.forms[0].requestSub" + "mit()" }) setTimeout(s)',
   // biome-ignore lint/suspicious/noTemplateCurlyInString: run_js source text, not a template here.
   'function s() {} const t = `${(s = "document.forms[0].requestSub" + "mit()")}`; setTimeout(s)'

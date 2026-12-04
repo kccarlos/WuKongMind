@@ -133,8 +133,9 @@ const SEND_APIS = [
   /\bset(Timeout|Interval|Immediate)\s*\(\s*["'`]/,
   /\bString\s*\.\s*(fromCharCode|fromCodePoint)\b/,
   // `with` makes any bare name a property the text does not show. Matched on the raw text where only a statement can
-  // start (after ; { } ) : a newline, a comment, else or do), so a desync cannot hide it and `'.with (x)'` stays a read.
-  /(^|[;{}):\n/]|\belse|\bdo)\s*with\s*\(/
+  // start (after ; { } ) : a line terminator, a comment, else or do), with spaces or comments before its `(`, so a
+  // desync cannot hide it and `'.with (x)'` stays a read.
+  /(^|[;{}):\n\r\u2028\u2029/]|\belse|\bdo)\s*with(\s|\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*)*\(/
 ];
 
 // A computed key built with +, matched on the code with string contents blanked so CSS selectors such as
