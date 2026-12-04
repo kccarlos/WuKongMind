@@ -1344,8 +1344,14 @@ function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, la
   return parentCursor !== 'pointer' && !(layout && isCoveredAtCentre(el, doc));
 }
 
-// A label's words: its text without the fields inside it, the field itself or a private host's text; bounded.
+// A label's words: its shown text without the fields inside it, the field itself, editor or private host text; bounded.
 function labelWords(root: Element, field: Element): string {
+  const win = root.ownerDocument.defaultView;
+  const layout = hasRealLayout(root.ownerDocument);
+  const empty = (el: Element): boolean => {
+    const rect = layout ? el.getBoundingClientRect() : null;
+    return rect !== null && rect.width === 0 && rect.height === 0;
+  };
   const chunks: string[] = [];
   let size = 0;
   let visits = 0;
@@ -1361,7 +1367,7 @@ function labelWords(root: Element, field: Element): string {
     }
     const el = node as Element;
     const skipped = el === field || LABEL_SKIPPED_TAGS.has(el.tagName) || IGNORED_CONTENT_TAGS.has(el.tagName);
-    if (node.nodeType === 1 && !skipped && !isSensitiveField(el)) {
+    if (node.nodeType === 1 && !skipped && !isEditableHost(el) && !isHiddenBySelf(el, win) && !empty(el)) {
       for (const child of Array.from(el.childNodes)) walk(child);
     }
   };
@@ -1398,6 +1404,12 @@ function optionOwner(el: Element, win: Window | null): Element | null {
   return shown ? popup : null;
 }
 
+// Saved cards, account emails and addresses sit in plain selects: digit runs of 4 or more (but a lone year) and email
+// addresses are masked in option text and values.
+function maskPersonal(text: string): string {
+  return /^(19|20)\d\d$/.test(text.trim()) ? text : text.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '…@…').replace(/\d{4,}/g, '••••');
+}
+
 // The first options of a select, listbox or open combobox as "text" (value when it differs), then how many more.
 // Nothing for a private choice, judged as select_option and type judge it.
 function describeOptions(el: Element): string {
@@ -1420,8 +1432,8 @@ function describeOptions(el: Element): string {
     if (items.length >= READ_OPTION_LIMIT) {
       more += 1;
     } else if (getComputedStyleSafe(option, win)?.display !== 'none') {
-      const text = optionText(option);
-      const value = native ? (option as HTMLOptionElement).value : '';
+      const text = maskPersonal(optionText(option));
+      const value = maskPersonal(native ? (option as HTMLOptionElement).value : '');
       const shownValue = value && loose(value) !== loose(text) ? ` (${cutValue(value, INTERACTIVE_ATTR_LIMIT)})` : '';
       items.push(`"${cutValue(text, READ_OPTION_TEXT_LIMIT)}"${shownValue}`);
     }
@@ -1444,18 +1456,20 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   for (const name of INTERACTIVE_ATTRS) {
     add(name, el.getAttribute(name));
   }
-  if (interactive) {
-    add('label', fieldLabel(el), LABEL_LIMIT);
-  }
   const field = el as HTMLInputElement;
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
   const sensitive = isSensitiveField(el);
   const raw = isField || !interactive ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
+  // Only a field, or an element with no text of its own, is named by a label: a button shows what it says.
+  const named = isField || isEditableHost(el) || /^(textbox|searchbox|combobox|listbox)$/.test(el.getAttribute('role') ?? '');
+  if (interactive && (named || !raw.trim())) {
+    add('label', fieldLabel(el), LABEL_LIMIT);
+  }
   if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && el.textContent?.trim())) {
     if (sensitive) {
       parts.push('value=[masked]');
     } else {
-      add('value', field.value);
+      add('value', tag === 'select' ? maskPersonal(field.value) : field.value);
     }
   }
   for (const flag of ['checked', 'selected', 'disabled'] as const) {
@@ -2418,7 +2432,7 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   const matched = tier < 0 ? [] : shown.filter(tiers[tier] as (o: Element) => boolean);
   // The requested text is never echoed: it would reach the summary, the step record and the export.
   if (matched.length === 0) {
-    const texts = shown.map(o => JSON.stringify(cutValue(optionText(o), INTERACTIVE_TEXT_LIMIT)));
+    const texts = shown.map(o => JSON.stringify(cutValue(maskPersonal(optionText(o)), INTERACTIVE_TEXT_LIMIT)));
     const more = texts.length > OPTION_LIST_LIMIT ? `, and ${texts.length - OPTION_LIST_LIMIT} more` : '';
     const listed = `${texts.slice(0, OPTION_LIST_LIMIT).join(', ') || 'none'}${more}`;
     throw new PageBridgeError('UNKNOWN_OPTION', `Selection not sent: no option matches. Options: ${listed}. Nothing was selected.`);
