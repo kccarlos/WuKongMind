@@ -1,7 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { SENSITIVE_FIELD_PATTERNS } from '../shared/tools/action-class';
+import { isSensitiveFieldText } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -28,12 +28,6 @@ export const DEFAULT_TEXT_MAX_CHARS = 20_000;
 export const DEFAULT_HTML_MAX_CHARS = 20_000;
 // Token budget for interactive reads: about 2k tokens, roughly 150 to 250 element lines.
 export const DEFAULT_INTERACTIVE_MAX_CHARS = 8_000;
-const READ_PAGE_DEFAULT_MAX: Readonly<Record<ReadPageMode, number>> = {
-  structure: DEFAULT_STRUCTURE_MAX_CHARS,
-  text: DEFAULT_TEXT_MAX_CHARS,
-  html: DEFAULT_HTML_MAX_CHARS,
-  interactive: DEFAULT_INTERACTIVE_MAX_CHARS
-};
 export const DEFAULT_WAIT_TIMEOUT_MS = 5_000;
 export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
@@ -187,8 +181,14 @@ const CONTROL_ROLES = new Set([
 const URL_BEARING_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'xlink:href', 'poster', 'cite', 'data', 'background']);
 const FEED_MIME_TYPES = new Set(['application/rss+xml', 'application/atom+xml', 'application/feed+json', 'application/json', 'text/xml']);
 
+// Also drops zero-width characters and turns control characters into spaces, so page text cannot hide words.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
+const SPACES_AND_CONTROLS = /[\s\u0000-\u001f\u007f-\u009f]+/g;
 function collapseSpaces(value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(SPACES_AND_CONTROLS, ' ')
+    .trim();
 }
 
 function getComputedStyleSafe(el: Element, win: Window | null): CSSStyleDeclaration | null {
@@ -238,13 +238,14 @@ function isInsideClosedDetails(el: Element): boolean {
   return el.tagName !== 'SUMMARY';
 }
 
+// Walks the composed tree: from the top of a shadow root on to its host.
 function hasHiddenAncestorOrSelf(el: Element, win: Window | null): boolean {
   let current: Element | null = el;
   while (current) {
     if (IGNORED_CONTENT_TAGS.has(current.tagName) || isHiddenBySelf(current, win) || isInsideClosedDetails(current)) {
       return true;
     }
-    current = current.parentElement;
+    current = current.parentElement ?? (current.parentNode as ShadowRoot | null)?.host ?? null;
   }
   return false;
 }
@@ -427,18 +428,31 @@ function getDirectText(el: Element): string {
   return parts.join(' ').trim();
 }
 
+function isEditableHost(el: Element): boolean {
+  const editable = el.getAttribute('contenteditable');
+  return editable !== null && editable !== 'false';
+}
+
+// A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, or a
+// short numeric code field (3, 4 or 6 digits).
 function isSensitiveField(el: Element): boolean {
+  if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !isEditableHost(el)) {
+    return false;
+  }
   const field = el as HTMLInputElement;
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
   const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
-  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder'].map(name => el.getAttribute(name) ?? '');
-  const text = [field.type, ...attrs, ...labels].join(' ');
-  return SENSITIVE_FIELD_PATTERNS.some(pattern => pattern.test(text));
+  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+  const labelledBy = ids.map(id => el.ownerDocument.getElementById(id)?.textContent ?? '');
+  const shortCode = el.getAttribute('inputmode') === 'numeric' && [3, 4, 6].includes(field.maxLength);
+  return shortCode || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '));
 }
 
 function describeControl(el: Element): string {
   const attrs: string[] = [];
   const tag = el.tagName;
   const role = el.getAttribute('role')?.trim();
+  const sensitive = isSensitiveField(el);
 
   if (tag === 'INPUT') {
     const inputEl = el as HTMLInputElement;
@@ -454,7 +468,7 @@ function describeControl(el: Element): string {
       attrs.push('checked');
     }
     const rawVal = inputEl.value ?? el.getAttribute('value') ?? '';
-    if (isSensitiveField(el)) {
+    if (sensitive) {
       if (rawVal.length > 0) {
         attrs.push('value=[masked]');
       }
@@ -471,7 +485,7 @@ function describeControl(el: Element): string {
       attrs.push('required');
     }
     if (ta.value) {
-      attrs.push(isSensitiveField(el) ? 'value=[masked]' : `value="${collapseSpaces(ta.value).slice(0, 80)}"`);
+      attrs.push(sensitive ? 'value=[masked]' : `value="${collapseSpaces(ta.value).slice(0, 80)}"`);
     }
   } else if (tag === 'SELECT') {
     const sel = el as HTMLSelectElement;
@@ -480,7 +494,7 @@ function describeControl(el: Element): string {
       attrs.push('disabled');
     }
     if (sel.value) {
-      attrs.push(`value="${collapseSpaces(sel.value).slice(0, 80)}"`);
+      attrs.push(sensitive ? 'value=[masked]' : `value="${collapseSpaces(sel.value).slice(0, 80)}"`);
     }
   } else if (tag === 'BUTTON') {
     const btn = el as HTMLButtonElement;
@@ -499,6 +513,9 @@ function describeControl(el: Element): string {
   if (el.getAttribute('aria-checked') === 'true' && !attrs.includes('checked')) {
     attrs.push('checked');
   }
+  if (sensitive && isEditableHost(el) && el.textContent?.trim()) {
+    attrs.push('value=[masked]');
+  }
 
   const label = collapseSpaces(
     el.getAttribute('aria-label')
@@ -509,7 +526,7 @@ function describeControl(el: Element): string {
           ? (el as HTMLInputElement).value
           : ''
         : '')
-      || el.textContent
+      || (sensitive ? '' : el.textContent)
       || ''
   ).slice(0, 120);
 
@@ -598,7 +615,7 @@ function buildStructureSummary(
       nextDepth = depth + 1;
     }
 
-    const directText = getDirectText(el);
+    const directText = isSensitiveField(el) ? '' : getDirectText(el);
     if (directText) {
       const textIndent = '  '.repeat(Math.min(nextDepth, 8));
       lines.push(`${textIndent}[text ${sel}] ${directText.slice(0, 240)}`);
@@ -771,10 +788,11 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
   const mode: ReadPageMode = request.mode ?? 'structure';
-  if (!Object.hasOwn(READ_PAGE_DEFAULT_MAX, mode)) {
+  if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
   }
-  const defaultMax = READ_PAGE_DEFAULT_MAX[mode];
+
+  const defaultMax = mode === 'structure' ? DEFAULT_STRUCTURE_MAX_CHARS : mode === 'text' ? DEFAULT_TEXT_MAX_CHARS : DEFAULT_HTML_MAX_CHARS;
   const rawMaxChars = typeof request.maxChars === 'number' && Number.isFinite(request.maxChars) ? request.maxChars : defaultMax;
   const maxChars = Math.max(1, Math.floor(rawMaxChars));
 
@@ -830,7 +848,8 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
   }
 
   if (mode === 'interactive') {
-    const built = buildInteractiveRead(doc, root, maxChars, Boolean(selector));
+    const budget = request.maxChars === undefined ? DEFAULT_INTERACTIVE_MAX_CHARS : maxChars;
+    const built = buildInteractiveRead(doc, root, budget, Boolean(selector));
     return { url, title, lang, mode, ...built, linksCount, snapshot, refScope: getDocState(doc).refScope };
   }
 
@@ -874,20 +893,7 @@ const INTERACTIVE_TAGS = new Set(['BUTTON', 'SELECT', 'TEXTAREA', 'SUMMARY']);
 const INTERACTIVE_ROLES = new Set([...CONTROL_ROLES, 'link', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem']);
 // Order matters: a label-like value (LABEL_ATTRS) repeating an earlier value is dropped.
 const LABEL_ATTRS = new Set(['aria-label', 'placeholder', 'title', 'alt']);
-const INTERACTIVE_ATTRS = [
-  'id',
-  'type',
-  'name',
-  'role',
-  'aria-label',
-  'placeholder',
-  'title',
-  'alt',
-  'href',
-  'aria-expanded',
-  'aria-checked',
-  'aria-selected'
-];
+const INTERACTIVE_ATTRS = 'id type name role aria-label placeholder title alt href aria-expanded aria-checked aria-selected'.split(' ');
 const INTERACTIVE_ATTR_LIMIT = 20;
 const INTERACTIVE_TEXT_LIMIT = 60;
 
@@ -902,6 +908,12 @@ function cutValue(value: string, limit: number): string {
 function hasRealLayout(doc: Document): boolean {
   const rect = doc.body?.getBoundingClientRect?.();
   return Boolean(rect && (rect.width > 0 || rect.height > 0));
+}
+
+// False for empty boxes, 1px decoys and boxes placed off the page's left or top edge (call only with real layout).
+function isBoxed(el: Element, win: Window | null): boolean {
+  const rect = el.getBoundingClientRect();
+  return rect.width > 1 && rect.height > 1 && rect.right + (win?.scrollX ?? 0) > 0 && rect.bottom + (win?.scrollY ?? 0) > 0;
 }
 
 // Top-layer hit test for cursor-only candidates: the centre must hit the element or a descendant when it is on screen.
@@ -927,15 +939,8 @@ function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, la
     return el.hasAttribute('href');
   }
   const role = el.getAttribute('role')?.trim().toLowerCase() ?? '';
-  const editable = el.getAttribute('contenteditable');
   const tabIndex = Number.parseInt(el.getAttribute('tabindex') ?? '', 10);
-  if (
-    INTERACTIVE_TAGS.has(tag)
-    || INTERACTIVE_ROLES.has(role)
-    || el.hasAttribute('onclick')
-    || (editable !== null && editable !== 'false')
-    || tabIndex >= 0
-  ) {
+  if (INTERACTIVE_TAGS.has(tag) || INTERACTIVE_ROLES.has(role) || el.hasAttribute('onclick') || isEditableHost(el) || tabIndex >= 0) {
     return true;
   }
   if (style?.cursor !== 'pointer') {
@@ -947,7 +952,8 @@ function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, la
 }
 
 function describeInteractive(el: Element, scroll: string, interactive: boolean): string {
-  const tag = el.tagName.toLowerCase();
+  const tagName = el.tagName.toLowerCase();
+  const tag = /^[a-z][a-z0-9-]*$/.test(tagName) ? tagName : 'el';
   const parts: string[] = [tag];
   const seen = new Set<string>();
   const add = (name: string, raw: string | null | undefined): void => {
@@ -962,8 +968,10 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   }
   const field = el as HTMLInputElement;
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
-  if (isField && field.value && !['checkbox', 'radio'].includes(field.type)) {
-    if (isSensitiveField(el)) {
+  const sensitive = isSensitiveField(el);
+  const raw = isField || !interactive ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
+  if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && raw.trim())) {
+    if (sensitive) {
       parts.push('value=[masked]');
     } else {
       add('value', field.value);
@@ -977,8 +985,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   if (!interactive) {
     return `<${parts.join(' ')}>${scroll}`;
   }
-  const raw = isField ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
-  const text = cutValue(raw, INTERACTIVE_TEXT_LIMIT);
+  const text = sensitive ? '' : cutValue(raw, INTERACTIVE_TEXT_LIMIT);
   return `${text ? `<${parts.join(' ')}>${text} />` : `<${parts.join(' ')} />`}${scroll}`;
 }
 
@@ -1041,9 +1048,7 @@ function buildInteractiveRead(
     let next = depth;
     if (!full) {
       const style = getComputedStyleSafe(el, win);
-      const rect = layout ? el.getBoundingClientRect() : null;
-      // Skip empty boxes, 1px decoys and boxes placed off the page's left or top edge.
-      const boxed = !rect || (rect.width > 1 && rect.height > 1 && rect.right + (win?.scrollX ?? 0) > 0 && rect.bottom + scrollY > 0);
+      const boxed = !layout || isBoxed(el, win);
       const scroll = boxed ? describeScroll(el, style) : '';
       const interactive = boxed && isInteractiveElement(el, style, layout, doc);
       if (scroll || interactive) {
@@ -1102,7 +1107,8 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
     throw staleOrUnknown('UNKNOWN_REF', ref);
   }
   const el = state.refs.get(n)?.deref();
-  if (!el || el.ownerDocument !== doc || !isElementVisible(el, doc.defaultView, doc)) {
+  const win = doc.defaultView;
+  if (!el?.isConnected || el.ownerDocument !== doc || hasHiddenAncestorOrSelf(el, win) || (hasRealLayout(doc) && !isBoxed(el, win))) {
     throw staleOrUnknown('STALE_REF', ref);
   }
   return el;

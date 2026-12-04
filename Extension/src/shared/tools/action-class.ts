@@ -57,8 +57,20 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
   ['code', /one-time-code|\botp\b|verification[-_ ]?code|\b(2fa|totp)\b|验证码|驗證碼/i],
   ['payment', /\bcc-(number|csc|exp|name|type)|card-?number|\b(cvc|cvv)\b/i]
 ];
-/** Field type, name, id, autocomplete or label text whose filled-in value must never reach the model. */
-export const SENSITIVE_FIELD_PATTERNS: readonly RegExp[] = [...STEP_FIELDS.map(([, pattern]) => pattern), /ssn|social|iban|account|\bcc-/i];
+// Words in a field's name, id, autocomplete or labels (normalised: lower case, camelCase split, `_ - space` as one space)
+// whose filled-in value must never reach the model.
+const SENSITIVE_FIELD_WORDS =
+  '(card|cc) ?(num(ber)?|no)|cc [a-z]+|cvv\\d?|cvc|csc|security ?code|expir\\w*|exp ?date|otp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd)?|pwd|pw|ssn|social|iban|account';
+const SENSITIVE_FIELD = new RegExp(`\\b(${SENSITIVE_FIELD_WORDS})\\b|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號`);
+
+export function isSensitiveFieldText(text: string): boolean {
+  return SENSITIVE_FIELD.test(
+    text
+      .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .replace(/[_\s-]+/g, ' ')
+  );
+}
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|购买|購買|结账|結帳|下单|下單/i;
 const PERMISSION_APIS =

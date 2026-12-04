@@ -143,4 +143,9 @@ describe('tool-definitions.ts deterministic M3/M4 tool schemas', () => {
     const sorted = sortToolDefinitionsDeterministically([lower, upper], CANONICAL_TOOL_ORDER);
     expect(sorted.map(d => d.name)).toEqual(['Z_custom', 'a_custom']);
   });
+
+  it("offers read_page's interactive mode through tabs action='read' too", () => {
+    const mode = getBuiltInToolDefinition('tabs')?.parameters?.find(p => p.name === 'mode');
+    expect(mode?.enumValues).toContain('interactive');
+  });
 });
