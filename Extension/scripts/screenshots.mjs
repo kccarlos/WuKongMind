@@ -47,76 +47,78 @@ const shot = async (page, state, width, scheme) => {
 const pause = ms => new Promise(r => setTimeout(r, ms));
 
 const suite = await startMockSuite();
+const articleUrl = () => suite.web.url('/article');
+
+// Each state runs in its own browser profile so no earlier conversation shows up in a later image.
+const STATES = {
+  async empty({ sp, shot }) {
+    await pause(800);
+    await shot(sp);
+  },
+  async 'page-popover'({ sp, shot }) {
+    await pause(800);
+    await sp.getByTestId('this-page-btn').click();
+    await sp.getByTestId('this-page-popover').waitFor({ state: 'visible' });
+    await pause(400);
+    await shot(sp);
+  },
+  async answer({ sp, shot }) {
+    // A read step, then an answer with a markdown link to the page, which the panel turns into a cited source.
+    suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'text' } }] });
+    suite.ai.enqueueTurn({
+      textChunks: [
+        `According to [WukongMind Mock Engineering Article](${articleUrl()}), the page is a short sample article [1]. `,
+        'It explains how the mock site is laid out, and why the test fixtures keep it small.\n\n',
+        '- The header names the page\n- The body holds two paragraphs\n- Nothing here is real data'
+      ]
+    });
+    await askInSidePanel(sp, 'Summarize this page in three points');
+    await sp.locator('[data-testid="gold-ring"][data-state="done"]').waitFor({ timeout: 25_000 }).catch(() => {});
+    await pause(1200);
+    await shot(sp);
+  },
+  async 'agent-your-step'({ sp, shot }) {
+    suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read2', name: 'read_page', arguments: { mode: 'text' } }] });
+    suite.ai.enqueueTurn({
+      toolCalls: [
+        {
+          id: 'tc-pw',
+          name: 'run_js',
+          arguments: { environment: 'isolated', code: "document.querySelector('input[type=password]').value = 'x'; return 'typed';" }
+        }
+      ]
+    });
+    suite.ai.enqueueTurn({ textChunks: ['Signed in.'] });
+    await askInSidePanel(sp, 'Sign me in to this site');
+    await sp.getByTestId('your-step-card').waitFor({ state: 'visible', timeout: 25_000 });
+    await pause(900);
+    await shot(sp);
+  }
+};
+
 try {
   for (const scheme of SCHEMES) {
-    const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
-    try {
-      const general = { theme: scheme };
-      await seedConfiguredAgent(harness, suite, { general });
-      const article = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
-      const login = await harness.openTargetTab(suite.web.url('/login'), { waitUntil: 'load' });
-
-      for (const width of WIDTHS) {
-        const viewport = { width, height: HEIGHT };
-        const open = async (tab, extra = {}) => harness.openSidePanel(tab.tabId, { theme: scheme, viewport, ...extra });
-
-        // 1. Empty / welcome, and the page card.
-        let sp = await open(article);
-        await pause(800);
-        await shot(sp, 'empty', width, scheme);
-        await sp.getByTestId('this-page-btn').click();
-        await sp.getByTestId('this-page-popover').waitFor({ state: 'visible' });
-        await pause(400);
-        await shot(sp, 'page-popover', width, scheme);
-        await sp.close();
-
-        // 2. Answer with actions (after a read step).
+    for (const width of WIDTHS) {
+      for (const state of [...Object.keys(STATES), 'settings']) {
         suite.resetAll();
-        suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'text' } }] });
-        suite.ai.enqueueTurn({
-          textChunks: [
-            'This page is a short sample article. It explains how the mock site is laid out [1], and why the test fixtures keep it small.\n\n',
-            '- The header names the page\n- The body holds two paragraphs\n- Nothing here is real data'
-          ]
-        });
-        sp = await open(article);
-        await askInSidePanel(sp, 'Summarize this page in three points');
-        await sp.getByTestId('gold-ring').and(sp.locator('[data-state="done"]')).waitFor({ timeout: 25_000 }).catch(() => {});
-        await pause(1200);
-        await shot(sp, 'answer', width, scheme);
-        await sp.close();
-
-        // 3. Agent run handed over to the user (Your turn card) on a sign-in page.
-        suite.resetAll();
-        suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read2', name: 'read_page', arguments: { mode: 'text' } }] });
-        suite.ai.enqueueTurn({
-          toolCalls: [
-            {
-              id: 'tc-pw',
-              name: 'run_js',
-              arguments: { environment: 'isolated', code: "document.querySelector('input[type=password]').value = 'x'; return 'typed';" }
-            }
-          ]
-        });
-        suite.ai.enqueueTurn({ textChunks: ['Signed in.'] });
-        await seedConfiguredAgent(harness, suite, { general, safety: { agentMode: 'ask' } });
-        sp = await open(login);
-        await askInSidePanel(sp, 'Sign me in to this site');
-        await sp.getByTestId('your-step-card').waitFor({ state: 'visible', timeout: 25_000 });
-        await pause(900);
-        await shot(sp, 'agent-your-step', width, scheme);
-        await sp.getByTestId('your-step-continue').click();
-        await pause(2500);
-        await sp.close();
-
-        // 4. Settings (embedded in the panel).
-        const settings = await harness.openSettings({ embedded: true, theme: scheme, viewport });
-        await pause(800);
-        await shot(settings, 'settings', width, scheme);
-        await settings.close();
+        const harness = await launchExtensionContext({ dismissOnboarding: true, colorScheme: scheme });
+        try {
+          await seedConfiguredAgent(harness, suite, { general: { theme: scheme }, safety: { agentMode: 'ask' } });
+          const viewport = { width, height: HEIGHT };
+          const take = page => shot(page, state, width, scheme);
+          if (state === 'settings') {
+            const settings = await harness.openSettings({ embedded: true, theme: scheme, viewport });
+            await pause(800);
+            await take(settings);
+          } else {
+            const tab = await harness.openTargetTab(suite.web.url(state === 'agent-your-step' ? '/login' : '/article'), { waitUntil: 'load' });
+            const sp = await harness.openSidePanel(tab.tabId, { theme: scheme, viewport });
+            await STATES[state]({ sp, shot: take });
+          }
+        } finally {
+          await harness.close();
+        }
       }
-    } finally {
-      await harness.close();
     }
   }
 } finally {
