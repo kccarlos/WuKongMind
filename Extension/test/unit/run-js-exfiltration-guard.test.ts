@@ -335,4 +335,62 @@ describe('agent loop exposes what the task has read to tools', () => {
     ]);
     expect(checkpoints.at(-1)?.contentSources).toEqual([{ site: 'https://bank.test', tabId: 1 }]);
   });
+
+  it('counts tabs attached with @ as reading beyond the page, from the first step', async () => {
+    const { configStore, db, workspace, sites, config } = await createEnv();
+    const registry = new ToolRegistry();
+    const seen: Array<boolean | undefined> = [];
+    const runJsDef = getBuiltInToolDefinition('run_js');
+    if (!runJsDef) {
+      throw new Error('Missing built-in definitions');
+    }
+    registry.register({
+      name: 'run_js',
+      group: 'in_page',
+      surface: 'text',
+      definition: runJsDef,
+      execute: async (_args, ctx) => {
+        seen.push(ctx.hasReadContentBeyond?.({ tabId: 1, url: 'https://bank.test/account' }));
+        return { content: 'ok', summary: 'ok' };
+      }
+    });
+    let turn = 0;
+    const providers = {
+      streamChat: async function* (_req: AIRequest) {
+        turn += 1;
+        if (turn === 1) {
+          yield { type: 'tool_call' as const, call: { id: 't1', name: 'run_js', arguments: { code: 'return 1;' } } };
+        } else {
+          yield { type: 'text_delta' as const, text: 'Done.' };
+        }
+        yield { type: 'done' as const, usage: { inputTokens: 1, outputTokens: 1 } };
+      }
+    } as unknown as ProviderRegistry;
+    await runAgentLoop({
+      taskId: 'attached-tabs',
+      prompt: 'Compare',
+      origin: 'typed',
+      providerId: 'anthropic',
+      modelId: 'claude-sonnet-4-5',
+      supportsImageInput: false,
+      config,
+      limits: limits(),
+      tabId: 1,
+      pageContext: { tabId: 1, url: 'https://bank.test/account', title: 'Bank', host: 'bank.test', kind: 'ordinaryPage' },
+      attachedContentSources: [{ site: 'https://forum.test', tabId: 2 }],
+      signal: new AbortController().signal,
+      db,
+      configStore,
+      workspace,
+      providers,
+      sites,
+      toolRegistry: registry,
+      askConfirmation: async () => true,
+      recordAudit: async () => {},
+      broadcast: async () => {},
+      collectKnownSecrets: () => [],
+      collectKnownCookies: async () => []
+    });
+    expect(seen).toEqual([true]);
+  });
 });

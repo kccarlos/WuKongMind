@@ -12,7 +12,15 @@ export interface ComposerSealsCallbacks {
   readonly onOpenModels: () => void;
 }
 
+export interface AttachedTab {
+  readonly id: number;
+  readonly title: string;
+}
+
 export interface ComposerSealsView {
+  addTab(tab: AttachedTab): void;
+  getTabs(): readonly AttachedTab[];
+  clearTabs(): void;
   setSelectionWords(words: number): void;
   setConfig(config: PublicConfigSnapshot | null): void;
   usesSelection(): boolean;
@@ -44,6 +52,7 @@ export function mountComposerSeals(row: HTMLElement, callbacks: ComposerSealsCal
   let words = 0;
   let pageScope = false;
   let config: PublicConfigSnapshot | null = null;
+  let tabs: AttachedTab[] = [];
 
   const usesSelection = (): boolean => words > 0 && !pageScope;
 
@@ -57,6 +66,27 @@ export function mountComposerSeals(row: HTMLElement, callbacks: ComposerSealsCal
       onClick();
     });
     return btn;
+  };
+
+  // One removable seal per picked tab, right after the scope seal; a click removes it.
+  const renderTabs = (): void => {
+    for (const seal of row.querySelectorAll('[data-testid="tab-seal"]')) seal.remove();
+    scopeSeal.after(
+      ...tabs.map(tab => {
+        const seal = doc.createElement('button');
+        seal.type = 'button';
+        seal.className = 'wk-seal wk-seal-jade wk-composer-seal';
+        seal.setAttribute('data-testid', 'tab-seal');
+        seal.textContent = `@${tab.title.slice(0, 20)}`;
+        seal.title = t('sidepanel.composer.removeTab', { title: tab.title });
+        seal.setAttribute('aria-label', seal.title);
+        seal.addEventListener('click', () => {
+          tabs = tabs.filter(other => other.id !== tab.id);
+          renderTabs();
+        });
+        return seal;
+      })
+    );
   };
 
   const render = (): void => {
@@ -97,6 +127,17 @@ export function mountComposerSeals(row: HTMLElement, callbacks: ComposerSealsCal
   render();
 
   return {
+    addTab(tab) {
+      if (!tabs.some(other => other.id === tab.id)) {
+        tabs = [...tabs, tab];
+        renderTabs();
+      }
+    },
+    getTabs: () => tabs,
+    clearTabs() {
+      tabs = [];
+      renderTabs();
+    },
     setSelectionWords(next) {
       if (next !== words) {
         words = next;

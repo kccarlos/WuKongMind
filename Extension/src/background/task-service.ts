@@ -42,6 +42,7 @@ import { AGENT_LOOP_LIMITS, redactMessagesForPersistence, runAgentLoop, shouldAu
 import type { AlarmsApiLike, JobRunHelpers, TransitionOptions } from './job-queue';
 import { JobQueue } from './job-queue';
 import { broadcast as defaultBroadcast } from './message-router';
+import type { TaskContentSource } from './task-content-sources';
 import type { ToolConfirmationInput, ToolRegistry } from './tool-registry';
 
 export const PERSIST_THROTTLE_MS = 1_000;
@@ -80,6 +81,7 @@ export interface StartTaskInput {
   readonly pageToolsSummary?: { readonly siteCount: number; readonly scriptCount: number };
   readonly voiceContextLines?: readonly string[];
   readonly attachedContextBlock?: string;
+  readonly attachedContentSources?: readonly TaskContentSource[];
   readonly repairTarget?: { readonly scriptId: string; readonly scriptName: string } | null;
   readonly providerId?: ProviderId;
   readonly modelId?: string;
@@ -97,6 +99,7 @@ interface TaskRuntimePayload {
   pageToolsSummary?: { readonly siteCount: number; readonly scriptCount: number };
   voiceContextLines?: readonly string[];
   attachedContextBlock?: string;
+  attachedContentSources?: readonly TaskContentSource[];
   repairTarget?: { readonly scriptId: string; readonly scriptName: string } | null;
   providerId?: ProviderId;
   modelId?: string;
@@ -2023,6 +2026,7 @@ export class TaskService {
       pageToolsSummary: input.pageToolsSummary,
       voiceContextLines: input.voiceContextLines,
       attachedContextBlock: input.attachedContextBlock,
+      attachedContentSources: input.attachedContentSources,
       repairTarget: input.repairTarget,
       providerId,
       modelId,
@@ -2476,6 +2480,7 @@ export class TaskService {
         pageToolsSummary: runtime?.pageToolsSummary,
         voiceContextLines: runtime?.voiceContextLines,
         attachedContextBlock: runtime?.attachedContextBlock,
+        attachedContentSources: runtime?.attachedContentSources,
         repairTarget: runtime?.repairTarget,
         initialHistory: existingConversation?.messages,
         initialSteps: task.steps,

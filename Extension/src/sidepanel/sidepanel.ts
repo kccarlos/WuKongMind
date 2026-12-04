@@ -1062,7 +1062,14 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         }
       }
 
-      turns.push({ kind: 'user', id: `u-${Date.now()}`, text: trimmed });
+      // The history shows the tab names; the tab text only travels in the request.
+      const attachedTabs = composerSeals.getTabs();
+      composerSeals.clearTabs();
+      turns.push({
+        kind: 'user',
+        id: `u-${Date.now()}`,
+        text: [trimmed, ...attachedTabs.map(tab => `@${tab.title.slice(0, 20)}`)].join(' ')
+      });
       if (config && config.flags.sentMessageCount < HINT_SEND_LIMIT) {
         const sentMessageCount = config.flags.sentMessageCount + 1;
         config = { ...config, flags: { ...config.flags, sentMessageCount } };
@@ -1118,6 +1125,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(tabId !== undefined ? { tabId } : {}),
           ...(pageContext ? { pageContext } : {}),
           ...(composerSeals.usesSelection() ? { scope: 'selection' } : {}),
+          ...(attachedTabs.length > 0 ? { attachedTabs: attachedTabs.map(tab => tab.id) } : {}),
           ...(voiceContextLines.length > 0 ? { voiceContextLines } : {}),
           ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
         },
@@ -1446,9 +1454,31 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const suggestionRow = mountSuggestionRow(suggestionRowEl, suggestionCallbacks);
   const commandMenu = mountCommandMenu(composer.input, {
     getItems: () => computeCommands(pageContext, allScripts),
+    describe: chip => chip.prompt,
     onRun: chip => {
       composer.setValue('');
       runSuggestion(chip, suggestionCallbacks);
+    }
+  });
+  // `@` lists the other tabs of this window; a pick becomes a seal and the `@query` text goes away.
+  const AT_QUERY = /(^|\s)@([^\s@]*)$/;
+  const tabMenu = mountCommandMenu(composer.input, {
+    name: 'tab',
+    label: () => t('sidepanel.tabMenu.label'),
+    match: value => AT_QUERY.exec(value)?.[2] ?? null,
+    getItems: async () => {
+      const bound = await getTabId();
+      const open = (await chromeApi?.tabs?.query?.({ currentWindow: true })) ?? [];
+      return open.flatMap(tab => {
+        if (tab.id === undefined || tab.id === bound || tab.url?.startsWith(location.origin)) return [];
+        const host = URL.canParse(tab.url ?? '') ? new URL(tab.url ?? '').hostname : '';
+        const title = tab.title || host;
+        return [{ id: tab.id, title, label: host ? `${title} — ${host}` : title }];
+      });
+    },
+    onRun: tab => {
+      composerSeals.addTab(tab);
+      composer.setValue(composer.getValue().replace(AT_QUERY, '$1'), { focus: true });
     }
   });
   const pageCard = mountPageCard(pageCardEl, suggestionCallbacks);
@@ -2220,6 +2250,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         composer.updateLabels();
         composerSeals.render();
         commandMenu.updateLabels();
+        tabMenu.updateLabels();
         voiceOverlay.updateLabels();
         listenRow.updateLabels();
         undoToast.updateLabels();

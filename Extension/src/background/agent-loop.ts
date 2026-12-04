@@ -49,7 +49,7 @@ import type {
   ToolResult
 } from '@/shared/types';
 import { extractUrls, parseNextSteps, SUGGEST_NEXT_TOOL_DEFINITION, SUGGEST_NEXT_TOOL_NAME } from './suggest-next';
-import { TaskContentSources } from './task-content-sources';
+import { type TaskContentSource, TaskContentSources } from './task-content-sources';
 import {
   TOOL_DECLINED_MESSAGE,
   type ToolConfirmationInput,
@@ -739,6 +739,8 @@ export interface AgentLoopRunOptions {
   readonly pageToolsSummary?: { readonly siteCount: number; readonly scriptCount: number };
   readonly voiceContextLines?: readonly string[];
   readonly attachedContextBlock?: string;
+  /** Tabs the user attached with @: their text is already in the request, so writes treat it as read beyond the page. */
+  readonly attachedContentSources?: readonly TaskContentSource[];
   readonly repairTarget?: { readonly scriptId: string; readonly scriptName: string } | null;
   readonly initialHistory?: readonly AIMessage[];
   readonly initialSteps?: readonly AgentTaskStepRecord[];
@@ -837,7 +839,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   const traceTurns: TaskExportTurn[] = [];
   const touchedHosts = new Set<string>();
   // Sites and tabs whose content this task has read; run_js asks first after reading beyond its target tab.
-  const contentSources = new TaskContentSources(options.checkpoint?.contentSources);
+  const contentSources = new TaskContentSources([...(options.checkpoint?.contentSources ?? []), ...(options.attachedContentSources ?? [])]);
   const readThreadSources: Array<{ title: string; url: string }> = [];
   const readThreadUrlSet = new Set<string>();
   let firstForumThreadSiteUrl: string | undefined;
