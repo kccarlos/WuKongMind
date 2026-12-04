@@ -321,6 +321,15 @@ export const zhTW = {
   'voice.dictationNoMic': '找不到麥克風。請確認麥克風已連接，且未被其他應用程式使用。',
   'voice.dictationNetwork': '聽寫無法連線到 Chrome 的線上語音服務。請檢查網路連線後重試。',
   'voice.dictationFailed': '聽寫已停止（{code}）。請重試。',
+  'voice.needsKey': '語音需要 Google Gemini API 金鑰。',
+  'voice.addKey': '新增 Gemini 金鑰',
+  'voice.micDictation': '使用 Chrome 語音聽寫。如需語音對話，請新增 Google Gemini API 金鑰。',
+  'voice.providerGemini': 'Google Gemini',
+  'voice.providerVertex': 'Google Vertex AI',
+  'voice.errorKey': '{provider} 拒絕了該 API 金鑰。請在設定中檢查。',
+  'voice.errorQuota': '{provider} 語音額度或速率已達上限。請稍後再試。',
+  'voice.errorGeneric': '{provider} 語音發生錯誤：{detail}',
+  'voice.readAloudNeedsKey': 'Google 朗讀語音需要 Google Gemini API 金鑰。請新增金鑰，或在設定中選擇瀏覽器語音。',
   'voice.typedPlaceholder': '在語音期間輸入訊息…',
 
   // Developer Mode views
@@ -460,6 +469,9 @@ export const zhTW = {
   'settings.voice.sessionLimit': '單次時長上限（分鐘）',
   'settings.voice.dailyLimit': '每日時長上限（分鐘）',
   'settings.voice.usageToday': '今日已用：{minutes} 分鐘',
+  'settings.voice.keyHintReady':
+    '語音對話和 Google 朗讀語音使用你的 Google Gemini API 金鑰。語音聽寫（Chrome 語音）和瀏覽器語音不需要金鑰。',
+  'settings.voice.keyHintMissing': '語音對話和 Google 朗讀語音需要 Google Gemini API 金鑰。語音聽寫（Chrome 語音）和瀏覽器語音不需要金鑰。',
   'settings.voice.micPermission': '麥克風權限',
 
   // Settings — Sites & Permissions

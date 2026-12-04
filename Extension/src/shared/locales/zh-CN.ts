@@ -321,6 +321,15 @@ export const zhCN = {
   'voice.dictationNoMic': '未找到麦克风。请检查麦克风是否已连接，且未被其他应用占用。',
   'voice.dictationNetwork': '听写无法连接 Chrome 的在线语音服务。请检查网络连接后重试。',
   'voice.dictationFailed': '听写已停止（{code}）。请重试。',
+  'voice.needsKey': '语音需要 Google Gemini API 密钥。',
+  'voice.addKey': '添加 Gemini 密钥',
+  'voice.micDictation': '使用 Chrome 语音听写。如需语音对话，请添加 Google Gemini API 密钥。',
+  'voice.providerGemini': 'Google Gemini',
+  'voice.providerVertex': 'Google Vertex AI',
+  'voice.errorKey': '{provider} 拒绝了该 API 密钥。请在设置中检查。',
+  'voice.errorQuota': '{provider} 语音额度或速率已达上限。请稍后再试。',
+  'voice.errorGeneric': '{provider} 语音出错：{detail}',
+  'voice.readAloudNeedsKey': 'Google 朗读语音需要 Google Gemini API 密钥。请添加密钥，或在设置中选择浏览器语音。',
   'voice.typedPlaceholder': '在语音期间输入消息…',
 
   // Developer Mode views
@@ -460,6 +469,8 @@ export const zhCN = {
   'settings.voice.sessionLimit': '单次时长上限（分钟）',
   'settings.voice.dailyLimit': '每日时长上限（分钟）',
   'settings.voice.usageToday': '今日已用：{minutes} 分钟',
+  'settings.voice.keyHintReady': '语音对话和 Google 朗读语音使用你的 Google Gemini API 密钥。语音听写（Chrome 语音）和浏览器语音无需密钥。',
+  'settings.voice.keyHintMissing': '语音对话和 Google 朗读语音需要 Google Gemini API 密钥。语音听写（Chrome 语音）和浏览器语音无需密钥。',
   'settings.voice.micPermission': '麦克风权限',
 
   // Settings — Sites & Permissions

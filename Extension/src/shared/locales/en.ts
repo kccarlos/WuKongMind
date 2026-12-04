@@ -330,6 +330,15 @@ export const en = {
   'voice.dictationNoMic': 'No microphone was found. Check that one is connected and not in use by another app.',
   'voice.dictationNetwork': 'Dictation could not reach Chrome’s online speech service. Check your connection and try again.',
   'voice.dictationFailed': 'Dictation stopped ({code}). Try again.',
+  'voice.needsKey': 'Voice needs a Google Gemini API key.',
+  'voice.addKey': 'Add Gemini key',
+  'voice.micDictation': 'Dictate with Chrome speech. For voice conversations, add a Google Gemini API key.',
+  'voice.providerGemini': 'Google Gemini',
+  'voice.providerVertex': 'Google Vertex AI',
+  'voice.errorKey': '{provider} rejected the API key. Check it in Settings.',
+  'voice.errorQuota': '{provider} voice quota or rate limit reached. Try again later.',
+  'voice.errorGeneric': '{provider} voice error: {detail}',
+  'voice.readAloudNeedsKey': 'Google read-aloud voices need a Google Gemini API key. Add one, or choose Browser voice in Settings.',
   'voice.typedPlaceholder': 'Type a message while in voice…',
 
   // Developer Mode views (SiteInspector, ToolTrialView, DeveloperWireModal, TaskExport)
@@ -470,6 +479,10 @@ export const en = {
   'settings.voice.sessionLimit': 'Session limit (minutes)',
   'settings.voice.dailyLimit': 'Daily limit (minutes)',
   'settings.voice.usageToday': 'Used today: {minutes} min',
+  'settings.voice.keyHintReady':
+    'Voice conversations and Google read-aloud voices use your Google Gemini API key. Dictation (Chrome speech) and Browser voice work without one.',
+  'settings.voice.keyHintMissing':
+    'Voice conversations and Google read-aloud voices need a Google Gemini API key. Dictation (Chrome speech) and Browser voice work without one.',
   'settings.voice.micPermission': 'Microphone permission',
 
   // Settings — Sites & Permissions
