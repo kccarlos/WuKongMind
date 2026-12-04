@@ -37,7 +37,7 @@ const EXPECTED_HOST_PERMISSIONS = [
 ];
 
 const EXPECTED_OPTIONAL_HOST_PERMISSIONS = ['http://*/*', 'https://*/*'];
-const EXPECTED_OPTIONAL_PERMISSIONS = ['cookies'];
+const EXPECTED_OPTIONAL_PERMISSIONS = ['cookies', 'tabGroups'];
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 

@@ -186,6 +186,8 @@ export const en = {
   'sidepanel.card.scriptFix': 'Let the Agent fix it',
   'sidepanel.card.scriptRollback': 'Undo update',
   'sidepanel.card.cacheUsage': 'Cache read {read} · write {write}',
+  'sidepanel.runTabs.group': 'Group tabs',
+  'sidepanel.runTabs.close': 'Close tabs',
 
   // Side Panel — ListenRow (read_aloud player)
   'sidepanel.listen.title': 'Reading aloud',

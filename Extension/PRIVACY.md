@@ -19,6 +19,8 @@ WukongMind uses Chrome's least-privilege optional permission model:
   - Not granted at install. Requested one site at a time when you ask WukongMind to read, summarize, customize, or run scripts on a site, or optionally for all sites via an explicit Settings switch. You can review and revoke granted sites at any time in Settings.
 - **Optional Cookie Access (`cookies`)**:
   - Disabled by default and never requested at install. Requested only if you manually turn on "Give cookie values to the model" in Settings and approve Chrome's prompt. Even when enabled, every cookie read requires your explicit per-request confirmation.
+- **Optional Tab Groups (`tabGroups`)**:
+  - Never requested at install. Requested only when you click "Group tabs" on a run that opened tabs. Once allowed, tabs the agent opens for a run go into one yellow tab group named after the request; nothing is read or sent because of it.
 - **Core Extension Permissions**:
   - `sidePanel`, `contextMenus` (right-click "Ask WukongMind", "Explain", "Summarize", "Translate" and "Summarize this link"; used only when you click one), `storage`, `alarms`, `scripting`, `userScripts` (requires Chrome 138+ and your explicit "Allow User Scripts" toggle), `tabs`, `notifications`, and `declarativeNetRequestWithHostAccess` (used solely to remove the `Origin` header on extension-initiated requests to `localhost`, `127.0.0.1`, and user-allowed custom local model servers so local AI servers accept browser requests; it never inspects, blocks, or modifies web page traffic).
 - **Keyboard Command (`commands` manifest key, no permission prompt)**:
