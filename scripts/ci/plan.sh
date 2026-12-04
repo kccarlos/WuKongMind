@@ -10,7 +10,8 @@
 #
 # Outputs (to $GITHUB_OUTPUT when set, always to stdout):
 #   tier=pr|full
-#   code=true|false   false only for a pull request that touches docs/images only
+#   code=true|false   false only for a pull request that touches docs/images or
+#                     the Chrome extension (Extension/**) only
 #   release=true|false  run the Release (device) build
 #   matrix=<JSON>     {"include":[{"shard":..,"name":..,"timeout":..}]}
 #
@@ -29,11 +30,13 @@ code=true
 case "$event" in
   pull_request)
     tier="pr"
-    # Docs-only pull requests skip the macOS jobs. Only on pull requests: on
-    # main a newer run can replace a queued one, so every push tests code.
+    # Docs-only and extension-only pull requests skip the macOS jobs: the
+    # Chrome extension (Extension/**) has its own workflow, extension-ci.yml.
+    # Only on pull requests: on main a newer run can replace a queued one, so
+    # every push tests code.
     if [[ -n "${BASE:-}" ]] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
       changed="$(git diff --name-only "$BASE" HEAD)"
-      if [[ -n "$changed" ]] && ! grep -qvE '(\.md$|^docs/|\.(png|jpe?g|gif|svg|webp)$)' <<<"$changed"; then
+      if [[ -n "$changed" ]] && ! grep -qvE '(\.md$|^docs/|\.(png|jpe?g|gif|svg|webp)$|^Extension/|^\.github/workflows/extension-ci\.yml$)' <<<"$changed"; then
         code=false
       fi
     fi
