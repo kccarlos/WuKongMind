@@ -105,6 +105,10 @@ function buildPropertySchema(param: ToolParameterSchema): Record<string, unknown
   if (param.maximum !== undefined) {
     prop.maximum = param.maximum;
   }
+  if (param.properties) {
+    prop.properties = param.properties;
+    prop.additionalProperties = false;
+  }
   return sortJsonValue(prop);
 }
 
@@ -326,7 +330,12 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       {
         name: 'expect',
         type: 'object',
-        description: 'Optional result to check after the click: { url_contains?: string, text_appears?: string, element_gone?: boolean }.'
+        description: 'Optional result to check after the click.',
+        properties: {
+          url_contains: { type: 'string', minLength: 1, description: 'Text the page URL should contain afterwards.' },
+          text_appears: { type: 'string', minLength: 1, description: 'Visible text that should appear on the page.' },
+          element_gone: { type: 'boolean', description: 'True when the clicked element should disappear.' }
+        }
       }
     ],
     required: ['ref']

@@ -135,6 +135,26 @@ describe('click tool', () => {
     expect((await blocked.clickRef()).result.content).toMatch(/blocked the agent on example\.net/);
   });
 
+  it('says plainly that no change was seen, and treats an unknown reaction as none', async () => {
+    const t = setup({ clickResult: { reacted: 'bogus<script>', url: PAGE_URL } });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.content).toContain(
+      'reacted: no change seen within 0.5 s (it may still be loading; read the page before clicking again)'
+    );
+    expect(res.result.content).not.toContain('bogus');
+  });
+
+  it('validates expect: typed properties only, nothing else', async () => {
+    const t = setup();
+    await t.readInteractive();
+    for (const bad of [{ url_contains: 5 }, { element_gone: 'yes' }, { other: 'x' }]) {
+      const res = await t.clickRef({ ref: 1, expect: bad });
+      expect(res.result.content).toContain("Invalid arguments for 'click'");
+    }
+    expect(t.clicks()).toHaveLength(0);
+  });
+
   it('reports a failed check as a typed error naming it, wrapped as untrusted page content', async () => {
     const t = setup({
       clickError: {
@@ -169,8 +189,6 @@ describe('click tool', () => {
   it('says the page was already navigating when it was before the click and the receipt is lost', async () => {
     const t = setup({ clickThrows: 'The message channel closed before a response was received' });
     await t.readInteractive();
-    const chromeTabs = (t.ctx as unknown as { tabId: number }).tabId;
-    expect(chromeTabs).toBe(10);
     t.setPending('https://shop.example.com/elsewhere');
     const res = await t.clickRef();
     expect(res.result.content).toMatch(/already navigating before the click/);

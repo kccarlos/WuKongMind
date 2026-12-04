@@ -328,6 +328,64 @@ describe('tool registry hands Your step over without running it', () => {
   });
 });
 
+describe('click: look-alike letters in every pay word', () => {
+  // One look-alike (Cyrillic, Greek, Armenian, Cherokee or Latin extension) per Latin letter that has one.
+  const LOOK: Record<string, string> = {
+    a: 'а',
+    c: 'с',
+    d: 'ԁ',
+    e: 'е',
+    h: 'һ',
+    i: 'і',
+    j: 'ј',
+    k: 'κ',
+    l: 'ӏ',
+    o: 'о',
+    p: 'р',
+    s: 'ѕ',
+    u: 'ս',
+    v: 'ν',
+    x: 'х',
+    y: 'у',
+    P: 'Ꭾ',
+    B: 'В',
+    C: 'С',
+    S: 'Ѕ',
+    Y: 'Ү',
+    I: 'І',
+    J: 'Ј'
+  };
+  const words = [
+    'Pay',
+    'Buy now',
+    'Purchase',
+    'Check out',
+    'Checkout',
+    'Place order',
+    'Place your order',
+    'Confirm order',
+    'Confirm purchase',
+    'Confirm payment',
+    'Subscribe',
+    'Donate',
+    'Book now',
+    'Complete order',
+    'Submit order',
+    'Order now',
+    'Continue to payment',
+    'Jetzt kaufen',
+    'Comprar'
+  ];
+  const fake = (word: string): string => [...word].map(c => LOOK[c] ?? c).join('');
+  it.each(words)('%s with look-alikes is a payment step', word => {
+    expect(fake(word)).not.toBe(word);
+    expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${fake(word)}` })).toBe('payment');
+  });
+  it.each(['Cһeck out', 'Purcһase', 'ԁonate', 'Bսy now', 'Ꭾay'])('the review repro %s is a payment step', label => {
+    expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
+  });
+});
+
 describe('click: the ref’d element feeds the Your step signals', () => {
   const ON_PAGE = { pageUrl: 'https://shop.example.com/products' };
   const handedOver: Array<[string, ToolActionContext & { target?: string }, string]> = [

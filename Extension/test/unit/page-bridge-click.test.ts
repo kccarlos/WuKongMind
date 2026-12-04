@@ -235,6 +235,39 @@ describe('click on a ref', () => {
     }
   });
 
+  it('waits for a reaction even when expect already holds', async () => {
+    document.body.innerHTML = '<p>Saved</p><button id="b">Save</button><div id="out"></div>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Save');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', () => {
+      setTimeout(() => document.getElementById('out')?.appendChild(document.createElement('p')), 100);
+    });
+    const res = await click({ ...prepared, expect: { text_appears: 'Saved' } });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'dom', reached: true, reachedBefore: true });
+  });
+
+  it('sees changes inside open shadow roots, and ignores attribute changes far from the target', async () => {
+    document.body.innerHTML = '<header id="far"></header><main><div><button id="b">Go</button></div></main><x-panel id="host"></x-panel>';
+    const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('>Go');
+    setBox(button, BOX);
+    hitTest(() => button);
+    let mode = 'attr';
+    button.addEventListener('click', () => {
+      if (mode === 'attr') {
+        document.getElementById('far')?.setAttribute('data-tick', String(Date.now()));
+      } else {
+        shadow.appendChild(document.createElement('p'));
+      }
+    });
+    expect((await click(prepared)) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'none' } });
+    mode = 'shadow';
+    expect((await click(await prepare('>Go'))) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'dom' } });
+  });
+
   it('fails closed with STALE_REF for a node detached after the read, and with a scope from another document', async () => {
     document.body.innerHTML = '<button id="gone">Gone</button>';
     const { ref, scope, target } = await prepare('Gone');
@@ -448,6 +481,34 @@ describe('click on a ref', () => {
       return new Proxy(style, { get: (t, p) => (p === key ? value : Reflect.get(t, p)) });
     });
     expect((await prepare('id="t"')).target).toContain('Pay now');
+  });
+
+  it('keeps a narrow drawn variant: clip-path and gradient text (transparent fill) still read as shown', async () => {
+    document.body.innerHTML = `
+      <button id="clip">P<span style="font-size:0">x</span><span class="clip">ay</span> now</button>
+      <button id="grad"><span class="grad">Pay now</span></button>`;
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const extra: Record<string, string> = el.classList.contains('clip')
+        ? { clipPath: 'inset(0px)' }
+        : el.classList.contains('grad')
+          ? { webkitTextFillColor: 'rgba(0, 0, 0, 0)' }
+          : {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in extra ? extra[p] : Reflect.get(t, p)) });
+    });
+    const clip = (await prepare('id="clip"')).target;
+    expect(clip).toContain('Pay now');
+    expect(clip).toContain('Pxay');
+    expect((await prepare('id="grad"')).target).toContain('Pay now');
+  });
+
+  it('refuses every click without chrome.dom, saying why (a plain button too)', async () => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '<div><button id="t">Save</button></div>';
+    const res = await clickById('t');
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect((res as { error: string }).error).toMatch(/chrome\.dom/);
   });
 
   it('refuses a shadow-DOM span whose host sits inside a link', async () => {
@@ -671,14 +732,30 @@ describe('click on a ref', () => {
     });
   });
 
-  it('says in the receipt when the target changed while it was pressed', async () => {
+  it('skips the click with TARGET_CHANGED when a pointerdown handler changes where it submits', async () => {
     document.body.innerHTML = '<form action="/search"><button id="b">Continue</button></form>';
     const button = document.getElementById('b') as HTMLButtonElement;
     const prepared = await prepare('Continue');
     setBox(button, BOX);
     hitTest(() => button);
     button.addEventListener('pointerdown', () => button.setAttribute('formaction', '/checkout/place'));
-    button.addEventListener('click', event => event.preventDefault());
+    const seen = recordEvents(button);
+    const res = await click(prepared);
+    expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+    expect((res as { error: string }).error).toMatch(/click was not sent/);
+    expect(seen.map(e => e.type)).not.toContain('click');
+  });
+
+  it('says in the receipt when the target changed during the click itself', async () => {
+    document.body.innerHTML = '<form action="/search"><button id="b">Continue</button></form>';
+    const button = document.getElementById('b') as HTMLButtonElement;
+    const prepared = await prepare('Continue');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      button.setAttribute('formaction', '/checkout/place');
+    });
     const res = await click(prepared);
     expect((res as { data: Record<string, unknown> }).data).toMatchObject({ changedDuringClick: true });
     document.body.innerHTML = '<button id="c">Stay</button>';

@@ -229,7 +229,10 @@ const NO_REFS_YET =
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
 function formatClickReceipt(r: ClickResult, navigatingTo?: string): string {
-  const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
+  const known = ['navigation', 'dom', 'focus'].includes(r.reacted);
+  const reacted = known
+    ? `yes (${r.reacted})`
+    : 'no change seen within 0.5 s (it may still be loading; read the page before clicking again)';
   const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
   return [
     'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
@@ -341,7 +344,11 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         return { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
       }
       const api = resolveChromeToolsApi(deps.chrome);
-      const expect = args.expect && typeof args.expect === 'object' ? (args.expect as ClickExpect) : undefined;
+      // The schema types expect; only non-empty strings and element_gone: true are passed on.
+      const entries = Object.entries(args.expect ?? {}).filter(([key, value]) =>
+        key === 'element_gone' ? value === true : typeof value === 'string' && value
+      );
+      const expect = entries.length > 0 ? (Object.fromEntries(entries) as ClickExpect) : undefined;
       const payload = { ref: args.ref, scope, target: ctx.actionTarget ?? '', ...(expect ? { expect } : {}) };
       // A navigation already pending before the click may unload the page whether or not the click was sent.
       const pendingBefore = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;

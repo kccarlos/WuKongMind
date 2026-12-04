@@ -1130,7 +1130,7 @@ const composedParent = (node: Node): Node | null =>
 
 /**
  * The element as the Your step check judges it, whole: visible text, every text node (hidden too) and again without
- * text drawn invisibly (font-size 0, transparent, opacity 0), every ::marker, ::before and ::after, open shadow roots
+ * text drawn invisibly (a wide variant and a narrow one that skips only exact zeros), every ::marker, ::before and ::after, open shadow roots
  * and slotted nodes, joined with and without spaces and in reverse (word and character order), then labels, alt text,
  * the resolved destinations (href or SVG xlink:href, formaction, owner form action), type, name, autocomplete and the rest. Normalised (NFKD)
  * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
@@ -1145,6 +1145,7 @@ export function describeClickTarget(el: Element): string {
     value && URL.canParse(value, el.baseURI) ? new URL(value, el.baseURI).href : (value ?? '');
   const texts: string[] = [];
   const drawn: string[] = [];
+  const narrow: string[] = [];
   let size = 0;
   const pseudo = (node: Node, which: string): string => {
     const content = node.nodeType === 1 ? (win?.getComputedStyle(node as Element, which).content ?? '') : '';
@@ -1179,6 +1180,11 @@ export function describeClickTarget(el: Element): string {
     if (node.nodeType === 3 && !invisible(node)) {
       drawn.push(node.nodeValue ?? '');
     }
+    // The narrow variant skips only exact zeros, so a clip-path or gradient text (transparent fill) still reads as shown.
+    const own = node.nodeType === 3 && node.parentElement ? style(node.parentElement) : undefined;
+    if (node.nodeType === 3 && !(own?.fontSize === '0px' || own?.opacity === '0' || alpha(own?.color) === 0)) {
+      narrow.push(node.nodeValue ?? '');
+    }
     size += texts[texts.length - 1]?.length ?? 0;
     if (size > CLICK_TEXT_LIMIT) {
       throw new PageBridgeError('NOT_TARGET', "Click not sent: the element's text is too long to check (over 64 KB). Nothing was clicked.");
@@ -1197,6 +1203,7 @@ export function describeClickTarget(el: Element): string {
     shown,
     texts.join(''),
     drawn.join(''),
+    narrow.join(''),
     shown.split(/\s+/).reverse().join(' '),
     [...shown].reverse().join(''),
     ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
@@ -1265,21 +1272,29 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   return point;
 }
 
-const FOCUSABLE = 'a[href], area[href], button, input, select, textarea, summary, [tabindex], [contenteditable]';
+const EDITABLE = '[contenteditable]:not([contenteditable="false"])';
+const FOCUSABLE = `a[href], area[href], button, input, select, textarea, summary, [tabindex], ${EDITABLE}`;
 
 // Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child). The
 // press focuses the element, or its nearest focusable ancestor, as a real press does.
-function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): Element | null {
+function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: string): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   el.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
   if (el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }))) {
-    ((el.matches(FOCUSABLE) ? el : (el.closest('[tabindex]') ?? el)) as HTMLElement).focus?.({ preventScroll: true });
+    ((el.matches(FOCUSABLE) ? el : (el.closest(`[tabindex], ${EDITABLE}`) ?? el)) as HTMLElement).focus?.({ preventScroll: true });
   }
   const focused = el.ownerDocument.activeElement;
   el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
   el.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+  // A pointer handler may have changed what the click would do (a formaction set on pointerdown): judged again first.
+  if (describeClickTarget(el) !== target) {
+    throw new PageBridgeError(
+      'TARGET_CHANGED',
+      'The element changed while it was pressed: pointer events went out but the click was not sent. Read the page again.'
+    );
+  }
   el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
   return focused;
 }
@@ -1293,14 +1308,15 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
   for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
     const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot;
-    // Without chrome.dom, any element that can host a shadow root may hide one: fail closed.
+    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
+    // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
+    // one, and body, div and span all can: every click is refused, by design.
     const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
     if (hosts) {
-      throw new PageBridgeError(
-        'NOT_TARGET',
-        'Click not sent: it is placed in a closed shadow root that cannot be checked. Nothing was clicked.'
-      );
+      const why = findRoot
+        ? 'it is placed in a closed shadow root that cannot be checked'
+        : 'this browser gives the extension no chrome.dom to check closed shadow roots, so every click is refused';
+      throw new PageBridgeError('NOT_TARGET', `Click not sent: ${why}. Nothing was clicked.`);
     }
     const label = node as HTMLLabelElement;
     const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
@@ -1339,7 +1355,7 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const expect: ClickExpect = request.expect ?? {};
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
   const missing = (): Array<keyof ClickExpect> => {
-    const text = doc.body ? extractVisibleText(doc.body, win) : '';
+    const text = doc.body ? extractVisibleText(doc.body, win, 200_000) : '';
     const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
     return [
       ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
@@ -1348,40 +1364,50 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     ];
   };
   const reachedBefore = hasExpect && missing().length === 0;
-  // Changes next to the target, new elements and attribute changes count; text ticks elsewhere (a clock) do not.
+  // Changes next to the target and new or removed elements count; text ticks and attribute changes elsewhere do not.
   const counts = (r: MutationRecord): boolean =>
-    Boolean(el.parentNode?.contains(r.target))
-    || r.type === 'attributes'
-    || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
+    Boolean(el.parentNode?.contains(r.target)) || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
   let mutated = false;
   const observer = new MutationObserver(records => {
     mutated = mutated || records.some(counts);
   });
-  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
-  const focused = dispatchPointerSequence(el, checked);
-  // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
-  let changedDuringClick = true;
+  for (const target of [doc, ...collectOpenShadowRoots(doc)]) {
+    observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
+  }
   try {
-    changedDuringClick = describeClickTarget(el) !== request.target;
-  } catch {
-    // Too long to judge now: report it as changed.
+    return await sendAndWatch();
+  } finally {
+    observer.disconnect();
   }
-  const reacted = (): ClickResult['reacted'] => {
-    mutated = mutated || observer.takeRecords().some(counts);
-    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
-  };
-  // Wait up to half a second for a reaction, or 1.5 s for the expected result.
-  const deadline = Date.now() + (hasExpect ? 1_500 : 500);
-  while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
-    await new Promise(resolve => setTimeout(resolve, 50));
+
+  async function sendAndWatch(): Promise<ClickResult> {
+    const focused = dispatchPointerSequence(el, checked as ClickPoint, String(request.target));
+    // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
+    let changedDuringClick = true;
+    try {
+      changedDuringClick = describeClickTarget(el) !== request.target;
+    } catch {
+      // Too long to judge now: report it as changed.
+    }
+    const reacted = (): ClickResult['reacted'] => {
+      mutated = mutated || observer.takeRecords().some(counts);
+      return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+    };
+    // Always wait up to half a second for a reaction, then up to 1.5 s in all for the expected result.
+    const start = Date.now();
+    while (Date.now() < start + 500 && reacted() === 'none') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    while (hasExpect && Date.now() < start + 1_500 && missing().length > 0) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const result: ClickResult = { reacted: reacted(), url: href(), ...(changedDuringClick ? { changedDuringClick } : {}) };
+    if (hasExpect) {
+      const miss = missing();
+      return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
+    }
+    return result;
   }
-  const result: ClickResult = { reacted: reacted(), url: href(), ...(changedDuringClick ? { changedDuringClick } : {}) };
-  observer.disconnect();
-  if (hasExpect) {
-    const miss = missing();
-    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
-  }
-  return result;
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
