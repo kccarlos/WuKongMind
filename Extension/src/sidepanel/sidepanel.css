@@ -367,6 +367,7 @@
     font-size: var(--type-body-size);
     line-height: var(--type-body-line-height);
     font-weight: 600;
+    white-space: pre-line;
     overflow-wrap: anywhere;
   }
 

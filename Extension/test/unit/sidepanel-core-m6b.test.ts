@@ -2495,13 +2495,16 @@ describe('Motion: new messages enter, restored ones do not, streamed blocks fade
     input.dispatchEvent(new win.Event('input') as unknown as Event);
     doc.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')?.click();
 
+    // The restored question is its run card's title; the new one is a bubble until its run starts.
     await vi.waitFor(() => {
-      expect(slot.querySelectorAll('.wk-user-bubble').length).toBe(2);
+      expect(slot.querySelectorAll('.wk-user-bubble').length).toBe(1);
     });
-    const bubbles = slot.querySelectorAll('.wk-user-bubble');
-    expect(bubbles[1]?.classList.contains('wk-enter')).toBe(true);
-    expect(bubbles[0]?.classList.contains('wk-enter')).toBe(false);
-    expect(slot.querySelector('[data-task-id="task-restored"]')?.classList.contains('wk-enter')).toBe(false);
+    const restoredCard = slot.querySelector('[data-task-id="task-restored"]');
+    expect(restoredCard?.querySelector('h2')?.textContent).toBe('What is on this page?');
+    const bubble = slot.querySelector('.wk-user-bubble');
+    expect(bubble?.textContent).toBe('A new question');
+    expect(bubble?.classList.contains('wk-enter')).toBe(true);
+    expect(restoredCard?.classList.contains('wk-enter')).toBe(false);
 
     handle.dispose();
     void win.close();

@@ -250,7 +250,7 @@ describe('Run card in the panel', () => {
   });
 
   /** Opens the panel on tab 77 (example.com) with one stored run; `current()` is what the background returns. */
-  const mountPanel = async (current: () => StoredTaskRecord) => {
+  const mountPanel = async (current: () => StoredTaskRecord | null, onAction?: (action: string) => unknown) => {
     const { win, doc } = newDoc(SIDEPANEL_HTML);
     const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
     const cfg = makeConfig();
@@ -258,7 +258,10 @@ describe('Run card in the panel', () => {
       runtime: {
         id: 'ext-run-card',
         sendMessage: vi.fn(async (msg: unknown) => {
-          switch ((msg as { action: string }).action) {
+          const action = (msg as { action: string }).action;
+          const custom = onAction?.(action);
+          if (custom !== undefined) return custom;
+          switch (action) {
             case 'getConfig':
               return { success: true, data: cfg };
             case 'getPageContext':
@@ -280,7 +283,7 @@ describe('Run card in the panel', () => {
             case 'checkUserScripts':
               return { success: true, data: { available: true } };
             case 'listTasks':
-              return { success: true, data: { tasks: [current()] } };
+              return { success: true, data: { tasks: current() ? [current()] : [] } };
             case 'getTask':
               return { success: true, data: { task: current() } };
             default:
@@ -317,6 +320,60 @@ describe('Run card in the panel', () => {
     const { slot, close } = await mountPanel(() => buildTask('completed', 1, 'Old answer.', ''));
     expect(slot.querySelector('[data-testid="run-card"]')).not.toBeNull();
     expect(slot.querySelector('[data-testid="run-site"]')).toBeNull();
+    close();
+  });
+
+  it('a restored run shows its question once, as the card title, read before the run', async () => {
+    setLocale('en');
+    const { slot, close } = await mountPanel(() => buildTask('completed', 1, 'Old answer.'));
+    expect(slot.querySelector('.wk-user-bubble')).toBeNull();
+    const card = slot.querySelector('[data-testid="run-card"]');
+    expect(card?.querySelector('h2')?.textContent).toBe('Read it');
+    // Nothing in the transcript comes before the question.
+    expect(slot.firstElementChild).toBe(card);
+    expect(card?.querySelector('h2')?.getAttribute('title')).toBe('Read it');
+    close();
+  });
+
+  it('a new question shows as a bubble until its run starts, then once as the card title, with its notice inside the card', async () => {
+    setLocale('en');
+    let started: StoredTaskRecord | null = null;
+    let release: () => void = () => {};
+    const gate = new Promise<void>(r => {
+      release = r;
+    });
+    const { doc, slot, close } = await mountPanel(
+      () => started,
+      action =>
+        action === 'startTask'
+          ? gate.then(() => {
+              const base = buildTask('running', 0);
+              started = { ...base, summary: { ...base.summary, prompt: 'Wrapped prompt' } };
+              return {
+                success: true,
+                data: { taskId: 'task-rc', task: started, summary: started.summary, blockedSites: ['blocked.example'] }
+              };
+            })
+          : undefined
+    );
+    const input = doc.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]') as HTMLTextAreaElement;
+    input.value = 'What is new?';
+    input.dispatchEvent(new (doc.defaultView as unknown as typeof globalThis).Event('input'));
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')?.click();
+
+    await vi.waitFor(() => expect(slot.querySelector('.wk-user-bubble')?.textContent).toBe('What is new?'));
+    expect(slot.querySelector('[data-testid="run-card"]')).toBeNull();
+
+    release();
+    await vi.waitFor(() => expect(slot.querySelector('[data-testid="run-card"]')).not.toBeNull());
+    expect(slot.querySelector('.wk-user-bubble')).toBeNull();
+    const card = slot.querySelector('[data-testid="run-card"]') as HTMLElement;
+    // The title is what the user typed, not the prompt sent to the model.
+    expect(card.querySelector('h2')?.textContent).toBe('What is new?');
+    expect(slot.firstElementChild).toBe(card);
+    const notice = card.querySelector('[data-testid="run-notice"]');
+    expect(notice?.textContent).toContain('blocked.example');
+    expect((card.querySelector('h2') as Node).compareDocumentPosition(notice as Node) & 4).toBe(4);
     close();
   });
 
