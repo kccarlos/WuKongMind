@@ -103,6 +103,7 @@ export interface MockAIServer {
   enqueueTurn(turn: ScriptedTurn): void;
   setDefaultTurn(turn: ScriptedTurn): void;
   setRejectChromeExtensionOrigin(reject: boolean): void;
+  setRequiredApiKey(key: string | null, modelsPublic?: boolean): void;
   enqueueVoiceResponse(response: ScriptedVoiceResponse): void;
   setDefaultVoiceResponse(response: ScriptedVoiceResponse): void;
   setTtsFault(fault: TtsFaultConfig | null): void;
@@ -288,6 +289,8 @@ export async function startMockAIServer(): Promise<MockAIServer> {
   let defaultTurn: ScriptedTurn = DEFAULT_TURN;
   let defaultVoiceResponse: ScriptedVoiceResponse = DEFAULT_VOICE_RESPONSE;
   let rejectChromeExtensionOrigin = true;
+  let requiredApiKey: string | null = null;
+  let modelsPublic = false;
   let ttsFault: TtsFaultConfig | null = null;
   let origin = '';
 
@@ -809,7 +812,17 @@ export async function startMockAIServer(): Promise<MockAIServer> {
       return;
     }
 
+    if (pathname === '/v1/key') {
+      const ok = requiredApiKey === null || headers.authorization === `Bearer ${requiredApiKey}`;
+      writeJsonResponse(res, ok ? 200 : 401, ok ? { data: { label: 'mock' } } : { error: { message: 'No auth credentials found' } });
+      return;
+    }
+
     if (pathname === '/v1/models') {
+      if (requiredApiKey !== null && !modelsPublic && headers.authorization !== `Bearer ${requiredApiKey}`) {
+        writeJsonResponse(res, 401, { error: { message: 'Incorrect API key provided' } });
+        return;
+      }
       if (headers['x-api-key'] || headers['anthropic-version']) {
         writeJsonResponse(res, 200, {
           data: [{ id: 'claude-3-haiku-20240307', display_name: 'Claude 3 Haiku (Mock)', created_at: '2026-01-01T00:00:00Z' }]
@@ -1214,6 +1227,10 @@ export async function startMockAIServer(): Promise<MockAIServer> {
     setRejectChromeExtensionOrigin(reject: boolean): void {
       rejectChromeExtensionOrigin = reject;
     },
+    setRequiredApiKey(key: string | null, isModelsPublic = false): void {
+      requiredApiKey = key;
+      modelsPublic = isModelsPublic;
+    },
     enqueueVoiceResponse(response: ScriptedVoiceResponse): void {
       voiceQueue.push(response);
     },
@@ -1234,6 +1251,8 @@ export async function startMockAIServer(): Promise<MockAIServer> {
       defaultTurn = DEFAULT_TURN;
       defaultVoiceResponse = DEFAULT_VOICE_RESPONSE;
       rejectChromeExtensionOrigin = true;
+      requiredApiKey = null;
+      modelsPublic = false;
       ttsFault = null;
     },
     async close(): Promise<void> {

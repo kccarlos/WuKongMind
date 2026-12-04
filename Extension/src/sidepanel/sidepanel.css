@@ -207,7 +207,7 @@
     display: none;
   }
 
-  .wk-conversation:has(> .wk-host-access:not([hidden])) > :is(.wk-empty-state, .wk-page-card) {
+  .wk-conversation:has(> :is(.wk-host-access, .wk-setup-card):not([hidden])) > :is(.wk-empty-state, .wk-page-card) {
     display: none;
   }
 
@@ -220,6 +220,89 @@
     flex-direction: column;
     gap: var(--space-1);
     padding-inline-start: var(--space-4);
+  }
+
+  /* First-run provider setup: a card in place of the page card, plus a muted header seal until done. */
+  .wk-setup-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .wk-setup-card[hidden] {
+    display: none;
+  }
+
+  .wk-setup-card h2,
+  .wk-setup-error {
+    margin: 0;
+  }
+
+  .wk-setup-error {
+    color: var(--cinnabar);
+    overflow-wrap: anywhere;
+  }
+
+  .wk-setup-providers {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .wk-setup-provider {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: var(--control-height);
+  }
+
+  .wk-setup-field {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .wk-setup-key-row {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .wk-setup-key-row[hidden],
+  .wk-setup-field[hidden] {
+    display: none;
+  }
+
+  .wk-setup-input {
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--control-height);
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-md);
+    border: var(--hairline-width) solid var(--border-strong);
+    background-color: var(--surface);
+    color: var(--ink);
+    font: inherit;
+  }
+
+  .wk-setup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .wk-sp-not-set-up {
+    flex-shrink: 0;
+    margin-inline: var(--space-2);
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+
+  .wk-sp-not-set-up[hidden] {
+    display: none;
   }
 
   .wk-empty-mascot {

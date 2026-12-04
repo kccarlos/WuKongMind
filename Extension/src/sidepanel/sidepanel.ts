@@ -68,6 +68,7 @@ import {
   findExportToolResultForStep
 } from './components/ResultCards';
 import { mountPageCard } from './components/PageCard';
+import { mountSetupCard } from './components/SetupCard';
 import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
 import { createToolRowElement } from './components/ToolRow';
 import { createUserScriptsNotice } from './components/UserScriptsNotice';
@@ -292,6 +293,18 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const messagesSlotEl = doc.getElementById('messages-slot') ?? doc.createElement('div');
   const noticesSlotEl = doc.getElementById('notices-slot') ?? doc.createElement('div');
   const hostAccessStateEl = doc.getElementById('host-access-state') ?? doc.createElement('section');
+  const setupCard = mountSetupCard(
+    doc.getElementById('setup-card') ?? doc.createElement('section'),
+    doc.getElementById('not-set-up-seal') ?? doc.createElement('button'),
+    {
+      onSaved: saved => {
+        config = saved;
+        renderNotices();
+        syncRingAndComposer();
+      },
+      onMoreProviders: () => openEmbeddedSettings('providers')
+    }
+  );
   const composerHostEl = doc.getElementById('composer-host') ?? doc.createElement('div');
   const suggestionRowEl = doc.getElementById('suggestion-row') ?? doc.createElement('section');
   const pageCardEl = doc.getElementById('page-card') ?? doc.createElement('section');
@@ -462,30 +475,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       frag.appendChild(banner);
     }
 
-    // 2. Provider unavailable / API key guidance card
-    if (config && !isAgentConfigAvailable(config)) {
-      const card = doc.createElement('div');
-      card.className = 'wk-banner';
-      card.dataset.notice = 'setup';
-
-      const heading = doc.createElement('p');
-      heading.className = 'wk-type-subheadline';
-      heading.textContent = t('sidepanel.composer.setupTitle');
-      card.appendChild(heading);
-
-      const body = doc.createElement('p');
-      body.className = 'wk-type-footnote wk-muted';
-      body.textContent = t('sidepanel.composer.setupBody');
-      card.appendChild(body);
-
-      const openBtn = doc.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'wk-btn wk-btn-secondary wk-btn-compact';
-      openBtn.textContent = t('common.openSettings');
-      openBtn.addEventListener('click', () => openEmbeddedSettings('providers'));
-      card.appendChild(openBtn);
-      frag.appendChild(card);
-    }
+    // 2. Provider setup: the card and the header seal show while no model is configured.
+    setupCard.update(config);
 
     noticesSlotEl.replaceChildren(frag);
     renderHostAccessState();
@@ -2279,6 +2270,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         undoToast.updateLabels();
         confirmationCard.updateLabels();
         historyView.updateLabels();
+        setupCard.updateLabels();
         siteInspectorView.updateLabels();
         updateEmbeddedSettingsLabels();
         for (const modalEl of [consentDialogEl, scriptReviewEl, reportDialogEl, wireModalEl, toolTrialEl, taskExportEl]) {

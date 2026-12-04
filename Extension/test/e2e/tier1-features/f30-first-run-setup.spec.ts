@@ -1,0 +1,107 @@
+import { expect, test } from 'playwright/test';
+import { type MockSuite, startMockSuite } from '../fixtures';
+import { launchExtensionContext } from '../helpers/extension-harness';
+import { assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
+import { goldRingLocator, sidepanelLocators } from '../helpers/selectors';
+
+let suite: MockSuite;
+
+test.beforeAll(async () => {
+  suite = await startMockSuite();
+});
+test.beforeEach(() => {
+  suite.resetAll();
+});
+test.afterAll(async () => {
+  await suite.stop();
+});
+
+// No model yet; OpenAI's base URL points at the mock the same way Settings would store it.
+const seedFreshProfile = (harness: Awaited<ReturnType<typeof launchExtensionContext>>) =>
+  seedConfiguredAgent(harness, suite, {
+    includeOpenAi: false,
+    roles: { agent: null },
+    secrets: { openai: { baseUrl: `${suite.ai.origin}/v1` }, openrouter: { baseUrl: `${suite.ai.origin}/v1` } }
+  });
+
+test.describe('F30 — First-run provider setup in the panel', () => {
+  test('T1-F30-01: card and seal show; a wrong key saves nothing; the right key saves and a prompt can be sent', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedFreshProfile(harness);
+      suite.ai.setRequiredApiKey('sk-right');
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      await expect(sp.getByTestId('setup-card')).toBeVisible();
+      await expect(sp.getByTestId('header-not-set-up')).toBeVisible();
+      await expect(sp.getByTestId('setup-provider')).toHaveCount(5);
+
+      await sp.getByTestId('setup-provider').and(sp.locator('[value="openai"]')).click();
+      await expect(sp.getByTestId('setup-model')).toHaveValue('gpt-4o-mini');
+      await expect(sp.getByTestId('setup-key')).toHaveAttribute('type', 'password');
+      await sp.getByTestId('setup-key-show').click();
+      await expect(sp.getByTestId('setup-key')).toHaveAttribute('type', 'text');
+
+      await sp.getByTestId('setup-key').fill('sk-wrong');
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-error')).toBeVisible();
+      await expect(sp.getByTestId('setup-card')).toBeVisible();
+      const stored = await harness.readStorage('local', 'wk_local_secrets');
+      expect(JSON.stringify(stored)).not.toContain('sk-wrong');
+
+      await sp.getByTestId('setup-key').fill('sk-right');
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-card')).toBeHidden();
+      await expect(sp.getByTestId('header-not-set-up')).toBeHidden();
+
+      suite.ai.enqueueTurn({ textChunks: ['Hello from the mock.'] });
+      await ui.composerInput.fill('Hi');
+      await ui.composerSend.click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F30-03: OpenRouter verifies the key against its authenticated endpoint, so a wrong key is not saved', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedFreshProfile(harness);
+      suite.ai.setRequiredApiKey('sk-or-right', true);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      await sp.getByTestId('setup-key').fill('sk-or-wrong');
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-error')).toBeVisible();
+      expect(JSON.stringify(await harness.readStorage('local', 'wk_local_secrets'))).not.toContain('sk-or-wrong');
+      await sp.getByTestId('setup-key').fill('sk-or-right');
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-card')).toBeHidden();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F30-02: Chrome built-in AI unavailable shows a plain error and keeps the card; the seal focuses the card', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedFreshProfile(harness);
+      const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      await sp.getByTestId('setup-provider').and(sp.locator('[value="chromeBuiltin"]')).click();
+      await expect(sp.getByTestId('setup-key')).toBeHidden();
+      await sp.getByTestId('setup-test-save').click();
+      await expect(sp.getByTestId('setup-error')).toBeVisible();
+      await expect(sp.getByTestId('setup-card')).toBeVisible();
+
+      await sp.getByTestId('header-not-set-up').click();
+      await expect(sp.getByTestId('setup-card')).toBeFocused();
+    } finally {
+      await harness.close();
+    }
+  });
+});
