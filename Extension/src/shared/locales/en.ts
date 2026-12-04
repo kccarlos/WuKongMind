@@ -70,6 +70,7 @@ export const en = {
   'sidepanel.settings': 'Settings',
   'sidepanel.menu': 'More options',
   'sidepanel.newConversation': 'New conversation',
+  'sidepanel.newConversationHover': 'New conversation ({shortcut})',
   'sidepanel.exportTask': 'Export task',
   'sidepanel.auditLog': 'Audit log',
   'sidepanel.modelSwitcher': 'Model',

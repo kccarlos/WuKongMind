@@ -63,6 +63,7 @@ export const zhCN = {
   'sidepanel.settings': '设置',
   'sidepanel.menu': '更多选项',
   'sidepanel.newConversation': '新建对话',
+  'sidepanel.newConversationHover': '新建对话（{shortcut}）',
   'sidepanel.exportTask': '导出任务',
   'sidepanel.auditLog': '审计日志',
   'sidepanel.modelSwitcher': '模型',
