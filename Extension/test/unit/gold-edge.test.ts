@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setGoldEdge as drawEdge } from '@/content/page-bridge-core';
 import { type ChromeToolsApi, sendPageBridgeMessage, setGoldEdge, withAgentMarksHidden } from '@/background/tools/page-bridge-client';
 
@@ -70,11 +70,47 @@ describe('gold edge', () => {
       expect(log).toEqual([action, 'pageBridge.clearTargetOutline', 'capture']);
     }
 
-    log.length = 0;
+    await sendPageBridgeMessage(9, { action: 'pageBridge.click', payload: { ref: 1, scope: 's', target: 't' } }, api);
     await setGoldEdge(9, true, api);
     log.length = 0;
     await withAgentMarksHidden(9, api, async () => log.push('capture'));
     await setGoldEdge(9, false, api);
     expect(log).toEqual(['pageBridge.clearTargetOutline', 'edge:false', 'capture', 'edge:true', 'edge:false']);
+  });
+
+  it('keeps the clear window open from when the page answered, then forgets it once cleared', async () => {
+    vi.useFakeTimers();
+    try {
+      const log: string[] = [];
+      const api: ChromeToolsApi = {
+        tabs: {
+          get: async () => ({ id: 11, url: 'https://example.com/' }),
+          sendMessage: async (_id: number, message: unknown) => {
+            const { action } = message as { action: string };
+            if (action === 'pageBridge.ping') return { success: true, data: { ready: true } };
+            log.push(action);
+            // A slow page: the hover's checks and handlers take 700 ms before it answers.
+            if (action === 'pageBridge.hover') await new Promise(resolve => setTimeout(resolve, 700));
+            return { success: true, data: action === 'pageBridge.pressKey' ? { tag: 'body' } : { url: 'https://example.com/' } };
+          }
+        }
+      };
+      const hover = sendPageBridgeMessage(11, { action: 'pageBridge.hover', payload: { ref: 1, scope: 's' } }, api);
+      await vi.advanceTimersByTimeAsync(700);
+      await hover;
+      await vi.advanceTimersByTimeAsync(3_000);
+      await withAgentMarksHidden(11, api, async () => log.push('capture'));
+      // Cleared once; the next capture has nothing left to clear.
+      await withAgentMarksHidden(11, api, async () => log.push('capture'));
+      expect(log).toEqual(['pageBridge.hover', 'pageBridge.clearTargetOutline', 'capture', 'capture']);
+
+      // A key pressed on the page itself (body) draws no outline: no clear afterwards.
+      log.length = 0;
+      await sendPageBridgeMessage(11, { action: 'pageBridge.pressKey', payload: { key: 'Escape', target: 'body' } }, api);
+      await withAgentMarksHidden(11, api, async () => log.push('capture'));
+      expect(log).toEqual(['pageBridge.pressKey', 'capture']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

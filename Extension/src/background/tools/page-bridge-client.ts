@@ -301,9 +301,10 @@ export async function ensureNetworkHook(tabId: number, chromeApi?: ChromeToolsAp
   }
 }
 
-// When each tab last got an action that draws the target outline (shown for 800 ms, TARGET_OUTLINE_MS in the page).
+// When each tab last answered an action that may have drawn the target outline (shown for 800 ms, TARGET_OUTLINE_MS in
+// the page), with slack for a busy page that delays the outline's removal. Forgotten once a clear is sent.
 const OUTLINE_ACTIONS = new Set(['pageBridge.click', 'pageBridge.pressKey', 'pageBridge.hover']);
-const OUTLINE_WINDOW_MS = 2_000;
+const OUTLINE_WINDOW_MS = 5_000;
 const lastOutlineAction = new Map<number, number>();
 
 export async function sendPageBridgeMessage<T>(
@@ -314,9 +315,6 @@ export async function sendPageBridgeMessage<T>(
 ): Promise<T> {
   if (signal?.aborted) {
     throw createAbortError();
-  }
-  if (OUTLINE_ACTIONS.has(request.action)) {
-    lastOutlineAction.set(tabId, Date.now());
   }
   const api = resolveChromeToolsApi(chromeApi);
   const tab = await ensurePageBridge(tabId, api);
@@ -350,6 +348,11 @@ export async function sendPageBridgeMessage<T>(
   }
 
   const response = rawResponse as PageBridgeResponse<T> | undefined;
+  // Stamped when the page answered, refused or not; a key pressed on the page itself (body or html) draws nothing.
+  const tag = (response as { data?: { tag?: unknown } } | undefined)?.data?.tag;
+  if (OUTLINE_ACTIONS.has(request.action) && !(request.action === 'pageBridge.pressKey' && (tag === 'body' || tag === 'html'))) {
+    lastOutlineAction.set(tabId, Date.now());
+  }
   if (!response || typeof response !== 'object') {
     throw new Error(`No response from page bridge for '${request.action}'.`);
   }
@@ -489,6 +492,7 @@ export async function withAgentMarksHidden<T>(
   capture: () => Promise<T> | undefined
 ): Promise<T | undefined> {
   if (tabId !== undefined && Date.now() - (lastOutlineAction.get(tabId) ?? Number.NEGATIVE_INFINITY) < OUTLINE_WINDOW_MS) {
+    lastOutlineAction.delete(tabId);
     try {
       await sendPageBridgeMessage(tabId, { action: 'pageBridge.clearTargetOutline' }, chromeApi);
     } catch {
