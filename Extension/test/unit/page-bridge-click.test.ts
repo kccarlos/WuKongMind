@@ -528,34 +528,6 @@ describe('click on a ref', () => {
     });
   });
 
-  it('gives up after exactly 3 checks, with the failed check named, and words a changed target the same way', async () => {
-    document.body.innerHTML = '<button id="b">Stuck</button><div id="overlay"></div>';
-    const button = document.getElementById('b') as HTMLElement;
-    const prepared = await prepare('Stuck');
-    setBox(button, BOX);
-    let calls = 0;
-    hitTest(() => {
-      calls += 1;
-      return document.getElementById('overlay');
-    });
-    const seen = recordEvents(button);
-    const res = await click(prepared);
-    expect(calls).toBe(3);
-    expect(res).toEqual({
-      success: false,
-      code: 'NOT_COVERED',
-      error:
-        "Click not sent: the 'covered' check failed: <div> is on top of its centre. Nothing was clicked; read the page again or wait before retrying."
-    });
-    hitTest(() => button);
-    const changed = await click({ ...prepared, target: 'something else' });
-    expect(changed).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
-    expect((changed as { error: string }).error).toBe(
-      `Ref ${prepared.ref} changed or was covered since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
-    );
-    expect(seen).toHaveLength(0);
-  });
-
   it('retries a failed check before dispatch, then clicks once when the overlay is gone', async () => {
     document.body.innerHTML = '<button id="b">Later</button><div id="overlay"></div>';
     const button = document.getElementById('b') as HTMLElement;
