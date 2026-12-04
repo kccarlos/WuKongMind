@@ -73,6 +73,26 @@ export const PRIVATE_FIELD_MARK = '[private field]';
 
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
 // through one regex test, joined by a newline that no pattern crosses.
+/** Payment or consent words strong enough for a button away from the field; a lone "Subscribe" (a channel, a newsletter) is not. */
+export function isStrongPayOrConsentText(text: string): boolean {
+  return isStrongPayText(text) || CONSENT_WORDS.test(text);
+}
+
+/** Checkout commit words, without shopping-ad words ("Buy now", "Shop now", "Add to cart"): what counts in an article's ad slots. */
+export function isCheckoutCommitText(text: string): boolean {
+  return isStrongPayText(text.replace(/\b(buy|shop)(\s+now)?\b|\badd\s+to\s+(cart|bag|basket)\b/gi, ''));
+}
+
+/** Payment words without a lone "Subscribe": what still counts on a fixed bar, where cookie banners also sit. */
+export function isStrongPayText(text: string): boolean {
+  return PAY_WORDS.test(text.replace(/\bsubscribe\b/gi, ''));
+}
+
+/** The payment, consent and sensitive-field words in a text, so a long text can be cut without losing them. */
+export function yourStepWords(text: string): string[] {
+  return [PAY_WORDS, CONSENT_WORDS, /\bagree\b|同意/i, ...STEP_FIELDS.map(([, pattern]) => pattern)].flatMap(p => text.match(p)?.[0] ?? []);
+}
+
 export function isSensitiveFieldText(text: string): boolean {
   // Latin accents are dropped (número, contraseña), as the target description drops them; Hangul and kana recompose.
   const clean = text
