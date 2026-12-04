@@ -131,9 +131,7 @@ const SEND_APIS = [
   /\bconstructor\s*[([]|["'`]constructor["'`]/,
   /\bReflect\s*\.\s*(get|set|apply|construct)\b/,
   /\bset(Timeout|Interval|Immediate)\s*\(\s*["'`]/,
-  /\bString\s*\.\s*(fromCharCode|fromCodePoint)\b/,
-  // `with` makes any bare name a property the text does not show.
-  /\bwith\s*\(/
+  /\bString\s*\.\s*(fromCharCode|fromCodePoint)\b/
 ];
 
 // A computed key built with +, matched on the code with string contents blanked so CSS selectors such as
@@ -170,6 +168,13 @@ function hasStringTimer(text: string): boolean {
     /\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|async\s*(?:\(|[\w$]+\s*=>|function\b)|\([^()]*\)\s*=>|[\w$]+\s*=>)(?:([\w$]+)\s*[,)])?/g
   );
   const count = (source: string, name: string) => source.match(identifier(name))?.length ?? 0;
+  const timerCount = (source: string) => count(source, 'setTimeout') + count(source, 'setInterval');
+  // A regex literal or a quote inside `${}` can pair quotes wrongly and blank a timer call or a `with` itself. `with`
+  // makes any bare name a property the text does not show; a `with (` only in a string is fine when there is no timer.
+  const usesWith = /\bwith\s*\(/.test(timerCount(text) > 0 ? text : code);
+  if (usesWith || timerCount(text) > timerCount(code)) {
+    return true;
+  }
   return [...timers].some(({ 1: name, index }) => !name || count(text, name) !== count(code, name) || !isFunctionName(code, name, index));
 }
 
