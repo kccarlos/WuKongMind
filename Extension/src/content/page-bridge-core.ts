@@ -1269,6 +1269,38 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): void {
   el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
 }
 
+type ActionWords = { noun: string; past: string };
+
+// The checks, up to 3 attempts, all before anything is sent; then, synchronously right before sending, the element
+// judged and still on top at its centre. Shared by click and type.
+async function confirmActionable(
+  el: Element,
+  request: ClickRequest,
+  doc: Document,
+  words: ActionWords,
+  check: (el: Element, doc: Document) => Promise<ClickPoint | [ClickCheck, string]> = checkClickable
+): Promise<ClickPoint> {
+  let checked = await check(el, doc);
+  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
+    await nextFrame(doc.defaultView);
+    checked = await check(el, doc);
+  }
+  if (Array.isArray(checked)) {
+    const [failed, detail] = checked;
+    throw new PageBridgeError(
+      `NOT_${failed.toUpperCase()}` as ClickRefusal,
+      `${words.noun} not sent: the '${failed}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
+    );
+  }
+  if (describeClickTarget(el) !== request.target || coveredReason(el, checked)) {
+    throw new PageBridgeError(
+      'TARGET_CHANGED',
+      `Ref ${String(request.ref)} changed or was covered since it was checked. Nothing was ${words.past}; call read_page with mode 'interactive' again.`
+    );
+  }
+  return checked;
+}
+
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
@@ -1296,26 +1328,7 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       `Click not sent: ${name} would receive this click. Nothing was clicked; use the ref of that ${name}.`
     );
   }
-  let checked = await checkClickable(el, doc);
-  // Up to 3 attempts, all before anything is sent.
-  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
-    await nextFrame(doc.defaultView);
-    checked = await checkClickable(el, doc);
-  }
-  if (Array.isArray(checked)) {
-    const [check, detail] = checked;
-    throw new PageBridgeError(
-      `NOT_${check.toUpperCase()}` as ClickRefusal,
-      `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
-    );
-  }
-  // Checked again synchronously right before sending: the element judged, still on top at its centre.
-  if (describeClickTarget(el) !== request.target || coveredReason(el, checked)) {
-    throw new PageBridgeError(
-      'TARGET_CHANGED',
-      `Ref ${String(request.ref)} changed or was covered since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
-    );
-  }
+  const checked = await confirmActionable(el, request, doc, { noun: 'Click', past: 'clicked' });
   dispatchPointerSequence(el, checked);
   return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
 }
@@ -1328,33 +1341,14 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
   );
 }
 
-// Click's checks for typing: the same checks retried before anything is sent, a writable field, then the judged
-// element re-checked right before typing. The text goes to that element itself, never to another one.
+// Click's checks for typing, plus a writable field. The text goes to the judged element itself, never to another one.
 async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLElement> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc) as HTMLElement;
-  const check = async (): Promise<ClickPoint | [ClickCheck, string]> => {
+  await confirmActionable(el, request, doc, { noun: 'Typing', past: 'typed' }, async () => {
     const checked = await checkClickable(el, doc);
     const writable = isTextField(el) ? !el.readOnly : el.isContentEditable;
     return Array.isArray(checked) || writable ? checked : ['enabled', 'it is read-only or not a text field'];
-  };
-  let checked = await check();
-  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
-    await nextFrame(doc.defaultView);
-    checked = await check();
-  }
-  if (Array.isArray(checked)) {
-    const [failed, detail] = checked;
-    throw new PageBridgeError(
-      `NOT_${failed.toUpperCase()}` as ClickRefusal,
-      `Typing not sent: the '${failed}' check failed: ${detail}. Nothing was typed; read the page again or wait before retrying.`
-    );
-  }
-  if (describeClickTarget(el) !== request.target || coveredReason(el, checked)) {
-    throw new PageBridgeError(
-      'TARGET_CHANGED',
-      `Ref ${String(request.ref)} changed or was covered since it was checked. Nothing was typed; call read_page with mode 'interactive' again.`
-    );
-  }
+  });
   return el;
 }
 
