@@ -63,6 +63,7 @@ export const zhTW = {
   'sidepanel.settings': '設定',
   'sidepanel.menu': '更多選項',
   'sidepanel.newConversation': '新對話',
+  'sidepanel.newConversationHover': '新對話（{shortcut}）',
   'sidepanel.exportTask': '匯出任務',
   'sidepanel.auditLog': '稽核記錄',
   'sidepanel.modelSwitcher': '模型',
