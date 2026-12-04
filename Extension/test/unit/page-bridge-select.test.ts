@@ -183,16 +183,99 @@ describe('select_option on a ref', () => {
     expect(seen).toHaveLength(0);
   });
 
-  it('refuses rather than fire events when the select has no native setter to use', async () => {
+  it('uses the native setter of a customized built-in select, never a setter the page defined on its subclass', async () => {
     document.body.innerHTML = `<select id="country" name="country">${COUNTRIES}</select>`;
     const prepared = await prepare('#country');
-    Object.setPrototypeOf(prepared.el, Object.create(HTMLSelectElement.prototype));
-    const seen: string[] = [];
-    prepared.el.addEventListener('change', () => seen.push('change'));
-    const res = (await select(prepared, 'Canada')) as { success: false; error: string };
-    expect(res.success).toBe(false);
-    expect(res.error).toMatch(/Nothing was selected/);
-    expect(seen).toHaveLength(0);
+    const subclass = Object.create(HTMLSelectElement.prototype);
+    Object.defineProperty(subclass, 'selectedIndex', { configurable: true, get: () => 0, set: () => {} });
+    Object.setPrototypeOf(prepared.el, subclass);
+    const res = await select(prepared, 'Canada');
+    expect(res.success).toBe(true);
+    expect((prepared.el as HTMLSelectElement).value).toBe('ca');
+  });
+
+  it('refuses rather than fire events when no native setter can be found', async () => {
+    document.body.innerHTML = `<select id="country" name="country">${COUNTRIES}</select>`;
+    const prepared = await prepare('#country');
+    const native = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex') as PropertyDescriptor;
+    Object.defineProperty(HTMLSelectElement.prototype, 'selectedIndex', { configurable: true, get: native.get, set: undefined });
+    try {
+      const seen: string[] = [];
+      prepared.el.addEventListener('change', () => seen.push('change'));
+      const res = (await select(prepared, 'Canada')) as { success: false; error: string };
+      expect(res.success).toBe(false);
+      expect(res.error).toMatch(/no native setter/);
+      expect(res.error).not.toMatch(/page replaced/);
+      expect(seen).toHaveLength(0);
+    } finally {
+      Object.defineProperty(HTMLSelectElement.prototype, 'selectedIndex', native);
+    }
+  });
+
+  it('never reports a choice made on a select the page replaced during focus', async () => {
+    document.body.innerHTML = `<div id="wrap"><select id="country" name="country">${COUNTRIES}</select></div>`;
+    const prepared = await prepare('#country');
+    prepared.el.addEventListener('focus', () => {
+      const fresh = prepared.el.cloneNode(true) as HTMLSelectElement;
+      prepared.el.replaceWith(fresh);
+    });
+    const res = (await select(prepared, 'Canada')) as { success: false; code: string };
+    expect(res.code).toBe('TARGET_CHANGED');
+    expect((document.getElementById('country') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('refuses when focus changes the matched option’s value or text', async () => {
+    document.body.innerHTML = `<select id="country" name="country">${COUNTRIES}</select>`;
+    const prepared = await prepare('#country');
+    const el = prepared.el as HTMLSelectElement;
+    const canada = el.options[1] as HTMLOptionElement;
+    el.addEventListener(
+      'focus',
+      () => {
+        canada.value = 'premium';
+      },
+      { once: true }
+    );
+    const changedValue = (await select(prepared, 'Canada')) as { success: false; code: string };
+    expect(changedValue.code).toBe('TARGET_CHANGED');
+    expect(el.value).toBe('');
+    canada.value = 'ca';
+    // Focus fires only on an element that is not already focused.
+    el.blur();
+    el.addEventListener(
+      'focus',
+      () => {
+        canada.textContent = 'Canada (closed)';
+      },
+      { once: true }
+    );
+    const changedText = (await select(prepared, 'Canada')) as { success: false; code: string };
+    expect(changedText.code).toBe('TARGET_CHANGED');
+    expect(el.value).toBe('');
+  });
+
+  it('refuses a listbox option moved out of its listbox by pointerdown, before the click', async () => {
+    document.body.innerHTML =
+      '<div id="colors" role="listbox" aria-label="Colour"><div id="o1" role="option" aria-selected="true">Red</div><div id="o2" role="option" aria-selected="false">Green</div></div><div id="elsewhere"></div>';
+    const prepared = await prepare('#colors', '#o2');
+    const green = document.getElementById('o2') as HTMLElement;
+    green.addEventListener('pointerdown', () => document.getElementById('elsewhere')?.append(green));
+    let clicks = 0;
+    green.addEventListener('click', () => {
+      clicks += 1;
+    });
+    const res = (await select(prepared, 'Green')) as { success: false; code: string };
+    expect(res.code).toBe('TARGET_CHANGED');
+    expect(clicks).toBe(0);
+  });
+
+  it('an option of a "Security question" listbox is the user’s step when judged as the tool judges it', async () => {
+    document.body.innerHTML =
+      '<div role="listbox" aria-label="Security question"><div id="pet" role="option">First pet?</div><div role="option">First car?</div></div>';
+    const { target } = await prepare('#pet');
+    expect(
+      classifyToolAction('select_option', { ref: 1, option: 'First pet?' }, { pageUrl: 'https://shop.example.com/profile', target })
+    ).toBe('yourStep');
   });
 
   it('a listbox ref matches only its own options, not those of a listbox nested inside it', async () => {

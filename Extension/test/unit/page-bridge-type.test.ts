@@ -488,6 +488,54 @@ describe('type on a ref', () => {
 });
 
 // The real description the page bridge gives for type with submit, fed through the classifier the registry uses.
+describe('type without a native value setter', () => {
+  beforeEach(() => {
+    document.body.replaceChildren();
+    resetPageBridgeState(document);
+    vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot } });
+  });
+
+  afterEach(() => {
+    resetPageBridgeState(document);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('refuses, fires nothing and never presses Enter, even with submit', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q', true);
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const seen = record(el, ['input', 'change', 'keydown']);
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') as PropertyDescriptor;
+    Object.defineProperty(HTMLInputElement.prototype, 'value', { configurable: true, get: native.get, set: undefined });
+    try {
+      const res = (await send('pageBridge.type', { ...prepared, text: 'cats', submit: true })) as { success: false; error: string };
+      expect(res.success).toBe(false);
+      expect(res.error).toMatch(/Nothing was typed/);
+      expect(seen).toEqual([]);
+      expect(submits).toBe(0);
+    } finally {
+      Object.defineProperty(HTMLInputElement.prototype, 'value', native);
+    }
+  });
+
+  it('uses the native setter of a customized built-in input', async () => {
+    document.body.innerHTML = '<input id="q" name="q">';
+    const { el, ...prepared } = await prepare('#q');
+    const subclass = Object.create(HTMLInputElement.prototype);
+    Object.defineProperty(subclass, 'value', { configurable: true, get: () => '', set: () => {} });
+    Object.setPrototypeOf(el, subclass);
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats' });
+    expect(res.success).toBe(true);
+    const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value') as PropertyDescriptor;
+    expect(native.get?.call(el)).toBe('cats');
+  });
+});
+
 describe('type with submit judges the field, its form and the submitter, whole', () => {
   beforeEach(() => {
     document.body.replaceChildren();

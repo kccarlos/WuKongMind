@@ -1672,7 +1672,7 @@ const FOCUSABLE = `a[href], area[href], button, input, select, textarea, summary
 
 // Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child). The
 // press focuses the element, or its nearest focusable ancestor, as a real press does.
-function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: string): Element | null {
+function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: string, still = (): boolean => true): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -1687,7 +1687,7 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
   // judged again first, and text grown past the limit counts as changed.
   let same = false;
   try {
-    same = describeClickTarget(el) === target;
+    same = describeClickTarget(el) === target && still();
   } catch {
     // Too long to judge now.
   }
@@ -1951,6 +1951,9 @@ function describeScopeControl(c: Element): string {
 }
 
 /** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
+// select_option uses this with submit, so a choice is judged with the controls after it, as Enter is (an Enter rule). A
+// pay button before the select or in a sibling section, or an onchange that navigates or submits another form, stays a
+// plain write, as for click.
 export function describeKeyTarget(el: Element, submit: boolean): string {
   const root = el === el.ownerDocument.body || el === el.ownerDocument.documentElement;
   if (root || !submit) {
@@ -2060,7 +2063,10 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
 function privateMark(el: Element, submit: boolean): string {
   const form = submit ? ((el as HTMLInputElement).form ?? el.closest('form')) : null;
   const fields = Array.from(form?.elements ?? []).filter(field => !field.matches('input[type=hidden]'));
-  return [el, ...fields].some(isSensitiveField) ? `${PRIVATE_FIELD_MARK} ` : '';
+  // isSensitiveField covers form controls only; a listbox (or an option in one) is judged on its own text signals.
+  const listbox = el.closest('[role=listbox]');
+  const privateList = listbox !== null && isSensitiveFieldText(fieldText(listbox));
+  return privateList || [el, ...fields].some(isSensitiveField) ? `${PRIVATE_FIELD_MARK} ` : '';
 }
 
 /** type's target: the bridge's verdict, then the field (and with submit its form) as press_key describes it. */
@@ -2114,8 +2120,22 @@ function watchTyping(doc: Document) {
   return { href, settle, forget };
 }
 
-// Sets a property through the element's own prototype setter (React and Vue watch the instance's value, not this one),
-// then fires a bubbling input and change on `target`. False, with no events, when the page left no such setter.
+// The setter of the element's native interface, found up the prototype chain: a customized built-in (class X extends
+// HTMLSelectElement, is="…") still has it, and a setter the page defined on a subclass never stands in for it.
+const NATIVE_INTERFACES = ['HTMLSelectElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLOptionElement'];
+function nativeSetter(node: Element, prop: string): ((this: Element, value: unknown) => void) | undefined {
+  const win = node.ownerDocument.defaultView as unknown as Record<string, { prototype: object } | undefined> | null;
+  const natives = NATIVE_INTERFACES.map(name => win?.[name]?.prototype);
+  for (let proto = Object.getPrototypeOf(node); proto; proto = Object.getPrototypeOf(proto)) {
+    if (natives.includes(proto)) {
+      return Object.getOwnPropertyDescriptor(proto, prop)?.set;
+    }
+  }
+  return undefined;
+}
+
+// Sets a property through the native setter (React and Vue watch the instance's value, not this one), then fires a
+// bubbling input and change on `target`. False, with no events, when no native setter was found.
 function setNatively(
   node: Element,
   prop: string,
@@ -2123,7 +2143,7 @@ function setNatively(
   target: Element,
   input = new Event('input', { bubbles: true, composed: true })
 ): boolean {
-  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), prop)?.set;
+  const setter = nativeSetter(node, prop);
   setter?.call(node, value);
   if (setter) {
     target.dispatchEvent(input);
@@ -2162,6 +2182,9 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
       'NOT_ENABLED',
       `Typing not sent: the field takes no more characters (maxLength ${field.maxLength}). Nothing was typed.`
     );
+  }
+  if (field && !nativeSetter(field, 'value')) {
+    throw new PageBridgeError('NOT_TARGET', 'Typing not sent: no native value setter was found for this field. Nothing was typed.');
   }
   // Watching starts only once the call will type, so a refused call leaves no observer behind.
   const watch = watchTyping(doc);
@@ -2308,6 +2331,9 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   }
   const selected = optionText(option).slice(0, 200);
   const result = { selected, ...(tier === 2 ? { byValue: true as const } : {}) };
+  const value = (option as HTMLOptionElement).value;
+  const text = optionText(option);
+  const sameOption = (): boolean => optionText(option) === text && (option as HTMLOptionElement).value === value;
   const url = (): string => String(win?.location?.href ?? doc.URL);
   // A browser fires nothing for the option already chosen.
   if (native ? (option as HTMLOptionElement).selected : option.getAttribute('aria-selected') === 'true') {
@@ -2316,7 +2342,7 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   // Judged again right before choosing, on the page's current URL: the element must still be the one judged, and a page
   // or form that turned into checkout, consent or sign-in is the user's step.
   const rejudge = (): void => {
-    const target = describe(el);
+    const target = el.isConnected ? describe(el) : '';
     if (target !== request.target) {
       throw targetChanged(request.ref, SELECT_WORDS);
     }
@@ -2330,15 +2356,16 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     const receipt = await watchReaction(select, doc, {}, () => {
       outlineTarget(select, doc);
       select.focus({ preventScroll: true });
-      // A focus handler may rebuild the options: the one matched must still be at its place.
-      if (select.options[index] !== option) {
+      // A focus handler may rebuild or rewrite the options: the one matched must still be at its place, as matched.
+      if (select.options[index] !== option || !sameOption()) {
         throw targetChanged(request.ref, SELECT_WORDS);
       }
       rejudge();
+      result.selected = optionText(option).slice(0, 200);
       // A multiple select keeps its other choices.
       const set = select.multiple ? setNatively(option, 'selected', true, select) : setNatively(select, 'selectedIndex', index, select);
       if (!set) {
-        throw notSelected('NOT_TARGET', "the page replaced the select's own setter, so the choice cannot be made safely");
+        throw notSelected('NOT_TARGET', 'no native setter was found for the select, so the choice cannot be made safely');
       }
       return doc.activeElement;
     });
@@ -2352,7 +2379,9 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   const judged = describeClickTarget(option);
   const receipt = await watchReaction(option, doc, {}, () => {
     outlineTarget(option, doc);
-    return dispatchPointerSequence(option, at, judged);
+    // Still connected, in its listbox and as matched once pointerdown's handlers ran.
+    const inList = (): boolean => option === owner || option.closest('[role=listbox]') === owner;
+    return dispatchPointerSequence(option, at, judged, () => option.isConnected && inList() && sameOption());
   });
   return { ...receipt, ...result, matches: option.getAttribute('aria-selected') === 'true' };
 }
