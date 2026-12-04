@@ -134,6 +134,22 @@ describe('type on a ref', () => {
     expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: true });
   });
 
+  it('re-checks the field and its form right before Enter: a form moved to checkout after typing is not submitted', async () => {
+    document.body.innerHTML = '<form id="f" action="/search"><input id="q" name="q"></form>';
+    const { el, ...prepared } = await prepare('#q');
+    el.addEventListener('input', () => document.getElementById('f')?.setAttribute('action', '/checkout/pay'));
+    let submits = 0;
+    document.getElementById('f')?.addEventListener('submit', event => {
+      submits += 1;
+      event.preventDefault();
+    });
+    const seen = record(el, ['keydown']);
+    const res = await send('pageBridge.type', { ...prepared, text: 'cats', submit: true });
+    expect(submits).toBe(0);
+    expect(seen).toHaveLength(0);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ submitted: false, changed: true });
+  });
+
   it('does not submit when the page handles Enter itself', async () => {
     document.body.innerHTML = '<form id="f"><input id="q" name="q"></form>';
     const { el, ...prepared } = await prepare('#q');

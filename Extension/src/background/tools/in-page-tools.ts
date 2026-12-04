@@ -419,7 +419,9 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
             `dispatched: yes (focus, beforeinput, input, change${args.submit === true ? ', Enter' : ''})`,
             `value: ${value}`,
             ...(args.submit === true
-              ? [`submitted: ${r.submitted ? 'yes (Enter)' : 'no: the page handled Enter itself or the field is not in a form'}`]
+              ? [
+                  `submitted: ${r.submitted ? 'yes (Enter)' : r.changed ? 'no: the field or its form changed after the check; Enter was not sent' : 'no: the page handled Enter itself or the field is not in a form'}`
+                ]
               : []),
             `reacted: ${r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`}`,
             `url: ${r.url}`

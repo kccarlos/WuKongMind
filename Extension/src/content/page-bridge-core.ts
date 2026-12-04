@@ -1359,10 +1359,20 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     // The edit's own mutations are not the page reacting.
     watch.forget();
   }
-  const submitted = request.submit === true && pressEnter(el);
+  // Enter goes out only if the field and its form are still what the permission check judged.
+  const changed = request.submit === true && describeClickTarget(el) !== request.target;
+  const submitted = request.submit === true && !changed && pressEnter(el);
   const reacted = await watch.settle(el);
   const matches = holds();
-  return { dispatched: true, reacted, matches, ...(matches ? {} : { readBack: current().slice(0, 80) }), submitted, url: watch.href() };
+  return {
+    dispatched: true,
+    reacted,
+    matches,
+    ...(matches ? {} : { readBack: current().slice(0, 80) }),
+    submitted,
+    ...(changed ? { changed } : {}),
+    url: watch.href()
+  };
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {

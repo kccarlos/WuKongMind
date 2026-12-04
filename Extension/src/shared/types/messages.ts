@@ -201,6 +201,8 @@ export interface TypeResult {
   /** What the field holds, only when it does not match and the field is not sensitive. */
   readBack?: string;
   submitted: boolean;
+  /** Enter was not sent: the field or its form changed after the permission check. */
+  changed?: true;
   url: string;
 }
 

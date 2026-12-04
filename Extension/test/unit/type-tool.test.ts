@@ -123,6 +123,15 @@ describe('type tool', () => {
     expect(res.result.content).toMatch(/submitted: yes \(Enter\)/);
   });
 
+  it('says Enter was not sent when the field or its form changed after the check', async () => {
+    const t = setup({
+      reply: { success: true, data: { dispatched: true, reacted: 'dom', matches: true, submitted: false, changed: true, url: PAGE_URL } }
+    });
+    await t.readInteractive();
+    const res = await t.type({ ref: 1, text: 'cats', submit: true });
+    expect(res.result.content).toMatch(/submitted: no: the field or its form changed after the check; Enter was not sent/);
+  });
+
   it('reports a failed check as a typed error, wrapped as untrusted page content', async () => {
     const t = setup({
       reply: {
