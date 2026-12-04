@@ -245,6 +245,13 @@ export const en = {
   'confirm.kind.cookies_get': 'Allow reading site cookie values',
   'confirm.kind.page_tool': 'Allow running a page tool',
   'confirm.kind.notify': 'Allow sending a browser notification',
+  'confirm.yourStep': 'Your turn',
+  'confirm.continue': 'Continue',
+  'confirm.kind.your_step_password': 'Your turn: enter your password on the page, then press Continue.',
+  'confirm.kind.your_step_code': 'Your turn: enter the code on the page, then press Continue.',
+  'confirm.kind.your_step_payment': 'Your turn: complete the payment on the page, then press Continue.',
+  'confirm.kind.your_step_permission': 'Your turn: grant the permission on the page, then press Continue.',
+  'confirm.kind.your_step_prompt': 'Your turn: answer the page’s prompt on the page, then press Continue.',
 
   // ScriptReviewSheet (Side Panel & Settings)
   'scriptReview.titleNew': 'Review script before adding',

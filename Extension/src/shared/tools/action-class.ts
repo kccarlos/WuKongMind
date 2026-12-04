@@ -4,9 +4,10 @@
 
 import { isPublicSuffix, registrableDomainOf } from '@/shared/public-suffix';
 import type { SiteRule } from '@/shared/types';
+import type { YourStepKind } from '@/shared/types/agent';
 
-/** B3 adds 'yourStep' (payment, password and one-time-code fields, permission prompts): handed over in both modes. */
-export type ToolActionClass = 'read' | 'write';
+/** 'yourStep' (payment, password and one-time-code fields, permission and OAuth consent, page prompts) is handed over. */
+export type ToolActionClass = 'read' | 'write' | 'yourStep';
 
 export interface ToolActionContext {
   /** URL of the page the task works on; '' when unknown. */
@@ -43,8 +44,24 @@ const READ_TOOLS = new Set([
 ]);
 
 // Button and link text that names a change, in the three UI languages (en, zh-CN, zh-TW).
-const WRITE_WORDS_EN = /\b(submit|send|delete|post|publish|reply|pay|buy|purchase|checkout|upload|unsubscribe|transfer)\b/i;
-const WRITE_WORDS_ZH = /提交|发送|發送|送出|删除|刪除|发布|發布|發佈|回复|回覆|支付|付款|购买|購買|结账|結帳|上传|上傳|转账|轉帳|确认|確認/;
+const WRITE_WORDS_EN = /\b(submit|send|delete|post|publish|reply|upload|unsubscribe|transfer)\b/i;
+const WRITE_WORDS_ZH = /提交|发送|發送|送出|删除|刪除|发布|發布|發佈|回复|回覆|上传|上傳|转账|轉帳|确认|確認/;
+
+// Your step signals (design section B). Fields the user fills in themselves, checked in this order.
+const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
+  ['password', /pass(word|wd)|\bpwd\b|密码|密碼/i],
+  ['code', /one-time-code|\botp\b|verification[-_ ]?code|\b(2fa|totp)\b|验证码|驗證碼/i],
+  ['payment', /\bcc-(number|csc|exp|name|type)|card-?number|\b(cvc|cvv)\b/i]
+];
+// Button and link text and page APIs that pay, grant a permission or answer a page prompt.
+const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|购买|購買|结账|結帳|下单|下單/i;
+const PERMISSION_APIS =
+  /\b(requestPermission|getUserMedia|getDisplayMedia|geolocation|requestStorageAccess)\b|credentials\s*\.\s*(get|create)\b/;
+const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
+const PAGE_PROMPT = /\b(window|self|globalThis)\s*\.\s*prompt\b|(?<!\.)\bprompt\s*\(/;
+// Checkout, payment and OAuth consent URLs.
+const PAYMENT_URL = /\/(checkout|pay|payment|payments|purchase)\b|\bpaypal\.com|checkout\.stripe\.com|\bpay\.google\.com|\balipay\.com/i;
+const CONSENT_URL = /\/o\/oauth2\/|\/oauth2?\/(authorize|auth)\b|\/consent\b/i;
 
 // Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
 // windows, markup, CSS, workers, imported code).
@@ -154,6 +171,46 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
   return isRead && !context.readBeyondPage && sameSite(url, context.pageUrl) ? 'read' : 'write';
 }
 
+function urlStep(text: string): YourStepKind | undefined {
+  return PAYMENT_URL.test(text) ? 'payment' : CONSENT_URL.test(text) ? 'permission' : undefined;
+}
+
+// A sensitive field counts only when the code changes the page or reads a value, so checking that a login form exists
+// stays a read. When unsure between write and Your step, the answer is Your step.
+function codeStep(code: string): YourStepKind | undefined {
+  const text = decodeEscapes(code);
+  const changes = classifyCode(code) === 'write' || /\.value\b/.test(text);
+  const field = STEP_FIELDS.find(([, pattern]) => pattern.test(text))?.[0];
+  if (field && changes) {
+    return field;
+  }
+  if (PAY_WORDS.test(text)) {
+    return 'payment';
+  }
+  if (PERMISSION_APIS.test(text) || CONSENT_WORDS.test(text)) {
+    return 'permission';
+  }
+  return PAGE_PROMPT.test(text) ? 'prompt' : changes ? urlStep(text) : undefined;
+}
+
+/**
+ * What the user must do themselves for this call, or undefined when it is not a Your step call.
+ * shortcut: judged from the tool name and arguments only. Missed: page_tool_call and unknown tools, fields named in
+ * ways the text does not show (a variable selector, `form.elements[2]`), payment and consent pages on URLs without a
+ * telltale path or host, and a click whose target only the page knows. Upgrade when the action layer (section A)
+ * reports the resolved target element (type, autocomplete, form action, text).
+ */
+export function yourStepOf(toolName: string, args: Record<string, unknown>, context: ToolActionContext): YourStepKind | undefined {
+  const url = typeof args.url === 'string' ? args.url : '';
+  if (toolName === 'run_js') {
+    return typeof args.code === 'string' ? codeStep(args.code) : undefined;
+  }
+  if (toolName === 'navigate' || toolName === 'tabs') {
+    return urlStep(url);
+  }
+  return toolName === 'http_request' && classifyHttpRequest(args, context) === 'write' ? urlStep(url) : undefined;
+}
+
 function classifyCode(code: unknown): ToolActionClass {
   if (typeof code !== 'string') {
     return 'write';
@@ -174,6 +231,9 @@ function classifyCode(code: unknown): ToolActionClass {
 export function classifyToolAction(toolName: string, args: Record<string, unknown>, context: ToolActionContext): ToolActionClass {
   if (READ_TOOLS.has(toolName)) {
     return 'read';
+  }
+  if (yourStepOf(toolName, args, context)) {
+    return 'yourStep';
   }
   if (toolName === 'http_request') {
     return classifyHttpRequest(args, context);

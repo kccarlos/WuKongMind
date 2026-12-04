@@ -237,6 +237,13 @@ export const zhTW = {
   'confirm.kind.cookies_get': '允許讀取網站 Cookie 值',
   'confirm.kind.page_tool': '允許執行頁面工具',
   'confirm.kind.notify': '允許傳送瀏覽器通知',
+  'confirm.yourStep': '輪到你了',
+  'confirm.continue': '繼續',
+  'confirm.kind.your_step_password': '輪到你了：請在網頁上輸入密碼，然後按「繼續」。',
+  'confirm.kind.your_step_code': '輪到你了：請在網頁上輸入驗證碼，然後按「繼續」。',
+  'confirm.kind.your_step_payment': '輪到你了：請在網頁上完成付款，然後按「繼續」。',
+  'confirm.kind.your_step_permission': '輪到你了：請在網頁上授予權限，然後按「繼續」。',
+  'confirm.kind.your_step_prompt': '輪到你了：請在網頁上回答頁面的提示，然後按「繼續」。',
 
   // ScriptReviewSheet
   'scriptReview.titleNew': '新增前檢閱腳本',

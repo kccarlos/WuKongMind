@@ -1,0 +1,167 @@
+// Unit tests for the Your step class (design-chrome-extension.md section B): payments, password and one-time-code
+// fields, permission and OAuth consent, and page prompts are handed over to the user in both modes, never run.
+
+import { describe, expect, it, vi } from 'vitest';
+import {
+  decideToolAction,
+  TOOL_DECLINED_MESSAGE,
+  type ToolConfirmationInput,
+  type ToolExecutionContext,
+  type ToolHandler,
+  ToolRegistry
+} from '@/background/tool-registry';
+import { classifyToolAction, yourStepOf } from '@/shared/tools/action-class';
+import type { AgentMode, SiteRule, TaskLimitsSnapshot } from '@/shared/types';
+
+const PAGE = { pageUrl: 'https://shop.example.com/cart' };
+
+describe('Your step classification', () => {
+  const steps: Array<[string, string, Record<string, unknown>, string]> = [
+    ['type into a password field', 'run_js', { code: "document.querySelector('input[type=password]').value = 'hunter2';" }, 'password'],
+    ['read a password value', 'run_js', { code: "return document.querySelector('#password').value;" }, 'password'],
+    [
+      'autocomplete current-password',
+      'run_js',
+      { code: "document.querySelector('[autocomplete=current-password]').value='x'" },
+      'password'
+    ],
+    ['zh password label', 'run_js', { code: "fill(findByLabel('密码'), 'x'); form.submit();" }, 'password'],
+    ['one-time code', 'run_js', { code: "document.querySelector('input[autocomplete=\"one-time-code\"]').value = '123456';" }, 'code'],
+    ['otp field', 'run_js', { code: "document.getElementById('otp').value = '123456';" }, 'code'],
+    [
+      'card number by autocomplete',
+      'run_js',
+      { code: "document.querySelector('[autocomplete=\"cc-number\"]').value = '4242';" },
+      'payment'
+    ],
+    ['cvc field', 'run_js', { code: "document.querySelector('#cvc').value = '123';" }, 'payment'],
+    ['en Pay button', 'run_js', { code: "clickByText('Pay')" }, 'payment'],
+    ['en Buy now', 'run_js', { code: "clickByText('Buy now')" }, 'payment'],
+    ['en Place order', 'run_js', { code: "clickByText('Place order')" }, 'payment'],
+    ['zh-CN 支付', 'run_js', { code: "clickByText('支付')" }, 'payment'],
+    ['zh-CN 购买', 'run_js', { code: "clickByText('购买')" }, 'payment'],
+    ['zh-TW 結帳', 'run_js', { code: "clickByText('結帳')" }, 'payment'],
+    ['submit a checkout form', 'run_js', { code: 'document.querySelector(\'form[action="/checkout"]\').requestSubmit();' }, 'payment'],
+    ['grant a browser permission', 'run_js', { code: 'Notification.requestPermission();' }, 'permission'],
+    ['camera access', 'run_js', { code: 'navigator.mediaDevices.getUserMedia({ video: true });' }, 'permission'],
+    ['click Authorize on a consent screen', 'run_js', { code: "document.querySelector('#authorize').click();" }, 'permission'],
+    ['zh 授权', 'run_js', { code: "clickByText('授权')" }, 'permission'],
+    ['answer a page prompt', 'run_js', { code: "window.prompt = () => 'yes'; button.click();" }, 'prompt'],
+    ['call prompt', 'run_js', { code: "return prompt('Name?');" }, 'prompt'],
+    ['navigate to checkout', 'navigate', { url: 'https://shop.example.com/checkout' }, 'payment'],
+    ['open a payment page', 'tabs', { action: 'open', url: 'https://www.paypal.com/signin' }, 'payment'],
+    ['navigate to Google OAuth', 'navigate', { url: 'https://accounts.google.com/o/oauth2/v2/auth?client_id=1' }, 'permission'],
+    ['navigate to an OAuth authorize page', 'navigate', { url: 'https://github.com/login/oauth/authorize?client_id=1' }, 'permission'],
+    ['generic /oauth/authorize', 'navigate', { url: 'https://id.example.com/oauth/authorize?response_type=code' }, 'permission'],
+    ['POST to a payment API', 'http_request', { url: 'https://shop.example.com/api/pay', method: 'POST', body: '{}' }, 'payment']
+  ];
+
+  it.each(steps)('%s', (_label, tool, args, step) => {
+    expect(yourStepOf(tool, args, PAGE)).toBe(step);
+    expect(classifyToolAction(tool, args, PAGE)).toBe('yourStep');
+  });
+
+  const others: Array<[string, string, Record<string, unknown>, 'read' | 'write']> = [
+    ['plain value write', 'run_js', { code: "document.querySelector('#search').value = 'cats';" }, 'write'],
+    ['plain submit', 'run_js', { code: "document.querySelector('form').submit();" }, 'write'],
+    ['send a reply', 'run_js', { code: "clickByText('Send')" }, 'write'],
+    ['check that a login form exists', 'run_js', { code: "return !!document.querySelector('input[type=password]');" }, 'read'],
+    ['read page title', 'run_js', { code: 'return document.title;' }, 'read'],
+    ['read a page', 'read_page', { mode: 'text' }, 'read'],
+    ['navigate to an article', 'navigate', { url: 'https://example.com/payload/notes' }, 'read'],
+    ['GET a billing page stays a read', 'http_request', { url: 'https://shop.example.com/pay/history' }, 'read'],
+    ['words inside longer words', 'run_js', { code: 'return document.querySelectorAll(".payload, .buyer-note").length;' }, 'read']
+  ];
+
+  it.each(others)('%s', (_label, tool, args, expected) => {
+    expect(yourStepOf(tool, args, PAGE)).toBeUndefined();
+    expect(classifyToolAction(tool, args, PAGE)).toBe(expected);
+  });
+});
+
+function limits(agentMode: AgentMode): TaskLimitsSnapshot {
+  return {
+    browserAgentMaxSteps: 30,
+    browserAgentTruncationLimit: 20_000,
+    agentMaxTopicReads: 8,
+    agentReadLimit: 30_000,
+    forumContextLimit: 30_000,
+    summaryBatchLimit: 55_000,
+    agentMode,
+    agentSaveScriptsWithoutAsking: true,
+    agentShareCookieValues: false,
+    agentPageToolsEnabled: true,
+    developerMode: false
+  };
+}
+
+describe('decideToolAction for Your step', () => {
+  it('hands over in both modes, under Allow and Ask rules', () => {
+    for (const mode of ['ask', 'auto'] as const) {
+      expect(decideToolAction('run_js', 'yourStep', limits(mode))).toBe('yourStep');
+      for (const rule of ['allow', 'ask'] as const) {
+        expect(decideToolAction('run_js', 'yourStep', limits(mode), { rule, staysOnPage: true })).toBe('yourStep');
+      }
+    }
+  });
+});
+
+describe('tool registry hands Your step over without running it', () => {
+  function setup(mode: AgentMode, rule: SiteRule | undefined, continued: boolean) {
+    const execute = vi.fn(async () => ({ content: 'typed', summary: 'typed' }));
+    const handler: ToolHandler = {
+      name: 'run_js',
+      group: 'test',
+      surface: 'text',
+      definition: { name: 'run_js', description: 'run_js', inputSchema: { type: 'object', properties: {}, additionalProperties: true } },
+      ownsWriteConfirmation: true,
+      execute
+    };
+    const registry = new ToolRegistry();
+    registry.register(handler);
+    const ask = vi.fn(async (_input: ToolConfirmationInput) => continued);
+    const ctx = {
+      taskId: 't-step',
+      stepNumber: 1,
+      tabId: 10,
+      origin: 'typed',
+      pageContext: { tabId: 10, url: PAGE.pageUrl, title: 'Cart', host: 'shop.example.com', kind: 'ordinaryPage' },
+      limits: { ...limits(mode), ...(rule ? { siteRules: { 'example.com': rule } } : {}) },
+      signal: new AbortController().signal,
+      budget: { topicReadsUsed: 0, maxTopicReads: 5 },
+      askConfirmation: ask,
+      recordAudit: vi.fn(async () => undefined),
+      broadcast: vi.fn(async () => undefined),
+      collectKnownSecrets: () => [],
+      collectKnownCookies: async () => []
+    } as unknown as ToolExecutionContext;
+    return { registry, execute, ask, ctx };
+  }
+
+  const call = { id: 's1', name: 'run_js', arguments: { code: "document.querySelector('input[type=password]').value = 'x';" } };
+
+  it.each([
+    ['ask', undefined],
+    ['auto', undefined],
+    ['ask', 'allow'],
+    ['auto', 'allow']
+  ] as const)('%s mode, site rule %s: shows the Your step card and never runs the tool', async (mode, rule) => {
+    const { registry, execute, ask, ctx } = setup(mode, rule, true);
+    const dispatched = await registry.dispatch(call, ctx);
+    expect(execute).not.toHaveBeenCalled();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'your_step_password', toolName: 'run_js' });
+    expect(dispatched.result.isError).toBe(false);
+    expect(dispatched.result.content).toMatch(/user .* themselves/i);
+    expect(dispatched.result.content).toMatch(/not run/i);
+    expect(dispatched.result.content).toMatch(/read the page again/i);
+  });
+
+  it('tells the model the step was not done when the card is dismissed', async () => {
+    const { registry, execute, ctx } = setup('auto', undefined, false);
+    const dispatched = await registry.dispatch(call, ctx);
+    expect(execute).not.toHaveBeenCalled();
+    expect(dispatched.result.isError).toBe(true);
+    expect(dispatched.result.content).toContain(TOOL_DECLINED_MESSAGE);
+  });
+});
