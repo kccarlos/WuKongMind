@@ -389,3 +389,25 @@ describe('click: the ref’d element feeds the Your step signals', () => {
     expect(classifyToolAction('click', { ref: 3 }, context)).toBe('write');
   });
 });
+
+describe('press_key is judged like click; hover is a read except on Your step pages', () => {
+  const ON_PAGE = { pageUrl: 'https://shop.example.com/products' };
+  it.each([
+    ['Enter submitting a card form', { ...ON_PAGE, target: 'input name /pay cc-number Place order' }, 'payment'],
+    ['a key in a password field', { ...ON_PAGE, target: 'input password pw current-password' }, 'password'],
+    ['Escape on a live checkout URL', { ...ON_PAGE, liveUrls: ['https://shop.example.com/checkout'], target: 'body' }, 'payment'],
+    ['a key on a sign-in page', { pageUrl: 'https://example.com/login', target: 'input email' }, 'password']
+  ] as const)('%s is a Your step', (_label, context, step) => {
+    expect(yourStepOf('press_key', { key: 'Enter' }, context)).toBe(step);
+    expect(classifyToolAction('press_key', { key: 'Enter' }, context)).toBe('yourStep');
+  });
+
+  it('any other key press is a write; hover is a read, but hands over on a checkout page', () => {
+    expect(classifyToolAction('press_key', { key: 'ArrowDown' }, { ...ON_PAGE, target: 'ul listbox' })).toBe('write');
+    const checkout = { pageUrl: 'https://shop.example.com/checkout' };
+    expect(classifyToolAction('hover', { ref: 2 }, checkout)).toBe('yourStep');
+    expect(yourStepOf('hover', { ref: 2 }, { pageUrl: 'https://example.com/login' })).toBe('password');
+    expect(yourStepOf('hover', { ref: 2 }, { pageUrl: 'https://accounts.example.com/o/oauth2/auth?x=1' })).toBe('permission');
+    expect(classifyToolAction('hover', { ref: 2 }, { pageUrl: 'https://shop.example.com/products' })).toBe('read');
+  });
+});

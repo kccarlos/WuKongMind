@@ -167,6 +167,12 @@ export type ClickRequest = { ref?: unknown; scope?: string; target?: string };
 /** A result means the events were sent. */
 export type ClickResult = { url: string };
 
+/** press_key: without a ref, the focused element. */
+export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
+
+/** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
+export type PressKeyResult = ClickResult & { events: string[]; key: string; tag: string; submitted: boolean };
+
 export interface InjectCssRequest {
   id?: string;
   css?: string;
@@ -254,7 +260,9 @@ export type PageBridgeAction =
   | 'pageBridge.highlightCitation'
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
-  | 'pageBridge.click';
+  | 'pageBridge.click'
+  | 'pageBridge.pressKey'
+  | 'pageBridge.hover';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -269,7 +277,9 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
-  | { action: 'pageBridge.describeRef'; payload: { ref: unknown; scope: string } }
-  | { action: 'pageBridge.click'; payload: ClickRequest };
+  | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean } }
+  | { action: 'pageBridge.click'; payload: ClickRequest }
+  | { action: 'pageBridge.pressKey'; payload: PressKeyRequest }
+  | { action: 'pageBridge.hover'; payload: { ref: unknown; scope: string } };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;
