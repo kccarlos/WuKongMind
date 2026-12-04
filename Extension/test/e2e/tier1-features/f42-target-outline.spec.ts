@@ -35,11 +35,13 @@ interface OutlineSeen {
   removedAfterMs: number;
 }
 
+const OUTLINE_HOST = 'html > [inert][aria-hidden="true"]';
+
 // Main-world watcher: the page sees the host appear (and can try to style it), but not what is inside it.
 async function watchOutline(page: Page): Promise<void> {
-  await page.evaluate(() => {
+  await page.evaluate(OUTLINE_HOST => {
     const style = document.createElement('style');
-    style.textContent = '[data-wukong-target-outline] { display: none !important; pointer-events: auto !important; }';
+    style.textContent = 'html > div { display: none !important; pointer-events: auto !important; }';
     document.head.appendChild(style);
     const target = document.getElementById('count-btn') as HTMLElement;
     const attrs = (): string => [...target.attributes].map(a => `${a.name}=${a.value}`).join(' ');
@@ -48,7 +50,8 @@ async function watchOutline(page: Page): Promise<void> {
     new MutationObserver(records => {
       for (const record of records) {
         for (const node of record.addedNodes) {
-          if (!(node instanceof HTMLElement) || !node.hasAttribute('data-wukong-target-outline')) continue;
+          // No marker attribute: the host is the inert, aria-hidden child of <html>.
+          if (!(node instanceof HTMLElement) || !node.matches(OUTLINE_HOST)) continue;
           const s = getComputedStyle(node);
           const box = (el: Element) => {
             const r = el.getBoundingClientRect();
@@ -78,7 +81,7 @@ async function watchOutline(page: Page): Promise<void> {
         }
       }
     }).observe(document.documentElement, { childList: true });
-  });
+  }, OUTLINE_HOST);
 }
 
 async function agentClicksAddOne(reducedMotion: boolean): Promise<OutlineSeen> {
@@ -112,7 +115,7 @@ async function agentClicksAddOne(reducedMotion: boolean): Promise<OutlineSeen> {
     await expect
       .poll(() => tab.page.evaluate(() => (window as unknown as { outline?: OutlineSeen }).outline?.removedAfterMs), { timeout: 5_000 })
       .toBeGreaterThan(0);
-    await expect(tab.page.locator('[data-wukong-target-outline]')).toHaveCount(0);
+    await expect(tab.page.locator(OUTLINE_HOST)).toHaveCount(0);
     assertNoHarnessErrors(harness);
     const seen = await tab.page.evaluate(() => (window as unknown as { outline: OutlineSeen }).outline);
     return { ...seen, pulses: pulses.filter(duration => duration === 800).length };
@@ -148,5 +151,105 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
     expect(seen.pulses).toBe(0);
     expect(seen.display).toBe('block');
     expect(seen.removedAfterMs).toBeGreaterThan(500);
+  });
+
+  test('T1-F42-03: clicks on adjacent refs within the outline time all land: the outline never covers the next target', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/click-lab'), { waitUntil: 'load' });
+      await tab.page.evaluate(OUTLINE_HOST => {
+        const pair = document.createElement('div');
+        pair.style.cssText = 'display: flex; gap: 0';
+        pair.innerHTML = '<button id="left-btn" type="button">Left half</button><button id="right-btn" type="button">Right half</button>';
+        document.body.prepend(pair);
+        const w = window as unknown as { pairClicks: string[] };
+        w.pairClicks = [];
+        for (const id of ['left-btn', 'right-btn']) {
+          document.getElementById(id)?.addEventListener('click', () => {
+            w.pairClicks.push(`${id}:${document.querySelector(OUTLINE_HOST) ? 'outlined' : 'clear'}`);
+          });
+        }
+      }, OUTLINE_HOST);
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the click lab.'] });
+      await askAndWaitForDone(sp, 'What can I click?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (label: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<button[^>]*>${label} />`))?.[1]);
+      expect(ref('Left half')).toBeGreaterThan(0);
+      expect(ref('Right half')).toBeGreaterThan(0);
+
+      // Right is clicked twice: the second time its centre lies under its own outline from the first click.
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-left', name: 'click', arguments: { ref: ref('Left half') } },
+          { id: 'tc-right', name: 'click', arguments: { ref: ref('Right half') } },
+          { id: 'tc-right-again', name: 'click', arguments: { ref: ref('Right half') } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Clicked both halves.'] });
+      await askAndWaitForDone(sp, 'Click left, then right twice');
+
+      for (const id of ['tc-left', 'tc-right', 'tc-right-again']) {
+        expect(getToolMessageByCallId(suite.ai.requests[3]?.json, id)).toContain('dispatched: yes');
+      }
+      expect(await tab.page.evaluate(() => (window as unknown as { pairClicks: string[] }).pairClicks)).toEqual([
+        'left-btn:clear',
+        'right-btn:outlined',
+        'right-btn:outlined'
+      ]);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F42-04: a screenshot right after a click is taken with the outline already cleared', async () => {
+    // captureVisibleTab needs <all_urls> (or activeTab from a user gesture), as in T3-C01-07.
+    const harness = await launchExtensionContext({ dismissOnboarding: true, extraHostPermissions: ['<all_urls>'] });
+    try {
+      await seedConfiguredAgent(harness, suite, {
+        roles: {
+          agent: { providerId: 'openai', modelId: 'gpt-4o-mini' },
+          summary: { providerId: 'openai', modelId: 'gpt-4o-mini' },
+          scripts: null,
+          favorites: [],
+          customModels: {}
+        },
+        safety: { agentMode: 'auto' }
+      });
+      const tab = await harness.openTargetTab(suite.web.url('/click-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the click lab.'] });
+      await askAndWaitForDone(sp, 'What can I click?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = Number(read.match(/\[(\d+)\]<button[^>]*>Add one \/>/)?.[1]);
+      expect(ref).toBeGreaterThan(0);
+
+      await watchOutline(tab.page);
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-count', name: 'click', arguments: { ref } },
+          { id: 'tc-ss', name: 'screenshot', arguments: { area: 'visible' } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Added one and looked.'] });
+      await askAndWaitForDone(sp, 'Add one, then take a screenshot');
+
+      expect(getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-count')).toContain('dispatched: yes');
+      expect(getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-ss')).toContain('Screenshot of');
+      const seen = await tab.page.evaluate(() => (window as unknown as { outline?: OutlineSeen }).outline);
+      // Drawn by the click, then cleared for the capture well before its own 800 ms timer.
+      expect(seen?.removedAfterMs).toBeGreaterThan(0);
+      expect(seen?.removedAfterMs).toBeLessThan(700);
+      await expect(tab.page.locator(OUTLINE_HOST)).toHaveCount(0);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
   });
 });

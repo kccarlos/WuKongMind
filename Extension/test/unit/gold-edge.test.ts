@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import { setGoldEdge as drawEdge } from '@/content/page-bridge-core';
-import { type ChromeToolsApi, setGoldEdge, withGoldEdgeHidden } from '@/background/tools/page-bridge-client';
+import { type ChromeToolsApi, setGoldEdge, withAgentMarksHidden } from '@/background/tools/page-bridge-client';
 
 function fakeApi(sent: boolean[]): ChromeToolsApi {
   return {
@@ -22,11 +22,11 @@ describe('gold edge', () => {
   it('is hidden around a capture and restored after, only for marked tabs', async () => {
     const sent: boolean[] = [];
     const api = fakeApi(sent);
-    expect(await withGoldEdgeHidden(7, api, async () => 'unmarked')).toBe('unmarked');
+    expect(await withAgentMarksHidden(7, api, async () => 'unmarked')).toBe('unmarked');
     expect(sent).toEqual([]);
 
     await setGoldEdge(7, true, api);
-    await withGoldEdgeHidden(7, api, async () => 'png');
+    await withAgentMarksHidden(7, api, async () => 'png');
     await setGoldEdge(7, false, api);
     await setGoldEdge(7, false, api);
     expect(sent).toEqual([true, false, true, false]);
@@ -42,5 +42,30 @@ describe('gold edge', () => {
     expect(el.style.getPropertyValue('border')).toContain('2px solid');
     drawEdge(false);
     expect(document.querySelector('[data-wukong-gold-edge]')).toBeNull();
+  });
+
+  it('clears the target outline before every capture, whether or not the tab has the gold edge', async () => {
+    const log: string[] = [];
+    const api: ChromeToolsApi = {
+      tabs: {
+        get: async () => ({ id: 9, url: 'https://example.com/' }),
+        sendMessage: async (_id: number, message: unknown) => {
+          const m = message as { action: string; payload?: { visible?: boolean } };
+          if (m.action !== 'pageBridge.ping') {
+            log.push(m.action === 'pageBridge.goldEdge' ? `edge:${m.payload?.visible}` : m.action);
+          }
+          return { success: true, data: { ready: true } };
+        }
+      }
+    };
+    await withAgentMarksHidden(9, api, async () => log.push('capture'));
+    expect(log).toEqual(['pageBridge.clearTargetOutline', 'capture']);
+
+    log.length = 0;
+    await setGoldEdge(9, true, api);
+    log.length = 0;
+    await withAgentMarksHidden(9, api, async () => log.push('capture'));
+    await setGoldEdge(9, false, api);
+    expect(log).toEqual(['pageBridge.clearTargetOutline', 'edge:false', 'capture', 'edge:true', 'edge:false']);
   });
 });

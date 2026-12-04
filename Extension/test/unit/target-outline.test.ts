@@ -3,13 +3,15 @@
 // A6: a brief gold outline around the exact element the agent acts on, drawn in a closed shadow root the page cannot
 // style or read, never touching the target itself.
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  GOLD_TOKEN,
   handlePageBridgeMessage,
   readPage,
   resetPageBridgeState,
   showTargetOutline,
-  TARGET_OUTLINE_ATTR,
   TARGET_OUTLINE_MS
 } from '../../src/content/page-bridge-core';
 
@@ -45,7 +47,8 @@ function outlineBox(shadow: ReturnType<typeof captureShadow>): HTMLElement {
 }
 
 function hosts(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(`[${TARGET_OUTLINE_ATTR}]`)];
+  // The host carries no attribute of its own: it is the inert, aria-hidden child of <html>.
+  return [...document.documentElement.querySelectorAll<HTMLElement>(':scope > [inert][aria-hidden="true"]')];
 }
 
 describe('target outline', () => {
@@ -77,6 +80,7 @@ describe('target outline', () => {
     expect(host.getAttribute('aria-hidden')).toBe('true');
     expect(host.hasAttribute('inert')).toBe(true);
     expect(host.getAttribute('tabindex')).toBeNull();
+    expect([...host.attributes].map(a => a.name).sort()).toEqual(['aria-hidden', 'inert', 'style']);
     expect(host.shadowRoot).toBeNull();
     expect(shadow).toHaveBeenLastCalledWith({ mode: 'closed' });
     for (const [name, value] of Object.entries({ position: 'fixed', 'pointer-events': 'none', 'z-index': '2147483647' })) {
@@ -120,6 +124,23 @@ describe('target outline', () => {
     showTargetOutline(RECT, document);
     expect(animate).not.toHaveBeenCalled();
     expect(hosts()).toHaveLength(1);
+    vi.advanceTimersByTime(TARGET_OUTLINE_MS);
+    expect(hosts()).toHaveLength(0);
+  });
+
+  it('uses the design-system gold token from tokens.css', () => {
+    const css = readFileSync(resolve(__dirname, '../../src/shared/design/tokens.css'), 'utf8');
+    const golds = [...css.matchAll(/--gold:\s*(#[0-9a-f]{6})/gi)].map(m => m[1]?.toLowerCase());
+    expect(golds[0]).toBe(GOLD_TOKEN.light);
+    expect(golds.slice(1)).toContain(GOLD_TOKEN.dark);
+  });
+
+  it('is cleared by the pageBridge.clearTargetOutline message (sent before every capture)', async () => {
+    media({});
+    showTargetOutline(RECT, document);
+    const res = await handlePageBridgeMessage({ action: 'pageBridge.clearTargetOutline' }, document);
+    expect(res.success).toBe(true);
+    expect(hosts()).toHaveLength(0);
     vi.advanceTimersByTime(TARGET_OUTLINE_MS);
     expect(hosts()).toHaveLength(0);
   });
@@ -172,7 +193,7 @@ describe('target outline', () => {
       expect(clicks).toEqual(['0']);
       expect(el.outerHTML).toBe(before);
       expect(hosts()).toHaveLength(1);
-      expect(added.some(n => n instanceof Element && n.hasAttribute(TARGET_OUTLINE_ATTR))).toBe(true);
+      expect(added).toContain(hosts()[0]);
       expect((hosts()[0] as HTMLElement).style.getPropertyValue('left')).toBe('8px');
       expect(document.activeElement).not.toBe(hosts()[0]);
     });

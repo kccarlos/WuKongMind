@@ -472,11 +472,20 @@ export async function setGoldEdge(tabId: number, on: boolean, chromeApi?: Chrome
   await sendGoldEdge(tabId, on, chromeApi);
 }
 
-export async function withGoldEdgeHidden<T>(
+// Hides what WukongMind draws in the page around a capture: the brief target outline of the last click (any tab, the
+// setting does not matter) is cleared, and the gold edge of a marked tab is hidden and redrawn after.
+export async function withAgentMarksHidden<T>(
   tabId: number | undefined,
   chromeApi: ChromeToolsApi | undefined,
   capture: () => Promise<T> | undefined
 ): Promise<T | undefined> {
+  if (tabId !== undefined) {
+    try {
+      await sendPageBridgeMessage(tabId, { action: 'pageBridge.clearTargetOutline' }, chromeApi);
+    } catch {
+      // No content script (restricted page, closed tab): nothing was drawn there.
+    }
+  }
   if (tabId === undefined || !goldEdgeTabs.has(tabId)) {
     return capture();
   }
@@ -500,7 +509,7 @@ export async function captureTabVisibleImage(tabId: number, chromeApi?: ChromeTo
     if (!tab.active || isRestrictedBrowserUrl(tab.url)) {
       return null;
     }
-    const dataUrl = await withGoldEdgeHidden(tabId, api, () =>
+    const dataUrl = await withAgentMarksHidden(tabId, api, () =>
       api.tabs?.captureVisibleTab?.(tab.windowId, { format: 'jpeg', quality: 80 })
     );
     if (typeof dataUrl !== 'string' || !dataUrl.trim()) {

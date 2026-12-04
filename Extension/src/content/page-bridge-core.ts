@@ -1939,6 +1939,13 @@ export function extractPageFacts(doc: Document = document, keys: PageFactKeys = 
 
 const GOLD_EDGE_ATTR = 'data-wukong-gold-edge';
 
+/** The design-system --gold token (src/shared/design/tokens.css), light and dark. */
+export const GOLD_TOKEN = Object.freeze({ light: '#b07f0c', dark: '#e0b040' });
+
+function goldFor(view: Window | null): string {
+  return view?.matchMedia?.('(prefers-color-scheme: dark)').matches === true ? GOLD_TOKEN.dark : GOLD_TOKEN.light;
+}
+
 // 2px gold inset border that marks the tab the agent works on. All styles are inline and !important so page CSS cannot
 // restyle or hide it. Colour is the design-system gold token (src/shared/design/tokens.css: --gold light, dark variant).
 export function setGoldEdge(visible: boolean, doc: Document = document): void {
@@ -1946,7 +1953,6 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
   if (!visible || !doc.documentElement) {
     return;
   }
-  const dark = doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches === true;
   const edge = doc.createElement('div');
   edge.setAttribute(GOLD_EDGE_ATTR, '');
   edge.setAttribute('aria-hidden', 'true');
@@ -1955,7 +1961,7 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
     position: 'fixed',
     inset: '0',
     'box-sizing': 'border-box',
-    border: `2px solid ${dark ? '#e0b040' : '#b07f0c'}`,
+    border: `2px solid ${goldFor(doc.defaultView)}`,
     'pointer-events': 'none',
     'z-index': '2147483647',
     display: 'block'
@@ -1966,23 +1972,21 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
   doc.documentElement.appendChild(edge);
 }
 
-export const TARGET_OUTLINE_ATTR = 'data-wukong-target-outline';
 export const TARGET_OUTLINE_MS = 800;
 let removeTargetOutline: (() => void) | undefined;
 
 // A brief gold outline around the element the agent just acted on. The host is inert, aria-hidden and styled inline with
 // !important; the outline itself sits in a closed shadow root, so page CSS and scripts can neither restyle nor read it,
 // and the target is never touched. One pulse, or a static outline under Reduce Motion; removed after
-// TARGET_OUTLINE_MS or on navigation. Colour: the design-system gold token, as the gold edge.
+// TARGET_OUTLINE_MS, on navigation, or before any screenshot (pageBridge.clearTargetOutline). Colour: GOLD_TOKEN.
 export function showTargetOutline(rect: Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>, doc: Document = document): void {
   removeTargetOutline?.();
   const view = doc.defaultView;
   if (!view || !doc.documentElement) {
     return;
   }
-  const gold = view.matchMedia?.('(prefers-color-scheme: dark)').matches === true ? '#e0b040' : '#b07f0c';
+  const gold = goldFor(view);
   const host = doc.createElement('div');
-  host.setAttribute(TARGET_OUTLINE_ATTR, '');
   host.setAttribute('aria-hidden', 'true');
   host.setAttribute('inert', '');
   const styles: Record<string, string> = {
@@ -2156,7 +2160,7 @@ function pickElement(doc: Document): Promise<PickedElement> {
     box.setAttribute(PICKER_ATTR, '');
     box.setAttribute('aria-hidden', 'true');
     const dark = view.matchMedia?.('(prefers-color-scheme: dark)').matches === true;
-    const gold = dark ? '#e0b040' : '#b07f0c';
+    const gold = goldFor(view);
     const tag = doc.createElement('span');
     const styles: Record<string, string> = {
       all: 'initial',
@@ -2251,6 +2255,10 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   'pageBridge.networkLog': (payload, doc): { entries: NetworkLogEntry[]; available: boolean } =>
     queryNetworkLogFromBridge(doc, (payload as NetworkLogQuery | undefined) ?? {}),
   'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc),
+  'pageBridge.clearTargetOutline': () => {
+    removeTargetOutline?.();
+    return { cleared: true };
+  },
   'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc),
   'pageBridge.pickElement': (payload, doc) => {
     if ((payload as { cancel?: unknown } | undefined)?.cancel === true) {
