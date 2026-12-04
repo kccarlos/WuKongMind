@@ -1,6 +1,6 @@
 // Extension configuration, storage key constants, safe 1.6.x defaults, and session state contracts.
 
-import type { ConfirmationKind } from './agent';
+import type { ConfirmationAction, ConfirmationKind } from './agent';
 import type { FavoriteModel, ModelInfo, ModelRole, ModelSelection, ProviderId } from './providers';
 import type { ProviderConsentRecord } from './safety';
 import type { VoiceProviderId, VoiceSettings } from './voice';
@@ -160,6 +160,7 @@ export interface PendingConfirmationState {
   pageUrl?: string;
   targetUrl?: string;
   argumentsPreview?: string;
+  action?: ConfirmationAction;
   providerId?: ProviderId;
   baseUrl?: string;
   role?: ModelRole;

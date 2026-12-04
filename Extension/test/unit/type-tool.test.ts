@@ -217,8 +217,8 @@ describe('type tool', () => {
       expect(t.ask).toHaveBeenCalledTimes(1);
       const card = t.ask.mock.calls[0]?.[0];
       expect(card).toMatchObject({ kind: 'write', toolName: 'type' });
-      expect(card?.detail).toContain(SEARCH);
-      expect(card?.detail).toContain('blue mug');
+      expect(card?.action).toMatchObject({ verb: 'type', value: 'blue mug' });
+      expect(card?.detail).toBe('');
       expect(res.result.content).toContain('declined');
       expect(t.acts()).toHaveLength(0);
     });

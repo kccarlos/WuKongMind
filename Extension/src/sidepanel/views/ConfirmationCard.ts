@@ -4,7 +4,7 @@
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
-import type { ConfirmationRequest } from '@/shared/types/agent';
+import type { ConfirmationAction, ConfirmationRequest } from '@/shared/types/agent';
 
 export interface ConfirmationCardCallbacks {
   readonly onResolve: (requestId: string, allow: boolean) => Promise<void> | void;
@@ -24,6 +24,20 @@ function normalizeAsciiApostrophe(value: string): string {
 }
 
 const isYourStep = (request: ConfirmationRequest | null): boolean => request?.kind.startsWith('your_step_') === true;
+const ROLES: ReadonlySet<string> = new Set(['button', 'link', 'textbox', 'checkbox', 'radio', 'combobox']);
+
+// "Click “Send message”", "Type “Ada” into “Full name”": the tool's verb and the element's short name, in the panel's language.
+function actionTitle(action: ConfirmationAction): string {
+  const value = action.value ?? '';
+  const target = action.name
+    ? t('confirm.target.named', { name: action.name })
+    : action.verb === 'press_key' && !action.role
+      ? ''
+      : t(`confirm.role.${ROLES.has(action.role ?? '') ? action.role : 'element'}`);
+  const key = action.verb === 'press_key' && target ? 'confirm.do.press_key_on' : `confirm.do.${action.verb}`;
+  return t(key, { target, value });
+}
+
 const cardTitle = (request: ConfirmationRequest | null): string => t(isYourStep(request) ? 'confirm.yourStep' : 'confirm.title');
 
 export function mountConfirmationCard(container: HTMLElement, callbacks: ConfirmationCardCallbacks): ConfirmationCardView {
@@ -50,7 +64,9 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     if (!currentRequest) {
       return;
     }
-    if (headingEl && (isYourStep(currentRequest) || !currentRequest.title)) {
+    if (headingEl && currentRequest.action) {
+      headingEl.textContent = actionTitle(currentRequest.action);
+    } else if (headingEl && (isYourStep(currentRequest) || !currentRequest.title)) {
       headingEl.textContent = isYourStep(currentRequest) ? t(`confirm.kind.${currentRequest.kind}`) : t('confirm.title');
     }
     if (continueBtnEl) {
@@ -136,7 +152,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
 
     const heading = doc.createElement('h2');
     heading.className = 'wk-type-headline';
-    heading.textContent = request.title || t('confirm.title');
+    heading.textContent = request.action ? actionTitle(request.action) : request.title || t('confirm.title');
     headingEl = heading;
     frag.appendChild(heading);
 

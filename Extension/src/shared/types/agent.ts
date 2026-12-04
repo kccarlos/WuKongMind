@@ -144,6 +144,14 @@ export const YOUR_STEP_KINDS: readonly YourStepKind[] = ['password', 'code', 'pa
 
 export type ConfirmationKind = 'write' | 'cookie_cross_site' | 'cookies_get' | 'page_tool' | 'notify' | `your_step_${YourStepKind}`;
 
+/** What an Ask card says in plain words: the tool's verb, the element's role and short name, and the text or option. */
+export interface ConfirmationAction {
+  verb: 'click' | 'type' | 'select_option' | 'press_key';
+  role?: string;
+  name?: string;
+  value?: string;
+}
+
 export interface ConfirmationRequest {
   requestId: string;
   taskId: string;
@@ -154,6 +162,7 @@ export interface ConfirmationRequest {
   pageUrl?: string;
   targetUrl?: string;
   argumentsPreview?: string;
+  action?: ConfirmationAction;
   createdAt: string;
 }
 

@@ -67,7 +67,7 @@ import type {
   VoiceScheduling,
   VoiceToolDefinition
 } from '@/shared/types';
-import type { YourStepKind } from '@/shared/types/agent';
+import type { ConfirmationAction, YourStepKind } from '@/shared/types/agent';
 
 export const AUTO_SAVE_PREVIEW_LENGTH = 2_000;
 export const SAVE_TO_PREVIEW_LENGTH = 500;
@@ -118,6 +118,7 @@ export interface ToolConfirmationInput {
   readonly pageUrl?: string;
   readonly targetUrl?: string;
   readonly argumentsPreview?: string;
+  readonly action?: ConfirmationAction;
 }
 
 export interface ToolExecutionBudget {
@@ -257,6 +258,8 @@ export interface ToolHandler {
   readonly ownsWriteConfirmation?: boolean;
   /** The page element the call acts on, as text for the permission check (click: its label, type and form action). */
   describeTarget?(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<string>;
+  /** The element's role and short name for the Ask card, apart from `describeTarget` (the safety classifier's input). */
+  describeLabel?(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<{ role?: string; name?: string } | undefined>;
   execute(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolHandlerOutput>;
   executeVoice?(args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput>;
 }
@@ -470,6 +473,30 @@ export class ToolRegistry {
    * shortcut: rules are snapshotted at task start, and blob:, data: and file: pages get no site key (no rule applies);
    * re-read the rules per call and key those pages by their creator when users ask for it.
    */
+  // The plain-words action of an Ask card for the in-page element tools; undefined for any other tool.
+  private async confirmationActionOf(
+    name: string,
+    args: Record<string, unknown>,
+    handler: ToolHandler,
+    ctx: ToolExecutionContext,
+    secrets: readonly string[]
+  ): Promise<ConfirmationAction | undefined> {
+    const verb = (['click', 'type', 'select_option', 'press_key'] as const).find(known => known === name);
+    if (!verb || !handler.describeLabel) {
+      return undefined;
+    }
+    const clean = (raw: unknown, limit: number): string | undefined => {
+      const text = typeof raw === 'string' ? redactSecrets(raw, secrets, { scrubPatterns: true }).replace(/\s+/g, ' ').trim() : '';
+      return text ? (text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text) : undefined;
+    };
+    const label = await handler.describeLabel(args, ctx);
+    const modifiers = Array.isArray(args.modifiers) ? args.modifiers.filter(m => typeof m === 'string') : [];
+    const value = clean(verb === 'type' ? args.text : verb === 'select_option' ? args.option : [...modifiers, args.key].join('+'), 60);
+    const role = clean(label?.role, 20);
+    const labelName = clean(label?.name, 60);
+    return { verb, ...(role ? { role } : {}), ...(labelName ? { name: labelName } : {}), ...(value ? { value } : {}) };
+  }
+
   private async siteContextFor(
     call: ToolCall,
     args: Record<string, unknown>,
@@ -726,13 +753,17 @@ export class ToolRegistry {
     };
     if (writeDecision === 'ask' && !handler.ownsWriteConfirmation) {
       const argumentsPreview = redactSecrets(JSON.stringify(validation.value), secrets, { scrubPatterns: true }).slice(0, 500);
+      const action = await this.confirmationActionOf(call.name, validation.value, handler, ctx, secrets);
+      // A card with a plain action says it in words: no classifier string, reversed text or raw JSON on it.
       const allowed = await askConfirmation({
         kind: 'write',
         toolName: call.name,
-        title: `Allow ${call.name}? It may change something.`,
-        detail: `${target ? `Page element: ${redactSecrets(target, secrets, { scrubPatterns: true }).slice(0, 300)}\n` : ''}${argumentsPreview}`,
+        title: action ? '' : `Allow ${call.name}? It may change something.`,
+        detail: action
+          ? ''
+          : `${target ? `Page element: ${redactSecrets(target, secrets, { scrubPatterns: true }).slice(0, 300)}\n` : ''}${argumentsPreview}`,
         ...(ctx.pageContext.url ? { pageUrl: ctx.pageContext.url } : {}),
-        argumentsPreview
+        ...(action ? { action } : { argumentsPreview })
       });
       if (blockedAfterAsk !== undefined) {
         return errorResult(siteBlockedMessage(blockedAfterAsk), `Blocked on ${blockedAfterAsk}`);

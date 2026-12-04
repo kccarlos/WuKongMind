@@ -164,7 +164,8 @@ describe('press_key tool', () => {
     const t = setup({ mode: 'ask', approve: false });
     const res = await t.call('press_key', { key: 'Enter' });
     expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', toolName: 'press_key' });
-    expect(t.ask.mock.calls[0]?.[0].detail).toContain('input email');
+    expect(t.ask.mock.calls[0]?.[0].action).toMatchObject({ verb: 'press_key', value: 'Enter' });
+    expect(t.ask.mock.calls[0]?.[0].detail).toBe('');
     expect(res.result.content).toContain('declined');
     expect(t.actions('pageBridge.pressKey')).toHaveLength(0);
   });

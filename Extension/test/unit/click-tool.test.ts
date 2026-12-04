@@ -242,7 +242,9 @@ describe('click tool', () => {
       const res = await t.clickRef();
       expect(t.ask).toHaveBeenCalledTimes(1);
       expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', toolName: 'click' });
-      expect(t.ask.mock.calls[0]?.[0].detail).toContain('Page element: button Save draft');
+      // The card is built from the verb and a short label, not the classifier string (ask-card-text.test.ts).
+      expect(t.ask.mock.calls[0]?.[0].action).toMatchObject({ verb: 'click' });
+      expect(t.ask.mock.calls[0]?.[0].detail).not.toContain('Page element');
       const long = setup({ mode: 'ask', approve: false, target: `button ${'x'.repeat(2000)} Pay` });
       await long.readInteractive();
       await long.clickRef();

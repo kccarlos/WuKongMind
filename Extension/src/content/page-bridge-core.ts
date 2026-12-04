@@ -1619,6 +1619,60 @@ export function describeClickTarget(el: Element): string {
   return judgedText(parts.join(' '));
 }
 
+// What the user sees on an Ask card: the element's role and short accessible name. The classifier string (describeClickTarget
+// and friends) is a safety check and never shown; this is built separately, so no reversed copy or JSON can reach the card.
+const LABEL_LIMIT = 60;
+const INPUT_ROLES: Record<string, string> = {
+  checkbox: 'checkbox',
+  radio: 'radio',
+  button: 'button',
+  submit: 'button',
+  reset: 'button',
+  image: 'button'
+};
+
+function labelRole(el: Element): string {
+  const explicit = el.getAttribute('role')?.trim().split(/\s+/)[0] ?? '';
+  const tag = el.localName;
+  if (['button', 'link', 'textbox', 'checkbox', 'radio', 'combobox'].includes(explicit)) return explicit;
+  if (tag === 'button') return 'button';
+  if (tag === 'a') return 'link';
+  if (tag === 'select') return 'combobox';
+  if (tag === 'textarea') return 'textbox';
+  if (tag === 'input') return INPUT_ROLES[(el as HTMLInputElement).type] ?? 'textbox';
+  return 'element';
+}
+
+export function describeLabel(el: Element): { role: string; name?: string } {
+  const role = labelRole(el);
+  const doc = el.ownerDocument;
+  const clean = (raw: string | null | undefined): string => (raw ?? '').replace(/\s+/g, ' ').trim();
+  const byIds = clean(
+    (el.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map(id => doc.getElementById(id)?.textContent ?? '')
+      .join(' ')
+  );
+  const field = el as HTMLInputElement;
+  const isField = ['input', 'textarea', 'select'].includes(el.localName);
+  const labels = Array.from(field.labels ?? [], label => clean(label.textContent));
+  const own = isField ? '' : clean(extractVisibleText(el, doc.defaultView, LABEL_LIMIT * 2));
+  const buttonValue = el.localName === 'input' && role === 'button' ? clean(field.value) : '';
+  const name =
+    [
+      byIds,
+      clean(el.getAttribute('aria-label')),
+      labels.find(Boolean),
+      own,
+      buttonValue,
+      clean(el.getAttribute('alt')),
+      clean(el.getAttribute('title')),
+      clean(el.getAttribute('placeholder'))
+    ].find(Boolean) ?? '';
+  const short = name.length > LABEL_LIMIT ? `${name.slice(0, LABEL_LIMIT).trimEnd()}…` : name;
+  return short ? { role, name: short } : { role };
+}
+
 // One animation frame; a hidden tab runs none, so a short timer stands in.
 function nextFrame(win: Window | null): Promise<void> {
   return new Promise(resolve => {
@@ -3391,6 +3445,10 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     }
     const el = ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc);
     return describeKeyTarget(el, submit);
+  },
+  'pageBridge.labelRef': (payload, doc) => {
+    const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
+    return describeLabel(ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc));
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),

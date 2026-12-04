@@ -146,8 +146,8 @@ describe('select_option tool', () => {
     await t.choose({ ref: 1, option: 'France' });
     const card = t.ask.mock.calls[0]?.[0];
     expect(card).toMatchObject({ kind: 'write', toolName: 'select_option' });
-    expect(card?.detail).toContain(COUNTRY);
-    expect(card?.detail).toContain('France');
+    expect(card?.action).toMatchObject({ verb: 'select_option', value: 'France' });
+    expect(card?.detail).toBe('');
   });
 
   it('Auto mode chooses an ordinary option without asking', async () => {
