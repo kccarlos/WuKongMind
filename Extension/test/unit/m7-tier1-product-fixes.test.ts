@@ -46,7 +46,8 @@ import {
   DEFAULT_SYNC_ROLES_CONFIG,
   DEFAULT_SYNC_SAFETY_CONFIG,
   DEFAULT_SYNC_VOICE_CONFIG,
-  WEBMCP_SHIM_SCRIPT_FILE
+  WEBMCP_SHIM_SCRIPT_FILE,
+  PROVIDER_IDS
 } from '@/shared/types';
 import { mountListenRow } from '@/sidepanel/components/ListenRow';
 import { mountScriptReviewSheet } from '@/sidepanel/views/ScriptReviewSheet';
@@ -940,7 +941,10 @@ describe('M7 Tier 1 Product Fixes (P1–P21)', () => {
       notifyModelsDiscovered: vi.fn(),
       getDiscoveredModels: () => [],
       notifyFavoritesChanged: vi.fn(),
-      onLocaleUpdatedLocally: vi.fn()
+      onLocaleUpdatedLocally: vi.fn(),
+      getUsableProviders: () => PROVIDER_IDS,
+      notifyProvidersChanged: () => {},
+      openProvider: () => {}
     });
     expect(section.element.getAttribute('aria-labelledby')).toBeNull();
     expect(section.element.getAttribute('aria-label')).toBe('Appearance');

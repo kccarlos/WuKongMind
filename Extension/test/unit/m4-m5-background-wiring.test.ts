@@ -419,7 +419,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(voiceHandlers.filter(h => h.surface === 'both').map(h => h.name)).toEqual(expect.arrayContaining([...SHARED_VOICE_TOOL_NAMES]));
     expect(voiceHandlers.filter(h => h.surface === 'voice').map(h => h.name)).toEqual(expect.arrayContaining([...VOICE_ONLY_TOOL_NAMES]));
 
-    // Text declarations expose all 35 tools when flags are enabled.
+    // Text declarations expose all 36 tools when flags are enabled.
     const textDecls = controller.toolRegistry.getTextDeclarations({
       supportsImageInput: true,
       agentPageToolsEnabled: true,

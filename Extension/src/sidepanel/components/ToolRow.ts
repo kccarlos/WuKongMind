@@ -13,6 +13,7 @@ const KNOWN_TOOL_VERB_KEYS: ReadonlySet<string> = new Set([
   'select_option',
   'press_key',
   'hover',
+  'scroll',
   'run_js',
   'inject_css',
   'wait_for',

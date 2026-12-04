@@ -80,9 +80,10 @@ describe('the agent acts with the action tools and keeps run_js as the fallback'
 });
 
 describe('press_key says it does not scroll, and how to scroll', () => {
-  it('names the scroll keys as not scrolling and points to run_js', () => {
+  it('names the scroll keys as not scrolling and points to the scroll tool, not run_js', () => {
     const description = definition('press_key').description;
     expect(description).toMatch(/the page does not scroll \(End and PageDown included\)/);
-    expect(description).toMatch(/To scroll, .*use run_js with window\.scrollBy or element\.scrollIntoView/);
+    expect(description).toMatch(/To scroll, for example to load more of a list, use scroll\./);
+    expect(description).not.toMatch(/run_js/);
   });
 });

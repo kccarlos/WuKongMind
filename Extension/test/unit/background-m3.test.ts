@@ -145,6 +145,7 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
         'select_option',
         'press_key',
         'hover',
+        'scroll',
         'run_js',
         'inject_css',
         'wait_for',
