@@ -429,8 +429,32 @@ function isEditableHost(el: Element): boolean {
   return editable !== null && editable !== 'false';
 }
 
-// A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, or a
-// short numeric code field (3, 4 or 6 digits).
+// A value shaped like a card number (13-19 digits passing the Luhn check) or a US SSN.
+function looksLikeSecretValue(value: string): boolean {
+  const digits = value.replace(/[\s-]/g, '');
+  if (/^\d{3}-?\d{2}-?\d{4}$/.test(value.trim())) {
+    return true;
+  }
+  if (!/^\d{13,19}$/.test(digits)) {
+    return false;
+  }
+  let sum = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    const digit = Number(digits[digits.length - 1 - i]) * (i % 2 ? 2 : 1);
+    sum += digit > 9 ? digit - 9 : digit;
+  }
+  return sum % 10 === 0;
+}
+
+// One box of a code split digit by digit: maxlength 1 and a numeric input mode or pattern.
+function isDigitBox(el: Element): boolean {
+  const numeric = el.getAttribute('inputmode') === 'numeric' || /^(\\d|\[0-9\])/.test(el.getAttribute('pattern') ?? '');
+  return el.tagName === 'INPUT' && (el as HTMLInputElement).maxLength === 1 && numeric;
+}
+
+// A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
+// short numeric code field (3, 4 or 6 digits, or one of two or more digit boxes), or a value shaped like a card number
+// or SSN.
 function isSensitiveField(el: Element): boolean {
   if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !isEditableHost(el)) {
     return false;
@@ -439,10 +463,20 @@ function isSensitiveField(el: Element): boolean {
   const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
   const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
   const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
-  const labelledBy = ids.map(id => el.ownerDocument.getElementById(id)?.textContent ?? '');
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const labelledBy = ids.map(id => root.getElementById?.(id)?.textContent ?? '');
   const numeric = el.getAttribute('inputmode') === 'numeric' || field.type === 'tel';
   const shortCode = numeric && ([3, 4, 6].includes(field.maxLength) || el.getAttribute('pattern') === '\\d{6}');
-  return shortCode || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '));
+  // shortcut: digit boxes are siblings, or each the only child of sibling wrappers; upgrade if sites nest them deeper.
+  const wrapped = el.parentElement?.childElementCount === 1;
+  const peers = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? [], peer =>
+    wrapped ? (peer.childElementCount === 1 ? peer.firstElementChild : null) : peer
+  );
+  const digitBoxes = isDigitBox(el) && peers.filter(peer => peer && isDigitBox(peer)).length >= 2;
+  const values = el.tagName === 'SELECT' ? [] : [field.value ?? '', el.getAttribute('value') ?? ''];
+  return (
+    shortCode || digitBoxes || values.some(looksLikeSecretValue) || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '))
+  );
 }
 
 function describeControl(el: Element): string {
@@ -670,6 +704,30 @@ function isDangerousUrlAttrValue(value: string): boolean {
   return lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:text/html');
 }
 
+// The clone has the live tree's shape, so element i of one is element i of the other: each field is judged on its live
+// node (current value, labels, aria-labelledby), then its clone's value, text and options are masked.
+function maskSensitiveClone(live: Element, clone: Element): void {
+  const liveElements = [live, ...Array.from(live.querySelectorAll('*'))];
+  const cloneElements = [clone, ...Array.from(clone.querySelectorAll('*'))];
+  cloneElements.forEach((el, i) => {
+    const source = liveElements[i];
+    if (!source || !isSensitiveField(source)) {
+      return;
+    }
+    if (el.getAttribute('value')) {
+      el.setAttribute('value', '[masked]');
+    }
+    for (const option of Array.from(el.querySelectorAll('option'))) {
+      option.removeAttribute('selected');
+      option.setAttribute('value', '[masked]');
+      option.textContent = '[masked]';
+    }
+    if (el.tagName !== 'SELECT' && el.textContent?.trim()) {
+      el.textContent = '[masked]';
+    }
+  });
+}
+
 function sanitizeDetachedClone(clone: Element): string {
   const rootTag = clone.tagName.toUpperCase();
   if (rootTag === 'SCRIPT' || rootTag === 'STYLE' || rootTag === 'NOSCRIPT' || rootTag === 'TEMPLATE') {
@@ -870,6 +928,7 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
 
   // mode === 'html' (clone detached node; never mutate live DOM)
   const clone = root.cloneNode(true) as Element;
+  maskSensitiveClone(root, clone);
   const sanitizedHtml = sanitizeDetachedClone(clone);
   const totalChars = sanitizedHtml.length;
   const truncated = totalChars > maxChars;
