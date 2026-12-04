@@ -69,7 +69,11 @@ describe('changeView — main view switches update at once and fade the incoming
     drawer.append(doc.createElement('div'), doc.createElement('div'));
     const spies = Array.from(drawer.children).map(child => spyAnimate(child));
     const drawerSpy = spyAnimate(drawer);
-    changeView(doc, () => {}, () => drawer.children);
+    changeView(
+      doc,
+      () => {},
+      () => drawer.children
+    );
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
     expect(drawerSpy).not.toHaveBeenCalled();
   });
