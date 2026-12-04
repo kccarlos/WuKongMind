@@ -11,6 +11,7 @@ import {
   SCRIPT_IMPORT_INTERCEPT_MESSAGE,
   validateRequestHeaders
 } from '@/background/tools';
+import { HIDDEN_VALUE_URL_MESSAGE } from '@/background/tools/outside-page-tools';
 import { ProviderRegistry } from '@/services/ai/provider-registry';
 import { createSiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
@@ -161,6 +162,72 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     const blank = await h.registry.dispatch(makeCall('navigate', { url: 'about:blank', wait: 'none' }), h.ctx);
     expect(blank.result.isError).toBe(false);
     expect(update).toHaveBeenCalledWith(10, { url: 'about:blank' });
+  });
+
+  it('redacts passwords and codes in navigate and tabs results before the model sees them', async () => {
+    const tabList: ChromeTabLike[] = [
+      {
+        id: 10,
+        windowId: 1,
+        index: 0,
+        active: true,
+        status: 'complete',
+        title: 'Bank',
+        url: 'https://example.com/otp?user[password]=hunter2'
+      },
+      { id: 11, windowId: 1, index: 1, active: false, status: 'complete', title: 'Other', url: 'https://other.example/cb?code=481516' }
+    ];
+    const chromeApi: ChromeToolsApi = {
+      tabs: {
+        query: vi.fn(async () => [...tabList]),
+        get: vi.fn(async () => ({ id: 10, url: 'https://example.com/dashboard?code=481516', title: 'Dashboard', status: 'complete' })),
+        update: vi.fn(async () => ({ id: 10, status: 'complete' })),
+        create: vi.fn(async (props: chrome.tabs.CreateProperties) => {
+          const next: ChromeTabLike = { id: 12, windowId: 1, index: 2, active: false, status: 'complete', title: 'New', url: props.url };
+          tabList.push(next);
+          return next;
+        })
+      }
+    };
+    const h = await createTestHarness({ chrome: chromeApi, confirmBeforeWrites: false });
+    cleanups.push(h.cleanup);
+
+    const nav = await h.registry.dispatch(makeCall('navigate', { url: 'https://example.com/login?pw=hunter2', wait: 'none' }), h.ctx);
+    expect(nav.result.isError).toBe(false);
+    expect(nav.result.content).toContain('code=[REDACTED]');
+    expect(`${nav.result.content}\n${nav.result.summary}`).not.toMatch(/481516|hunter2/);
+
+    const list = await h.registry.dispatch(makeCall('tabs', { action: 'list' }), h.ctx);
+    expect(list.result.content).not.toMatch(/481516|hunter2/);
+    expect(list.result.content).toContain('[REDACTED]');
+
+    const opened = await h.registry.dispatch(
+      makeCall('tabs', { action: 'open', url: 'https://other.example/reset?token=tok-abcdef' }),
+      h.ctx
+    );
+    expect(`${opened.result.content}\n${opened.result.summary}`).not.toContain('tok-abcdef');
+  });
+
+  it('refuses to navigate or open a URL holding a value hidden from the model, pointing to the link ref instead', async () => {
+    const update = vi.fn(async () => ({ id: 10, status: 'complete' }));
+    const create = vi.fn(async () => ({ id: 12 }));
+    const chromeApi: ChromeToolsApi = {
+      tabs: { get: vi.fn(async () => ({ id: 10, url: 'https://example.com/start' })), update, create, query: vi.fn(async () => []) }
+    };
+    const h = await createTestHarness({ chrome: chromeApi, confirmBeforeWrites: false });
+    cleanups.push(h.cleanup);
+    const expected =
+      "That URL contains a value hidden from you ([REDACTED]). Click the link by its ref from read_page mode 'interactive' instead.";
+    for (const url of ['https://example.com/cb?code=[REDACTED]', 'https://example.com/cb?code=%5BREDACTED%5D']) {
+      const nav = await h.registry.dispatch(makeCall('navigate', { url, wait: 'none' }), h.ctx);
+      expect(nav.result.isError).toBe(true);
+      expect(nav.result.content).toContain(expected);
+      const open = await h.registry.dispatch(makeCall('tabs', { action: 'open', url }), h.ctx);
+      expect(open.result.isError).toBe(true);
+      expect(open.result.content).toContain(expected);
+    }
+    expect(update).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('reload_page reloads tab and includes saved scripts re-injection note', async () => {
@@ -377,6 +444,21 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     const res = await h.registry.dispatch(makeCall('http_request', { url: 'https://example.com/loop' }), h.ctx);
     expect(res.result.isError).toBe(true);
     expect(res.result.content).toContain('Too many redirects');
+  });
+
+  it('http_request refuses a URL holding a value hidden from the model', async () => {
+    const fetchImpl = vi.fn(async () => new Response('ok', { status: 200 }));
+    const h = await createTestHarness({
+      httpClient: new AgentHttpClient({ fetchImpl: fetchImpl as typeof fetch }),
+      confirmBeforeWrites: false
+    });
+    cleanups.push(h.cleanup);
+    for (const url of ['https://example.com/cb?code=[REDACTED]', 'https://example.com/cb?code=%5BREDACTED%5D']) {
+      const res = await h.registry.dispatch(makeCall('http_request', { url }), h.ctx);
+      expect(res.result.isError).toBe(true);
+      expect(res.result.content).toContain(HIDDEN_VALUE_URL_MESSAGE);
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('cookies_get gates on optional cookies permission, ALWAYS confirms, hides values when setting OFF, reveals when ON, and registers cookies for redaction', async () => {
