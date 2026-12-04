@@ -256,7 +256,7 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
     }
   });
 
-  test('T1-F42-05: hover and press_key outline the exact element they act on', async () => {
+  test('T1-F42-05: hover, press_key and type outline the exact element they act on', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
@@ -270,6 +270,7 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
       const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
       expect(ref('menu-btn')).toBeGreaterThan(0);
       expect(ref('fruits')).toBeGreaterThan(0);
+      expect(ref('search-q')).toBeGreaterThan(0);
 
       // Each host as it appears, with the boxes of both targets at that moment.
       await tab.page.evaluate(OUTLINE_HOST => {
@@ -286,7 +287,8 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
                 w.hosts.push({
                   host: box(node),
                   menu: box(document.getElementById('menu-btn')),
-                  fruits: box(document.getElementById('fruits'))
+                  fruits: box(document.getElementById('fruits')),
+                  search: box(document.getElementById('search-q'))
                 });
               }
             }
@@ -296,7 +298,8 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
       suite.ai.enqueueTurn({
         toolCalls: [
           { id: 'tc-hover', name: 'hover', arguments: { ref: ref('menu-btn') } },
-          { id: 'tc-down', name: 'press_key', arguments: { key: 'ArrowDown', ref: ref('fruits') } }
+          { id: 'tc-down', name: 'press_key', arguments: { key: 'ArrowDown', ref: ref('fruits') } },
+          { id: 'tc-type', name: 'type', arguments: { ref: ref('search-q'), text: 'reader' } }
         ]
       });
       suite.ai.enqueueTurn({ textChunks: ['Hovered and pressed.'] });
@@ -307,7 +310,9 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
       await expect(tab.page.locator('#chosen')).toHaveText('Banana');
       type Box = { left: number; top: number; width: number; height: number };
       const hosts = await tab.page.evaluate(() => (window as unknown as { hosts: Array<Record<string, Box>> }).hosts);
-      expect(hosts).toHaveLength(2);
+      expect(getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-type')).toContain('dispatched: yes');
+      await expect(tab.page.locator('#search-q')).toHaveValue('reader');
+      expect(hosts).toHaveLength(3);
       const around = (host: Box | undefined, target: Box | undefined): void => {
         expect(host?.left).toBeCloseTo((target?.left ?? 0) - 2, 0);
         expect(host?.top).toBeCloseTo((target?.top ?? 0) - 2, 0);
@@ -316,6 +321,7 @@ test.describe('F42 — Gold outline on the element the agent acts on', () => {
       };
       around(hosts[0]?.host, hosts[0]?.menu);
       around(hosts[1]?.host, hosts[1]?.fruits);
+      around(hosts[2]?.host, hosts[2]?.search);
       await expect(tab.page.locator(OUTLINE_HOST)).toHaveCount(0, { timeout: 5_000 });
       assertNoHarnessErrors(harness);
     } finally {

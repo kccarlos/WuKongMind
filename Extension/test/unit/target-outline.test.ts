@@ -309,6 +309,22 @@ describe('target outline', () => {
       expect(seen.added.every(host => host.style.getPropertyValue('left') === '8px')).toBe(true);
     });
 
+    it('outlines the field typed into without counting as the page reacting, and never a refused sensitive field', async () => {
+      media({});
+      document.body.innerHTML = '<input id="name" /><input id="pin" type="password" />';
+      const seen = watchHosts();
+      const name = await prepare('name');
+      const res = await send('pageBridge.type', { ...name.payload, text: 'Ada' });
+      expect(res).toMatchObject({ success: true, data: { reacted: 'none', matches: true } });
+      expect((name.el as HTMLInputElement).value).toBe('Ada');
+      expect(seen.added).toHaveLength(1);
+      expect(seen.added[0]?.style.getPropertyValue('left')).toBe('8px');
+
+      const pin = await prepare('pin');
+      expect((await send('pageBridge.type', { ...pin.payload, text: '1234' })).success).toBe(false);
+      expect(seen.added).toHaveLength(1);
+    });
+
     it('draws nothing for a refused key press or a key pressed on the page itself', async () => {
       media({});
       document.body.innerHTML = '<input id="name" />';

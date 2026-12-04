@@ -1716,10 +1716,9 @@ async function watchReaction(
   const note = (records: MutationRecord[]): boolean => {
     let counted = false;
     for (const r of records) {
-      // The target outline WukongMind draws (and removes) on <html> is not the page reacting; the rest of a record is.
-      const ours = (nodes: NodeList): Node[] => [...nodes].filter(node => !AGENT_MARKS.has(node));
-      const [addedNodes, removedNodes] = [ours(r.addedNodes), ours(r.removedNodes)];
-      if (r.type === 'childList' && addedNodes.length + removedNodes.length === 0) continue;
+      const nodes = pageNodes(r);
+      if (!nodes) continue;
+      const [addedNodes, removedNodes] = nodes;
       added.push(...addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
       counted ||= Boolean(el.parentNode?.contains(r.target)) || [...addedNodes, ...removedNodes].some(node => node.nodeType === 1);
     }
@@ -1975,12 +1974,12 @@ function watchTyping(doc: Document) {
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
   let mutated = false;
-  const observer = new MutationObserver(() => {
-    mutated = true;
+  const observer = new MutationObserver(records => {
+    mutated = mutated || records.some(r => pageNodes(r) !== null);
   });
   observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
   const reacted = (focused: Element | null): TypeResult['reacted'] => {
-    mutated = mutated || observer.takeRecords().length > 0;
+    mutated = mutated || observer.takeRecords().some(r => pageNodes(r) !== null);
     return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
   };
   // Waits up to half a second for a reaction, then stops watching.
@@ -2020,6 +2019,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     );
   }
   const watch = watchTyping(doc);
+  outlineTarget(el, doc);
   (el as HTMLElement).focus?.({ preventScroll: true });
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
@@ -2765,6 +2765,14 @@ const TARGET_OUTLINE_FADE_MS = 150;
 let removeTargetOutline: (() => void) | undefined;
 // Hosts WukongMind draws in the page, which the reaction check ignores.
 const AGENT_MARKS = new WeakSet<Node>();
+
+// A mutation record's added and removed nodes without the target outline WukongMind draws and removes on <html>;
+// null when the record changed nothing else, so the outline never counts as the page reacting.
+function pageNodes(r: MutationRecord): [Node[], Node[]] | null {
+  const page = (nodes: NodeList): Node[] => [...nodes].filter(node => !AGENT_MARKS.has(node));
+  const nodes: [Node[], Node[]] = [page(r.addedNodes), page(r.removedNodes)];
+  return r.type === 'childList' && nodes[0].length + nodes[1].length === 0 ? null : nodes;
+}
 
 // Shown just before an action is sent, once its checks passed (design-chrome-extension.md: show the target before
 // acting). Click-through and never focused, so it cannot change what the action reaches; it is only a cue and never
