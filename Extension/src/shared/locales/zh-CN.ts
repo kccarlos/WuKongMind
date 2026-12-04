@@ -438,6 +438,7 @@ export const zhCN = {
   'settings.appearance.themeLight': '浅色',
   'settings.appearance.themeDark': '深色',
   'settings.appearance.readingLanguage': '阅读语言',
+  'settings.appearance.goldEdge': '用金色边框标出智能体正在操作的标签页',
   'settings.appearance.systemPrompt': '自定义指令',
 
   // Settings — Developer Mode

@@ -438,6 +438,7 @@ export const zhTW = {
   'settings.appearance.themeLight': '淺色',
   'settings.appearance.themeDark': '深色',
   'settings.appearance.readingLanguage': '閱讀語言',
+  'settings.appearance.goldEdge': '用金色邊框標出智慧代理正在操作的分頁',
   'settings.appearance.systemPrompt': '自訂指令',
 
   // Settings — Developer Mode

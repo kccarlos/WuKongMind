@@ -46,6 +46,7 @@ export interface SyncGeneralConfig {
   termsVersionAccepted: number;
   readingLanguage: string;
   systemPrompt: string;
+  agentGoldEdge: boolean;
 }
 
 export interface SyncRolesConfig {
@@ -181,7 +182,8 @@ export const DEFAULT_SYNC_GENERAL_CONFIG: Readonly<SyncGeneralConfig> = Object.f
   developerMode: false,
   termsVersionAccepted: 0,
   readingLanguage: '',
-  systemPrompt: ''
+  systemPrompt: '',
+  agentGoldEdge: true
 });
 
 export const DEFAULT_SYNC_ROLES_CONFIG: Readonly<SyncRolesConfig> = Object.freeze({
