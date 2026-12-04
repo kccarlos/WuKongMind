@@ -295,6 +295,11 @@ export const en = {
   'voice.sessionLimitNotice': 'Voice session limit reached.',
   'voice.dailyLimitNotice': 'Daily voice limit reached.',
   'voice.closedError': 'Voice session disconnected. Try again.',
+  'voice.dictationMicBlocked':
+    'WukongMind cannot use the microphone yet. Open the microphone permission page, allow access, then tap the mic again.',
+  'voice.dictationNoMic': 'No microphone was found. Check that one is connected and not in use by another app.',
+  'voice.dictationNetwork': 'Dictation could not reach Chrome’s online speech service. Check your connection and try again.',
+  'voice.dictationFailed': 'Dictation stopped ({code}). Try again.',
   'voice.typedPlaceholder': 'Type a message while in voice…',
 
   // Developer Mode views (SiteInspector, ToolTrialView, DeveloperWireModal, TaskExport)

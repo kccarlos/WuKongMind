@@ -770,6 +770,54 @@ describe('M5 Side Panel VoiceController & 24kHz Playback Queue', () => {
   });
 });
 
+describe('Web Speech dictation errors reach the user as plain messages', () => {
+  const runDictationError = (code: string): unknown[] => {
+    const events: unknown[] = [];
+    class FailingRecognition {
+      lang = '';
+      continuous = false;
+      interimResults = true;
+      onstart: (() => void) | null = null;
+      onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null = null;
+      onerror: ((event: { error: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start(): void {
+        this.onerror?.({ error: code });
+        this.onend?.();
+      }
+      stop(): void {}
+      abort(): void {}
+    }
+    const controller = new VoiceController({ recognitionConstructor: FailingRecognition, onEvent: event => events.push(event) });
+    expect(controller.startDictation()).toEqual({ ok: true });
+    return events;
+  };
+
+  it('asks for the microphone permission page on not-allowed instead of showing the raw code', () => {
+    const events = runDictationError('not-allowed');
+    const prompt = events.find(e => (e as { type: string }).type === 'micPermissionRequired') as { message: string } | undefined;
+    expect(prompt?.message).toMatch(/microphone permission page/i);
+    expect(events.some(e => (e as { type: string }).type === 'error')).toBe(false);
+  });
+
+  it('explains a missing microphone and an unreachable speech service', () => {
+    expect(runDictationError('audio-capture')).toContainEqual({
+      type: 'error',
+      message: expect.stringMatching(/no microphone was found/i)
+    });
+    expect(runDictationError('network')).toContainEqual({ type: 'error', message: expect.stringMatching(/online speech service/i) });
+    expect(runDictationError('language-not-supported')).toContainEqual({
+      type: 'error',
+      message: expect.stringContaining('language-not-supported')
+    });
+  });
+
+  it('stays quiet when the user stopped dictation (aborted)', () => {
+    const events = runDictationError('aborted');
+    expect(events.some(e => ['error', 'micPermissionRequired'].includes((e as { type: string }).type))).toBe(false);
+  });
+});
+
 describe('M5 mic-permission.ts DOM, Grant, Track Teardown, Broadcast & Denial Behavior', () => {
   const buildMicDom = (): Document => {
     const win = new Window();

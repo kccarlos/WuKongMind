@@ -287,6 +287,10 @@ export const zhTW = {
   'voice.sessionLimitNotice': '已達單次語音時長上限。',
   'voice.dailyLimitNotice': '已達每日語音時長上限。',
   'voice.closedError': '語音工作階段已中斷，請重試。',
+  'voice.dictationMicBlocked': 'WukongMind 還不能使用麥克風。請開啟麥克風權限頁並允許存取，然後再次點按麥克風。',
+  'voice.dictationNoMic': '找不到麥克風。請確認麥克風已連接，且未被其他應用程式使用。',
+  'voice.dictationNetwork': '聽寫無法連線到 Chrome 的線上語音服務。請檢查網路連線後重試。',
+  'voice.dictationFailed': '聽寫已停止（{code}）。請重試。',
   'voice.typedPlaceholder': '在語音期間輸入訊息…',
 
   // Developer Mode views
