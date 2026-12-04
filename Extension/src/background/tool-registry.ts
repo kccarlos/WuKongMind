@@ -953,10 +953,11 @@ export class ToolRegistry {
       };
     }
 
-    // Site rules: the page, the live tab and any URL or site named in the arguments. Ending or handing off still works.
+    // Site rules: the page, the live tab and any URL or site named in the arguments. Ending, handing off and opening
+    // another page (to leave a blocked one; its target is still checked) work on a blocked page.
     if (ctx.siteRules && Object.keys(ctx.siteRules).length > 0) {
       const pageUrls =
-        name === 'end' || name === 'hand_off_to_agent'
+        name === 'end' || name === 'hand_off_to_agent' || name === 'open_page'
           ? []
           : [ctx.pageContext.url, ...(ctx.tabId === undefined ? [] : await this.tabUrls(ctx.tabId))];
       const argUrls = Object.values(validation.value).filter(

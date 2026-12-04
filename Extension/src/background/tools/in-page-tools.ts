@@ -2,6 +2,7 @@
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
+import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
 import { comparePageSnapshots } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { redactCookieValues, redactSecrets, TOOL_NOTES } from '@/shared/tools/untrusted-content';
@@ -256,6 +257,12 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
       const touchedUrls = result.url ? [result.url] : [];
       const summary = `${result.content.length} chars (${result.mode})`;
+
+      // The tab may have reached a blocked site since the registry's check: never save it to the workspace.
+      const blocked = blockedSiteOf(touchedUrls, ctx.limits.siteRules);
+      if (saveTo && blocked !== undefined) {
+        return { content: `Error: ${siteBlockedReason(blocked)}`, summary: `Blocked on ${blocked}`, isError: true, touchedUrls };
+      }
 
       if (saveTo) {
         const scrubbed = await scrubForWorkspaceSave(result.content, touchedUrls, ctx);

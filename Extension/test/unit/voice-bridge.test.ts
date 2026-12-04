@@ -76,6 +76,7 @@ function createBridgeTestHarness(options?: {
   sitesRecognize?: (url: URL) => RecognizedSite | null;
   sitesReadTopic?: (site: RecognizedSite, args: { topicId?: string; url?: string }) => Promise<ThreadShape>;
   pageBridgeReadPageContent?: string;
+  loadedTabUrl?: string;
   resolvePageContext?: (tabId?: number) => Promise<PageContext>;
 }) {
   const config = options?.config ?? makeBaseConfig();
@@ -235,6 +236,7 @@ function createBridgeTestHarness(options?: {
   const broadcasts: unknown[] = [];
   const tabsCreated: Array<{ url: string }> = [];
   const pageReads: number[] = [];
+  const tabsUpdated: string[] = [];
 
   const ext = registerM5VoiceExtensions({
     chrome: {
@@ -247,8 +249,11 @@ function createBridgeTestHarness(options?: {
           tabsCreated.push({ url: props.url ?? '' });
           return { id: 99, url: props.url };
         },
-        update: async (id, props) => ({ id, url: props.url, title: 'Opened Site' }),
-        get: async id => ({ id, title: 'Opened Site', url: 'https://example.org/' }),
+        update: async (id, props) => {
+          tabsUpdated.push(props.url ?? '');
+          return { id, url: props.url, title: 'Opened Site' };
+        },
+        get: async id => ({ id, title: 'Opened Site', url: options?.loadedTabUrl ?? 'https://example.org/' }),
         ...(options?.pageBridgeReadPageContent !== undefined
           ? {
               sendMessage: async (_tabId: number, msg: unknown) => {
@@ -316,6 +321,7 @@ function createBridgeTestHarness(options?: {
     broadcasts,
     tabsCreated,
     pageReads,
+    tabsUpdated,
     tasks,
     taskSettledResolvers,
     taskService,
@@ -896,5 +902,39 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     expect(pageReads).toEqual([]);
 
     ext.dispose();
+  });
+
+  it('applies Block site rules to voice navigation: open_link to a blocked link, a blocked landing page, and leaving a blocked page', async () => {
+    const siteRules = { 'blocked.test': 'block' } as const;
+    const base = { sessionId: 's-nav', tabId: 42, signal: new AbortController().signal, siteRules };
+
+    const linked = createBridgeTestHarness({ pageBridgeReadPageContent: '[Mail](https://mail.blocked.test/inbox)' });
+    const ctx = { ...base, pageContext: makePageContext(), taskService: linked.taskService, registry: linked.registry };
+    const link = await linked.registry.dispatchVoice('open_link', { words: 'Mail' }, ctx);
+    expect(link.isError).toBe(true);
+    expect(link.spokenResult).toMatch(/blocked the agent on blocked\.test/);
+    expect(linked.tabsUpdated).toEqual([]);
+    linked.ext.dispose();
+
+    const redirected = createBridgeTestHarness({ loadedTabUrl: 'https://blocked.test/landing' });
+    const landed = await redirected.registry.dispatchVoice(
+      'open_page',
+      { target: 'https://example.org/go' },
+      { ...base, pageContext: makePageContext(), taskService: redirected.taskService, registry: redirected.registry }
+    );
+    expect(landed.isError).toBe(true);
+    expect(landed.spokenResult).toMatch(/blocked\.test/);
+    redirected.ext.dispose();
+
+    const leaving = createBridgeTestHarness();
+    const blockedPage = makePageContext({ url: 'https://blocked.test/a', host: 'blocked.test' });
+    const left = await leaving.registry.dispatchVoice(
+      'open_page',
+      { target: 'https://example.org/' },
+      { ...base, pageContext: blockedPage, taskService: leaving.taskService, registry: leaving.registry }
+    );
+    expect(left.isError).toBeFalsy();
+    expect(leaving.tabsUpdated).toEqual(['https://example.org/']);
+    leaving.ext.dispose();
   });
 });

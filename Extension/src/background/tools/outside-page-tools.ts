@@ -2,8 +2,7 @@
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { isRestrictedBrowserUrl } from '@/shared/permissions';
-import { isPublicSuffix } from '@/shared/public-suffix';
-import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
+import { blockedSiteOf, isSharedSuffix, siteBlockedReason } from '@/shared/tools/action-class';
 import { createFetchAuditEntry } from '@/shared/safety/audit';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
@@ -764,9 +763,10 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         .trim()
         .toLowerCase()
         .replace(/^[./]+|[./]+$/g, '');
-      if (!domain || hasInvalidDomainChar(domain) || domain.includes('..') || isPublicSuffix(domain)) {
+      if (!domain || hasInvalidDomainChar(domain) || domain.includes('..') || isSharedSuffix(domain)) {
         return {
-          content: "Error: Invalid arguments for 'cookies_get': provide a valid domain name of one site, not a public suffix such as com.",
+          content:
+            "Error: Invalid arguments for 'cookies_get': provide a valid domain name of one site, not a shared suffix such as co.uk.",
           summary: 'Invalid domain',
           isError: true
         };

@@ -1248,6 +1248,11 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       return { ok: false, error: validated.error };
     }
     const targetUrl = validated.url;
+    // Site rules for every voice navigation (open_page, open_link): the target, and where the tab lands.
+    const blockedTarget = blockedSiteOf([targetUrl.href], voiceCtx.siteRules);
+    if (blockedTarget !== undefined) {
+      return { ok: false, error: siteBlockedReason(blockedTarget) };
+    }
 
     if (isUserScriptUrl(targetUrl)) {
       await deps.broadcast({ action: 'scriptImportRequested', url: targetUrl.href });
@@ -1271,6 +1276,10 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       await chromeApi.tabs.update(voiceCtx.tabId, { url: targetUrl.href });
       await loadWait.wait();
       const loadedTab = chromeApi.tabs.get ? await chromeApi.tabs.get(voiceCtx.tabId) : undefined;
+      const blockedLanding = blockedSiteOf([loadedTab?.url ?? ''], voiceCtx.siteRules);
+      if (blockedLanding !== undefined) {
+        return { ok: false, error: siteBlockedReason(blockedLanding) };
+      }
       const title = (loadedTab?.title ?? '').replace(/https?:\/\/\S+/gi, '').trim() || targetUrl.hostname;
       return { ok: true, host: targetUrl.hostname, title };
     } finally {

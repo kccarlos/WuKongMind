@@ -97,18 +97,18 @@ test.describe('F23 — Site rules (Allow / Ask / Block)', () => {
       suite.ai.enqueueTurn({
         toolCalls: [
           {
-            id: 'tc-allowed-click',
+            id: 'tc-allowed-change',
             name: 'run_js',
-            arguments: { environment: 'isolated', code: "document.getElementById('trigger-delayed').click(); return 'clicked';" }
+            arguments: { environment: 'isolated', code: "localStorage.setItem('wk-allowed', 'yes'); return 'saved';" }
           }
         ]
       });
-      suite.ai.enqueueTurn({ textChunks: ['Clicked without asking on an allowed site.'] });
-      await askInSidePanel(sp, 'Click the delayed trigger');
+      suite.ai.enqueueTurn({ textChunks: ['Changed the page without asking on an allowed site.'] });
+      await askInSidePanel(sp, 'Remember this page');
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       await expect(sidepanelLocators(sp).confirmationCard).toBeHidden();
-      await expect(tab.page.locator('#delayed-ready')).toBeVisible();
+      await expect.poll(() => tab.page.evaluate(() => localStorage.getItem('wk-allowed'))).toBe('yes');
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

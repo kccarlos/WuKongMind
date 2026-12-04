@@ -321,6 +321,16 @@ function readSiteRules(raw: unknown): Record<string, SiteRule> {
   return rules;
 }
 
+const TRIM_ORDER: readonly SiteRule[] = ['block', 'ask', 'allow'];
+
+// Stored or imported data past the cap is trimmed, keeping Block, then Ask, then Allow; updateSafety refuses it visibly.
+function capSiteRules(rules: Record<string, SiteRule>): Record<string, SiteRule> {
+  const entries = Object.entries(rules);
+  return entries.length <= MAX_SITE_RULES
+    ? rules
+    : Object.fromEntries(entries.sort(([, a], [, b]) => TRIM_ORDER.indexOf(a) - TRIM_ORDER.indexOf(b)).slice(0, MAX_SITE_RULES));
+}
+
 export function serializeSyncSafety(raw: unknown): SyncSafetyConfig {
   const input = isRecord(raw) ? raw : {};
   const pace =
@@ -330,8 +340,7 @@ export function serializeSyncSafety(raw: unknown): SyncSafetyConfig {
 
   return {
     agentMode: readAgentMode(input),
-    // Stored data past the cap is trimmed; updateSafety refuses it visibly instead.
-    siteRules: Object.fromEntries(Object.entries(readSiteRules(input.siteRules)).slice(0, MAX_SITE_RULES)),
+    siteRules: capSiteRules(readSiteRules(input.siteRules)),
     agentSaveScriptsWithoutAsking: readBool(input.agentSaveScriptsWithoutAsking, DEFAULT_SYNC_SAFETY_CONFIG.agentSaveScriptsWithoutAsking),
     agentShareCookieValues: readBool(input.agentShareCookieValues, DEFAULT_SYNC_SAFETY_CONFIG.agentShareCookieValues),
     agentPageToolsEnabled: readBool(input.agentPageToolsEnabled, DEFAULT_SYNC_SAFETY_CONFIG.agentPageToolsEnabled),

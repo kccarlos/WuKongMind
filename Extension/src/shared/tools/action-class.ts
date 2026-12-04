@@ -57,7 +57,10 @@ const SEND_APIS = [
   /\blocation\.(href\s*=(?!=)|assign\s*\(|replace\s*\()/,
   /\bopen\s*\(/,
   /\.(src|href|action)\s*=(?!=)/,
-  /setAttribute\s*\(\s*["'](src|href|action)/i
+  /setAttribute\s*\(\s*["'](src|href|action)/i,
+  // A click or synthetic event can follow a link or submit a form to another site.
+  /\.click\s*\(/,
+  /\bdispatchEvent\b/
 ];
 
 // Page APIs that submit, send data away, upload, or change what the site stores.
@@ -66,10 +69,8 @@ const WRITE_APIS = [
   /\bDataTransfer\b/,
   /document\.cookie\s*=(?!=)/,
   /\.setItem\s*\(/,
-  // Clicks, typed values and synthetic events change the page.
-  /\.click\s*\(/,
-  /\.value\s*=(?!=)/,
-  /\bdispatchEvent\b/
+  // Typed values change the page.
+  /\.value\s*=(?!=)/
 ];
 
 /** True when run_js code may send data off the page (network, navigation, forms), so Allow must not skip the card. */
@@ -169,10 +170,15 @@ export function siteRuleKey(urlOrHost: string): string {
   }
 }
 
-/** The key a stored or typed rule uses: like siteRuleKey, but '' for public suffixes (com, co.uk, github.io), which name no one site. */
+/** True for multi-label public suffixes (co.uk, github.io), which name no one site. Single labels (intranet) are hosts. */
+export function isSharedSuffix(host: string): boolean {
+  return host.includes('.') && isPublicSuffix(host);
+}
+
+/** The key a stored or typed rule uses: like siteRuleKey, but '' for multi-label public suffixes. */
 export function storedSiteRuleKey(input: string): string {
   const key = siteRuleKey(input);
-  return key && !isPublicSuffix(key) ? key : '';
+  return key && !isSharedSuffix(key) ? key : '';
 }
 
 /** Stands for every site, for scripts that match all URLs or connect anywhere. */
@@ -228,6 +234,12 @@ export function strictestSiteRule(sites: readonly string[], rules: Readonly<Reco
     }
   }
   return strictest === 'none' ? undefined : strictest;
+}
+
+/** The first blocked site a userscript's @match patterns and @connect hosts reach, if any. */
+export function blockedSiteOfScript(patterns: readonly string[], rules: Readonly<Record<string, SiteRule>> = {}): string | undefined {
+  const hosts = patterns.map(scriptTargetHost);
+  return hosts.includes(EVERY_SITE) ? Object.keys(rules).find(site => rules[site] === 'block') : blockedSiteOf(hosts, rules);
 }
 
 /** The first blocked site among `urls` (URLs or bare hosts), if any. */
