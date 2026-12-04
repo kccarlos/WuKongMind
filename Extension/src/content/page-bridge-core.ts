@@ -1663,8 +1663,13 @@ export function describeLabel(el: Element): { role: string; name?: string; secre
   const onlyIfWords = (text: string): string => (/[\p{L}\p{N}]/u.test(text) ? text : '');
   const field = el as HTMLInputElement;
   const isField = ['input', 'textarea', 'select'].includes(el.localName);
-  // A button or link is named by the text drawn on it; a list or other container by its accessible name first.
-  const visibleFirst = role === 'button' || role === 'link';
+  // Whatever is drawn on an element names it (a clickable div, a menu item, a tab), so a decoy aria-label cannot rename it.
+  // Only a container, whose drawn text is many items, is named by its accessible name first.
+  const containerRole = /^(listbox|list|grid|tree|menu|menubar|tablist|radiogroup|group|dialog)$/.test(
+    el.getAttribute('role')?.trim() ?? ''
+  );
+  const manyControls = el.querySelectorAll('a[href], button, input, select, textarea, [role=button], [tabindex]').length > 1;
+  const visibleFirst = !isField && !containerRole && !manyControls;
   const byIds = (el.getAttribute('aria-labelledby') ?? '')
     .split(/\s+/)
     .map(id => seen(doc.getElementById(id)))
@@ -1674,8 +1679,8 @@ export function describeLabel(el: Element): { role: string; name?: string; secre
   const name =
     [
       visibleFirst ? onlyIfWords(seen(el)) : '',
-      byIds,
       ...Array.from(field.labels ?? [], label => seen(label)),
+      byIds,
       aria('aria-label'),
       el.localName === 'input' && role === 'button' ? (cleanLabelText(field.value, LABEL_LIMIT) ?? '') : '',
       aria('alt'),

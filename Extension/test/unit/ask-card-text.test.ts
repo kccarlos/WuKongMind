@@ -70,6 +70,33 @@ describe('pageBridge.labelRef names what the user sees, not what the page claims
     });
   });
 
+  it('a clickable div, a role=menuitem and a checkbox are named by what is drawn, whatever their aria-label says', async () => {
+    expect(await labelOf('<div onclick="1" aria-label="Cancel" id="d">Delete account</div>', 'id="d"')).toMatchObject({
+      name: 'Delete account'
+    });
+    expect(await labelOf('<div role="menuitem" tabindex="0" aria-label="Cancel" id="m">Delete account</div>', 'id="m"')).toMatchObject({
+      name: 'Delete account'
+    });
+    expect(
+      await labelOf('<div role="tab" tabindex="0" aria-labelledby="h" id="t">Delete account</div><span id="h">Cancel</span>', 'id="t"')
+    ).toMatchObject({ name: 'Delete account' });
+    expect(await labelOf('<label><input type="checkbox" aria-label="Cancel" id="c"> Delete account</label>', 'id="c"')).toMatchObject({
+      role: 'checkbox',
+      name: 'Delete account'
+    });
+  });
+
+  it('a listbox or a container with several controls keeps its accessible name', async () => {
+    expect(
+      await labelOf('<ul role="listbox" tabindex="0" aria-label="Fruits" id="l"><li>Apple</li><li>Banana</li></ul>', 'id="l"')
+    ).toMatchObject({
+      name: 'Fruits'
+    });
+    expect(
+      await labelOf('<div tabindex="0" aria-label="Toolbar" id="x"><button>Cut</button><button>Paste</button></div>', 'id="x"')
+    ).toMatchObject({ name: 'Toolbar' });
+  });
+
   it('aria-labelledby reads only what is visible: hidden nodes name nothing, and visible own text still wins', async () => {
     expect(await labelOf('<button id="b" aria-labelledby="h">Delete account</button><span id="h" hidden>Cancel</span>', 'id="b"')).toEqual({
       role: 'button',
