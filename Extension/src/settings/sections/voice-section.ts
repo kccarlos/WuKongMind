@@ -14,6 +14,7 @@ import type {
   VoiceUsageSnapshot
 } from '@/shared/types';
 import { DEFAULT_SYNC_VOICE_CONFIG } from '@/shared/types';
+import { hasVoiceKey } from '@/shared/voice/voice-requirements';
 import {
   clampVoiceIdleTimeout,
   DEFAULT_LIVE_VOICE,
@@ -53,6 +54,18 @@ export function createVoiceSection(ctx: SettingsContext): VoiceSectionHandle {
   heading.className = 'wk-type-headline';
   head.appendChild(heading);
   section.appendChild(head);
+
+  // What voice needs: a Google Gemini key for live voice and Google read-aloud voices; dictation and Browser voice need none.
+  const keyRow = doc.createElement('div');
+  keyRow.className = 'wk-field-hint wk-voice-key-row';
+  const keyHint = doc.createElement('p');
+  keyHint.setAttribute('data-testid', 'voice-key-hint');
+  const addKeyBtn = doc.createElement('button');
+  addKeyBtn.type = 'button';
+  addKeyBtn.className = 'wk-btn wk-btn-secondary wk-btn-sm';
+  addKeyBtn.setAttribute('data-testid', 'voice-add-key');
+  keyRow.append(keyHint, addKeyBtn);
+  section.appendChild(keyRow);
 
   // Enable voice switch
   const enableRow = doc.createElement('div');
@@ -285,6 +298,22 @@ export function createVoiceSection(ctx: SettingsContext): VoiceSectionHandle {
     }
   };
 
+  const renderKeyHint = (): void => {
+    const hasKey = hasVoiceKey(ctx.getConfig().providers);
+    keyHint.textContent = t(hasKey ? 'settings.voice.keyHintReady' : 'settings.voice.keyHintMissing');
+    addKeyBtn.textContent = t('voice.addKey');
+    addKeyBtn.hidden = hasKey;
+  };
+
+  addKeyBtn.addEventListener('click', () => {
+    const nav = doc.querySelector<HTMLElement>('[data-section-target="providers"]');
+    if (nav) {
+      nav.click();
+    } else {
+      doc.getElementById('section-providers')?.scrollIntoView?.();
+    }
+  });
+
   const renderUsage = (): void => {
     const mins = (Math.max(0, usedTodaySeconds) / 60).toFixed(1);
     usageEl.textContent = t('settings.voice.usageToday', { minutes: mins });
@@ -414,6 +443,7 @@ export function createVoiceSection(ctx: SettingsContext): VoiceSectionHandle {
 
     renderUsage();
     renderVoiceConsent();
+    renderKeyHint();
   };
 
   const hydrate = async (config: PublicConfigSnapshot): Promise<void> => {
@@ -430,6 +460,7 @@ export function createVoiceSection(ctx: SettingsContext): VoiceSectionHandle {
     dailyInput.value = String(v.dailyLimitMinutes);
 
     renderVoiceConsent();
+    renderKeyHint();
 
     const voiceRes = await ctx.sendMessage<{ usage?: VoiceUsageSnapshot }>('voiceGetConfig');
     if (voiceRes.success && voiceRes.data?.usage && typeof voiceRes.data.usage.usedSeconds === 'number') {
