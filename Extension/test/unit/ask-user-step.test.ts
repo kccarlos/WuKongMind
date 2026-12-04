@@ -46,7 +46,12 @@ function limits(agentMode: AgentMode): TaskLimitsSnapshot {
   };
 }
 
-function context(ask: (input: ToolConfirmationInput) => Promise<boolean>, mode: AgentMode = 'auto', rule?: SiteRule, secrets: string[] = []) {
+function context(
+  ask: (input: ToolConfirmationInput) => Promise<boolean>,
+  mode: AgentMode = 'auto',
+  rule?: SiteRule,
+  secrets: string[] = []
+) {
   return {
     taskId: 't-hand-over',
     stepNumber: 1,
@@ -111,7 +116,10 @@ describe('ask_user_step: the model hands a step to the user', () => {
 
   it('a dismissed hand-over card tells the model, as a trusted note, that the user declined', async () => {
     const registry = registryWith();
-    const dispatched = await registry.dispatch(handOver('Solve the CAPTCHA'), context(async () => false));
+    const dispatched = await registry.dispatch(
+      handOver('Solve the CAPTCHA'),
+      context(async () => false)
+    );
     expect(dispatched.result.isError).toBe(true);
     expect(dispatched.result.content).toBe(`${TOOL_NOTE_LABEL} ${TOOL_DECLINED_MESSAGE}`);
   });
@@ -132,12 +140,20 @@ describe('ask_user_step: the model hands a step to the user', () => {
   });
 
   it('the handler body never runs: the registry owns the card', async () => {
-    await expect(askUserStepHandler.execute({ instruction: 'x' }, context(async () => true))).resolves.toMatchObject({ isError: true });
+    await expect(
+      askUserStepHandler.execute(
+        { instruction: 'x' },
+        context(async () => true)
+      )
+    ).resolves.toMatchObject({ isError: true });
   });
 
   it('redacts a known secret from the instruction before the card sees it', async () => {
     const ask = vi.fn(async (_input: ToolConfirmationInput) => true);
-    await registryWith().dispatch(handOver('Type sk-live-SECRET123456 into the box'), context(ask, 'auto', undefined, ['sk-live-SECRET123456']));
+    await registryWith().dispatch(
+      handOver('Type sk-live-SECRET123456 into the box'),
+      context(ask, 'auto', undefined, ['sk-live-SECRET123456'])
+    );
     expect(JSON.stringify(ask.mock.calls[0]?.[0])).not.toContain('sk-live-SECRET123456');
   });
 });
@@ -181,9 +197,15 @@ describe('Your step and decline results are trusted tool notes; page text stays 
   it('a gated Your step: Continue and decline are trusted notes outside the wrapper', async () => {
     const registry = registryWith(runJs('typed'));
     const call = { id: 's1', name: 'run_js', arguments: { code: "document.querySelector('input[type=password]').value = 'x';" } };
-    const done = await registry.dispatch(call, context(async () => true));
+    const done = await registry.dispatch(
+      call,
+      context(async () => true)
+    );
     expect(done.result.content).toBe(`${TOOL_NOTE_LABEL} ${YOUR_STEP_DONE_MESSAGE}`);
-    const declined = await registry.dispatch(call, context(async () => false));
+    const declined = await registry.dispatch(
+      call,
+      context(async () => false)
+    );
     expect(declined.result.content).toBe(`${TOOL_NOTE_LABEL} ${TOOL_DECLINED_MESSAGE}`);
   });
 
@@ -191,16 +213,27 @@ describe('Your step and decline results are trusted tool notes; page text stays 
     const handler: ToolHandler = { ...runJs('ok'), ownsWriteConfirmation: false };
     const registry = registryWith(handler);
     const call = { id: 'w1', name: 'run_js', arguments: { code: "document.querySelector('#q').value = 'cats';" } };
-    const declined = await registry.dispatch(call, context(async () => false, 'ask'));
+    const declined = await registry.dispatch(
+      call,
+      context(async () => false, 'ask')
+    );
     expect(declined.result.content).toBe(`${TOOL_NOTE_LABEL} ${TOOL_DECLINED_MESSAGE}`);
     expect(handler.execute).not.toHaveBeenCalled();
   });
 
   it("a handler's own decline (declined: true) is a trusted note", async () => {
     const handler = runJs('', {
-      execute: vi.fn(async () => ({ content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, declined: true as const }))
+      execute: vi.fn(async () => ({
+        content: TOOL_DECLINED_MESSAGE,
+        summary: TOOL_DECLINED_MESSAGE,
+        isError: true,
+        declined: true as const
+      }))
     });
-    const dispatched = await registryWith(handler).dispatch({ id: 'd1', name: 'run_js', arguments: { code: 'return 1;' } }, context(async () => true));
+    const dispatched = await registryWith(handler).dispatch(
+      { id: 'd1', name: 'run_js', arguments: { code: 'return 1;' } },
+      context(async () => true)
+    );
     expect(dispatched.result.content).toBe(`${TOOL_NOTE_LABEL} ${TOOL_DECLINED_MESSAGE}`);
   });
 

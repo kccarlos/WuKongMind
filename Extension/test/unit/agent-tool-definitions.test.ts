@@ -58,11 +58,11 @@ describe('tool-definitions.ts deterministic M3/M4 tool schemas', () => {
     const baseSnapshot = JSON.stringify(M3_TOOL_DEFINITIONS);
 
     const withoutVision = getToolDefinitions({ supportsImageInput: false });
-    expect(withoutVision).toHaveLength(26);
+    expect(withoutVision).toHaveLength(27);
     expect(withoutVision.some(d => d.name === 'screenshot')).toBe(false);
 
     const withVision = getToolDefinitions({ supportsImageInput: true });
-    expect(withVision).toHaveLength(27);
+    expect(withVision).toHaveLength(28);
     expect(withVision.some(d => d.name === 'screenshot')).toBe(true);
 
     // Base frozen definitions remain completely untouched.
@@ -123,7 +123,7 @@ describe('tool-definitions.ts deterministic M3/M4 tool schemas', () => {
       extraTools: [customTool]
     });
 
-    expect(combined).toHaveLength(27 + 5 + 3 + 1);
+    expect(combined).toHaveLength(28 + 5 + 3 + 1);
     expect(combined.some(d => d.name === 'script_save')).toBe(true);
     expect(combined.some(d => d.name === 'page_tool_call')).toBe(true);
     expect(combined.some(d => d.name === 'site_learning_report')).toBe(true);
