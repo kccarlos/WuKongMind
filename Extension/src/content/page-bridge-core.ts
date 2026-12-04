@@ -22,12 +22,20 @@ import { clearNetworkLogViaBridge, queryNetworkLogFromBridge, queryPageErrorCoun
 export const DEFAULT_STRUCTURE_MAX_CHARS = 12_000;
 export const DEFAULT_TEXT_MAX_CHARS = 20_000;
 export const DEFAULT_HTML_MAX_CHARS = 20_000;
+// Token budget for interactive reads: about 2k tokens, roughly 150 to 250 element lines.
+export const DEFAULT_INTERACTIVE_MAX_CHARS = 8_000;
+const READ_PAGE_DEFAULT_MAX: Readonly<Record<ReadPageMode, number>> = {
+  structure: DEFAULT_STRUCTURE_MAX_CHARS,
+  text: DEFAULT_TEXT_MAX_CHARS,
+  html: DEFAULT_HTML_MAX_CHARS,
+  interactive: DEFAULT_INTERACTIVE_MAX_CHARS
+};
 export const DEFAULT_WAIT_TIMEOUT_MS = 5_000;
 export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError';
+export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode;
@@ -44,6 +52,12 @@ interface DocumentBridgeState {
   fallbackStyles: Map<string, HTMLStyleElement>;
   nextStyleId: number;
   isolatedErrorCount: number;
+  // Refs from interactive reads: issued once per element, valid only in this document.
+  refScope: string;
+  refs: Map<number, WeakRef<Element>>;
+  refOf: WeakMap<Element, number>;
+  nextRef: number;
+  lastShown: WeakSet<Element> | null;
 }
 
 const PAGE_BRIDGE_SYMBOL = Symbol.for('wukongmind.pageBridge.v1');
@@ -68,7 +82,12 @@ function getDocState(doc: Document): DocumentBridgeState {
     sheets: new Map(),
     fallbackStyles: new Map(),
     nextStyleId: 0,
-    isolatedErrorCount: 0
+    isolatedErrorCount: 0,
+    refScope: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+    refs: new Map(),
+    refOf: new WeakMap(),
+    nextRef: 1,
+    lastShown: null
   };
   Object.defineProperty(doc, PAGE_BRIDGE_STATE_SYMBOL, {
     value: state,
@@ -724,11 +743,10 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
   const mode: ReadPageMode = request.mode ?? 'structure';
-  if (mode !== 'structure' && mode !== 'text' && mode !== 'html') {
+  if (!Object.hasOwn(READ_PAGE_DEFAULT_MAX, mode)) {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
   }
-
-  const defaultMax = mode === 'structure' ? DEFAULT_STRUCTURE_MAX_CHARS : mode === 'text' ? DEFAULT_TEXT_MAX_CHARS : DEFAULT_HTML_MAX_CHARS;
+  const defaultMax = READ_PAGE_DEFAULT_MAX[mode];
   const rawMaxChars = typeof request.maxChars === 'number' && Number.isFinite(request.maxChars) ? request.maxChars : defaultMax;
   const maxChars = Math.max(1, Math.floor(rawMaxChars));
 
@@ -783,6 +801,11 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
     };
   }
 
+  if (mode === 'interactive') {
+    const built = buildInteractiveRead(doc, root, maxChars);
+    return { url, title, lang, mode, ...built, linksCount, snapshot, refScope: getDocState(doc).refScope };
+  }
+
   if (mode === 'text') {
     const textRoot = !selector && doc.body ? doc.body : root;
     const fullText = extractVisibleText(textRoot, win);
@@ -817,6 +840,224 @@ export function readPage(request: ReadPageRequest = {}, doc: Document = document
     linksCount,
     snapshot
   };
+}
+
+const INTERACTIVE_TAGS = new Set(['BUTTON', 'SELECT', 'TEXTAREA', 'SUMMARY']);
+const INTERACTIVE_ROLES = new Set([...CONTROL_ROLES, 'link', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem']);
+// Order matters: a label-like value (LABEL_ATTRS) repeating an earlier value is dropped.
+const LABEL_ATTRS = new Set(['aria-label', 'placeholder', 'title', 'alt']);
+const INTERACTIVE_ATTRS = [
+  'id',
+  'type',
+  'name',
+  'role',
+  'aria-label',
+  'placeholder',
+  'title',
+  'alt',
+  'href',
+  'aria-expanded',
+  'aria-checked',
+  'aria-selected'
+];
+const INTERACTIVE_ATTR_LIMIT = 20;
+const INTERACTIVE_TEXT_LIMIT = 60;
+
+function cutValue(value: string, limit: number): string {
+  const text = collapseSpaces(value);
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function hasRealLayout(doc: Document): boolean {
+  const rect = doc.body?.getBoundingClientRect?.();
+  return Boolean(rect && (rect.width > 0 || rect.height > 0));
+}
+
+// Top-layer hit test for cursor-only candidates: the centre must hit the element or a descendant when it is on screen.
+function isCoveredAtCentre(el: Element, doc: Document): boolean {
+  const win = doc.defaultView;
+  const rect = el.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  if (!win || x < 0 || y < 0 || x > win.innerWidth || y > win.innerHeight) {
+    return false;
+  }
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const hit = typeof root.elementFromPoint === 'function' ? root.elementFromPoint(x, y) : null;
+  return hit !== null && !el.contains(hit);
+}
+
+function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, layout: boolean, doc: Document): boolean {
+  const tag = el.tagName;
+  if (tag === 'INPUT') {
+    return (el.getAttribute('type') ?? '').toLowerCase() !== 'hidden';
+  }
+  if (tag === 'A') {
+    return el.hasAttribute('href');
+  }
+  const role = el.getAttribute('role')?.trim().toLowerCase() ?? '';
+  const editable = el.getAttribute('contenteditable');
+  const tabIndex = Number.parseInt(el.getAttribute('tabindex') ?? '', 10);
+  if (
+    INTERACTIVE_TAGS.has(tag)
+    || INTERACTIVE_ROLES.has(role)
+    || el.hasAttribute('onclick')
+    || (editable !== null && editable !== 'false')
+    || tabIndex >= 0
+  ) {
+    return true;
+  }
+  if (style?.cursor !== 'pointer') {
+    return false;
+  }
+  const parent = el.parentElement;
+  const parentCursor = parent ? getComputedStyleSafe(parent, doc.defaultView)?.cursor : undefined;
+  return parentCursor !== 'pointer' && !(layout && isCoveredAtCentre(el, doc));
+}
+
+function describeInteractive(el: Element, scroll: string, interactive: boolean): string {
+  const tag = el.tagName.toLowerCase();
+  const parts: string[] = [tag];
+  const seen = new Set<string>();
+  const add = (name: string, raw: string | null | undefined): void => {
+    const value = raw ? cutValue(raw, INTERACTIVE_ATTR_LIMIT) : '';
+    if (value && !(LABEL_ATTRS.has(name) && seen.has(value)) && !(name === 'role' && value === tag)) {
+      seen.add(value);
+      parts.push(`${name}=${value}`);
+    }
+  };
+  for (const name of INTERACTIVE_ATTRS) {
+    add(name, el.getAttribute(name));
+  }
+  const field = el as HTMLInputElement;
+  const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
+  if (isField && !['password', 'checkbox', 'radio'].includes(field.type)) {
+    add('value', field.value);
+  }
+  for (const flag of ['checked', 'selected', 'disabled'] as const) {
+    if ((el as unknown as Record<string, unknown>)[flag] === true) {
+      parts.push(flag);
+    }
+  }
+  if (!interactive) {
+    return `<${parts.join(' ')}>${scroll}`;
+  }
+  const text = isField ? '' : cutValue(extractVisibleText(el, el.ownerDocument.defaultView), INTERACTIVE_TEXT_LIMIT);
+  return `${text ? `<${parts.join(' ')}>${text} />` : `<${parts.join(' ')} />`}${scroll}`;
+}
+
+function describeScroll(el: Element, style: CSSStyleDeclaration | null): string {
+  if (!style || !/^(auto|scroll|overlay)$/.test(style.overflowY) || el === el.ownerDocument.body) {
+    return '';
+  }
+  const { scrollHeight, clientHeight, scrollTop } = el as HTMLElement;
+  if (!(clientHeight > 0) || scrollHeight <= clientHeight + 4) {
+    return '';
+  }
+  const pages = (px: number): string => (Math.max(0, px) / clientHeight).toFixed(1);
+  return ` scrolls: ${pages(scrollTop)} pages above, ${pages(scrollHeight - clientHeight - scrollTop)} below`;
+}
+
+function buildInteractiveRead(doc: Document, root: Element, maxChars: number): { content: string; totalChars: number; truncated: boolean } {
+  const win = doc.defaultView;
+  const state = getDocState(doc);
+  const layout = hasRealLayout(doc);
+  const entries: Array<{ el: Element; depth: number; body: string }> = [];
+
+  function walk(el: Element, depth: number): void {
+    if (IGNORED_CONTENT_TAGS.has(el.tagName) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
+      return;
+    }
+    const style = getComputedStyleSafe(el, win);
+    const rect = layout ? el.getBoundingClientRect() : null;
+    const boxed = !rect || rect.width > 0 || rect.height > 0;
+    const scroll = boxed ? describeScroll(el, style) : '';
+    const interactive = boxed && isInteractiveElement(el, style, layout, doc);
+    let next = depth;
+    if (scroll || interactive) {
+      entries.push({ el, depth, body: describeInteractive(el, scroll, interactive) });
+      next = depth + 1;
+    }
+    for (const child of [...Array.from(el.children), ...Array.from(el.shadowRoot?.children ?? [])]) {
+      walk(child, next);
+    }
+  }
+  walk(root === doc.documentElement && doc.body ? doc.body : root, 0);
+
+  for (const [ref, weak] of state.refs) {
+    if (!weak.deref()) {
+      state.refs.delete(ref);
+    }
+  }
+
+  const viewportH = win?.innerHeight || doc.documentElement?.clientHeight || 1;
+  const scrollY = win?.scrollY ?? 0;
+  const pages = (px: number): string => (Math.max(0, px) / viewportH).toFixed(1);
+  const header = [
+    `Page: ${collapseSpaces(doc.title || '') || '(untitled)'}`,
+    `URL: ${String(win?.location?.href ?? doc.URL ?? '')}`,
+    'Each line is [ref]<tag attributes>text />; *[ref] appeared since your previous read; tabs show nesting.',
+    `${pages(scrollY)} pages above`
+  ].join('\n');
+  const footer = `${pages(computeDocumentHeight(doc) - scrollY - viewportH)} pages below`;
+  const reserve = footer.length + 80;
+
+  const lines: string[] = [header];
+  const shown = new WeakSet<Element>();
+  let used = header.length;
+  let index = 0;
+  for (const { el, depth, body } of entries) {
+    const ref = state.refOf.get(el) ?? state.nextRef;
+    const isNew = state.lastShown !== null && !state.lastShown.has(el);
+    const line = `${'\t'.repeat(Math.min(depth, 8))}${isNew ? '*' : ''}[${ref}]${body}`;
+    if (used + line.length + 1 + reserve > maxChars) {
+      break;
+    }
+    if (ref === state.nextRef) {
+      state.nextRef += 1;
+      state.refOf.set(el, ref);
+    }
+    state.refs.set(ref, new WeakRef(el));
+    shown.add(el);
+    lines.push(line);
+    used += line.length + 1;
+    index += 1;
+  }
+  state.lastShown = shown;
+
+  const hidden = entries.length - index;
+  if (hidden > 0) {
+    lines.push(`[truncated: ${hidden} more elements not shown; read_page with a selector to see them]`);
+  }
+  lines.push(footer);
+  const content = lines.join('\n').slice(0, maxChars);
+  const totalChars = used + entries.slice(index).reduce((sum, entry) => sum + entry.body.length + 8, 0);
+  return { content, totalChars, truncated: hidden > 0 };
+}
+
+function staleOrUnknown(code: 'STALE_REF' | 'UNKNOWN_REF', ref: unknown): PageBridgeError {
+  const reason = code === 'STALE_REF' ? 'is stale: the page changed or navigated since it was read' : 'was never shown on this page';
+  return new PageBridgeError(
+    code,
+    `Ref ${String(ref)} ${reason}. Call read_page with mode 'interactive' again and use a ref from that output.`
+  );
+}
+
+// Resolves a ref from an interactive read to its live node. Fails closed; never picks a different element.
+export function resolveRef(ref: unknown, doc: Document = document, scope?: string): Element {
+  const state = getDocState(doc);
+  if (scope !== undefined && scope !== state.refScope) {
+    throw staleOrUnknown('STALE_REF', ref);
+  }
+  const n = typeof ref === 'number' ? ref : typeof ref === 'string' && /^\d+$/.test(ref.trim()) ? Number(ref) : Number.NaN;
+  if (!Number.isInteger(n) || n < 1 || n >= state.nextRef) {
+    throw staleOrUnknown('UNKNOWN_REF', ref);
+  }
+  const el = state.refs.get(n)?.deref();
+  if (!el?.isConnected || el.ownerDocument !== doc) {
+    throw staleOrUnknown('STALE_REF', ref);
+  }
+  return el;
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {

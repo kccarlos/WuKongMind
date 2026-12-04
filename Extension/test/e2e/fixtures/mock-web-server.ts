@@ -722,6 +722,46 @@ Leaked synthetic token: sk-ant-api03-MOCKTESTKEY1234567890ABCDEF
 </html>`;
 }
 
+function buildInteractiveHtml(): string {
+  const feedItems = Array.from({ length: 12 }, (_, i) => `<button type="button">Feed item ${i + 1}</button>`).join('');
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Interactive Fixture</title>
+  <style>
+    body { margin: 0; font: 16px sans-serif; }
+    .clicky { cursor: pointer; padding: 8px; width: 200px; }
+    .stack { position: relative; width: 220px; height: 40px; }
+    .overlay { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.9); }
+    #feed { height: 120px; overflow-y: auto; width: 240px; }
+    #feed button { display: block; height: 40px; }
+    .spacer { height: 3000px; }
+  </style>
+</head>
+<body>
+  <h1>Interactive Fixture</h1>
+  <p>Static paragraph that is not interactive.</p>
+  <div class="clicky" id="save-draft"><span>Save draft</span></div>
+  <div role="button" tabindex="0">Role button</div>
+  <div class="stack"><div class="clicky">Covered action</div><div class="overlay"></div></div>
+  <label>Email <input type="email" name="email" placeholder="Your email"></label>
+  <a href="/article">Read the article</a>
+  <div id="feed">${feedItems}</div>
+  <div id="late-slot"></div>
+  <div class="spacer"></div>
+  <script>
+    window.addLateButton = function () {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Late button';
+      document.getElementById('late-slot').appendChild(button);
+    };
+  </script>
+</body>
+</html>`;
+}
+
 function buildCommunityListHtml(origin: string, mode: CommunityFixtureMode): string {
   if (mode === 'login-wall') {
     return `<!doctype html>
@@ -1052,6 +1092,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/prompt-injection') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildPromptInjectionHtml());
+      return;
+    }
+
+    if (pathname === '/interactive') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildInteractiveHtml());
       return;
     }
 
