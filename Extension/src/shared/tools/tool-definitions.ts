@@ -358,7 +358,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'press_key',
     description:
-      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Keys only run the page's own key handlers: no text is typed, focus does not move, the page does not scroll (End and PageDown included) and buttons are not pressed; only Enter's form submit is replayed. To scroll, for example to load more of a list, use run_js with window.scrollBy or element.scrollIntoView. The receipt says whether a form was submitted.",
+      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Keys only run the page's own key handlers: no text is typed, focus does not move, the page does not scroll (End and PageDown included) and buttons are not pressed; only Enter's form submit is replayed. To scroll, for example to load more of a list, use scroll. The receipt says whether a form was submitted.",
     parameters: [
       { name: 'key', type: 'string', description: 'The key, e.g. Enter, Escape, ArrowDown or a.', minLength: 1 },
       REF_PARAMETER,
