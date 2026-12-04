@@ -635,26 +635,40 @@ function isCodeBoxSeparator(el: Element, labelledBy: Set<string>): boolean {
 }
 
 // Judges one stretch of a row between real run enders: its boxes and the keys of its visible labels for no field. A
-// label key is per-box ("Digit 1" ... "Digit 6") when it appears at least twice and once for every gap between the
-// stretch's boxes; those labels join the run, and any other label ends it (a lone "Quantity", or two "Initial N"
-// labels over four boxes). Records each run's verdict and returns whether `el` is in a masked run.
+// key's labels form clusters wherever no two neighbours are more than 3 boxes apart; a cluster is per-box ("Digit 1"
+// ... "Digit 6") when at least one of its gaps holds exactly one box and at most one more gap holds two or three
+// (repeat labels with no box between are not counted, and one or two labels that joined the run another way, by `for`
+// or by being screen-reader-only, or an extra unlabelled box, still leave it per-box). Per-box labels never end the run;
+// any other label does (a lone "Quantity", an "Initial" or "Suffix" label next to the code, or two "Initial N" labels
+// over four boxes). Records each run's verdict and returns whether `el` is in a masked run.
 function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInputElement): boolean {
-  const boxes = segment.filter(item => typeof item !== 'string').length;
-  const counts = new Map<string, number>();
-  for (const item of segment) {
-    if (typeof item === 'string') {
-      counts.set(item, (counts.get(item) ?? 0) + 1);
+  type Cluster = { labels: number; ones: number; wider: number };
+  const last = new Map<string, { boxesAt: number; cluster: Cluster }>();
+  const clusters: (Cluster | undefined)[] = [];
+  let boxes = 0;
+  segment.forEach((item, index) => {
+    if (typeof item !== 'string') {
+      boxes += 1;
+      return;
     }
-  }
-  const perBox = (key: string): boolean => Boolean(key) && (counts.get(key) ?? 0) >= Math.max(2, boxes - 1);
+    const seen = last.get(item);
+    const gap = seen ? boxes - seen.boxesAt : Number.POSITIVE_INFINITY;
+    const cluster = seen && gap <= 3 ? seen.cluster : { labels: 0, ones: 0, wider: 0 };
+    cluster.labels += 1;
+    cluster.ones += gap === 1 ? 1 : 0;
+    cluster.wider += gap > 1 && gap <= 3 ? 1 : 0;
+    last.set(item, { boxesAt: boxes, cluster });
+    clusters[index] = cluster;
+  });
   let verdict = false;
   let run: HTMLInputElement[] = [];
-  for (const item of [...segment, '']) {
+  for (const [index, item] of [...segment, ''].entries()) {
     if (typeof item !== 'string') {
       run.push(item);
       continue;
     }
-    if (perBox(item)) {
+    const cluster = clusters[index];
+    if (item && cluster && cluster.ones >= 1 && cluster.wider <= cluster.ones + 1) {
       continue;
     }
     const code = run.length >= 4 || (run.length >= 2 && run.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box))));
