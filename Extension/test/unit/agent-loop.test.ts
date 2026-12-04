@@ -1464,4 +1464,59 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     expect(exportResults[2]?.isError).toBe(true);
     expect(exportResults[2]?.output).toBe('Stopped by user.');
   });
+
+  it('keeps only the length of a type call’s text in step records and the audit log when nothing was typed', async () => {
+    const { db, configStore, workspace, sites, config } = await createEnv();
+    const auditEntries: AuditLogEntry[] = [];
+    const registry = new ToolRegistry();
+    registry.register({
+      name: 'type',
+      group: 'in_page',
+      surface: 'text',
+      definition: buildToolDefinition({
+        name: 'type',
+        description: 'Types',
+        parameters: [{ name: 'text', type: 'string', description: 'Text' }]
+      }),
+      execute: async args =>
+        args.text === 'hunter2' ? { content: 'Your turn.', summary: 'You did this step' } : { content: 'ok', summary: 'Typed' }
+    });
+    const result = await runAgentLoop({
+      taskId: 't-type-withheld',
+      prompt: 'Fill in',
+      origin: 'typed',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      supportsImageInput: false,
+      config,
+      limits: defaultLimits(),
+      pageContext: { url: 'https://app.example.com', title: 'App', host: 'app.example.com', kind: 'ordinaryPage' },
+      signal: new AbortController().signal,
+      db,
+      configStore,
+      workspace,
+      providers: {
+        streamChat: async function* () {
+          yield { type: 'tool_call' as const, call: { id: 'call_pw', name: 'type', arguments: { text: 'hunter2' } } };
+          yield { type: 'tool_call' as const, call: { id: 'call_q', name: 'type', arguments: { text: 'teapots' } } };
+          yield { type: 'done' as const };
+        }
+      } as unknown as ProviderRegistry,
+      sites,
+      toolRegistry: registry,
+      askConfirmation: async () => true,
+      recordAudit: async entry => {
+        auditEntries.push(entry);
+      },
+      broadcast: async () => {},
+      collectKnownSecrets: () => [],
+      collectKnownCookies: async () => []
+    });
+    const steps = auditEntries.filter(e => e.kind === 'step');
+    expect(result.steps[0]?.argumentsJson).toContain('[withheld: 7 chars]');
+    expect(result.steps[0]?.argumentsJson).not.toContain('hunter2');
+    expect(steps[0]?.arguments).not.toContain('hunter2');
+    expect(result.steps[1]?.argumentsJson).toContain('teapots');
+    expect(JSON.stringify(result.exportTrace.turns[0]?.tool_results[0])).not.toContain('hunter2');
+  });
 });

@@ -7,6 +7,7 @@ import type { ToolDefinition, ToolParameterSchema } from '../types/agent';
 export const M3_IN_PAGE_TOOL_NAMES = [
   'read_page',
   'click',
+  'type',
   'press_key',
   'hover',
   'run_js',
@@ -369,6 +370,18 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
       "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. The receipt says whether the pointer events were dispatched; read the page again to see what opened.",
     parameters: [REF_PARAMETER],
     required: ['ref']
+  }),
+  buildToolDefinition({
+    name: 'type',
+    description:
+      "Type text into a text field or editable area by its ref from read_page mode 'interactive', with the same checks as click (and not read-only). Adds to what the field holds unless clear is true; submit presses Enter afterwards. The receipt says whether the value read back matches; it never repeats the text. Password, code, card and other private fields, and sign-in, checkout and consent pages, are the user's step.",
+    parameters: [
+      REF_PARAMETER,
+      { name: 'text', type: 'string', description: 'The text to type.' },
+      { name: 'clear', type: 'boolean', description: 'Replace what the field holds instead of adding to it.' },
+      { name: 'submit', type: 'boolean', description: 'Press Enter after typing (submits a search or form).' }
+    ],
+    required: ['ref', 'text']
   }),
   buildToolDefinition({
     name: 'wait_for',
