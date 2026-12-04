@@ -53,6 +53,9 @@ const DROP_WITH_CONTENT_TAGS: ReadonlySet<string> = new Set([
 
 const SKIP_CITATION_ANCESTORS: ReadonlySet<string> = new Set(['A', 'CODE', 'PRE', 'BUTTON']);
 
+// A seal sits tight after the cited word, and no space is left between it and the punctuation that follows.
+const PUNCTUATION_AFTER_SEAL = /^\s+(?=[.,;:!?)\]。，；：！？）、])/;
+
 const CITATION_REGEX = /\[S(\d+)(?:#(\d+))?\]|\[(\d{1,3})\]|(?<![A-Za-z0-9_/])#(\d{1,4})\b/g;
 
 export interface CitationReference {
@@ -280,7 +283,9 @@ function linkifyCitationsInTree(root: DocumentFragment, doc: Document, onCitatio
         let match = CITATION_REGEX.exec(text);
         while (match !== null) {
           if (match.index > lastIndex) {
-            replacement.appendChild(doc.createTextNode(text.slice(lastIndex, match.index)));
+            const before = text.slice(lastIndex, match.index);
+            const afterSeal = lastIndex > 0 ? before.replace(PUNCTUATION_AFTER_SEAL, '') : before;
+            replacement.appendChild(doc.createTextNode(afterSeal.trim() ? afterSeal.trimEnd() : afterSeal));
           }
 
           const fullLabel = match[0];
@@ -315,7 +320,7 @@ function linkifyCitationsInTree(root: DocumentFragment, doc: Document, onCitatio
         }
 
         if (lastIndex < text.length) {
-          replacement.appendChild(doc.createTextNode(text.slice(lastIndex)));
+          replacement.appendChild(doc.createTextNode(text.slice(lastIndex).replace(PUNCTUATION_AFTER_SEAL, '')));
         }
         node.replaceChild(replacement, child);
       } else if (child.nodeType === 1) {
