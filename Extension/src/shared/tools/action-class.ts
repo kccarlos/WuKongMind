@@ -82,7 +82,7 @@ const READ_NAMES = 'document JSON Array String Number Boolean return if typeof c
 const SEND_APIS = [
   /\.(submit|requestSubmit|click)\b(?!-)/,
   /type\s*=\s*["']?submit/i,
-  /(?<!wukong\.)\bfetch\b/,
+  /(?<!wukong\.)\bfetch(Later)?\b/,
   // Functions that run code, also when passed by reference (`[s].map(eval)`, `[s, 0].map(setTimeout)`).
   /\b(eval|Function)\b|\bset(Timeout|Interval)\b(?!\s*\()/,
   /\b(XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeerConnection|WebTransport|postMessage|serviceWorker)\b/,
@@ -90,7 +90,8 @@ const SEND_APIS = [
   /\blocation\s*\.\s*(\w+\s*=(?!=)|assign\b|replace\b)/,
   /\bopen\s*\(/,
   /\b(window|self|globalThis|top|parent|opener)\s*\.\s*open\b/,
-  /\.(src|href|action|formAction|srcset|srcdoc|poster|ping|codebase)\s*=(?!=)/,
+  /\.(src|href|action|formAction|srcset|srcdoc|poster|ping|codebase|baseVal)\s*=(?!=)/,
+  /(?<!\bstyle\s*)\.background\s*=(?!=)|\.data\s*=\s*["'`]/,
   // Attributes that load URLs, run code or set CSS, and attribute names the text does not show.
   /setAttribute(NS)?\s*\(\s*["'`](src|href|action|formaction|srcset|srcdoc|style|poster|data|ping|background|codebase|manifest|xlink:href|on\w+)["'`]/i,
   /setAttribute(NS)?\s*\(\s*[^"'`\s]/,
@@ -101,7 +102,7 @@ const SEND_APIS = [
   /\.(innerHTML|outerHTML)\s*\+?=(?!=)/,
   /\b(insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|parseHTMLUnsafe|execCommand)\b/,
   /\bdocument\s*\.\s*(write|writeln)\b/,
-  /createElement(NS)?\s*\([^)]*?["'`](script|iframe|frame|object|embed|link|meta|base|portal)["'`]/i,
+  /createElement(NS)?\s*\([^)]*?["'`](script|iframe|frame|object|embed|link|meta|base|portal|image|use)["'`]/i,
   /createElement(NS)?\s*\(\s*[^"'`\s]/,
   // CSS that loads URLs.
   /\burl\s*\(/,
@@ -145,6 +146,8 @@ const WRITE_APIS = [
   /\.setItem\s*\(/,
   // Typed values change the page, also through the native setter or the value attribute.
   /\.value\s*=(?!=)/,
+  /\.(checked|selected|selectedIndex|default(Value|Checked|Selected))\s*=(?!=)/,
+  /^(?=[\s\S]*textarea)(?=[\s\S]*\.(textContent|innerText)\s*=(?!=))/i,
   /\bgetOwnPropertyDescriptor\b|\.set\s*\.\s*call\b/,
   /setAttribute\s*\(\s*["'`]value/i
 ];
@@ -157,18 +160,60 @@ function decodeEscapes(code: string): string {
   });
 }
 
-// A timer whose callback is not a function written in the code may run a string: `setTimeout(s, 0)`. A bare name
-// counts as a function when the code binds it as a parameter, a function or an arrow (`r => setTimeout(r, 500)`).
+// A timer whose callback is not a function written in the code may run a string: `setTimeout(s, 0)`.
 function hasStringTimer(text: string): boolean {
-  const timers = text.matchAll(
+  const code = text.replace(/(["'])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, '$1$1');
+  const timers = code.matchAll(
     /\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|async\s*(?:\(|[\w$]+\s*=>|function\b)|\([^()]*\)\s*=>|[\w$]+\s*=>)(?:([\w$]+)\s*[,)])?/g
   );
-  return [...timers].some(([, name]) => {
-    const own = `(?<![\\w$.])${name?.replace(/\$/g, '\\$')}(?![\\w$])`;
-    const fn = `\\([^()]*\\)\\s*=>|[\\w$]+\\s*=>|function\\b`;
-    const bound = `${own}\\s*=>|\\([^()]*${own}[^()]*\\)\\s*=>|function\\b[^(]*\\([^)]*${own}|function\\s+${own}|${own}\\s*=\\s*(async\\s*)?(${fn})`;
-    return name === undefined || !new RegExp(bound).test(text);
-  });
+  return [...timers].some(({ 1: name, index }) => !name || !isFunctionName(code, name, index));
+}
+
+const FUNCTION_VALUE = /^\s*=\s*(async\s*)?(\([^()]*\)\s*=>|[\w$]+\s*=>|function\b)/;
+const PROMISE_EXECUTOR = /\bnew\s+Promise\s*\(\s*(async\s*)?(function\b[^(]*)?$/;
+
+// A name passed to a timer is a function only when the code binds it exactly once, as a function declaration, a
+// const, let or var holding a function, or a parameter of an inline `new Promise(...)` executor that encloses the
+// timer (`new Promise(r => setTimeout(r, 500))`), and otherwise only calls it or passes it to timers. Any other use
+// (reassigned, shadowed, a property) counts as a string.
+function isFunctionName(code: string, name: string, timerAt: number): boolean {
+  let bindings = 0;
+  for (const { index: at } of code.matchAll(new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`, 'g'))) {
+    const before = code.slice(0, at);
+    const after = code.slice(at + name.length);
+    const open = before.lastIndexOf('(');
+    const close = after.indexOf(')');
+    const inList = open > before.lastIndexOf(')') && close >= 0 && !after.slice(0, close).includes('(');
+    const pre = code.slice(0, open);
+    if (/\bset(?:Timeout|Interval)\s*\(\s*$/.test(before) && /^\s*[,)]/.test(after)) {
+      continue;
+    }
+    if (/\bfunction\s*\*?\s*$/.test(before) || (/\b(const|let|var)\s+$/.test(before) && FUNCTION_VALUE.test(after))) {
+      bindings++;
+    } else if (!/\.\s*$/.test(before) && /^\s*\(/.test(after)) {
+    } else if (PROMISE_EXECUTOR.test(before) && /^\s*=>/.test(after)) {
+      bindings += enclosesTimer(code, at + name.length, timerAt) ? 1 : 2;
+    } else if (inList && PROMISE_EXECUTOR.test(pre) && (/function\b[^(]*$/.test(pre) || /^\s*=>/.test(after.slice(close + 1)))) {
+      bindings += enclosesTimer(code, at + name.length + close + 1, timerAt) ? 1 : 2;
+    } else {
+      return false;
+    }
+  }
+  return bindings === 1;
+}
+
+// True when the code between a parameter list and the timer stays inside that function's body.
+function enclosesTimer(code: string, from: number, to: number): boolean {
+  let depth = 0;
+  let opened = false;
+  for (const char of code.slice(from, to)) {
+    depth += '([{'.includes(char) ? 1 : ')]}'.includes(char) ? -1 : 0;
+    opened ||= depth > 0;
+    if (depth < 0 || (depth === 0 && (opened || char === ',' || char === ';'))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function matchesAny(code: string, patterns: readonly RegExp[]): boolean {
@@ -315,9 +360,11 @@ function classifyCode(code: unknown): ToolActionClass {
   // called directly (`.onclick()`, React `props.onClick()`), parsed or sanitized markup inserted (DOMParser, setHTML),
   // worklet modules and jQuery events and requests. Missed: an aliased global read by a variable key and called later
   // (`const w = window; const f = w[k]; f(url)`), a variable key assigned on an element (`el[k] = url`), CSS or markup
-  // assembled from fragments (`'ur' + 'l('`), a handler or timer argument passed through an alias (`const h =
-  // el.onclick; h()`, a string timer whose name is also a parameter elsewhere), and anything else the text hides. Upgrade when the action layer (section A) reports the resolved target element and its text, or
-  // run_js gets a send-blocking world in both environments.
+  // assembled from fragments (`'ur' + 'l('`), a handler passed through an alias (`const h = el.onclick; h()`),
+  // a timer's function name changed by code the text does not show (a page script), and
+  // anything else the text hides. Over-matched on purpose: `.once(` and `.one(` look like handler calls. Upgrade when
+  // the action layer (section A) reports the resolved target element and its text, or run_js gets a send-blocking
+  // world in both environments.
   // A page helper named for acting on a payment or consent word may pay or grant: ask first.
   const helperActs = (PAY_WORDS.test(code) || CONSENT_WORDS.test(code)) && ACTING_CALL.test(decodeEscapes(code));
   return codeWrites(code) || helperActs ? 'write' : 'read';
