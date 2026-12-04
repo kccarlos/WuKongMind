@@ -17,8 +17,8 @@ test.afterAll(async () => {
 const optionValues = (page: import('playwright/test').Page, id: string) =>
   page.locator(`#${id} option`).evaluateAll(opts => opts.map(o => (o as HTMLOptionElement).value));
 
-test.describe('F35 — Model pickers offer only connected providers', () => {
-  test('T1-F35-01: pickers list connected providers; a role on a removed provider is unavailable and Set up fixes it', async () => {
+test.describe('F52 — Model pickers offer only connected providers', () => {
+  test('T1-F52-01: pickers list connected providers; a role on a removed provider is unavailable and Set up fixes it', async () => {
     suite.resetAll();
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
@@ -53,7 +53,7 @@ test.describe('F35 — Model pickers offer only connected providers', () => {
     }
   });
 
-  test('T1-F35-02: in the 360px panel with no provider, Models says so and Add a provider opens Providers', async () => {
+  test('T1-F52-02: in the 360px panel with no provider, Models says so and Add a provider opens Providers', async () => {
     suite.resetAll();
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
