@@ -1416,7 +1416,8 @@ const DATE_OR_RANGE = new RegExp(
   'u'
 );
 const CARD_RUN = new RegExp(`${DIGIT}(?:[ -]?${DIGIT}){11,}`, 'gu');
-const PHONE_RUN = new RegExp(`\\+?\\(?${DIGIT}(?:[ ().-]{0,2}${DIGIT}){6,}`, 'gu');
+// "(" counts only at the start of a run, so "Model 3 (2019-2020)" is a model and a year range.
+const PHONE_RUN = new RegExp(`\\+?\\(?${DIGIT}(?:[ ).-]{0,2}${DIGIT}){6,}`, 'gu');
 const LAST_FOUR = new RegExp(
   `(\\bending(?:\\s+(?:in|with))?\\s+|(?<![\\w\\p{Nd}])[x×]|[•*]{2,}\\s?|(?:\\.{2,}|…)\\s?)${DIGIT}{4}(?!${DIGIT})`,
   'giu'
@@ -1425,7 +1426,7 @@ function maskPersonal(text: string): string {
   const phone = (run: string): string => {
     const digits = run.match(/\p{Nd}/gu)?.length ?? 0;
     const spacedOnly = /^[\p{Nd} ]+$/u.test(run);
-    return DATE_OR_RANGE.test(run) || (spacedOnly && digits < 9) ? run : '••••';
+    return DATE_OR_RANGE.test(run.replace(/^\+?\(/, '')) || (spacedOnly && digits < 9) ? run : '••••';
   };
   return collapseSpaces(text)
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '…@…')

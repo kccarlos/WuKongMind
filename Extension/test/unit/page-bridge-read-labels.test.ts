@@ -143,8 +143,14 @@ describe('read_page interactive mode: labels and options', () => {
     for (const secret of ['\u0664\u0662\u0664\u0662', '\u0667\u0668\u0669\u0660', '7781', '3005']) {
       expect(line).not.toContain(secret);
     }
-    for (const kept of ['"24.12.2026"', '"RAM 2048 4096"', '"1 299 000 Ft"',
-      '"Model 3 (2019-2020)"', '"Card ...••••"', '"Card ending with ••••"']) {
+    for (const kept of [
+      '"24.12.2026"',
+      '"RAM 2048 4096"',
+      '"1 299 000 Ft"',
+      '"Model 3 (2019-2020)"',
+      '"Card ...••••"',
+      '"Card ending with ••••"'
+    ]) {
       expect(line).toContain(kept);
     }
   });
