@@ -240,6 +240,9 @@ test.describe('Tier 4 — Real-World Workloads (Part 2: Userscripts & Learn-on-A
         .getByRole('button', { name: /restore|rollback/i })
         .first()
         .click();
+      // The Restore click handler is fire-and-forget: wait until rollbackScript has resolved (it persists the
+      // restored revision and re-registers it with chrome.userScripts before replying) before reloading.
+      await expect(settings.locator('#section-scripts').getByRole('status')).toHaveText('Done');
 
       await tab.page.reload({ waitUntil: 'load' });
       await expect(tab.page.locator('#wk-custom-badge')).toContainText('Custom v1 #', { timeout: 10_000 });
