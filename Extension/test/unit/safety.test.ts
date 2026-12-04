@@ -362,7 +362,7 @@ describe('Audit Log (safety/audit.ts)', () => {
       'https://example.com/cb#access_token=[REDACTED]'
     );
     expect(redactUrlQuerySecrets('https://example.com/cb#access_token=tok1&id_token=id2&key=k3&state=ok')).toBe(
-      'https://example.com/cb#access_token=[REDACTED]&id_token=[REDACTED]&key=[REDACTED]&state=ok'
+      'https://example.com/cb#access_token=[REDACTED]&id_token=[REDACTED]&key=[REDACTED]&state=[REDACTED]'
     );
     expect(redactUrlQuerySecrets('wss://u:p@example.com/ws?api_key=k9#token=t8')).toBe(
       'wss://u:[REDACTED]@example.com/ws?api_key=[REDACTED]#token=[REDACTED]'
