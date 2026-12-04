@@ -355,20 +355,28 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const turns: TranscriptTurn[] = [];
   const stoppedTaskIds = new Set<string>();
   const streamingBodyByTaskId = new Map<string, HTMLElement>();
-  // When each turn first showed. Restored turns never animate; a re-render mid-entry resumes the entry where it was.
-  const turnShownAt = new Map<string, number>();
+  // When each turn, step and result card first showed. Restored ones never animate; a re-render mid-entry resumes the
+  // entry where it was.
+  const shownAtByKey = new Map<string, number>();
+  const stepKey = (taskId: string, step: AgentTaskStepRecord): string => `${taskId}:${step.toolCallId}`;
   const markTurnsRestored = (): void => {
     for (const turn of turns) {
-      turnShownAt.set(turn.id, Number.NEGATIVE_INFINITY);
+      shownAtByKey.set(turn.id, Number.NEGATIVE_INFINITY);
+      if (turn.task?.summary.answer) {
+        shownAtByKey.set(`${turn.id}:answer`, Number.NEGATIVE_INFINITY);
+      }
+      for (const step of turn.task?.steps ?? []) {
+        shownAtByKey.set(stepKey(turn.id, step), Number.NEGATIVE_INFINITY);
+      }
     }
   };
-  const enterOnce = (el: HTMLElement, turnId: string): HTMLElement => {
+  const enterOnce = (el: HTMLElement, key: string): HTMLElement => {
     const now = Date.now();
-    const shownAt = turnShownAt.get(turnId) ?? now;
-    turnShownAt.set(turnId, shownAt);
+    const shownAt = shownAtByKey.get(key) ?? now;
+    shownAtByKey.set(key, shownAt);
     if (shownAt !== Number.NEGATIVE_INFINITY) {
       el.classList.add('wk-enter');
-      el.style.animationDelay = `${shownAt - now}ms`;
+      el.style.setProperty('--wk-enter-delay', `${shownAt - now}ms`);
     }
     return el;
   };
@@ -644,7 +652,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               },
               doc
             );
-            taskWrap.appendChild(row);
+            taskWrap.appendChild(enterOnce(row, stepKey(task.id, step)));
             const notice = step.isError && step.resultSummary === USER_SCRIPTS_REQUIRED_SUMMARY ? userScriptsNotice() : null;
             if (notice) {
               taskWrap.appendChild(notice);
@@ -691,7 +699,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   },
                   doc
                 );
-                taskWrap.appendChild(summaryCard);
+                taskWrap.appendChild(enterOnce(summaryCard, `${turn.id}:answer`));
               }
             }
 
@@ -791,7 +799,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               },
               doc
             );
-            taskWrap.appendChild(answerCard);
+            taskWrap.appendChild(enterOnce(answerCard, `${turn.id}:answer`));
           }
         } else if (task.status === 'running' || task.status === 'queued') {
           const streamEl = doc.createElement('div');
@@ -2054,18 +2062,21 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
             reason: pending.reason
           });
         } else {
-          confirmationCard.show({
-            requestId: pending.requestId,
-            taskId: pending.taskId,
-            kind: pending.kind ?? 'write',
-            toolName: pending.toolName,
-            title: pending.title,
-            detail: pending.detail,
-            pageUrl: pending.pageUrl,
-            targetUrl: pending.targetUrl,
-            argumentsPreview: pending.argumentsPreview,
-            createdAt: pending.createdAt
-          });
+          confirmationCard.show(
+            {
+              requestId: pending.requestId,
+              taskId: pending.taskId,
+              kind: pending.kind ?? 'write',
+              toolName: pending.toolName,
+              title: pending.title,
+              detail: pending.detail,
+              pageUrl: pending.pageUrl,
+              targetUrl: pending.targetUrl,
+              argumentsPreview: pending.argumentsPreview,
+              createdAt: pending.createdAt
+            },
+            { restored: true }
+          );
         }
       }
     }

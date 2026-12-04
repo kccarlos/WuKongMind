@@ -270,10 +270,23 @@
     }
   }
 
+  /* A finished step's mark settles in (opacity and transform only) */
+  @keyframes wk-mark-in {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+
   /* Opt in to motion only when Reduce Motion is off */
   @media (prefers-reduced-motion: no-preference) {
     .wk-enter {
-      animation: wk-enter var(--motion-quick) var(--motion-ease-out);
+      /* The delay is negative when the transcript re-renders mid-entry, so the entry resumes instead of restarting. */
+      animation: wk-enter var(--motion-quick) var(--motion-ease-out) var(--wk-enter-delay, 0s);
+    }
+
+    .wk-enter .wk-tool-dot[data-state="done"] {
+      animation: wk-mark-in var(--motion-fast) var(--motion-ease-out) var(--wk-enter-delay, 0s);
     }
 
     .wk-stream-enter {

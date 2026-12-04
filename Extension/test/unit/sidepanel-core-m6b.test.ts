@@ -2457,3 +2457,149 @@ describe('Motion: new messages enter, restored ones do not, streamed blocks fade
     void win.close();
   });
 });
+
+describe('Motion: agent steps and cards enter once, restored ones do not', () => {
+  const step = (n: number): StoredTaskRecord['steps'][number] => ({
+    stepNumber: n,
+    toolCallId: `call-${n}`,
+    toolName: 'read_page',
+    argumentsJson: '{}',
+    resultSummary: 'Read the page',
+    isError: false,
+    truncated: false,
+    startedAt: '2026-01-01T00:00:00.000Z',
+    finishedAt: '2026-01-01T00:00:01.000Z'
+  });
+  const buildTask = (status: 'running' | 'completed', steps: number, answer?: string): StoredTaskRecord => ({
+    id: 'task-m',
+    conversationId: 'conv-1',
+    resourceKey: 'tab:77',
+    tabId: 77,
+    status,
+    phase: status === 'running' ? 'tool' : 'done',
+    statusText: status,
+    limits: {
+      browserAgentMaxSteps: 30,
+      browserAgentTruncationLimit: 20_000,
+      agentMaxTopicReads: 8,
+      agentReadLimit: 30_000,
+      forumContextLimit: 30_000,
+      summaryBatchLimit: 55_000,
+      agentMode: 'ask',
+      agentSaveScriptsWithoutAsking: false,
+      agentShareCookieValues: false,
+      agentPageToolsEnabled: true,
+      developerMode: false
+    },
+    summary: {
+      id: 'task-m',
+      taskId: 'task-m',
+      tabId: 77,
+      prompt: 'Read it',
+      status,
+      origin: 'typed',
+      pageUrl: 'https://example.com/page',
+      pageTitle: 'Example Page',
+      stepCount: steps,
+      usage: { inputTokens: 1, outputTokens: 1 },
+      ...(answer ? { answer } : {}),
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z'
+    },
+    steps: Array.from({ length: steps }, (_, i) => step(i + 1)),
+    cookiesScrubbed: true,
+    touchedHosts: ['example.com'],
+    createdAt: 1,
+    updatedAt: 2,
+    startedAt: 1,
+    completedAt: 2
+  });
+
+  it('animates a step, the result card and a live confirmation card, but not the ones restored on open', async () => {
+    const { win, doc } = createDoc();
+    let current = buildTask('running', 1);
+    const cfg = makeConfig();
+    const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
+    const pageContext = {
+      tabId: 77,
+      url: 'https://example.com/page',
+      title: 'Example Page',
+      host: 'example.com',
+      kind: 'ordinaryPage',
+      adapter: null
+    };
+    const chromeMock: SidePanelChromeApiLike = {
+      runtime: {
+        id: 'ext-motion-steps',
+        sendMessage: vi.fn(async (msg: unknown) => {
+          switch ((msg as { action: string }).action) {
+            case 'getConfig':
+              return { success: true, data: cfg };
+            case 'getPageContext':
+              return { success: true, data: pageContext };
+            case 'listScripts':
+              return { success: true, data: { scripts: [] } };
+            case 'listMenuCommands':
+              return { success: true, data: { commands: [] } };
+            case 'checkUserScripts':
+              return { success: true, data: { available: true } };
+            case 'listTasks':
+              return { success: true, data: { tasks: [current] } };
+            case 'getTask':
+              return { success: true, data: { task: current } };
+            case 'listPendingConfirmations':
+              return {
+                success: true,
+                data: {
+                  confirmations: [
+                    { requestId: 'req-old', taskId: 'task-m', kind: 'write', toolName: 'page_click', title: 'Restored ask', createdAt: 1 }
+                  ]
+                }
+              };
+            default:
+              return { success: true, data: {} };
+          }
+        }),
+        onMessage: { addListener: vi.fn((l: (typeof listeners)[number]) => void listeners.push(l)), removeListener: vi.fn() }
+      }
+    };
+    const handle = initSidePanel({ doc, search: '?tabId=77', chrome: chromeMock, hasHostPermissionFn: async () => true });
+    await handle.ready;
+    const slot = doc.getElementById('messages-slot') as HTMLElement;
+    const card = doc.getElementById('confirmation-card') as HTMLElement;
+    expect(slot.querySelectorAll('[data-testid="tool-row"]').length).toBe(1);
+    expect(slot.querySelectorAll('.wk-enter').length).toBe(0);
+    expect(card.hidden).toBe(false);
+    expect(card.classList.contains('wk-enter')).toBe(false);
+
+    current = buildTask('completed', 2, 'All done.');
+    for (const l of listeners) {
+      l({ action: 'taskUpdated', task: current.summary }, {}, () => {});
+    }
+    await vi.waitFor(() => expect(slot.querySelectorAll('[data-testid="tool-row"]').length).toBe(2));
+    const rows = slot.querySelectorAll('[data-testid="tool-row"]');
+    expect(rows[0]?.classList.contains('wk-enter')).toBe(false);
+    expect(rows[1]?.classList.contains('wk-enter')).toBe(true);
+    expect(slot.querySelector('.wk-task-turn')?.classList.contains('wk-enter')).toBe(false);
+    expect(slot.querySelector('.wk-answer-card')?.classList.contains('wk-enter')).toBe(true);
+
+    for (const l of listeners) {
+      l(
+        {
+          action: 'confirmationRequested',
+          request: { requestId: 'req-new', taskId: 'task-m', kind: 'write', toolName: 'page_click', createdAt: 2 }
+        },
+        {},
+        () => {}
+      );
+    }
+    expect(card.hidden).toBe(false);
+    expect(card.classList.contains('wk-enter')).toBe(true);
+    card.querySelector<HTMLButtonElement>('.wk-btn-primary')?.click();
+    expect(card.hidden).toBe(true);
+    expect(card.classList.contains('wk-enter')).toBe(false);
+
+    handle.dispose();
+    void win.close();
+  });
+});
