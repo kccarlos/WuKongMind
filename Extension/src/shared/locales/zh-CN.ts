@@ -91,6 +91,8 @@ export const zhCN = {
   'sidepanel.setup.local': '本地',
   'sidepanel.setup.more': '更多服务商',
   'sidepanel.setup.model': '模型',
+  'sidepanel.setup.modelAuto': '从服务商的列表中选择',
+  'sidepanel.setup.noModel': '请输入模型名称；服务商的列表中没有可选的模型。',
   'sidepanel.setup.testSave': '测试并保存',
   'sidepanel.setup.missingKey': '请先输入 API 密钥。',
   'sidepanel.setup.failed': '无法连接。',

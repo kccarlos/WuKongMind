@@ -20,7 +20,7 @@ import { BUILTIN_AI_MODELS } from './builtin-ai';
 import { classifyFetchError, sanitizeErrorMessage } from './errors';
 import { listGeminiModels, normalizeGeminiBaseUrl, resolveVertexBaseUrl, VERTEX_AI_MODELS } from './gemini';
 import { listOllamaModels, normalizeOllamaBaseUrl } from './ollama';
-import { listOpenAICompatModels, normalizeOpenAIBaseUrl } from './openai-compat';
+import { listOpenAICompatModels, NON_CHAT_MODEL_PATTERN, normalizeOpenAIBaseUrl } from './openai-compat';
 
 export const MODEL_LIST_TIMEOUT_MS = 8_000;
 export const MAX_FAVORITE_MODELS = 30;
@@ -183,6 +183,23 @@ export function resolveEffectiveBaseUrl(providerId: ProviderId, credentials?: Pr
     case 'lmstudio':
       return normalizeBaseUrl(normalizeOpenAIBaseUrl(providerId, credentials?.baseUrl));
   }
+}
+
+/**
+ * The model to use when the user typed none: from the provider's live list, never a hardcoded ID.
+ * Skips non-chat models, prefers tool-capable ones, then the newest by `createdAt` (local servers: first listed).
+ * Providers without a list endpoint (Chrome built-in AI, Vertex AI) keep their hand-kept default.
+ */
+export function pickDefaultModel(providerId: ProviderId, models: readonly ModelInfo[]): string | null {
+  const meta = PROVIDER_DEFAULTS[providerId];
+  const chat = models.filter(m => m.id && !NON_CHAT_MODEL_PATTERN.test(m.id) && !/search/i.test(m.id));
+  const capable = chat.filter(m => m.supportsTools !== false);
+  const pool = capable.length > 0 ? capable : chat;
+  const time = (m: ModelInfo): number => Date.parse(m.createdAt ?? '') || 0;
+  const pick = meta.isLocalServer
+    ? pool[0]
+    : pool.reduce<ModelInfo | undefined>((best, m) => (!best || time(m) > time(best) ? m : best), undefined);
+  return pick?.id ?? (meta.defaultModel || null);
 }
 
 function enrichModelInfo(providerId: ProviderId, model: ModelInfo): ModelInfo {

@@ -456,7 +456,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const composerHiddenOrDisabled = inputHiddenOrDisabled || sendHiddenOrDisabled;
       expect(termsGateVisible || composerHiddenOrDisabled || swRejectedTerms).toBe(true);
       await sp.waitForTimeout(300);
-      expect(suite.ai.requests).toHaveLength(0);
+      // Saving a key lists models (to pick the default); no prompt may be sent.
+      expect(suite.ai.requests.filter(r => r.pathname !== '/v1/models')).toHaveLength(0);
 
       // Import backup on device B -> restores Terms v1, developerMode, agentMode, workspaceFiles without touching device B secret!
       await sUi.importJsonInput.setInputFiles(backupPath);
@@ -862,7 +863,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const articleTab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const spUnavail = await harness.openSidePanel(articleTab.tabId);
       await expect(goldRingLocator(spUnavail, 'unavailable')).toBeVisible({ timeout: 10_000 });
-      expect(suite.ai.requests).toHaveLength(0);
+      // Saving a key lists models (to pick the default); no prompt may be sent.
+      expect(suite.ai.requests.filter(r => r.pathname !== '/v1/models')).toHaveLength(0);
       await spUnavail.close();
 
       // State 2: idle + context-aware page card actions (article vs Discourse forum).

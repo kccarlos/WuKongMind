@@ -91,6 +91,8 @@ export const zhTW = {
   'sidepanel.setup.local': '本機',
   'sidepanel.setup.more': '更多供應商',
   'sidepanel.setup.model': '模型',
+  'sidepanel.setup.modelAuto': '從服務商的清單中選擇',
+  'sidepanel.setup.noModel': '請輸入模型名稱；服務商的清單中沒有可選的模型。',
   'sidepanel.setup.testSave': '測試並儲存',
   'sidepanel.setup.missingKey': '請先輸入 API 金鑰。',
   'sidepanel.setup.failed': '無法連線。',

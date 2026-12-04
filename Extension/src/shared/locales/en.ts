@@ -99,6 +99,8 @@ export const en = {
   'sidepanel.setup.local': 'Local',
   'sidepanel.setup.more': 'More providers',
   'sidepanel.setup.model': 'Model',
+  'sidepanel.setup.modelAuto': "Picked from the provider's list",
+  'sidepanel.setup.noModel': 'Type a model name; the list had none to pick.',
   'sidepanel.setup.testSave': 'Test & save',
   'sidepanel.setup.missingKey': 'Enter an API key first.',
   'sidepanel.setup.failed': 'Could not connect.',
