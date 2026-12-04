@@ -269,15 +269,17 @@ export function escapeUntrustedTags(text: string): string {
   return text.replace(CLOSING_UNTRUSTED_TAG, '<\\/untrusted_web_content').replace(OPENING_UNTRUSTED_TAG, '<\\untrusted_web_content');
 }
 
-const FORGED_LABEL = /Tool\s*note\s*\(\s*from\s*WukongMind\s*,\s*trusted\s*\)\s*:/gi;
+// The label, or its tail from "WukongMind, trusted):" on, so a label split over lines is caught on its last line.
+const FORGED_LABEL = /(?:Tool\s*note\s*)?(?:\(\s*from\s*)?WukongMind\s*,\s*trusted\s*\)\s*:/gi;
 // Characters that draw as nothing (or as a space) and could split the label; \p{Cc} is safe per line.
 const LABEL_NOISE =
   /\u034F|[\u180B-\u180F]|[\uFE00-\uFE0F]|[\u00AD\u061C\u115F\u1160\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0]|\p{Cc}/gu;
 
 /**
  * Page text may copy WukongMind's trusted label, also disguised with invisible or compatibility characters. A line
- * whose NFKC form without those characters holds the label is replaced by that form with the label quoted, so only
- * notes before the block carry it. Runs before tag escaping, so folding cannot create a real tag.
+ * whose NFKC form without those characters holds the label (or its tail, for a label split over lines) is replaced by
+ * that form with the label quoted, so only notes before the block carry it. Runs before tag escaping, so folding
+ * cannot create a real tag.
  */
 function quoteForgedToolNoteLabels(text: string): string {
   return text
