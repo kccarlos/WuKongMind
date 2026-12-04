@@ -84,7 +84,8 @@ const YOUR_STEP_WHAT: Record<YourStepKind, string> = {
   code: 'enter the code',
   payment: 'complete the payment',
   permission: 'grant the permission',
-  prompt: "answer the page's prompt"
+  prompt: "answer the page's prompt",
+  private: 'fill in the private field'
 };
 
 export type ToolGroupId =

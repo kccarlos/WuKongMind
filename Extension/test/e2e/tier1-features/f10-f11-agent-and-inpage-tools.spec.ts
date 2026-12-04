@@ -558,6 +558,96 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
     }
   });
 
+  test('T1-F11-01g: type fills a React-controlled input and an editor, refuses read-only and disabled fields, and submits with Enter', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.web.url('/type-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the type lab.'] });
+      await askAndWaitForDone(sp, 'What can I fill in?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
+      expect(ref('react-name')).toBeGreaterThan(0);
+      expect(ref('editor')).toBeGreaterThan(0);
+
+      suite.ai.enqueueTurn({
+        toolCalls: [
+          { id: 'tc-react', name: 'type', arguments: { ref: ref('react-name'), text: 'Ada Lovelace' } },
+          { id: 'tc-editor', name: 'type', arguments: { ref: ref('editor'), text: 'Hello from the agent' } },
+          { id: 'tc-readonly', name: 'type', arguments: { ref: ref('readonly-field'), text: 'X' } },
+          { id: 'tc-disabled', name: 'type', arguments: { ref: ref('disabled-field'), text: 'X' } },
+          { id: 'tc-search', name: 'type', arguments: { ref: ref('search-q'), text: 'teapots', submit: true } }
+        ]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['Filled what could be filled.'] });
+      await askAndWaitForDone(sp, 'Fill them in', 40_000);
+
+      const result = (id: string): string => getToolMessageByCallId(suite.ai.requests[3]?.json, id) ?? '';
+      for (const id of ['tc-react', 'tc-editor', 'tc-readonly', 'tc-disabled', 'tc-search']) {
+        expect(result(id)).toContain('<untrusted_web_content tool="type">');
+      }
+      expect(result('tc-react')).toContain('value: filled, read back matches');
+      expect(result('tc-react')).not.toContain('Ada Lovelace');
+      expect(result('tc-editor')).toContain('value: filled, read back matches');
+      expect(result('tc-readonly')).toContain("Error: NOT_ENABLED: Typing not sent: the 'enabled' check failed");
+      expect(result('tc-disabled')).toContain("Error: NOT_ENABLED: Typing not sent: the 'enabled' check failed");
+      expect(result('tc-search')).toContain('submitted: yes (Enter)');
+      expect(result('tc-search')).toContain('reacted: yes (dom)');
+
+      await expect(tab.page.locator('#react-echo')).toHaveText('Ada Lovelace');
+      await expect(tab.page.locator('#editor-echo')).toHaveText('Hello from the agent');
+      await expect(tab.page.locator('#readonly-field')).toHaveValue('R-1');
+      await expect(tab.page.locator('#search-result')).toHaveText('Searched: teapots');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test('T1-F11-01h: type asks first in Ask mode, showing its target and text, and hands a password field to the user', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite);
+      const tab = await harness.openTargetTab(suite.web.url('/type-lab'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-read', name: 'read_page', arguments: { mode: 'interactive' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Read the type lab.'] });
+      await askAndWaitForDone(sp, 'What can I fill in?');
+      const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
+      const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-name', name: 'type', arguments: { ref: ref('react-name'), text: 'Grace Hopper' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['Filled the name.'] });
+      await askInSidePanel(sp, 'Fill in my name');
+      await expect(ui.confirmationCard).toContainText('Display name', { timeout: 20_000 });
+      await expect(ui.confirmationCard).toContainText('Grace Hopper');
+      await expect(tab.page.locator('#react-name')).toHaveValue('');
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      await expect(tab.page.locator('#react-echo')).toHaveText('Grace Hopper');
+
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-pw', name: 'type', arguments: { ref: ref('pw'), text: 'hunter2' } }] });
+      suite.ai.enqueueTurn({ textChunks: ['You entered it yourself.'] });
+      await askInSidePanel(sp, 'Enter my password');
+      const card = sp.getByTestId('your-step-card');
+      await expect(card).toBeVisible({ timeout: 20_000 });
+      await expect(card).toContainText('Your turn: enter your password on the page, then press Continue.');
+      await expect(card).not.toContainText('hunter2');
+      await expect(card.getByRole('button', { name: /allow|approve/i })).toHaveCount(0);
+      await card.getByTestId('your-step-continue').click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+      await expect(tab.page.locator('#pw')).toHaveValue('');
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
+
   test('T1-F11-02: run_js in isolated and page worlds via chrome.userScripts.execute() (with tryEnableAllowUserScripts)', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {

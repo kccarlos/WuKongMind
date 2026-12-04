@@ -177,6 +177,27 @@ export type PageActionResult = { url: string };
 /** changedDuringClick when the element's description differed right after the events. */
 export type ClickResult = PageActionResult & ReactionReceipt & { changedDuringClick?: boolean };
 
+export interface TypeRequest extends Omit<ClickRequest, 'expect'> {
+  text?: unknown;
+  /** Replace what the field holds; otherwise the text is added at the end. */
+  clear?: boolean;
+  /** Press Enter after typing. */
+  submit?: boolean;
+}
+
+export interface TypeResult {
+  dispatched: true;
+  reacted: 'navigation' | 'dom' | 'focus' | 'none';
+  /** The field's value or text read back holds the typed text. */
+  matches: boolean;
+  /** What the field holds, only when it does not match and the field is not sensitive. */
+  readBack?: string;
+  submitted: boolean;
+  /** Why Enter was not sent: a check failed or the field or its form changed after the permission check. */
+  notSubmitted?: string;
+  url: string;
+}
+
 /** press_key: without a ref, the focused element. */
 export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
 
@@ -272,6 +293,7 @@ export type PageBridgeAction =
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
   | 'pageBridge.click'
+  | 'pageBridge.type'
   | 'pageBridge.pressKey'
   | 'pageBridge.hover';
 
@@ -291,6 +313,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
   | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean } }
   | { action: 'pageBridge.click'; payload: ClickRequest }
+  | { action: 'pageBridge.type'; payload: TypeRequest }
   | { action: 'pageBridge.pressKey'; payload: PressKeyRequest }
   | { action: 'pageBridge.hover'; payload: { ref: unknown; scope: string } };
 

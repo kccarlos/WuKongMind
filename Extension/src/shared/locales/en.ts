@@ -145,6 +145,7 @@ export const en = {
   'sidepanel.tool.verb.inject_css': 'Updated page style',
   'sidepanel.tool.verb.wait_for': 'Waited for page',
   'sidepanel.tool.verb.click': 'Clicked on page',
+  'sidepanel.tool.verb.type': 'Typed on page',
   'sidepanel.tool.verb.press_key': 'Pressed a key on page',
   'sidepanel.tool.verb.hover': 'Hovered on page',
   'sidepanel.tool.verb.screenshot': 'Captured page view',
@@ -267,6 +268,7 @@ export const en = {
   'confirm.kind.your_step_payment': 'Your turn: complete the payment on the page, then press Continue.',
   'confirm.kind.your_step_permission': 'Your turn: grant the permission on the page, then press Continue.',
   'confirm.kind.your_step_prompt': 'Your turn: answer the page’s prompt on the page, then press Continue.',
+  'confirm.kind.your_step_private': 'Your turn: fill in the private field on the page, then press Continue.',
 
   // ScriptReviewSheet (Side Panel & Settings)
   'scriptReview.titleNew': 'Review script before adding',
