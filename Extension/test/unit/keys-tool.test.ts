@@ -115,6 +115,12 @@ describe('press_key tool', () => {
     });
   });
 
+  it('Ctrl+Enter is judged as Enter, with the form it may submit', async () => {
+    const t = setup();
+    await t.call('press_key', { key: 'Enter', modifiers: ['ctrl'] });
+    expect(t.actions('pageBridge.describeRef')[0]?.payload).toEqual({ submit: true });
+  });
+
   it('reports a typed bridge error wrapped as untrusted page content', async () => {
     const t = setup({ bridgeError: { error: 'Key "F5" is not supported.', code: 'UNSUPPORTED_KEY' } });
     const res = await t.call('press_key', { key: 'F5' });
@@ -164,8 +170,8 @@ describe('press_key tool', () => {
 });
 
 describe('hover tool', () => {
-  it('hover goes ahead in Ask mode, even on a checkout page, and returns a receipt', async () => {
-    const t = setup({ mode: 'ask', liveUrl: 'https://shop.example.com/checkout' });
+  it('hover goes ahead in Ask mode and returns a receipt', async () => {
+    const t = setup({ mode: 'ask', liveUrl: 'https://shop.example.com/products/2' });
     await t.readInteractive();
     const res = await t.call('hover', { ref: 1 });
     expect(t.ask).not.toHaveBeenCalled();
@@ -173,7 +179,23 @@ describe('hover tool', () => {
     expect(res.result.content).toContain('<untrusted_web_content tool="hover">');
     expect(res.result.content).toMatch(/dispatched: yes \(pointerover.*mousemove at its centre\)/);
     expect(res.result.content).toContain(`url: ${PAGE_URL}`);
-    expect(res.result.content).toContain('navigating to: https://shop.example.com/checkout');
+    expect(res.result.content).toContain('navigating to: https://shop.example.com/products/2');
+  });
+
+  it('hover on a checkout page is handed over, never sent', async () => {
+    const t = setup({ mode: 'auto', rule: 'allow', liveUrl: 'https://shop.example.com/checkout' });
+    await t.readInteractive();
+    const res = await t.call('hover', { ref: 1 });
+    expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'your_step_payment', toolName: 'hover' });
+    expect(res.result.content).toMatch(/not run/i);
+    expect(t.actions('pageBridge.hover')).toHaveLength(0);
+  });
+
+  it('a failed action is summarised with its verb', async () => {
+    const t = setup({ bridgeError: { error: 'boom', code: 'internalError' } });
+    await t.readInteractive();
+    const res = await t.call('hover', { ref: 1 });
+    expect(res.result.summary).toBe('Hovered failed');
   });
 
   it.each([

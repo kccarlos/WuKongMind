@@ -380,7 +380,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       }
       const code = (error as { code?: unknown }).code;
       const typed = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : '';
-      return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || 'Page action failed', isError: true };
+      return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || `${verb} failed`, isError: true };
     }
   }
 

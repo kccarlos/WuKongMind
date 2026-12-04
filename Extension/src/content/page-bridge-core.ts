@@ -1420,30 +1420,7 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): void {
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
-  // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
-  // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
-  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
-  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
-    const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const closed = host instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(host) : null;
-    if (host && (closed ?? host.shadowRoot)) {
-      throw new PageBridgeError(
-        'NOT_TARGET',
-        'Click not sent: it is placed in a closed shadow root that cannot be checked. Nothing was clicked.'
-      );
-    }
-    const label = node as HTMLLabelElement;
-    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
-    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
-  }
-  if (activated && activated !== el) {
-    const name = `<${activated.tagName.toLowerCase()}>`;
-    throw new PageBridgeError(
-      'NOT_TARGET',
-      `Click not sent: ${name} would receive this click. Nothing was clicked; use the ref of that ${name}.`
-    );
-  }
+  refuseOtherReceiver(el, CLICK_WORDS);
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
   dispatchPointerSequence(el, checked);
   return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
@@ -1479,6 +1456,34 @@ async function actionableRef(
     throw targetChanged(ref, words);
   }
   return checked;
+}
+
+/** Refuses an element another one would receive the event for: an activating ancestor, or an uncheckable closed shadow root. */
+function refuseOtherReceiver(el: Element, words: ActionWords): void {
+  // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
+  // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
+  // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
+  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
+    const host = (node as Element).assignedSlot ? null : node.parentElement;
+    const closed = host instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(host) : null;
+    if (host && (closed ?? host.shadowRoot)) {
+      throw new PageBridgeError(
+        'NOT_TARGET',
+        `${words.noun} not sent: it is placed in a closed shadow root that cannot be checked. Nothing was ${words.past}.`
+      );
+    }
+    const label = node as HTMLLabelElement;
+    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
+    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
+  }
+  if (activated && activated !== el) {
+    const name = `<${activated.tagName.toLowerCase()}>`;
+    throw new PageBridgeError(
+      'NOT_TARGET',
+      `${words.noun} not sent: ${name} would receive this ${words.noun.toLowerCase()}. Nothing was ${words.past}; use the ref of that ${name}.`
+    );
+  }
 }
 
 function targetChanged(ref: unknown, words: ActionWords): PageBridgeError {
@@ -1533,17 +1538,24 @@ function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: H
   return submitter ? { form, submitter } : { form };
 }
 
-/** The focused element as the Your step check judges a key press; for Enter, also the form it would submit. */
+// Controls a page's Enter handler may submit: the owner form's, or the nearest ancestor's that has a button.
+const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [contenteditable]';
+
+/** The focused element as Your step judges a key press; for Enter, also every control it may submit. Never cut. */
 export function describeKeyTarget(el: Element, submit: boolean): string {
   if (el === el.ownerDocument.body || el === el.ownerDocument.documentElement) {
     return el.tagName.toLowerCase();
   }
-  const implicit = submit ? implicitSubmission(el) : null;
-  if (!implicit) {
-    return describeClickTarget(el);
+  let scope: Element | null = submit ? ((el as HTMLInputElement).form ?? el.closest('form')) : null;
+  for (let node = el.parentElement; submit && !scope && node && node !== el.ownerDocument.body; node = node.parentElement) {
+    scope = node.querySelector('button, [role=button], input[type=submit]') ? node : null;
   }
-  const fields = [implicit.submitter, ...Array.from(implicit.form.elements)].filter(field => field && field !== el) as Element[];
-  return collapseSpaces([el, ...fields].map(field => describeClickTarget(field).slice(0, 100)).join(' ')).slice(0, 800);
+  const controls = scope ? Array.from(scope.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(node => node !== el) : [];
+  const text = [el, ...controls].map(describeClickTarget).join(' ');
+  if (text.length > CLICK_TEXT_LIMIT) {
+    throw new PageBridgeError('NOT_TARGET', 'Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.');
+  }
+  return text;
 }
 
 /** Presses one key on a ref (after the click checks) or on the focused element. Enter in a form field submits it. */
@@ -1559,15 +1571,19 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
     }
   } else {
     el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+    refuseOtherReceiver(el, KEY_WORDS);
     await actionableRef(el, request.ref, request.target ?? '', doc, KEY_WORDS, describe);
     (el as HTMLElement).focus?.({ preventScroll: true });
   }
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
+  // Judged before keydown; submitted only if keydown left the same form and submitter (Ctrl/Meta+Enter included).
+  const planned = submit ? implicitSubmission(el) : null;
   const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
   const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
   if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
   // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
-  const implicit = proceed && submit ? implicitSubmission(el) : null;
+  const now = planned && proceed ? implicitSubmission(el) : null;
+  const implicit = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
   implicit?.form.requestSubmit(implicit.submitter);
   el.dispatchEvent(new KeyboardEvent('keyup', init));
   return {

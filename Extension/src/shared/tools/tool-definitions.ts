@@ -339,7 +339,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'press_key',
     description:
-      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Enter in a form field submits the form. The receipt says whether the page reacted.",
+      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Keys only run the page's own key handlers: no text is typed, focus does not move and buttons are not pressed; only Enter's form submit is replayed. The receipt says whether a form was submitted.",
     parameters: [
       { name: 'key', type: 'string', description: 'The key, e.g. Enter, Escape, ArrowDown or a.', minLength: 1 },
       REF_PARAMETER,
@@ -350,7 +350,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'hover',
     description:
-      "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. The receipt says whether the page reacted.",
+      "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. Read the page again to see what opened.",
     parameters: [REF_PARAMETER],
     required: ['ref']
   }),

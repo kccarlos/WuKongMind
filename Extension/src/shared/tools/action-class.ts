@@ -25,7 +25,7 @@ const READ_TOOLS = new Set([
   'screenshot',
   'network_log',
   'wait_for',
-  // Moving the pointer; a site Block still refuses it.
+  // Moving the pointer; a site Block still refuses it, and on checkout, consent or sign-in pages it hands over.
   'hover',
   // Local styling the user can undo by reloading; nothing leaves the browser.
   'inject_css',
@@ -340,7 +340,7 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     return classifyHttpRequest(args, context) === 'write' ? urlStep(url) : undefined;
   }
   // Opening, switching and closing tabs keep their read or write class: reading a cart or docs page is not paying.
-  if (PAGE_FREE_TOOLS.has(toolName) || READ_TOOLS.has(toolName)) {
+  if (PAGE_FREE_TOOLS.has(toolName) || (READ_TOOLS.has(toolName) && toolName !== 'hover')) {
     return undefined;
   }
   // run_js, page_tool_call and unknown tools act on the page: on a checkout, consent or sign-in page (judged on the
@@ -357,6 +357,9 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
     // A link or form leading to a checkout, consent or sign-in page is judged like that page.
     const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
     return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
+  }
+  if (toolName === 'hover') {
+    return pageStep ?? (onSignIn ? 'password' : undefined);
   }
   const step = toolName === 'run_js' && typeof args.code === 'string' ? codeStep(args.code) : undefined;
   if (step || toolName !== 'run_js') {
@@ -422,11 +425,11 @@ function classifyCode(code: unknown): ToolActionClass {
 }
 
 export function classifyToolAction(toolName: string, args: Record<string, unknown>, context: ToolActionContext): ToolActionClass {
-  if (READ_TOOLS.has(toolName)) {
-    return 'read';
-  }
   if (yourStepOf(toolName, args, context)) {
     return 'yourStep';
+  }
+  if (READ_TOOLS.has(toolName)) {
+    return 'read';
   }
   if (toolName === 'http_request') {
     return classifyHttpRequest(args, context);
