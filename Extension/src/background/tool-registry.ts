@@ -216,7 +216,7 @@ export function siteBlockedMessage(site: string): string {
 }
 
 // A loading tab counts as the page it is going to as well as the one it shows.
-async function chromeTabUrls(tabId: number): Promise<string[]> {
+export async function chromeTabUrls(tabId: number): Promise<string[]> {
   try {
     const tab = await chrome.tabs.get(tabId);
     return [tab.url ?? '', tab.pendingUrl ?? ''].filter(Boolean);

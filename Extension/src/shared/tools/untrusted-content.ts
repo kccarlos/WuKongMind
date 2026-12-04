@@ -290,17 +290,21 @@ export function formatToolResultWithNotes(
   notes: readonly ToolNote[] = [],
   options: WrapUntrustedOptions = {}
 ): string {
+  return prependToolNotes(wrapUntrustedWebContent(toolName, rawText, options), notes);
+}
+
+/** Puts sealed notes, one per line, before an already wrapped tool result (and any notes it carries). */
+export function prependToolNotes(content: string, notes: readonly ToolNote[]): string {
   for (const note of notes) {
     if (!isTrustedToolNote(note)) {
       throw new TypeError('Untrusted ToolNote rejected: notes must be created via createToolNote().');
     }
   }
-  const wrapped = wrapUntrustedWebContent(toolName, rawText, options);
   if (notes.length === 0) {
-    return wrapped;
+    return content;
   }
   const header = notes.map(note => `${TOOL_NOTE_LABEL} ${note.text}`).join('\n');
-  return `${header}\n${wrapped}`;
+  return `${header}\n${content}`;
 }
 
 export const TOOL_NOTES = Object.freeze({
