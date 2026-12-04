@@ -5,6 +5,7 @@ import {
   buildPageContextBlock,
   healDanglingToolCalls,
   pruneAgentHistory,
+  redactMessagesForPersistence,
   runAgentLoop,
   sanitizePageContextField
 } from '@/background/agent-loop';
@@ -22,6 +23,7 @@ import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { buildToolDefinition, getBuiltInToolDefinition } from '@/shared/tools/tool-definitions';
 import { createToolNote, TOOL_NOTE_LABEL } from '@/shared/tools/untrusted-content';
 import type {
+  AIContentPart,
   AIMessage,
   AIRequest,
   AuditLogEntry,
@@ -1659,5 +1661,76 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     expect(result.exportTrace.turns[0]?.tool_results.map(r => r.output)).toEqual(['ok', 'Stopped by user.', 'Stopped by user.']);
     expect(turns).not.toContain('hunter2');
     expect(turns).not.toContain('hunter3');
+  });
+
+  // The saved conversation and the next task's start history cannot tell typed text from text that was never typed, so a
+  // type call's text is always withheld there; other tools' arguments are kept.
+  const historyWithType: AIMessage[] = [
+    { role: 'user', content: 'Log me in' },
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_call',
+          id: 'c_pw',
+          name: 'type',
+          arguments: { ref: 3, text: 'hunter2' },
+          rawArgumentsJson: '{"ref":3,"text":"hunter2"}'
+        },
+        { type: 'tool_call', id: 'c_click', name: 'click', arguments: { ref: 4 }, rawArgumentsJson: '{"ref":4}' }
+      ]
+    },
+    {
+      role: 'tool',
+      content: [
+        { type: 'tool_result', toolCallId: 'c_pw', toolName: 'type', content: 'Your turn.', isError: false },
+        { type: 'tool_result', toolCallId: 'c_click', toolName: 'click', content: 'ok', isError: false }
+      ]
+    }
+  ];
+
+  it('withholds a type call’s text from persisted history, arguments and raw JSON, and keeps other calls whole', () => {
+    const persisted = redactMessagesForPersistence(historyWithType, [], []);
+    const json = JSON.stringify(persisted);
+    expect(json).not.toContain('hunter2');
+    const parts = persisted[1]?.content as AIContentPart[];
+    expect(parts[0]).toMatchObject({ name: 'type', arguments: { ref: 3, text: '[withheld: 7 chars]' } });
+    expect(JSON.parse((parts[0] as { rawArgumentsJson: string }).rawArgumentsJson)).toEqual({ ref: 3, text: '[withheld: 7 chars]' });
+    expect(parts[1]).toMatchObject({ name: 'click', arguments: { ref: 4 }, rawArgumentsJson: '{"ref":4}' });
+  });
+
+  it('keeps an earlier type call’s text out of the next task’s exported start history', async () => {
+    const { db, configStore, workspace, sites, config } = await createEnv();
+    const result = await runAgentLoop({
+      taskId: 't-type-history',
+      prompt: 'And now?',
+      origin: 'typed',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      supportsImageInput: false,
+      config,
+      limits: defaultLimits(),
+      pageContext: { url: 'https://app.example.com', title: 'App', host: 'app.example.com', kind: 'ordinaryPage' },
+      signal: new AbortController().signal,
+      db,
+      configStore,
+      workspace,
+      initialHistory: historyWithType,
+      providers: {
+        streamChat: async function* () {
+          yield { type: 'text_delta' as const, text: 'Done.' };
+          yield { type: 'done' as const };
+        }
+      } as unknown as ProviderRegistry,
+      sites,
+      toolRegistry: new ToolRegistry(),
+      askConfirmation: async () => true,
+      recordAudit: async () => {},
+      broadcast: async () => {},
+      collectKnownSecrets: () => [],
+      collectKnownCookies: async () => []
+    });
+    expect(result.exportTrace.startHistory.length).toBeGreaterThanOrEqual(3);
+    expect(JSON.stringify(result.exportTrace.startHistory)).not.toContain('hunter2');
   });
 });

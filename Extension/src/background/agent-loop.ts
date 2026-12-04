@@ -728,6 +728,18 @@ function redactUnknownValueForPersistence(value: unknown, secrets: readonly stri
   return value;
 }
 
+// The argument that may hold the user's private input, by tool (type's text): kept only as its length.
+const PRIVATE_ARGUMENTS: Readonly<Record<string, string>> = { type: 'text' };
+
+function withheldArguments(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  const key = Object.hasOwn(PRIVATE_ARGUMENTS, name) ? PRIVATE_ARGUMENTS[name] : undefined;
+  if (key === undefined) {
+    return args;
+  }
+  const value = args[key];
+  return { ...args, ...(key in args ? { [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' } : {}) };
+}
+
 export function redactMessagesForPersistence(
   messages: readonly AIMessage[],
   secrets: readonly string[],
@@ -757,10 +769,13 @@ export function redactMessagesForPersistence(
         };
       }
       if (part.type === 'tool_call') {
+        // Whether such a call ran is not known here: its private argument is withheld, and its raw JSON rebuilt without it.
+        const args = withheldArguments(part.name, part.arguments);
+        const raw = args === part.arguments ? part.rawArgumentsJson : stableSerializeToolValue(args);
         return {
           ...part,
-          arguments: redactUnknownValueForPersistence(part.arguments, secrets, cookies) as Record<string, unknown>,
-          ...(part.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubString(part.rawArgumentsJson) } : {})
+          arguments: redactUnknownValueForPersistence(args, secrets, cookies) as Record<string, unknown>,
+          ...(part.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubString(raw ?? '') } : {})
         };
       }
       return { ...part };
