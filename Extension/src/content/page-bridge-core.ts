@@ -1405,17 +1405,32 @@ function optionOwner(el: Element, win: Window | null): Element | null {
 }
 
 // Saved cards, account emails and phone numbers sit in plain selects and listboxes: emails, card-like runs (12+ digits),
-// phone-like runs (7+ digits, not a date or year range) and last-four forms ("ending 4242", "**** 4242", "x4242") are
-// masked. Sizes, prices, zip codes and other short numbers stay, so choices remain distinct. Fullwidth digits are
-// folded to ASCII; other text is left as the page shows it.
-const DATE_OR_RANGE = /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(19|20)\d\d\s?[-–/]\s?(19|20)\d\d)$/;
+// phone-like runs (7+ digits, 9+ when only single spaces separate them, never a date or year range) and last-four forms
+// ("ending (in|with) 4242", "**** 4242", "...4242", "x4242") are masked. Sizes, prices, zip codes and other short numbers
+// stay, so choices remain distinct. Spaces are collapsed first (no-break, thin and zero-width ones cannot split a run)
+// and any decimal digit counts (Arabic-Indic, fullwidth). Shortcut: a brand and four digits ("Mastercard 4242") stays.
+const DIGIT = '\\p{Nd}';
+const DATE_OR_RANGE = new RegExp(
+  `^(${DIGIT}{4}[-/.]${DIGIT}{1,2}[-/.]${DIGIT}{1,2}|${DIGIT}{1,2}[-/.]${DIGIT}{1,2}[-/.]${DIGIT}{4}|(?:19|20)${DIGIT}{2}\\s?[-–/]\\s?(?:19|20)${DIGIT}{2})$`,
+  'u'
+);
+const CARD_RUN = new RegExp(`${DIGIT}(?:[ -]?${DIGIT}){11,}`, 'gu');
+const PHONE_RUN = new RegExp(`\\+?\\(?${DIGIT}(?:[ ().-]{0,2}${DIGIT}){6,}`, 'gu');
+const LAST_FOUR = new RegExp(
+  `(\\bending(?:\\s+(?:in|with))?\\s+|(?<![\\w\\p{Nd}])[x×]|[•*]{2,}\\s?|(?:\\.{2,}|…)\\s?)${DIGIT}{4}(?!${DIGIT})`,
+  'giu'
+);
 function maskPersonal(text: string): string {
-  return text
-    .replace(/[\uff10-\uff19]/g, digit => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
+  const phone = (run: string): string => {
+    const digits = run.match(/\p{Nd}/gu)?.length ?? 0;
+    const spacedOnly = /^[\p{Nd} ]+$/u.test(run);
+    return DATE_OR_RANGE.test(run) || (spacedOnly && digits < 9) ? run : '••••';
+  };
+  return collapseSpaces(text)
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '…@…')
-    .replace(/\d(?:[ -]?\d){11,}/g, '••••')
-    .replace(/\+?\(?\d(?:[ ().-]{0,2}\d){6,}/g, run => (DATE_OR_RANGE.test(run) ? run : '••••'))
-    .replace(/(\bending(?:\s+in)?\s+|(?<!\w)[x×]|[•*]{2,}\s?)\d{4}\b/gi, '$1••••');
+    .replace(CARD_RUN, '••••')
+    .replace(PHONE_RUN, phone)
+    .replace(LAST_FOUR, '$1••••');
 }
 
 // The first options of a select, listbox or open combobox as "text" (value when it differs), then how many more.
@@ -1466,7 +1481,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   const shown = (text: string): string => (choice ? maskPersonal(text) : text);
   for (const name of INTERACTIVE_ATTRS) {
     const value = el.getAttribute(name);
-    add(name, value && (name === 'aria-label' || name === 'title') ? shown(value) : value);
+    add(name, value && shown(value));
   }
   const field = el as HTMLInputElement;
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
@@ -2457,6 +2472,13 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     throw notSelected('NOT_ENABLED', "the 'enabled' check failed: that option is disabled");
   }
   if (new Set(enabled.map(o => (native ? (o as HTMLOptionElement).value : o))).size > 1) {
+    if (tier === 4) {
+      const mine = 'they look the same with personal numbers hidden; this choice is the user’s step: ask them to choose it';
+      throw new PageBridgeError(
+        'AMBIGUOUS_OPTION',
+        `Selection not sent: ${enabled.length} saved entries match, and ${mine}. Nothing was selected.`
+      );
+    }
     const why = `${enabled.length} options match with different values; give the option's value, or the ref of the listbox option`;
     throw new PageBridgeError('AMBIGUOUS_OPTION', `Selection not sent: ${why}. Nothing was selected.`);
   }

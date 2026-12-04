@@ -135,7 +135,9 @@ describe('read_page interactive mode: labels and options', () => {
       <option value="d">Card ending with 3005</option>
       <option value="e">24.12.2026</option>
       <option value="f">RAM 2048 4096</option>
-      <option value="g">1 299 000 Ft</option></select>`.replace(/\\u([0-9a-f]{4})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+      <option value="g">1 299 000 Ft</option></select>`.replace(/\\u([0-9a-f]{4})/g, (_, hex) =>
+      String.fromCharCode(Number.parseInt(hex, 16))
+    );
     const line = lineOf(interactive(), 'id="more"');
     for (const secret of ['\u0664\u0662\u0664\u0662', '\u0667\u0668\u0669\u0660', '7781', '3005']) {
       expect(line).not.toContain(secret);
