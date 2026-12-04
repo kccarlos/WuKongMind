@@ -6,6 +6,7 @@ import { closeHttpServerCleanly } from '../fixtures/mock-web-server';
 import { type ExtensionHarness, launchExtensionContext } from '../helpers/extension-harness';
 import {
   type SwResponse,
+  approveConfirmationCard,
   askAndWaitForDone,
   askInSidePanel,
   assertNoHarnessErrors,
@@ -599,7 +600,10 @@ test.describe('F8 — Boundary & Security: Content Scripts & DOM Page Bridges', 
       });
       suite.ai.enqueueTurn({ textChunks: ['Inline script blocked by CSP; CSS applied cleanly.'] });
 
-      await askAndWaitForDone(sp, 'Test CSP page script and CSS');
+      // Injecting a script element runs code that could send data: Ask mode shows the card first.
+      await askInSidePanel(sp, 'Test CSP page script and CSS');
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       const pageCheck = await tab.page.evaluate(() => ({
         inlineRan: Boolean((window as unknown as { __cspInlineRan?: unknown }).__cspInlineRan),
