@@ -767,6 +767,55 @@ function buildInteractiveHtml(): string {
 
 // Click checks (design section A): a covered button, a moving element, a disabled control, an SPA route change, a
 // button removed after the read, a payment button and a link that navigates. window.clicks counts what was clicked.
+function buildKeysLabHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Keys Lab</title>
+  <style>
+    body { margin: 0; font: 16px sans-serif; }
+    button, input, [role=listbox] { display: block; margin: 8px; }
+    [aria-selected=true] { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Keys Lab</h1>
+  <div id="menu"><button id="menu-btn" type="button">Products</button><ul id="menu-list" hidden><li><a href="/article">Docs</a></li></ul></div>
+  <ul id="fruits" role="listbox" tabindex="0" aria-label="Fruits">
+    <li role="option" id="opt-0" aria-selected="true">Apple</li><li role="option" id="opt-1" aria-selected="false">Banana</li>
+  </ul>
+  <p>Chosen: <span id="chosen">Apple</span></p>
+  <button id="open-dialog" type="button">Open dialog</button>
+  <div id="dialog" role="dialog" aria-label="Settings" hidden><button id="dialog-ok" type="button">Dialog OK</button></div>
+  <form id="search" action="/keys-lab/search"><input id="search-q" name="q" aria-label="Search notes" /><button>Search</button></form>
+  <p id="search-status"></p>
+  <form id="pay" action="/checkout/pay">
+    <input id="pay-name" name="cardname" aria-label="Name on card" /><input id="pay-cc" name="cc" autocomplete="cc-number" aria-label="Card number" />
+    <button>Place order</button>
+  </form>
+  <script>
+    window.payments = 0;
+    document.getElementById('menu').addEventListener('mouseenter', () => { document.getElementById('menu-list').hidden = false; });
+    const options = Array.from(document.querySelectorAll('[role=option]'));
+    document.getElementById('fruits').addEventListener('keydown', event => {
+      const at = options.findIndex(o => o.getAttribute('aria-selected') === 'true');
+      const next = event.key === 'ArrowDown' ? Math.min(at + 1, options.length - 1) : event.key === 'ArrowUp' ? Math.max(at - 1, 0) : at;
+      options.forEach((o, i) => o.setAttribute('aria-selected', String(i === next)));
+      document.getElementById('chosen').textContent = options[next].textContent;
+    });
+    document.getElementById('open-dialog').addEventListener('click', () => { document.getElementById('dialog').hidden = false; });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') document.getElementById('dialog').hidden = true; });
+    document.getElementById('search').addEventListener('submit', event => {
+      event.preventDefault();
+      document.getElementById('search-status').textContent = 'Searched ' + document.getElementById('search-q').value;
+    });
+    document.getElementById('pay').addEventListener('submit', event => { event.preventDefault(); window.payments += 1; });
+  </script>
+</body>
+</html>`;
+}
+
 function buildClickLabHtml(): string {
   return `<!doctype html>
 <html lang="en">
@@ -1153,6 +1202,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/prompt-injection') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildPromptInjectionHtml());
+      return;
+    }
+
+    if (pathname === '/keys-lab') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildKeysLabHtml());
       return;
     }
 

@@ -32,6 +32,8 @@ const NON_READING_TOOLS: ReadonlySet<string> = new Set([
 const TAB_BOUND_TOOLS: ReadonlySet<string> = new Set([
   'read_page',
   'click',
+  'press_key',
+  'hover',
   'run_js',
   'wait_for',
   'screenshot',
