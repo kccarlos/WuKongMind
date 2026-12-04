@@ -20,16 +20,16 @@ import {
 } from '@/shared/tools/tool-definitions';
 
 describe('tool-definitions.ts deterministic M3/M4 tool schemas', () => {
-  it('declares all 23 M3 text tools with additionalProperties: false and zero page-specific bytes', () => {
-    expect(M3_IN_PAGE_TOOL_NAMES).toHaveLength(7);
+  it('declares all 25 M3 text tools with additionalProperties: false and zero page-specific bytes', () => {
+    expect(M3_IN_PAGE_TOOL_NAMES).toHaveLength(9);
     expect(M3_OUTSIDE_PAGE_TOOL_NAMES).toHaveLength(8);
     expect(M3_FORUM_TOOL_NAMES).toHaveLength(4);
     expect(M3_CAPABILITY_TOOL_NAMES).toHaveLength(4);
-    expect(M3_TEXT_TOOL_NAMES).toHaveLength(23);
-    expect(M3_TOOL_DEFINITIONS).toHaveLength(23);
+    expect(M3_TEXT_TOOL_NAMES).toHaveLength(25);
+    expect(M3_TOOL_DEFINITIONS).toHaveLength(25);
 
     const names = M3_TOOL_DEFINITIONS.map(d => d.name);
-    expect(new Set(names).size).toBe(23);
+    expect(new Set(names).size).toBe(25);
     for (const expectedName of M3_TEXT_TOOL_NAMES) {
       expect(names).toContain(expectedName);
     }
@@ -58,11 +58,11 @@ describe('tool-definitions.ts deterministic M3/M4 tool schemas', () => {
     const baseSnapshot = JSON.stringify(M3_TOOL_DEFINITIONS);
 
     const withoutVision = getToolDefinitions({ supportsImageInput: false });
-    expect(withoutVision).toHaveLength(22);
+    expect(withoutVision).toHaveLength(24);
     expect(withoutVision.some(d => d.name === 'screenshot')).toBe(false);
 
     const withVision = getToolDefinitions({ supportsImageInput: true });
-    expect(withVision).toHaveLength(23);
+    expect(withVision).toHaveLength(25);
     expect(withVision.some(d => d.name === 'screenshot')).toBe(true);
 
     // Base frozen definitions remain completely untouched.
@@ -123,7 +123,7 @@ describe('tool-definitions.ts deterministic M3/M4 tool schemas', () => {
       extraTools: [customTool]
     });
 
-    expect(combined).toHaveLength(23 + 5 + 3 + 1);
+    expect(combined).toHaveLength(25 + 5 + 3 + 1);
     expect(combined.some(d => d.name === 'script_save')).toBe(true);
     expect(combined.some(d => d.name === 'page_tool_call')).toBe(true);
     expect(combined.some(d => d.name === 'site_learning_report')).toBe(true);

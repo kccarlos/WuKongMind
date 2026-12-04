@@ -11,11 +11,16 @@ import type {
   InjectCssResult,
   NetworkLogEntry,
   NetworkLogQuery,
+  PageActionResult,
   PageBridgeAction,
   PageBridgeResponse,
+  PageReaction,
+  PressKeyRequest,
+  PressKeyResult,
   ReadPageMode,
   ReadPageRequest,
   ReadPageResult,
+  ReactionReceipt,
   WaitForRequest,
   WaitForResult,
   WaitForState
@@ -33,13 +38,14 @@ export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
+type KeyRefusal = 'UNSUPPORTED_KEY';
 type ClickRefusal = 'TARGET_CHANGED' | 'NOT_TARGET' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
 export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
 
 export class PageBridgeError extends Error {
-  readonly code: PageBridgeErrorCode | ClickRefusal;
+  readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
 
-  constructor(code: PageBridgeErrorCode | ClickRefusal, message: string, options?: ErrorOptions) {
+  constructor(code: PageBridgeErrorCode | ClickRefusal | KeyRefusal, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'PageBridgeError';
     this.code = code;
@@ -485,18 +491,69 @@ function fieldText(el: Element): string {
 // Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
 let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
 
-// Sits between code boxes without ending their run: a label, a hidden input, or an element holding no form control and
-// at most 2 characters of text (a dash, a dot, an empty spacer).
-function isCodeBoxSeparator(el: Element): boolean {
-  if (el.tagName === 'LABEL' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden')) {
+// Hidden, or drawn so nobody sees it: the sr-only / visually-hidden pattern (clipped to nothing, a 1px box, moved off
+// screen, indented away, zero font size, transparent text), judged by style or by a class name such as `sr-only`,
+// `visually-hidden` or a prefixed form (`govuk-visually-hidden`, `u-sr-only`).
+function isVisuallyHidden(el: Element, win: Window | null): boolean {
+  if (
+    isHiddenBySelf(el, win)
+    || /(?:^|\s)(?:[\w-]*-)?(?:sr-only|visually-?hidden|screen-reader-text)(?=\s|$)/i.test(el.getAttribute('class') ?? '')
+  ) {
     return true;
   }
+  const style = getComputedStyleSafe(el, win);
+  if (!style) {
+    return false;
+  }
+  const px = (value: string): number => Number.parseFloat(value);
+  const rect = /^rect\(\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)/.exec(style.clip ?? '');
+  const placed = style.position === 'absolute' || style.position === 'fixed';
   return (
-    !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(el.tagName)
-    && !isEditableHost(el)
-    && (el.textContent ?? '').trim().length <= 2
-    && !el.querySelector('input, select, textarea, button, [contenteditable]')
+    px(style.fontSize) === 0
+    || px(style.textIndent) <= -999
+    || /^transparent$|^rgba\(.*,\s*0\)$/.test(style.color ?? '')
+    || (placed
+      && (Boolean(rect && (Number(rect[3]) <= Number(rect[1]) || Number(rect[2]) <= Number(rect[4])))
+        || /^inset\((?:50|100)%\)$/.test(style.clipPath ?? '')
+        || px(style.left) <= -999
+        || px(style.top) <= -999
+        || (px(style.width) <= 1 && px(style.height) <= 1)))
   );
+}
+
+// Text an element shows, without the title and description of an inline SVG icon.
+function visibleSeparatorText(node: Node): string {
+  if (node.nodeType === 3) {
+    return node.textContent ?? '';
+  }
+  const el = node as Element;
+  if (el.namespaceURI === 'http://www.w3.org/2000/svg' && ['title', 'desc'].includes(el.localName)) {
+    return '';
+  }
+  return Array.from(node.childNodes, visibleSeparatorText).join('');
+}
+
+// Sits between code boxes without ending their run: a hidden input, a label for one of the run's boxes, or an element
+// holding no form control whose visible text is at most 2 characters or has no letters or digits (a dash, a slash, a
+// row of dots, an icon, an empty spacer), or is hidden or screen-reader-only. A visible label for no box, or for a field
+// outside the run, or other visible text longer than that ends the run.
+function isCodeBoxSeparator(el: Element): boolean {
+  if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden') {
+    return true;
+  }
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(el.tagName) || isEditableHost(el)) {
+    return false;
+  }
+  if (el.querySelector('input, select, textarea, button, [contenteditable]')) {
+    return false;
+  }
+  const control = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  const parent = el.parentElement;
+  if (isCodeBox(control) && parent && (control.parentElement === parent || control.parentElement?.parentElement === parent)) {
+    return true;
+  }
+  const text = visibleSeparatorText(el).trim();
+  return text.length <= 2 || !/[\p{L}\p{N}]/u.test(text) || isVisuallyHidden(el, el.ownerDocument.defaultView);
 }
 
 // Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers, with
@@ -1475,59 +1532,38 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
-  // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
-  // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
-  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
-  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
-    const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
-    // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
-    // one, and body, div and span all can: every click is refused, by design.
-    const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
-    if (hosts) {
-      const why = findRoot
-        ? 'it is placed in a closed shadow root that cannot be checked'
-        : 'this browser gives the extension no chrome.dom to check closed shadow roots, so every click is refused';
-      throw new PageBridgeError('NOT_TARGET', `Click not sent: ${why}. Nothing was clicked.`);
+  refuseOtherReceiver(el, CLICK_WORDS);
+  const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
+  let changedDuringClick = true;
+  const receipt = await watchReaction(el, doc, request.expect, () => {
+    const focused = dispatchPointerSequence(el, checked, String(request.target));
+    // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
+    try {
+      changedDuringClick = describeClickTarget(el) !== request.target;
+    } catch {
+      // Too long to judge now: report it as changed.
     }
-    const label = node as HTMLLabelElement;
-    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
-    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
-  }
-  if (activated && activated !== el) {
-    const name = `<${activated.tagName.toLowerCase()}>`;
-    throw new PageBridgeError(
-      'NOT_TARGET',
-      `Click not sent: ${name} would receive this click. Nothing was clicked; use the ref of that ${name}.`
-    );
-  }
-  let checked = await checkClickable(el, doc);
-  // Up to 3 attempts, all before anything is sent.
-  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
-    await nextFrame(doc.defaultView);
-    checked = await checkClickable(el, doc);
-  }
-  if (Array.isArray(checked)) {
-    const [check, detail] = checked;
-    throw new PageBridgeError(
-      `NOT_${check.toUpperCase()}` as ClickRefusal,
-      `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
-    );
-  }
-  // Checked again synchronously right before sending: the element judged, still on top at its centre.
-  if (describeClickTarget(el) !== request.target || coveredReason(el, checked)) {
-    throw new PageBridgeError(
-      'TARGET_CHANGED',
-      `Ref ${String(request.ref)} changed or was covered since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
-    );
-  }
+    return focused;
+  });
+  return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}) };
+}
+
+/**
+ * Runs `act` (which sends an action to `el` and returns the element focused by it) while watching the page: whether it
+ * reacted (navigation, a DOM change near `el` or new or removed elements, focus moving away) and, with `expect`,
+ * whether the expected result was reached. Any ref action can report this receipt.
+ */
+async function watchReaction(
+  el: Element,
+  doc: Document,
+  expect: ClickExpect = {},
+  act: () => Element | null
+): Promise<ReactionReceipt & { url: string }> {
   const win = doc.defaultView;
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
-  const expect: ClickExpect = request.expect ?? {};
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
-  // Nodes added or changed since the click: a toast at the end of a page too big to read whole is still found there.
+  // Nodes added or changed since the action: a toast at the end of a page too big to read whole is still found there.
   const added: Node[] = [];
   const shownText = (node: Node): string => {
     const host = node.nodeType === 1 ? (node as Element) : node.parentElement;
@@ -1564,21 +1600,8 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
   }
   try {
-    return await sendAndWatch();
-  } finally {
-    observer.disconnect();
-  }
-
-  async function sendAndWatch(): Promise<ClickResult> {
-    const focused = dispatchPointerSequence(el, checked as ClickPoint, String(request.target));
-    // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
-    let changedDuringClick = true;
-    try {
-      changedDuringClick = describeClickTarget(el) !== request.target;
-    } catch {
-      // Too long to judge now: report it as changed.
-    }
-    const reacted = (): ClickResult['reacted'] => {
+    const focused = act();
+    const reacted = (): PageReaction => {
       mutated = note(observer.takeRecords()) || mutated;
       return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
     };
@@ -1590,13 +1613,221 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     while (hasExpect && Date.now() < start + 1_500 && missing().length > 0) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    const result: ClickResult = { reacted: reacted(), url: href(), ...(changedDuringClick ? { changedDuringClick } : {}) };
-    if (hasExpect) {
-      const miss = missing();
-      return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
+    const result = { reacted: reacted(), url: href() };
+    if (!hasExpect) {
+      return result;
     }
-    return result;
+    const miss = missing();
+    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
+  } finally {
+    observer.disconnect();
   }
+}
+
+// Words for an action's refusals: 'Click not sent … Nothing was clicked'.
+type ActionWords = { noun: string; past: string };
+const CLICK_WORDS: ActionWords = { noun: 'Click', past: 'clicked' };
+
+/** Runs the click checks (retried, all before anything is sent), then refuses an element other than the one judged. */
+async function actionableRef(
+  el: Element,
+  ref: unknown,
+  target: string | null,
+  doc: Document,
+  words: ActionWords,
+  describe: (node: Element) => string
+): Promise<ClickPoint> {
+  let checked = await checkClickable(el, doc);
+  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
+    await nextFrame(doc.defaultView);
+    checked = await checkClickable(el, doc);
+  }
+  if (Array.isArray(checked)) {
+    const [check, detail] = checked;
+    throw new PageBridgeError(
+      `NOT_${check.toUpperCase()}` as ClickRefusal,
+      `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
+    );
+  }
+  // Checked again synchronously right before sending: the element judged (null: nothing judged), still on top.
+  if ((target !== null && describe(el) !== target) || coveredReason(el, checked)) {
+    throw targetChanged(ref, words);
+  }
+  return checked;
+}
+
+/** Refuses an element another one would receive the event for: an activating ancestor, or an uncheckable closed shadow root. */
+function refuseOtherReceiver(el: Element, words: ActionWords): void {
+  // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
+  // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
+  // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
+  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
+    const host = (node as Element).assignedSlot ? null : node.parentElement;
+    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
+    // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
+    // one, and body, div and span all can: every action is refused, by design.
+    const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
+    if (hosts) {
+      const why = findRoot
+        ? 'it is placed in a closed shadow root that cannot be checked'
+        : `this browser gives the extension no chrome.dom to check closed shadow roots, so every ${words.noun.toLowerCase()} is refused`;
+      throw new PageBridgeError('NOT_TARGET', `${words.noun} not sent: ${why}. Nothing was ${words.past}.`);
+    }
+    const label = node as HTMLLabelElement;
+    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
+    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
+  }
+  if (activated && activated !== el) {
+    const name = `<${activated.tagName.toLowerCase()}>`;
+    throw new PageBridgeError(
+      'NOT_TARGET',
+      `${words.noun} not sent: ${name} would receive this ${words.noun.toLowerCase()}. Nothing was ${words.past}; use the ref of that ${name}.`
+    );
+  }
+}
+
+function targetChanged(ref: unknown, words: ActionWords): PageBridgeError {
+  return new PageBridgeError(
+    'TARGET_CHANGED',
+    `Ref ${String(ref)} changed or was covered since it was checked. Nothing was ${words.past}; call read_page with mode 'interactive' again.`
+  );
+}
+
+// press_key: a fixed allow-list of keys; code equals key for the named ones.
+const NAMED_KEYS = new Set('Enter Escape Tab ArrowUp ArrowDown ArrowLeft ArrowRight Home End PageUp PageDown Backspace Delete'.split(' '));
+const MODIFIER_FLAGS: Readonly<Record<string, string>> = { ctrl: 'ctrlKey', shift: 'shiftKey', alt: 'altKey', meta: 'metaKey' };
+const KEY_WORDS: ActionWords = { noun: 'Key press', past: 'pressed' };
+// Input types that never submit their form on Enter.
+const NO_IMPLICIT_SUBMIT = /^(button|submit|reset|image|checkbox|radio|file|hidden|range|color)$/;
+
+function keyOf(raw: unknown): { key: string; code: string; printable: boolean } {
+  const name = typeof raw === 'string' ? raw : '';
+  if (name === 'Space' || name === ' ') return { key: ' ', code: 'Space', printable: true };
+  if (NAMED_KEYS.has(name)) return { key: name, code: name, printable: false };
+  if ([...name].length === 1 && /^\P{C}$/u.test(name)) {
+    const code = /^[a-z]$/i.test(name) ? `Key${name.toUpperCase()}` : /^\d$/.test(name) ? `Digit${name}` : '';
+    return { key: name, code, printable: true };
+  }
+  throw new PageBridgeError(
+    'UNSUPPORTED_KEY',
+    `Key ${JSON.stringify(name)} is not supported. Use one of ${[...NAMED_KEYS].join(', ')}, Space or a single printable character.`
+  );
+}
+
+function modifiersOf(raw: unknown): Record<string, boolean> {
+  const names = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+  const unknown = names.find(name => typeof name !== 'string' || !Object.hasOwn(MODIFIER_FLAGS, name));
+  if (unknown !== undefined) {
+    throw new PageBridgeError('UNSUPPORTED_KEY', `Modifier ${JSON.stringify(unknown)} is not supported. Use ctrl, shift, alt or meta.`);
+  }
+  return Object.fromEntries(names.map(name => [MODIFIER_FLAGS[name as string], true]));
+}
+
+/** The form Enter in `el` would submit, and its default button, following HTML's implicit submission rules. */
+function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: HTMLElement } | null {
+  const form = el.tagName === 'INPUT' && !NO_IMPLICIT_SUBMIT.test((el as HTMLInputElement).type) ? (el as HTMLInputElement).form : null;
+  if (!form) {
+    return null;
+  }
+  const fields = Array.from(form.elements) as HTMLInputElement[];
+  const submitter = fields.find(field => field.type === 'submit' || field.type === 'image');
+  const blocking = fields.filter(field => field.tagName === 'INPUT' && !NO_IMPLICIT_SUBMIT.test(field.type)).length;
+  if (submitter ? submitter.matches(':disabled') : blocking > 1) {
+    return null;
+  }
+  return submitter ? { form, submitter } : { form };
+}
+
+// Controls a page's Enter handler may submit: the form's (form.elements includes those linked by form="id"), or
+// without a form those after the field in its container, at most 3 levels up and never into a header, nav or footer.
+const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [contenteditable]:not([contenteditable=false])';
+
+const SCOPE_ATTRS = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'formaction', 'value'];
+
+// A scope control as Your step needs it: security attributes first, then a short text; no styles, never all options.
+function describeScopeControl(c: Element): string {
+  const attrs = SCOPE_ATTRS.map(name => c.getAttribute(name) ?? '');
+  const labels = Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
+  const text = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? c.textContent : '');
+  return collapseSpaces([c.tagName.toLowerCase(), ...attrs, ...labels, (text ?? '').slice(0, 200)].join(' '));
+}
+
+/** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
+export function describeKeyTarget(el: Element, submit: boolean): string {
+  const root = el === el.ownerDocument.body || el === el.ownerDocument.documentElement;
+  if (root || !submit) {
+    return root ? el.tagName.toLowerCase() : describeClickTarget(el);
+  }
+  const form = (el as HTMLInputElement).form ?? el.closest('form');
+  let scope: Element[] = form ? [...Array.from(form.elements), ...Array.from(form.querySelectorAll(SUBMIT_SCOPE_CONTROLS))] : [];
+  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav, aside, footer'); up += 1) {
+    const after = Array.from(node.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(
+      c => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    scope = after.some(c => c.matches('button, [role=button], input[type=submit]')) ? after : scope;
+    node = scope.length ? null : node.parentElement;
+  }
+  const submitter = implicitSubmission(el)?.submitter;
+  const others = [...new Set(scope)].filter(c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS));
+  const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
+  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl)].join(' ');
+  if (text.length > CLICK_TEXT_LIMIT) {
+    throw new PageBridgeError('NOT_TARGET', 'Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.');
+  }
+  return text;
+}
+
+/** Presses one key on a ref (after the click checks) or on the focused element. Enter in a form field submits it. */
+export async function pressKey(request: PressKeyRequest, doc: Document = document): Promise<PressKeyResult> {
+  const { key, code, printable } = keyOf(request.key);
+  const modifiers = modifiersOf(request.modifiers);
+  const submit = key === 'Enter';
+  const describe = (node: Element): string => describeKeyTarget(node, submit);
+  let el = doc.activeElement ?? doc.documentElement;
+  // Without a ref the focused element is judged and re-checked here, but has no visible or covered check.
+  if (request.ref === undefined) {
+    if (describe(el) !== request.target) {
+      throw targetChanged('(focused element)', KEY_WORDS);
+    }
+  } else {
+    el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+    refuseOtherReceiver(el, KEY_WORDS);
+    await actionableRef(el, request.ref, request.target ?? '', doc, KEY_WORDS, describe);
+    (el as HTMLElement).focus?.({ preventScroll: true });
+  }
+  const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
+  // Judged before keydown; submitted only if keydown left the same form and submitter (Ctrl/Meta+Enter included).
+  const planned = submit ? implicitSubmission(el) : null;
+  const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
+  const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
+  if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
+  // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
+  const now = planned && proceed ? implicitSubmission(el) : null;
+  const implicit = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
+  implicit?.form.requestSubmit(implicit.submitter);
+  el.dispatchEvent(new KeyboardEvent('keyup', init));
+  const url = String(doc.defaultView?.location?.href ?? doc.URL);
+  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), url };
+}
+
+/** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
+// shortcut: CSS :hover never matches synthetic events, only script-driven menus open. Upgrade with Precise input.
+export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<PageActionResult> {
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
+  const { x, y } = await actionableRef(el, request.ref, null, doc, { noun: 'Hover', past: 'hovered' }, describeClickTarget);
+  const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+  const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y };
+  const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  const chain: Element[] = [];
+  for (let node: Element | null = el; node; node = node.parentElement) chain.unshift(node);
+  el.dispatchEvent(new Pointer('pointerover', pointer));
+  for (const node of chain) node.dispatchEvent(new Pointer('pointerenter', { ...pointer, bubbles: false, cancelable: false }));
+  el.dispatchEvent(new MouseEvent('mouseover', init));
+  for (const node of chain) node.dispatchEvent(new MouseEvent('mouseenter', { ...init, bubbles: false, cancelable: false }));
+  el.dispatchEvent(new Pointer('pointermove', pointer));
+  el.dispatchEvent(new MouseEvent('mousemove', init));
+  return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
 }
 
 function collectOpenShadowRoots(doc: Document): ShadowRoot[] {
@@ -2488,10 +2719,17 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     return pickElement(doc);
   },
   'pageBridge.describeRef': (payload, doc) => {
-    const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
-    return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
+    // press_key sends `submit`, and may leave out the ref to act on the focused element.
+    const { ref, scope, submit } = (payload ?? {}) as { ref?: unknown; scope?: unknown; submit?: unknown };
+    if (typeof submit !== 'boolean') {
+      return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
+    }
+    const el = ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc);
+    return describeKeyTarget(el, submit);
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
+  'pageBridge.pressKey': (payload, doc) => pressKey((payload ?? {}) as PressKeyRequest, doc),
+  'pageBridge.hover': (payload, doc) => hoverRef((payload ?? {}) as { ref?: unknown; scope?: string }, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
     const { quote, postNumber } = (payload ?? {}) as { quote?: unknown; postNumber?: unknown };
     return highlightCitation(typeof quote === 'string' ? quote : undefined, typeof postNumber === 'number' ? postNumber : undefined, doc);

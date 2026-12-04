@@ -166,20 +166,22 @@ export type ClickExpect = { url_contains?: string; text_appears?: string; elemen
 
 export type ClickRequest = { ref?: unknown; scope?: string; target?: string; expect?: ClickExpect };
 
-export type ClickReaction = 'navigation' | 'dom' | 'focus' | 'none';
+export type PageReaction = 'navigation' | 'dom' | 'focus' | 'none';
 
-/**
- * A result means the events were sent. reached, reachedBefore (it already held before the click) and missing only with
- * expect; changedDuringClick when the element's description differed right after the events.
- */
-export type ClickResult = {
-  reacted: ClickReaction;
-  url: string;
-  reached?: boolean;
-  reachedBefore?: boolean;
-  missing?: string[];
-  changedDuringClick?: boolean;
-};
+/** What the page did after an action. reached, reachedBefore (it already held before) and missing only with expect. */
+export type ReactionReceipt = { reacted: PageReaction; reached?: boolean; reachedBefore?: boolean; missing?: string[] };
+
+/** A result means the events were sent; `url` is the page URL after them. */
+export type PageActionResult = { url: string };
+
+/** changedDuringClick when the element's description differed right after the events. */
+export type ClickResult = PageActionResult & ReactionReceipt & { changedDuringClick?: boolean };
+
+/** press_key: without a ref, the focused element. */
+export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
+
+/** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
+export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean };
 
 export interface InjectCssRequest {
   id?: string;
@@ -268,7 +270,9 @@ export type PageBridgeAction =
   | 'pageBridge.highlightCitation'
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
-  | 'pageBridge.click';
+  | 'pageBridge.click'
+  | 'pageBridge.pressKey'
+  | 'pageBridge.hover';
 
 export type PageBridgeRequest =
   | { action: 'pageBridge.ping'; payload?: undefined }
@@ -283,7 +287,9 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
-  | { action: 'pageBridge.describeRef'; payload: { ref: unknown; scope: string } }
-  | { action: 'pageBridge.click'; payload: ClickRequest };
+  | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean } }
+  | { action: 'pageBridge.click'; payload: ClickRequest }
+  | { action: 'pageBridge.pressKey'; payload: PressKeyRequest }
+  | { action: 'pageBridge.hover'; payload: { ref: unknown; scope: string } };
 
 export type PageBridgeResponse<T = unknown> = ResponseEnvelope<T>;

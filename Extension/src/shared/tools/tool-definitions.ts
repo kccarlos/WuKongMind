@@ -1,10 +1,20 @@
-// Deterministic, byte-stable JSON Schema declarations for all 23 M3 text tools
+// Deterministic, byte-stable JSON Schema declarations for all 25 M3 text tools
 // plus clean declaration builders/registration hooks for M4's 8 script & page tools.
 // Pure shared module: zero DOM globals, zero chrome.* calls, zero page-specific bytes.
 
 import type { ToolDefinition, ToolParameterSchema } from '../types/agent';
 
-export const M3_IN_PAGE_TOOL_NAMES = ['read_page', 'click', 'run_js', 'inject_css', 'wait_for', 'screenshot', 'network_log'] as const;
+export const M3_IN_PAGE_TOOL_NAMES = [
+  'read_page',
+  'click',
+  'press_key',
+  'hover',
+  'run_js',
+  'inject_css',
+  'wait_for',
+  'screenshot',
+  'network_log'
+] as const;
 export const M3_OUTSIDE_PAGE_TOOL_NAMES = [
   'navigate',
   'reload_page',
@@ -239,6 +249,13 @@ const FORUM_SEARCH_PARAMS: readonly ToolParameterSchema[] = [
   }
 ];
 
+const REF_PARAMETER: ToolParameterSchema = {
+  name: 'ref',
+  type: 'integer',
+  description: "The number in [ref] from your latest read_page mode 'interactive' output.",
+  minimum: 1
+};
+
 const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   // --- Group A: In-Page Tools (6) ---
   buildToolDefinition({
@@ -321,12 +338,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
     description:
       "Click an element by its ref from read_page mode 'interactive'. It first checks that the element is still on the page, visible, enabled, not covered and not moving; a failed check is an error naming it and nothing is clicked. The receipt says whether the click was dispatched, whether the page reacted (DOM change, focus or navigation) and, with expect, whether the expected result was reached. A stale or unknown ref fails: read the page again.",
     parameters: [
-      {
-        name: 'ref',
-        type: 'integer',
-        description: "The number in [ref] from your latest read_page mode 'interactive' output.",
-        minimum: 1
-      },
+      REF_PARAMETER,
       {
         name: 'expect',
         type: 'object',
@@ -338,6 +350,24 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
         }
       }
     ],
+    required: ['ref']
+  }),
+  buildToolDefinition({
+    name: 'press_key',
+    description:
+      "Press one key on an element by its ref from read_page mode 'interactive' (checked like click, then focused), or on the focused element without a ref. Keys: Enter, Escape, Tab, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Backspace, Delete, Space, or one printable character. Keys only run the page's own key handlers: no text is typed, focus does not move and buttons are not pressed; only Enter's form submit is replayed. The receipt says whether a form was submitted.",
+    parameters: [
+      { name: 'key', type: 'string', description: 'The key, e.g. Enter, Escape, ArrowDown or a.', minLength: 1 },
+      REF_PARAMETER,
+      { name: 'modifiers', type: 'array', itemsType: 'string', description: 'Keys held down: any of ctrl, shift, alt, meta.' }
+    ],
+    required: ['key']
+  }),
+  buildToolDefinition({
+    name: 'hover',
+    description:
+      "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. Read the page again to see what opened.",
+    parameters: [REF_PARAMETER],
     required: ['ref']
   }),
   buildToolDefinition({

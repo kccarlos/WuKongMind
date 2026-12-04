@@ -170,6 +170,14 @@ describe('click tool', () => {
     expect(res.result.content).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
   });
 
+  it('summarises an untyped failure as "Click failed"', async () => {
+    const t = setup({ clickError: { error: 'boom', code: 'internalError' } });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.isError).toBe(true);
+    expect(res.result.summary).toBe('Click failed');
+  });
+
   it('passes expect through and reports reached, already true, missing parts and a target changed during the click', async () => {
     const t = setup({
       clickResult: { reacted: 'none', reached: false, missing: ['text_appears'], url: PAGE_URL, changedDuringClick: true }
