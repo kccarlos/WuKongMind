@@ -99,15 +99,187 @@ describe('read_page masks sensitive form values', () => {
     }
   });
 
-  it('strips more invisible characters, knows more languages, and masks account and social only in context', () => {
+  it('strips more invisible characters and knows more languages', () => {
     for (const text of ['pass⁣word', 'card‪number', 'パスワード', '비밀번호', 'Passwort', 'Mot de passe', 'Contraseña', 'Kartennummer']) {
       expect(isSensitiveFieldText(text), text).toBe(true);
     }
-    for (const text of ['account_number', 'accountNo', 'bank account', 'Social Security Number', 'iban']) {
+  });
+
+  it('masks account, acct, social and SIN labels in every form (over-masking beats leaking)', () => {
+    for (const text of [
+      'Account #',
+      'Account Nr.',
+      'Account',
+      'Social insurance number',
+      'acct_no',
+      'SIN',
+      'account_number',
+      'Social Security Number'
+    ]) {
       expect(isSensitiveFieldText(text), text).toBe(true);
     }
-    for (const text of ['account name', 'My account', 'social links', 'Social media handle']) {
-      expect(isSensitiveFieldText(text), text).toBe(false);
+    document.body.innerHTML = `<div id="root">
+      <label>Account # <input value="000123456789"></label>
+      <label>Social insurance number <input value="046 454 286"></label>
+      <label>Account <input value="DE-ACC-77881"></label>
+    </div>`;
+    for (const mode of MODES) {
+      const content = read(mode);
+      for (const secret of ['000123456789', '046 454 286', 'DE-ACC-77881']) {
+        expect(content, `${mode} leaks ${secret}`).not.toContain(secret);
+      }
     }
+  });
+
+  it('still treats as sensitive everything the A1b matcher did', () => {
+    // A1b's matcher, kept verbatim as an oracle: nothing it masked may be unmasked.
+    const a1b =
+      /\b((card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|iban|account)\d*\b|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号/;
+    const a1bNormalise = (text: string) =>
+      text
+        .normalize('NFKC')
+        .replace(/[­​-‏⁠﻿]/g, '')
+        .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+        .toLowerCase()
+        .replace(/[_\s\p{Pd}]+/gu, ' ');
+    const corpus = [
+      'Card number',
+      'card_number',
+      'cardNum',
+      'cvv2',
+      'cardCvv',
+      'card_cvc',
+      'security_code',
+      'Security code',
+      'Expiration date',
+      'expiry',
+      'otp_code',
+      'otpCode',
+      'sms-code',
+      '2fa_code',
+      'pass',
+      'pwd_field',
+      'pin',
+      'routing',
+      '卡号',
+      '安全码',
+      '验证码',
+      '有效期',
+      '密码',
+      'CVC',
+      'exp_month',
+      'exp_year',
+      'Exp MM/YY',
+      'totp',
+      'passcode',
+      'CardNumber2',
+      'card‑number',
+      'Ｃａｒｄ ｎｕｍｂｅｒ',
+      'card​number',
+      'cc­number',
+      '账户',
+      '身份证',
+      '动态码',
+      'カード番号',
+      'cardnumber',
+      'cvc',
+      'one-time-code',
+      'ssn',
+      'password',
+      'cc-exp',
+      'new-password',
+      'IBAN',
+      'cc-exp-month',
+      'Account #',
+      'Account Nr.',
+      'Account',
+      'My account',
+      'account name',
+      'Social insurance number',
+      'social links',
+      'Social media handle',
+      'cc-name',
+      'cc-csc',
+      'cc-type',
+      'pw',
+      'passwd',
+      'One time code',
+      'Verification code',
+      'MM/YY exp date'
+    ];
+    for (const text of corpus) {
+      if (a1b.test(a1bNormalise(text))) {
+        expect(isSensitiveFieldText(text), text).toBe(true);
+      }
+    }
+  });
+
+  it('masks a whole group of one-character code boxes: tel, number, or text with one-time-code on one box', () => {
+    document.body.innerHTML = `<div id="root">
+      <div>${'<input type="tel" maxlength="1">'.repeat(3)}</div>
+      <div>${'<input type="number" maxlength="1">'.repeat(3)}</div>
+      <div><input type="text" maxlength="1" autocomplete="one-time-code">${'<input type="text" maxlength="1">'.repeat(2)}</div>
+      <div>${'<input type="text" maxlength="1">'.repeat(2)}</div>
+    </div>`;
+    const inputs = document.querySelectorAll<HTMLInputElement>('input');
+    inputs.forEach((input, i) => {
+      input.value = i < 9 ? `${'739158246'[i]}` : 'Q';
+      input.setAttribute('value', input.value);
+    });
+    for (const mode of MODES) {
+      const content = read(mode);
+      expect(content, mode).not.toMatch(/value="?\d/);
+    }
+    for (const mode of MODES.slice(0, 2)) {
+      // A plain group of one-letter text boxes (an initials field, say) stays readable.
+      expect(read(mode).match(/value="Q"/g)?.length, mode).toBe(2);
+    }
+  });
+
+  it('masks a single code field labelled with the word code, but not a zip code', () => {
+    document.body.innerHTML = `<div id="root">
+      <label>Enter the code we sent <input name="f1" maxlength="6" value="ABC123"></label>
+      <input name="code" maxlength="8" value="XYZ98765">
+      <label>Zip code <input name="zip" maxlength="5" value="94105"></label>
+    </div>`;
+    for (const mode of MODES) {
+      const content = read(mode);
+      expect(content, mode).not.toContain('ABC123');
+      expect(content, mode).not.toContain('XYZ98765');
+      expect(content, mode).toContain('94105');
+    }
+  });
+
+  it('keeps ZIP+4, bare nine digits next to zip, order or tracking labels, and mixed-dash numbers readable', () => {
+    document.body.innerHTML = `<div id="root">
+      <input name="f1" value="94105-1234">
+      <label>Postal code <input name="f2" value="941051234"></label>
+      <label>Order <input name="f3" value="123456789"></label>
+      <label>Tracking <input name="f4" value="987654321"></label>
+      <input name="f5" value="123-456789">
+      <input name="f6" value="234-56-7890">
+      <input name="f7" value="345678901">
+    </div>`;
+    for (const mode of MODES) {
+      const content = read(mode);
+      for (const kept of ['94105-1234', '941051234', '123456789', '987654321', '123-456789']) {
+        expect(content, `${mode} hides ${kept}`).toContain(kept);
+      }
+      expect(content, mode).not.toContain('234-56-7890');
+      expect(content, mode).not.toContain('345678901');
+    }
+  });
+
+  it('in html mode, strips option labels, selectedcontent and linked datalist options of sensitive fields', () => {
+    document.body.innerHTML = `<div id="root">
+      <select name="cvc"><button><selectedcontent>SelCont-77</selectedcontent></button><option label="Lbl-55" value="55">x</option></select>
+      <input name="password" list="pwlist"><datalist id="pwlist"><option value="DlSecret-1">DlText-1</option></datalist>
+      <input name="city" list="cities"><datalist id="cities"><option value="Berlin"></option></datalist>
+    </div>`;
+    const html = read('html');
+    for (const secret of ['SelCont-77', 'Lbl-55', 'DlSecret-1', 'DlText-1']) {
+      expect(html, `html leaks ${secret}`).not.toContain(secret);
+    }
+    expect(html).toContain('value="Berlin"');
   });
 });

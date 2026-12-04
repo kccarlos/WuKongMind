@@ -429,10 +429,11 @@ function isEditableHost(el: Element): boolean {
   return editable !== null && editable !== 'false';
 }
 
-// A value shaped like a card number (13-19 digits passing the Luhn check) or a US SSN.
-function looksLikeSecretValue(value: string): boolean {
+// A value shaped like a card number (13-19 digits passing the Luhn check), or a US SSN (both dashes or none) unless
+// the field is labelled as a zip, postal, order or tracking number.
+function looksLikeSecretValue(value: string, text: string): boolean {
   const digits = value.replace(/[\s-]/g, '');
-  if (/^\d{3}-?\d{2}-?\d{4}$/.test(value.trim())) {
+  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|order|tracking/i.test(text)) {
     return true;
   }
   if (!/^\d{13,19}$/.test(digits)) {
@@ -446,36 +447,63 @@ function looksLikeSecretValue(value: string): boolean {
   return sum % 10 === 0;
 }
 
-// One box of a code split digit by digit: maxlength 1 and a numeric input mode or pattern.
-function isDigitBox(el: Element): boolean {
-  const numeric = el.getAttribute('inputmode') === 'numeric' || /^(\\d|\[0-9\])/.test(el.getAttribute('pattern') ?? '');
-  return el.tagName === 'INPUT' && (el as HTMLInputElement).maxLength === 1 && numeric;
+function isNumericField(el: Element): boolean {
+  const type = (el as HTMLInputElement).type;
+  return (
+    el.getAttribute('inputmode') === 'numeric'
+    || type === 'tel'
+    || type === 'number'
+    || /^(\\d|\[0-9\])/.test(el.getAttribute('pattern') ?? '')
+  );
+}
+
+// One box of a code split character by character.
+function isCodeBox(el: Element | null): el is HTMLInputElement {
+  return (
+    el?.tagName === 'INPUT' && (el as HTMLInputElement).maxLength === 1 && !['checkbox', 'radio'].includes((el as HTMLInputElement).type)
+  );
+}
+
+// A field's name, id, autocomplete, type, accessible label attributes and label texts, joined.
+function fieldText(el: Element): string {
+  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
+  const labels = Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
+  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const labelledBy = ids.map(id => root.getElementById?.(id)?.textContent ?? '');
+  return [...attrs, ...labels, ...labelledBy].join(' ');
+}
+
+// Two or more code boxes side by side (siblings, or each the only child of sibling wrappers), where any box is numeric
+// or sensitive: the whole group holds one code.
+// shortcut: boxes nested deeper than one wrapper are not grouped; upgrade if sites nest them deeper.
+function isInCodeBoxGroup(el: Element): boolean {
+  const wrapped = el.parentElement?.childElementCount === 1;
+  const boxes = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? [], peer =>
+    wrapped ? (peer.childElementCount === 1 ? peer.firstElementChild : null) : peer
+  ).filter(isCodeBox);
+  return boxes.length >= 2 && boxes.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box)));
 }
 
 // A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
-// short numeric code field (3, 4 or 6 digits, or one of two or more digit boxes), or a value shaped like a card number
-// or SSN.
+// short code field (numeric with 3, 4 or 6 digits, named or labelled "code" with 4 to 8 characters, or one box of a
+// split code), or a value shaped like a card number or SSN.
 function isSensitiveField(el: Element): boolean {
   if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !isEditableHost(el)) {
     return false;
   }
   const field = el as HTMLInputElement;
-  const attrs = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'title'].map(name => el.getAttribute(name) ?? '');
-  const labels = Array.from(field.labels ?? [], label => label.textContent ?? '');
-  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
-  const root = el.getRootNode() as Document | ShadowRoot;
-  const labelledBy = ids.map(id => root.getElementById?.(id)?.textContent ?? '');
-  const numeric = el.getAttribute('inputmode') === 'numeric' || field.type === 'tel';
-  const shortCode = numeric && ([3, 4, 6].includes(field.maxLength) || el.getAttribute('pattern') === '\\d{6}');
-  // shortcut: digit boxes are siblings, or each the only child of sibling wrappers; upgrade if sites nest them deeper.
-  const wrapped = el.parentElement?.childElementCount === 1;
-  const peers = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? [], peer =>
-    wrapped ? (peer.childElementCount === 1 ? peer.firstElementChild : null) : peer
-  );
-  const digitBoxes = isDigitBox(el) && peers.filter(peer => peer && isDigitBox(peer)).length >= 2;
+  const text = fieldText(el);
+  const length = field.maxLength;
+  const numericCode = isNumericField(el) && ([3, 4, 6].includes(length) || el.getAttribute('pattern') === '\\d{6}');
+  const namedCode = length >= 4 && length <= 8 && /\bcode\b/i.test(text) && !/zip|postal|promo|coupon|discount|gift/i.test(text);
   const values = el.tagName === 'SELECT' ? [] : [field.value ?? '', el.getAttribute('value') ?? ''];
   return (
-    shortCode || digitBoxes || values.some(looksLikeSecretValue) || isSensitiveFieldText([...attrs, ...labels, ...labelledBy].join(' '))
+    numericCode
+    || namedCode
+    || (isCodeBox(el) && isInCodeBoxGroup(el))
+    || values.some(value => looksLikeSecretValue(value, text))
+    || isSensitiveFieldText(text)
   );
 }
 
@@ -717,10 +745,16 @@ function maskSensitiveClone(live: Element, clone: Element): void {
     if (el.getAttribute('value')) {
       el.setAttribute('value', '[masked]');
     }
-    for (const option of Array.from(el.querySelectorAll('option'))) {
+    const listId = el.getAttribute('list');
+    const datalist = listId ? Array.from(clone.querySelectorAll('datalist')).find(list => list.id === listId) : undefined;
+    for (const option of [...Array.from(el.querySelectorAll('option')), ...Array.from(datalist?.querySelectorAll('option') ?? [])]) {
       option.removeAttribute('selected');
+      option.removeAttribute('label');
       option.setAttribute('value', '[masked]');
       option.textContent = '[masked]';
+    }
+    for (const shown of Array.from(el.querySelectorAll('selectedcontent'))) {
+      shown.textContent = '[masked]';
     }
     if (el.tagName !== 'SELECT' && el.textContent?.trim()) {
       el.textContent = '[masked]';

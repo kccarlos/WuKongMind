@@ -59,7 +59,7 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 // lower case, camelCase and acronyms split, dashes, `_` and spaces as one space, soft hyphens, zero-width and bidi
 // characters dropped). High-signal stems also match inside one-word names (newpassword, creditcardnumber, otpcode).
 const SENSITIVE_FIELD_WORDS =
-  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social ?security|iban|bank ?account|account ?(num(ber)?|no)|mot de passe';
+  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin|iban|account|acct|mot de passe';
 const SENSITIVE_FIELD = new RegExp(
   `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
 );
