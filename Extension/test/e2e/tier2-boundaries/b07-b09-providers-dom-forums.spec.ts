@@ -664,13 +664,17 @@ test.describe('F8 — Boundary & Security: Content Scripts & DOM Page Bridges', 
       const sp = await harness.openSidePanel(tab.tabId);
 
       await tab.page.evaluate(async () => {
-        for (let batchStart = 1; batchStart <= 225; batchStart += 25) {
+        for (let batchStart = 1; batchStart <= 223; batchStart += 25) {
           const batch: Array<Promise<Response>> = [];
-          for (let seq = batchStart; seq < batchStart + 25 && seq <= 225; seq += 1) {
+          for (let seq = batchStart; seq < batchStart + 25 && seq <= 223; seq += 1) {
             batch.push(fetch(`/api/spa-data?seq=${seq}`));
           }
           await Promise.all(batch);
         }
+        // The log lists entries in completion order and the tool result previews only the newest few, so the last two
+        // requests go one after the other: seq=224 and seq=225 are then always the newest spa-data entries.
+        await fetch('/api/spa-data?seq=224');
+        await fetch('/api/spa-data?seq=225');
         await fetch('/cookies/echo?setResp=1&token=netLogSecretTok#access_token=netLogHashTok', {
           headers: {
             Authorization: 'Bearer netLogBearer999',
