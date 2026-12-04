@@ -98,6 +98,23 @@ describe('select_option on a ref', () => {
     expect((byValue as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Fig', byValue: true });
   });
 
+  it('matches a value ignoring case after an exact value, and visible text before any value', async () => {
+    document.body.innerHTML =
+      '<select id="s" name="s"><option value="free">Free</option><option value="pro_plus">Pro</option><option value="ID">Idaho</option><option value="id">Indonesia</option><option value="x">free</option></select>';
+    const prepared = await prepare('#s');
+    const el = prepared.el as HTMLSelectElement;
+    const loose = await select(prepared, 'PRO_PLUS');
+    expect(el.value).toBe('pro_plus');
+    expect((loose as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Pro', byValue: true });
+    await select(prepared, 'id');
+    expect(el.value).toBe('id');
+    await select(prepared, 'ID');
+    expect(el.value).toBe('ID');
+    // Visible text wins over a value: "free" is the text of the option whose value is x.
+    await select(prepared, 'free');
+    expect(el.value).toBe('x');
+  });
+
   it('never matches a hidden duplicate, skips a disabled one, and refuses visible duplicates with different values', async () => {
     document.body.innerHTML = [
       '<select id="a" name="a"><option value="premium" hidden>Free</option><option value="free">Free</option></select>',
