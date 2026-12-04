@@ -228,8 +228,10 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
+const REACTIONS = ['navigation', 'dom', 'focus'];
+
 function formatClickReceipt(r: ClickResult, navigatingTo?: string): string {
-  const known = ['navigation', 'dom', 'focus'].includes(r.reacted);
+  const known = REACTIONS.includes(r.reacted);
   const reacted = known
     ? `yes (${r.reacted})`
     : 'no change seen within 0.5 s (it may still be loading; read the page before clicking again)';
@@ -238,7 +240,7 @@ function formatClickReceipt(r: ClickResult, navigatingTo?: string): string {
     'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
     `reacted: ${reacted}`,
     ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
-    ...(r.changedDuringClick ? ['target changed during click: its text or action changed while it was pressed; read the page again'] : []),
+    ...(r.changedDuringClick ? ['the element is different after the click; read the page again'] : []),
     `url: ${r.url}`,
     ...(navigatingTo ? [`navigating to: ${navigatingTo}`] : [])
   ].join('\n');
@@ -358,7 +360,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
         return {
           content: formatClickReceipt(result, next),
-          summary: `Clicked (${result.reacted})`,
+          summary: `Clicked (${REACTIONS.includes(result.reacted) ? result.reacted : 'none'})`,
           touchedUrls: [result.url, ...(next ? [next] : [])]
         };
       } catch (error: unknown) {

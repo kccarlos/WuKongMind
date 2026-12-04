@@ -381,8 +381,15 @@ describe('click: look-alike letters in every pay word', () => {
     expect(fake(word)).not.toBe(word);
     expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${fake(word)}` })).toBe('payment');
   });
-  it.each(['Cһeck out', 'Purcһase', 'ԁonate', 'Bսy now', 'Ꭾay'])('the review repro %s is a payment step', label => {
-    expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
+  it.each(['Cһeck out', 'Purcһase', 'ԁonate', 'Bսy now', 'Ꭾay', 'Рау', 'Pаy', 'payı', 'Payӏ'])(
+    'the review repro %s is a payment step',
+    label => {
+      expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
+    }
+  );
+  // Real Cyrillic and Greek words are folded only when every letter has a Latin look-alike, so they stay themselves.
+  it.each(['Открыть в браузере', 'Раунд 2', 'Ежедневный раунд', 'ΡΑΥΔΙ'])('the real word %s is not a payment step', label => {
+    expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBeUndefined();
   });
 });
 

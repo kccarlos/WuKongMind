@@ -503,6 +503,69 @@ describe('click on a ref', () => {
     expect((await prepare('id="grad"')).target).toContain('Pay now');
   });
 
+  it.each([
+    [
+      'near-invisible filler with the visible half under clip-path:inset(0)',
+      'P<span class="faint">x</span><span class="clip0">ay</span> now'
+    ],
+    ['gradient text (transparent fill, background-clip: text)', '<span class="grad">Pay</span> now'],
+    ['transparent text drawn by its text-shadow', '<span class="shadow">Pay</span> now']
+  ])('the wide variant keeps text that is shown: %s', async (_label, html) => {
+    document.body.innerHTML = `<button id="t">${html}</button>`;
+    const real = window.getComputedStyle.bind(window);
+    const extras: Record<string, Record<string, string>> = {
+      faint: { opacity: '0.01' },
+      clip0: { clipPath: 'inset(0px)' },
+      grad: { webkitTextFillColor: 'rgba(0, 0, 0, 0)', backgroundClip: 'text', webkitBackgroundClip: 'text' },
+      shadow: { color: 'rgba(0, 0, 0, 0)', textShadow: 'rgb(0, 0, 0) 0px 0px 2px' }
+    };
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const extra = extras[(el as Element).className] ?? {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in extra ? extra[p] : Reflect.get(t, p)) });
+    });
+    // Only the wide variant can carry "Pay now" here: the narrow one keeps "Px" filler for the first case.
+    expect((await prepare('id="t"')).target).toMatch(/\bPay now\b/);
+  });
+
+  it('a clip-path that clips to nothing (inset 50%) still hides its text in the wide variant', async () => {
+    document.body.innerHTML = '<button id="t">Pa<span class="half">zz</span>y now</button>';
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const extra: Record<string, string> = (el as Element).className === 'half' ? { clipPath: 'inset(50%)' } : {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in extra ? extra[p] : Reflect.get(t, p)) });
+    });
+    expect((await prepare('id="t"')).target).toContain('Pay now');
+  });
+
+  it('says to read the page and click again when the element changes while pressed, even past 64 KB', async () => {
+    document.body.innerHTML = '<button id="b">Continue</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Continue');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('pointerdown', () => button.appendChild(document.createTextNode('x'.repeat(70_000))));
+    const res = await click(prepared);
+    expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+    expect((res as { error: string }).error).toMatch(/read the page again and click again/i);
+  });
+
+  it('finds expected text in a toast added at the end of a very large page', async () => {
+    document.body.innerHTML = `<p>${'Lorem ipsum dolor sit amet. '.repeat(10_000)}</p><button id="b">Save</button>`;
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('id="b"');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', () => {
+      const toast = document.createElement('div');
+      toast.textContent = 'Saved successfully';
+      document.body.appendChild(toast);
+    });
+    const res = await click({ ...prepared, expect: { text_appears: 'Saved successfully' } });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true });
+  });
+
   it('refuses every click without chrome.dom, saying why (a plain button too)', async () => {
     vi.unstubAllGlobals();
     document.body.innerHTML = '<div><button id="t">Save</button></div>';

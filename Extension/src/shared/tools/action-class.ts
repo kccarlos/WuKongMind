@@ -87,6 +87,10 @@ const PAY_WORDS =
 // consent and field words.
 const LOOKALIKE_FROM = 'АВЕКМНОРСТХаеорсухіјѕΑΒΕΖΗΙΚΜΝΟΡΤΥΧαορικντυχεһԁԀսӏӀҮүІЈЅϲϹϳԛԝԜɡɑıȷօհոցՏՕᎪᏴᏟᎬᏀᎻᎫᏦᏞᎷᎮᏚᎢᏙᎳᏔᏃϱϰ';
 const LOOKALIKE_TO = 'ABEKMHOPCTXaeopcyxijsABEZHIKMNOPTYXaopikvtuxehdDulIYyIJScCjqwWgaijohngSOABCEGHJKLMPSTVWWZpk';
+const foldLookalikes = (word: string): string =>
+  /[a-z]/i.test(word) || [...word].every(c => !/\p{L}/u.test(c) || LOOKALIKE_FROM.includes(c))
+    ? [...word].map(c => LOOKALIKE_TO[LOOKALIKE_FROM.indexOf(c)] ?? c).join('')
+    : word;
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
@@ -352,8 +356,11 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const pageStep = pages.map(urlStep).find(Boolean);
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
   if (toolName === 'click') {
-    // NFKC recomposes Hangul the page bridge decomposed (NFKD); look-alike letters are folded to Latin.
-    const target = (context.target ?? '').normalize('NFKC').replace(/[^\p{ASCII}]/gu, c => LOOKALIKE_TO[LOOKALIKE_FROM.indexOf(c)] ?? c);
+    // NFKC recomposes Hangul the page bridge decomposed (NFKD). Look-alike letters are folded to Latin only in words
+    // that contain a Latin letter or are made only of look-alikes, so real Cyrillic or Greek words stay themselves; the
+    // raw text is judged too.
+    const raw = (context.target ?? '').normalize('NFKC');
+    const target = `${raw} ${raw.split(/(\s+)/).map(foldLookalikes).join('')}`;
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
     const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
     const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);

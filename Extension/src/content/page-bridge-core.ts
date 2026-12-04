@@ -1310,8 +1310,9 @@ export function describeClickTarget(el: Element): string {
   const alpha = (color = ''): number =>
     color === 'transparent' ? 0 : Number(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(color)?.[1] ?? 1);
   const layout = hasRealLayout(el.ownerDocument);
-  // Text drawn invisibly: under 1 px² on screen, or under an ancestor (up to el) with a clip-path, a combined opacity
-  // under 0.1, or a text colour or fill under 0.1 alpha.
+  // Text surely drawn invisibly: under 1 px² on screen, or under an ancestor (up to el) with a clip-path that clips to
+  // nothing (inset 50% or more), a combined opacity under 0.1, or a text colour or fill under 0.1 alpha that no
+  // text-shadow draws (a transparent fill with background-clip: text is gradient text, shown).
   const invisible = (text: Node): boolean => {
     const range = el.ownerDocument.createRange();
     range.selectNodeContents(text);
@@ -1320,8 +1321,11 @@ export function describeClickTarget(el: Element): string {
     for (let node = text.parentElement; node; node = node === el ? null : node.parentElement) {
       const s = style(node);
       opacity *= Number(s?.opacity || 1);
-      const clipped = Boolean(s?.clipPath) && s?.clipPath !== 'none';
-      if (s?.fontSize === '0px' || clipped || opacity < 0.1 || alpha(s?.color) < 0.1 || alpha(s?.webkitTextFillColor) < 0.1) {
+      const clipped = Number(/^inset\(\s*([\d.]+)%/.exec(s?.clipPath ?? '')?.[1] ?? 0) >= 50;
+      const shadowed = Boolean(s?.textShadow) && s?.textShadow !== 'none';
+      const gradient = [s?.backgroundClip, s?.webkitBackgroundClip].includes('text');
+      const faded = !shadowed && (alpha(s?.color) < 0.1 || (!gradient && alpha(s?.webkitTextFillColor) < 0.1));
+      if (s?.fontSize === '0px' || clipped || opacity < 0.1 || faded) {
         return true;
       }
     }
@@ -1442,11 +1446,18 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
   const focused = el.ownerDocument.activeElement;
   el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
   el.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
-  // A pointer handler may have changed what the click would do (a formaction set on pointerdown): judged again first.
-  if (describeClickTarget(el) !== target) {
+  // A pointer handler may have changed what the click would do (a formaction or tracking href set on pointerdown):
+  // judged again first, and text grown past the limit counts as changed.
+  let same = false;
+  try {
+    same = describeClickTarget(el) === target;
+  } catch {
+    // Too long to judge now.
+  }
+  if (!same) {
     throw new PageBridgeError(
       'TARGET_CHANGED',
-      'The element changed while it was pressed: pointer events went out but the click was not sent. Read the page again.'
+      'The element changed while it was pressed: pointer events went out but the click was not sent. Read the page again and click again.'
     );
   }
   el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
@@ -1508,12 +1519,18 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const startUrl = href();
   const expect: ClickExpect = request.expect ?? {};
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
+  // Nodes added or changed since the click: a toast at the end of a page too big to read whole is still found there.
+  const added: Node[] = [];
   const missing = (): Array<keyof ClickExpect> => {
     const text = doc.body ? extractVisibleText(doc.body, win, 200_000) : '';
     const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
     return [
       ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
-      ...(expect.text_appears && !text.includes(expect.text_appears) ? (['text_appears'] as const) : []),
+      ...(expect.text_appears
+      && !text.includes(expect.text_appears)
+      && !added.some(node => node.textContent?.includes(expect.text_appears ?? ''))
+        ? (['text_appears'] as const)
+        : []),
       ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
     ];
   };
@@ -1522,8 +1539,14 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const counts = (r: MutationRecord): boolean =>
     Boolean(el.parentNode?.contains(r.target)) || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
   let mutated = false;
+  const note = (records: MutationRecord[]): boolean => {
+    for (const r of records) {
+      added.push(...r.addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
+    }
+    return records.some(counts);
+  };
   const observer = new MutationObserver(records => {
-    mutated = mutated || records.some(counts);
+    mutated = note(records) || mutated;
   });
   for (const target of [doc, ...collectOpenShadowRoots(doc)]) {
     observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -1544,7 +1567,7 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       // Too long to judge now: report it as changed.
     }
     const reacted = (): ClickResult['reacted'] => {
-      mutated = mutated || observer.takeRecords().some(counts);
+      mutated = note(observer.takeRecords()) || mutated;
       return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
     };
     // Always wait up to half a second for a reaction, then up to 1.5 s in all for the expected result.

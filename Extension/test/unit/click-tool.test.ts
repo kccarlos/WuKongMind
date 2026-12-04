@@ -139,6 +139,7 @@ describe('click tool', () => {
     const t = setup({ clickResult: { reacted: 'bogus<script>', url: PAGE_URL } });
     await t.readInteractive();
     const res = await t.clickRef();
+    expect(res.result.summary).not.toContain('bogus');
     expect(res.result.content).toContain(
       'reacted: no change seen within 0.5 s (it may still be loading; read the page before clicking again)'
     );
@@ -178,7 +179,8 @@ describe('click tool', () => {
     expect(t.clicks()[0]?.payload).toMatchObject({ expect: { text_appears: 'Saved' } });
     expect(res.result.content).toMatch(/reacted: no/);
     expect(res.result.content).toMatch(/reached: no \(text_appears\)/);
-    expect(res.result.content).toMatch(/target changed during click/);
+    expect(res.result.content).toMatch(/the element is different after the click; read the page again/);
+    expect(res.result.content).not.toMatch(/while it was pressed/);
     const before = setup({ clickResult: { reacted: 'none', reached: true, reachedBefore: true, missing: [], url: PAGE_URL } });
     await before.readInteractive();
     const already = await before.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
