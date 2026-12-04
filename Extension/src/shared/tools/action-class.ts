@@ -47,21 +47,51 @@ const WRITE_WORDS_EN = /\b(submit|send|delete|post|publish|reply|pay|buy|purchas
 const WRITE_WORDS_ZH = /提交|发送|發送|送出|删除|刪除|发布|發布|發佈|回复|回覆|支付|付款|购买|購買|结账|結帳|上传|上傳|转账|轉帳|确认|確認/;
 
 // Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
-// windows).
+// windows, markup, CSS, workers, imported code).
 const SEND_APIS = [
-  /\.(submit|requestSubmit)\s*\(/,
+  /\.(submit|requestSubmit|click)\b(?!-)/,
   /type\s*=\s*["']?submit/i,
-  /(?<!wukong\.)\bfetch\s*\(/,
-  /\b(XMLHttpRequest|sendBeacon|WebSocket|EventSource)\b/,
+  /(?<!wukong\.)\bfetch\b/,
+  /\b(XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeerConnection|WebTransport|postMessage|serviceWorker)\b/,
   /\blocation\s*=(?!=)/,
-  /\blocation\.(href\s*=(?!=)|assign\s*\(|replace\s*\()/,
+  /\blocation\s*\.\s*(\w+\s*=(?!=)|assign\b|replace\b)/,
   /\bopen\s*\(/,
-  /\.(src|href|action)\s*=(?!=)/,
-  /setAttribute\s*\(\s*["'](src|href|action)/i,
+  /\b(window|self|globalThis|top|parent|opener)\s*\.\s*open\b/,
+  /\.(src|href|action|formAction|srcset|srcdoc|poster|ping|codebase)\s*=(?!=)/,
+  // Attributes that load URLs, run code or set CSS, and attribute names the text does not show.
+  /setAttribute(NS)?\s*\(\s*["'`](src|href|action|formaction|srcset|srcdoc|style|poster|data|ping|background|codebase|manifest|xlink:href|on\w+)["'`]/i,
+  /setAttribute(NS)?\s*\(\s*[^"'`\s]/,
+  /Object\.(assign|defineProperty|defineProperties)\s*\(\s*(?!\{)/,
+  /\bnew\s+(Audio|Worker|SharedWorker|CSSStyleSheet)\b/,
+  /\bimportScripts\b/,
+  // Markup that loads images, frames and scripts once parsed.
+  /\.(innerHTML|outerHTML)\s*\+?=(?!=)/,
+  /\b(insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|parseHTMLUnsafe|execCommand)\b/,
+  /\bdocument\s*\.\s*(write|writeln)\b/,
+  /createElement(NS)?\s*\([^)]*?["'`](script|iframe|frame|object|embed|link|meta|base|portal)["'`]/i,
+  /createElement(NS)?\s*\(\s*[^"'`\s]/,
+  // CSS that loads URLs.
+  /\burl\s*\(/,
+  /(?<!new\s+)\bURL\s*\(/,
+  /\bimage-set\s*\(|@import\b/i,
+  /\b(cssText|insertRule|replaceSync|adoptedStyleSheets)\b/,
   // A click or synthetic event can follow a link or submit a form to another site.
-  /\.click\s*\(/,
-  /\bdispatchEvent\b/
+  /\bdispatchEvent\b/,
+  // Obfuscation: code built from strings, imported, or reached by computed names.
+  /\b(window|self|globalThis|document|location|navigator|top|parent|frames|opener)\s*(\?\.)?\s*\[/,
+  /\]\s*(\?\.)?\s*\(/,
+  /\[\s*["'`](fetch|src|href|action|srcset|srcdoc|poster|ping|data|location|open|innerHTML|outerHTML|cookie|submit|click)["'`]\s*\]/,
+  /\b(eval|import)\s*\(/,
+  /\b(Async|AsyncGenerator|Generator)?Function\s*\(/,
+  /\bconstructor\s*[([]|["'`]constructor["'`]/,
+  /\bReflect\s*\.\s*(get|set|apply|construct)\b/,
+  /\bset(Timeout|Interval|Immediate)\s*\(\s*["'`]/,
+  /\bString\s*\.\s*(fromCharCode|fromCodePoint)\b/
 ];
+
+// A computed key built with +, matched on the code with string contents blanked so CSS selectors such as
+// '[data-id="' + id + '"]' do not count.
+const BUILT_KEY = /\[[^\]]*["'`]\s*\+/;
 
 // Page APIs that submit, send data away, upload, or change what the site stores.
 const WRITE_APIS = [
@@ -73,9 +103,23 @@ const WRITE_APIS = [
   /\.value\s*=(?!=)/
 ];
 
+// The code with \u, \u{} and \x escapes decoded, so `fe\u0074ch(` reads as `fetch(`.
+function decodeEscapes(code: string): string {
+  return code.replace(/\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (match, braced, u4, x2) => {
+    const point = Number.parseInt(braced ?? u4 ?? x2, 16);
+    return point <= 0x10ffff ? String.fromCodePoint(point) : match;
+  });
+}
+
+function matchesAny(code: string, patterns: readonly RegExp[]): boolean {
+  return [code, decodeEscapes(code)].some(
+    text => patterns.some(pattern => pattern.test(text)) || BUILT_KEY.test(text.replace(/(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1/g, '$1$1'))
+  );
+}
+
 /** True when run_js code may send data off the page (network, navigation, forms), so Allow must not skip the card. */
 export function codeMaySendOffPage(code: unknown): boolean {
-  return typeof code !== 'string' || SEND_APIS.some(pattern => pattern.test(code));
+  return typeof code !== 'string' || matchesAny(code, SEND_APIS);
 }
 
 /** Same scheme, port and registrable domain: a request that stays on the page's own site. */
@@ -114,9 +158,16 @@ function classifyCode(code: unknown): ToolActionClass {
   if (typeof code !== 'string') {
     return 'write';
   }
-  // shortcut: run_js is judged from its source text only; when the action layer (section A) reports the resolved
-  // target element and its text, classify from that instead.
-  const writes = WRITE_WORDS_EN.test(code) || WRITE_WORDS_ZH.test(code) || WRITE_APIS.some(pattern => pattern.test(code));
+  // shortcut: run_js is judged from its source text only, so it cannot be complete. Caught: direct sends (fetch, XHR,
+  // beacons, sockets, workers, import, navigation, forms, clicks, events), resource-loading properties and attributes,
+  // markup (innerHTML, insertAdjacentHTML, document.write, script and frame elements), CSS url(), @import and
+  // stylesheets, and obfuscation signals (computed access on window, document, location and navigator, string keys
+  // built with +, computed calls, eval, Function, string timers, String.fromCharCode, \u and \x escapes). Missed: an
+  // aliased global read by a variable key and called later (`const w = window; const f = w[k]; f(url)`), a variable key
+  // assigned on an element (`el[k] = url`), CSS or markup assembled from fragments (`'ur' + 'l('`), and anything else
+  // the text hides. Upgrade when the action layer (section A) reports the resolved target element and its text, or
+  // run_js gets a send-blocking world in both environments.
+  const writes = WRITE_WORDS_EN.test(code) || WRITE_WORDS_ZH.test(code) || matchesAny(code, WRITE_APIS);
   return writes ? 'write' : 'read';
 }
 
