@@ -18,7 +18,7 @@ import type {
   ToolNote,
   WaitForResult
 } from '@/shared/types';
-import type { ClickExpect, ClickResult, PageBridgeRequest, TypeResult } from '@/shared/types/messages';
+import type { ClickResult, PageBridgeRequest, TypeResult } from '@/shared/types/messages';
 import {
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
@@ -229,15 +229,9 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
-function formatClickReceipt(r: ClickResult): string {
-  const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
-  const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
-  return [
-    'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
-    `reacted: ${reacted}`,
-    ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
-    `url: ${r.url}`
-  ].join('\n');
+function formatClickReceipt(r: ClickResult, navigatingTo?: string): string {
+  const next = navigatingTo ? `\nnavigating to: ${navigatingTo}` : '';
+  return `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)\nurl: ${r.url}${next}`;
 }
 
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
@@ -333,7 +327,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     ctx: ToolExecutionContext,
     action: 'pageBridge.click' | 'pageBridge.type',
     payload: Record<string, unknown>,
-    receipt: (result: T) => ToolHandlerOutput,
+    receipt: (result: T) => ToolHandlerOutput | Promise<ToolHandlerOutput>,
     failed: string
   ): Promise<ToolHandlerOutput> {
     if (ctx.tabId === undefined) {
@@ -346,7 +340,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     const api = resolveChromeToolsApi(deps.chrome);
     const message = { action, payload: { scope, target: ctx.actionTarget ?? '', ...payload } } as PageBridgeRequest;
     try {
-      return receipt(await sendPageBridgeMessage<T>(ctx.tabId, message, api, ctx.signal));
+      return await receipt(await sendPageBridgeMessage<T>(ctx.tabId, message, api, ctx.signal));
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
         throw error;
@@ -355,8 +349,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       if (RECEIPT_LOST.test(text)) {
         const tab = await api?.tabs?.get?.(ctx.tabId);
         const url = tab?.pendingUrl ?? tab?.url ?? '';
-        const reached = payload.expect ? '\nreached: unknown; read the page to check' : '';
-        const content = `dispatched: unknown\nreacted: unknown (the page navigated away before the receipt came back)${reached}\nurl: ${url}`;
+        const content = `dispatched: unknown (the page navigated away before the receipt came back)\nurl: ${url}`;
         return { content, summary: 'Page navigated', touchedUrls: url ? [url] : [] };
       }
       const code = (error as { code?: unknown }).code;
@@ -372,12 +365,15 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     definition: requireBuiltInDefinition('click'),
     describeTarget: describeRefTarget,
     async execute(args, ctx) {
-      const expect = args.expect && typeof args.expect === 'object' ? (args.expect as ClickExpect) : undefined;
       return runRefAction<ClickResult>(
         ctx,
         'pageBridge.click',
-        { ref: args.ref, ...(expect ? { expect } : {}) },
-        result => ({ content: formatClickReceipt(result), summary: `Clicked (${result.reacted})`, touchedUrls: [result.url] }),
+        { ref: args.ref },
+        async result => {
+          // A link click returns before the navigation commits: its destination counts as touched (blocked-site check).
+          const next = ctx.tabId === undefined ? undefined : (await resolveChromeToolsApi(deps.chrome)?.tabs?.get?.(ctx.tabId))?.pendingUrl;
+          return { content: formatClickReceipt(result, next), summary: 'Clicked', touchedUrls: [result.url, ...(next ? [next] : [])] };
+        },
         'Click failed'
       );
     }

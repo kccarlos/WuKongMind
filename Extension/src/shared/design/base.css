@@ -278,21 +278,36 @@
     }
   }
 
-  /* Opt in to motion only when Reduce Motion is off */
+  /* Fades run whatever the Reduce Motion setting; the reduce block below swaps the keyframes for opacity-only ones */
+  .wk-enter {
+    /* The delay is negative when the transcript re-renders mid-entry, so the entry resumes instead of restarting. */
+    animation: wk-enter var(--motion-quick) var(--motion-ease-out) var(--wk-enter-delay, 0s);
+  }
+
+  .wk-enter .wk-tool-dot[data-state="done"] {
+    animation: wk-mark-in var(--motion-fast) var(--motion-ease-out) var(--wk-enter-delay, 0s);
+  }
+
+  .wk-stream-enter {
+    animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
+  }
+
+  /* A skeleton waits 150ms before it shows, so a fast load never flashes it */
+  .wk-skeleton {
+    animation: wk-fade-in var(--motion-quick) var(--motion-ease-out) 150ms backwards;
+  }
+
+  /* "Copied." fades in, and fades out once the card marks it leaving */
+  .wk-copy-note {
+    animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
+  }
+
+  .wk-copy-note[data-leaving] {
+    animation: wk-fade-out var(--motion-smooth) var(--motion-ease-out) forwards;
+  }
+
+  /* Movement only when Reduce Motion is off */
   @media (prefers-reduced-motion: no-preference) {
-    .wk-enter {
-      /* The delay is negative when the transcript re-renders mid-entry, so the entry resumes instead of restarting. */
-      animation: wk-enter var(--motion-quick) var(--motion-ease-out) var(--wk-enter-delay, 0s);
-    }
-
-    .wk-enter .wk-tool-dot[data-state="done"] {
-      animation: wk-mark-in var(--motion-fast) var(--motion-ease-out) var(--wk-enter-delay, 0s);
-    }
-
-    .wk-stream-enter {
-      animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
-    }
-
     /* Press feedback: a pressed button or seal button dips slightly */
     button.wk-seal {
       transition: transform var(--motion-fast) var(--motion-ease-out);
@@ -300,20 +315,6 @@
 
     :is(.wk-btn, button.wk-seal):active:not(:disabled) {
       transform: scale(0.96);
-    }
-
-    /* A skeleton waits 150ms before it shows, so a fast load never flashes it */
-    .wk-skeleton {
-      animation: wk-fade-in var(--motion-quick) var(--motion-ease-out) 150ms backwards;
-    }
-
-    /* "Copied." fades in, and fades out once the card marks it leaving */
-    .wk-copy-note {
-      animation: wk-fade-in var(--motion-fast) var(--motion-ease-out);
-    }
-
-    .wk-copy-note[data-leaving] {
-      animation: wk-fade-out var(--motion-smooth) var(--motion-ease-out) forwards;
     }
 
     .wk-ring[data-state="working"][data-motion="turning"] .wk-ring-arc {
@@ -583,10 +584,26 @@
       animation-name: none;
     }
 
-    .wk-btn,
+    /* Short transitions become an opacity fade; nothing moves */
+    .wk-btn {
+      transition: opacity var(--motion-quick) var(--motion-ease-out);
+    }
+
     .wk-switch,
     .wk-switch::before {
       transition: none;
+    }
+
+    @keyframes wk-enter {
+      from {
+        opacity: 0;
+      }
+    }
+
+    @keyframes wk-mark-in {
+      from {
+        opacity: 0;
+      }
     }
 
     .wk-progress-indeterminate {
