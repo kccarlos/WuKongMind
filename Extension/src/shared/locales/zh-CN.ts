@@ -146,6 +146,7 @@ export const zhCN = {
   'sidepanel.tool.verb.select_option': '已在页面选择选项',
   'sidepanel.tool.verb.press_key': '已在页面按键',
   'sidepanel.tool.verb.hover': '已悬停页面元素',
+  'sidepanel.tool.verb.scroll': '已滚动页面',
   'sidepanel.tool.verb.screenshot': '已截取页面画面',
   'sidepanel.tool.verb.network_log': '已查看页面网络活动',
   'sidepanel.tool.verb.navigate': '已打开页面',
