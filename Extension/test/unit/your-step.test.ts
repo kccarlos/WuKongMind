@@ -327,3 +327,40 @@ describe('tool registry hands Your step over without running it', () => {
     expect(ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'your_step_payment' });
   });
 });
+
+describe('click: the ref’d element feeds the Your step signals', () => {
+  const ON_PAGE = { pageUrl: 'https://shop.example.com/products' };
+  const handedOver: Array<[string, ToolActionContext & { target?: string }, string]> = [
+    ['a Place order button', { ...ON_PAGE, target: 'button submit Place order' }, 'payment'],
+    ['a Pay button', { ...ON_PAGE, target: 'button Pay now' }, 'payment'],
+    ['a zh-CN 支付 button', { ...ON_PAGE, target: 'button 支付' }, 'payment'],
+    ['an I agree button', { ...ON_PAGE, target: 'button I agree' }, 'permission'],
+    ['a zh 同意 button', { ...ON_PAGE, target: 'button 同意' }, 'permission'],
+    ['an Authorize button', { ...ON_PAGE, target: 'button Authorize app' }, 'permission'],
+    ['a card number field', { ...ON_PAGE, target: 'input text card cc-number Card number' }, 'payment'],
+    ['a password field', { ...ON_PAGE, target: 'input password pw current-password' }, 'password'],
+    ['a one-time code field', { ...ON_PAGE, target: 'input text one-time-code' }, 'code'],
+    ['a button in a form posting to checkout', { ...ON_PAGE, target: 'button submit Continue /checkout/confirm' }, 'payment'],
+    [
+      'any button on a live checkout URL',
+      { ...ON_PAGE, liveUrls: ['https://shop.example.com/checkout'], target: 'button Next' },
+      'payment'
+    ],
+    ['any button on a consent page', { pageUrl: 'https://accounts.example.com/o/oauth2/auth?x=1', target: 'button Next' }, 'permission'],
+    ['any button on a sign-in page', { pageUrl: 'https://example.com/login', target: 'button Next' }, 'password']
+  ];
+  it.each(handedOver)('%s is a Your step', (_label, context, step) => {
+    expect(yourStepOf('click', { ref: 3 }, context)).toBe(step);
+    expect(classifyToolAction('click', { ref: 3 }, context)).toBe('yourStep');
+  });
+
+  it.each([
+    ['a Save draft button', 'button Save draft'],
+    ['a link', 'a Read the article'],
+    ['an unknown target', undefined]
+  ])('%s is a write, never a read', (_label, target) => {
+    const context = { ...ON_PAGE, ...(target === undefined ? {} : { target }) };
+    expect(yourStepOf('click', { ref: 3 }, context)).toBeUndefined();
+    expect(classifyToolAction('click', { ref: 3 }, context)).toBe('write');
+  });
+});

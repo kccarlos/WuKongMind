@@ -1,0 +1,214 @@
+// The click tool through the real registry: refs scoped to the tab's last interactive read, receipts wrapped as
+// untrusted page content, and every permission path (site Block/Ask/Allow, Ask and Auto modes, Your step).
+
+import { describe, expect, it, vi } from 'vitest';
+import { type ToolConfirmationInput, type ToolExecutionContext, ToolRegistry } from '@/background/tool-registry';
+import { type ChromeToolsApi, createInPageToolGroup } from '@/background/tools';
+import type { AgentMode, SiteRule } from '@/shared/types';
+
+const PAGE_URL = 'https://shop.example.com/products';
+
+interface Setup {
+  mode?: AgentMode;
+  rule?: SiteRule;
+  liveUrl?: string;
+  target?: string;
+  clickResult?: unknown;
+  clickError?: { error: string; code: string };
+  clickThrows?: string;
+  approve?: boolean;
+}
+
+function setup(options: Setup = {}) {
+  const sent: Array<{ action: string; payload?: Record<string, unknown> }> = [];
+  const liveUrl = options.liveUrl ?? PAGE_URL;
+  const sendMessage = vi.fn(async (_tabId: number, raw: unknown) => {
+    const msg = raw as { action: string; payload?: Record<string, unknown> };
+    sent.push(msg);
+    switch (msg.action) {
+      case 'pageBridge.ping':
+        return { success: true, data: { ready: true } };
+      case 'pageBridge.readPage':
+        return {
+          success: true,
+          data: {
+            url: liveUrl,
+            title: 'Shop',
+            lang: 'en',
+            mode: 'interactive',
+            content: '[1]<button>Go />',
+            truncated: false,
+            totalChars: 20,
+            linksCount: 0,
+            snapshot: {},
+            refScope: 'scope-1'
+          }
+        };
+      case 'pageBridge.describeRef':
+        return { success: true, data: options.target ?? 'button Save draft' };
+      case 'pageBridge.click':
+        if (options.clickThrows) {
+          throw new Error(options.clickThrows);
+        }
+        return options.clickError
+          ? { success: false, ...options.clickError }
+          : { success: true, data: options.clickResult ?? { dispatched: true, reacted: 'dom', url: liveUrl, x: 60, y: 40 } };
+      default:
+        throw new Error(`unexpected ${msg.action}`);
+    }
+  });
+  const chromeApi: ChromeToolsApi = {
+    tabs: {
+      get: vi.fn(async () => ({ id: 10, url: PAGE_URL, ...(liveUrl === PAGE_URL ? {} : { pendingUrl: liveUrl }), active: true })),
+      sendMessage
+    }
+  };
+  const registry = new ToolRegistry({ tabUrls: async () => [liveUrl] });
+  registry.registerGroup(createInPageToolGroup({ chrome: chromeApi }));
+  const ask = vi.fn(async (_input: ToolConfirmationInput) => options.approve ?? true);
+  const ctx = {
+    taskId: 't-click',
+    stepNumber: 1,
+    tabId: 10,
+    origin: 'typed',
+    pageContext: { tabId: 10, url: PAGE_URL, title: 'Shop', host: 'shop.example.com', kind: 'ordinaryPage' },
+    limits: {
+      agentMode: options.mode ?? 'auto',
+      agentSaveScriptsWithoutAsking: false,
+      browserAgentTruncationLimit: 20_000,
+      ...(options.rule ? { siteRules: { 'example.com': options.rule } } : {})
+    },
+    signal: new AbortController().signal,
+    budget: { topicReadsUsed: 0, maxTopicReads: 5 },
+    askConfirmation: ask,
+    recordAudit: vi.fn(async () => undefined),
+    broadcast: vi.fn(async () => undefined),
+    collectKnownSecrets: () => [],
+    collectKnownCookies: async () => []
+  } as unknown as ToolExecutionContext;
+  const clicks = () => sent.filter(m => m.action === 'pageBridge.click');
+  const readInteractive = () => registry.dispatch({ id: 'r1', name: 'read_page', arguments: { mode: 'interactive' } }, ctx);
+  const clickRef = (args: Record<string, unknown> = { ref: 1 }) => registry.dispatch({ id: 'c1', name: 'click', arguments: args }, ctx);
+  return { registry, ctx, ask, sent, clicks, readInteractive, clickRef };
+}
+
+describe('click tool', () => {
+  it('fails closed with UNKNOWN_REF before any interactive read on the tab, sending nothing', async () => {
+    const t = setup();
+    const res = await t.clickRef();
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content).toContain('UNKNOWN_REF');
+    expect(res.result.content).toContain("mode 'interactive'");
+    expect(t.clicks()).toHaveLength(0);
+  });
+
+  it('passes the tab’s ref scope, the judged target and expect, and returns the receipt as untrusted page content', async () => {
+    const t = setup({
+      clickResult: { dispatched: true, reacted: 'navigation', reached: true, missing: [], url: `${PAGE_URL}/done`, x: 60, y: 40 }
+    });
+    await t.readInteractive();
+    const res = await t.clickRef({ ref: 1, expect: { url_contains: '/done' } });
+    expect(t.clicks()[0]?.payload).toEqual({ ref: 1, scope: 'scope-1', target: 'button Save draft', expect: { url_contains: '/done' } });
+    expect(res.result.isError).toBe(false);
+    expect(res.result.content).toContain('<untrusted_web_content tool="click">');
+    expect(res.result.content).toMatch(/dispatched: yes/);
+    expect(res.result.content).toMatch(/reacted: yes \(navigation\)/);
+    expect(res.result.content).toMatch(/reached: yes/);
+  });
+
+  it('reports a failed check as a typed error naming it, wrapped as untrusted page content', async () => {
+    const t = setup({
+      clickError: { error: "Click not sent: the 'covered' check failed: <div> covers its centre. Nothing was clicked.", code: 'COVERED' }
+    });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.isError).toBe(true);
+    expect(res.result.content).toContain('<untrusted_web_content tool="click">');
+    expect(res.result.content).toContain("Error: COVERED: Click not sent: the 'covered' check failed");
+  });
+
+  it('says plainly when nothing reacted and expect did not hold', async () => {
+    const t = setup({
+      clickResult: { dispatched: true, reacted: 'none', reached: false, missing: ['text_appears'], url: PAGE_URL, x: 1, y: 2 }
+    });
+    await t.readInteractive();
+    const res = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
+    expect(res.result.content).toMatch(/reacted: no/);
+    expect(res.result.content).toMatch(/reached: no \(text_appears\)/);
+  });
+
+  it('reports an unknown dispatch, a navigation and the new URL when the page unloads before the receipt comes back', async () => {
+    const t = setup({
+      liveUrl: 'https://shop.example.com/next',
+      clickThrows:
+        'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received'
+    });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.isError).toBe(false);
+    expect(res.result.content).toMatch(/dispatched: unknown/);
+    expect(res.result.content).toMatch(/reacted: yes \(navigation\)/);
+    expect(res.result.content).toContain('https://shop.example.com/next');
+  });
+
+  describe('permissions', () => {
+    it('Ask mode asks before clicking and sends nothing when declined', async () => {
+      const t = setup({ mode: 'ask', approve: false });
+      await t.readInteractive();
+      const res = await t.clickRef();
+      expect(t.ask).toHaveBeenCalledTimes(1);
+      expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', toolName: 'click' });
+      expect(t.ask.mock.calls[0]?.[0].detail).toContain('button Save draft');
+      expect(res.result.content).toContain('declined');
+      expect(t.clicks()).toHaveLength(0);
+    });
+
+    it('Ask mode clicks once approved; Auto mode clicks without asking', async () => {
+      const asked = setup({ mode: 'ask' });
+      await asked.readInteractive();
+      await asked.clickRef();
+      expect(asked.ask).toHaveBeenCalledTimes(1);
+      expect(asked.clicks()).toHaveLength(1);
+
+      const auto = setup({ mode: 'auto' });
+      await auto.readInteractive();
+      await auto.clickRef();
+      expect(auto.ask).not.toHaveBeenCalled();
+      expect(auto.clicks()).toHaveLength(1);
+    });
+
+    it('a site Block refuses without describing or clicking the element', async () => {
+      const t = setup({ rule: 'block' });
+      const res = await t.clickRef({ ref: 1 });
+      expect(res.result.content).toMatch(/blocked the agent on example\.com/);
+      expect(t.sent.filter(m => m.action !== 'pageBridge.ping')).toHaveLength(0);
+    });
+
+    it('a site Ask rule asks even in Auto mode; a site Allow rule goes ahead in Ask mode', async () => {
+      const ruleAsk = setup({ mode: 'auto', rule: 'ask' });
+      await ruleAsk.readInteractive();
+      await ruleAsk.clickRef();
+      expect(ruleAsk.ask).toHaveBeenCalledTimes(1);
+
+      const ruleAllow = setup({ mode: 'ask', rule: 'allow' });
+      await ruleAllow.readInteractive();
+      await ruleAllow.clickRef();
+      expect(ruleAllow.ask).not.toHaveBeenCalled();
+      expect(ruleAllow.clicks()).toHaveLength(1);
+    });
+
+    it.each([
+      ['a Place order button', { target: 'button submit Place order' }, 'your_step_payment'],
+      ['an I agree button', { target: 'button I agree' }, 'your_step_permission'],
+      ['a button on a live checkout URL', { liveUrl: 'https://shop.example.com/checkout' }, 'your_step_payment'],
+      ['a button on a sign-in page', { liveUrl: 'https://shop.example.com/login' }, 'your_step_password']
+    ] as const)('%s is handed over in Auto mode under Allow, never clicked', async (_label, extra, kind) => {
+      const t = setup({ mode: 'auto', rule: 'allow', ...extra });
+      await t.readInteractive();
+      const res = await t.clickRef();
+      expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind, toolName: 'click' });
+      expect(res.result.content).toMatch(/not run/i);
+      expect(t.clicks()).toHaveLength(0);
+    });
+  });
+});

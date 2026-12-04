@@ -116,7 +116,7 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
     }
   });
 
-  it('registers all 9 Chrome listeners synchronously and registers all 22 M3 agent tools', async () => {
+  it('registers all 9 Chrome listeners synchronously and registers all 23 M3 agent tools', async () => {
     const env = createFullFakeChrome();
     const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
     cleanups.push(() => db.close());
@@ -134,12 +134,13 @@ describe('Background Service Worker M3b Wiring & Routes', () => {
     expect(env.listeners.notificationClicked).toHaveLength(1);
     expect(env.listeners.userScriptMessage).toHaveLength(1);
 
-    // All 22 M3 tools + 8 M4 tools registered in ToolRegistry (30 text tools total).
+    // All 23 M3 tools + 8 M4 tools registered in ToolRegistry (31 text tools total).
     const registeredNames = controller.toolRegistry.listHandlers('text').map(h => h.name);
-    expect(registeredNames).toHaveLength(30);
+    expect(registeredNames).toHaveLength(31);
     expect(registeredNames).toEqual(
       expect.arrayContaining([
         'read_page',
+        'click',
         'run_js',
         'inject_css',
         'wait_for',

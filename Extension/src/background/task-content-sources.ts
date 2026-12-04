@@ -31,6 +31,7 @@ const NON_READING_TOOLS: ReadonlySet<string> = new Set([
 // Tools that read the page in the task's current tab.
 const TAB_BOUND_TOOLS: ReadonlySet<string> = new Set([
   'read_page',
+  'click',
   'run_js',
   'wait_for',
   'screenshot',

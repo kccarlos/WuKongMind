@@ -166,6 +166,8 @@ export interface ToolExecutionContext {
    * 'go' means ask first, so a handler reached without the registry fails closed.
    */
   readonly writeDecision?: ToolWriteDecision;
+  /** Set by `ToolRegistry.dispatch` from `describeTarget`: the element the permission check judged. */
+  readonly actionTarget?: string;
 }
 
 export type ToolWriteDecision = 'go' | 'ask';
@@ -252,6 +254,8 @@ export interface ToolHandler {
   readonly capturesPageFeedback?: boolean;
   /** The handler shows its own, more specific confirmation card when `ctx.writeDecision` is not 'go'. */
   readonly ownsWriteConfirmation?: boolean;
+  /** The page element the call acts on, as text for the permission check (click: its label, type and form action). */
+  describeTarget?(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<string>;
   execute(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolHandlerOutput>;
   executeVoice?(args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput>;
 }
@@ -688,7 +692,9 @@ export class ToolRegistry {
     const site = await this.siteContextFor(call, validation.value, ctx, readBeyond);
     // Your step is judged on the tab's live URL: a click or the page itself may have moved it since the task looked.
     const liveUrls = ctx.tabId === undefined ? [] : await this.tabUrls(ctx.tabId);
-    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls };
+    // Block refuses reads too, so a blocked page is never asked to describe its element.
+    const target = site.rule === 'block' ? undefined : await handler.describeTarget?.(validation.value, ctx);
+    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target };
     const decision = decideToolAction(call.name, classifyToolAction(call.name, validation.value, actionContext), ctx.limits, site);
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
@@ -723,7 +729,7 @@ export class ToolRegistry {
         kind: 'write',
         toolName: call.name,
         title: `Allow ${call.name}? It may change something.`,
-        detail: argumentsPreview,
+        detail: `${target ? `${redactSecrets(target, secrets, { scrubPatterns: true })}\n` : ''}${argumentsPreview}`,
         ...(ctx.pageContext.url ? { pageUrl: ctx.pageContext.url } : {}),
         argumentsPreview
       });
@@ -756,7 +762,7 @@ export class ToolRegistry {
 
     let handlerOutput: ToolHandlerOutput;
     try {
-      handlerOutput = await handler.execute(validation.value, { ...ctx, writeDecision, askConfirmation });
+      handlerOutput = await handler.execute(validation.value, { ...ctx, writeDecision, askConfirmation, actionTarget: target });
     } catch (error: unknown) {
       if (isAbortError(error, ctx.signal)) {
         throw error;

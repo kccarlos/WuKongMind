@@ -18,6 +18,7 @@ import type {
   ToolNote,
   WaitForResult
 } from '@/shared/types';
+import type { ClickExpect, ClickResult } from '@/shared/types/messages';
 import {
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
@@ -222,10 +223,40 @@ async function stitchScreenshotTiles(
   }
 }
 
+const NO_REFS_YET =
+  "Error: UNKNOWN_REF: there is no interactive read of this tab yet. Call read_page with mode 'interactive' first and use a ref from it.";
+// Chrome's errors when the page unloads (navigates) before the bridge replies.
+const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
+
+function clickExpectOf(raw: unknown): ClickExpect | undefined {
+  if (raw === null || typeof raw !== 'object') {
+    return undefined;
+  }
+  const { url_contains: url, text_appears: text, element_gone: gone } = raw as Record<string, unknown>;
+  const expect: ClickExpect = {
+    ...(typeof url === 'string' && url ? { url_contains: url } : {}),
+    ...(typeof text === 'string' && text ? { text_appears: text } : {}),
+    ...(gone === true ? { element_gone: true } : {})
+  };
+  return Object.keys(expect).length > 0 ? expect : undefined;
+}
+
+function formatClickReceipt(r: ClickResult): string {
+  const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
+  return [
+    `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at ${Math.round(r.x)},${Math.round(r.y)})`,
+    `reacted: ${reacted}`,
+    ...(r.reached === undefined ? [] : [`reached: ${r.reached ? 'yes' : `no (${(r.missing ?? []).join(', ')})`}`]),
+    `url: ${r.url}`
+  ].join('\n');
+}
+
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
   const httpClient = deps.httpClient ?? new AgentHttpClient();
   const runJsBridge = deps.runJsBridge ?? new RunJsBridge();
   const captureDelayMs = deps.fullPageCaptureDelayMs ?? DEFAULT_CAPTURE_PACING_MS;
+  // Each tab's ref scope from its last interactive read; a ref from another document then fails closed.
+  const refScopes = new Map<number, string>();
 
   const readPageHandler: ToolHandler = {
     name: 'read_page',
@@ -258,6 +289,9 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
       const touchedUrls = result.url ? [result.url] : [];
       const summary = `${result.content.length} chars (${result.mode})`;
+      if (result.refScope) {
+        refScopes.set(ctx.tabId, result.refScope);
+      }
 
       // The tab may have reached a blocked site since the registry's check: never save it to the workspace.
       const blocked = blockedSiteOf(touchedUrls, ctx.limits.siteRules);
@@ -281,6 +315,61 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         summary,
         touchedUrls
       };
+    }
+  };
+
+  const clickHandler: ToolHandler = {
+    name: 'click',
+    group: 'in_page',
+    surface: 'text',
+    definition: requireBuiltInDefinition('click'),
+    async describeTarget(args, ctx) {
+      const scope = ctx.tabId === undefined ? undefined : refScopes.get(ctx.tabId);
+      if (ctx.tabId === undefined || scope === undefined) {
+        return '';
+      }
+      try {
+        const payload = { ref: args.ref, scope };
+        const api = resolveChromeToolsApi(deps.chrome);
+        return await sendPageBridgeMessage<string>(ctx.tabId, { action: 'pageBridge.describeRef', payload }, api, ctx.signal);
+      } catch (error: unknown) {
+        if (isAbortLikeError(error, ctx.signal)) {
+          throw error;
+        }
+        // The click then fails closed in the page: the ref is stale, or '' is not the element (TARGET_CHANGED).
+        return '';
+      }
+    },
+    async execute(args, ctx) {
+      if (ctx.tabId === undefined) {
+        return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+      }
+      const scope = refScopes.get(ctx.tabId);
+      if (scope === undefined) {
+        return { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
+      }
+      const api = resolveChromeToolsApi(deps.chrome);
+      const expect = clickExpectOf(args.expect);
+      const payload = { ref: args.ref, scope, target: ctx.actionTarget ?? '', ...(expect ? { expect } : {}) };
+      try {
+        const result = await sendPageBridgeMessage<ClickResult>(ctx.tabId, { action: 'pageBridge.click', payload }, api, ctx.signal);
+        return { content: formatClickReceipt(result), summary: `Clicked (${result.reacted})`, touchedUrls: [result.url] };
+      } catch (error: unknown) {
+        if (isAbortLikeError(error, ctx.signal)) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        if (RECEIPT_LOST.test(message)) {
+          const tab = await api?.tabs?.get?.(ctx.tabId);
+          const url = tab?.pendingUrl ?? tab?.url ?? '';
+          const reached = expect ? '\nreached: unknown; read the page to check' : '';
+          const content = `dispatched: unknown (the page navigated away before the receipt came back)\nreacted: yes (navigation)${reached}\nurl: ${url}`;
+          return { content, summary: 'Clicked (navigation)', touchedUrls: url ? [url] : [] };
+        }
+        const code = (error as { code?: unknown }).code;
+        const typed = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : '';
+        return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || 'Click failed', isError: true };
+      }
     }
   };
 
@@ -906,6 +995,6 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
   return {
     id: 'in_page',
-    handlers: [readPageHandler, runJsHandler, injectCssHandler, waitForHandler, screenshotHandler, networkLogHandler]
+    handlers: [readPageHandler, clickHandler, runJsHandler, injectCssHandler, waitForHandler, screenshotHandler, networkLogHandler]
   };
 }
