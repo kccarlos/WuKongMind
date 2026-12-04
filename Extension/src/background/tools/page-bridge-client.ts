@@ -301,6 +301,12 @@ export async function ensureNetworkHook(tabId: number, chromeApi?: ChromeToolsAp
   }
 }
 
+// When each tab last answered an action that may have drawn the target outline (shown for 800 ms, TARGET_OUTLINE_MS in
+// the page), with slack for a busy page that delays the outline's removal. Forgotten once a clear is sent.
+const OUTLINE_ACTIONS = new Set(['pageBridge.click', 'pageBridge.pressKey', 'pageBridge.hover']);
+const OUTLINE_WINDOW_MS = 5_000;
+const lastOutlineAction = new Map<number, number>();
+
 export async function sendPageBridgeMessage<T>(
   tabId: number,
   request: PageBridgeRequest,
@@ -342,6 +348,11 @@ export async function sendPageBridgeMessage<T>(
   }
 
   const response = rawResponse as PageBridgeResponse<T> | undefined;
+  // Stamped when the page answered, refused or not; a key pressed on the page itself (body or html) draws nothing.
+  const tag = (response as { data?: { tag?: unknown } } | undefined)?.data?.tag;
+  if (OUTLINE_ACTIONS.has(request.action) && !(request.action === 'pageBridge.pressKey' && (tag === 'body' || tag === 'html'))) {
+    lastOutlineAction.set(tabId, Date.now());
+  }
   if (!response || typeof response !== 'object') {
     throw new Error(`No response from page bridge for '${request.action}'.`);
   }
@@ -472,11 +483,22 @@ export async function setGoldEdge(tabId: number, on: boolean, chromeApi?: Chrome
   await sendGoldEdge(tabId, on, chromeApi);
 }
 
-export async function withGoldEdgeHidden<T>(
+// Hides what WukongMind draws in the page around a capture: the target outline, when an action may still show one
+// (any tab, the setting does not matter), is cleared and repainted first; the gold edge of a marked tab is hidden and
+// redrawn after.
+export async function withAgentMarksHidden<T>(
   tabId: number | undefined,
   chromeApi: ChromeToolsApi | undefined,
   capture: () => Promise<T> | undefined
 ): Promise<T | undefined> {
+  if (tabId !== undefined && Date.now() - (lastOutlineAction.get(tabId) ?? Number.NEGATIVE_INFINITY) < OUTLINE_WINDOW_MS) {
+    lastOutlineAction.delete(tabId);
+    try {
+      await sendPageBridgeMessage(tabId, { action: 'pageBridge.clearTargetOutline' }, chromeApi);
+    } catch {
+      // No content script (restricted page, closed tab): nothing was drawn there.
+    }
+  }
   if (tabId === undefined || !goldEdgeTabs.has(tabId)) {
     return capture();
   }
@@ -500,7 +522,7 @@ export async function captureTabVisibleImage(tabId: number, chromeApi?: ChromeTo
     if (!tab.active || isRestrictedBrowserUrl(tab.url)) {
       return null;
     }
-    const dataUrl = await withGoldEdgeHidden(tabId, api, () =>
+    const dataUrl = await withAgentMarksHidden(tabId, api, () =>
       api.tabs?.captureVisibleTab?.(tab.windowId, { format: 'jpeg', quality: 80 })
     );
     if (typeof dataUrl !== 'string' || !dataUrl.trim()) {
