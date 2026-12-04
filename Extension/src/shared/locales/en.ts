@@ -78,6 +78,7 @@ export const en = {
   'sidepanel.composer.label': 'Message to WukongMind',
   'sidepanel.composer.placeholder': 'Ask anything about this page…',
   'sidepanel.composer.send': 'Send',
+  'sidepanel.composer.hint': 'Enter to send · Shift+Enter for a new line',
   'sidepanel.composer.stop': 'Stop',
   'sidepanel.composer.mic': 'Voice',
   'sidepanel.composer.emptyHint': 'Type a question or pick a suggestion to begin.',

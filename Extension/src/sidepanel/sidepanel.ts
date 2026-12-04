@@ -102,6 +102,9 @@ interface PendingRepairInfo {
   readonly preRepairVersion: number;
 }
 
+/** The composer keyboard hint is shown until the user has sent this many messages. */
+const HINT_SEND_LIMIT = 3;
+
 interface TranscriptTurn {
   readonly kind: 'user' | 'task' | 'voice' | 'notice' | 'error';
   readonly id: string;
@@ -374,6 +377,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     );
 
     composer.setWorking(isWorking);
+    composer.setHintVisible((config?.flags.sentMessageCount ?? 0) < HINT_SEND_LIMIT);
     composer.setBlocked(isTermsBlocked(), isTermsBlocked() ? t('error.termsNotAccepted') : undefined);
     suggestionRow.setWorking(isWorking);
     pageCardEl.hidden = isWorking || turns.length > 0;
@@ -1045,6 +1049,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       }
 
       turns.push({ kind: 'user', id: `u-${Date.now()}`, text: trimmed });
+      if (config && config.flags.sentMessageCount < HINT_SEND_LIMIT) {
+        const sentMessageCount = config.flags.sentMessageCount + 1;
+        config = { ...config, flags: { ...config.flags, sentMessageCount } };
+        void sendSidePanelMessage('updateFlags', { sentMessageCount }, chromeApi);
+      }
       renderTranscript();
       syncRingAndComposer();
 
@@ -1385,7 +1394,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     },
     onMicClick: async () => {
       await handleMicClick();
-    }
+    },
+    getLastQuestion: () => turns.findLast(item => item.kind === 'user')?.text
   });
 
   const suggestionCallbacks = {

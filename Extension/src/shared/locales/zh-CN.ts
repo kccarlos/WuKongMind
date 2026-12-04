@@ -71,6 +71,7 @@ export const zhCN = {
   'sidepanel.composer.label': '发送给 WukongMind 的消息',
   'sidepanel.composer.placeholder': '询问关于当前页面的任何问题…',
   'sidepanel.composer.send': '发送',
+  'sidepanel.composer.hint': '回车发送 · Shift+回车换行',
   'sidepanel.composer.stop': '停止',
   'sidepanel.composer.mic': '语音',
   'sidepanel.composer.emptyHint': '输入问题或选择建议即可开始。',
