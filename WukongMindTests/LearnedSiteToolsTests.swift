@@ -150,6 +150,8 @@ final class LearnedSiteToolsTests: XCTestCase {
     func testFourPageContextLinesPrecedenceAndAppTextContainment() throws {
         let page = AgentPageMetadata(url: "https://example.org/thread/1", title: "Thread")
         let failDate = ISO8601DateFormatter().date(from: "2026-11-20T15:30:00Z")!
+        // Inside the retryAfterDays window, so the expected lines stay "wait" whatever today is.
+        let now = failDate.addingTimeInterval(86_400)
         let noToolCtx = BrowserAgentPrompt.pageContext(page: page, pageChanged: false, forum: nil, includesForumTools: true)
         XCTAssertTrue(noToolCtx.contains("\n- No reading tool for this site yet.\n"), noToolCtx)
 
@@ -169,7 +171,7 @@ final class LearnedSiteToolsTests: XCTestCase {
         failedState.setSlot(SiteSlotState(status: .failed, scriptID: "reader.appoff", failure: SiteSlotFailure(code: .noPosts, date: failDate, agentReason: "INJECTED_AGENT_REASON_DO_NOT_SHOW")), for: .readTopic)
         let failedCtx = BrowserAgentPrompt.pageContext(
             page: page, pageChanged: false, forum: nil, includesForumTools: true,
-            siteReading: SiteToolState.readingPromptState(state: failedState, scripts: [appDisabledScript])
+            siteReading: SiteToolState.readingPromptState(state: failedState, scripts: [appDisabledScript], now: now)
         )
         XCTAssertTrue(failedCtx.contains("- Learning to read this site failed on 2026-11-20 (the tool returned no posts). Don't try again unless the user asks; use `read_page`."), failedCtx)
         for forbidden in ["INJECTED_AGENT_REASON_DO_NOT_SHOW", "reader.appoff", "App Off", "EVIL_MATCH", "SECRET_URL", "SECRET_POST_START"] {
@@ -191,7 +193,7 @@ final class LearnedSiteToolsTests: XCTestCase {
 
         var failedAndLearned = learnedState
         failedAndLearned.setSlot(SiteSlotState(status: .failed, failure: SiteSlotFailure(code: .noPosts, date: failDate)), for: .listLatest)
-        let failedAndLearnedPrompt = SiteToolState.readingPromptState(state: failedAndLearned, scripts: [enabledScript])
+        let failedAndLearnedPrompt = SiteToolState.readingPromptState(state: failedAndLearned, scripts: [enabledScript], now: now)
         XCTAssertEqual(failedAndLearnedPrompt.entries, [
             .failed(date: failDate, code: .noPosts),
             .learned(slots: [.readTopic], listUntried: false, threadUntried: false)
@@ -203,7 +205,7 @@ final class LearnedSiteToolsTests: XCTestCase {
 
         var allThree = failedAndLearned
         allThree.setSlot(SiteSlotState(status: .failed, scriptID: "reader.off", failure: SiteSlotFailure(code: .threw, date: failDate)), for: .searchForum)
-        XCTAssertEqual(SiteToolState.readingPromptState(state: allThree, scripts: [enabledScript, userDisabledScript]).entries, [
+        XCTAssertEqual(SiteToolState.readingPromptState(state: allThree, scripts: [enabledScript, userDisabledScript], now: now).entries, [
             .turnedOff,
             .failed(date: failDate, code: .noPosts),
             .learned(slots: [.readTopic], listUntried: false, threadUntried: false)
