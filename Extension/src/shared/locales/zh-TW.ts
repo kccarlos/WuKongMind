@@ -178,6 +178,8 @@ export const zhTW = {
   'sidepanel.card.scriptFix': '讓代理修復',
   'sidepanel.card.scriptRollback': '復原更新',
   'sidepanel.card.cacheUsage': '快取讀取 {read} · 寫入 {write}',
+  'sidepanel.runTabs.group': '將分頁分組',
+  'sidepanel.runTabs.close': '關閉分頁',
 
   // Side Panel — ListenRow
   'sidepanel.listen.title': '正在朗讀',
