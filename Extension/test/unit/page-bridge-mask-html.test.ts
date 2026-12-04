@@ -578,7 +578,32 @@ describe('read_page masks sensitive form values', () => {
     const layouts: Record<string, [string, number]> = {
       twoInitials: [`<label>Initial 1</label>${pair}<label>Initial 2</label>${pair}`, 4],
       codeThenInitials: [`${labelled}<span>Initials</span>${text.repeat(3)}`, 3],
-      codeThenBackupCode: [`${labelled}<p>Or enter the backup code</p>${text.repeat(6)}`, 0]
+      codeThenBackupCode: [`${labelled}<p>Or enter the backup code</p>${text.repeat(6)}`, 0],
+      codeThenInitialSuffix: [`${labelled}<label>Initial</label>${text}<label>Suffix</label>${text}`, 2],
+      alternatingGaps: [[1, 2, 0, 3, 4, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      twoMissingInARow: [[1, 0, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      doubleLabels: [Array.from({ length: 6 }, (_, i) => `<label>Digit ${i + 1}</label><label>digit ${i + 1}</label>${text}`).join(''), 0],
+      farSeventhLabel: [`${labelled}${text.repeat(3)}<label>Digit 7</label>${text}`, 1],
+      twoCodesFourBoxesApart: [`${labelled}${text.repeat(4)}${labelled}`, 0],
+      missingLabel: [[1, 2, 3, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      missingLabelExtraBox: [[1, 2, 3, 0, 0, 5, 6].map(i => `${i ? `<label>Digit ${i}</label>` : ''}${text}`).join(''), 0],
+      forLabelFirst: [
+        `<label for="d1">Digit 1</label><input id="d1" type="text" maxlength="1">${Array.from({ length: 5 }, (_, i) => `<label>Digit ${i + 2}</label>${text}`).join('')}`,
+        0
+      ],
+      labelsAfterTrailingBox: [`${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}${text}`, 0],
+      labelsAfterBoxEachSide: [`${text}${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}${text}`, 0],
+      // The Suffix box sits right before the first per-box label, so it is masked with the code: splitting it off would
+      // leak a digit whenever the labels sit after their boxes (next case).
+      initialSuffixThenCode: [`<label>Initial</label>${text}<label>Suffix</label>${text}${labelled}`, 1],
+      initialSuffixThenCodeLabelsAfter: [
+        `${text}<label>Initial</label>${text}<label>Suffix</label>${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}`,
+        2
+      ],
+      codeAfterLabelsThenInitialSuffix: [
+        `${Array.from({ length: 6 }, (_, i) => `${text}<label>Digit ${i + 1}</label>`).join('')}<label>Initial</label>${text}<label>Suffix</label>${text}`,
+        2
+      ]
     };
     for (const [name, [layout, shown]] of Object.entries(layouts)) {
       document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
