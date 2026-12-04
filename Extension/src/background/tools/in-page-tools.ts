@@ -50,7 +50,7 @@ import {
   sendPageBridgeMessage,
   stripDataUrlPrefix,
   uint8ArrayToBase64,
-  withGoldEdgeHidden
+  withAgentMarksHidden
 } from './page-bridge-client';
 import { buildRunJsWrapper, isPageWorldCspError, RunJsBridge } from './run-js-bridge';
 
@@ -948,7 +948,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         if (!api?.tabs?.captureVisibleTab) {
           throw new Error('Browser screenshot capture API is unavailable.');
         }
-        const dataUrl = await withGoldEdgeHidden(ctx.tabId, api, () =>
+        const dataUrl = await withAgentMarksHidden(ctx.tabId, api, () =>
           api.tabs?.captureVisibleTab?.(tab.windowId, { format: 'jpeg', quality: 80 })
         );
         if (typeof dataUrl !== 'string' || !dataUrl.trim()) {

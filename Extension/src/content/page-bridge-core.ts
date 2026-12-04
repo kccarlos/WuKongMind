@@ -1,7 +1,14 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText, yourStepOf } from '../shared/tools/action-class';
+import {
+  isCheckoutCommitText,
+  isSensitiveFieldText,
+  isStrongPayOrConsentText,
+  isStrongPayText,
+  yourStepOf,
+  yourStepWords
+} from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -1652,7 +1659,14 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
   let changedDuringClick = true;
   const receipt = await watchReaction(el, doc, request.expect, () => {
-    const focused = dispatchPointerSequence(el, checked, String(request.target));
+    outlineTarget(el, doc);
+    let focused: Element | null;
+    try {
+      focused = dispatchPointerSequence(el, checked, String(request.target));
+    } catch (error) {
+      removeTargetOutline?.();
+      throw error;
+    }
     // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
     try {
       changedDuringClick = describeClickTarget(el) !== request.target;
@@ -1708,14 +1722,17 @@ async function watchReaction(
   };
   const reachedBefore = hasExpect && missing().length === 0;
   // Changes next to the target and new or removed elements count; text ticks and attribute changes elsewhere do not.
-  const counts = (r: MutationRecord): boolean =>
-    Boolean(el.parentNode?.contains(r.target)) || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
   let mutated = false;
   const note = (records: MutationRecord[]): boolean => {
+    let counted = false;
     for (const r of records) {
-      added.push(...r.addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
+      const nodes = pageNodes(r);
+      if (!nodes) continue;
+      const [addedNodes, removedNodes] = nodes;
+      added.push(...addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
+      counted ||= Boolean(el.parentNode?.contains(r.target)) || [...addedNodes, ...removedNodes].some(node => node.nodeType === 1);
     }
-    return records.some(counts);
+    return counted;
   };
   const observer = new MutationObserver(records => {
     mutated = note(records) || mutated;
@@ -1863,18 +1880,26 @@ function implicitSubmission(el: Element): { form: HTMLFormElement; submitter?: H
   return submitter ? { form, submitter } : { form };
 }
 
-// Controls a page's Enter handler may submit: the form's (form.elements includes those linked by form="id"), or
-// without a form those after the field in its container, at most 3 levels up and never into a header, nav or footer.
+// Controls a page's Enter handler may submit: the form's (form.elements includes those linked by form="id"), or without
+// a form those after the field in its container, at most 3 levels up and never into a landmark, aside or footer.
 const SUBMIT_SCOPE_CONTROLS = 'input, select, textarea, button, [role=button], [contenteditable]:not([contenteditable=false])';
 
 const SCOPE_ATTRS = ['type', 'name', 'id', 'autocomplete', 'aria-label', 'placeholder', 'formaction', 'value'];
 
-// A scope control as Your step needs it: security attributes first, then a short text; no styles, never all options.
+// A scope control as Your step needs it: security attributes and labels in full, button text without styles or scripts
+// (a long one as its head plus any Your step words in it), only the selected option, normalised like describeClickTarget.
 function describeScopeControl(c: Element): string {
+  const root = c.getRootNode() as Document | ShadowRoot;
   const attrs = SCOPE_ATTRS.map(name => c.getAttribute(name) ?? '');
-  const labels = Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? '');
-  const text = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? c.textContent : '');
-  return collapseSpaces([c.tagName.toLowerCase(), ...attrs, ...labels, (text ?? '').slice(0, 200)].join(' '));
+  const labelledBy = (c.getAttribute('aria-labelledby') ?? '').split(/\s+/).map(id => (id && root.getElementById?.(id)?.textContent) || '');
+  const labels = [...Array.from((c as HTMLInputElement).labels ?? [], label => label.textContent ?? ''), ...labelledBy];
+  const copy = c.querySelector('style, script') ? (c.cloneNode(true) as Element) : c;
+  for (const node of copy === c ? [] : Array.from(copy.querySelectorAll('style, script'))) node.remove();
+  const raw = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? copy.textContent : '');
+  const norm = (s: string): string => collapseSpaces(s.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, ''));
+  const text = norm(raw ?? '');
+  const short = text.length > 80 ? [text.slice(0, 80), ...yourStepWords(text)].join(' ') : text;
+  return norm([c.tagName.toLowerCase(), ...attrs, ...labels, short].join(' '));
 }
 
 /** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
@@ -1884,18 +1909,43 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
     return root ? el.tagName.toLowerCase() : describeClickTarget(el);
   }
   const form = (el as HTMLInputElement).form ?? el.closest('form');
+  // Without a form: only controls after the field, not in another section, article, main or dialog, nor on a fixed
+  // layer unless they pay (a cookie banner's "I agree" does not count; a mobile "Place order" bar does).
+  const relevant = (c: Element): boolean => {
+    const region = c.closest('section, article, main, [role=dialog], [role=alertdialog], [aria-modal=true]');
+    if ((region && !region.contains(el)) || !(el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      return false;
+    }
+    // An article's own footer or aside holds ads and related links: only checkout commit words count there.
+    const furniture = c.closest('article footer, article aside');
+    if (furniture && !furniture.contains(el)) {
+      return isCheckoutCommitText(describeScopeControl(c));
+    }
+    for (let n: Element | null = c; n && !n.contains(el); n = n.parentElement) {
+      if (getComputedStyleSafe(n, el.ownerDocument.defaultView)?.position === 'fixed') return isStrongPayText(describeScopeControl(c));
+    }
+    return true;
+  };
   let scope: Element[] = form ? [...Array.from(form.elements), ...Array.from(form.querySelectorAll(SUBMIT_SCOPE_CONTROLS))] : [];
-  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav, aside, footer'); up += 1) {
-    const after = Array.from(node.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(
-      c => el.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING
-    );
+  // A landmark or dialog holding the field is the last scope; the climb never enters body, header or nav.
+  const last = 'article, section, main, aside, footer, [role=dialog], [role=alertdialog], [aria-modal=true]';
+  for (let node = el.parentElement, up = 0; !form && node && up < 3 && !node.matches('body, header, nav'); up += 1) {
+    const after = Array.from(node.querySelectorAll(SUBMIT_SCOPE_CONTROLS)).filter(relevant);
     scope = after.some(c => c.matches('button, [role=button], input[type=submit]')) ? after : scope;
-    node = scope.length ? null : node.parentElement;
+    node = scope.length || node.matches(last) ? null : node.parentElement;
   }
+  // Without a form a page's own Enter handler may pay: strong payment or consent buttons up to 6 levels up count too.
+  let wide: Element | null = null;
+  for (let node = el.parentElement, up = 0; !form && node && up < 6 && !node.matches('body, header, nav'); up += 1) {
+    [wide, node] = [node, node.matches(last) ? null : node.parentElement];
+  }
+  const buttons = Array.from(wide?.querySelectorAll('button, [role=button], input[type=submit]') ?? []);
+  const far = buttons.filter(b => !b.closest('header, nav') && !scope.includes(b) && relevant(b));
   const submitter = implicitSubmission(el)?.submitter;
   const others = [...new Set(scope)].filter(c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS));
   const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
-  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl)].join(' ');
+  const farText = far.map(describeScopeControl).filter(isStrongPayOrConsentText);
+  const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl), ...farText].join(' ');
   if (text.length > CLICK_TEXT_LIMIT) {
     throw new PageBridgeError('NOT_TARGET', 'Key press not sent: the form is too long to check (over 64 KB). Nothing was pressed.');
   }
@@ -1923,6 +1973,9 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
   // Judged before keydown; submitted only if keydown left the same form and submitter (Ctrl/Meta+Enter included).
   const planned = submit ? implicitSubmission(el) : null;
+  if (el !== doc.body && el !== doc.documentElement) {
+    outlineTarget(el, doc);
+  }
   const proceed = el.dispatchEvent(new KeyboardEvent('keydown', init));
   const events = ['keydown', ...(proceed && printable ? ['keypress'] : []), 'keyup'];
   if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
@@ -1964,12 +2017,12 @@ function watchTyping(doc: Document) {
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
   let mutated = false;
-  const observer = new MutationObserver(() => {
-    mutated = true;
+  const observer = new MutationObserver(records => {
+    mutated = mutated || records.some(r => pageNodes(r) !== null);
   });
   observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
   const reacted = (focused: Element | null): TypeResult['reacted'] => {
-    mutated = mutated || observer.takeRecords().length > 0;
+    mutated = mutated || observer.takeRecords().some(r => pageNodes(r) !== null);
     return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
   };
   // Waits up to half a second for a reaction, then stops watching.
@@ -2009,6 +2062,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     );
   }
   const watch = watchTyping(doc);
+  outlineTarget(el, doc);
   (el as HTMLElement).focus?.({ preventScroll: true });
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
@@ -2172,6 +2226,7 @@ export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: 
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   const chain: Element[] = [];
   for (let node: Element | null = el; node; node = node.parentElement) chain.unshift(node);
+  outlineTarget(el, doc);
   el.dispatchEvent(new Pointer('pointerover', pointer));
   for (const node of chain) node.dispatchEvent(new Pointer('pointerenter', { ...pointer, bubbles: false, cancelable: false }));
   el.dispatchEvent(new MouseEvent('mouseover', init));
@@ -2803,6 +2858,13 @@ export function extractPageFacts(doc: Document = document, keys: PageFactKeys = 
 
 const GOLD_EDGE_ATTR = 'data-wukong-gold-edge';
 
+/** The design-system --gold token (src/shared/design/tokens.css), light and dark. */
+export const GOLD_TOKEN = Object.freeze({ light: '#b07f0c', dark: '#e0b040' });
+
+function goldFor(view: Window | null): string {
+  return view?.matchMedia?.('(prefers-color-scheme: dark)').matches === true ? GOLD_TOKEN.dark : GOLD_TOKEN.light;
+}
+
 // 2px gold inset border that marks the tab the agent works on. All styles are inline and !important so page CSS cannot
 // restyle or hide it. Colour is the design-system gold token (src/shared/design/tokens.css: --gold light, dark variant).
 export function setGoldEdge(visible: boolean, doc: Document = document): void {
@@ -2810,7 +2872,6 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
   if (!visible || !doc.documentElement) {
     return;
   }
-  const dark = doc.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches === true;
   const edge = doc.createElement('div');
   edge.setAttribute(GOLD_EDGE_ATTR, '');
   edge.setAttribute('aria-hidden', 'true');
@@ -2819,7 +2880,7 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
     position: 'fixed',
     inset: '0',
     'box-sizing': 'border-box',
-    border: `2px solid ${dark ? '#e0b040' : '#b07f0c'}`,
+    border: `2px solid ${goldFor(doc.defaultView)}`,
     'pointer-events': 'none',
     'z-index': '2147483647',
     display: 'block'
@@ -2828,6 +2889,79 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
     edge.style.setProperty(name, value, 'important');
   }
   doc.documentElement.appendChild(edge);
+}
+
+export const TARGET_OUTLINE_MS = 800;
+const TARGET_OUTLINE_FADE_MS = 150;
+let removeTargetOutline: (() => void) | undefined;
+// Hosts WukongMind draws in the page, which the reaction check ignores.
+const AGENT_MARKS = new WeakSet<Node>();
+
+// A mutation record's added and removed nodes without the target outline WukongMind draws and removes on <html>;
+// null when the record changed nothing else, so the outline never counts as the page reacting.
+function pageNodes(r: MutationRecord): [Node[], Node[]] | null {
+  const page = (nodes: NodeList): Node[] => [...nodes].filter(node => !AGENT_MARKS.has(node));
+  const nodes: [Node[], Node[]] = [page(r.addedNodes), page(r.removedNodes)];
+  return r.type === 'childList' && nodes[0].length + nodes[1].length === 0 ? null : nodes;
+}
+
+// Shown just before an action is sent, once its checks passed (design-chrome-extension.md: show the target before
+// acting). Click-through and never focused, so it cannot change what the action reaches; it is only a cue and never
+// changes the action's result.
+function outlineTarget(el: Element, doc: Document): void {
+  try {
+    showTargetOutline(el.getBoundingClientRect(), doc);
+  } catch {
+    // No outline.
+  }
+}
+
+// A brief gold outline around the element the agent just acted on. The host is inert, aria-hidden and styled inline with
+// !important; the outline itself sits in a closed shadow root, so page CSS and scripts can neither restyle nor read it,
+// and the target is never touched. A 1px hairline that fades in once (still under Reduce Motion); removed after
+// TARGET_OUTLINE_MS, on navigation, or before any screenshot (pageBridge.clearTargetOutline). Colour: GOLD_TOKEN.
+export function showTargetOutline(rect: Pick<DOMRectReadOnly, 'left' | 'top' | 'width' | 'height'>, doc: Document = document): void {
+  removeTargetOutline?.();
+  const view = doc.defaultView;
+  if (!view || !doc.documentElement) {
+    return;
+  }
+  const gold = goldFor(view);
+  const host = doc.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.setAttribute('inert', '');
+  const styles: Record<string, string> = {
+    all: 'initial',
+    position: 'fixed',
+    left: `${rect.left - 2}px`,
+    top: `${rect.top - 2}px`,
+    width: `${rect.width + 4}px`,
+    height: `${rect.height + 4}px`,
+    'pointer-events': 'none',
+    'z-index': '2147483647',
+    display: 'block'
+  };
+  for (const [name, value] of Object.entries(styles)) {
+    host.style.setProperty(name, value, 'important');
+  }
+  const box = doc.createElement('div');
+  box.style.cssText = `box-sizing: border-box; width: 100%; height: 100%; border: 1px solid ${gold}; border-radius: 4px;`;
+  host.attachShadow({ mode: 'closed' }).appendChild(box);
+  AGENT_MARKS.add(host);
+  doc.documentElement.appendChild(host);
+  if (view.matchMedia?.('(prefers-reduced-motion: reduce)').matches !== true) {
+    // One fade-in, opacity only and within the 250 ms motion rule (docs/wukongmind/design-motion.md).
+    box.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: TARGET_OUTLINE_FADE_MS, easing: 'ease-out' });
+  }
+  const timer = setTimeout(() => remove(), TARGET_OUTLINE_MS);
+  const remove = (): void => {
+    clearTimeout(timer);
+    view.removeEventListener('pagehide', remove);
+    host.remove();
+    if (removeTargetOutline === remove) removeTargetOutline = undefined;
+  };
+  view.addEventListener('pagehide', remove);
+  removeTargetOutline = remove;
 }
 
 const CITATION_HIGHLIGHT = 'wukong-citation';
@@ -2966,7 +3100,7 @@ function pickElement(doc: Document): Promise<PickedElement> {
     box.setAttribute(PICKER_ATTR, '');
     box.setAttribute('aria-hidden', 'true');
     const dark = view.matchMedia?.('(prefers-color-scheme: dark)').matches === true;
-    const gold = dark ? '#e0b040' : '#b07f0c';
+    const gold = goldFor(view);
     const tag = doc.createElement('span');
     const styles: Record<string, string> = {
       all: 'initial',
@@ -3061,6 +3195,13 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   'pageBridge.networkLog': (payload, doc): { entries: NetworkLogEntry[]; available: boolean } =>
     queryNetworkLogFromBridge(doc, (payload as NetworkLogQuery | undefined) ?? {}),
   'pageBridge.clearNetworkLog': (_payload, doc) => clearNetworkLogViaBridge(doc),
+  'pageBridge.clearTargetOutline': async (_payload, doc) => {
+    const drawn = removeTargetOutline !== undefined;
+    removeTargetOutline?.();
+    // One frame, so the screenshot taken next is of a repainted page.
+    if (drawn) await nextFrame(doc.defaultView);
+    return { cleared: drawn };
+  },
   'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc),
   'pageBridge.pickElement': (payload, doc) => {
     if ((payload as { cancel?: unknown } | undefined)?.cancel === true) {

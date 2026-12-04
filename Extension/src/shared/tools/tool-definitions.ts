@@ -290,7 +290,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'run_js',
     description:
-      "Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval CSP, invisible to page scripts; its own fetch/XHR reach only the page's own origin, so use await wukong.fetch(url) for other sites). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
+      "Fallback: use only for what no action tool (click, type, press_key, hover) can do, such as reading computed data, bulk extraction or calling a page API. Execute JavaScript in the current page via an async function body (top-level await, return a value). Defaults to 'isolated' world (full DOM access, exempt from page eval CSP, invisible to page scripts; its own fetch/XHR reach only the page's own origin, so use await wukong.fetch(url) for other sites). Set environment='page' only when you specifically need page JS globals. Supports await wukong.files.write(path, text), await wukong.files.append(path, text), and await wukong.fetch(url).",
     parameters: [
       {
         name: 'code',
@@ -368,7 +368,7 @@ const BASE_M3_DEFINITIONS: readonly ToolDefinition[] = deepFreeze([
   buildToolDefinition({
     name: 'hover',
     description:
-      "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. Read the page again to see what opened.",
+      "Move the pointer onto an element by its ref from read_page mode 'interactive', after the same checks as click, to open hover menus or tooltips. CSS-only :hover styles do not respond. The receipt says whether the pointer events were dispatched; read the page again to see what opened.",
     parameters: [REF_PARAMETER],
     required: ['ref']
   }),
