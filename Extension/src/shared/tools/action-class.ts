@@ -55,18 +55,22 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
   ['code', /one-time-code|\botp\b|verification[-_ ]?code|\b(2fa|totp)\b|验证码|驗證碼/i],
   ['payment', /\bcc-(number|csc|exp|name|type)|card-?number|\b(cvc|cvv)\b/i]
 ];
-// Words in a field's name, id, autocomplete or labels (normalised: lower case, camelCase split, `_ - space` as one space)
-// whose filled-in value must never reach the model.
+// Words in a field's name, id, autocomplete or labels (normalised: NFKC, lower case, camelCase split, dashes, `_` and
+// spaces as one space, soft hyphens and zero-width characters dropped) whose filled-in value must never reach the model.
 const SENSITIVE_FIELD_WORDS =
-  '(card|cc) ?(num(ber)?|no)|cc [a-z]+|cvv\\d?|cvc|csc|security ?code|expir\\w*|exp ?date|otp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd)?|pwd|pw|ssn|social|iban|account';
-const SENSITIVE_FIELD = new RegExp(`\\b(${SENSITIVE_FIELD_WORDS})\\b|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號`);
+  '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|iban|account';
+const SENSITIVE_FIELD = new RegExp(
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
+);
 
 export function isSensitiveFieldText(text: string): boolean {
   return SENSITIVE_FIELD.test(
     text
+      .normalize('NFKC')
+      .replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '')
       .replace(/([a-z\d])([A-Z])/g, '$1 $2')
       .toLowerCase()
-      .replace(/[_\s-]+/g, ' ')
+      .replace(/[_\s\p{Pd}]+/gu, ' ')
   );
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
