@@ -51,6 +51,7 @@ import type { WatchedTopic } from '@/shared/types/sites';
 import type { SiteInspectorSnapshot, ToolTrialResult } from '@/shared/types/webmcp';
 import { installBuiltinSummarizerBridge } from './builtin-summarizer-bridge';
 import { createComposer } from './components/Composer';
+import { mountComposerSeals } from './components/ComposerSeals';
 import { isAgentConfigAvailable, mountGoldRing } from './components/GoldRing';
 import { createIcon } from './components/icons';
 import { mountListenRow } from './components/ListenRow';
@@ -384,6 +385,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     );
 
     composer.setWorking(isWorking);
+    composerSeals.setConfig(config);
     composer.setHintVisible((config?.flags.sentMessageCount ?? 0) < HINT_SEND_LIMIT);
     composer.setBlocked(isTermsBlocked(), isTermsBlocked() ? t('error.termsNotAccepted') : undefined);
     suggestionRow.setWorking(isWorking);
@@ -1114,6 +1116,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           ...(activeConversationId ? { conversationId: activeConversationId } : {}),
           ...(tabId !== undefined ? { tabId } : {}),
           ...(pageContext ? { pageContext } : {}),
+          ...(composerSeals.usesSelection() ? { scope: 'selection' } : {}),
           ...(voiceContextLines.length > 0 ? { voiceContextLines } : {}),
           ...(repairTargetPayload ? { repairTarget: repairTargetPayload } : {})
         },
@@ -1409,6 +1412,28 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     getLastQuestion: () => turns.findLast(item => item.kind === 'user')?.text
   });
 
+  // Model seal: switch the agent model through the same config path Settings uses.
+  const composerSeals = mountComposerSeals(composer.seals, {
+    onPickModel: model => {
+      void (async () => {
+        const res = await sendSidePanelMessage<PublicConfigSnapshot>('updateSyncConfig', { roles: { agent: model } }, chromeApi);
+        if (res.success && res.data) {
+          config = res.data;
+          renderNotices();
+          syncRingAndComposer();
+        }
+      })();
+    },
+    onOpenModels: () => openEmbeddedSettings('models')
+  });
+  // Scope seal: the page's selection, read again when the user comes back to the composer.
+  const refreshSelection = async (): Promise<void> => {
+    const tabId = await getTabId();
+    const res = await sendSidePanelMessage<{ words: number }>('getPageSelection', tabId !== undefined ? { tabId } : {}, chromeApi);
+    composerSeals.setSelectionWords(res.success ? (res.data?.words ?? 0) : 0);
+  };
+  composer.input.addEventListener('focus', () => void refreshSelection(), { signal: abortController.signal });
+
   const suggestionCallbacks = {
     onFillComposer: (text: string) => {
       composer.setValue(text, { focus: true });
@@ -1622,51 +1647,6 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     });
     frag.appendChild(newConvoBtn);
 
-    // Quick model switcher (favorites + Models…)
-    if (config) {
-      const favorites = config.roles.favorites ?? [];
-      if (favorites.length > 0) {
-        const modelLabel = doc.createElement('p');
-        modelLabel.className = 'wk-type-caption wk-muted';
-        modelLabel.textContent = t('sidepanel.modelSwitcher');
-        frag.appendChild(modelLabel);
-
-        for (const fav of favorites.slice(0, 6)) {
-          const favBtn = doc.createElement('button');
-          favBtn.type = 'button';
-          favBtn.className = 'wk-btn wk-btn-secondary wk-btn-compact';
-          const isCurrent = config.roles.agent?.providerId === fav.providerId && config.roles.agent?.modelId === fav.modelId;
-          favBtn.textContent = isCurrent ? `✓ ${fav.modelId}` : fav.modelId;
-          favBtn.addEventListener('click', () => {
-            closeOverflowMenu();
-            void (async () => {
-              const res = await sendSidePanelMessage<PublicConfigSnapshot>(
-                'updateSyncConfig',
-                { roles: { agent: { providerId: fav.providerId, modelId: fav.modelId } } },
-                chromeApi
-              );
-              if (res.success && res.data) {
-                config = res.data;
-                renderNotices();
-                syncRingAndComposer();
-              }
-            })();
-          });
-          frag.appendChild(favBtn);
-        }
-      }
-
-      const modelsBtn = doc.createElement('button');
-      modelsBtn.type = 'button';
-      modelsBtn.className = 'wk-btn wk-btn-quiet wk-btn-compact';
-      modelsBtn.textContent = t('sidepanel.modelsEllipsis');
-      modelsBtn.addEventListener('click', () => {
-        closeOverflowMenu();
-        openEmbeddedSettings('models');
-      });
-      frag.appendChild(modelsBtn);
-    }
-
     // Developer Mode ONLY buttons (MUST NOT exist in DOM when developerMode === false!)
     if (isDevMode()) {
       const wireBtn = doc.createElement('button');
@@ -1857,6 +1837,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       hasHostAccess = true;
     }
 
+    void refreshSelection();
     suggestionRow.update(pageContext, allScripts);
     pageCard.update(pageContext, allScripts);
     renderPageHeader();
@@ -2229,6 +2210,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       signal: abortController.signal,
       onLocaleChange: () => {
         composer.updateLabels();
+        composerSeals.render();
         voiceOverlay.updateLabels();
         listenRow.updateLabels();
         undoToast.updateLabels();

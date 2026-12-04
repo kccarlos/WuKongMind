@@ -643,6 +643,7 @@
   /* Composer form & ring action buttons */
   .wk-composer-form {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--space-1);
     padding: var(--space-1);
@@ -701,6 +702,53 @@
   .wk-composer-mic-btn {
     background-color: transparent;
     border-radius: var(--radius-full);
+  }
+
+  /* Scope and model seals: one row under the input, inside the composer box. */
+  .wk-composer-seals {
+    flex-basis: 100%;
+    display: flex;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .wk-composer-seal {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+
+  .wk-composer-seal:disabled {
+    cursor: default;
+  }
+
+  .wk-composer-seal[hidden] {
+    display: none;
+  }
+
+  .wk-composer-seal svg {
+    flex-shrink: 0;
+    rotate: 90deg;
+  }
+
+  [data-testid="composer-model-seal"] {
+    anchor-name: --wk-model-seal;
+  }
+
+  .wk-model-popover {
+    position-anchor: --wk-model-seal;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-inline;
+    margin-block-end: var(--space-1);
+    inline-size: max-content;
+    max-inline-size: calc(100vw - 24px);
+  }
+
+  .wk-model-popover:popover-open {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
   }
 
   .wk-composer-send-btn[hidden],

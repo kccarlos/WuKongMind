@@ -74,6 +74,8 @@ export const zhTW = {
   'sidepanel.composer.hint': 'Enter 傳送 · Shift+Enter 換行',
   'sidepanel.composer.stop': '停止',
   'sidepanel.composer.mic': '語音',
+  'sidepanel.composer.scopeSelection.other': '選取內容（{count} 個詞）',
+  'sidepanel.composer.scopeTitle': '請求針對的內容。在頁面上選取文字即可針對它提問。',
   'sidepanel.composer.emptyHint': '輸入問題或點選建議即可開始。',
   'sidepanel.composer.termsBanner': '向 WukongMind 提問前，請先同意使用條款第 1 版。',
   'sidepanel.composer.termsAction': '同意使用條款',
