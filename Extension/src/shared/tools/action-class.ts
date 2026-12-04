@@ -10,6 +10,8 @@ export type ToolActionClass = 'read' | 'write';
 export interface ToolActionContext {
   /** URL of the page the task works on; '' when unknown. */
   readonly pageUrl: string;
+  /** True when the task has read content from another site or tab than the page: later sends may carry it out. */
+  readonly readBeyondPage?: boolean;
 }
 
 const READ_TOOLS = new Set([
@@ -19,9 +21,7 @@ const READ_TOOLS = new Set([
   'wait_for',
   // Local styling the user can undo by reloading; nothing leaves the browser.
   'inject_css',
-  'navigate',
   'reload_page',
-  'tabs',
   // Asks on its own every time, in both modes.
   'cookies_get',
   // The agent's own workspace inside the extension, not the user's sites.
@@ -52,7 +52,16 @@ const WRITE_APIS = [
   /(?<!wukong\.)\bfetch\s*\(/,
   /\b(XMLHttpRequest|sendBeacon|WebSocket|DataTransfer)\b/,
   /document\.cookie\s*=(?!=)/,
-  /\.setItem\s*\(/
+  /\.setItem\s*\(/,
+  // Clicks, typed values, synthetic events, navigation and new requests (images, links, windows) change the page or
+  // send data away.
+  /\.click\s*\(/,
+  /\.value\s*=(?!=)/,
+  /\bdispatchEvent\b/,
+  /\blocation\s*=(?!=)/,
+  /\blocation\.(href\s*=(?!=)|assign\s*\(|replace\s*\()/,
+  /\bopen\s*\(/,
+  /\.(src|href)\s*=(?!=)/
 ];
 
 function sameSite(a: string, b: string): boolean {
@@ -70,10 +79,12 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
   const method = typeof args.method === 'string' ? args.method.trim().toUpperCase() || 'GET' : 'GET';
   const headers = args.headers !== null && typeof args.headers === 'object' ? Object.keys(args.headers) : [];
   const sendsCookies = args.send_cookies === true || headers.some(name => name.toLowerCase() === 'cookie');
+  const overridesMethod = headers.some(name => /^x-(http-)?method/i.test(name));
   const url = typeof args.url === 'string' ? args.url : '';
-  const isRead = (method === 'GET' || method === 'HEAD') && args.body === undefined && !sendsCookies;
-  // A GET to another site can carry page data in its URL, so only same-site reads go ahead unasked.
-  return isRead && sameSite(url, context.pageUrl) ? 'read' : 'write';
+  const isRead = (method === 'GET' || method === 'HEAD') && args.body === undefined && !sendsCookies && !overridesMethod;
+  // A GET can carry data in its URL (and a same-site open redirect can pass it on), so it goes ahead unasked only to the
+  // page's own site and only while the task has read nothing beyond the page.
+  return isRead && !context.readBeyondPage && sameSite(url, context.pageUrl) ? 'read' : 'write';
 }
 
 function classifyCode(code: unknown): ToolActionClass {
@@ -95,6 +106,14 @@ export function classifyToolAction(toolName: string, args: Record<string, unknow
   }
   if (toolName === 'run_js') {
     return classifyCode(args.code);
+  }
+  if (toolName === 'navigate' || toolName === 'tabs') {
+    if (args.action === 'close') {
+      return 'write';
+    }
+    // Leaving the site after reading another tab or site can carry what was read out in the URL.
+    const url = typeof args.url === 'string' ? args.url : '';
+    return url && context.readBeyondPage && !sameSite(url, context.pageUrl) ? 'write' : 'read';
   }
   // script_save, script_update, script_delete, notify, page_tool_call (page claims are unverified), unknown tools.
   return 'write';

@@ -578,7 +578,10 @@ export class ToolRegistry {
 
     const writeDecision = decideToolAction(
       call.name,
-      classifyToolAction(call.name, validation.value, { pageUrl: ctx.pageContext.url }),
+      classifyToolAction(call.name, validation.value, {
+        pageUrl: ctx.pageContext.url,
+        readBeyondPage: ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: ctx.pageContext.url }) === true
+      }),
       ctx.limits
     );
     if (writeDecision === 'ask' && !handler.ownsWriteConfirmation) {

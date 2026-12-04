@@ -89,7 +89,10 @@ test.describe('F12 — Outside-Page & Workspace Tools (navigate, reload_page, ta
       });
       suite.ai.enqueueTurn({ textChunks: ['Completed tabs open, list, read, switch, and close lifecycle.'] });
 
-      await askAndWaitForDone(sp, 'Manage open tabs');
+      // Ask mode: closing a tab is a write, so it asks first.
+      await askInSidePanel(sp, 'Manage open tabs');
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       const req2 = suite.ai.requests[1]?.body ?? '';
       expect(req2).toContain('/article');

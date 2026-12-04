@@ -92,7 +92,9 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
         toolCalls: [{ id: 'tc-f12-close-active', name: 'tabs', arguments: { action: 'close', tab_id: tabA.tabId } }]
       });
       suite.ai.enqueueTurn({ textChunks: ['Cannot close the active run tab.'] });
-      await askAndWaitForDone(sp, 'Close active tab A');
+      await askInSidePanel(sp, 'Close active tab A');
+      await approveConfirmationCard(sp); // Ask mode: closing a tab is a write; the refusal comes after approval.
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       const activeCloseMsg = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-f12-close-active');
       expect(activeCloseMsg).toBeDefined();
@@ -105,7 +107,9 @@ test.describe('F12 — Boundary & Security: Outside-Page & Workspace Tools', () 
         toolCalls: [{ id: 'tc-f12-close-last', name: 'tabs', arguments: { action: 'close', tab_id: tabA.tabId } }]
       });
       suite.ai.enqueueTurn({ textChunks: ['Cannot close the last remaining tab.'] });
-      await askAndWaitForDone(sp, 'Close the last remaining tab');
+      await askInSidePanel(sp, 'Close the last remaining tab');
+      await approveConfirmationCard(sp); // Ask mode: closing a tab is a write; the refusal comes after approval.
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       const lastCloseMsg = getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-f12-close-last');
       expect(lastCloseMsg).toBeDefined();

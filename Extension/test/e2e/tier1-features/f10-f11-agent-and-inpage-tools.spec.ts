@@ -3,6 +3,7 @@ import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
 import {
   askAndWaitForDone,
+  approveConfirmationCard,
   askInSidePanel,
   assertNoHarnessErrors,
   getToolMessagesFromRequest,
@@ -425,7 +426,10 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       });
       suite.ai.enqueueTurn({ textChunks: ['Delayed element appeared and wait completed.'] });
 
-      await askAndWaitForDone(sp, 'Trigger delayed DOM and wait for #delayed-ready');
+      // Ask mode: a click is a write (design section B), so the run_js card comes first.
+      await askInSidePanel(sp, 'Trigger delayed DOM and wait for #delayed-ready');
+      await approveConfirmationCard(sp);
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
 
       await expect(tab.page.locator('#delayed-ready')).toBeVisible();
       await expect(tab.page.locator('#delayed-ready')).toHaveText('Ready');

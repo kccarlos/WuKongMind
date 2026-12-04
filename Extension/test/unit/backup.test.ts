@@ -876,4 +876,30 @@ describe('JSON Backup export & import', () => {
     expect(validateBackupPayload(pollutedAlias).valid).toBe(true);
     expect(({} as Record<string, unknown>).pollutedAlias).toBeUndefined();
   });
+
+  it('imports a legacy safety section (Confirm before writes) as a mode in replace and merge, without the old key', async () => {
+    const legacy = (safety: Record<string, unknown>) => ({
+      schemaVersion: BACKUP_SCHEMA_VERSION,
+      exportedAt: '2026-12-01T00:00:00Z',
+      sync: { wk_sync_safety: safety },
+      stores: {}
+    });
+    const deps = { configStore: target.configStore, db: target.db };
+
+    await importBackup(deps, legacy({ agentConfirmBeforeWrites: false, browserAgentMaxSteps: 41 }), { mode: 'replace' });
+    let loaded = await target.configStore.loadConfig();
+    expect(loaded.safety).toMatchObject({ agentMode: 'auto', browserAgentMaxSteps: 41 });
+    expect(loaded.safety).not.toHaveProperty('agentConfirmBeforeWrites');
+
+    await importBackup(deps, legacy({ agentConfirmBeforeWrites: true }), { mode: 'merge' });
+    loaded = await target.configStore.loadConfig();
+    expect(loaded.safety.agentMode).toBe('ask');
+    expect(loaded.safety).not.toHaveProperty('agentConfirmBeforeWrites');
+
+    await importBackup(deps, legacy({ agentConfirmBeforeWrites: false }), { mode: 'merge' });
+    expect((await target.configStore.loadConfig()).safety.agentMode).toBe('auto');
+
+    await importBackup(deps, legacy({ agentMode: 'AUTO', agentConfirmBeforeWrites: false }), { mode: 'replace' });
+    expect((await target.configStore.loadConfig()).safety.agentMode).toBe('ask');
+  });
 });
