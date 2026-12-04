@@ -137,6 +137,7 @@ export const zhTW = {
   'sidepanel.tool.verb.inject_css': '已更新頁面樣式',
   'sidepanel.tool.verb.wait_for': '已等待頁面就緒',
   'sidepanel.tool.verb.click': '已點擊頁面',
+  'sidepanel.tool.verb.type': '已在頁面輸入',
   'sidepanel.tool.verb.press_key': '已在頁面按鍵',
   'sidepanel.tool.verb.hover': '已懸停頁面元素',
   'sidepanel.tool.verb.screenshot': '已擷取頁面畫面',
@@ -259,6 +260,7 @@ export const zhTW = {
   'confirm.kind.your_step_payment': '輪到你了：請在網頁上完成付款，然後按「繼續」。',
   'confirm.kind.your_step_permission': '輪到你了：請在網頁上授予權限，然後按「繼續」。',
   'confirm.kind.your_step_prompt': '輪到你了：請在網頁上回答頁面的提示，然後按「繼續」。',
+  'confirm.kind.your_step_private': '輪到你了：請在網頁上填寫這項私密資料，然後按「繼續」。',
 
   // ScriptReviewSheet
   'scriptReview.titleNew': '新增前檢閱腳本',

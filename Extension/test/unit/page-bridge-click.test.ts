@@ -79,11 +79,14 @@ describe('click on a ref', () => {
     document.body.replaceChildren();
     resetPageBridgeState(document);
     history.replaceState(null, '', '/start');
+    // Chrome gives content scripts chrome.dom.openOrClosedShadowRoot; happy-dom only knows open roots.
+    vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot } });
   });
 
   afterEach(() => {
     resetPageBridgeState(document);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('sends pointerdown, mousedown, pointerup, mouseup and click at the centre to the judged element itself, once', async () => {
@@ -111,7 +114,7 @@ describe('click on a ref', () => {
       expect(event.button).toBe(0);
     }
     expect(seen.map(e => e.event.buttons)).toEqual([1, 1, 0, 0, 0]);
-    expect((res as { data: Record<string, unknown> }).data).toEqual({ url: expect.stringContaining('/start') });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'dom', url: expect.stringContaining('/start') });
   });
 
   it('never lets an unjudged element at the centre take the click (a transparent submit button inside a div)', async () => {
@@ -195,6 +198,74 @@ describe('click on a ref', () => {
     button.removeAttribute('formaction');
     button.setAttribute('form', 'pay');
     expect(await click(prepared)).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+  });
+
+  it('reports reacted: none when the page does not change, and focus when focus moves', async () => {
+    document.body.innerHTML = '<button id="idle">Idle</button><button id="focuser">Focus</button><input id="field">';
+    const idle = document.getElementById('idle') as HTMLElement;
+    const focuser = document.getElementById('focuser') as HTMLElement;
+    const first = await prepare('Idle');
+    setBox(idle, BOX);
+    hitTest(() => idle);
+    const quiet = await click(first);
+    expect((quiet as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'none' });
+
+    const second = await prepare('Focus');
+    setBox(focuser, BOX);
+    hitTest(() => focuser);
+    focuser.addEventListener('click', () => (document.getElementById('field') as HTMLInputElement).focus());
+    const focused = await click(second);
+    expect((focused as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'focus' });
+  });
+
+  it('ignores text ticks elsewhere on the page when judging whether the page reacted', async () => {
+    document.body.innerHTML = '<header><span id="clock">0</span></header><main><div><button id="b">Idle</button></div></main>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Idle');
+    setBox(button, BOX);
+    hitTest(() => button);
+    const clock = document.getElementById('clock') as HTMLElement;
+    const timer = setInterval(() => {
+      clock.textContent = String(Number(clock.textContent) + 1);
+    }, 10);
+    try {
+      expect((await click(prepared)) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'none' } });
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
+  it('waits for a reaction even when expect already holds', async () => {
+    document.body.innerHTML = '<p>Saved</p><button id="b">Save</button><div id="out"></div>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Save');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', () => {
+      setTimeout(() => document.getElementById('out')?.appendChild(document.createElement('p')), 100);
+    });
+    const res = await click({ ...prepared, expect: { text_appears: 'Saved' } });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'dom', reached: true, reachedBefore: true });
+  });
+
+  it('sees changes inside open shadow roots, and ignores attribute changes far from the target', async () => {
+    document.body.innerHTML = '<header id="far"></header><main><div><button id="b">Go</button></div></main><x-panel id="host"></x-panel>';
+    const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('>Go');
+    setBox(button, BOX);
+    hitTest(() => button);
+    let mode = 'attr';
+    button.addEventListener('click', () => {
+      if (mode === 'attr') {
+        document.getElementById('far')?.setAttribute('data-tick', String(Date.now()));
+      } else {
+        shadow.appendChild(document.createElement('p'));
+      }
+    });
+    expect((await click(prepared)) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'none' } });
+    mode = 'shadow';
+    expect((await click(await prepare('>Go'))) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'dom' } });
   });
 
   it('fails closed with STALE_REF for a node detached after the read, and with a scope from another document', async () => {
@@ -370,6 +441,176 @@ describe('click on a ref', () => {
     }
   });
 
+  it('fails closed without chrome.dom: an unslotted child of an element that can host a shadow root is refused', async () => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '<x-widget><span tabindex="0" id="t">Extra</span></x-widget>';
+    const res = await clickById('t');
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+  });
+
+  it('leaves out text drawn too small to see (under 1 px²) when the page has layout', async () => {
+    document.body.innerHTML = '<button id="t">P<span id="tiny">x</span>ay now</button>';
+    const read = readPage({ mode: 'interactive' }, document);
+    const ref = refOf(read.content, 'id="t"');
+    vi.spyOn(document.body, 'getBoundingClientRect').mockReturnValue({ width: 800, height: 600 } as DOMRect);
+    setBox(document.getElementById('t') as HTMLElement, BOX);
+    const tiny = document.getElementById('tiny') as HTMLElement;
+    vi.spyOn(Range.prototype, 'getClientRects').mockImplementation(function (this: Range) {
+      const inTiny = tiny.contains(this.startContainer);
+      return [{ width: inTiny ? 0.1 : 20, height: inTiny ? 0.1 : 16 }] as unknown as DOMRectList;
+    });
+    const described = await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope: read.refScope } }, document);
+    expect((described as { data: string }).data).toContain('Pay now');
+  });
+
+  it.each([
+    ['a clip-path', 'clip-path:inset(50%)'],
+    ['a near-zero opacity', 'opacity:0.001'],
+    ['a near-transparent colour', 'color:rgba(0, 0, 0, 0.05)'],
+    ['a transparent text fill', '-webkit-text-fill-color:transparent']
+  ])('leaves out text under %s on any ancestor up to the element', async (_label, css) => {
+    document.body.innerHTML = `<button id="t">P<span style="${css}"><b>x</b></span>ay now</button>`;
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      if (pseudo || !(el as HTMLElement).getAttribute('style')) {
+        return style;
+      }
+      const [name, value] = css.split(':') as [string, string];
+      const key = name === '-webkit-text-fill-color' ? 'webkitTextFillColor' : name.replace(/-(\w)/g, (_m, c: string) => c.toUpperCase());
+      return new Proxy(style, { get: (t, p) => (p === key ? value : Reflect.get(t, p)) });
+    });
+    expect((await prepare('id="t"')).target).toContain('Pay now');
+  });
+
+  it('keeps a narrow drawn variant: clip-path and gradient text (transparent fill) still read as shown', async () => {
+    document.body.innerHTML = `
+      <button id="clip">P<span style="font-size:0">x</span><span class="clip">ay</span> now</button>
+      <button id="grad"><span class="grad">Pay now</span></button>`;
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const extra: Record<string, string> = el.classList.contains('clip')
+        ? { clipPath: 'inset(0px)' }
+        : el.classList.contains('grad')
+          ? { webkitTextFillColor: 'rgba(0, 0, 0, 0)' }
+          : {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in extra ? extra[p] : Reflect.get(t, p)) });
+    });
+    const clip = (await prepare('id="clip"')).target;
+    expect(clip).toContain('Pay now');
+    expect(clip).toContain('Pxay');
+    expect((await prepare('id="grad"')).target).toContain('Pay now');
+  });
+
+  it.each([
+    [
+      'near-invisible filler with the visible half under clip-path:inset(0)',
+      'P<span class="faint">x</span><span class="clip0">ay</span> now'
+    ],
+    ['gradient text (transparent fill, background-clip: text)', '<span class="grad">Pay</span> now'],
+    ['transparent text drawn by its text-shadow', '<span class="shadow">Pay</span> now']
+  ])('the wide variant keeps text that is shown: %s', async (_label, html) => {
+    document.body.innerHTML = `<button id="t">${html}</button>`;
+    const real = window.getComputedStyle.bind(window);
+    const extras: Record<string, Record<string, string>> = {
+      faint: { opacity: '0.01' },
+      clip0: { clipPath: 'inset(0px)' },
+      grad: { webkitTextFillColor: 'rgba(0, 0, 0, 0)', backgroundClip: 'text', webkitBackgroundClip: 'text' },
+      shadow: { color: 'rgba(0, 0, 0, 0)', textShadow: 'rgb(0, 0, 0) 0px 0px 2px' }
+    };
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const extra = extras[(el as Element).className] ?? {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in extra ? extra[p] : Reflect.get(t, p)) });
+    });
+    // Only the wide variant can carry "Pay now" here: the narrow one keeps "Px" filler for the first case.
+    expect((await prepare('id="t"')).target).toMatch(/\bPay now\b/);
+  });
+
+  it.each([
+    ['a clip-path inset hiding all rows', { clipPath: 'inset(0px 0px 100%)' }],
+    ['a clip-path inset hiding all columns', { clipPath: 'inset(0px 60% 0px 40%)' }],
+    ['a zero circle clip', { clipPath: 'circle(0px at 50% 50%)' }],
+    ['a zero ellipse clip', { clipPath: 'ellipse(0px 0px at 50% 50%)' }],
+    [
+      'a transparent fill with background-clip: text but no background image',
+      { webkitTextFillColor: 'rgba(0, 0, 0, 0)', backgroundClip: 'text', backgroundImage: 'none' }
+    ],
+    ['transparent text with a transparent text-shadow', { color: 'rgba(0, 0, 0, 0)', textShadow: 'rgba(0, 0, 0, 0) 0px 0px 2px' }]
+  ])('the wide variant hides filler under %s', async (_label, extra) => {
+    document.body.innerHTML = '<button id="t">Pa<span class="f">zz</span>y now</button>';
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const own: Record<string, string> = (el as Element).className === 'f' ? extra : {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in own ? own[p] : Reflect.get(t, p)) });
+    });
+    expect((await prepare('id="t"')).target).toContain('Pay now');
+  });
+
+  it('does not count expected text added but hidden', async () => {
+    document.body.innerHTML = '<button id="b">Order</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('id="b"');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', () => {
+      const note = document.createElement('div');
+      note.hidden = true;
+      note.textContent = 'Order placed';
+      document.body.appendChild(note);
+    });
+    const res = await click({ ...prepared, expect: { text_appears: 'Order placed' } });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: false, missing: ['text_appears'] });
+  });
+
+  it('a clip-path that clips to nothing (inset 50%) still hides its text in the wide variant', async () => {
+    document.body.innerHTML = '<button id="t">Pa<span class="half">zz</span>y now</button>';
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      const extra: Record<string, string> = (el as Element).className === 'half' ? { clipPath: 'inset(50%)' } : {};
+      return pseudo ? style : new Proxy(style, { get: (t, p) => (typeof p === 'string' && p in extra ? extra[p] : Reflect.get(t, p)) });
+    });
+    expect((await prepare('id="t"')).target).toContain('Pay now');
+  });
+
+  it('says to read the page and click again when the element changes while pressed, even past 64 KB', async () => {
+    document.body.innerHTML = '<button id="b">Continue</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Continue');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('pointerdown', () => button.appendChild(document.createTextNode('x'.repeat(70_000))));
+    const res = await click(prepared);
+    expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+    expect((res as { error: string }).error).toMatch(/read the page again and click again/i);
+  });
+
+  it('finds expected text in a toast added at the end of a very large page', async () => {
+    document.body.innerHTML = `<p>${'Lorem ipsum dolor sit amet. '.repeat(10_000)}</p><button id="b">Save</button>`;
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('id="b"');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', () => {
+      const toast = document.createElement('div');
+      toast.textContent = 'Saved successfully';
+      document.body.appendChild(toast);
+    });
+    const res = await click({ ...prepared, expect: { text_appears: 'Saved successfully' } });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true });
+  });
+
+  it('refuses every click without chrome.dom, saying why (a plain button too)', async () => {
+    vi.unstubAllGlobals();
+    document.body.innerHTML = '<div><button id="t">Save</button></div>';
+    const res = await clickById('t');
+    expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    expect((res as { error: string }).error).toMatch(/chrome\.dom/);
+  });
+
   it('refuses a shadow-DOM span whose host sits inside a link', async () => {
     document.body.innerHTML = '<a href="/checkout/pay"><x-card id="host"></x-card></a>';
     const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
@@ -542,5 +783,96 @@ describe('click on a ref', () => {
     const res = await click(prepared);
     expect(res.success).toBe(true);
     expect(seen.filter(e => e.type === 'click')).toHaveLength(1);
+  });
+  describe('reached, only when expect is given', () => {
+    it('holds for url_contains after an SPA route change, text_appears and element_gone', async () => {
+      document.body.innerHTML = '<button id="route">Open settings</button>';
+      const button = document.getElementById('route') as HTMLElement;
+      const prepared = await prepare('Open settings');
+      setBox(button, BOX);
+      hitTest(() => button);
+      button.addEventListener('click', () => {
+        history.pushState(null, '', '/settings');
+        const heading = document.createElement('h1');
+        heading.textContent = 'Settings loaded';
+        document.body.appendChild(heading);
+        button.remove();
+      });
+      const res = await click({
+        ...prepared,
+        expect: { url_contains: '/settings', text_appears: 'Settings loaded', element_gone: true }
+      });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, missing: [] });
+      expect(String((res as { data: Record<string, unknown> }).data.url)).toContain('/settings');
+    });
+
+    it('says when the expected result was already true before the click', async () => {
+      document.body.innerHTML = '<p>Saved</p><button id="b">Save</button>';
+      const button = document.getElementById('b') as HTMLElement;
+      const prepared = await prepare('Save');
+      setBox(button, BOX);
+      hitTest(() => button);
+      const res = await click({ ...prepared, expect: { text_appears: 'Saved' } });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, reachedBefore: true });
+    });
+
+    it('says which expectation did not hold, and leaves reached out without expect', async () => {
+      document.body.innerHTML = '<button id="b">Nothing</button>';
+      const button = document.getElementById('b') as HTMLElement;
+      const prepared = await prepare('Nothing');
+      setBox(button, BOX);
+      hitTest(() => button);
+      const res = await click({ ...prepared, expect: { url_contains: '/done', text_appears: 'Saved' } });
+      const data = (res as { data: Record<string, unknown> }).data;
+      expect(data.reached).toBe(false);
+      expect(data.missing).toEqual(['url_contains', 'text_appears']);
+
+      const plain = await click(await prepare('Nothing'));
+      expect((plain as { data: Record<string, unknown> }).data).not.toHaveProperty('reached');
+    });
+  });
+
+  it('skips the click with TARGET_CHANGED when a pointerdown handler changes where it submits', async () => {
+    document.body.innerHTML = '<form action="/search"><button id="b">Continue</button></form>';
+    const button = document.getElementById('b') as HTMLButtonElement;
+    const prepared = await prepare('Continue');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('pointerdown', () => button.setAttribute('formaction', '/checkout/place'));
+    const seen = recordEvents(button);
+    const res = await click(prepared);
+    expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+    expect((res as { error: string }).error).toMatch(/click was not sent/);
+    expect(seen.map(e => e.type)).not.toContain('click');
+  });
+
+  it('says in the receipt when the target changed during the click itself', async () => {
+    document.body.innerHTML = '<form action="/search"><button id="b">Continue</button></form>';
+    const button = document.getElementById('b') as HTMLButtonElement;
+    const prepared = await prepare('Continue');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      button.setAttribute('formaction', '/checkout/place');
+    });
+    const res = await click(prepared);
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ changedDuringClick: true });
+    document.body.innerHTML = '<button id="c">Stay</button>';
+    const steady = document.getElementById('c') as HTMLElement;
+    const again = await prepare('Stay');
+    setBox(steady, BOX);
+    hitTest(() => steady);
+    expect((await click(again)) as { data: Record<string, unknown> }).not.toMatchObject({ data: { changedDuringClick: true } });
+  });
+
+  it('focuses the nearest focusable ancestor when the ref itself cannot take focus', async () => {
+    document.body.innerHTML = '<div tabindex="-1" id="panel"><div role="button" id="opener" style="cursor:pointer">Open</div></div>';
+    const opener = document.getElementById('opener') as HTMLElement;
+    const prepared = await prepare('role="button"');
+    setBox(opener, BOX);
+    hitTest(() => opener);
+    await click(prepared);
+    expect(document.activeElement?.id).toBe('panel');
   });
 });

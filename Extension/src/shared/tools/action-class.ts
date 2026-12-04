@@ -16,7 +16,7 @@ export interface ToolActionContext {
   readonly readBeyondPage?: boolean;
   /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
   readonly liveUrls?: readonly string[];
-  /** For click and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
+  /** For click, type and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
   readonly target?: string;
 }
 
@@ -65,7 +65,7 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 const SENSITIVE_FIELD_WORDS =
   '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contraseña|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
 );
 
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
@@ -91,7 +91,12 @@ export function yourStepWords(text: string): string[] {
 }
 
 export function isSensitiveFieldText(text: string): boolean {
-  const clean = text.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
+  // Latin accents are dropped (número, contraseña), as the target description drops them; Hangul and kana recompose.
+  const clean = text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFKC')
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
   const split = clean.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
   const normalise = (variant: string) =>
     variant
@@ -103,7 +108,16 @@ export function isSensitiveFieldText(text: string): boolean {
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS =
-  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
+  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|購入|注文を確定|결제|구매|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
+// Letters that look Latin (Cyrillic, Greek, Armenian, Cherokee, Latin extensions), folded before click targets are
+// matched ("Рlace order" with a Cyrillic Р). A subset of Unicode TR39 confusables covering the letters of the pay,
+// consent and field words.
+const LOOKALIKE_FROM = 'АВЕКМНОРСТХаеорсухіјѕΑΒΕΖΗΙΚΜΝΟΡΤΥΧαορικντυχεһԁԀսӏӀҮүІЈЅϲϹϳԛԝԜɡɑıȷօհոցՏՕᎪᏴᏟᎬᏀᎻᎫᏦᏞᎷᎮᏚᎢᏙᎳᏔᏃϱϰ';
+const LOOKALIKE_TO = 'ABEKMHOPCTXaeopcyxijsABEZHIKMNOPTYXaopikvtuxehdDulIYyIJScCjqwWgaijohngSOABCEGHJKLMPSTVWWZpk';
+const foldLookalikes = (word: string): string =>
+  /[a-z]/i.test(word) || [...word].every(c => !/\p{L}/u.test(c) || LOOKALIKE_FROM.includes(c))
+    ? [...word].map(c => LOOKALIKE_TO[LOOKALIKE_FROM.indexOf(c)] ?? c).join('')
+    : word;
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
@@ -322,6 +336,26 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
   return isRead && !context.readBeyondPage && sameSite(url, context.pageUrl) ? 'read' : 'write';
 }
 
+// The target as click, press_key and type judge it: Hangul recomposed, fillers as blanks, zero-widths dropped, and the
+// raw text plus a copy with look-alike letters folded to Latin (only in words with a Latin letter or only look-alikes).
+function judgedTarget(text: string): string {
+  const raw = text
+    .normalize('NFKC')
+    .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  return `${raw} ${raw
+    .split(/([\s\p{P}]+)/u)
+    .map(foldLookalikes)
+    .join('')}`;
+}
+
+// What a button, link or form in `target` would do: pay, consent, or lead to a checkout, consent or sign-in page.
+function triggerStep(target: string): YourStepKind | undefined {
+  const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
+  const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
+  return button ?? (LOGIN_URL.test(target) ? 'password' : undefined);
+}
+
 function urlStep(text: string): YourStepKind | undefined {
   return PAYMENT_URL.test(text) ? 'payment' : CONSENT_URL.test(text) ? 'permission' : undefined;
 }
@@ -370,13 +404,17 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   const onSignIn = pages.some(page => LOGIN_URL.test(page));
   // press_key: the focused element, plus the form Enter would submit (its fields and submit button).
   if (toolName === 'click' || toolName === 'press_key') {
-    const target = context.target ?? '';
+    const target = judgedTarget(context.target ?? '');
     const field = STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0];
-    const consent = CONSENT_WORDS.test(target) || /\bagree\b|同意/i.test(target);
-    const button = PAY_WORDS.test(target) ? 'payment' : consent ? 'permission' : urlStep(target);
-    // A link or form leading to a checkout, consent or sign-in page is judged like that page.
-    const leadsToSignIn = LOGIN_URL.test(target) ? 'password' : undefined;
-    return field ?? button ?? leadsToSignIn ?? pageStep ?? (onSignIn ? 'password' : undefined);
+    return field ?? triggerStep(target) ?? pageStep ?? (onSignIn ? 'password' : undefined);
+  }
+  // Typing: private fields (the same signals that mask read_page values, judged on the field's own description), and a
+  // submit to a checkout, consent or sign-in form, are the user's step; any write on those pages too.
+  if (toolName === 'type') {
+    const target = judgedTarget(context.target ?? '');
+    const field = isSensitiveFieldText(target) ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
+    const submit = args.submit === true ? triggerStep(target) : undefined;
+    return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }
   if (toolName === 'hover') {
     return pageStep ?? (onSignIn ? 'password' : undefined);

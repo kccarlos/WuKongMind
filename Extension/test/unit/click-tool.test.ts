@@ -22,6 +22,8 @@ interface Setup {
 function setup(options: Setup = {}) {
   const sent: Array<{ action: string; payload?: Record<string, unknown> }> = [];
   const liveUrl = options.liveUrl ?? PAGE_URL;
+  let pending: string | undefined;
+  let clickSent = false;
   const sendMessage = vi.fn(async (_tabId: number, raw: unknown) => {
     const msg = raw as { action: string; payload?: Record<string, unknown> };
     sent.push(msg);
@@ -47,19 +49,24 @@ function setup(options: Setup = {}) {
       case 'pageBridge.describeRef':
         return { success: true, data: options.target ?? 'button Save draft' };
       case 'pageBridge.click':
+        clickSent = true;
         if (options.clickThrows) {
           throw new Error(options.clickThrows);
         }
         return options.clickError
           ? { success: false, ...options.clickError }
-          : { success: true, data: options.clickResult ?? { url: liveUrl } };
+          : { success: true, data: options.clickResult ?? { reacted: 'dom', url: liveUrl } };
       default:
         throw new Error(`unexpected ${msg.action}`);
     }
   });
   const chromeApi: ChromeToolsApi = {
     tabs: {
-      get: vi.fn(async () => ({ id: 10, url: PAGE_URL, ...(liveUrl === PAGE_URL ? {} : { pendingUrl: liveUrl }), active: true })),
+      // A navigation is pending once the click went out (liveUrl), or from the start (setPending).
+      get: vi.fn(async () => {
+        const pendingUrl = pending ?? (clickSent && liveUrl !== PAGE_URL ? liveUrl : undefined);
+        return { id: 10, url: PAGE_URL, ...(pendingUrl ? { pendingUrl } : {}), active: true };
+      }),
       sendMessage
     }
   };
@@ -89,7 +96,10 @@ function setup(options: Setup = {}) {
   const clicks = () => sent.filter(m => m.action === 'pageBridge.click');
   const readInteractive = () => registry.dispatch({ id: 'r1', name: 'read_page', arguments: { mode: 'interactive' } }, ctx);
   const clickRef = (args: Record<string, unknown> = { ref: 1 }) => registry.dispatch({ id: 'c1', name: 'click', arguments: args }, ctx);
-  return { registry, ctx, ask, sent, clicks, readInteractive, clickRef };
+  const setPending = (url: string): void => {
+    pending = url;
+  };
+  return { registry, ctx, ask, sent, clicks, readInteractive, clickRef, setPending };
 }
 
 describe('click tool', () => {
@@ -103,25 +113,47 @@ describe('click tool', () => {
   });
 
   it('passes the tab’s ref scope and the judged target, and returns the receipt as untrusted page content', async () => {
-    const t = setup({ clickResult: { url: `${PAGE_URL}/done` } });
+    const t = setup({ clickResult: { reacted: 'navigation', url: `${PAGE_URL}/done` } });
     await t.readInteractive();
     const res = await t.clickRef({ ref: 1 });
     expect(t.clicks()[0]?.payload).toEqual({ ref: 1, scope: 'scope-1', target: 'button Save draft' });
     expect(res.result.isError).toBe(false);
     expect(res.result.content).toContain('<untrusted_web_content tool="click">');
     expect(res.result.content).toMatch(/dispatched: yes/);
+    expect(res.result.content).toMatch(/reacted: yes \(navigation\)/);
     expect(res.result.content).toMatch(/url: \S+\/done\n<\/untrusted_web_content>$/);
   });
 
   it('reports where the tab is navigating after the click and counts that URL as touched (blocked-site check)', async () => {
-    const t = setup({ liveUrl: 'https://shop.example.com/next', clickResult: { url: PAGE_URL } });
+    const t = setup({ liveUrl: 'https://shop.example.com/next', clickResult: { reacted: 'none', url: PAGE_URL } });
     await t.readInteractive();
     const res = await t.clickRef();
     expect(res.result.content).toContain('navigating to: https://shop.example.com/next');
-    const blocked = setup({ liveUrl: 'https://blocked.example.net/x', clickResult: { url: PAGE_URL } });
+    const blocked = setup({ liveUrl: 'https://blocked.example.net/x', clickResult: { reacted: 'none', url: PAGE_URL } });
     (blocked.ctx.limits as { siteRules?: Record<string, string> }).siteRules = { 'example.net': 'block' };
     await blocked.readInteractive();
     expect((await blocked.clickRef()).result.content).toMatch(/blocked the agent on example\.net/);
+  });
+
+  it('says plainly that no change was seen, and treats an unknown reaction as none', async () => {
+    const t = setup({ clickResult: { reacted: 'bogus<script>', url: PAGE_URL } });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.summary).not.toContain('bogus');
+    expect(res.result.content).toContain(
+      'reacted: no change seen within 0.5 s (it may still be loading; read the page before clicking again)'
+    );
+    expect(res.result.content).not.toContain('bogus');
+  });
+
+  it('validates expect: typed properties only, nothing else', async () => {
+    const t = setup();
+    await t.readInteractive();
+    for (const bad of [{ url_contains: 5 }, { element_gone: 'yes' }, { other: 'x' }]) {
+      const res = await t.clickRef({ ref: 1, expect: bad });
+      expect(res.result.content).toContain("Invalid arguments for 'click'");
+    }
+    expect(t.clicks()).toHaveLength(0);
   });
 
   it('reports a failed check as a typed error naming it, wrapped as untrusted page content', async () => {
@@ -138,16 +170,38 @@ describe('click tool', () => {
     expect(res.result.content).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
   });
 
-  it('reports only dispatch and the URL, and rejects an expect argument (not part of this tool yet)', async () => {
-    const t = setup({ clickResult: { url: PAGE_URL } });
+  it('summarises an untyped failure as "Click failed"', async () => {
+    const t = setup({ clickError: { error: 'boom', code: 'internalError' } });
     await t.readInteractive();
-    const res = await t.clickRef({ ref: 1 });
-    expect(res.result.content).toBe(
-      `<untrusted_web_content tool="click">\ndispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)\nurl: ${PAGE_URL}\n</untrusted_web_content>`
-    );
-    expect(res.result.content).not.toContain('reached');
-    const withExpect = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
-    expect(withExpect.result.content).toContain("Invalid arguments for 'click'");
+    const res = await t.clickRef();
+    expect(res.result.isError).toBe(true);
+    expect(res.result.summary).toBe('Click failed');
+  });
+
+  it('passes expect through and reports reached, already true, missing parts and a target changed during the click', async () => {
+    const t = setup({
+      clickResult: { reacted: 'none', reached: false, missing: ['text_appears'], url: PAGE_URL, changedDuringClick: true }
+    });
+    await t.readInteractive();
+    const res = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
+    expect(t.clicks()[0]?.payload).toMatchObject({ expect: { text_appears: 'Saved' } });
+    expect(res.result.content).toMatch(/reacted: no/);
+    expect(res.result.content).toMatch(/reached: no \(text_appears\)/);
+    expect(res.result.content).toMatch(/the element is different after the click; read the page again/);
+    expect(res.result.content).not.toMatch(/while it was pressed/);
+    const before = setup({ clickResult: { reacted: 'none', reached: true, reachedBefore: true, missing: [], url: PAGE_URL } });
+    await before.readInteractive();
+    const already = await before.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
+    expect(already.result.content).toMatch(/reached: yes \(already true before the click\)/);
+    expect(already.result.content).not.toMatch(/target changed/);
+  });
+
+  it('says the page was already navigating when it was before the click and the receipt is lost', async () => {
+    const t = setup({ clickThrows: 'The message channel closed before a response was received' });
+    await t.readInteractive();
+    t.setPending('https://shop.example.com/elsewhere');
+    const res = await t.clickRef();
+    expect(res.result.content).toMatch(/already navigating before the click/);
   });
 
   it('reports an unknown dispatch, a navigation and the new URL when the page unloads before the receipt comes back', async () => {
@@ -160,7 +214,7 @@ describe('click tool', () => {
     const res = await t.clickRef();
     expect(res.result.isError).toBe(false);
     expect(res.result.content).toMatch(/dispatched: unknown/);
-    expect(res.result.content).toMatch(/dispatched: unknown \(the page navigated away before the receipt came back\)/);
+    expect(res.result.content).toMatch(/reacted: unknown \(the page navigated away before the receipt came back\)/);
     expect(res.result.content).toContain('https://shop.example.com/next');
   });
 

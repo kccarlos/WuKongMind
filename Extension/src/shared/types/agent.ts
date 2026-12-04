@@ -16,6 +16,8 @@ export interface ToolParameterSchema {
   minLength?: number;
   minimum?: number;
   maximum?: number;
+  /** For type 'object': its typed properties; no others are accepted. */
+  properties?: Record<string, unknown>;
 }
 
 export interface ToolDefinition {
@@ -137,8 +139,8 @@ export interface AgentRunSummary {
 }
 
 /** What the user does themselves when the agent hands a step over (design-chrome-extension.md section B, Your step). */
-export type YourStepKind = 'password' | 'code' | 'payment' | 'permission' | 'prompt';
-export const YOUR_STEP_KINDS: readonly YourStepKind[] = ['password', 'code', 'payment', 'permission', 'prompt'];
+export type YourStepKind = 'password' | 'code' | 'payment' | 'permission' | 'prompt' | 'private';
+export const YOUR_STEP_KINDS: readonly YourStepKind[] = ['password', 'code', 'payment', 'permission', 'prompt', 'private'];
 
 export type ConfirmationKind = 'write' | 'cookie_cross_site' | 'cookies_get' | 'page_tool' | 'notify' | `your_step_${YourStepKind}`;
 

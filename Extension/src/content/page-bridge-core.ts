@@ -6,23 +6,30 @@ import {
   isSensitiveFieldText,
   isStrongPayOrConsentText,
   isStrongPayText,
+  yourStepOf,
   yourStepWords
 } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
+  ClickExpect,
   ClickRequest,
   ClickResult,
   InjectCssRequest,
   InjectCssResult,
   NetworkLogEntry,
   NetworkLogQuery,
+  PageActionResult,
   PageBridgeAction,
   PageBridgeResponse,
+  PageReaction,
   PressKeyRequest,
   PressKeyResult,
   ReadPageMode,
   ReadPageRequest,
   ReadPageResult,
+  ReactionReceipt,
+  TypeRequest,
+  TypeResult,
   WaitForRequest,
   WaitForResult,
   WaitForState
@@ -42,7 +49,14 @@ export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
 type KeyRefusal = 'UNSUPPORTED_KEY';
 type ClickRefusal = 'TARGET_CHANGED' | 'NOT_TARGET' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
-export type PageBridgeErrorCode = 'invalidSelector' | 'notFound' | 'invalidArguments' | 'internalError' | 'STALE_REF' | 'UNKNOWN_REF';
+export type PageBridgeErrorCode =
+  | 'invalidSelector'
+  | 'notFound'
+  | 'invalidArguments'
+  | 'internalError'
+  | 'STALE_REF'
+  | 'UNKNOWN_REF'
+  | 'SENSITIVE_FIELD';
 
 export class PageBridgeError extends Error {
   readonly code: PageBridgeErrorCode | ClickRefusal | KeyRefusal;
@@ -449,7 +463,10 @@ function isEditableHost(el: Element): boolean {
 // the field is labelled as a zip, postal, order or tracking number.
 function looksLikeSecretValue(value: string, text: string): boolean {
   const digits = value.replace(/[\s-]/g, '');
-  if (/^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim()) && !/zip|postal|\border\b|tracking/i.test(text)) {
+  if (
+    /^(\d{3}-\d{2}-\d{4}|\d{9})$/.test(value.trim())
+    && !/zip|postal|\border\b|tracking|(^|[^a-z])(tele|cell)?(phone|mobile|tel)([^a-z]|$)/i.test(text)
+  ) {
     return true;
   }
   if (!/^\d{13,19}$/.test(digits)) {
@@ -493,13 +510,16 @@ function fieldText(el: Element): string {
 // Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
 let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
 
-// Hidden, or drawn so nobody sees it: the sr-only / visually-hidden pattern (clipped to nothing, a 1px box, moved off
-// screen, indented away, zero font size, transparent text), judged by style or by a class name such as `sr-only`,
-// `visually-hidden` or a prefixed form (`govuk-visually-hidden`, `u-sr-only`).
+// Hidden, or clipped so nobody sees it: the sr-only / visually-hidden pattern (clipped to nothing, a 1px box, moved off
+// screen, indented away), judged by style or by a class name such as `sr-only`, `visually-hidden` or a prefixed form
+// (`govuk-visually-hidden`, `u-sr-only`), but not Tailwind's `not-sr-only`. Text drawn at size 0 or in a transparent
+// colour is left out by visibleSeparatorText instead.
 function isVisuallyHidden(el: Element, win: Window | null): boolean {
   if (
     isHiddenBySelf(el, win)
-    || /(?:^|\s)(?:[\w-]*-)?(?:sr-only|visually-?hidden|screen-reader-text)(?=\s|$)/i.test(el.getAttribute('class') ?? '')
+    || /(?:^|\s)(?!not-sr-only(?:\s|$))(?:[\w-]*-)?(?:sr-only|visually-?hidden|screen-reader-text)(?=\s|$)/i.test(
+      el.getAttribute('class') ?? ''
+    )
   ) {
     return true;
   }
@@ -511,9 +531,7 @@ function isVisuallyHidden(el: Element, win: Window | null): boolean {
   const rect = /^rect\(\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)\D*?[,\s]\s*([-\d.]+)/.exec(style.clip ?? '');
   const placed = style.position === 'absolute' || style.position === 'fixed';
   return (
-    px(style.fontSize) === 0
-    || px(style.textIndent) <= -999
-    || /^transparent$|^rgba\(.*,\s*0\)$/.test(style.color ?? '')
+    px(style.textIndent) <= -999
     || (placed
       && (Boolean(rect && (Number(rect[3]) <= Number(rect[1]) || Number(rect[2]) <= Number(rect[4])))
         || /^inset\((?:50|100)%\)$/.test(style.clipPath ?? '')
@@ -523,23 +541,70 @@ function isVisuallyHidden(el: Element, win: Window | null): boolean {
   );
 }
 
-// Text an element shows, without the title and description of an inline SVG icon.
-function visibleSeparatorText(node: Node): string {
+// Text drawn at font size 0, or in a transparent colour that no `background-clip: text` background image fills.
+function isTextUndrawn(el: Element, win: Window | null): boolean {
+  const style = getComputedStyleSafe(el, win);
+  if (!style) {
+    return false;
+  }
+  const clip = `${style.backgroundClip ?? ''} ${style.getPropertyValue('-webkit-background-clip')}`;
+  const filled = /\btext\b/.test(clip) && (style.backgroundImage || 'none') !== 'none';
+  return Number.parseFloat(style.fontSize) === 0 || (/^transparent$|^rgba\(.*,\s*0\)$/.test(style.color ?? '') && !filled);
+}
+
+// Text an element draws: without text at size 0 or in a transparent colour (judged on each text's own parent, so a
+// font-size 0 whitespace-hack wrapper around visible text still shows it), and without an inline SVG icon's title.
+function visibleSeparatorText(node: Node, win: Window | null): string {
   if (node.nodeType === 3) {
-    return node.textContent ?? '';
+    const text = node.textContent ?? '';
+    return text.trim() && node.parentElement && isTextUndrawn(node.parentElement, win) ? '' : text;
   }
   const el = node as Element;
   if (el.namespaceURI === 'http://www.w3.org/2000/svg' && ['title', 'desc'].includes(el.localName)) {
     return '';
   }
-  return Array.from(node.childNodes, visibleSeparatorText).join('');
+  return Array.from(node.childNodes, child => visibleSeparatorText(child, win)).join('');
 }
 
-// Sits between code boxes without ending their run: a hidden input, a label for one of the run's boxes, or an element
-// holding no form control whose visible text is at most 2 characters or has no letters or digits (a dash, a slash, a
-// row of dots, an icon, an empty spacer), or is hidden or screen-reader-only. A visible label for no box, or for a field
-// outside the run, or other visible text longer than that ends the run.
-function isCodeBoxSeparator(el: Element): boolean {
+// What one sibling in a row of code boxes holds: its box (itself, the only child of a wrapper, or the only visible
+// control of a label that wraps it with its text, directly or inside one more element), or else its label (itself or
+// a wrapper's only child).
+function codeBoxIn(peer: Element | null, wrapped: boolean): HTMLInputElement | null {
+  if (!wrapped || !peer) {
+    return isCodeBox(peer) ? peer : null;
+  }
+  if (peer.childElementCount === 1 && isCodeBox(peer.firstElementChild)) {
+    return peer.firstElementChild;
+  }
+  if (peer.tagName !== 'LABEL') {
+    return null;
+  }
+  const controls = Array.from(peer.querySelectorAll('input, select, textarea, button')).filter(
+    control => (control as HTMLInputElement).type !== 'hidden'
+  );
+  const only = controls.length === 1 ? (controls[0] ?? null) : null;
+  return isCodeBox(only) && (only.parentElement === peer || only.parentElement?.parentElement === peer) ? only : null;
+}
+
+function labelIn(peer: Element): HTMLLabelElement | null {
+  const el = peer.tagName === 'LABEL' || peer.childElementCount !== 1 ? peer : (peer.firstElementChild as Element);
+  return el.tagName === 'LABEL' ? (el as HTMLLabelElement) : null;
+}
+
+// A label's text with digits and spacing removed, so "Digit 1" and "Digit 2" share one key.
+function labelKey(label: HTMLLabelElement): string {
+  return (label.textContent ?? '')
+    .replace(/[\d\s]+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+// Sits between code boxes without ending their run: a hidden input, a label for one of the row's boxes (by `for` or
+// by aria-labelledby, on it or on an element inside it), or an element holding no form control whose drawn text is at
+// most 2 characters or has no letters or digits (a dash, a slash, a row of dots, an icon, an empty spacer), or is hidden
+// or screen-reader-only. A visible label for a field outside the run, or other visible text longer than that, ends the
+// run; a visible label for no field is judged with the other labels of its run (judgeCodeBoxSegment).
+function isCodeBoxSeparator(el: Element, labelledBy: Set<string>): boolean {
   if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden') {
     return true;
   }
@@ -549,43 +614,96 @@ function isCodeBoxSeparator(el: Element): boolean {
   if (el.querySelector('input, select, textarea, button, [contenteditable]')) {
     return false;
   }
-  const control = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
+  const control = labelIn(el)?.control ?? null;
   const parent = el.parentElement;
   if (isCodeBox(control) && parent && (control.parentElement === parent || control.parentElement?.parentElement === parent)) {
     return true;
   }
-  const text = visibleSeparatorText(el).trim();
-  return text.length <= 2 || !/[\p{L}\p{N}]/u.test(text) || isVisuallyHidden(el, el.ownerDocument.defaultView);
+  if (labelledBy.size > 0 && [el, ...Array.from(el.querySelectorAll('[id]'))].some(node => labelledBy.has(node.id))) {
+    return true;
+  }
+  const raw = (el.textContent ?? '').trim();
+  if (raw.length <= 2 || !/[\p{L}\p{N}]/u.test(raw)) {
+    return true;
+  }
+  const win = el.ownerDocument.defaultView;
+  const text = visibleSeparatorText(el, win).trim();
+  return text.length <= 2 || !/[\p{L}\p{N}]/u.test(text) || isVisuallyHidden(el, win);
 }
 
-// Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers, with
-// separators allowed between them) hold one code when any box is numeric or sensitive, or when there are four or
-// more of them: the whole run is masked. Another form control or real content ends the run.
-// shortcut: boxes nested deeper than one wrapper are not grouped; upgrade if sites nest them deeper.
+// Judges one stretch of a row between real run enders: its boxes and the keys of its visible labels for no field. A
+// label key is per-box ("Digit 1" ... "Digit 6") when it appears at least twice and once for every gap between the
+// stretch's boxes; those labels join the run, and any other label ends it (a lone "Quantity", or two "Initial N"
+// labels over four boxes). Records each run's verdict and returns whether `el` is in a masked run.
+function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInputElement): boolean {
+  const boxes = segment.filter(item => typeof item !== 'string').length;
+  const counts = new Map<string, number>();
+  for (const item of segment) {
+    if (typeof item === 'string') {
+      counts.set(item, (counts.get(item) ?? 0) + 1);
+    }
+  }
+  const perBox = (key: string): boolean => Boolean(key) && (counts.get(key) ?? 0) >= Math.max(2, boxes - 1);
+  let verdict = false;
+  let run: HTMLInputElement[] = [];
+  for (const item of [...segment, '']) {
+    if (typeof item !== 'string') {
+      run.push(item);
+      continue;
+    }
+    if (perBox(item)) {
+      continue;
+    }
+    const code = run.length >= 4 || (run.length >= 2 && run.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box))));
+    for (const box of run) {
+      codeBoxVerdicts?.set(box, code);
+      verdict ||= box === el && code;
+    }
+    run = [];
+  }
+  return verdict;
+}
+
+// Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers or the
+// only control of consecutive wrapping labels, with separators allowed between them) hold one code when any box is
+// numeric or sensitive, or when there are four or more of them: the whole run is masked. Another form control or real
+// content ends the run.
+// shortcut: boxes nested deeper than one wrapper (or a label and one element) are not grouped; upgrade if sites nest
+// them deeper.
 function isInCodeBoxGroup(el: HTMLInputElement): boolean {
   const cached = codeBoxVerdicts?.get(el);
   if (cached !== undefined) {
     return cached;
   }
-  const wrapped = el.parentElement?.childElementCount === 1;
-  const peers = Array.from((wrapped ? el.parentElement?.parentElement : el.parentElement)?.children ?? []);
+  const outer = el.parentElement?.parentElement;
+  const wrapper =
+    outer?.tagName === 'LABEL' && codeBoxIn(outer, true) === el
+      ? outer
+      : el.parentElement && codeBoxIn(el.parentElement, true) === el
+        ? el.parentElement
+        : null;
+  const peers = Array.from((wrapper ? wrapper.parentElement : el.parentElement)?.children ?? []);
+  const labelledBy = new Set(
+    peers.flatMap(peer => (codeBoxIn(peer, Boolean(wrapper))?.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean))
+  );
   let verdict = false;
-  let run: HTMLInputElement[] = [];
+  let segment: (HTMLInputElement | string)[] = [];
   for (const peer of [...peers, null]) {
-    const box = wrapped ? (peer?.childElementCount === 1 ? peer.firstElementChild : null) : peer;
-    if (isCodeBox(box)) {
-      run.push(box);
+    const box = codeBoxIn(peer, Boolean(wrapper));
+    if (box) {
+      segment.push(box);
       continue;
     }
-    if (peer && isCodeBoxSeparator(peer)) {
+    if (peer && isCodeBoxSeparator(peer, labelledBy)) {
       continue;
     }
-    const code = run.length >= 4 || (run.length >= 2 && run.some(item => isNumericField(item) || isSensitiveFieldText(fieldText(item))));
-    for (const item of run) {
-      codeBoxVerdicts?.set(item, code);
-      verdict ||= item === el && code;
+    const label = peer ? labelIn(peer) : null;
+    if (label && !label.control) {
+      segment.push(labelKey(label));
+      continue;
     }
-    run = [];
+    verdict = judgeCodeBoxSegment(segment, el) || verdict;
+    segment = [];
   }
   return verdict;
 }
@@ -1330,7 +1448,6 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
 }
 
 // Click on a ref (design section A): actionability checks, the pointer sequence at the centre, a receipt.
-// shortcut: the receipt reports dispatch and the URL only; add whether the page reacted when A2b lands.
 type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
 type ClickPoint = { x: number; y: number };
 
@@ -1338,12 +1455,22 @@ const CLICK_TEXT_LIMIT = 65_536;
 // Elements a click activates or forwards; one above the ref on the composed path would receive the click instead.
 // Any a or area counts, so an SVG link (xlink:href) is caught too. Editable content has no activation behaviour.
 const ACTIVATING = 'a, area, button, input, select, textarea, summary, label';
+const SHADOW_HOST = /-|^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/;
+// A clip-path that leaves nothing: a zero circle or ellipse, or inset() whose top+bottom or left+right reach 100%.
+function clipsAll(clip = ''): boolean {
+  const inset = /^inset\(([^)]*)\)/.exec(clip)?.[1]?.split(/\s+round\s+/)[0] ?? '';
+  const [top = 0, right = top, bottom = top, left = right] = inset
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(v => (v.endsWith('%') ? Number.parseFloat(v) : 0));
+  return /^(circle|ellipse)\(\s*0(px|%)?[\s)]/.test(clip) || top + bottom >= 100 || left + right >= 100;
+}
 const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
 /**
  * The element as the Your step check judges it, whole: visible text, every text node (hidden too) and again without
- * text drawn invisibly (font-size 0, transparent, opacity 0), every ::marker, ::before and ::after, open shadow roots
+ * text drawn invisibly (a wide variant and a narrow one that skips only exact zeros), every ::marker, ::before and ::after, open shadow roots
  * and slotted nodes, joined with and without spaces and in reverse (word and character order), then labels, alt text,
  * the resolved destinations (href or SVG xlink:href, formaction, owner form action), type, name, autocomplete and the rest. Normalised (NFKD)
  * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
@@ -1358,6 +1485,7 @@ export function describeClickTarget(el: Element): string {
     value && URL.canParse(value, el.baseURI) ? new URL(value, el.baseURI).href : (value ?? '');
   const texts: string[] = [];
   const drawn: string[] = [];
+  const narrow: string[] = [];
   let size = 0;
   const pseudo = (node: Node, which: string): string => {
     const content = node.nodeType === 1 ? (win?.getComputedStyle(node as Element, which).content ?? '') : '';
@@ -1365,14 +1493,40 @@ export function describeClickTarget(el: Element): string {
   };
   const style = (node: Node): CSSStyleDeclaration | undefined =>
     (node.nodeType === 1 ? win?.getComputedStyle(node as Element) : undefined) ?? undefined;
-  const invisible = (s?: CSSStyleDeclaration): boolean =>
-    s?.fontSize === '0px' || s?.opacity === '0' || /^(transparent|rgba\(.*,\s*0\))$/.test(s?.color ?? '');
+  const alpha = (color = ''): number =>
+    color === 'transparent' ? 0 : Number(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/.exec(color)?.[1] ?? 1);
+  const layout = hasRealLayout(el.ownerDocument);
+  // Text surely drawn invisibly: under 1 px² on screen, or under an ancestor (up to el) with a clip-path that clips to
+  // nothing (clipsAll), a combined opacity under 0.1, or a text colour or fill under 0.1 alpha that no visible
+  // text-shadow draws (a transparent fill with background-clip: text over a background image is gradient text, shown).
+  const invisible = (text: Node): boolean => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(text);
+    const area = Array.from(range.getClientRects()).reduce((sum, r) => sum + r.width * r.height, 0);
+    let opacity = 1;
+    for (let node = text.parentElement; node; node = node === el ? null : node.parentElement) {
+      const s = style(node);
+      opacity *= Number(s?.opacity || 1);
+      const shadowed = [...(s?.textShadow ?? '').matchAll(/rgba?\([^)]*\)/g)].some(([color]) => alpha(color) >= 0.1);
+      const gradient = [s?.backgroundClip, s?.webkitBackgroundClip].includes('text') && (s?.backgroundImage ?? 'none') !== 'none';
+      const faded = !shadowed && (alpha(s?.color) < 0.1 || (!gradient && alpha(s?.webkitTextFillColor) < 0.1));
+      if (s?.fontSize === '0px' || clipsAll(s?.clipPath) || opacity < 0.1 || faded) {
+        return true;
+      }
+    }
+    return layout && area < 1;
+  };
   const walk = (node: Node): void => {
     const listStyle = style(node)?.listStyleType ?? '';
     const marker = `${pseudo(node, '::marker')}${/^["']/.test(listStyle) ? listStyle : ''}`;
     texts.push(node.nodeType === 3 ? (node.nodeValue ?? '') : `${marker}${pseudo(node, '::before')}`);
-    if (node.nodeType === 3 && node.parentElement && !invisible(style(node.parentElement))) {
+    if (node.nodeType === 3 && !invisible(node)) {
       drawn.push(node.nodeValue ?? '');
+    }
+    // The narrow variant skips only exact zeros, so a clip-path or gradient text (transparent fill) still reads as shown.
+    const own = node.nodeType === 3 && node.parentElement ? style(node.parentElement) : undefined;
+    if (node.nodeType === 3 && !(own?.fontSize === '0px' || own?.opacity === '0' || alpha(own?.color) === 0)) {
+      narrow.push(node.nodeValue ?? '');
     }
     size += texts[texts.length - 1]?.length ?? 0;
     if (size > CLICK_TEXT_LIMIT) {
@@ -1392,6 +1546,7 @@ export function describeClickTarget(el: Element): string {
     shown,
     texts.join(''),
     drawn.join(''),
+    narrow.join(''),
     shown.split(/\s+/).reverse().join(' '),
     [...shown].reverse().join(''),
     ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
@@ -1460,18 +1615,38 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   return point;
 }
 
-// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child).
-function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): void {
+const EDITABLE = '[contenteditable]:not([contenteditable="false"])';
+const FOCUSABLE = `a[href], area[href], button, input, select, textarea, summary, [tabindex], ${EDITABLE}`;
+
+// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child). The
+// press focuses the element, or its nearest focusable ancestor, as a real press does.
+function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: string): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   el.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
   if (el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }))) {
-    (el as HTMLElement).focus?.({ preventScroll: true });
+    ((el.matches(FOCUSABLE) ? el : (el.closest(`[tabindex], ${EDITABLE}`) ?? el)) as HTMLElement).focus?.({ preventScroll: true });
   }
+  const focused = el.ownerDocument.activeElement;
   el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
   el.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+  // A pointer handler may have changed what the click would do (a formaction or tracking href set on pointerdown):
+  // judged again first, and text grown past the limit counts as changed.
+  let same = false;
+  try {
+    same = describeClickTarget(el) === target;
+  } catch {
+    // Too long to judge now.
+  }
+  if (!same) {
+    throw new PageBridgeError(
+      'TARGET_CHANGED',
+      'The element changed while it was pressed: pointer events went out but the click was not sent. Read the page again and click again.'
+    );
+  }
   el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
+  return focused;
 }
 
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
@@ -1479,8 +1654,102 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   refuseOtherReceiver(el, CLICK_WORDS);
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
-  dispatchPointerSequence(el, checked);
-  return { url: String(doc.defaultView?.location?.href ?? doc.URL) };
+  let changedDuringClick = true;
+  const receipt = await watchReaction(el, doc, request.expect, () => {
+    const focused = dispatchPointerSequence(el, checked, String(request.target));
+    // Judged again right after the events: the page's own handlers may have changed it (a formaction set on pointerdown).
+    try {
+      changedDuringClick = describeClickTarget(el) !== request.target;
+    } catch {
+      // Too long to judge now: report it as changed.
+    }
+    return focused;
+  });
+  return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}) };
+}
+
+/**
+ * Runs `act` (which sends an action to `el` and returns the element focused by it) while watching the page: whether it
+ * reacted (navigation, a DOM change near `el` or new or removed elements, focus moving away) and, with `expect`,
+ * whether the expected result was reached. Any ref action can report this receipt.
+ */
+async function watchReaction(
+  el: Element,
+  doc: Document,
+  expect: ClickExpect = {},
+  act: () => Element | null
+): Promise<ReactionReceipt & { url: string }> {
+  const win = doc.defaultView;
+  const href = (): string => String(win?.location?.href ?? doc.URL);
+  const startUrl = href();
+  const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
+  // Nodes added or changed since the action: a toast at the end of a page too big to read whole is still found there.
+  const added: Node[] = [];
+  const shownText = (node: Node): string => {
+    const host = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    return host?.isConnected && !hasHiddenAncestorOrSelf(host, win) ? extractVisibleText(host, win, 200_000) : '';
+  };
+  // Each added subtree once: duplicates and nodes inside another added node are not read again.
+  const addedRoots = (): Node[] => {
+    const seen = new Set(added);
+    return [...seen].filter(node => {
+      for (let up = node.parentNode; up; up = up.parentNode) if (seen.has(up)) return false;
+      return true;
+    });
+  };
+  const missing = (): Array<keyof ClickExpect> => {
+    const text = doc.body ? extractVisibleText(doc.body, win, 200_000) : '';
+    const gone = !el.isConnected || el.getBoundingClientRect().width <= 0;
+    return [
+      ...(expect.url_contains && !href().includes(expect.url_contains) ? (['url_contains'] as const) : []),
+      ...(expect.text_appears
+      && !text.includes(expect.text_appears)
+      && !addedRoots().some(node => shownText(node).includes(expect.text_appears ?? ''))
+        ? (['text_appears'] as const)
+        : []),
+      ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
+    ];
+  };
+  const reachedBefore = hasExpect && missing().length === 0;
+  // Changes next to the target and new or removed elements count; text ticks and attribute changes elsewhere do not.
+  const counts = (r: MutationRecord): boolean =>
+    Boolean(el.parentNode?.contains(r.target)) || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
+  let mutated = false;
+  const note = (records: MutationRecord[]): boolean => {
+    for (const r of records) {
+      added.push(...r.addedNodes, ...(r.type === 'characterData' ? [r.target] : []));
+    }
+    return records.some(counts);
+  };
+  const observer = new MutationObserver(records => {
+    mutated = note(records) || mutated;
+  });
+  for (const target of [doc, ...collectOpenShadowRoots(doc)]) {
+    observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
+  }
+  try {
+    const focused = act();
+    const reacted = (): PageReaction => {
+      mutated = note(observer.takeRecords()) || mutated;
+      return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+    };
+    // Always wait up to half a second for a reaction, then up to 1.5 s in all for the expected result.
+    const start = Date.now();
+    while (Date.now() < start + 500 && reacted() === 'none') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    while (hasExpect && Date.now() < start + 1_500 && missing().length > 0) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const result = { reacted: reacted(), url: href() };
+    if (!hasExpect) {
+      return result;
+    }
+    const miss = missing();
+    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
+  } finally {
+    observer.disconnect();
+  }
 }
 
 // Words for an action's refusals: 'Click not sent … Nothing was clicked'.
@@ -1523,12 +1792,15 @@ function refuseOtherReceiver(el: Element, words: ActionWords): void {
   let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
   for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
     const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const closed = host instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(host) : null;
-    if (host && (closed ?? host.shadowRoot)) {
-      throw new PageBridgeError(
-        'NOT_TARGET',
-        `${words.noun} not sent: it is placed in a closed shadow root that cannot be checked. Nothing was ${words.past}.`
-      );
+    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
+    // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
+    // one, and body, div and span all can: every action is refused, by design.
+    const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
+    if (hosts) {
+      const why = findRoot
+        ? 'it is placed in a closed shadow root that cannot be checked'
+        : `this browser gives the extension no chrome.dom to check closed shadow roots, so every ${words.noun.toLowerCase()} is refused`;
+      throw new PageBridgeError('NOT_TARGET', `${words.noun} not sent: ${why}. Nothing was ${words.past}.`);
     }
     const label = node as HTMLLabelElement;
     const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
@@ -1700,9 +1972,148 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), url };
 }
 
+function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
+  return (
+    el.tagName === 'TEXTAREA'
+    || (el.tagName === 'INPUT'
+      && !/^(button|submit|reset|image|checkbox|radio|file|range|color|hidden)$/i.test((el as HTMLInputElement).type))
+  );
+}
+
+// Click's checks plus a writable field; with submit, judged with the form Enter would submit. Text goes to this element.
+async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLElement> {
+  const el = resolveRef(request.ref, String(request.scope ?? ''), doc) as HTMLElement;
+  if (!(isTextField(el) ? !el.readOnly : el.isContentEditable)) {
+    throw new PageBridgeError(
+      'NOT_ENABLED',
+      "Typing not sent: the 'enabled' check failed: it is read-only or not a text field. Nothing was typed; read the page again or wait before retrying."
+    );
+  }
+  const describe = (node: Element): string => describeKeyTarget(node, request.submit === true);
+  await actionableRef(el, request.ref, request.target ?? '', doc, { noun: 'Typing', past: 'typed' }, describe);
+  return el;
+}
+
+// type's own watcher (navigation, DOM changes, focus moving off `focused`) that can forget an editor's own edits.
+// shortcut: separate from watchReaction, which cannot yet take an async action or ignore the edit itself; upgrade then.
+function watchTyping(doc: Document) {
+  const win = doc.defaultView;
+  const href = (): string => String(win?.location?.href ?? doc.URL);
+  const startUrl = href();
+  let mutated = false;
+  const observer = new MutationObserver(() => {
+    mutated = true;
+  });
+  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const reacted = (focused: Element | null): TypeResult['reacted'] => {
+    mutated = mutated || observer.takeRecords().length > 0;
+    return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
+  };
+  // Waits up to half a second for a reaction, then stops watching.
+  const settle = async (focused: Element | null): Promise<TypeResult['reacted']> => {
+    const deadline = Date.now() + 500;
+    while (Date.now() < deadline && reacted(focused) === 'none') {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const result = reacted(focused);
+    observer.disconnect();
+    return result;
+  };
+  const forget = (): void => {
+    observer.takeRecords();
+    mutated = false;
+  };
+  return { href, settle, forget };
+}
+
+function inputEvent(type: 'beforeinput' | 'input', data: string): Event {
+  const init = { bubbles: true, cancelable: type === 'beforeinput', composed: true, inputType: 'insertText', data };
+  return typeof InputEvent === 'function' ? new InputEvent(type, init) : new Event(type, init);
+}
+
+// Types into a writable field after the click checks: the native value setter (React and Vue see it), or for an editor
+// a synthetic beforeinput, then execCommand('insertText'). Never into a sensitive field.
+export async function typeRef(request: TypeRequest, doc: Document = document): Promise<TypeResult> {
+  const text = request.text;
+  if (typeof text !== 'string') {
+    throw new PageBridgeError('invalidArguments', 'type needs text.');
+  }
+  const el = await editableRef(request, doc);
+  if (isSensitiveField(el) || looksLikeSecretValue(text, fieldText(el))) {
+    throw new PageBridgeError(
+      'SENSITIVE_FIELD',
+      'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
+    );
+  }
+  const watch = watchTyping(doc);
+  (el as HTMLElement).focus?.({ preventScroll: true });
+  const field = isTextField(el) ? el : null;
+  const current = (): string => (field ? field.value : (el.textContent ?? ''));
+  // Editors add their own spacing and line breaks, so editable text is compared without whitespace.
+  const norm = (value: string): string => (field ? value : value.replace(/\s+/g, ''));
+  const expected = request.clear ? text : current() + text;
+  const holds = (): boolean => norm(current()) === norm(expected);
+  if (field) {
+    if (field.dispatchEvent(inputEvent('beforeinput', text))) {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, expected);
+      field.dispatchEvent(inputEvent('input', text));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  } else {
+    const selection = doc.getSelection?.();
+    selection?.selectAllChildren(el);
+    if (!request.clear) {
+      selection?.collapseToEnd();
+    }
+    // An editor that cancels beforeinput inserts the text itself, maybe a frame later: never insert it a second time.
+    const taken = !el.dispatchEvent(inputEvent('beforeinput', text));
+    if (taken) {
+      await nextFrame(doc.defaultView);
+      await nextFrame(doc.defaultView);
+    }
+    if (holds()) {
+      el.dispatchEvent(inputEvent('input', text));
+    } else if (!taken) {
+      doc.execCommand?.('insertText', false, text);
+    }
+    // The edit's own mutations are not the page reacting.
+    watch.forget();
+  }
+  // Enter through press_key, which runs the checks again. The typed text changes the description (React syncs the value
+  // attribute, a page adds a clear button, an editor holds the text), so the field and its form are judged afresh, on the
+  // page's current URL and without the field's own value or text: its labels and attributes, the form and the submitter.
+  let submitted = false;
+  let notSubmitted: string | undefined;
+  const target = request.submit === true ? describeKeyTarget(el, true) : '';
+  const form = request.submit === true ? `${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
+  if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
+    notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
+  } else if (request.submit === true) {
+    try {
+      submitted = (await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc)).submitted;
+    } catch (error: unknown) {
+      if (!(error instanceof PageBridgeError)) {
+        throw error;
+      }
+      notSubmitted = error.message;
+    }
+  }
+  const reacted = await watch.settle(el);
+  const matches = holds();
+  return {
+    dispatched: true,
+    reacted,
+    matches,
+    ...(matches || isSensitiveField(el) || looksLikeSecretValue(current(), fieldText(el)) ? {} : { readBack: current().slice(0, 80) }),
+    submitted,
+    ...(notSubmitted ? { notSubmitted } : {}),
+    url: watch.href()
+  };
+}
+
 /** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
 // shortcut: CSS :hover never matches synthetic events, only script-driven menus open. Upgrade with Precise input.
-export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<ClickResult> {
+export async function hoverRef(request: { ref?: unknown; scope?: string }, doc: Document = document): Promise<PageActionResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   const { x, y } = await actionableRef(el, request.ref, null, doc, { noun: 'Hover', past: 'hovered' }, describeClickTarget);
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
@@ -2617,6 +3028,7 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     return describeKeyTarget(el, submit);
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
+  'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),
   'pageBridge.pressKey': (payload, doc) => pressKey((payload ?? {}) as PressKeyRequest, doc),
   'pageBridge.hover': (payload, doc) => hoverRef((payload ?? {}) as { ref?: unknown; scope?: string }, doc),
   'pageBridge.highlightCitation': (payload, doc) => {
