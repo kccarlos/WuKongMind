@@ -264,6 +264,10 @@ function isElementVisible(el: Element, win: Window | null, doc: Document): boole
 
 // With a limit, stops collecting once about `limit` characters (or limit * 8 nodes) were seen.
 function extractVisibleText(root: Node, win: Window | null, limit = Number.POSITIVE_INFINITY): string {
+  return withCodeBoxVerdicts(() => extractVisibleTextOnce(root, win, limit));
+}
+
+function extractVisibleTextOnce(root: Node, win: Window | null, limit: number): string {
   const chunks: string[] = [];
   let size = 0;
   let visits = 0;
@@ -477,8 +481,23 @@ function fieldText(el: Element): string {
 // Code-box verdicts for the read in progress, so a row of n boxes is judged once instead of n times.
 let codeBoxVerdicts: WeakMap<Element, boolean> | undefined;
 
-// Two or more adjacent code boxes (consecutive siblings, or each the only child of consecutive sibling wrappers) hold
-// one code when any box is numeric or sensitive, or when there are four or more of them: the whole run is masked.
+// Sits between code boxes without ending their run: a label, a hidden input, or an element holding no form control and
+// at most 2 characters of text (a dash, a dot, an empty spacer).
+function isCodeBoxSeparator(el: Element): boolean {
+  if (el.tagName === 'LABEL' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden')) {
+    return true;
+  }
+  return (
+    !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes(el.tagName)
+    && !isEditableHost(el)
+    && (el.textContent ?? '').trim().length <= 2
+    && !el.querySelector('input, select, textarea, button, [contenteditable]')
+  );
+}
+
+// Two or more code boxes in a run (consecutive siblings, or each the only child of consecutive sibling wrappers, with
+// separators allowed between them) hold one code when any box is numeric or sensitive, or when there are four or
+// more of them: the whole run is masked. Another form control or real content ends the run.
 // shortcut: boxes nested deeper than one wrapper are not grouped; upgrade if sites nest them deeper.
 function isInCodeBoxGroup(el: HTMLInputElement): boolean {
   const cached = codeBoxVerdicts?.get(el);
@@ -495,6 +514,9 @@ function isInCodeBoxGroup(el: HTMLInputElement): boolean {
       run.push(box);
       continue;
     }
+    if (peer && isCodeBoxSeparator(peer)) {
+      continue;
+    }
     const code = run.length >= 4 || (run.length >= 2 && run.some(item => isNumericField(item) || isSensitiveFieldText(fieldText(item))));
     for (const item of run) {
       codeBoxVerdicts?.set(item, code);
@@ -503,6 +525,19 @@ function isInCodeBoxGroup(el: HTMLInputElement): boolean {
     run = [];
   }
   return verdict;
+}
+
+// Runs `read` with code-box verdicts cached for its duration, unless a caller already holds a cache.
+function withCodeBoxVerdicts<T>(read: () => T): T {
+  if (codeBoxVerdicts) {
+    return read();
+  }
+  codeBoxVerdicts = new WeakMap();
+  try {
+    return read();
+  } finally {
+    codeBoxVerdicts = undefined;
+  }
 }
 
 // A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
@@ -898,12 +933,7 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 }
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
-  codeBoxVerdicts = new WeakMap();
-  try {
-    return readPageOnce(request, doc);
-  } finally {
-    codeBoxVerdicts = undefined;
-  }
+  return withCodeBoxVerdicts(() => readPageOnce(request, doc));
 }
 
 function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {

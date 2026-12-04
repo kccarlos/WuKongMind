@@ -353,4 +353,41 @@ describe('read_page masks sensitive form values', () => {
       expect(content, mode).not.toContain('123456789');
     }
   });
+
+  it('keeps a code-box run going across separators: dashes, separator wrappers and sr-only labels', () => {
+    const tel = '<input type="tel" maxlength="1">';
+    const numeric = '<input maxlength="1" inputmode="numeric">';
+    const text = '<input type="text" maxlength="1">';
+    const layouts = {
+      telDash: `${tel}<span>-</span>`.repeat(6),
+      numericDash: `${numeric}<span>-</span>`.repeat(6),
+      wrapperDiv: Array.from({ length: 6 }, () => `<div>${tel}</div>`).join('<div>-</div>'),
+      srLabel: Array.from({ length: 6 }, (_, i) => `<label class="sr-only">Digit ${i + 1}</label>${tel}`).join(''),
+      halves: `<input type="text" maxlength="1" autocomplete="one-time-code">${text.repeat(2)}<span>-</span>${text.repeat(3)}`
+    };
+    for (const [name, layout] of Object.entries(layouts)) {
+      document.body.innerHTML = `<div id="root"><div>${layout}</div></div>`;
+      document.querySelectorAll<HTMLInputElement>('input').forEach((input, i) => {
+        input.value = `${(i * 7 + 3) % 10}`;
+        input.setAttribute('value', input.value);
+      });
+      for (const mode of MODES) {
+        expect.soft(read(mode), `${name} ${mode}`).not.toMatch(/value="?\d/);
+      }
+    }
+  });
+
+  it('ends a code-box run at another form control or real content', () => {
+    document.body.innerHTML = `<div id="root"><div>
+      <input type="text" maxlength="1"><span>-</span><input type="text" maxlength="1">
+      <p>Middle initial and suffix are optional</p>
+      <input type="text" maxlength="1"><button>Go</button><input type="text" maxlength="1">
+    </div></div>`;
+    document.querySelectorAll<HTMLInputElement>('input').forEach(input => {
+      input.value = 'J';
+    });
+    for (const mode of MODES.slice(0, 2)) {
+      expect(read(mode).match(/value="J"/g)?.length, mode).toBe(4);
+    }
+  });
 });
