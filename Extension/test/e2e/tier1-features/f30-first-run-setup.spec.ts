@@ -58,7 +58,8 @@ test.describe('F30 — First-run provider setup in the panel', () => {
       await expect(sp.getByTestId('setup-card')).toBeHidden();
       await expect(sp.getByTestId('header-not-set-up')).toBeHidden();
       // The mock's list is newest-first; the newest chat model is saved as the agent model.
-      const roles = (await harness.readStorage('sync', 'wk_sync_roles')) as { agent?: { providerId: string; modelId: string } };
+      const savedRoles = await harness.readStorage('sync', 'wk_sync_roles');
+      const roles = savedRoles.wk_sync_roles as { agent?: { providerId: string; modelId: string } };
       expect(roles.agent).toEqual({ providerId: 'openai', modelId: 'mock-vision-model' });
 
       suite.ai.enqueueTurn({ textChunks: ['Hello from the mock.'] });
@@ -102,7 +103,8 @@ test.describe('F30 — First-run provider setup in the panel', () => {
       await sp.getByTestId('setup-model').fill('mock-text-only-model');
       await sp.getByTestId('setup-test-save').click();
       await expect(sp.getByTestId('setup-card')).toBeHidden();
-      const roles = (await harness.readStorage('sync', 'wk_sync_roles')) as { agent?: { modelId: string } };
+      const stored = await harness.readStorage('sync', 'wk_sync_roles');
+      const roles = stored.wk_sync_roles as { agent?: { modelId: string } };
       expect(roles.agent?.modelId).toBe('mock-text-only-model');
     } finally {
       await harness.close();
