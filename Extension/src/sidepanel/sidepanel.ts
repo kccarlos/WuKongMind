@@ -569,11 +569,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const userScriptsNotice = (): HTMLElement | null =>
     userScriptsAvailable ? null : createUserScriptsNotice(doc, () => void openExtensionDetails());
 
-  const copyToClipboard = async (text: string): Promise<void> => {
+  const copyToClipboard = async (text: string): Promise<boolean> => {
     try {
-      await navigator.clipboard?.writeText(text);
+      await navigator.clipboard.writeText(text);
+      return true;
     } catch {
-      // Ignore clipboard failures in restricted environments.
+      // Restricted environments refuse the clipboard; the card then shows no confirmation.
+      return false;
     }
   };
 
@@ -708,9 +710,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                       question: task.summary.prompt,
                       text: summaryData.summaryMarkdown
                     },
-                    onCopy: txt => {
-                      void copyToClipboard(txt);
-                    },
+                    onCopy: copyToClipboard,
                     onReadAloud: (txt, title) => {
                       void startReadAloud(txt, title);
                     },
@@ -801,9 +801,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   );
                   return res.success && res.data?.found ? 'found' : 'missing';
                 },
-                onCopy: txt => {
-                  void copyToClipboard(txt);
-                },
+                onCopy: copyToClipboard,
                 onReadAloud: (txt, title) => {
                   void startReadAloud(txt, title);
                 },
@@ -1934,6 +1932,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
 
   const onHistoryClick = (): void => {
+    detachConversationList();
+    historyView.open(null, 'saved');
     void (async () => {
       const [ansRes, convoRes, watchRes] = await Promise.all([
         sendSidePanelMessage<{ answers: SavedAnswerRecord[] }>('listSavedAnswers', { limit: 100 }, chromeApi),
@@ -1943,15 +1943,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
       watchedCache = watchRes.success && Array.isArray(watchRes.data?.watched) ? watchRes.data.watched : [];
-      detachConversationList();
-      historyView.open(
-        {
-          savedAnswers: savedAnswersCache,
-          conversations: conversationsCache,
-          watched: watchedCache
-        },
-        'saved'
-      );
+      historyView.updateData({
+        savedAnswers: savedAnswersCache,
+        conversations: conversationsCache,
+        watched: watchedCache
+      });
     })();
   };
 

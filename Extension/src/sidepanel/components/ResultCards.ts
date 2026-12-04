@@ -90,7 +90,7 @@ export interface AnswerCardOptions {
   readonly reportTarget: OutputReportTarget;
   /** Asks the page to scroll to and mark a cited passage; 'off-page' when the source is not the current page. */
   readonly onCitationPassage?: (ref: CitationReference, source: SourceCitation | undefined) => Promise<'found' | 'missing' | 'off-page'>;
-  readonly onCopy?: (text: string) => void;
+  readonly onCopy?: CopyHandler;
   readonly onReadAloud?: (text: string, title?: string) => void;
   readonly onReport?: (target: OutputReportTarget) => void;
   readonly onInspectWire?: () => void;
@@ -136,6 +136,41 @@ function createActionButton(doc: Document, icon: IconName, label: string, onClic
   return btn;
 }
 
+/** Resolves false when the clipboard refused the text; the card then shows no confirmation. */
+export type CopyHandler = (text: string) => Promise<boolean>;
+
+/** How long the check icon and "Copied." stay, then how long the note's fade-out (--motion-smooth) runs. */
+const COPIED_MS = 1400;
+const COPIED_FADE_MS = 240;
+
+/** Copy button plus its polite status line; the caller places the status last so the note never shifts the buttons. */
+function createCopyAction(doc: Document, text: string, onCopy: CopyHandler): [HTMLButtonElement, HTMLElement] {
+  const status = doc.createElement('span');
+  status.className = 'wk-type-caption wk-muted wk-copy-status';
+  status.dataset.testid = 'copy-status';
+  status.setAttribute('role', 'status');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const btn = createActionButton(doc, 'copy', t('common.copy'), () => {
+    void (async () => {
+      if (!(await onCopy(text))) return;
+      clearTimeout(timer);
+      btn.replaceChildren(createIcon('check', doc, 16));
+      btn.dataset.copied = 'true';
+      const note = doc.createElement('span');
+      note.className = 'wk-copy-note';
+      note.textContent = t('common.copied');
+      status.replaceChildren(note);
+      timer = setTimeout(() => {
+        btn.replaceChildren(createIcon('copy', doc, 16));
+        delete btn.dataset.copied;
+        note.dataset.leaving = 'true';
+        timer = setTimeout(() => status.replaceChildren(), COPIED_FADE_MS);
+      }, COPIED_MS);
+    })();
+  });
+  return [btn, status];
+}
+
 export function createAnswerCardElement(options: AnswerCardOptions, doc: Document = document): HTMLElement {
   const article = doc.createElement('article');
   article.className = 'wk-answer-card';
@@ -170,8 +205,9 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
   const footer = doc.createElement('div');
   footer.className = 'wk-card-actions';
 
-  if (options.onCopy) {
-    footer.appendChild(createActionButton(doc, 'copy', t('common.copy'), () => options.onCopy?.(options.answer)));
+  const [copyBtn, copyStatus] = options.onCopy ? createCopyAction(doc, options.answer, options.onCopy) : [];
+  if (copyBtn) {
+    footer.appendChild(copyBtn);
   }
 
   if (options.onReadAloud) {
@@ -207,6 +243,10 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
     if (options.onExportTask) {
       footer.appendChild(createActionButton(doc, 'export', t('sidepanel.exportTask'), () => options.onExportTask?.()));
     }
+  }
+
+  if (copyStatus) {
+    footer.appendChild(copyStatus);
   }
 
   if (footer.childNodes.length > 0) {
@@ -308,7 +348,7 @@ export interface SummaryCardOptions {
   readonly summaryMarkdown: string;
   readonly sources?: readonly SourceCitation[];
   readonly reportTarget: OutputReportTarget;
-  readonly onCopy?: (text: string) => void;
+  readonly onCopy?: CopyHandler;
   readonly onReadAloud?: (text: string, title?: string) => void;
   readonly onReport?: (target: OutputReportTarget) => void;
 }
@@ -344,8 +384,9 @@ export function createSummaryCardElement(options: SummaryCardOptions, doc: Docum
   const actions = doc.createElement('div');
   actions.className = 'wk-card-actions';
 
-  if (options.onCopy) {
-    actions.appendChild(createActionButton(doc, 'copy', t('common.copy'), () => options.onCopy?.(options.summaryMarkdown)));
+  const [copyBtn, copyStatus] = options.onCopy ? createCopyAction(doc, options.summaryMarkdown, options.onCopy) : [];
+  if (copyBtn) {
+    actions.appendChild(copyBtn);
   }
 
   if (options.onReadAloud) {
@@ -358,6 +399,10 @@ export function createSummaryCardElement(options: SummaryCardOptions, doc: Docum
 
   if (options.onReport) {
     actions.appendChild(createActionButton(doc, 'flag', t('report.title.summary'), () => options.onReport?.(options.reportTarget)));
+  }
+
+  if (copyStatus) {
+    actions.appendChild(copyStatus);
   }
 
   card.appendChild(actions);
