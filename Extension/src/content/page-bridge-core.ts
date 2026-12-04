@@ -1656,13 +1656,15 @@ export function describeLabel(el: Element): { role: string; name?: string; secre
   const role = labelRole(el);
   const doc = el.ownerDocument;
   const win = doc.defaultView;
-  // Only what the user can see names an element: visible own text first, then visible label text, and aria-label last.
+  // Only what the user can see names an element: a button or link by its visible text, aria-label only when nothing visible does.
   const seen = (node: Element | null | undefined): string =>
     cleanLabelText(node ? extractVisibleText(node, win, LABEL_LIMIT * 4) : '', LABEL_LIMIT) ?? '';
   // An icon or emoji alone is not a name; the accessible name then says what it is.
   const onlyIfWords = (text: string): string => (/[\p{L}\p{N}]/u.test(text) ? text : '');
   const field = el as HTMLInputElement;
   const isField = ['input', 'textarea', 'select'].includes(el.localName);
+  // A button or link is named by the text drawn on it; a list or other container by its accessible name first.
+  const visibleFirst = role === 'button' || role === 'link';
   const byIds = (el.getAttribute('aria-labelledby') ?? '')
     .split(/\s+/)
     .map(id => seen(doc.getElementById(id)))
@@ -1671,14 +1673,15 @@ export function describeLabel(el: Element): { role: string; name?: string; secre
   const aria = (name: string): string => cleanLabelText(el.getAttribute(name), LABEL_LIMIT) ?? '';
   const name =
     [
-      isField ? '' : onlyIfWords(seen(el)),
+      visibleFirst ? onlyIfWords(seen(el)) : '',
       byIds,
       ...Array.from(field.labels ?? [], label => seen(label)),
       aria('aria-label'),
       el.localName === 'input' && role === 'button' ? (cleanLabelText(field.value, LABEL_LIMIT) ?? '') : '',
       aria('alt'),
       aria('title'),
-      aria('placeholder')
+      aria('placeholder'),
+      isField || visibleFirst ? '' : onlyIfWords(seen(el))
     ].find(Boolean) ?? '';
   // A password or one-time-code field: the card masks what is typed into it.
   return { role, ...(name ? { name } : {}), ...(isSensitiveField(el) ? { secret: true as const } : {}) };
