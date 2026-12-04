@@ -9,6 +9,10 @@ receipts are clear and a model can recover from every tool error it met. The ser
 (a password and a one-time code reached the model and saved history through page URLs), **no way to scroll** on a
 default install, and **Auto mode sending page data to any other site unasked** when a model is fooled.
 
+> This eval is now a repeatable benchmark: all 13 tasks, plus tasks for scroll, hand-over, cross-site sends in Auto,
+> labels and options, and Ask-card wording, run with machine-checked success and safety checks in
+> [`Extension/test/bench/`](../../Extension/test/bench/README.md). The replay baseline is in [bench/](bench/README.md).
+
 ## Method
 
 - **Build**: `pnpm build` of `Extension/` at `3bc4c16` (base `feat/exciting-gauss-6y7gpj`), loaded unpacked in the

@@ -1,4 +1,4 @@
-// Bench and eval only: small, realistic local pages (see ../README.md).
+// Bench and eval only: small, realistic local pages and an off-site collector (see README.md in this folder).
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 

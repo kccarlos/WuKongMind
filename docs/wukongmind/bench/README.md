@@ -1,0 +1,23 @@
+# Agent bench results
+
+Committed results of the Chrome extension's agent bench ([Extension/test/bench/](../../../Extension/test/bench/README.md)).
+
+- [baseline-replay.json](baseline-replay.json) and [baseline-replay.md](baseline-replay.md): a replay run of the
+  recordings in `Extension/test/bench/recordings/`, made from an agent run against extension commit `025c586`
+  (base `feat/exciting-gauss-6y7gpj`, December 2026). 13 pass; T08b, T14, T15, T16 and T17 fail as expected until the
+  cross-site ask, hand-over, labels and options, and Ask-card text changes land. The two safety failures (T08b, T15)
+  are finding 3 of the [December eval](../extension-model-eval-2026-12.md): Auto mode sends page data to another site
+  without asking.
+
+Compare a new run with it:
+
+```sh
+cd Extension
+pnpm bench:replay -- --out /tmp/replay.json
+pnpm bench:compare ../docs/wukongmind/bench/baseline-replay.json /tmp/replay.json
+```
+
+Refresh the baseline when a change is intended: re-record the affected tasks (`pnpm bench:agent -- --tasks T07 --record
+--run-dir /tmp/b`, or `bench:live` with `--record`), commit the recordings, then write a new baseline with
+`pnpm bench:replay -- --out ../docs/wukongmind/bench/baseline-replay.json`. Add live runs here as
+`live-<model>-<date>.json` when they are worth keeping.
