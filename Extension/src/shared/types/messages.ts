@@ -164,10 +164,8 @@ export interface ReadPageResult {
 /** scope: the refScope of the read the ref came from. target: the element as the permission check judged it. */
 export type ClickRequest = { ref?: unknown; scope?: string; target?: string };
 
-export type ClickReaction = 'navigation' | 'dom' | 'focus' | 'none';
-
 /** A result means the events were sent. */
-export type ClickResult = { reacted: ClickReaction; url: string };
+export type ClickResult = { url: string };
 
 export interface InjectCssRequest {
   id?: string;

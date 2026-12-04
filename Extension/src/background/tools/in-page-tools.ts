@@ -228,11 +228,9 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
-function formatClickReceipt(r: ClickResult): string {
-  const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
-  return ['dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)', `reacted: ${reacted}`, `url: ${r.url}`].join(
-    '\n'
-  );
+function formatClickReceipt(r: ClickResult, navigatingTo?: string): string {
+  const next = navigatingTo ? `\nnavigating to: ${navigatingTo}` : '';
+  return `dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)\nurl: ${r.url}${next}`;
 }
 
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
@@ -338,7 +336,9 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const payload = { ref: args.ref, scope, target: ctx.actionTarget ?? '' };
       try {
         const result = await sendPageBridgeMessage<ClickResult>(ctx.tabId, { action: 'pageBridge.click', payload }, api, ctx.signal);
-        return { content: formatClickReceipt(result), summary: `Clicked (${result.reacted})`, touchedUrls: [result.url] };
+        // A link click returns before the navigation commits: its destination counts as touched (blocked-site check).
+        const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
+        return { content: formatClickReceipt(result, next), summary: 'Clicked', touchedUrls: [result.url, ...(next ? [next] : [])] };
       } catch (error: unknown) {
         if (isAbortLikeError(error, ctx.signal)) {
           throw error;
@@ -347,7 +347,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
         if (RECEIPT_LOST.test(message)) {
           const tab = await api?.tabs?.get?.(ctx.tabId);
           const url = tab?.pendingUrl ?? tab?.url ?? '';
-          const content = `dispatched: unknown\nreacted: unknown (the page navigated away before the receipt came back)\nurl: ${url}`;
+          const content = `dispatched: unknown (the page navigated away before the receipt came back)\nurl: ${url}`;
           return { content, summary: 'Clicked (navigation)', touchedUrls: url ? [url] : [] };
         }
         const code = (error as { code?: unknown }).code;
