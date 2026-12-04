@@ -38,6 +38,10 @@ describe('citation seals sit tight after the cited word', () => {
     expect(render('A claim [1] and more').textContent?.trim()).toBe('A claim[1] and more');
   });
 
+  it('keeps the space before a bare #N post reference', () => {
+    expect(render('It has accepted answer #2 by bob.').textContent?.trim()).toBe('It has accepted answer #2 by bob.');
+  });
+
   it('leaves two seals in a row apart', () => {
     expect(render('A claim [1] [2] end').textContent?.trim()).toBe('A claim[1] [2] end');
   });
