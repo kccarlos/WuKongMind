@@ -444,10 +444,22 @@
     padding-block: var(--space-1);
   }
 
+  /* Tabs wrap onto a second row so none is clipped or hidden; each stays a plain tab stop. */
   :root[data-embedded="true"] .wk-settings-nav-list {
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
     gap: var(--space-1);
+  }
+
+  :root[data-embedded="true"] .wk-settings-nav-btn {
+    min-block-size: var(--control-height-compact);
+    padding-inline: var(--space-2);
+  }
+
+  /* The Settings heading in the panel uses the headline step of the density scale. */
+  :root[data-embedded="true"] .wk-type-title {
+    --type-title-size: var(--type-headline-size);
+    --type-title-line-height: var(--type-headline-line-height);
+    --type-title-weight: var(--type-headline-weight);
   }
 
   :root[data-embedded="true"] .wk-settings-section {
