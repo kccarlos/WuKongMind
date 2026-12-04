@@ -547,13 +547,25 @@ function urlCarriesData(url: string): boolean {
 const SUBMITTING_TOOLS = new Set(['click', 'press_key', 'select_option']);
 const LINK_ELEMENT = /^(a|area)\s/;
 const TARGET_URL = /\bhttps?:\/\/[^\s"'<>]+/gi;
+// In the isolated run_js world (the default) the CSP lets these reach only the page's own origin (run-js-bridge.ts);
+// wukong.fetch is relayed past that fence and can reach another site in Auto, so it still counts.
+const FENCED_CONNECTIONS = /(?<!wukong\s*\.\s*)\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b/g;
+
+function runJsMaySendOffPage(args: Record<string, unknown>): boolean {
+  const code = args.code;
+  if (args.environment === 'page' || typeof code !== 'string') {
+    return codeMaySendOffPage(code);
+  }
+  return /\bwukong\s*\.\s*fetch\b/.test(code) || codeMaySendOffPage(code.replace(FENCED_CONNECTIONS, 'fenced'));
+}
 
 /**
  * Auto's check (eval finding 3): true when a call could send data to a site other than the page's own, so Auto asks.
  * `targets` are the call's sites as `siteTargetsOfToolCall` lists them. Navigation (navigate, tabs) is the agent going
  * somewhere, not sending: a URL to another site goes ahead unless its query or fragment carries data. A click on a link
  * follows the page's own href, so a bare link to another site goes too; a form the call may submit to another site, a
- * request there, and run_js that may send anything off the page all count. Once the task has read
+ * request there, and run_js that may send anything off the page (in the isolated world, past its same-origin fetch
+ * fence) all count. Once the task has read
  * another site or tab, any call that sends something counts, wherever it goes. Reads and local tools never count.
  * shortcut: data in a URL path (other.test/<data>) is not seen, and URLs in an element's text count like its href.
  */
@@ -574,7 +586,7 @@ export function callLeavesPageSite(
   if (READ_TOOLS.has(toolName) || targets.length === 0) {
     return false;
   }
-  if (context.readBeyondPage || !targets.every(onSite) || (toolName === 'run_js' && codeMaySendOffPage(args.code))) {
+  if (context.readBeyondPage || !targets.every(onSite) || (toolName === 'run_js' && runJsMaySendOffPage(args))) {
     return true;
   }
   if (!SUBMITTING_TOOLS.has(toolName) && !(toolName === 'type' && args.submit === true)) {

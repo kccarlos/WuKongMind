@@ -289,10 +289,10 @@ describe('site rules: review fixes', () => {
     };
     const registry = new ToolRegistry({ tabUrls: async () => [PAGE_URL] });
     registry.registerGroup(createInPageToolGroup({ chrome: chromeApi, httpClient: client, runJsBridge, fullPageCaptureDelayMs: 0 }));
-    await registry.dispatch(
-      { id: 'c1', name: 'run_js', arguments: { code: "return await wukong.fetch('https://blocked.test/');" } },
-      baseCtx(BLOCKED, { mode: 'auto' })
-    );
+    // wukong.fetch can reach another site, so Auto asks first (eval finding 3); the user allows, and Block still holds.
+    const ctx = { ...baseCtx(BLOCKED, { mode: 'auto' }), askConfirmation: vi.fn(async () => true) } as ToolExecutionContext;
+    await registry.dispatch({ id: 'c1', name: 'run_js', arguments: { code: "return await wukong.fetch('https://blocked.test/');" } }, ctx);
+    expect(ctx.askConfirmation).toHaveBeenCalledTimes(1);
     expect(rpc?.ok).toBe(false);
     expect(rpc?.error).toMatch(/blocked the agent on blocked\.test/);
     expect(fetched).toEqual([]);
