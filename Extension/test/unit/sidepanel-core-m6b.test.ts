@@ -2309,3 +2309,151 @@ describe('M6b Trilingual hydration & live locale switch ([CHAL6-1] regression)',
     }
   });
 });
+
+describe('Motion: new messages enter, restored ones do not, streamed blocks fade in', () => {
+  it('fades in a new streamed block once and updates a growing block in place without restarting it', () => {
+    const { win, doc } = createDoc('<!DOCTYPE html><html><body><div id="target"></div></body></html>');
+    const target = doc.getElementById('target') as HTMLElement;
+    const queued: Array<() => void> = [];
+    const scheduler = new MarkdownScheduler({
+      requestFrame: cb => queued.push(cb),
+      cancelFrame: () => {}
+    });
+    const flush = (markdown: string): void => {
+      scheduler.schedule(target, markdown);
+      queued.shift()?.();
+    };
+
+    flush('First');
+    const first = target.querySelector('p');
+    expect(first?.classList.contains('wk-stream-enter')).toBe(true);
+
+    flush('First paragraph **grows**');
+    expect(target.querySelector('p')).toBe(first);
+    expect(first?.textContent).toBe('First paragraph grows');
+    expect(first?.querySelector('strong')?.textContent).toBe('grows');
+
+    flush('First paragraph **grows**\n\n- item');
+    expect(target.querySelector('p')).toBe(first);
+    expect(target.querySelector('ul')?.classList.contains('wk-stream-enter')).toBe(true);
+    expect(target.querySelectorAll('p, ul').length).toBe(2);
+
+    flush('Rewritten');
+    expect(target.querySelectorAll('p, ul').length).toBe(1);
+    expect(target.textContent?.trim()).toBe('Rewritten');
+
+    scheduler.dispose();
+    void win.close();
+  });
+
+  it('marks a newly sent message with wk-enter but never the turns restored on reload', async () => {
+    const { win, doc } = createDoc();
+    const restoredTask: StoredTaskRecord = {
+      id: 'task-restored',
+      conversationId: 'conv-1',
+      resourceKey: 'tab:77',
+      tabId: 77,
+      status: 'completed',
+      phase: 'done',
+      statusText: 'Done',
+      limits: {
+        browserAgentMaxSteps: 30,
+        browserAgentTruncationLimit: 20_000,
+        agentMaxTopicReads: 8,
+        agentReadLimit: 30_000,
+        forumContextLimit: 30_000,
+        summaryBatchLimit: 55_000,
+        agentMode: 'ask',
+        agentSaveScriptsWithoutAsking: false,
+        agentShareCookieValues: false,
+        agentPageToolsEnabled: true,
+        developerMode: false
+      },
+      summary: {
+        id: 'task-restored',
+        taskId: 'task-restored',
+        tabId: 77,
+        prompt: 'What is on this page?',
+        status: 'completed',
+        origin: 'typed',
+        pageUrl: 'https://example.com/page',
+        pageTitle: 'Example Page',
+        stepCount: 1,
+        usage: { inputTokens: 10, outputTokens: 20 },
+        answer: 'Restored answer.',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z'
+      },
+      steps: [],
+      cookiesScrubbed: true,
+      touchedHosts: ['example.com'],
+      createdAt: 1,
+      updatedAt: 2,
+      startedAt: 1,
+      completedAt: 2
+    };
+    const cfg = makeConfig();
+    const chromeMock: SidePanelChromeApiLike = {
+      runtime: {
+        id: 'ext-motion',
+        sendMessage: vi.fn(async (msg: unknown) => {
+          const req = msg as { action: string };
+          switch (req.action) {
+            case 'getConfig':
+              return { success: true, data: cfg };
+            case 'getPageContext':
+              return {
+                success: true,
+                data: {
+                  tabId: 77,
+                  url: 'https://example.com/page',
+                  title: 'Example Page',
+                  host: 'example.com',
+                  kind: 'ordinaryPage',
+                  adapter: null
+                }
+              };
+            case 'listScripts':
+              return { success: true, data: { scripts: [] } };
+            case 'listMenuCommands':
+              return { success: true, data: { commands: [] } };
+            case 'checkUserScripts':
+              return { success: true, data: { available: true } };
+            case 'listTasks':
+              return { success: true, data: { tasks: [restoredTask] } };
+            case 'listPendingConfirmations':
+              return { success: true, data: { confirmations: [] } };
+            case 'listPendingScriptApprovals':
+              return { success: true, data: { approvals: [] } };
+            default:
+              return { success: true, data: {} };
+          }
+        }),
+        onMessage: { addListener: vi.fn(), removeListener: vi.fn() }
+      }
+    };
+
+    const handle = initSidePanel({ doc, search: '?tabId=77', chrome: chromeMock, hasHostPermissionFn: async () => true });
+    await handle.ready;
+
+    const slot = doc.getElementById('messages-slot') as HTMLElement;
+    expect(slot.textContent).toContain('Restored answer.');
+    expect(slot.querySelectorAll('.wk-enter').length).toBe(0);
+
+    const input = doc.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]') as HTMLTextAreaElement;
+    input.value = 'A new question';
+    input.dispatchEvent(new win.Event('input') as unknown as Event);
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')?.click();
+
+    await vi.waitFor(() => {
+      expect(slot.querySelectorAll('.wk-user-bubble').length).toBe(2);
+    });
+    const bubbles = slot.querySelectorAll('.wk-user-bubble');
+    expect(bubbles[1]?.classList.contains('wk-enter')).toBe(true);
+    expect(bubbles[0]?.classList.contains('wk-enter')).toBe(false);
+    expect(slot.querySelector('[data-task-id="task-restored"]')?.classList.contains('wk-enter')).toBe(false);
+
+    handle.dispose();
+    void win.close();
+  });
+});

@@ -4,15 +4,18 @@
 
 import { isPublicSuffix, registrableDomainOf } from '@/shared/public-suffix';
 import type { SiteRule } from '@/shared/types';
+import type { YourStepKind } from '@/shared/types/agent';
 
-/** B3 adds 'yourStep' (payment, password and one-time-code fields, permission prompts): handed over in both modes. */
-export type ToolActionClass = 'read' | 'write';
+/** 'yourStep' (payment, password and one-time-code fields, permission and OAuth consent, page prompts) is handed over. */
+export type ToolActionClass = 'read' | 'write' | 'yourStep';
 
 export interface ToolActionContext {
   /** URL of the page the task works on; '' when unknown. */
   readonly pageUrl: string;
   /** True when the task has read content from another site or tab than the page: later sends may carry it out. */
   readonly readBeyondPage?: boolean;
+  /** The tab's live URLs (current and pending) when known; Your step judges these before `pageUrl`. */
+  readonly liveUrls?: readonly string[];
 }
 
 const READ_TOOLS = new Set([
@@ -43,8 +46,36 @@ const READ_TOOLS = new Set([
 ]);
 
 // Button and link text that names a change, in the three UI languages (en, zh-CN, zh-TW).
-const WRITE_WORDS_EN = /\b(submit|send|delete|post|publish|reply|pay|buy|purchase|checkout|upload|unsubscribe|transfer)\b/i;
-const WRITE_WORDS_ZH = /提交|发送|發送|送出|删除|刪除|发布|發布|發佈|回复|回覆|支付|付款|购买|購買|结账|結帳|上传|上傳|转账|轉帳|确认|確認/;
+const WRITE_WORDS_EN = /\b(submit|send|delete|post|publish|reply|upload|unsubscribe|transfer)\b/i;
+const WRITE_WORDS_ZH = /提交|发送|發送|送出|删除|刪除|发布|發布|發佈|回复|回覆|上传|上傳|转账|轉帳|确认|確認/;
+
+// Your step signals (design section B). Fields the user fills in themselves, checked in this order.
+const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
+  ['password', /pass(word|wd)|\bpwd\b|密码|密碼/i],
+  ['code', /one-time-code|\botp\b|verification[-_ ]?code|\b(2fa|totp)\b|验证码|驗證碼/i],
+  ['payment', /\bcc-(number|csc|exp|name|type)|card-?number|\b(cvc|cvv)\b/i]
+];
+// Button and link text and page APIs that pay, grant a permission or answer a page prompt.
+const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|购买|購買|结账|結帳|下单|下單/i;
+const PERMISSION_APIS =
+  /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
+const CONSENT_WORDS = /\b(authori[sz]e|grant)\b|allow access|授权|授權/i;
+// A call to a function named for acting (`clickByText(`, `page.press(`, `helpers.confirm(`), not `querySelector(`.
+const ACTING_CALL =
+  /(?:^|[^\w$])(click|press|tap|submit|confirm|choose|select|buy|pay|purchase|checkout|order|authori[sz]e|grant|allow)\w*\s*\(/i;
+const PAGE_PROMPT = /\b(window|self|globalThis)\s*\.\s*prompt\b|(?<![./])\bprompt\s*\(/;
+// Checkout, payment and OAuth consent URLs.
+const PAYMENT_URL = /\/(checkout|pay|payment|payments|purchase)\b|\bpaypal\.com|checkout\.stripe\.com|\bpay\.google\.com|\balipay\.com/i;
+const CONSENT_URL = /\/o\/oauth2\/|\/oauth2?\/(authorize|auth)\b|\/consent\b/i;
+// Sign-in pages, where typing into any field may be a password.
+const LOGIN_URL = /\/(log-?in|sign-?in|sign_in)\b/i;
+// The only properties and calls a run_js may use on a checkout, consent or sign-in page and still count as a read.
+const READ_PROPS = new Set(
+  'querySelector querySelectorAll getElementById closest textContent innerText getAttribute checked length map filter find some every trim join slice includes toLowerCase title body href stringify parse from'.split(
+    ' '
+  )
+);
+const READ_NAMES = 'document JSON Array String Number Boolean return if typeof const let true false null undefined'.split(' ');
 
 // Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
 // windows, markup, CSS, workers, imported code).
@@ -52,6 +83,8 @@ const SEND_APIS = [
   /\.(submit|requestSubmit|click)\b(?!-)/,
   /type\s*=\s*["']?submit/i,
   /(?<!wukong\.)\bfetch\b/,
+  // Functions that run code, also when passed by reference (`[s].map(eval)`, `[s, 0].map(setTimeout)`).
+  /\b(eval|Function)\b|\bset(Timeout|Interval)\b(?!\s*\()/,
   /\b(XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeerConnection|WebTransport|postMessage|serviceWorker)\b/,
   /\blocation\s*=(?!=)/,
   /\blocation\s*\.\s*(\w+\s*=(?!=)|assign\b|replace\b)/,
@@ -77,6 +110,9 @@ const SEND_APIS = [
   /\b(cssText|insertRule|replaceSync|adoptedStyleSheets)\b/,
   // A click or synthetic event can follow a link or submit a form to another site.
   /\bdispatchEvent\b/,
+  // Handlers called directly, and the Navigation API.
+  /\.on[a-z]+\s*\(/,
+  /\bnavigation\s*\.\s*navigate\b/,
   // Obfuscation: code built from strings, imported, or reached by computed names.
   /\b(window|self|globalThis|document|location|navigator|top|parent|frames|opener)\s*(\?\.)?\s*\[/,
   /\]\s*(\?\.)?\s*\(/,
@@ -99,8 +135,10 @@ const WRITE_APIS = [
   /\bDataTransfer\b/,
   /document\.cookie\s*=(?!=)/,
   /\.setItem\s*\(/,
-  // Typed values change the page.
-  /\.value\s*=(?!=)/
+  // Typed values change the page, also through the native setter or the value attribute.
+  /\.value\s*=(?!=)/,
+  /\bgetOwnPropertyDescriptor\b|\.set\s*\.\s*call\b/,
+  /setAttribute\s*\(\s*["'`]value/i
 ];
 
 // The code with \u, \u{} and \x escapes decoded, so `fe\u0074ch(` reads as `fetch(`.
@@ -154,6 +192,92 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
   return isRead && !context.readBeyondPage && sameSite(url, context.pageUrl) ? 'read' : 'write';
 }
 
+function urlStep(text: string): YourStepKind | undefined {
+  return PAYMENT_URL.test(text) ? 'payment' : CONSENT_URL.test(text) ? 'permission' : undefined;
+}
+
+// Fields count when the code changes the page or reads a value; payment and consent words count only when the code
+// writes, so reading a pricing table or a notice stays a read. Calling a permission or prompt API is always acting.
+function codeStep(code: string): YourStepKind | undefined {
+  const text = decodeEscapes(code);
+  const writes = codeWrites(code);
+  const field = STEP_FIELDS.find(([, pattern]) => pattern.test(text))?.[0];
+  if (field && (writes || /\.value\b/.test(text))) {
+    return field;
+  }
+  if (writes && PAY_WORDS.test(text)) {
+    return 'payment';
+  }
+  if (PERMISSION_APIS.test(text) || (writes && CONSENT_WORDS.test(text))) {
+    return 'permission';
+  }
+  return PAGE_PROMPT.test(text) ? 'prompt' : writes ? urlStep(text) : undefined;
+}
+
+/**
+ * What the user must do themselves for this call, or undefined when it is not a Your step call.
+ * shortcut: judged from the tool name, its arguments and the tab's live URL. Missed: page tools typing on a sign-in
+ * page, fields named in ways the text does not show
+ * (a variable selector, `form.elements[2]`) off a sign-in page, payment, consent and sign-in pages on URLs without a
+ * telltale path or host, a click whose target only the page knows, and payment or consent words in code that shows
+ * no write API (a page helper such as `clickByText('Pay')` is a write, not Your step). Upgrade when the action layer
+ * (section A) reports the resolved target element (type, autocomplete, form action, text).
+ */
+export function yourStepOf(toolName: string, args: Record<string, unknown>, context: ToolActionContext): YourStepKind | undefined {
+  const url = typeof args.url === 'string' ? args.url : '';
+  if (toolName === 'http_request') {
+    return classifyHttpRequest(args, context) === 'write' ? urlStep(url) : undefined;
+  }
+  // Opening, switching and closing tabs keep their read or write class: reading a cart or docs page is not paying.
+  if (PAGE_FREE_TOOLS.has(toolName) || READ_TOOLS.has(toolName)) {
+    return undefined;
+  }
+  // run_js, page_tool_call and unknown tools act on the page: on a checkout, consent or sign-in page (judged on the
+  // live tab URL), everything but a plain read is the user's step.
+  const pages = context.liveUrls?.length ? context.liveUrls : [context.pageUrl];
+  const pageStep = pages.map(urlStep).find(Boolean);
+  const onSignIn = pages.some(page => LOGIN_URL.test(page));
+  const step = toolName === 'run_js' && typeof args.code === 'string' ? codeStep(args.code) : undefined;
+  if (step || toolName !== 'run_js') {
+    return step ?? pageStep;
+  }
+  if (!pageStep && !onSignIn) {
+    return undefined;
+  }
+  // A write is always handed over here; the read allowlist can only hand over more, never let a write through.
+  const plainRead = classifyCode(args.code) === 'read' && isPlainRead(args.code as string);
+  return plainRead ? undefined : (pageStep ?? 'password');
+}
+
+// A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
+// read and every other name a known global or a const or let. Arrow parameters may only start a member chain
+// (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`).
+// Field values are never plain reads: on these pages they may hold a password, a card number or a code.
+function isPlainRead(code: string): boolean {
+  const text = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ');
+  const unsafe = /[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
+  if (unsafe || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
+    return false;
+  }
+  const props = [...text.matchAll(/(?<!\.)\.\s*([A-Za-z_$][\w$]*)/g)].map(match => match[1] ?? '');
+  const known = new Set([...READ_NAMES, ...[...text.matchAll(/\b(?:const|let)\s+([\w$]+)/g)].map(match => match[1] ?? '')]);
+  const params = new Set(
+    [...text.matchAll(/([\w$]+)\s*=>|\(([\w$\s,]*)\)\s*=>/g)].flatMap(match =>
+      (match[1] ?? match[2] ?? '').split(',').map(name => name.trim())
+    )
+  );
+  const body = text.replace(/[\w$]+\s*=>|\([\w$\s,]*\)\s*=>/g, '=>');
+  const names = [...body.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)(?=(\s*\??\.)?)/g)];
+  return (
+    props.every(prop => READ_PROPS.has(prop))
+    && names.every(match => known.has(match[1] ?? '') || (params.has(match[1] ?? '') && match[2] !== undefined))
+  );
+}
+
+function codeWrites(code: string): boolean {
+  return WRITE_WORDS_EN.test(code) || WRITE_WORDS_ZH.test(code) || matchesAny(code, WRITE_APIS);
+}
+
 function classifyCode(code: unknown): ToolActionClass {
   if (typeof code !== 'string') {
     return 'write';
@@ -167,13 +291,17 @@ function classifyCode(code: unknown): ToolActionClass {
   // assigned on an element (`el[k] = url`), CSS or markup assembled from fragments (`'ur' + 'l('`), and anything else
   // the text hides. Upgrade when the action layer (section A) reports the resolved target element and its text, or
   // run_js gets a send-blocking world in both environments.
-  const writes = WRITE_WORDS_EN.test(code) || WRITE_WORDS_ZH.test(code) || matchesAny(code, WRITE_APIS);
-  return writes ? 'write' : 'read';
+  // A page helper named for acting on a payment or consent word may pay or grant: ask first.
+  const helperActs = (PAY_WORDS.test(code) || CONSENT_WORDS.test(code)) && ACTING_CALL.test(decodeEscapes(code));
+  return codeWrites(code) || helperActs ? 'write' : 'read';
 }
 
 export function classifyToolAction(toolName: string, args: Record<string, unknown>, context: ToolActionContext): ToolActionClass {
   if (READ_TOOLS.has(toolName)) {
     return 'read';
+  }
+  if (yourStepOf(toolName, args, context)) {
+    return 'yourStep';
   }
   if (toolName === 'http_request') {
     return classifyHttpRequest(args, context);

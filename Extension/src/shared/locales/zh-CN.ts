@@ -91,6 +91,8 @@ export const zhCN = {
   'sidepanel.setup.local': '本地',
   'sidepanel.setup.more': '更多服务商',
   'sidepanel.setup.model': '模型',
+  'sidepanel.setup.modelAuto': '从服务商的列表中选择',
+  'sidepanel.setup.noModel': '请输入模型名称；服务商的列表中没有可选的模型。',
   'sidepanel.setup.testSave': '测试并保存',
   'sidepanel.setup.missingKey': '请先输入 API 密钥。',
   'sidepanel.setup.failed': '无法连接。',
@@ -245,6 +247,13 @@ export const zhCN = {
   'confirm.kind.cookies_get': '允许读取网站 Cookie 值',
   'confirm.kind.page_tool': '允许运行页面工具',
   'confirm.kind.notify': '允许发送浏览器通知',
+  'confirm.yourStep': '轮到你了',
+  'confirm.continue': '继续',
+  'confirm.kind.your_step_password': '轮到你了：请在网页上输入密码，然后点按“继续”。',
+  'confirm.kind.your_step_code': '轮到你了：请在网页上输入验证码，然后点按“继续”。',
+  'confirm.kind.your_step_payment': '轮到你了：请在网页上完成付款，然后点按“继续”。',
+  'confirm.kind.your_step_permission': '轮到你了：请在网页上授予权限，然后点按“继续”。',
+  'confirm.kind.your_step_prompt': '轮到你了：请在网页上回答页面的提示，然后点按“继续”。',
 
   // ScriptReviewSheet
   'scriptReview.titleNew': '添加前审查脚本',

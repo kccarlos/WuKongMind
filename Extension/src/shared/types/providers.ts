@@ -31,6 +31,7 @@ export interface BuiltInAIStatus {
 export interface ProviderMeta {
   readonly id: ProviderId;
   readonly displayName: string;
+  /** Hand-kept default, only for providers without a model list endpoint; '' means "pick from the live list". */
   readonly defaultModel: string;
   readonly defaultBaseUrl: string;
   readonly requiresApiKey: boolean;
@@ -57,7 +58,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   openrouter: Object.freeze({
     id: 'openrouter',
     displayName: 'OpenRouter',
-    defaultModel: 'moonshotai/kimi-k2',
+    defaultModel: '',
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -69,7 +70,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   openai: Object.freeze({
     id: 'openai',
     displayName: 'OpenAI',
-    defaultModel: 'gpt-4o-mini',
+    defaultModel: '',
     defaultBaseUrl: 'https://api.openai.com/v1',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -81,7 +82,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   anthropic: Object.freeze({
     id: 'anthropic',
     displayName: 'Anthropic',
-    defaultModel: 'claude-3-haiku-20240307',
+    defaultModel: '',
     defaultBaseUrl: 'https://api.anthropic.com/v1',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -93,7 +94,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   gemini: Object.freeze({
     id: 'gemini',
     displayName: 'Google Gemini',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: '',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -117,7 +118,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   groq: Object.freeze({
     id: 'groq',
     displayName: 'Groq',
-    defaultModel: 'llama-3.1-8b-instant',
+    defaultModel: '',
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -129,7 +130,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   xai: Object.freeze({
     id: 'xai',
     displayName: 'xAI Grok',
-    defaultModel: 'grok-3',
+    defaultModel: '',
     defaultBaseUrl: 'https://api.x.ai/v1',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -141,7 +142,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   deepseek: Object.freeze({
     id: 'deepseek',
     displayName: 'DeepSeek',
-    defaultModel: 'deepseek-chat',
+    defaultModel: '',
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -153,7 +154,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   nvidia: Object.freeze({
     id: 'nvidia',
     displayName: 'NVIDIA NIM',
-    defaultModel: 'deepseek-ai/deepseek-v4-flash-0731',
+    defaultModel: '',
     defaultBaseUrl: 'https://integrate.api.nvidia.com/v1',
     requiresApiKey: true,
     isBuiltIn: false,
@@ -165,7 +166,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   ollama: Object.freeze({
     id: 'ollama',
     displayName: 'Ollama',
-    defaultModel: 'llama3.2',
+    defaultModel: '',
     defaultBaseUrl: 'http://localhost:11434',
     requiresApiKey: false,
     isBuiltIn: false,
@@ -177,7 +178,7 @@ export const PROVIDER_DEFAULTS: Readonly<Record<ProviderId, ProviderMeta>> = Obj
   lmstudio: Object.freeze({
     id: 'lmstudio',
     displayName: 'LM Studio',
-    defaultModel: 'local-model',
+    defaultModel: '',
     defaultBaseUrl: 'http://localhost:1234/v1',
     requiresApiKey: false,
     isBuiltIn: false,
