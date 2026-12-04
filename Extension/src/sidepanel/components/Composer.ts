@@ -218,6 +218,9 @@ export function createComposer(container: HTMLElement, callbacks: ComposerCallba
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented) {
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       // IME-safe Enter handling per modern-web-guidance `ime-safe-enter-submit` (supports CJK IME + Safari 229).
       if (event.isComposing || event.keyCode === 229) {

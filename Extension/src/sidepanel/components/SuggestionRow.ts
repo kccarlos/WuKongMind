@@ -181,6 +181,28 @@ export function computeSuggestions(
   return chips.slice(0, 4);
 }
 
+const COMMON_ACTIONS = [
+  ['summarize-page', 'sidepanel.suggestion.summarizePage'],
+  ['make-dark', 'sidepanel.suggestion.makeDark'],
+  ['hide-distractions', 'sidepanel.suggestion.hideDistractions'],
+  ['read-aloud', 'sidepanel.suggestion.readAloud']
+] as const;
+
+// The `/` menu: the page's rule suggestions, then the common actions not already among them.
+export function computeCommands(
+  pageContext: (PageContext & { adapter?: string | null }) | null | undefined,
+  scripts: readonly UserScriptRecord[] = []
+): SuggestionChip[] {
+  const chips = computeSuggestions(pageContext, scripts);
+  for (const [id, key] of COMMON_ACTIONS) {
+    if (!chips.some(chip => chip.id === id)) {
+      const label = t(key);
+      chips.push({ id, label, prompt: label, isPrefix: false });
+    }
+  }
+  return chips;
+}
+
 export interface SuggestionRowCallbacks {
   readonly onFillComposer: (text: string) => void;
   readonly onSubmitPrompt: (prompt: string, options?: { repairScriptId?: string }) => void;

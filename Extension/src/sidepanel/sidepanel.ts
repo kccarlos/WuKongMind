@@ -43,6 +43,7 @@ import type {
 import type { WatchedTopic } from '@/shared/types/sites';
 import type { SiteInspectorSnapshot, ToolTrialResult } from '@/shared/types/webmcp';
 import { installBuiltinSummarizerBridge } from './builtin-summarizer-bridge';
+import { mountCommandMenu } from './components/CommandMenu';
 import { createComposer } from './components/Composer';
 import { mountComposerSeals } from './components/ComposerSeals';
 import { isAgentConfigAvailable, mountGoldRing } from './components/GoldRing';
@@ -59,7 +60,7 @@ import {
   findExportToolResultForStep
 } from './components/ResultCards';
 import { mountPageCard } from './components/PageCard';
-import { mountSuggestionRow } from './components/SuggestionRow';
+import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
 import { createToolRowElement } from './components/ToolRow';
 import { createUserScriptsNotice } from './components/UserScriptsNotice';
 import { mountUndoToast } from './components/UndoToast';
@@ -1432,6 +1433,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
   const suggestionRow = mountSuggestionRow(suggestionRowEl, suggestionCallbacks);
+  const commandMenu = mountCommandMenu(composer.input, {
+    getItems: () => computeCommands(pageContext, allScripts),
+    onRun: chip => {
+      composer.setValue('');
+      runSuggestion(chip, suggestionCallbacks);
+    }
+  });
   const pageCard = mountPageCard(pageCardEl, suggestionCallbacks);
 
   // ThisPagePopover
@@ -2166,6 +2174,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       onLocaleChange: () => {
         composer.updateLabels();
         composerSeals.render();
+        commandMenu.updateLabels();
         voiceOverlay.updateLabels();
         listenRow.updateLabels();
         undoToast.updateLabels();

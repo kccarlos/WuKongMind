@@ -76,6 +76,7 @@ export const zhCN = {
   'sidepanel.composer.mic': '语音',
   'sidepanel.composer.scopeSelection.other': '选中内容（{count} 个词）',
   'sidepanel.composer.scopeTitle': '请求针对的内容。在页面上选中文字即可针对它提问。',
+  'sidepanel.commandMenu.label': '命令',
   'sidepanel.composer.emptyHint': '输入问题或选择建议即可开始。',
   'sidepanel.composer.termsBanner': '向 WukongMind 提问前，请先同意使用条款第 1 版。',
   'sidepanel.composer.termsAction': '同意使用条款',
