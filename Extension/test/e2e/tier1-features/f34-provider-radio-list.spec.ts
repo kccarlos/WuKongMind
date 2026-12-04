@@ -37,6 +37,9 @@ test.describe('F34 — Providers are a radio list with status seals on wide Sett
       await groq.click();
       await expect(groq).toHaveAttribute('aria-checked', 'true');
       await expect(openrouter).toHaveAttribute('aria-checked', 'false');
+      const dotWidth = (row: typeof groq) => row.evaluate(el => getComputedStyle(el, '::before').borderTopWidth);
+      expect(await dotWidth(groq)).toBe('4px');
+      expect(await dotWidth(openrouter)).not.toBe('4px');
       await expect(ui.apiKeyInput).toBeVisible();
       await ui.apiKeyInput.fill('gsk-tier1-mock');
       await ui.saveSettingsBtn.click();
