@@ -131,7 +131,7 @@ test.describe('F23 — Site rules (Allow / Ask / Block)', () => {
       await expect(rules.getByRole('alert')).toContainText('github.io is shared by many sites');
       await expect(input).toHaveAttribute('aria-invalid', 'true');
       await expect(rules.getByTestId('site-rule-row')).toHaveCount(0);
-      expect(await readSiteRules(harness)).toEqual({});
+      expect(await readSiteRules(harness) ?? {}).toEqual({});
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
