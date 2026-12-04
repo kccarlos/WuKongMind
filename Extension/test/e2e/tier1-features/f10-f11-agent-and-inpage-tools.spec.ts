@@ -360,6 +360,8 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       const slottedRef = Number(read.match(/\[(\d+)\]<span[^>]*>Slotted extra \/>/)?.[1]);
       expect(svgRef).toBeGreaterThan(0);
       expect(slottedRef).toBeGreaterThan(0);
+      const closedRef = Number(read.match(/\[(\d+)\]<span[^>]*>Closed extra \/>/)?.[1]);
+      expect(closedRef).toBeGreaterThan(0);
       const linkRef = Number(read.match(/\[(\d+)\]<a id="article-link"[^>]*>Read the article \/>/)?.[1]);
       expect(ref('Add one')).toBeGreaterThan(0);
       expect(linkRef).toBeGreaterThan(0);
@@ -373,6 +375,8 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
           { id: 'tc-detached', name: 'click', arguments: { ref: ref('Detach me') } },
           { id: 'tc-svg', name: 'click', arguments: { ref: svgRef } },
           { id: 'tc-slotted', name: 'click', arguments: { ref: slottedRef } },
+          { id: 'tc-closed', name: 'click', arguments: { ref: closedRef } },
+          { id: 'tc-details', name: 'click', arguments: { ref: ref('Inside details') } },
           { id: 'tc-count', name: 'click', arguments: { ref: ref('Add one') } },
           {
             id: 'tc-route',
@@ -393,6 +397,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
         'tc-detached',
         'tc-svg',
         'tc-slotted',
+        'tc-closed',
         'tc-count',
         'tc-route',
         'tc-link'
@@ -404,6 +409,10 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       expect(result('tc-disabled')).toContain("Error: NOT_ENABLED: Click not sent: the 'enabled' check failed");
       expect(result('tc-detached')).toContain('Error: STALE_REF:');
       expect(result('tc-svg')).toContain('Error: NOT_TARGET: Click not sent: <a> would receive this click');
+      expect(result('tc-closed')).toContain('Error: NOT_TARGET: Click not sent:');
+      expect(result('tc-closed')).toContain('closed shadow root');
+      // Built-in shadow roots (details) are not author shadow roots: elements inside stay clickable.
+      expect(result('tc-details')).toContain('dispatched: yes');
       expect(result('tc-slotted')).toContain('Error: NOT_TARGET: Click not sent: <button> would receive this click');
       expect(result('tc-count')).toContain('dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)');
       expect(result('tc-count')).toContain('reacted: yes (dom)');

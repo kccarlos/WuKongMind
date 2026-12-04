@@ -228,7 +228,7 @@ const NO_REFS_YET =
 // Chrome's errors when the page unloads (navigates) before the bridge replies.
 const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end does not exist/i;
 
-function formatClickReceipt(r: ClickResult): string {
+function formatClickReceipt(r: ClickResult, navigatingTo?: string): string {
   const reacted = r.reacted === 'none' ? 'no: nothing on the page changed within half a second' : `yes (${r.reacted})`;
   const reached = r.reached ? (r.reachedBefore ? 'yes (already true before the click)' : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
   return [
@@ -236,7 +236,8 @@ function formatClickReceipt(r: ClickResult): string {
     `reacted: ${reacted}`,
     ...(r.reached === undefined ? [] : [`reached: ${reached}`]),
     ...(r.changedDuringClick ? ['target changed during click: its text or action changed while it was pressed; read the page again'] : []),
-    `url: ${r.url}`
+    `url: ${r.url}`,
+    ...(navigatingTo ? [`navigating to: ${navigatingTo}`] : [])
   ].join('\n');
 }
 
@@ -346,7 +347,13 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const pendingBefore = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
       try {
         const result = await sendPageBridgeMessage<ClickResult>(ctx.tabId, { action: 'pageBridge.click', payload }, api, ctx.signal);
-        return { content: formatClickReceipt(result), summary: `Clicked (${result.reacted})`, touchedUrls: [result.url] };
+        // A link click returns before the navigation commits: its destination counts as touched (blocked-site check).
+        const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
+        return {
+          content: formatClickReceipt(result, next),
+          summary: `Clicked (${result.reacted})`,
+          touchedUrls: [result.url, ...(next ? [next] : [])]
+        };
       } catch (error: unknown) {
         if (isAbortLikeError(error, ctx.signal)) {
           throw error;

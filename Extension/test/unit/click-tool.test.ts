@@ -124,6 +124,17 @@ describe('click tool', () => {
     expect(res.result.content).toMatch(/url: \S+\/done\n<\/untrusted_web_content>$/);
   });
 
+  it('reports where the tab is navigating after the click and counts that URL as touched (blocked-site check)', async () => {
+    const t = setup({ liveUrl: 'https://shop.example.com/next', clickResult: { reacted: 'none', url: PAGE_URL } });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.content).toContain('navigating to: https://shop.example.com/next');
+    const blocked = setup({ liveUrl: 'https://blocked.example.net/x', clickResult: { reacted: 'none', url: PAGE_URL } });
+    (blocked.ctx.limits as { siteRules?: Record<string, string> }).siteRules = { 'example.net': 'block' };
+    await blocked.readInteractive();
+    expect((await blocked.clickRef()).result.content).toMatch(/blocked the agent on example\.net/);
+  });
+
   it('reports a failed check as a typed error naming it, wrapped as untrusted page content', async () => {
     const t = setup({
       clickError: {
@@ -175,8 +186,7 @@ describe('click tool', () => {
     const res = await t.clickRef();
     expect(res.result.isError).toBe(false);
     expect(res.result.content).toMatch(/dispatched: unknown/);
-    expect(res.result.content).toMatch(/reacted: unknown/);
-    expect(res.result.content).not.toContain('reacted: yes');
+    expect(res.result.content).toMatch(/reacted: unknown \(the page navigated away before the receipt came back\)/);
     expect(res.result.content).toContain('https://shop.example.com/next');
   });
 

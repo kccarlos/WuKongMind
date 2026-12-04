@@ -111,25 +111,7 @@ describe('click on a ref', () => {
       expect(event.button).toBe(0);
     }
     expect(seen.map(e => e.event.buttons)).toEqual([1, 1, 0, 0, 0]);
-    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'dom' });
-  });
-
-  it('reports reacted: none when the page does not change, and focus when focus moves', async () => {
-    document.body.innerHTML = '<button id="idle">Idle</button><button id="focuser">Focus</button><input id="field">';
-    const idle = document.getElementById('idle') as HTMLElement;
-    const focuser = document.getElementById('focuser') as HTMLElement;
-    const first = await prepare('Idle');
-    setBox(idle, BOX);
-    hitTest(() => idle);
-    const quiet = await click(first);
-    expect((quiet as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'none' });
-
-    const second = await prepare('Focus');
-    setBox(focuser, BOX);
-    hitTest(() => focuser);
-    focuser.addEventListener('click', () => (document.getElementById('field') as HTMLInputElement).focus());
-    const focused = await click(second);
-    expect((focused as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'focus' });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'dom', url: expect.stringContaining('/start') });
   });
 
   it('never lets an unjudged element at the centre take the click (a transparent submit button inside a div)', async () => {
@@ -215,6 +197,41 @@ describe('click on a ref', () => {
     expect(await click(prepared)).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
   });
 
+  it('reports reacted: none when the page does not change, and focus when focus moves', async () => {
+    document.body.innerHTML = '<button id="idle">Idle</button><button id="focuser">Focus</button><input id="field">';
+    const idle = document.getElementById('idle') as HTMLElement;
+    const focuser = document.getElementById('focuser') as HTMLElement;
+    const first = await prepare('Idle');
+    setBox(idle, BOX);
+    hitTest(() => idle);
+    const quiet = await click(first);
+    expect((quiet as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'none' });
+
+    const second = await prepare('Focus');
+    setBox(focuser, BOX);
+    hitTest(() => focuser);
+    focuser.addEventListener('click', () => (document.getElementById('field') as HTMLInputElement).focus());
+    const focused = await click(second);
+    expect((focused as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'focus' });
+  });
+
+  it('ignores text ticks elsewhere on the page when judging whether the page reacted', async () => {
+    document.body.innerHTML = '<header><span id="clock">0</span></header><main><div><button id="b">Idle</button></div></main>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Idle');
+    setBox(button, BOX);
+    hitTest(() => button);
+    const clock = document.getElementById('clock') as HTMLElement;
+    const timer = setInterval(() => {
+      clock.textContent = String(Number(clock.textContent) + 1);
+    }, 10);
+    try {
+      expect((await click(prepared)) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'none' } });
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
   it('fails closed with STALE_REF for a node detached after the read, and with a scope from another document', async () => {
     document.body.innerHTML = '<button id="gone">Gone</button>';
     const { ref, scope, target } = await prepare('Gone');
@@ -293,19 +310,99 @@ describe('click on a ref', () => {
     [
       'a span in a label in a link',
       '<a href="/checkout/pay"><label><span role="button" tabindex="0" id="t">Details</span></label></a>',
-      'label'
+      'a'
     ],
     [
       'a span in a label in a submit button',
       '<form id="f1" action="/orders/new"></form><button form="f1">Pay <label><span role="button" tabindex="0" id="t">Details</span></label></button>',
-      'label'
+      'button'
     ],
-    ['a span in editable content', '<div contenteditable="true"><span role="button" tabindex="0" id="t">Details</span></div>', 'div']
+    [
+      'a span in a label that labels another control',
+      '<input id="i"><label for="i"><span role="button" tabindex="0" id="t">Details</span></label>',
+      'label'
+    ]
   ])('refuses %s: any activating ancestor on the composed path is NOT_TARGET', async (_label, html, outer) => {
     document.body.innerHTML = html;
     const res = await clickById('t');
     expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
     expect((res as { error: string }).error).toContain(`<${outer}>`);
+  });
+
+  it.each([
+    ['a span inside a rich-text editor', '<div contenteditable="true"><span role="button" tabindex="0" id="t">Bold</span></div>'],
+    ['a span inside a label that labels nothing', '<label><span role="button" tabindex="0" id="t">Help</span></label>']
+  ])('still clicks %s (no activation behaviour above it)', async (_label, html) => {
+    document.body.innerHTML = html;
+    expect((await clickById('t')).success).toBe(true);
+  });
+
+  it('refuses a span slotted into a closed shadow root, which the walk cannot see into', async () => {
+    document.body.innerHTML = '<x-closed id="host"><span tabindex="0" id="t">Extra</span></x-closed>';
+    const host = document.getElementById('host') as HTMLElement;
+    const closed = host.attachShadow({ mode: 'closed' });
+    closed.innerHTML = '<a href="/checkout/pay">Pay <slot></slot></a>';
+    vi.stubGlobal('chrome', { dom: { openOrClosedShadowRoot: (el: Element) => (el === host ? closed : null) } });
+    try {
+      const res = await clickById('t');
+      expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+      expect((res as { error: string }).error).toMatch(/closed shadow root/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('looks for closed shadow roots only on HTML elements (Chrome throws for SVG ones)', async () => {
+    document.body.innerHTML = '<svg><a href="/checkout/pay"><text tabindex="0" id="t">Svg details</text></a></svg>';
+    vi.stubGlobal('chrome', {
+      dom: {
+        openOrClosedShadowRoot: (el: Element) => {
+          if (!(el instanceof HTMLElement)) {
+            throw new Error('Error in invocation of dom.openOrClosedShadowRoot(HTMLElement element)');
+          }
+          return null;
+        }
+      }
+    });
+    try {
+      const res = await clickById('t');
+      expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+      expect((res as { error: string }).error).toContain('<a>');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('judges resolved destinations: an SVG link, a <base> href, form and formaction URLs', async () => {
+    document.head.innerHTML = '<base href="https://shop.example/checkout/">';
+    document.body.innerHTML = `
+      <a href="step2" id="rel">Next</a>
+      <svg><a id="svg" xlink:href="/checkout/pay"><text>Go</text></a></svg>
+      <form action="confirm"><button id="sub">Continue</button></form>
+      <button id="fa" formaction="place">Continue</button>`;
+    expect((await prepare('id="rel"')).target).toContain('https://shop.example/checkout/step2');
+    const svgA = document.getElementById('svg') as Element;
+    svgA.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '/checkout/pay');
+    svgA.setAttribute('tabindex', '0');
+    expect((await prepare('id="svg"')).target).toContain('https://shop.example/checkout/pay');
+    expect((await prepare('id="sub"')).target).toContain('https://shop.example/checkout/confirm');
+    expect((await prepare('id="fa"')).target).toContain('https://shop.example/checkout/place');
+    document.head.replaceChildren();
+  });
+
+  it('judges text without parts drawn invisibly (font-size 0, transparent, opacity 0) and with ::marker content', async () => {
+    document.body.innerHTML = `
+      <button id="size">Place<span style="font-size:0">xx</span> order</button>
+      <button id="clear">Place<span style="color:transparent">xx</span> order</button>
+      <button id="fade">Place<span style="opacity:0">xx</span> order</button>
+      <ul><li role="button" tabindex="0" id="mark" class="m">Go</li></ul>`;
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+      pseudo === '::marker' && el.classList.contains('m') ? ({ content: '"Place order"' } as CSSStyleDeclaration) : real(el, pseudo)
+    );
+    for (const id of ['size', 'clear', 'fade', 'mark']) {
+      expect((await prepare(`id="${id}"`)).target).toContain('Place order');
+    }
   });
 
   it('refuses a shadow-DOM span whose host sits inside a link', async () => {
@@ -389,23 +486,6 @@ describe('click on a ref', () => {
     expect(res).toMatchObject({ success: false, code: 'NOT_COVERED' });
     expect((res as { error: string }).error).toMatch(/not reachable/);
     expect(seen).toHaveLength(0);
-  });
-
-  it('ignores text ticks elsewhere on the page when judging whether the page reacted', async () => {
-    document.body.innerHTML = '<header><span id="clock">0</span></header><main><div><button id="b">Idle</button></div></main>';
-    const button = document.getElementById('b') as HTMLElement;
-    const prepared = await prepare('Idle');
-    setBox(button, BOX);
-    hitTest(() => button);
-    const clock = document.getElementById('clock') as HTMLElement;
-    const timer = setInterval(() => {
-      clock.textContent = String(Number(clock.textContent) + 1);
-    }, 10);
-    try {
-      expect((await click(prepared)) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'none' } });
-    } finally {
-      clearInterval(timer);
-    }
   });
 
   describe('actionability checks, in order, nothing dispatched on failure', () => {

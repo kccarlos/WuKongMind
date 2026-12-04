@@ -1113,15 +1113,16 @@ type ClickPoint = { x: number; y: number };
 
 const CLICK_TEXT_LIMIT = 65_536;
 // Elements a click activates or forwards; one above the ref on the composed path would receive the click instead.
-// Any a or area counts, so an SVG link (xlink:href) is caught too.
-const ACTIVATING = 'a, area, button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"])';
+// Any a or area counts, so an SVG link (xlink:href) is caught too. Editable content has no activation behaviour.
+const ACTIVATING = 'a, area, button, input, select, textarea, summary, label';
 const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
 /**
- * The element as the Your step check judges it, whole: visible text, every text node (hidden too), every ::before and ::after, open
- * shadow roots and slotted nodes, joined with and without spaces and in reverse (word and character order), then
- * labels, alt text, href, formaction, owner form action, type, name, autocomplete and the rest. Normalised (NFKD)
+ * The element as the Your step check judges it, whole: visible text, every text node (hidden too) and again without
+ * text drawn invisibly (font-size 0, transparent, opacity 0), every ::marker, ::before and ::after, open shadow roots
+ * and slotted nodes, joined with and without spaces and in reverse (word and character order), then labels, alt text,
+ * the resolved destinations (href or SVG xlink:href, formaction, owner form action), type, name, autocomplete and the rest. Normalised (NFKD)
  * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
  */
 export function describeClickTarget(el: Element): string {
@@ -1130,14 +1131,26 @@ export function describeClickTarget(el: Element): string {
   const attr = (name: string): string => el.getAttribute(name) ?? '';
   const ids = attr('aria-labelledby').split(/\s+/).filter(Boolean);
   const form = root.getElementById?.(attr('form')) ?? (el as HTMLButtonElement).form ?? el.closest('form');
+  const resolved = (value: string | null): string =>
+    value && URL.canParse(value, el.baseURI) ? new URL(value, el.baseURI).href : (value ?? '');
   const texts: string[] = [];
+  const drawn: string[] = [];
   let size = 0;
   const pseudo = (node: Node, which: string): string => {
     const content = node.nodeType === 1 ? (win?.getComputedStyle(node as Element, which).content ?? '') : '';
     return /^(none|normal)?$/.test(content) ? '' : content;
   };
+  const style = (node: Node): CSSStyleDeclaration | undefined =>
+    (node.nodeType === 1 ? win?.getComputedStyle(node as Element) : undefined) ?? undefined;
+  const invisible = (s?: CSSStyleDeclaration): boolean =>
+    s?.fontSize === '0px' || s?.opacity === '0' || /^(transparent|rgba\(.*,\s*0\))$/.test(s?.color ?? '');
   const walk = (node: Node): void => {
-    texts.push(node.nodeType === 3 ? (node.nodeValue ?? '') : pseudo(node, '::before'));
+    const listStyle = style(node)?.listStyleType ?? '';
+    const marker = `${pseudo(node, '::marker')}${/^["']/.test(listStyle) ? listStyle : ''}`;
+    texts.push(node.nodeType === 3 ? (node.nodeValue ?? '') : `${marker}${pseudo(node, '::before')}`);
+    if (node.nodeType === 3 && node.parentElement && !invisible(style(node.parentElement))) {
+      drawn.push(node.nodeValue ?? '');
+    }
     size += texts[texts.length - 1]?.length ?? 0;
     if (size > CLICK_TEXT_LIMIT) {
       throw new PageBridgeError('NOT_TARGET', "Click not sent: the element's text is too long to check (over 64 KB). Nothing was clicked.");
@@ -1155,13 +1168,17 @@ export function describeClickTarget(el: Element): string {
     extractVisibleText(el, win),
     shown,
     texts.join(''),
+    drawn.join(''),
     shown.split(/\s+/).reverse().join(' '),
     [...shown].reverse().join(''),
     ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
     ...Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? ''),
     ...[el, ...Array.from(el.querySelectorAll('img[alt]'))].map(img => img.getAttribute('alt') ?? ''),
-    ...['aria-label', 'href', 'formaction', 'form'].map(attr),
-    form?.getAttribute('action') ?? '',
+    attr('aria-label'),
+    attr('form'),
+    resolved(el.getAttribute('href') ?? el.getAttributeNS('http://www.w3.org/1999/xlink', 'href')),
+    resolved(el.getAttribute('formaction')),
+    resolved(form?.getAttribute('action') ?? null),
     ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
   ];
   return collapseSpaces(
@@ -1242,12 +1259,22 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): Element | n
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  // A synthetic click still activates every ancestor link, button, form control, label or editable host on its
-  // composed path, and a label forwards it to its control; clicking a control inside its own label is not forwarded.
+  // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
+  // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
+  // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
   let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
-  for (let node = composedParent(el); node && !activated; node = composedParent(node)) {
-    const isActivating = node.nodeType === 1 && (node as Element).matches(ACTIVATING);
-    activated = isActivating && (node as HTMLLabelElement).control !== el ? (node as Element) : null;
+  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
+    const host = (node as Element).assignedSlot ? null : node.parentElement;
+    const closed = host instanceof HTMLElement ? globalThis.chrome?.dom?.openOrClosedShadowRoot?.(host) : null;
+    if (host && (closed ?? host.shadowRoot)) {
+      throw new PageBridgeError(
+        'NOT_TARGET',
+        'Click not sent: it is placed in a closed shadow root that cannot be checked. Nothing was clicked.'
+      );
+    }
+    const label = node as HTMLLabelElement;
+    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
+    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
   }
   if (activated && activated !== el) {
     const name = `<${activated.tagName.toLowerCase()}>`;
