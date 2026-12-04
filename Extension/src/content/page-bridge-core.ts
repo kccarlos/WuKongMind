@@ -2447,14 +2447,16 @@ export async function scrollPage(request: ScrollRequest, doc: Document = documen
     throw new PageBridgeError('invalidArguments', "Scroll not done: direction is 'down' or 'up'; amount is page, half, to_end or to_top.");
   }
   const win = doc.defaultView;
-  const root = doc.scrollingElement ?? doc.documentElement;
+  const html = doc.scrollingElement ?? doc.documentElement;
+  // Some layouts make <body> the page's scroller instead.
+  const root = html.scrollHeight <= html.clientHeight + 1 && doc.body && scrollsY(doc.body, win) ? doc.body : html;
   let box: Element | null = root;
   if (request.ref !== undefined) {
     box = resolveRef(request.ref, String(request.scope ?? ''), doc);
     while (box && !scrollsY(box, win)) {
       box = box.parentElement ?? ((box.getRootNode() as ShadowRoot).host || null);
     }
-    if (!box || box === root || box === doc.body) {
+    if (!box || box === html || box === doc.body) {
       const why = 'neither that element nor any container around it scrolls. Leave out ref to scroll the page';
       throw new PageBridgeError('NOT_SCROLLABLE', `Scroll not done: ${why}.`);
     }

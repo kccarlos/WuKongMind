@@ -48,6 +48,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  document.body.removeAttribute('style');
   resetPageBridgeState(document);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -123,6 +124,17 @@ describe('scroll the page', () => {
     makeScrollable(document.scrollingElement ?? document.documentElement, 1000, () => 1000);
     const r = data(await send({ direction: 'down', amount: 'page' }));
     expect(r).toMatchObject({ moved: 0, pageScrolls: false });
+  });
+
+  it('a page whose body is the scroller (html does not scroll) scrolls the body as the page', async () => {
+    makeScrollable(document.scrollingElement ?? document.documentElement, 1000, () => 1000);
+    document.body.style.overflowY = 'auto';
+    const body = makeScrollable(document.body, 1000, () => 4000);
+    const r = data(await send({ direction: 'down', amount: 'page' }));
+    expect(body.top()).toBe(900);
+    expect(r).toMatchObject({ moved: 900, below: 2100 });
+    expect(r.pageScrolls).toBeUndefined();
+    expect(r.container).toBeUndefined();
   });
 
   it('rejects an unknown direction or amount without scrolling', async () => {
