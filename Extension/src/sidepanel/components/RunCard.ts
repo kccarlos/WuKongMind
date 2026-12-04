@@ -51,9 +51,7 @@ export function formatRunAge(startedAt: number, now: number): string {
   return format.format(-Math.floor(age / DAY), 'day');
 }
 
-// No sources, no "0 sources": the steps may have read pages without citing any.
-const counts = (steps: number, sources: number): string =>
-  sources > 0 ? `${tn('common.count.step', steps)} · ${tn('common.count.source', sources)}` : tn('common.count.step', steps);
+const counts = (steps: number, sources: number): string => `${tn('common.count.step', steps)} · ${tn('common.count.source', sources)}`;
 
 /** Element ids from the run id, which comes from the background (letters, digits, dashes); anything else is dropped. */
 const idPart = (taskId: string): string => taskId.replace(/[^a-zA-Z0-9_-]/g, '');

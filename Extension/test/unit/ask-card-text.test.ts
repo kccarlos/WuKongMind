@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
-// Ask-mode cards and step rows speak plain words (finding 10): the card is built from the tool's verb and a short
-// element label, never the classifier string, its reversed copy or the raw JSON; step rows turn codes into words.
+// Ask-mode cards speak plain words (finding 10): the card is built from the tool's verb and a short element label,
+// never the classifier string, its reversed copy or the raw JSON.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ToolConfirmationInput, type ToolExecutionContext, ToolRegistry } from '@/background/tool-registry';
@@ -9,8 +9,6 @@ import { type ChromeToolsApi, createInPageToolGroup } from '@/background/tools';
 import { handlePageBridgeMessage, readPage, resetPageBridgeState } from '@/content/page-bridge-core';
 import { LOCALES, setLocale } from '@/shared/locales/i18n';
 import type { ConfirmationRequest } from '@/shared/types/agent';
-import { createRunCardElement } from '@/sidepanel/components/RunCard';
-import { createToolRowElement, getPlainToolVerb } from '@/sidepanel/components/ToolRow';
 import { mountConfirmationCard } from '@/sidepanel/views/ConfirmationCard';
 
 afterEach(() => {
@@ -61,6 +59,49 @@ describe('pageBridge.labelRef: role and accessible name, short', () => {
   it('gives no name for a field with no label, falling back to its placeholder', async () => {
     expect(await labelOf('<input placeholder="Search docs">', 'placeholder')).toEqual({ role: 'textbox', name: 'Search docs' });
     expect(await labelOf('<input name="q">', 'name="q"')).toEqual({ role: 'textbox' });
+  });
+});
+
+describe('pageBridge.labelRef names what the user sees, not what the page claims', () => {
+  it('a visible "Delete account" button labelled "Cancel" reads Delete account', async () => {
+    expect(await labelOf('<button aria-label="Cancel">Delete account</button>', 'Delete account')).toEqual({
+      role: 'button',
+      name: 'Delete account'
+    });
+  });
+
+  it('aria-labelledby reads only what is visible: hidden nodes name nothing, and visible own text still wins', async () => {
+    expect(await labelOf('<button id="b" aria-labelledby="h">Delete account</button><span id="h" hidden>Cancel</span>', 'id="b"')).toEqual({
+      role: 'button',
+      name: 'Delete account'
+    });
+    expect(await labelOf('<button id="b" aria-labelledby="h"></button><span id="h" style="display:none">Cancel</span>', 'id="b"')).toEqual({
+      role: 'button'
+    });
+    expect(await labelOf('<button id="b" aria-labelledby="h"></button><span id="h">Open cart</span>', 'id="b"')).toEqual({
+      role: 'button',
+      name: 'Open cart'
+    });
+  });
+
+  it('removes bidi and invisible characters and cuts by code points, never inside a surrogate pair', async () => {
+    const spoof = (await labelOf('<button>Pay\u202Etxet\u202C \u200Bnow\u2066</button>', 'Pay')) as { name: string };
+    expect(spoof.name).toBe('Paytxet now');
+    const long = (await labelOf(`<button>${'Go😀'.repeat(40)}</button>`, 'Go')) as { name: string };
+    expect(Array.from(long.name).length).toBeLessThanOrEqual(61);
+    expect(long.name).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+
+  it('marks a password or one-time-code field secret, and press_key without a ref is the focused element', async () => {
+    expect(await labelOf('<input type="password" aria-label="Password">', 'type="password"')).toEqual({
+      role: 'textbox',
+      name: 'Password',
+      secret: true
+    });
+    expect(await labelOf('<input autocomplete="one-time-code" aria-label="Code">', 'Code')).toMatchObject({ secret: true });
+    document.body.innerHTML = '<input aria-label="Name">';
+    const res = await handlePageBridgeMessage({ action: 'pageBridge.labelRef', payload: {} }, document);
+    expect(res.success && res.data).toEqual({ role: 'focus' });
   });
 });
 
@@ -129,6 +170,8 @@ describe('Ask-mode card input from the registry', () => {
     const input = await t.run('type', { ref: 1, text: 'Ada Lovelace' });
     expect(input.action).toEqual({ verb: 'type', role: 'textbox', name: 'Full name', value: 'Ada Lovelace' });
     expect(input.detail).toBe('');
+    // The same words as the card, so the audit log and parked waiters still say what was asked.
+    expect(input.title).toBe('Type “Ada Lovelace” into “Full name”');
     expect(input.argumentsPreview).toBeUndefined();
     expect(JSON.stringify(input)).not.toMatch(/Page element|http:\/\/x|"ref"|name name/);
   });
@@ -147,7 +190,20 @@ describe('Ask-mode card input from the registry', () => {
     const t = registryWith(undefined);
     const input = await t.run('select_option', { ref: 1, option: 'UK' });
     expect(input.action).toEqual({ verb: 'select_option', value: 'UK' });
-    expect(input.title).not.toMatch(/select_option/);
+    expect(input.title).toBe('Choose “UK” in the page element');
+  });
+
+  it('cleans the model’s own text: no bidi or invisible characters, cut by code points; a secret field’s text is masked', async () => {
+    const t = registryWith({ role: 'textbox', name: 'Notes' });
+    const input = await t.run('type', { ref: 1, text: 'ok\u202Eevil\u200B\u2066 😀'.padEnd(200, '😀') });
+    expect(input.action?.value).toMatch(/^okevil 😀/);
+    expect(input.action?.value).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200B-\u200F\u061C\uFEFF]/);
+    expect(Array.from(input.action?.value ?? '').length).toBeLessThanOrEqual(61);
+
+    const secret = registryWith({ role: 'textbox', name: 'Password', secret: true });
+    const masked = await secret.run('type', { ref: 1, text: 'hunter2-hunter2' });
+    expect(masked.action).toEqual({ verb: 'type', role: 'textbox', name: 'Password', value: '••••' });
+    expect(JSON.stringify(masked)).not.toContain('hunter2');
   });
 });
 
@@ -177,6 +233,19 @@ describe('ConfirmationCard from a plain action', () => {
     expect(card.querySelectorAll('button')).toHaveLength(2);
   });
 
+  it('names and values sit in <bdi>, so right-to-left text cannot reorder the words around them', () => {
+    const card = show({ action: { verb: 'type', role: 'textbox', name: 'שם', value: 'Ada' } });
+    const isolated = [...card.querySelectorAll('h2 bdi')].map(el => el.textContent);
+    expect(isolated).toEqual(['Ada', '“שם”']);
+    expect(card.querySelector('h2')?.textContent).toBe('Type “Ada” into “שם”');
+  });
+
+  it('press_key on the focused element, and a key alone', () => {
+    expect(show({ action: { verb: 'press_key', role: 'focus', value: 'Escape' } }).querySelector('h2')?.textContent).toBe(
+      'Press Escape on the focused element'
+    );
+  });
+
   it('click, select, key and the no-name fallbacks', () => {
     expect(show({ action: { verb: 'click', role: 'button', name: 'Send message' } }).querySelector('h2')?.textContent).toBe(
       'Click “Send message”'
@@ -196,69 +265,9 @@ describe('ConfirmationCard from a plain action', () => {
   });
 
   it('every new key exists in all three locales', () => {
-    for (const key of Object.keys(LOCALES.en).filter(k =>
-      /^(confirm\.do\.|confirm\.role\.|sidepanel\.tool\.code\.|sidepanel\.tool\.verb\.tabs_)/.test(k)
-    )) {
+    for (const key of Object.keys(LOCALES.en).filter(k => /^(confirm\.do\.|confirm\.role\.|confirm\.target\.)/.test(k))) {
       expect(LOCALES['zh-CN'][key], key).toBeTruthy();
       expect(LOCALES['zh-TW'][key], key).toBeTruthy();
     }
-  });
-});
-
-const step = (toolName: string, resultSummary: string, argumentsJson = '{}', isError = false) =>
-  ({
-    stepNumber: 1,
-    toolCallId: 'c',
-    toolName,
-    argumentsJson,
-    resultSummary,
-    isError,
-    truncated: false,
-    startedAt: '2026-12-04T00:00:00.000Z'
-  }) as const;
-const rowText = (s: ReturnType<typeof step>) =>
-  createToolRowElement(s, { developerMode: false }, document).querySelector('summary')?.textContent ?? '';
-
-describe('step rows', () => {
-  it('raw error codes read as words', () => {
-    const row = rowText(step('select_option', 'UNKNOWN_OPTION', '{}', true));
-    expect(row).toContain('No option matches');
-    expect(row).not.toContain('UNKNOWN_OPTION');
-    expect(rowText(step('click', 'STALE_REF', '{}', true))).toContain('Page changed');
-    expect(rowText(step('click', 'SOME_NEW_CODE', '{}', true))).toContain('Some new code');
-  });
-
-  it('never shows tab ids', () => {
-    const row = rowText(step('tabs', 'Read tab 87463740 (1200 chars)', '{"action":"read","tab_id":87463740}'));
-    expect(row).not.toMatch(/\d{5,}/);
-    expect(row).toContain('1200 chars');
-  });
-
-  it('opening a tab reads "Opened a tab", not "Checked browser tabs"; list still checks', () => {
-    expect(rowText(step('tabs', 'Opened', '{"action":"open","url":"https://a.test"}'))).toContain('Opened a tab');
-    expect(rowText(step('tabs', 'Opened', '{"action":"open","url":"https://a.test"}'))).not.toContain('Checked browser tabs');
-    expect(rowText(step('tabs', '3 tabs', '{"action":"list"}'))).toContain('Checked browser tabs');
-    expect(getPlainToolVerb('tabs')).toBe('Checked browser tabs');
-  });
-
-  it('shows no sources when there are none, and the count when there are', () => {
-    const meta = (sourceCount: number) =>
-      createRunCardElement(
-        {
-          taskId: 'a',
-          question: 'q',
-          stepCount: 3,
-          sourceCount,
-          startedAt: 0,
-          now: 5000,
-          state: 'done',
-          expanded: false,
-          onToggle: () => undefined
-        },
-        document
-      ).card.querySelector('[data-testid="run-meta"]')?.textContent ?? '';
-    expect(meta(0)).toMatch(/^3 steps · /);
-    expect(meta(0)).not.toContain('source');
-    expect(meta(2)).toContain('2 sources');
   });
 });

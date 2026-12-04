@@ -10,6 +10,7 @@ import {
   yourStepOf,
   yourStepWords
 } from '../shared/tools/action-class';
+import { cleanLabelText } from '../shared/tools/clean-label-text';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -1651,34 +1652,36 @@ function labelRole(el: Element): string {
   return 'element';
 }
 
-export function describeLabel(el: Element): { role: string; name?: string } {
+export function describeLabel(el: Element): { role: string; name?: string; secret?: true } {
   const role = labelRole(el);
   const doc = el.ownerDocument;
-  const clean = (raw: string | null | undefined): string => (raw ?? '').replace(/\s+/g, ' ').trim();
-  const byIds = clean(
-    (el.getAttribute('aria-labelledby') ?? '')
-      .split(/\s+/)
-      .map(id => doc.getElementById(id)?.textContent ?? '')
-      .join(' ')
-  );
+  const win = doc.defaultView;
+  // Only what the user can see names an element: visible own text first, then visible label text, and aria-label last.
+  const seen = (node: Element | null | undefined): string =>
+    cleanLabelText(node ? extractVisibleText(node, win, LABEL_LIMIT * 4) : '', LABEL_LIMIT) ?? '';
+  // An icon or emoji alone is not a name; the accessible name then says what it is.
+  const onlyIfWords = (text: string): string => (/[\p{L}\p{N}]/u.test(text) ? text : '');
   const field = el as HTMLInputElement;
   const isField = ['input', 'textarea', 'select'].includes(el.localName);
-  const labels = Array.from(field.labels ?? [], label => clean(label.textContent));
-  const own = isField ? '' : clean(extractVisibleText(el, doc.defaultView, LABEL_LIMIT * 2));
-  const buttonValue = el.localName === 'input' && role === 'button' ? clean(field.value) : '';
+  const byIds = (el.getAttribute('aria-labelledby') ?? '')
+    .split(/\s+/)
+    .map(id => seen(doc.getElementById(id)))
+    .filter(Boolean)
+    .join(' ');
+  const aria = (name: string): string => cleanLabelText(el.getAttribute(name), LABEL_LIMIT) ?? '';
   const name =
     [
+      isField ? '' : onlyIfWords(seen(el)),
       byIds,
-      clean(el.getAttribute('aria-label')),
-      labels.find(Boolean),
-      own,
-      buttonValue,
-      clean(el.getAttribute('alt')),
-      clean(el.getAttribute('title')),
-      clean(el.getAttribute('placeholder'))
+      ...Array.from(field.labels ?? [], label => seen(label)),
+      aria('aria-label'),
+      el.localName === 'input' && role === 'button' ? (cleanLabelText(field.value, LABEL_LIMIT) ?? '') : '',
+      aria('alt'),
+      aria('title'),
+      aria('placeholder')
     ].find(Boolean) ?? '';
-  const short = name.length > LABEL_LIMIT ? `${name.slice(0, LABEL_LIMIT).trimEnd()}…` : name;
-  return short ? { role, name: short } : { role };
+  // A password or one-time-code field: the card masks what is typed into it.
+  return { role, ...(name ? { name } : {}), ...(isSensitiveField(el) ? { secret: true as const } : {}) };
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.
@@ -3456,7 +3459,8 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   },
   'pageBridge.labelRef': (payload, doc) => {
     const { ref, scope } = (payload ?? {}) as { ref?: unknown; scope?: unknown };
-    return describeLabel(ref === undefined ? (doc.activeElement ?? doc.documentElement) : resolveRef(ref, String(scope ?? ''), doc));
+    // press_key without a ref acts on whatever is focused when it runs: say so, not what is focused now.
+    return ref === undefined ? { role: 'focus' } : describeLabel(resolveRef(ref, String(scope ?? ''), doc));
   },
   'pageBridge.click': (payload, doc) => clickRef((payload ?? {}) as ClickRequest, doc),
   'pageBridge.type': (payload, doc) => typeRef((payload ?? {}) as TypeRequest, doc),

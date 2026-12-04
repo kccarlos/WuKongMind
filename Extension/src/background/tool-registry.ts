@@ -67,6 +67,8 @@ import type {
   VoiceScheduling,
   VoiceToolDefinition
 } from '@/shared/types';
+import { actionTitle } from '@/shared/tools/action-label';
+import { cleanLabelText } from '@/shared/tools/clean-label-text';
 import type { ConfirmationAction, YourStepKind } from '@/shared/types/agent';
 
 export const AUTO_SAVE_PREVIEW_LENGTH = 2_000;
@@ -259,7 +261,10 @@ export interface ToolHandler {
   /** The page element the call acts on, as text for the permission check (click: its label, type and form action). */
   describeTarget?(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<string>;
   /** The element's role and short name for the Ask card, apart from `describeTarget` (the safety classifier's input). */
-  describeLabel?(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<{ role?: string; name?: string } | undefined>;
+  describeLabel?(
+    args: Record<string, unknown>,
+    ctx: ToolExecutionContext
+  ): Promise<{ role?: string; name?: string; secret?: boolean } | undefined>;
   execute(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<ToolHandlerOutput>;
   executeVoice?(args: Record<string, unknown>, ctx: VoiceToolExecutionContext): Promise<VoiceToolOutput>;
 }
@@ -485,13 +490,14 @@ export class ToolRegistry {
     if (!verb || !handler.describeLabel) {
       return undefined;
     }
-    const clean = (raw: unknown, limit: number): string | undefined => {
-      const text = typeof raw === 'string' ? redactSecrets(raw, secrets, { scrubPatterns: true }).replace(/\s+/g, ' ').trim() : '';
-      return text ? (text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text) : undefined;
-    };
+    // Redaction first, then the same cleaning as the page's own names: the model's text is just as untrusted.
+    const clean = (raw: unknown, limit: number): string | undefined =>
+      cleanLabelText(typeof raw === 'string' ? redactSecrets(raw, secrets, { scrubPatterns: true }) : '', limit);
     const label = await handler.describeLabel(args, ctx);
     const modifiers = Array.isArray(args.modifiers) ? args.modifiers.filter(m => typeof m === 'string') : [];
-    const value = clean(verb === 'type' ? args.text : verb === 'select_option' ? args.option : [...modifiers, args.key].join('+'), 60);
+    const raw = verb === 'type' ? args.text : verb === 'select_option' ? args.option : [...modifiers, args.key].join('+');
+    // Text typed into a password or code field is never shown on the card.
+    const value = label?.secret && verb === 'type' && typeof raw === 'string' && raw ? '••••' : clean(raw, 60);
     const role = clean(label?.role, 20);
     const labelName = clean(label?.name, 60);
     return { verb, ...(role ? { role } : {}), ...(labelName ? { name: labelName } : {}), ...(value ? { value } : {}) };
@@ -758,7 +764,7 @@ export class ToolRegistry {
       const allowed = await askConfirmation({
         kind: 'write',
         toolName: call.name,
-        title: action ? '' : `Allow ${call.name}? It may change something.`,
+        title: action ? actionTitle(action, 'en') : `Allow ${call.name}? It may change something.`,
         detail: action
           ? ''
           : `${target ? `Page element: ${redactSecrets(target, secrets, { scrubPatterns: true }).slice(0, 300)}\n` : ''}${argumentsPreview}`,

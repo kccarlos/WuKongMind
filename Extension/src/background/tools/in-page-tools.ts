@@ -414,14 +414,14 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
   async function labelOnPage(
     ctx: ToolExecutionContext,
     args: Record<string, unknown>
-  ): Promise<{ role?: string; name?: string } | undefined> {
+  ): Promise<{ role?: string; name?: string; secret?: boolean } | undefined> {
     const refs = withScope(ctx, { ref: args.ref });
     if (ctx.tabId === undefined || refs === undefined) {
       return undefined;
     }
     try {
       const api = resolveChromeToolsApi(deps.chrome);
-      return await sendPageBridgeMessage<{ role?: string; name?: string }>(
+      return await sendPageBridgeMessage<{ role?: string; name?: string; secret?: boolean }>(
         ctx.tabId,
         { action: 'pageBridge.labelRef', payload: refs },
         api,

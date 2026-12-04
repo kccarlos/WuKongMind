@@ -117,7 +117,7 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
     );
     expect(card.querySelector('[data-testid="run-steps-toggle"]')).toBeNull();
     expect(card.querySelector('[data-testid="run-site"]')).toBeNull();
-    expect(card.querySelector('[data-testid="run-meta"]')?.textContent).toBe('0 steps · Just now');
+    expect(card.querySelector('[data-testid="run-meta"]')?.textContent).toBe('0 steps · 0 sources · Just now');
   });
 
   it('says the age short and in the panel language', () => {
@@ -159,11 +159,11 @@ describe('Run card (design-chrome-extension.md section 4)', () => {
     setLocale('en');
     const toggle = render();
     expect(toggle?.querySelector('.wk-tool-dot')?.getAttribute('data-state')).toBe(dotState);
-    expect(toggle?.getAttribute('aria-label')).toBe(`2 steps · ${en}`);
+    expect(toggle?.getAttribute('aria-label')).toBe(`2 steps · 0 sources · ${en}`);
     setLocale('zh-CN');
-    expect(render()?.getAttribute('aria-label')).toBe(`2 步 · ${zhCN}`);
+    expect(render()?.getAttribute('aria-label')).toBe(`2 步 · 0 个来源 · ${zhCN}`);
     setLocale('zh-TW');
-    expect(render()?.getAttribute('aria-label')).toBe(`2 步 · ${zhTW}`);
+    expect(render()?.getAttribute('aria-label')).toBe(`2 步 · 0 個來源 · ${zhTW}`);
   });
 
   it('tells the four dot states apart by shape as well as colour', () => {

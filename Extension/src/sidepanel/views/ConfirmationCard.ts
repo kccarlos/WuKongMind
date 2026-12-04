@@ -4,6 +4,7 @@
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
+import { actionParts } from '@/shared/tools/action-label';
 import type { ConfirmationAction, ConfirmationRequest } from '@/shared/types/agent';
 
 export interface ConfirmationCardCallbacks {
@@ -24,18 +25,18 @@ function normalizeAsciiApostrophe(value: string): string {
 }
 
 const isYourStep = (request: ConfirmationRequest | null): boolean => request?.kind.startsWith('your_step_') === true;
-const ROLES: ReadonlySet<string> = new Set(['button', 'link', 'textbox', 'checkbox', 'radio', 'combobox']);
-
-// "Click “Send message”", "Type “Ada” into “Full name”": the tool's verb and the element's short name, in the panel's language.
-function actionTitle(action: ConfirmationAction): string {
-  const value = action.value ?? '';
-  const target = action.name
-    ? t('confirm.target.named', { name: action.name })
-    : action.verb === 'press_key' && !action.role
-      ? ''
-      : t(`confirm.role.${ROLES.has(action.role ?? '') ? action.role : 'element'}`);
-  const key = action.verb === 'press_key' && target ? 'confirm.do.press_key_on' : `confirm.do.${action.verb}`;
-  return t(key, { target, value });
+// Writes the action's words into the heading: page- and model-supplied text sits in <bdi>, so it cannot reorder the rest.
+function setActionHeading(heading: HTMLElement, action: ConfirmationAction, doc: Document): void {
+  heading.replaceChildren(
+    ...actionParts(action).map(part => {
+      if (!part.isolated) {
+        return doc.createTextNode(part.text);
+      }
+      const isolated = doc.createElement('bdi');
+      isolated.textContent = part.text;
+      return isolated;
+    })
+  );
 }
 
 const cardTitle = (request: ConfirmationRequest | null): string => t(isYourStep(request) ? 'confirm.yourStep' : 'confirm.title');
@@ -65,7 +66,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
       return;
     }
     if (headingEl && currentRequest.action) {
-      headingEl.textContent = actionTitle(currentRequest.action);
+      setActionHeading(headingEl, currentRequest.action, doc);
     } else if (headingEl && (isYourStep(currentRequest) || !currentRequest.title)) {
       headingEl.textContent = isYourStep(currentRequest) ? t(`confirm.kind.${currentRequest.kind}`) : t('confirm.title');
     }
@@ -152,7 +153,11 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
 
     const heading = doc.createElement('h2');
     heading.className = 'wk-type-headline';
-    heading.textContent = request.action ? actionTitle(request.action) : request.title || t('confirm.title');
+    if (request.action) {
+      setActionHeading(heading, request.action, doc);
+    } else {
+      heading.textContent = request.title || t('confirm.title');
+    }
     headingEl = heading;
     frag.appendChild(heading);
 
