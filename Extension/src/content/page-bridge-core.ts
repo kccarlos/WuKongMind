@@ -33,7 +33,7 @@ export const MAX_WAIT_TIMEOUT_MS = 60_000;
 export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
-type ClickRefusal = 'TARGET_CHANGED' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'COVERED' | 'NOT_STABLE';
+type ClickRefusal = 'TARGET_CHANGED' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
 export type PageBridgeErrorCode =
   | 'invalidSelector'
   | 'notFound'
@@ -1119,21 +1119,28 @@ const CLICK_ATTEMPTS = 3;
 const CLICK_REACT_MS = 500;
 const CLICK_EXPECT_MS = 1_500;
 type ClickCheck = 'connected' | 'visible' | 'enabled' | 'covered' | 'stable';
-const CLICK_CHECK_CODES: Readonly<Record<ClickCheck, PageBridgeErrorCode>> = {
-  connected: 'NOT_CONNECTED',
-  visible: 'NOT_VISIBLE',
-  enabled: 'NOT_ENABLED',
-  covered: 'COVERED',
-  stable: 'NOT_STABLE'
-};
-type ClickPoint = { x: number; y: number; hit: Element };
+type ClickPoint = { x: number; y: number };
 
-/** The element as the Your step check judges it: tag, type, name, autocomplete, labels, value, href, form action, text. */
+/**
+ * The element as the Your step check judges it, words and action URLs first: visible text, labels, alt text, href,
+ * formaction, owner form action, then type, name, autocomplete and the rest. Each part is cut on its own.
+ */
 export function describeClickTarget(el: Element): string {
-  const attrs = ['type', 'name', 'id', 'autocomplete', 'role', 'aria-label', 'title', 'value', 'placeholder', 'href'];
-  const form = el.closest('form')?.getAttribute('action') ?? '';
-  const parts = [el.tagName.toLowerCase(), ...attrs.map(name => el.getAttribute(name) ?? ''), form, el.textContent ?? ''];
-  return collapseSpaces(parts.join(' ')).slice(0, 300);
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const attr = (name: string): string => el.getAttribute(name) ?? '';
+  const ids = attr('aria-labelledby').split(/\s+/).filter(Boolean);
+  const form = root.getElementById?.(attr('form')) ?? (el as HTMLButtonElement).form ?? el.closest('form');
+  const parts = [
+    el.tagName.toLowerCase(),
+    extractVisibleText(el, el.ownerDocument.defaultView),
+    ...ids.map(id => root.getElementById?.(id)?.textContent ?? ''),
+    ...Array.from((el as HTMLInputElement).labels ?? [], label => label.textContent ?? ''),
+    ...[el, ...Array.from(el.querySelectorAll('img[alt]'))].map(img => img.getAttribute('alt') ?? ''),
+    ...['aria-label', 'href', 'formaction', 'form'].map(attr),
+    form?.getAttribute('action') ?? '',
+    ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
+  ];
+  return parts.map(part => collapseSpaces(part.normalize('NFKC').replace(/\p{Cf}/gu, '')).slice(0, 120)).join(' ');
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.
@@ -1142,6 +1149,19 @@ function nextFrame(win: Window | null): Promise<void> {
     win?.requestAnimationFrame?.(() => resolve());
     setTimeout(resolve, 100);
   });
+}
+
+// The element at the centre, or why the click would not reach the element there.
+function coveredReason(el: Element, { x, y }: ClickPoint): string | undefined {
+  const hit = (el.getRootNode() as Document | ShadowRoot).elementFromPoint?.(x, y) ?? null;
+  if (hit && /^I?FRAME$/.test(hit.tagName)) {
+    return 'a frame is at its centre; content in frames is not reachable';
+  }
+  return hit && el.contains(hit)
+    ? undefined
+    : hit
+      ? `<${hit.tagName.toLowerCase()}> is on top of its centre`
+      : 'its centre is outside the window';
 }
 
 async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | [ClickCheck, string]> {
@@ -1157,12 +1177,10 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   if (el.matches(':disabled') || el.closest('[aria-disabled="true"], [inert]')) {
     return ['enabled', 'it or a container is disabled'];
   }
-  const x = box.left + box.width / 2;
-  const y = box.top + box.height / 2;
-  const root = el.getRootNode() as Document | ShadowRoot;
-  const hit = root.elementFromPoint?.(x, y) ?? null;
-  if (!hit || !el.contains(hit)) {
-    return ['covered', hit ? `<${hit.tagName.toLowerCase()}> is on top of its centre` : 'its centre is outside the window'];
+  const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const covered = coveredReason(el, point);
+  if (covered) {
+    return ['covered', covered];
   }
   await nextFrame(win);
   await nextFrame(win);
@@ -1170,35 +1188,28 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   if (after.left !== box.left || after.top !== box.top || after.width !== box.width || after.height !== box.height) {
     return ['stable', 'it is still moving'];
   }
-  return { x, y, hit };
+  return point;
 }
 
-// Pointer and mouse events in W3C order on the innermost element at the centre, focusing as a real press does.
-function dispatchPointerSequence(el: Element, { x, y, hit }: ClickPoint): Element | null {
+// Pointer and mouse events in W3C order at the centre, on the judged element itself (never an unjudged child).
+function dispatchPointerSequence(el: Element, { x, y }: ClickPoint): Element | null {
   const Pointer = typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
-  const Mouse = MouseEvent;
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
   const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
-  hit.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
-  if (hit.dispatchEvent(new Mouse('mousedown', { ...init, buttons: 1 }))) {
+  el.dispatchEvent(new Pointer('pointerdown', { ...pointer, buttons: 1 }));
+  if (el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }))) {
     (el as HTMLElement).focus?.({ preventScroll: true });
   }
   const focused = el.ownerDocument.activeElement;
-  hit.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
-  hit.dispatchEvent(new Mouse('mouseup', { ...init, buttons: 0 }));
-  hit.dispatchEvent(new Mouse('click', { ...init, buttons: 0 }));
+  el.dispatchEvent(new Pointer('pointerup', { ...pointer, buttons: 0 }));
+  el.dispatchEvent(new MouseEvent('mouseup', { ...init, buttons: 0 }));
+  el.dispatchEvent(new MouseEvent('click', { ...init, buttons: 0 }));
   return focused;
 }
 
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  if (describeClickTarget(el) !== request.target) {
-    throw new PageBridgeError(
-      'TARGET_CHANGED',
-      `Ref ${String(request.ref)} changed since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
-    );
-  }
   let checked = await checkClickable(el, doc);
   for (let attempt = 1; attempt < CLICK_ATTEMPTS && Array.isArray(checked); attempt += 1) {
     await nextFrame(doc.defaultView);
@@ -1207,19 +1218,20 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   if (Array.isArray(checked)) {
     const [check, detail] = checked;
     throw new PageBridgeError(
-      CLICK_CHECK_CODES[check],
+      `NOT_${check.toUpperCase()}` as PageBridgeErrorCode,
       `Click not sent: the '${check}' check failed: ${detail}. Nothing was clicked; read the page again or wait before retrying.`
+    );
+  }
+  // Checked again synchronously right before sending: the element judged, still on top at its centre.
+  if (describeClickTarget(el) !== request.target || coveredReason(el, checked)) {
+    throw new PageBridgeError(
+      'TARGET_CHANGED',
+      `Ref ${String(request.ref)} changed or was covered since it was checked. Nothing was clicked; call read_page with mode 'interactive' again.`
     );
   }
   const win = doc.defaultView;
   const href = (): string => String(win?.location?.href ?? doc.URL);
   const startUrl = href();
-  let mutated = false;
-  const observer = new MutationObserver(() => {
-    mutated = true;
-  });
-  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
-  const focused = dispatchPointerSequence(el, checked);
   const expect: ClickExpect = request.expect ?? {};
   const hasExpect = Boolean(expect.url_contains || expect.text_appears || expect.element_gone);
   const missing = (): Array<keyof ClickExpect> => {
@@ -1231,19 +1243,31 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
       ...(expect.element_gone && !gone ? (['element_gone'] as const) : [])
     ];
   };
+  const reachedBefore = hasExpect && missing().length === 0;
+  // Changes next to the target, new elements and attribute changes count; text ticks elsewhere (a clock) do not.
+  const counts = (r: MutationRecord): boolean =>
+    Boolean(el.parentNode?.contains(r.target))
+    || r.type === 'attributes'
+    || [...r.addedNodes, ...r.removedNodes].some(node => node.nodeType === 1);
+  let mutated = false;
+  const observer = new MutationObserver(records => {
+    mutated = mutated || records.some(counts);
+  });
+  observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const focused = dispatchPointerSequence(el, checked);
   const reacted = (): ClickResult['reacted'] => {
-    mutated = mutated || observer.takeRecords().length > 0;
+    mutated = mutated || observer.takeRecords().some(counts);
     return href() !== startUrl ? 'navigation' : mutated ? 'dom' : doc.activeElement !== focused ? 'focus' : 'none';
   };
   const deadline = Date.now() + (hasExpect ? CLICK_EXPECT_MS : CLICK_REACT_MS);
   while (Date.now() < deadline && (hasExpect ? missing().length > 0 : reacted() === 'none')) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  const result: ClickResult = { dispatched: true, reacted: reacted(), url: href(), x: checked.x, y: checked.y };
+  const result: ClickResult = { reacted: reacted(), url: href() };
   observer.disconnect();
   if (hasExpect) {
     const miss = missing();
-    return { ...result, reached: miss.length === 0, missing: miss };
+    return { ...result, reached: miss.length === 0, reachedBefore, missing: miss };
   }
   return result;
 }

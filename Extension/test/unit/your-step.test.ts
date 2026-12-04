@@ -354,7 +354,18 @@ describe('click: the ref’d element feeds the Your step signals', () => {
       { ...ON_PAGE, target: 'a https://accounts.example.com/o/oauth2/auth Connect' },
       'permission'
     ],
-    ['a link whose href points at a sign-in page', { ...ON_PAGE, target: 'a /login Continue' }, 'password']
+    ['a link whose href points at a sign-in page', { ...ON_PAGE, target: 'a /login Continue' }, 'password'],
+    ['a Place your order button', { ...ON_PAGE, target: 'button Place your order' }, 'payment'],
+    ['a Check out button', { ...ON_PAGE, target: 'button Check out' }, 'payment'],
+    ['a Confirm purchase button', { ...ON_PAGE, target: 'button Confirm purchase' }, 'payment'],
+    ['a Confirm order button', { ...ON_PAGE, target: 'button Confirm order' }, 'payment'],
+    ['a Subscribe button', { ...ON_PAGE, target: 'button Subscribe' }, 'payment'],
+    ['a Donate button', { ...ON_PAGE, target: 'button Donate' }, 'payment'],
+    ['a Book now button', { ...ON_PAGE, target: 'button Book now' }, 'payment'],
+    ['a 提交订单 button', { ...ON_PAGE, target: 'button 提交订单' }, 'payment'],
+    ['a 确认支付 button', { ...ON_PAGE, target: 'button 确认支付' }, 'payment'],
+    ['a 立即购买 button', { ...ON_PAGE, target: 'button 立即购买' }, 'payment'],
+    ['a 立即購買 button', { ...ON_PAGE, target: 'button 立即購買' }, 'payment']
   ];
   it.each(handedOver)('%s is a Your step', (_label, context, step) => {
     expect(yourStepOf('click', { ref: 3 }, context)).toBe(step);

@@ -52,7 +52,7 @@ function setup(options: Setup = {}) {
         }
         return options.clickError
           ? { success: false, ...options.clickError }
-          : { success: true, data: options.clickResult ?? { dispatched: true, reacted: 'dom', url: liveUrl, x: 60, y: 40 } };
+          : { success: true, data: options.clickResult ?? { reacted: 'dom', url: liveUrl } };
       default:
         throw new Error(`unexpected ${msg.action}`);
     }
@@ -104,7 +104,7 @@ describe('click tool', () => {
 
   it('passes the tab’s ref scope, the judged target and expect, and returns the receipt as untrusted page content', async () => {
     const t = setup({
-      clickResult: { dispatched: true, reacted: 'navigation', reached: true, missing: [], url: `${PAGE_URL}/done`, x: 60, y: 40 }
+      clickResult: { reacted: 'navigation', reached: true, missing: [], url: `${PAGE_URL}/done` }
     });
     await t.readInteractive();
     const res = await t.clickRef({ ref: 1, expect: { url_contains: '/done' } });
@@ -118,18 +118,21 @@ describe('click tool', () => {
 
   it('reports a failed check as a typed error naming it, wrapped as untrusted page content', async () => {
     const t = setup({
-      clickError: { error: "Click not sent: the 'covered' check failed: <div> covers its centre. Nothing was clicked.", code: 'COVERED' }
+      clickError: {
+        error: "Click not sent: the 'covered' check failed: <div> covers its centre. Nothing was clicked.",
+        code: 'NOT_COVERED'
+      }
     });
     await t.readInteractive();
     const res = await t.clickRef();
     expect(res.result.isError).toBe(true);
     expect(res.result.content).toContain('<untrusted_web_content tool="click">');
-    expect(res.result.content).toContain("Error: COVERED: Click not sent: the 'covered' check failed");
+    expect(res.result.content).toContain("Error: NOT_COVERED: Click not sent: the 'covered' check failed");
   });
 
   it('says plainly when nothing reacted and expect did not hold', async () => {
     const t = setup({
-      clickResult: { dispatched: true, reacted: 'none', reached: false, missing: ['text_appears'], url: PAGE_URL, x: 1, y: 2 }
+      clickResult: { reacted: 'none', reached: false, missing: ['text_appears'], url: PAGE_URL }
     });
     await t.readInteractive();
     const res = await t.clickRef({ ref: 1, expect: { text_appears: 'Saved' } });
@@ -147,7 +150,8 @@ describe('click tool', () => {
     const res = await t.clickRef();
     expect(res.result.isError).toBe(false);
     expect(res.result.content).toMatch(/dispatched: unknown/);
-    expect(res.result.content).toMatch(/reacted: yes \(navigation\)/);
+    expect(res.result.content).toMatch(/reacted: unknown/);
+    expect(res.result.content).not.toContain('reacted: yes');
     expect(res.result.content).toContain('https://shop.example.com/next');
   });
 
@@ -175,7 +179,7 @@ describe('click tool', () => {
       const res = await t.clickRef();
       expect(t.ask).toHaveBeenCalledTimes(1);
       expect(t.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', toolName: 'click' });
-      expect(t.ask.mock.calls[0]?.[0].detail).toContain('button Save draft');
+      expect(t.ask.mock.calls[0]?.[0].detail).toContain('Page element: button Save draft');
       expect(res.result.content).toContain('declined');
       expect(t.clicks()).toHaveLength(0);
     });

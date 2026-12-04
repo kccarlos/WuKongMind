@@ -72,7 +72,8 @@ export function isSensitiveFieldText(text: string): boolean {
   );
 }
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
-const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|购买|購買|结账|結帳|下单|下單/i;
+const PAY_WORDS =
+  /\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now)\b|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單/i;
 const PERMISSION_APIS =
   /\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\(/;
 const CONSENT_WORDS = /\b(authori[sz]e|grant|agree)\b|allow access|授权|授權|同意/i;

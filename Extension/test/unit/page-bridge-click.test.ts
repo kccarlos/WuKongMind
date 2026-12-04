@@ -73,7 +73,7 @@ describe('click on a ref', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends pointerdown, mousedown, pointerup, mouseup and click at the centre to the innermost target, once', async () => {
+  it('sends pointerdown, mousedown, pointerup, mouseup and click at the centre to the judged element itself, once', async () => {
     document.body.innerHTML = '<button id="go"><span id="label">Go</span></button><p id="out"></p>';
     const button = document.getElementById('go') as HTMLButtonElement;
     const label = document.getElementById('label') as HTMLElement;
@@ -90,7 +90,7 @@ describe('click on a ref', () => {
     expect(res.success).toBe(true);
     expect(seen.map(e => e.type)).toEqual(['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']);
     for (const { event, target: eventTarget } of seen) {
-      expect(eventTarget).toBe(label);
+      expect(eventTarget).toBe(button);
       expect(event.bubbles).toBe(true);
       expect(event.composed).toBe(true);
       expect(event.clientX).toBe(60);
@@ -98,7 +98,7 @@ describe('click on a ref', () => {
       expect(event.button).toBe(0);
     }
     expect(seen.map(e => e.event.buttons)).toEqual([1, 1, 0, 0, 0]);
-    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reacted: 'dom' });
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'dom' });
   });
 
   it('reports reacted: none when the page does not change, and focus when focus moves', async () => {
@@ -109,14 +109,62 @@ describe('click on a ref', () => {
     setBox(idle, BOX);
     hitTest(() => idle);
     const quiet = await click(first);
-    expect((quiet as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reacted: 'none' });
+    expect((quiet as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'none' });
 
     const second = await prepare('Focus');
     setBox(focuser, BOX);
     hitTest(() => focuser);
     focuser.addEventListener('click', () => (document.getElementById('field') as HTMLInputElement).focus());
     const focused = await click(second);
-    expect((focused as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reacted: 'focus' });
+    expect((focused as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'focus' });
+  });
+
+  it('never lets an unjudged element at the centre take the click (a transparent submit button inside a div)', async () => {
+    document.body.innerHTML =
+      '<form id="pay" action="/checkout/place"></form><div role="button" tabindex="0" id="more">Show more<button id="hidden" form="pay" type="submit"></button></div>';
+    const div = document.getElementById('more') as HTMLElement;
+    const inner = document.getElementById('hidden') as HTMLElement;
+    const submitted = vi.fn();
+    document.getElementById('pay')?.addEventListener('submit', submitted);
+    const innerClicks = recordEvents(inner);
+    const prepared = await prepare('Show more');
+    setBox(div, BOX);
+    hitTest(() => inner);
+    const res = await click(prepared);
+    expect(res.success).toBe(true);
+    expect(innerClicks).toHaveLength(0);
+    expect(submitted).not.toHaveBeenCalled();
+  });
+
+  it('refuses with TARGET_CHANGED when the text changes while its box is being checked', async () => {
+    document.body.innerHTML = '<button id="b">Cancel</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Cancel');
+    let calls = 0;
+    setBox(button, () => {
+      calls += 1;
+      if (calls === 2) {
+        button.textContent = 'Place order';
+      }
+      return BOX;
+    });
+    hitTest(() => button);
+    const seen = recordEvents(button);
+    expect(await click(prepared)).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('refuses with TARGET_CHANGED when formaction or form is added after it was judged', async () => {
+    document.body.innerHTML = '<form id="pay" action="/checkout/place"></form><button id="b">Continue</button>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Continue');
+    setBox(button, BOX);
+    hitTest(() => button);
+    button.setAttribute('formaction', '/checkout/place');
+    expect(await click(prepared)).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+    button.removeAttribute('formaction');
+    button.setAttribute('form', 'pay');
+    expect(await click(prepared)).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
   });
 
   it('fails closed with STALE_REF for a node detached after the read, and with a scope from another document', async () => {
@@ -156,6 +204,72 @@ describe('click on a ref', () => {
     expect(order.target).toContain('/checkout/pay');
     document.body.innerHTML = '<a href="/login?next=/cart">Continue</a>';
     expect((await prepare('Continue')).target).toContain('/login?next=/cart');
+  });
+
+  it('describes the submission target: owner form, formaction and href, ahead of long attributes', async () => {
+    document.body.innerHTML =
+      '<form id="pay" action="/checkout/place"></form><form action="/search"><button form="pay">Continue</button><button formaction="/checkout/confirm">Next</button></form>';
+    expect((await prepare('Continue')).target).toContain('/checkout/place');
+    expect((await prepare('Next')).target).toContain('/checkout/confirm');
+    document.body.innerHTML = `<button title="${'x'.repeat(400)}">Place order</button>`;
+    expect((await prepare('Place order')).target).toContain('Place order');
+  });
+
+  it('reads labels like the interactive read: visible text only, alt, aria-labelledby, <label for>, no format characters', async () => {
+    document.body.innerHTML = `
+      <button id="split">Place<span style="display:none">_</span> order</button>
+      <button id="img"><img alt="Pay now"></button>
+      <span id="lbl">Authorize app</span><button id="by" aria-labelledby="lbl"></button>
+      <label for="agree">I agree to the terms</label><input type="checkbox" id="agree">
+      <button id="shy">Pl­ace⁢ order</button>`;
+    expect((await prepare('id="split"')).target).toContain('Place order');
+    expect((await prepare('id="img"')).target).toContain('Pay now');
+    expect((await prepare('id="by"')).target).toContain('Authorize app');
+    expect((await prepare('id="agree"')).target).toContain('I agree to the terms');
+    expect((await prepare('id="shy"')).target).toContain('Place order');
+  });
+
+  it('clicks a button inside an open shadow root', async () => {
+    document.body.innerHTML = '<div id="host"></div>';
+    const shadow = (document.getElementById('host') as HTMLElement).attachShadow({ mode: 'open' });
+    shadow.innerHTML = '<button id="inner">Shadow go</button>';
+    const button = shadow.getElementById('inner') as HTMLElement;
+    const prepared = await prepare('Shadow go');
+    setBox(button, BOX);
+    Object.defineProperty(shadow, 'elementFromPoint', { configurable: true, value: () => button });
+    const seen = recordEvents(button);
+    expect((await click(prepared)).success).toBe(true);
+    expect(seen.map(e => e.type)).toContain('click');
+  });
+
+  it('a frame at the centre is not reachable: a typed error, nothing dispatched', async () => {
+    document.body.innerHTML = '<div role="button" tabindex="0" id="w">Embedded<iframe id="f"></iframe></div>';
+    const wrapper = document.getElementById('w') as HTMLElement;
+    const prepared = await prepare('Embedded');
+    setBox(wrapper, BOX);
+    hitTest(() => document.getElementById('f'));
+    const seen = recordEvents(wrapper);
+    const res = await click(prepared);
+    expect(res).toMatchObject({ success: false, code: 'NOT_COVERED' });
+    expect((res as { error: string }).error).toMatch(/not reachable/);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('ignores text ticks elsewhere on the page when judging whether the page reacted', async () => {
+    document.body.innerHTML = '<header><span id="clock">0</span></header><main><div><button id="b">Idle</button></div></main>';
+    const button = document.getElementById('b') as HTMLElement;
+    const prepared = await prepare('Idle');
+    setBox(button, BOX);
+    hitTest(() => button);
+    const clock = document.getElementById('clock') as HTMLElement;
+    const timer = setInterval(() => {
+      clock.textContent = String(Number(clock.textContent) + 1);
+    }, 10);
+    try {
+      expect((await click(prepared)) as { data: Record<string, unknown> }).toMatchObject({ data: { reacted: 'none' } });
+    } finally {
+      clearInterval(timer);
+    }
   });
 
   describe('actionability checks, in order, nothing dispatched on failure', () => {
@@ -215,7 +329,7 @@ describe('click on a ref', () => {
     });
 
     it('not covered: elementFromPoint at the centre hits an overlay', async () => {
-      await expectCheckFails('<button data-target>Covered</button><div id="overlay"></div>', 'Covered', 'COVERED', 'covered', el => {
+      await expectCheckFails('<button data-target>Covered</button><div id="overlay"></div>', 'Covered', 'NOT_COVERED', 'covered', el => {
         setBox(el, BOX);
         hitTest(() => document.getElementById('overlay'));
       });
@@ -267,8 +381,18 @@ describe('click on a ref', () => {
         ...prepared,
         expect: { url_contains: '/settings', text_appears: 'Settings loaded', element_gone: true }
       });
-      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ dispatched: true, reached: true, missing: [] });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, missing: [] });
       expect(String((res as { data: Record<string, unknown> }).data.url)).toContain('/settings');
+    });
+
+    it('says when the expected result was already true before the click', async () => {
+      document.body.innerHTML = '<p>Saved</p><button id="b">Save</button>';
+      const button = document.getElementById('b') as HTMLElement;
+      const prepared = await prepare('Save');
+      setBox(button, BOX);
+      hitTest(() => button);
+      const res = await click({ ...prepared, expect: { text_appears: 'Saved' } });
+      expect((res as { data: Record<string, unknown> }).data).toMatchObject({ reached: true, reachedBefore: true });
     });
 
     it('says which expectation did not hold, and leaves reached out without expect', async () => {
