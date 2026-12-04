@@ -281,6 +281,9 @@ export const en = {
   'confirm.kind.your_step_permission': 'Your turn: grant the permission on the page, then press Continue.',
   'confirm.kind.your_step_prompt': 'Your turn: answer the page’s prompt on the page, then press Continue.',
   'confirm.kind.your_step_private': 'Your turn: fill in the private field on the page, then press Continue.',
+  'confirm.kind.your_step_handover': 'Your turn: do this step on the page, then press Continue.',
+  'confirm.handoverWarning':
+    'Do this on the page itself. WukongMind never asks you to type a password, PIN or code anywhere else or to send it to anyone.',
 
   // ScriptReviewSheet (Side Panel & Settings)
   'scriptReview.titleNew': 'Review script before adding',

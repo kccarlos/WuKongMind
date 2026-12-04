@@ -44,6 +44,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
   let declineBtnEl: HTMLButtonElement | null = null;
   let allowBtnEl: HTMLButtonElement | null = null;
   let continueBtnEl: HTMLButtonElement | null = null;
+  let warningEl: HTMLParagraphElement | null = null;
 
   const updateLabels = (): void => {
     container.setAttribute('aria-label', cardTitle(currentRequest));
@@ -55,6 +56,9 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     }
     if (continueBtnEl) {
       continueBtnEl.textContent = t('confirm.continue');
+    }
+    if (warningEl) {
+      warningEl.textContent = t('confirm.handoverWarning');
     }
     if (kindLineEl) {
       kindLineEl.textContent = t(`confirm.kind.${currentRequest.kind}`);
@@ -83,6 +87,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     declineBtnEl = null;
     allowBtnEl = null;
     continueBtnEl = null;
+    warningEl = null;
     container.hidden = true;
     container.classList.remove('wk-enter');
     container.replaceChildren();
@@ -107,6 +112,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     declineBtnEl = null;
     allowBtnEl = null;
     continueBtnEl = null;
+    warningEl = null;
 
     container.setAttribute('aria-label', cardTitle(request));
     container.setAttribute('data-testid', isYourStep(request) ? 'your-step-card' : 'confirmation-card');
@@ -129,7 +135,21 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
       continueBtn.addEventListener('click', () => resolveDecision(true));
       continueBtnEl = continueBtn;
       actions.appendChild(continueBtn);
-      container.replaceChildren(heading, actions);
+      // A hand-over carries the model's short instruction: plain text only, never a link or a button.
+      const instruction = request.detail ? doc.createElement('p') : null;
+      if (instruction) {
+        instruction.className = 'wk-type-subheadline';
+        instruction.setAttribute('data-testid', 'your-step-instruction');
+        instruction.textContent = request.detail;
+      }
+      // A hand-over also carries our own fixed warning, never the model's words: do it on the page, tell no one the code.
+      if (request.kind === 'your_step_handover') {
+        warningEl = doc.createElement('p');
+        warningEl.className = 'wk-type-footnote wk-muted';
+        warningEl.setAttribute('data-testid', 'your-step-warning');
+        warningEl.textContent = t('confirm.handoverWarning');
+      }
+      container.replaceChildren(heading, ...(instruction ? [instruction] : []), ...(warningEl ? [warningEl] : []), actions);
       container.hidden = false;
       return;
     }
