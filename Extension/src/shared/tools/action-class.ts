@@ -65,8 +65,20 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
 const SENSITIVE_FIELD_WORDS =
   '(card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe';
 const SENSITIVE_FIELD = new RegExp(
-  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
+  `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号|セキュリティコード|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
 );
+
+// URLs in a target: tokens starting with a scheme or a slash (Password/PIN is a label, not a URL).
+const URL_TOKEN = /(?<!\S)(?:[a-z][\w+.-]*:\/\/|\/)\S*/gi;
+// URL path segments of forms that take a password, a code or a card: sign-in, verification and card pages. Judged on the
+// path alone: the host (login.example.com) and the query (?next=/login) say nothing about this form.
+const PRIVATE_PATH =
+  /(^|[/._-])(otp|totp|2fa|mfa|pin|passcode|password|passwd|verify|verification|security-?code|two[-_]?factor|2-?step|challenge|cvv|cvc|card|log-?in|sign-?in|sign_in)\d*([/._-]|$)/i;
+const urlPath = (url: string): string =>
+  /^[a-z][\w+.-]*:\/\//i.test(url) && URL.canParse(url) ? new URL(url).pathname : (url.split(/[?#]/)[0] ?? '');
+
+/** Put ahead of type's target when the page bridge judges the field, or with submit a field of its form, private. */
+export const PRIVATE_FIELD_MARK = '[private field]';
 
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
 // through one regex test, joined by a newline that no pattern crosses.
@@ -410,9 +422,17 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   }
   // Typing: private fields (the same signals that mask read_page values, judged on the field's own description), and a
   // submit to a checkout, consent or sign-in form, are the user's step; any write on those pages too.
+  // The field's kind is the bridge's verdict (PRIVATE_FIELD_MARK), its words outside URLs, or a URL (the form's action)
+  // with a sign-in, verification or card path segment; a generic path such as /account/search stays a write.
   if (toolName === 'type') {
     const target = judgedTarget(context.target ?? '');
-    const field = isSensitiveFieldText(target) ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
+    const urls = target.match(URL_TOKEN) ?? [];
+    const isPrivate =
+      target.includes(PRIVATE_FIELD_MARK)
+      || isSensitiveFieldText(target.replace(URL_TOKEN, ' '))
+      || urls.some(url => PRIVATE_PATH.test(urlPath(url)));
+    const signIn = urls.some(url => LOGIN_URL.test(urlPath(url))) ? 'password' : 'private';
+    const field = isPrivate ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? signIn) : undefined;
     const submit = args.submit === true ? triggerStep(target) : undefined;
     return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }

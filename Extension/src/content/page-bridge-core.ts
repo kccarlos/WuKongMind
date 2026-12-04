@@ -6,6 +6,7 @@ import {
   isSensitiveFieldText,
   isStrongPayOrConsentText,
   isStrongPayText,
+  PRIVATE_FIELD_MARK,
   yourStepOf,
   yourStepWords
 } from '../shared/tools/action-class';
@@ -632,16 +633,20 @@ function isCodeBoxSeparator(el: Element, labelledBy: Set<string>): boolean {
 }
 
 // Judges one stretch of a row between real run enders: its boxes and the keys of its visible labels for no field. A
-// key's labels form clusters wherever no two neighbours are more than 3 boxes apart; a cluster is per-box ("Digit 1"
-// ... "Digit 6") when at least one of its gaps holds exactly one box and at most one more gap holds two or three
-// (repeat labels with no box between are not counted, and one or two labels that joined the run another way, by `for`
-// or by being screen-reader-only, or an extra unlabelled box, still leave it per-box). Per-box labels never end the run;
-// any other label does (a lone "Quantity", an "Initial" or "Suffix" label next to the code, or two "Initial N" labels
-// over four boxes). Records each run's verdict and returns whether `el` is in a masked run.
+// key's labels form clusters wherever no two neighbours are more than 3 boxes apart. A cluster is per-box ("Digit 1"
+// ... "Digit 6") when at least one of its gaps holds exactly one box and at most one more gap holds two or three; when
+// it has three or more labels all exactly two boxes apart (every other label screen-reader-only, or one label per two
+// boxes); when its labels all sit together with no box between and number about as many as the stretch's boxes; or
+// when it is a lone label following a per-box cluster of its key. Repeat labels with no box between are not counted
+// as gaps, so one or two labels that joined the run another way (by `for`, or screen-reader-only) or an extra
+// unlabelled box still leave a cluster per-box. Per-box labels never end the run; any other label does (a lone
+// "Quantity", an "Initial" or "Suffix" label next to the code, or two "Initial N" labels over four boxes). Records
+// each run's verdict and returns whether `el` is in a masked run.
 function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInputElement): boolean {
-  type Cluster = { labels: number; ones: number; wider: number };
+  type Cluster = { labels: number; ones: number; twos: number; wider: number; prev?: Cluster; perBox?: boolean };
   const last = new Map<string, { boxesAt: number; cluster: Cluster }>();
   const clusters: (Cluster | undefined)[] = [];
+  const created: Cluster[] = [];
   let boxes = 0;
   segment.forEach((item, index) => {
     if (typeof item !== 'string') {
@@ -650,13 +655,25 @@ function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInp
     }
     const seen = last.get(item);
     const gap = seen ? boxes - seen.boxesAt : Number.POSITIVE_INFINITY;
-    const cluster = seen && gap <= 3 ? seen.cluster : { labels: 0, ones: 0, wider: 0 };
+    const cluster = seen && gap <= 3 ? seen.cluster : { labels: 0, ones: 0, twos: 0, wider: 0, prev: seen?.cluster };
+    if (cluster.labels === 0) {
+      created.push(cluster);
+    }
     cluster.labels += 1;
     cluster.ones += gap === 1 ? 1 : 0;
+    cluster.twos += gap === 2 ? 1 : 0;
     cluster.wider += gap > 1 && gap <= 3 ? 1 : 0;
     last.set(item, { boxesAt: boxes, cluster });
     clusters[index] = cluster;
   });
+  // In creation order, so a lone label's previous cluster is judged before it: one pass, no recursion.
+  for (const cluster of created) {
+    cluster.perBox =
+      (cluster.ones >= 1 && cluster.wider <= cluster.ones + 1)
+      || (cluster.ones === 0 && cluster.labels >= 3 && cluster.twos === cluster.wider && cluster.twos === cluster.labels - 1)
+      || (cluster.ones === 0 && cluster.wider === 0 && cluster.labels >= Math.max(2, boxes - 1))
+      || (cluster.labels === 1 && cluster.prev?.perBox === true);
+  }
   let verdict = false;
   let run: HTMLInputElement[] = [];
   for (const [index, item] of [...segment, ''].entries()) {
@@ -665,7 +682,7 @@ function judgeCodeBoxSegment(segment: (HTMLInputElement | string)[], el: HTMLInp
       continue;
     }
     const cluster = clusters[index];
-    if (item && cluster && cluster.ones >= 1 && cluster.wider <= cluster.ones + 1) {
+    if (item && cluster?.perBox) {
       continue;
     }
     const code = run.length >= 4 || (run.length >= 2 && run.some(box => isNumericField(box) || isSensitiveFieldText(fieldText(box))));
@@ -689,6 +706,16 @@ function isInCodeBoxGroup(el: HTMLInputElement): boolean {
   if (cached !== undefined) {
     return cached;
   }
+  try {
+    return judgeCodeBoxRow(el);
+  } catch {
+    // Fail closed: a row the page made impossible to judge is masked.
+    codeBoxVerdicts?.set(el, true);
+    return true;
+  }
+}
+
+function judgeCodeBoxRow(el: HTMLInputElement): boolean {
   const outer = el.parentElement?.parentElement;
   const wrapper =
     outer?.tagName === 'LABEL' && codeBoxIn(outer, true) === el
@@ -1482,12 +1509,24 @@ function clipsAll(clip = ''): boolean {
 const composedParent = (node: Node): Node | null =>
   (node as Element).assignedSlot ?? (node.nodeType === 11 ? (node as ShadowRoot).host : node.parentNode);
 
+// Text as Your step judges it: NFKD without marks or format characters, but kana voicing marks (U+3099, U+309A)
+// recompose so パスワード stays itself; a mark left over is dropped.
+function judgedText(text: string): string {
+  return collapseSpaces(
+    text
+      .normalize('NFKD')
+      .replace(/(?![\u3099\u309a])[\p{M}\p{Cf}]/gu, '')
+      .normalize('NFKC')
+      .replace(/\p{M}/gu, '')
+  );
+}
+
 /**
  * The element as the Your step check judges it, whole: visible text, every text node (hidden too) and again without
  * text drawn invisibly (a wide variant and a narrow one that skips only exact zeros), every ::marker, ::before and ::after, open shadow roots
  * and slotted nodes, joined with and without spaces and in reverse (word and character order), then labels, alt text,
  * the resolved destinations (href or SVG xlink:href, formaction, owner form action), type, name, autocomplete and the rest. Normalised (NFKD)
- * without marks or format characters, never cut; text over 64 KB is refused rather than judged in part.
+ * without marks or format characters (kana recomposed with their voicing marks), never cut; text over 64 KB is refused rather than judged in part.
  */
 export function describeClickTarget(el: Element): string {
   const win = el.ownerDocument.defaultView;
@@ -1573,12 +1612,7 @@ export function describeClickTarget(el: Element): string {
     resolved(form?.getAttribute('action') ?? null),
     ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
   ];
-  return collapseSpaces(
-    parts
-      .join(' ')
-      .normalize('NFKD')
-      .replace(/[\p{M}\p{Cf}]/gu, '')
-  );
+  return judgedText(parts.join(' '));
 }
 
 // One animation frame; a hidden tab runs none, so a short timer stands in.
@@ -1907,10 +1941,9 @@ function describeScopeControl(c: Element): string {
   const copy = c.querySelector('style, script') ? (c.cloneNode(true) as Element) : c;
   for (const node of copy === c ? [] : Array.from(copy.querySelectorAll('style, script'))) node.remove();
   const raw = (c as HTMLSelectElement).selectedOptions?.[0]?.text ?? (c.matches('button, [role=button]') ? copy.textContent : '');
-  const norm = (s: string): string => collapseSpaces(s.normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, ''));
-  const text = norm(raw ?? '');
+  const text = judgedText(raw ?? '');
   const short = text.length > 80 ? [text.slice(0, 80), ...yourStepWords(text)].join(' ') : text;
-  return norm([c.tagName.toLowerCase(), ...attrs, ...labels, short].join(' '));
+  return judgedText([c.tagName.toLowerCase(), ...attrs, ...labels, short].join(' '));
 }
 
 /** The focused element as Your step judges a key press; for Enter, also every control it may submit. */
@@ -1953,7 +1986,10 @@ export function describeKeyTarget(el: Element, submit: boolean): string {
   const buttons = Array.from(wide?.querySelectorAll('button, [role=button], input[type=submit]') ?? []);
   const far = buttons.filter(b => !b.closest('header, nav') && !scope.includes(b) && relevant(b));
   const submitter = implicitSubmission(el)?.submitter;
-  const others = [...new Set(scope)].filter(c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS));
+  // Hidden inputs are not controls the user fills in or presses: their names (account_id) say nothing about Enter.
+  const others = [...new Set(scope)].filter(
+    c => c !== el && c !== submitter && c.matches(SUBMIT_SCOPE_CONTROLS) && !c.matches('input[type=hidden]')
+  );
   const judged = [el, ...(submitter ? [submitter] : [])].map(describeClickTarget);
   const farText = far.map(describeScopeControl).filter(isStrongPayOrConsentText);
   const text = [...judged, form?.getAttribute('action') ?? '', ...others.map(describeScopeControl), ...farText].join(' ');
@@ -1984,6 +2020,11 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
   // Judged before keydown; submitted only if keydown left the same form and submitter (Ctrl/Meta+Enter included).
   const planned = submit ? implicitSubmission(el) : null;
+  const destination = (s: typeof planned): string => {
+    const raw = s?.submitter?.getAttribute('formaction') ?? s?.form.getAttribute('action') ?? '';
+    return URL.canParse(raw, el.baseURI) ? new URL(raw, el.baseURI).href : raw;
+  };
+  const plannedTo = destination(planned);
   if (el !== doc.body && el !== doc.documentElement) {
     outlineTarget(el, doc);
   }
@@ -1992,11 +2033,15 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
   if (proceed && printable) el.dispatchEvent(new KeyboardEvent('keypress', init));
   // shortcut: synthetic keys run no default action (text, focus, button press); only Enter's submit is replayed. Upgrade: Precise input.
   const now = planned && proceed ? implicitSubmission(el) : null;
-  const implicit = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
+  const same = now?.form === planned?.form && now?.submitter === planned?.submitter ? now : null;
+  // A keydown handler that pointed the form somewhere else is judged again: a checkout, consent or sign-in page is the user's.
+  const moved = same && destination(same) !== plannedTo && yourStepOf('press_key', { key }, { pageUrl: '', target: destination(same) });
+  const implicit = moved ? null : same;
   implicit?.form.requestSubmit(implicit.submitter);
   el.dispatchEvent(new KeyboardEvent('keyup', init));
   const url = String(doc.defaultView?.location?.href ?? doc.URL);
-  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), url };
+  const notSubmitted = 'keydown pointed the form at a checkout, consent or sign-in page; the user submits it.';
+  return { events, key, tag: el.tagName.toLowerCase(), submitted: Boolean(implicit), ...(moved ? { notSubmitted } : {}), url };
 }
 
 function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement {
@@ -2005,6 +2050,18 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
     || (el.tagName === 'INPUT'
       && !/^(button|submit|reset|image|checkbox|radio|file|range|color|hidden)$/i.test((el as HTMLInputElement).type))
   );
+}
+
+// The bridge's verdict that the field, or with submit a field of the form Enter submits, is private.
+function privateMark(el: Element, submit: boolean): string {
+  const form = submit ? ((el as HTMLInputElement).form ?? el.closest('form')) : null;
+  const fields = Array.from(form?.elements ?? []).filter(field => !field.matches('input[type=hidden]'));
+  return [el, ...fields].some(isSensitiveField) ? `${PRIVATE_FIELD_MARK} ` : '';
+}
+
+/** type's target: the bridge's verdict, then the field (and with submit its form) as press_key describes it. */
+export function describeTypeTarget(el: Element, submit: boolean): string {
+  return `${privateMark(el, submit)}${describeKeyTarget(el, submit)}`;
 }
 
 // Click's checks plus a writable field; with submit, judged with the form Enter would submit. Text goes to this element.
@@ -2016,7 +2073,7 @@ async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLEle
       "Typing not sent: the 'enabled' check failed: it is read-only or not a text field. Nothing was typed; read the page again or wait before retrying."
     );
   }
-  const describe = (node: Element): string => describeKeyTarget(node, request.submit === true);
+  const describe = (node: Element): string => describeTypeTarget(node, request.submit === true);
   await actionableRef(el, request.ref, request.target ?? '', doc, { noun: 'Typing', past: 'typed' }, describe);
   return el;
 }
@@ -2072,19 +2129,30 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
       'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
     );
   }
+  const field = isTextField(el) ? el : null;
+  const current = (): string => (field ? field.value : (el.textContent ?? ''));
+  // A person cannot type past maxLength but the value setter can, so the text is cut there (never inside a surrogate
+  // pair) and the receipt gives both lengths.
+  const room = field && field.maxLength >= 0 ? Math.max(0, field.maxLength - (request.clear ? 0 : current().length)) : text.length;
+  const typed = text.slice(0, room).replace(/[\uD800-\uDBFF]$/, '');
+  if (field && text && !typed) {
+    throw new PageBridgeError(
+      'NOT_ENABLED',
+      `Typing not sent: the field takes no more characters (maxLength ${field.maxLength}). Nothing was typed.`
+    );
+  }
+  // Watching starts only once the call will type, so a refused call leaves no observer behind.
   const watch = watchTyping(doc);
   outlineTarget(el, doc);
   (el as HTMLElement).focus?.({ preventScroll: true });
-  const field = isTextField(el) ? el : null;
-  const current = (): string => (field ? field.value : (el.textContent ?? ''));
   // Editors add their own spacing and line breaks, so editable text is compared without whitespace.
   const norm = (value: string): string => (field ? value : value.replace(/\s+/g, ''));
-  const expected = request.clear ? text : current() + text;
+  const expected = request.clear ? typed : current() + typed;
   const holds = (): boolean => norm(current()) === norm(expected);
   if (field) {
-    if (field.dispatchEvent(inputEvent('beforeinput', text))) {
+    if (field.dispatchEvent(inputEvent('beforeinput', typed))) {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')?.set?.call(field, expected);
-      field.dispatchEvent(inputEvent('input', text));
+      field.dispatchEvent(inputEvent('input', typed));
       field.dispatchEvent(new Event('change', { bubbles: true }));
     }
   } else {
@@ -2113,12 +2181,14 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   let submitted = false;
   let notSubmitted: string | undefined;
   const target = request.submit === true ? describeKeyTarget(el, true) : '';
-  const form = request.submit === true ? `${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
-  if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
+  const form = request.submit === true ? `${privateMark(el, true)}${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
+  if (request.submit === true && typed.length < text.length) {
+    notSubmitted = 'the text was cut at maxLength, so the field does not hold what was asked.';
+  } else if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
     notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
   } else if (request.submit === true) {
     try {
-      submitted = (await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc)).submitted;
+      ({ submitted, notSubmitted } = await pressKey({ ref: request.ref, scope: request.scope, target, key: 'Enter' }, doc));
     } catch (error: unknown) {
       if (!(error instanceof PageBridgeError)) {
         throw error;
@@ -2133,6 +2203,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
     reacted,
     matches,
     ...(matches || isSensitiveField(el) || looksLikeSecretValue(current(), fieldText(el)) ? {} : { readBack: current().slice(0, 80) }),
+    ...(field && typed.length < text.length ? { cut: { typed: typed.length, requested: text.length, maxLength: field.maxLength } } : {}),
     submitted,
     ...(notSubmitted ? { notSubmitted } : {}),
     url: watch.href()
@@ -3135,7 +3206,10 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   },
   'pageBridge.describeRef': (payload, doc) => {
     // press_key sends `submit`, and may leave out the ref to act on the focused element.
-    const { ref, scope, submit } = (payload ?? {}) as { ref?: unknown; scope?: unknown; submit?: unknown };
+    const { ref, scope, submit, type } = (payload ?? {}) as { ref?: unknown; scope?: unknown; submit?: unknown; type?: unknown };
+    if (type === true) {
+      return describeTypeTarget(resolveRef(ref, String(scope ?? ''), doc), submit === true);
+    }
     if (typeof submit !== 'boolean') {
       return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
     }
