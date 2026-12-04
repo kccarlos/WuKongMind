@@ -288,6 +288,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
   const restoreConversationList = (): void => {
+    // Back to the chat: show it even if History closed before its fade finished.
+    if (appEl) {
+      delete appEl.dataset.viewEnter;
+    }
     if (conversationListAnchor.parentNode) {
       conversationListAnchor.replaceWith(conversationListEl);
     }

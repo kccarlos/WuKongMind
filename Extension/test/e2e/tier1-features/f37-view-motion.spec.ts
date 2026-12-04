@@ -150,6 +150,16 @@ test.describe('F37 — View switches fade; popovers, menus and dialogs fade and 
       expect(chatIn.hittable).toBe(true);
       await expect(sp.getByTestId('history-btn')).toBeFocused();
 
+      // Closing History before its fade finishes (here: a fade that never does) still brings the panel back.
+      await sp.getByTestId('history-btn').click();
+      await sp.evaluate(() => {
+        for (const anim of document.getElementById('history-drawer')?.getAnimations() ?? []) anim.pause();
+      });
+      await sp.keyboard.press('Escape');
+      await expect(sp.locator('#history-drawer')).toBeHidden();
+      await expect(sp.locator('#composer-dock')).toHaveCSS('visibility', 'visible');
+      await expect(sp.getByTestId('settings-btn')).toBeVisible();
+
       // Embedded settings drawer.
       await sp.getByTestId('settings-btn').click();
       await expect(sp.locator('#settings-drawer .wk-settings-iframe')).toBeAttached();
