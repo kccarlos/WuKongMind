@@ -162,16 +162,26 @@ export interface ReadPageResult {
 }
 
 /** scope: the refScope of the read the ref came from. target: the element as the permission check judged it. */
-export type ClickRequest = { ref?: unknown; scope?: string; target?: string };
+export type ClickExpect = { url_contains?: string; text_appears?: string; element_gone?: boolean };
 
-/** A result means the events were sent. */
-export type ClickResult = { url: string };
+export type ClickRequest = { ref?: unknown; scope?: string; target?: string; expect?: ClickExpect };
+
+export type PageReaction = 'navigation' | 'dom' | 'focus' | 'none';
+
+/** What the page did after an action. reached, reachedBefore (it already held before) and missing only with expect. */
+export type ReactionReceipt = { reacted: PageReaction; reached?: boolean; reachedBefore?: boolean; missing?: string[] };
+
+/** A result means the events were sent; `url` is the page URL after them. */
+export type PageActionResult = { url: string };
+
+/** changedDuringClick when the element's description differed right after the events. */
+export type ClickResult = PageActionResult & ReactionReceipt & { changedDuringClick?: boolean };
 
 /** press_key: without a ref, the focused element. */
 export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknown };
 
 /** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
-export type PressKeyResult = ClickResult & { events: string[]; key: string; tag: string; submitted: boolean };
+export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean };
 
 export interface InjectCssRequest {
   id?: string;

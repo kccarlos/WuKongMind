@@ -328,6 +328,80 @@ describe('tool registry hands Your step over without running it', () => {
   });
 });
 
+describe('click: look-alike letters in every pay word', () => {
+  // One look-alike (Cyrillic, Greek, Armenian, Cherokee or Latin extension) per Latin letter that has one.
+  const LOOK: Record<string, string> = {
+    a: 'а',
+    c: 'с',
+    d: 'ԁ',
+    e: 'е',
+    h: 'һ',
+    i: 'і',
+    j: 'ј',
+    k: 'κ',
+    l: 'ӏ',
+    o: 'о',
+    p: 'р',
+    s: 'ѕ',
+    u: 'ս',
+    v: 'ν',
+    x: 'х',
+    y: 'у',
+    P: 'Ꭾ',
+    B: 'В',
+    C: 'С',
+    S: 'Ѕ',
+    Y: 'Ү',
+    I: 'І',
+    J: 'Ј'
+  };
+  const words = [
+    'Pay',
+    'Buy now',
+    'Purchase',
+    'Check out',
+    'Checkout',
+    'Place order',
+    'Place your order',
+    'Confirm order',
+    'Confirm purchase',
+    'Confirm payment',
+    'Subscribe',
+    'Donate',
+    'Book now',
+    'Complete order',
+    'Submit order',
+    'Order now',
+    'Continue to payment',
+    'Jetzt kaufen',
+    'Comprar'
+  ];
+  const fake = (word: string): string => [...word].map(c => LOOK[c] ?? c).join('');
+  it.each(words)('%s with look-alikes is a payment step', word => {
+    expect(fake(word)).not.toBe(word);
+    expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${fake(word)}` })).toBe('payment');
+  });
+  it.each(['Cһeck out', 'Purcһase', 'ԁonate', 'Bսy now', 'Ꭾay', 'Рау', 'Pаy', 'payı', 'Payӏ', 'Рау\u3164 now', 'Рау\uffa0', 'Рау-сейчас'])(
+    'the review repro %s is a payment step',
+    label => {
+      expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
+    }
+  );
+  // A Hangul filler draws as a space: it separates words (the page bridge passes U+3164 as U+1160 after NFKD).
+  it.each(['Pay\u3164now', 'Order\u3164now', 'Pay\u1160now', 'Order\u1160now', 'Рау\u1160now'])(
+    'the filler-separated label %s is a payment step for click and press_key',
+    label => {
+      for (const tool of ['click', 'press_key']) {
+        expect(yourStepOf(tool, { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBe('payment');
+      }
+    }
+  );
+  // Real Cyrillic and Greek words are folded only when every letter has a Latin look-alike, so they stay themselves.
+  it.each(['Открыть в браузере', 'Раунд 2', 'Ежедневный раунд', 'ΡΑΥΔΙ'])('the real word %s is not a payment step', label => {
+    expect(yourStepOf('click', { ref: 1 }, { pageUrl: 'https://shop.example.com/p', target: `button ${label}` })).toBeUndefined();
+  });
+});
+
 describe('click: the ref’d element feeds the Your step signals', () => {
   const ON_PAGE = { pageUrl: 'https://shop.example.com/products' };
   const handedOver: Array<[string, ToolActionContext & { target?: string }, string]> = [
@@ -372,7 +446,15 @@ describe('click: the ref’d element feeds the Your step signals', () => {
     ['a Continue to payment button', { ...ON_PAGE, target: 'button Continue to payment' }, 'payment'],
     ['a Jetzt kaufen button', { ...ON_PAGE, target: 'button Jetzt kaufen' }, 'payment'],
     ['a Zahlungspflichtig bestellen button', { ...ON_PAGE, target: 'button Zahlungspflichtig bestellen' }, 'payment'],
-    ['a Comprar button', { ...ON_PAGE, target: 'button Comprar' }, 'payment']
+    ['a Comprar button', { ...ON_PAGE, target: 'button Comprar' }, 'payment'],
+    ['Cyrillic Р in Place order', { ...ON_PAGE, target: 'button Рlace order' }, 'payment'],
+    ['an all-Cyrillic Pay', { ...ON_PAGE, target: 'button Рау' }, 'payment'],
+    ['a Greek Rho in Pay', { ...ON_PAGE, target: 'button Ρay now' }, 'payment'],
+    ['購入', { ...ON_PAGE, target: 'button 購入' }, 'payment'],
+    ['注文を確定', { ...ON_PAGE, target: 'button 注文を確定する' }, 'payment'],
+    ['購入手続き', { ...ON_PAGE, target: 'button 購入手続きへ' }, 'payment'],
+    ['결제 after NFKD', { ...ON_PAGE, target: 'button 결제하기' }, 'payment'],
+    ['구매 after NFKD', { ...ON_PAGE, target: 'button 구매' }, 'payment']
   ];
   it.each(handedOver)('%s is a Your step', (_label, context, step) => {
     expect(yourStepOf('click', { ref: 3 }, context)).toBe(step);
@@ -381,6 +463,7 @@ describe('click: the ref’d element feeds the Your step signals', () => {
 
   it.each([
     ['a Save draft button', 'button Save draft'],
+    ['a Russian Cancel button', 'button Отмена'],
     ['a link', 'a Read the article'],
     ['an unknown target', undefined]
   ])('%s is a write, never a read', (_label, target) => {

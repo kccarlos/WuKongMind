@@ -432,7 +432,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const sp = await harness.openSidePanel(tab.tabId);
       const spUi = sidepanelLocators(sp);
 
-      // Terms v1 gate blocks Agent execution prior to backup import.
+      // Terms v1 gate blocks Agent execution prior to backup import. Send never shows as enabled while the panel
+      // is still loading the config, so it cannot flip to disabled under a click.
+      await expect(spUi.composerSend).toBeDisabled();
       const termsCta = sp.getByText(/terms|onboarding|accept.*terms/i).first();
       const inputVisible = await spUi.composerInput.isVisible().catch(() => false);
       const inputHiddenOrDisabled = !inputVisible || !(await spUi.composerInput.isEnabled().catch(() => false));

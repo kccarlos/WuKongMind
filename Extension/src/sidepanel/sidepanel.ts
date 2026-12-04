@@ -341,6 +341,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // State store
   let config: PublicConfigSnapshot | null = null;
+  // False until the first getConfig answers: the Terms gate is unknown, so Send stays disabled instead of
+  // showing as enabled and then flipping off under the user's click.
+  let configResolved = false;
   let pageContext: (PageContext & { adapter?: string | null }) | null = null;
   let allScripts: UserScriptRecord[] = [];
   let menuCommands: ScriptMenuCommand[] = [];
@@ -414,6 +417,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
 
+  const syncComposerGate = (): void => {
+    const termsBlocked = isTermsBlocked();
+    composer.setBlocked(!configResolved || termsBlocked, termsBlocked ? t('error.termsNotAccepted') : undefined);
+  };
+
   const syncRingAndComposer = (): void => {
     const available = config ? (isTermsBlocked() ? true : isAgentConfigAvailable(config)) : true;
     const latestTask =
@@ -437,7 +445,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     composer.setWorking(isWorking);
     composerSeals.setConfig(config);
     composer.setHintVisible((config?.flags.sentMessageCount ?? 0) < HINT_SEND_LIMIT);
-    composer.setBlocked(isTermsBlocked(), isTermsBlocked() ? t('error.termsNotAccepted') : undefined);
+    syncComposerGate();
     suggestionRow.setWorking(isWorking);
     pageCardEl.hidden = isWorking || turns.length > 0;
 
@@ -1545,6 +1553,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     },
     getLastQuestion: () => turns.findLast(item => item.kind === 'user')?.text
   });
+  syncComposerGate();
 
   // Model seal: switch the agent model through the same config path Settings uses.
   const composerSeals = mountComposerSeals(composer.seals, {
@@ -2189,6 +2198,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (cfgRes.success && cfgRes.data) {
       config = cfgRes.data;
     }
+    configResolved = true;
+    // Gate the composer now: refreshPageData waits on the target tab and can take a while.
+    syncComposerGate();
     await refreshPageData();
     if (isDevMode() !== prevDevMode) {
       renderTranscript();
