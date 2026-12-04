@@ -22,6 +22,7 @@ import {
   createToolTrialAuditEntry,
   isToolCallAuditKind,
   redactAuditText,
+  redactUrlLines,
   redactUrlQuerySecrets
 } from '@/shared/safety/audit';
 import {
@@ -367,5 +368,30 @@ describe('Audit Log (safety/audit.ts)', () => {
     expect(redactUrlQuerySecrets('wss://u:p@example.com/ws?api_key=k9#token=t8')).toBe(
       'wss://u:[REDACTED]@example.com/ws?api_key=[REDACTED]#token=[REDACTED]'
     );
+  });
+});
+
+describe('redactUrlLines: address lines in tool results', () => {
+  it('redacts passwords and codes in read_page URL headers and receipt url lines, keeping other query values', () => {
+    const text = [
+      'Page: Verify it is you',
+      'URL: https://bank.example/otp?user=dana&pw=S3cret-Hunter2%21&lang=en',
+      '---',
+      'url: https://bank.example/dashboard?code=481516',
+      'navigating to: https://bank.example/next?passcode=1234',
+      'The page says url: is fine here'
+    ].join('\n');
+    const out = redactUrlLines(text);
+    expect(out).toContain('URL: https://bank.example/otp?user=dana&pw=[REDACTED]&lang=en');
+    expect(out).toContain('url: https://bank.example/dashboard?code=[REDACTED]');
+    expect(out).toContain('navigating to: https://bank.example/next?passcode=[REDACTED]');
+    expect(out).not.toMatch(/S3cret|481516|1234/);
+    expect(out).toContain('The page says url: is fine here');
+  });
+
+  it('treats the short password keys as sensitive in any URL', () => {
+    for (const key of ['pw', 'pwd', 'pass', 'passwd', 'passcode', 'pin']) {
+      expect(redactUrlQuerySecrets(`https://a.example/login?${key}=hunter2`)).toBe(`https://a.example/login?${key}=[REDACTED]`);
+    }
   });
 });

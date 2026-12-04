@@ -31,6 +31,12 @@ const SENSITIVE_QUERY_KEY_LIST = [
   'state',
   'otp',
   'password',
+  'passwd',
+  'passcode',
+  'pass',
+  'pwd',
+  'pw',
+  'pin',
   'session',
   'sid',
   'sig',
@@ -120,6 +126,17 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
     output = redactCookieValues(output, cookies, false);
   }
   return output;
+}
+
+// A line that states the page's address: read_page's `URL:` header, an action receipt's `url:` and `navigating to:`.
+const URL_LINE = /^([ \t]*(?:URL|url|navigating to): )(\S+)/gm;
+
+/**
+ * Redacts sensitive query values (codes, tokens, passwords, emails) in the address lines of a tool result, as the page
+ * context does for the page URL. A sign-in form sent with GET, a magic link or an OAuth return puts them there.
+ */
+export function redactUrlLines(text: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
+  return text.replace(URL_LINE, (_, label: string, url: string) => `${label}${redactUrlQuerySecrets(url, secrets, cookies)}`);
 }
 
 export function redactAuditText(text: string, options?: { secrets?: readonly string[]; cookies?: readonly KnownCookie[] }): string {
