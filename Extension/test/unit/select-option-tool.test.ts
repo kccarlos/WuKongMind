@@ -188,10 +188,13 @@ describe('select_option classification', () => {
     expect(classifyToolAction('select_option', { ref: 1, option: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
   });
 
-  it('treats 密保 as a security question only on its own, not inside 加密保护 or 保密保障', () => {
+  it('treats 密保 as a security question only on its own, not inside 加密保护, 保密保障, 加密保存, 密保管 or 保密保存', () => {
     const judge = (target: string) => classifyToolAction('select_option', { ref: 1, option: 'x' }, { pageUrl: PAGE_URL, target });
     expect(judge('select level 加密保护')).toBe('write');
     expect(judge('select terms 保密保障')).toBe('write');
+    expect(judge('select level 加密保存')).toBe('write');
+    expect(judge('select box 密保管')).toBe('write');
+    expect(judge('select terms 保密保存')).toBe('write');
     expect(judge('select q1 密保问题')).toBe('yourStep');
     expect(judge('select q1 密保')).toBe('yourStep');
   });
