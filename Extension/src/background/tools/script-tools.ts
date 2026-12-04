@@ -347,7 +347,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
             ctx
           );
           if (!decision.approved) {
-            return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true };
+            return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, declined: true };
           }
           if (decision.turnOn === false) {
             desiredEnabled = false;
@@ -750,7 +750,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
             ctx
           );
           if (!decision.approved) {
-            return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true };
+            return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, declined: true };
           }
           if (decision.turnOn === false) {
             desiredEnabled = false;
@@ -918,7 +918,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
             pageUrl: ctx.pageContext.url
           });
           if (!confirmed) {
-            return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true };
+            return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, declined: true };
           }
         }
 

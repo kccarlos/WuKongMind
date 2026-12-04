@@ -290,6 +290,8 @@ export const zhTW = {
   'confirm.kind.your_step_permission': '輪到你了：請在網頁上授予權限，然後按「繼續」。',
   'confirm.kind.your_step_prompt': '輪到你了：請在網頁上回答頁面的提示，然後按「繼續」。',
   'confirm.kind.your_step_private': '輪到你了：請在網頁上填寫這項私密資料，然後按「繼續」。',
+  'confirm.kind.your_step_handover': '輪到你了：請在網頁上完成這一步，然後按「繼續」。',
+  'confirm.handoverWarning': '請直接在網頁上完成。WukongMind 絕不會要求你在其他地方輸入密碼、PIN 或驗證碼，也不會要求你把它們傳給任何人。',
 
   // ScriptReviewSheet
   'scriptReview.titleNew': '新增前檢閱腳本',

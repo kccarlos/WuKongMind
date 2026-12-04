@@ -1013,7 +1013,8 @@ export function createPageToolsGroup(deps: PageToolsDeps): ToolGroupRegistration
             return {
               content: TOOL_DECLINED_MESSAGE,
               summary: 'Declined',
-              isError: true
+              isError: true,
+              declined: true
             };
           }
         }

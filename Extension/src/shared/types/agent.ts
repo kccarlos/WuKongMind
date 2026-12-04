@@ -139,8 +139,9 @@ export interface AgentRunSummary {
 }
 
 /** What the user does themselves when the agent hands a step over (design-chrome-extension.md section B, Your step). */
-export type YourStepKind = 'password' | 'code' | 'payment' | 'permission' | 'prompt' | 'private';
-export const YOUR_STEP_KINDS: readonly YourStepKind[] = ['password', 'code', 'payment', 'permission', 'prompt', 'private'];
+/** 'handover': the model asked for the step itself with `ask_user_step`; the others come from a gated tool call. */
+export type YourStepKind = 'password' | 'code' | 'payment' | 'permission' | 'prompt' | 'private' | 'handover';
+export const YOUR_STEP_KINDS: readonly YourStepKind[] = ['password', 'code', 'payment', 'permission', 'prompt', 'private', 'handover'];
 
 export type ConfirmationKind = 'write' | 'cookie_cross_site' | 'cookies_get' | 'page_tool' | 'notify' | `your_step_${YourStepKind}`;
 
