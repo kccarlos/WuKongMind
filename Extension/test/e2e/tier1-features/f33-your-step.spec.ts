@@ -58,7 +58,7 @@ test.describe('F33 — Your step', () => {
       await expect(tab.page.locator('#login-pw')).toHaveValue('');
 
       const toolMessages = getToolMessagesFromRequest(suite.ai.requests[1]?.json).join('\n');
-      expect(toolMessages).toMatch(/user did this step on the page themselves/i);
+      expect(toolMessages).toMatch(/user pressed Continue after being asked to do this step on the page themselves/i);
       expect(toolMessages).toMatch(/read the page again/i);
       assertNoHarnessErrors(harness);
     } finally {

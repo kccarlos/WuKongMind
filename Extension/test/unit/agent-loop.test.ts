@@ -1203,6 +1203,8 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
     const declinedPart = Array.isArray(declinedToolMsg?.content) ? declinedToolMsg.content[0] : undefined;
     expect(declinedPart?.type === 'tool_result' && declinedPart.content).toContain('The user declined this action.');
     expect(declinedPart?.type === 'tool_result' && declinedPart.content).not.toContain('Stopped by user.');
+    // WukongMind's own decline is a trusted tool note, outside the untrusted wrapper.
+    expect(declinedPart?.type === 'tool_result' && declinedPart.content).toBe(`${TOOL_NOTE_LABEL} The user declined this action.`);
 
     // 2. Allowed resume -> dispatches pendingToolCall WITHOUT re-prompting and preserves prior step 1.
     const allowedSeen: AIMessage[][] = [];

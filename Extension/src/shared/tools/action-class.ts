@@ -509,7 +509,8 @@ function classifyCode(code: unknown): ToolActionClass {
 }
 
 export function classifyToolAction(toolName: string, args: Record<string, unknown>, context: ToolActionContext): ToolActionClass {
-  if (yourStepOf(toolName, args, context)) {
+  // ask_user_step: the model hands a step to the user; it never acts on the page itself.
+  if (toolName === 'ask_user_step' || yourStepOf(toolName, args, context)) {
     return 'yourStep';
   }
   if (READ_TOOLS.has(toolName)) {

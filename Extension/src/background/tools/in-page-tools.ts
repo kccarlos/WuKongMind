@@ -30,6 +30,7 @@ import type {
   TypeResult
 } from '@/shared/types/messages';
 import {
+  ASK_USER_STEP_TOOL,
   formatSavedOutputNotice,
   SAVE_TO_PREVIEW_LENGTH,
   TOOL_DECLINED_MESSAGE,
@@ -334,6 +335,20 @@ function formatScrollReceipt(r: ScrollResult, ref: unknown): string {
 }
 
 const NO_REFS: ToolHandlerOutput = { content: NO_REFS_YET, summary: 'No interactive read yet', isError: true };
+
+/**
+ * `ask_user_step`: the model hands a step to the user. `ToolRegistry.dispatch` shows the Your step card for it and
+ * never calls `execute`; reaching it means the registry was bypassed, so it fails closed.
+ */
+export const askUserStepHandler: ToolHandler = {
+  name: ASK_USER_STEP_TOOL,
+  group: 'in_page',
+  surface: 'text',
+  definition: requireBuiltInDefinition(ASK_USER_STEP_TOOL),
+  async execute() {
+    return { content: 'Error: ask_user_step is handled by WukongMind.', summary: 'Not handed over', isError: true };
+  }
+};
 
 export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegistration {
   const httpClient = deps.httpClient ?? new AgentHttpClient();
@@ -676,7 +691,13 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
           ...(tabUrl ? { pageUrl: tabUrl, targetUrl: tabUrl } : {})
         });
         if (!allowed) {
-          return { content: TOOL_DECLINED_MESSAGE, summary: TOOL_DECLINED_MESSAGE, isError: true, touchedUrls: tabUrl ? [tabUrl] : [] };
+          return {
+            content: TOOL_DECLINED_MESSAGE,
+            summary: TOOL_DECLINED_MESSAGE,
+            isError: true,
+            declined: true,
+            touchedUrls: tabUrl ? [tabUrl] : []
+          };
         }
       }
 
@@ -1241,6 +1262,15 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
 
   return {
     id: 'in_page',
-    handlers: [readPageHandler, ...refActionHandlers, runJsHandler, injectCssHandler, waitForHandler, screenshotHandler, networkLogHandler]
+    handlers: [
+      readPageHandler,
+      ...refActionHandlers,
+      runJsHandler,
+      injectCssHandler,
+      waitForHandler,
+      askUserStepHandler,
+      screenshotHandler,
+      networkLogHandler
+    ]
   };
 }
