@@ -102,6 +102,20 @@ describe('press_key tool', () => {
     expect(res.result.content).not.toContain('navigating to:');
   });
 
+  it('adds a reacted: line, so Escape closing a dialog is visible, and says when nothing changed', async () => {
+    const pressed = RESULTS['pageBridge.pressKey'];
+    try {
+      RESULTS['pageBridge.pressKey'] = { ...(pressed as object), key: 'Escape', reacted: 'dom' };
+      const seen = await setup().call('press_key', { key: 'Escape' });
+      expect(seen.result.content).toContain('reacted: yes (dom)');
+      RESULTS['pageBridge.pressKey'] = { ...(pressed as object), key: 'a', reacted: 'none' };
+      const quiet = await setup().call('press_key', { key: 'a' });
+      expect(quiet.result.content).toContain('reacted: no change seen within 0.5 s');
+    } finally {
+      RESULTS['pageBridge.pressKey'] = pressed;
+    }
+  });
+
   it('says why Enter did not submit when keydown pointed the form at a checkout, consent or sign-in page', async () => {
     const pressed = RESULTS['pageBridge.pressKey'];
     const notSubmitted = 'keydown pointed the form at a checkout, consent or sign-in page; the user submits it.';
@@ -152,7 +166,8 @@ describe('press_key tool', () => {
     });
     const res = await t.call('press_key', { key: 'Enter' });
     expect(res.result.isError).toBe(false);
-    expect(res.result.content).toMatch(/dispatched: unknown \(the page navigated away before the receipt came back\)/);
+    // Like click, a press_key receipt is for an action that watches its reaction: both lines are unknown.
+    expect(res.result.content).toMatch(/dispatched: unknown\nreacted: unknown \(the page was already navigating before the key press\)/);
     expect(res.result.content).toContain('https://shop.example.com/thanks');
   });
 
