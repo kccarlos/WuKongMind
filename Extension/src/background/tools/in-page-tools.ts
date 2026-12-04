@@ -349,12 +349,15 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
   // Sends one action to the page bridge and returns its receipt, or its typed error, as text.
   async function runPageAction<T extends ClickResult>(
     ctx: ToolExecutionContext,
-    request: PageBridgeRequest,
-    verb: string,
+    request: PageBridgeRequest | undefined,
+    [verb, noun]: [string, string],
     format: (result: T) => string
   ): Promise<ToolHandlerOutput> {
     if (ctx.tabId === undefined) {
       return { content: 'Error: No active browser tab is attached to this task.', summary: 'No active tab', isError: true };
+    }
+    if (!request) {
+      return NO_REFS;
     }
     const api = resolveChromeToolsApi(deps.chrome);
     try {
@@ -362,11 +365,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       // A navigation the action started may not have committed: its destination counts as touched (blocked-site check).
       const next = (await api?.tabs?.get?.(ctx.tabId))?.pendingUrl;
       const content = `${format(result)}${next ? `\nnavigating to: ${next}` : ''}`;
-      return {
-        content,
-        summary: verb,
-        touchedUrls: [result.url, ...(next ? [next] : [])]
-      };
+      return { content, summary: verb, touchedUrls: [result.url, ...(next ? [next] : [])] };
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
         throw error;
@@ -380,7 +379,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       }
       const code = (error as { code?: unknown }).code;
       const typed = typeof code === 'string' && /^[A-Z_]+$/.test(code) ? code : '';
-      return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || `${verb} failed`, isError: true };
+      return { content: `Error: ${typed ? `${typed}: ` : ''}${message}`, summary: typed || `${noun} failed`, isError: true };
     }
   }
 
@@ -392,11 +391,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     describeTarget: (args, ctx) => describeOnPage(ctx, withScope(ctx, { ref: args.ref })),
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
-      if (!refs) {
-        return NO_REFS;
-      }
-      const payload = { ...refs, target: ctx.actionTarget ?? '' };
-      return runPageAction<ClickResult>(ctx, { action: 'pageBridge.click', payload }, 'Clicked', formatClickReceipt);
+      const request = refs && ({ action: 'pageBridge.click', payload: { ...refs, target: ctx.actionTarget ?? '' } } as const);
+      return runPageAction<ClickResult>(ctx, request, ['Clicked', 'Click'], formatClickReceipt);
     }
   };
 
@@ -412,12 +408,10 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     },
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
-      if (!refs) {
-        return NO_REFS;
-      }
       const modifiers = args.modifiers === undefined ? {} : { modifiers: args.modifiers };
-      const payload = { ...refs, key: args.key, target: ctx.actionTarget ?? '', ...modifiers };
-      return runPageAction<PressKeyResult>(ctx, { action: 'pageBridge.pressKey', payload }, 'Pressed', formatKeyReceipt);
+      const payload = refs && { ...refs, key: args.key, target: ctx.actionTarget ?? '', ...modifiers };
+      const request = payload && ({ action: 'pageBridge.pressKey', payload } as const);
+      return runPageAction<PressKeyResult>(ctx, request, ['Pressed', 'Key press'], formatKeyReceipt);
     }
   };
 
@@ -428,10 +422,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     definition: requireBuiltInDefinition('hover'),
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref }) as { ref: unknown; scope: string } | undefined;
-      if (!refs) {
-        return NO_REFS;
-      }
-      return runPageAction<ClickResult>(ctx, { action: 'pageBridge.hover', payload: refs }, 'Hovered', formatHoverReceipt);
+      const request = refs && ({ action: 'pageBridge.hover', payload: refs } as const);
+      return runPageAction<ClickResult>(ctx, request, ['Hovered', 'Hover'], formatHoverReceipt);
     }
   };
 
