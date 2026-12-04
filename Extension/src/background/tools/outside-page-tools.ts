@@ -270,9 +270,27 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         }
       }
 
+      // The page's own load status, asked of the page itself (no webRequest permission); null when it cannot say.
+      let status: number | null = null;
+      if (waitMode !== 'none' && !timedOut) {
+        try {
+          // A page whose main thread is blocked never answers; after about a second the status is unknown.
+          const asked = sendPageBridgeMessage<unknown>(ctx.tabId, { action: 'pageBridge.navStatus' }, api, ctx.signal);
+          asked.catch(() => undefined);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const reported = await Promise.race([asked, new Promise(resolve => (timer = setTimeout(resolve, 1_000, null)))]);
+          clearTimeout(timer);
+          status = typeof reported === 'number' ? reported : null;
+        } catch (error: unknown) {
+          if (ctx.signal.aborted) {
+            throw error;
+          }
+        }
+      }
+
       const payload = {
         load_ms: elapsedMs,
-        status: null,
+        status,
         ...(timedOut ? { timed_out: true } : {}),
         title: finalTitle,
         url: finalUrl

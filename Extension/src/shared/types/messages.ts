@@ -222,7 +222,8 @@ export type PressKeyRequest = ClickRequest & { key?: unknown; modifiers?: unknow
 
 /** `submitted`: Enter in a form field called form.requestSubmit(), as a real Enter would submit. */
 /** notSubmitted: why Enter did not submit although the form would have (keydown pointed it at a Your step page). */
-export type PressKeyResult = PageActionResult & { events: string[]; key: string; tag: string; submitted: boolean; notSubmitted?: string };
+export type PressKeyResult = PageActionResult &
+  ReactionReceipt & { events: string[]; key: string; tag: string; submitted: boolean; notSubmitted?: string };
 
 export type ScrollRequest = { ref?: unknown; scope?: string; direction?: unknown; amount?: unknown };
 
@@ -331,6 +332,8 @@ export type PageBridgeAction =
   | 'pageBridge.highlightCitation'
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
+  | 'pageBridge.navStatus'
+  | 'pageBridge.labelRef'
   | 'pageBridge.click'
   | 'pageBridge.type'
   | 'pageBridge.selectOption'
@@ -353,6 +356,8 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
   | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean; type?: boolean } }
+  | { action: 'pageBridge.navStatus'; payload?: undefined }
+  | { action: 'pageBridge.labelRef'; payload: { ref?: unknown; scope?: string } }
   | { action: 'pageBridge.click'; payload: ClickRequest }
   | { action: 'pageBridge.type'; payload: TypeRequest }
   | { action: 'pageBridge.selectOption'; payload: SelectOptionRequest }
