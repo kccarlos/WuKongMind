@@ -227,13 +227,14 @@ function isInsideClosedDetails(el: Element): boolean {
   return el.tagName !== 'SUMMARY';
 }
 
+// Walks the composed tree: from the top of a shadow root on to its host.
 function hasHiddenAncestorOrSelf(el: Element, win: Window | null): boolean {
   let current: Element | null = el;
   while (current) {
     if (IGNORED_CONTENT_TAGS.has(current.tagName) || isHiddenBySelf(current, win) || isInsideClosedDetails(current)) {
       return true;
     }
-    current = current.parentElement;
+    current = current.parentElement ?? (current.parentNode as ShadowRoot | null)?.host ?? null;
   }
   return false;
 }
@@ -275,9 +276,8 @@ function extractVisibleText(root: Node, win: Window | null, limit = Number.POSIT
     if (node.nodeType === 3) {
       const val = node.nodeValue ?? '';
       if (val) {
-        const part = val.slice(0, (limit - size) * 2 + 64);
-        chunks.push(part);
-        size += part.trim().length;
+        chunks.push(val);
+        size += val.trim().length;
       }
       return;
     }
@@ -905,20 +905,6 @@ function isBoxed(el: Element, win: Window | null): boolean {
   return rect.width > 1 && rect.height > 1 && rect.right + (win?.scrollX ?? 0) > 0 && rect.bottom + (win?.scrollY ?? 0) > 0;
 }
 
-// Hidden by itself or an ancestor across shadow roots (host included).
-function isHiddenInComposedTree(el: Element, win: Window | null): boolean {
-  for (let node: Node | null = el; node; node = node.nodeType === 11 ? ((node as ShadowRoot).host ?? null) : node.parentNode) {
-    const ancestor = node as Element;
-    if (
-      node.nodeType === 1
-      && (IGNORED_CONTENT_TAGS.has(ancestor.tagName) || isHiddenBySelf(ancestor, win) || isInsideClosedDetails(ancestor))
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 // Top-layer hit test for cursor-only candidates: the centre must hit the element or a descendant when it is on screen.
 function isCoveredAtCentre(el: Element, doc: Document): boolean {
   const win = doc.defaultView;
@@ -1111,7 +1097,7 @@ export function resolveRef(ref: unknown, scope: string, doc: Document = document
   }
   const el = state.refs.get(n)?.deref();
   const win = doc.defaultView;
-  if (!el?.isConnected || el.ownerDocument !== doc || isHiddenInComposedTree(el, win) || (hasRealLayout(doc) && !isBoxed(el, win))) {
+  if (!el?.isConnected || el.ownerDocument !== doc || hasHiddenAncestorOrSelf(el, win) || (hasRealLayout(doc) && !isBoxed(el, win))) {
     throw staleOrUnknown('STALE_REF', ref);
   }
   return el;
