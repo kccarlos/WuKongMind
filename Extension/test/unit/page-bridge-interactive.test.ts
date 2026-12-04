@@ -324,7 +324,8 @@ describe('read_page interactive mode and refs', () => {
     // Scanning all 2000 buttons would cost about 6000 more.
     expect(styles.mock.calls.length).toBeLessThan(2_000 + shown * 4);
     expect(res.content).toContain(`about ${2_000 - shown} more elements not shown`);
-  });
+    // Builds 20k elements in happy-dom; the assertions count style lookups, not time, so a slow CI runner needs room.
+  }, 30_000);
 
   it('skips off-screen and 1px decoys when layout is real', () => {
     document.body.innerHTML = '<button id="real">Real</button><button id="far">Far away</button><button id="tiny">Tiny</button>';
