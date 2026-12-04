@@ -874,6 +874,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const articleUi = sidepanelLocators(spArticle);
       await expect(goldRingLocator(spArticle, 'idle')).toBeVisible({ timeout: 10_000 });
       await expect(articleUi.pageCard).toBeVisible();
+      // The card first renders before the page context arrives (kind "Page"); read actions once it describes this page.
+      await expect(articleUi.pageCard.getByTestId('page-card-kind')).toHaveText('Article');
       await expect(articleUi.suggestionRow).toBeHidden();
       const articleChips = articleUi.pageCard.getByTestId('page-card-action');
       const articleCount = await articleChips.count();
@@ -893,6 +895,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
       const forumUi = sidepanelLocators(spForum);
       await expect(goldRingLocator(spForum, 'idle')).toBeVisible({ timeout: 10_000 });
       await expect(forumUi.pageCard).toBeVisible();
+      await expect(forumUi.pageCard.getByTestId('page-card-kind')).toHaveText(/^Topic on /);
       await expect(forumUi.suggestionRow).toBeHidden();
       const forumChips = forumUi.pageCard.getByTestId('page-card-action');
       const forumCount = await forumChips.count();
