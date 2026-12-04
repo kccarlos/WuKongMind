@@ -315,13 +315,16 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
 
       const first = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-int1') ?? '';
       expect(first).toContain('<untrusted_web_content tool="read_page">');
-      expect(first).toMatch(/\[\d+\]<div id=save-draft>Save draft \/>/);
-      expect(first).toMatch(/\[\d+\]<div role=button>Role button \/>/);
-      expect(first).toMatch(/\[\d+\]<input type=email name=email placeholder=Your email \/>/);
-      expect(first).toMatch(/\[\d+\]<a href=\/article>Read the article \/>/);
-      expect(first).toMatch(/\[\d+\]<div id=feed> scrolls: 0\.0 pages above, [1-9]\.\d below/);
-      expect(first).toMatch(/\t\[\d+\]<button type=button>Feed item 12 \/>/);
+      expect(first).toMatch(/\[\d+\]<div id="save-draft">Save draft \/>/);
+      expect(first).toMatch(/\[\d+\]<div role="button">Role button \/>/);
+      expect(first).toMatch(/\[\d+\]<input type="email" name="email" placeholder="Your email" \/>/);
+      expect(first).toMatch(/\[\d+\]<a href="\/article">Read the article \/>/);
+      expect(first).toMatch(/\[\d+\]<input name="cardnumber" value=\[masked\] \/>/);
+      expect(first).not.toContain('4111111111111111');
+      expect(first).toMatch(/\[\d+\]<div id="feed"> scrolls: 0\.0 pages above, [1-9]\.\d below/);
+      expect(first).toMatch(/\t\[\d+\]<button type="button">Feed item 12 \/>/);
       expect(first).toMatch(/[1-9]\.\d pages below/);
+      expect(first).not.toContain('decoy');
       expect(first).not.toContain('Covered action');
       expect(first).not.toContain('Static paragraph');
       expect(first).not.toMatch(/^\t*\*\[/m);
@@ -332,9 +335,9 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       await askAndWaitForDone(sp, 'What changed?');
 
       const second = getToolMessageByCallId(suite.ai.requests[3]?.json, 'tc-int2') ?? '';
-      expect(second).toMatch(/^\*\[\d+\]<button type=button>Late button \/>$/m);
-      const saveRef = first.match(/\[(\d+)\]<div id=save-draft>/)?.[1];
-      expect(second).toMatch(new RegExp(`^\\[${saveRef}\\]<div id=save-draft>Save draft \\/>$`, 'm'));
+      expect(second).toMatch(/^\*\[\d+\]<button type="button">Late button \/>$/m);
+      const saveRef = first.match(/\[(\d+)\]<div id="save-draft">/)?.[1];
+      expect(second).toMatch(new RegExp(`^\\[${saveRef}\\]<div id="save-draft">Save draft \\/>$`, 'm'));
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();

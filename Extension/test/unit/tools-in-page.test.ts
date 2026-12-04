@@ -246,6 +246,8 @@ describe('F11 In-Page Agent Tools', () => {
     expect(dispatched.result.isError).toBe(false);
     expect(dispatched.result.content).toContain('<untrusted_web_content tool="read_page">');
     expect(dispatched.result.content).toContain('[1]<button aria-label=Submit>Submit />');
+    // The ref scope stays in the background (bridge response), never in the model's text.
+    expect(dispatched.result.content).not.toContain('scope-1');
   });
 
   it('read_page rejects restricted chrome:// URLs', async () => {

@@ -747,6 +747,9 @@ function buildInteractiveHtml(): string {
   <div class="stack"><div class="clicky">Covered action</div><div class="overlay"></div></div>
   <label>Email <input type="email" name="email" placeholder="Your email"></label>
   <a href="/article">Read the article</a>
+  <input name="cardnumber" value="4111111111111111">
+  <button style="position: absolute; left: -9999px">Offscreen decoy</button>
+  <button style="width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden">Tiny decoy</button>
   <div id="feed">${feedItems}</div>
   <div id="late-slot"></div>
   <div class="spacer"></div>

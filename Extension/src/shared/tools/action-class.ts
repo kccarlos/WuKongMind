@@ -55,6 +55,8 @@ const STEP_FIELDS: ReadonlyArray<[YourStepKind, RegExp]> = [
   ['code', /one-time-code|\botp\b|verification[-_ ]?code|\b(2fa|totp)\b|验证码|驗證碼/i],
   ['payment', /\bcc-(number|csc|exp|name|type)|card-?number|\b(cvc|cvv)\b/i]
 ];
+/** Field type, name, id, autocomplete or label text whose filled-in value must never reach the model. */
+export const SENSITIVE_FIELD_PATTERNS: readonly RegExp[] = [...STEP_FIELDS.map(([, pattern]) => pattern), /ssn|social|iban|account|\bcc-/i];
 // Button and link text and page APIs that pay, grant a permission or answer a page prompt.
 const PAY_WORDS = /\b(pay|buy|purchase|checkout|place\s+order)\b|支付|付款|购买|購買|结账|結帳|下单|下單/i;
 const PERMISSION_APIS =
