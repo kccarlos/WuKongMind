@@ -4,7 +4,9 @@
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
+import { showEntryQuotes } from '@/shared/entry-requests';
 import type { ConversationRecord, SavedAnswerRecord } from '@/shared/types/agent';
+import type { AIMessage } from '@/shared/types/providers';
 import type { OutputReportTarget } from '@/shared/types/safety';
 import type { WatchedTopic } from '@/shared/types/sites';
 import { createIcon } from '../components/icons';
@@ -25,6 +27,7 @@ export interface HistoryViewCallbacks {
   readonly onDeleteSavedAnswer: (answer: SavedAnswerRecord) => void;
   readonly onDeleteConversation: (conversation: ConversationRecord) => void;
   readonly onUnfollowTopic: (topic: WatchedTopic) => Promise<void> | void;
+  readonly getCurrentHost?: () => string;
   readonly onReportAnswer?: (target: OutputReportTarget) => void;
 }
 
@@ -45,6 +48,8 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
   container.hidden = true;
 
   let activeTab: HistoryTabId = 'saved';
+  let query = '';
+  let siteFilter = '';
   let selectedAnswer: SavedAnswerRecord | null = null;
   let currentData: HistoryData = { savedAnswers: [], conversations: [], watched: [] };
 
@@ -155,6 +160,185 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     return frag;
   };
 
+  // Activity: one list for Tasks and Saved, with search, site seals and groups by site.
+  interface ActivityItem {
+    readonly dataAttr: 'answerId' | 'conversationId';
+    readonly id: string;
+    readonly host: string;
+    readonly title: string;
+    readonly excerpt: string;
+    readonly at: number;
+    readonly status: string;
+    readonly open: () => void;
+    readonly remove: () => void;
+    readonly deleteLabel: string;
+  }
+
+  const textOf = (content: AIMessage['content']): string =>
+    typeof content === 'string' ? content : content.map(part => (part.type === 'text' ? part.text : '')).join(' ');
+  const flat = (text: string): string => showEntryQuotes(text).replace(/\s+/g, ' ').trim();
+  const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+  const activityItems = (): ActivityItem[] =>
+    activeTab === 'saved'
+      ? currentData.savedAnswers.map(answer => ({
+          dataAttr: 'answerId',
+          id: answer.id,
+          host: answer.host,
+          title: flat(answer.prompt),
+          excerpt: flat(answer.answer).slice(0, 240),
+          at: answer.createdAt,
+          status: t('sidepanel.history.statusSaved'),
+          open: () => {
+            selectedAnswer = answer;
+            render();
+          },
+          remove: () => callbacks.onDeleteSavedAnswer(answer),
+          deleteLabel: `${t('common.delete')} ${answer.prompt}`
+        }))
+      : currentData.conversations.map(convo => {
+          const first = convo.messages.find(m => m.role === 'user');
+          const last = convo.messages.findLast(m => m.role === 'assistant');
+          const title = flat(first ? textOf(first.content) : '') || convo.pageTitle || convo.host || t('sidepanel.history.tabTasks');
+          return {
+            dataAttr: 'conversationId',
+            id: convo.id,
+            host: convo.host ?? '',
+            title: title.slice(0, 140),
+            excerpt: last ? flat(textOf(last.content)).slice(0, 240) : '',
+            at: convo.updatedAt,
+            status: t('sidepanel.history.statusMessages', { count: String(convo.messages.length) }),
+            open: () => {
+              close();
+              callbacks.onOpenConversation(convo);
+            },
+            remove: () => callbacks.onDeleteConversation(convo),
+            deleteLabel: `${t('common.delete')} ${title}`
+          };
+        });
+
+  const renderActivity = (panel: HTMLElement): void => {
+    const all = activityItems();
+    const here = callbacks.getCurrentHost?.() ?? '';
+    const hosts = [...new Set(all.map(item => item.host).filter(Boolean))].sort((x, y) => Number(y === here) - Number(x === here));
+
+    const search = doc.createElement('input');
+    search.type = 'search';
+    search.className = 'wk-input';
+    search.dataset.testid = 'activity-search';
+    search.placeholder = t('common.search');
+    search.setAttribute('aria-label', t('common.search'));
+    search.value = query;
+
+    const seals = doc.createElement('div');
+    seals.className = 'wk-activity-seals';
+    const list = doc.createElement('div');
+    list.className = 'wk-activity-list';
+
+    const paint = (): void => {
+      for (const seal of seals.children) {
+        seal.setAttribute('aria-pressed', String((seal as HTMLElement).dataset.host === siteFilter));
+      }
+      const needle = query.trim().toLowerCase();
+      const shown = all
+        .filter(
+          item =>
+            (!siteFilter || item.host === siteFilter)
+            && (!needle || `${item.title} ${item.excerpt} ${item.host}`.toLowerCase().includes(needle))
+        )
+        .sort((x, y) => y.at - x.at);
+      const groups = new Map<string, ActivityItem[]>();
+      for (const item of shown) {
+        groups.set(item.host, [...(groups.get(item.host) ?? []), item]);
+      }
+      const ordered = [...groups].sort(([x], [y]) => Number(y === here) - Number(x === here));
+      if (ordered.length === 0) {
+        const empty = doc.createElement('p');
+        empty.className = 'wk-type-footnote wk-muted';
+        empty.textContent = t(activeTab === 'saved' ? 'sidepanel.history.emptySaved' : 'sidepanel.history.emptyConversations');
+        list.replaceChildren(empty);
+        return;
+      }
+      list.replaceChildren(
+        ...ordered.map(([host, items]) => {
+          const group = doc.createElement('section');
+          group.dataset.testid = 'activity-group';
+          const heading = doc.createElement('h3');
+          heading.className = 'wk-type-caption wk-muted wk-activity-group-heading';
+          heading.textContent = host;
+          if (host && host === here) {
+            const mark = doc.createElement('span');
+            mark.className = 'wk-seal wk-seal-jade';
+            mark.textContent = t('sidepanel.history.thisSite');
+            heading.append(' ', mark);
+          }
+          group.appendChild(heading);
+          for (const item of items) {
+            group.appendChild(renderActivityItem(item));
+          }
+          return group;
+        })
+      );
+    };
+
+    for (const host of hosts) {
+      const seal = doc.createElement('button');
+      seal.type = 'button';
+      seal.className = 'wk-seal wk-activity-seal';
+      seal.dataset.testid = 'activity-site-filter';
+      seal.dataset.host = host;
+      seal.textContent = host;
+      seal.addEventListener('click', () => {
+        siteFilter = siteFilter === host ? '' : host;
+        paint();
+      });
+      seals.appendChild(seal);
+    }
+    search.addEventListener('input', () => {
+      query = search.value;
+      paint();
+    });
+    paint();
+    panel.append(search, seals, list);
+  };
+
+  const renderActivityItem = (item: ActivityItem): HTMLElement => {
+    const card = doc.createElement('article');
+    card.className = 'wk-card wk-history-item';
+    card.dataset[item.dataAttr] = item.id;
+    card.dataset.testid = 'activity-item';
+
+    const openBtn = doc.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'wk-history-open-btn';
+    const lines: Array<[string, string, string]> = [
+      ['wk-type-subheadline', item.title, ''],
+      ['wk-type-caption wk-muted', [item.host, timeFormat.format(item.at), item.status].filter(Boolean).join(' · '), ''],
+      ['wk-type-footnote wk-muted wk-line-clamp-2', item.excerpt, 'wk-activity-excerpt']
+    ];
+    for (const [cls, text, extra] of lines) {
+      if (!text) continue;
+      const p = doc.createElement('p');
+      p.className = `${cls} ${extra}`.trim();
+      p.textContent = text;
+      openBtn.appendChild(p);
+    }
+    openBtn.addEventListener('click', item.open);
+
+    const rowActions = doc.createElement('div');
+    rowActions.className = 'wk-card-actions';
+    const delBtn = doc.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'wk-btn wk-btn-danger wk-btn-compact';
+    delBtn.textContent = t('common.delete');
+    delBtn.setAttribute('aria-label', item.deleteLabel);
+    delBtn.addEventListener('click', item.remove);
+    rowActions.appendChild(delBtn);
+
+    card.append(openBtn, rowActions);
+    return card;
+  };
+
   const render = (): void => {
     if (selectedAnswer) {
       container.replaceChildren(renderSavedAnswerDetail(selectedAnswer));
@@ -182,8 +366,8 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     frag.appendChild(header);
 
     const tabs: Array<{ id: HistoryTabId; label: string }> = [
+      { id: 'conversations', label: t('sidepanel.history.tabTasks') },
       { id: 'saved', label: t('sidepanel.history.tabSaved') },
-      { id: 'conversations', label: t('sidepanel.history.tabConversations') },
       { id: 'following', label: t('sidepanel.history.tabFollowing') }
     ];
 
@@ -203,6 +387,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
       btn.type = 'button';
       btn.id = `wk-history-tab-${item.id}`;
       btn.className = 'wk-tab';
+      btn.dataset.testid = `activity-tab-${item.id === 'conversations' ? 'tasks' : item.id}`;
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', selected ? 'true' : 'false');
       btn.setAttribute('aria-controls', 'wk-history-tabpanel');
@@ -210,6 +395,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
       btn.textContent = item.label;
       btn.addEventListener('click', () => {
         activeTab = item.id;
+        siteFilter = '';
         render();
       });
       btn.addEventListener('keydown', ev => {
@@ -229,6 +415,7 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
         const nextTab = tabs[nextIdx];
         if (nextTab) {
           activeTab = nextTab.id;
+          siteFilter = '';
           render();
           container.querySelector<HTMLButtonElement>(`#wk-history-tab-${nextTab.id}`)?.focus();
         }
@@ -244,111 +431,8 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', `wk-history-tab-${activeTab}`);
 
-    if (activeTab === 'saved') {
-      if (currentData.savedAnswers.length === 0) {
-        const empty = doc.createElement('p');
-        empty.className = 'wk-type-footnote wk-muted';
-        empty.textContent = t('sidepanel.history.emptySaved');
-        panel.appendChild(empty);
-      } else {
-        for (const answer of currentData.savedAnswers) {
-          const card = doc.createElement('article');
-          card.className = 'wk-card wk-history-item';
-          card.dataset.answerId = answer.id;
-
-          const openBtn = doc.createElement('button');
-          openBtn.type = 'button';
-          openBtn.className = 'wk-history-open-btn';
-
-          const promptEl = doc.createElement('p');
-          promptEl.className = 'wk-type-subheadline';
-          promptEl.textContent = answer.prompt;
-          openBtn.appendChild(promptEl);
-
-          const snippet = doc.createElement('p');
-          snippet.className = 'wk-type-footnote wk-muted wk-line-clamp-2';
-          snippet.textContent = answer.answer.slice(0, 180);
-          openBtn.appendChild(snippet);
-
-          openBtn.addEventListener('click', () => {
-            selectedAnswer = answer;
-            render();
-          });
-
-          const rowActions = doc.createElement('div');
-          rowActions.className = 'wk-card-actions';
-
-          const delBtn = doc.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'wk-btn wk-btn-danger wk-btn-compact';
-          delBtn.textContent = t('common.delete');
-          delBtn.setAttribute('aria-label', `${t('common.delete')} ${answer.prompt}`);
-          delBtn.addEventListener('click', () => {
-            callbacks.onDeleteSavedAnswer(answer);
-          });
-          rowActions.appendChild(delBtn);
-
-          card.appendChild(openBtn);
-          card.appendChild(rowActions);
-          panel.appendChild(card);
-        }
-      }
-    } else if (activeTab === 'conversations') {
-      if (currentData.conversations.length === 0) {
-        const empty = doc.createElement('p');
-        empty.className = 'wk-type-footnote wk-muted';
-        empty.textContent = t('sidepanel.history.emptyConversations');
-        panel.appendChild(empty);
-      } else {
-        for (const convo of currentData.conversations) {
-          const card = doc.createElement('article');
-          card.className = 'wk-card wk-history-item';
-          card.dataset.conversationId = convo.id;
-
-          const firstUserMsg = convo.messages.find(m => m.role === 'user');
-          const preview =
-            typeof firstUserMsg?.content === 'string'
-              ? firstUserMsg.content
-              : convo.pageTitle || convo.host || t('sidepanel.history.tabConversations');
-
-          const openBtn = doc.createElement('button');
-          openBtn.type = 'button';
-          openBtn.className = 'wk-history-open-btn';
-
-          const titleEl = doc.createElement('p');
-          titleEl.className = 'wk-type-subheadline';
-          titleEl.textContent = preview.slice(0, 140);
-          openBtn.appendChild(titleEl);
-
-          if (convo.host) {
-            const hostEl = doc.createElement('p');
-            hostEl.className = 'wk-type-caption wk-muted';
-            hostEl.textContent = convo.host;
-            openBtn.appendChild(hostEl);
-          }
-
-          openBtn.addEventListener('click', () => {
-            close();
-            callbacks.onOpenConversation(convo);
-          });
-
-          const rowActions = doc.createElement('div');
-          rowActions.className = 'wk-card-actions';
-
-          const delBtn = doc.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'wk-btn wk-btn-danger wk-btn-compact';
-          delBtn.textContent = t('common.delete');
-          delBtn.addEventListener('click', () => {
-            callbacks.onDeleteConversation(convo);
-          });
-          rowActions.appendChild(delBtn);
-
-          card.appendChild(openBtn);
-          card.appendChild(rowActions);
-          panel.appendChild(card);
-        }
-      }
+    if (activeTab !== 'following') {
+      renderActivity(panel);
     } else {
       if (currentData.watched.length === 0) {
         const empty = doc.createElement('p');
@@ -411,6 +495,8 @@ export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewC
     open(data: HistoryData, initialTab: HistoryTabId = 'saved') {
       currentData = data;
       activeTab = initialTab;
+      query = '';
+      siteFilter = '';
       selectedAnswer = null;
       container.hidden = false;
       render();
