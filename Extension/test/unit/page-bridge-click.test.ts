@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+import { yourStepOf } from '../../src/shared/tools/action-class';
 
 interface Box {
   left: number;
@@ -340,6 +341,14 @@ describe('click on a ref', () => {
     expect((await prepare('id="tiny"')).target).toContain('Place order');
     expect((await prepare('id="card"')).target).toContain('Subscribe');
     expect((await prepare('id="marks"')).target).toContain('Place order');
+  });
+
+  it('keeps kana voicing marks (パスワード, カード番号) and drops a mark that combines with nothing, as in a split Pay', async () => {
+    document.body.innerHTML = '<button id="kana">パスワードを忘れた カード番号</button><button id="stray">P\u3099ay now</button>';
+    expect((await prepare('id="kana"')).target).toContain('パスワードを忘れた カード番号');
+    const stray = await prepare('id="stray"');
+    expect(stray.target).toContain('Pay now');
+    expect(yourStepOf('click', { ref: stray.ref }, { pageUrl: 'https://shop.example.com/p', target: stray.target })).toBe('payment');
   });
 
   it.each([

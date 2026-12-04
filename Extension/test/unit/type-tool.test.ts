@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { type ToolConfirmationInput, type ToolExecutionContext, ToolRegistry } from '@/background/tool-registry';
 import { type ChromeToolsApi, createInPageToolGroup } from '@/background/tools';
-import { classifyToolAction } from '@/shared/tools/action-class';
+import { classifyToolAction, yourStepOf } from '@/shared/tools/action-class';
 import type { AgentMode, SiteRule } from '@/shared/types';
 
 const PAGE_URL = 'https://shop.example.com/products';
@@ -99,6 +99,12 @@ describe('type tool', () => {
     const t = setup();
     await t.readInteractive();
     const res = await t.type({ ref: 1, text: 'blue mug', clear: true, submit: true });
+    expect(t.sent.find(m => m.action === 'pageBridge.describeRef')?.payload).toEqual({
+      ref: 1,
+      scope: 'scope-1',
+      submit: true,
+      type: true
+    });
     expect(t.acts()[0]).toEqual({
       action: 'pageBridge.type',
       payload: { ref: 1, scope: 'scope-1', target: SEARCH, text: 'blue mug', clear: true, submit: true }
@@ -122,6 +128,26 @@ describe('type tool', () => {
     const res = await t.type({ ref: 1, text: '5550100', submit: true });
     expect(res.result.content).toMatch(/value: read back does not match; the field now holds "\(555\) 0100"/);
     expect(res.result.content).toMatch(/submitted: yes \(Enter\)/);
+  });
+
+  it('says when the field’s maxLength cut the text, with lengths only', async () => {
+    const t = setup({
+      reply: {
+        success: true,
+        data: {
+          dispatched: true,
+          reacted: 'dom',
+          matches: true,
+          cut: { typed: 6, requested: 11, maxLength: 6 },
+          submitted: false,
+          url: PAGE_URL
+        }
+      }
+    });
+    await t.readInteractive();
+    const res = await t.type({ ref: 1, text: 'Springfield' });
+    expect(res.result.content).toMatch(/value: filled, read back matches; typed 6 of 11 characters: the field takes at most 6/);
+    expect(res.result.content).not.toContain('Spring');
   });
 
   it('says Enter was not sent when the field or its form changed after the check', async () => {
@@ -252,5 +278,59 @@ describe('type classification on look-alike text', () => {
     // р and а below are Cyrillic.
     const target = 'input text p1 Раssword';
     expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
+  });
+});
+
+// A form posting to a sign-in or verification path holds a password or a code whatever the field is called; a generic
+// path that merely contains a sensitive word (/account/search) does not.
+describe('type classification on the form’s destination', () => {
+  it.each([
+    'https://bank.example.com/pin/verify',
+    'https://bank.example.com/otp',
+    'https://bank.example.com/auth/2fa?step=1',
+    'https://bank.example.com/mfa/challenge',
+    'https://bank.example.com/verify',
+    'https://shop.example.com/login',
+    'https://shop.example.com/sign-in#form',
+    'https://shop.example.com/security-code',
+    'https://shop.example.com/cvv2',
+    'https://bank.example.com/pin1/check',
+    'https://bank.example.com/otp2',
+    'https://bank.example.com/two-factor',
+    'https://bank.example.com/two_factor/sms',
+    'https://bank.example.com/2-step',
+    'https://bank.example.com/auth/challenge',
+    '/session/signin'
+  ])('a field in a form posting to %s is the user’s step', action => {
+    const target = `input text f ${action}`;
+    expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('yourStep');
+  });
+
+  it.each([
+    ['input text code https://bank.example.com/2fa/verify', 'code'],
+    ['input text value https://bank.example.com/pin/verify', 'private'],
+    ['input text code https://bank.example.com/otp/verify', 'code'],
+    ['input text Password/PIN', 'password'],
+    ['input text CVV/CVC', 'payment'],
+    ['input text PIN/Passcode', 'private']
+  ])('the review probe %s stays the user’s step (%s), with and without submit', (target, kind) => {
+    for (const submit of [false, true]) {
+      expect(yourStepOf('type', { ref: 1, text: 'x', submit }, { pageUrl: 'https://shop.example/', target })).toBe(kind);
+    }
+  });
+
+  it.each([
+    'https://shop.example.com/account/search',
+    'https://shop.example.com/pinned/notes',
+    'https://shop.example.com/verifyd/x',
+    'https://shop.example.com/products/otpauth-guide',
+    'https://login.example.com/search',
+    '/search?next=/login',
+    'https://shop.example.com/pinterest',
+    'https://shop.example.com/cards-games',
+    'https://shop.example.com/sign-up-newsletter'
+  ])('a field in a form posting to %s stays a write', action => {
+    const target = `input search q Search ${action}`;
+    expect(classifyToolAction('type', { ref: 1, text: 'x' }, { pageUrl: PAGE_URL, target })).toBe('write');
   });
 });

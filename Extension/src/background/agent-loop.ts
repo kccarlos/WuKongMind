@@ -692,11 +692,16 @@ function buildStateDigest(pageContext: PageContext, secrets?: readonly string[],
 }
 
 // A type call that typed nothing (handed over, declined, refused) keeps only its text's length in records and the audit.
+// Without a string text (unparsed, or not a string), the raw JSON is dropped and any text withheld.
 function withheldTypeArgs(call: { name: string; arguments: Record<string, unknown> }, summary: string, json: string): string {
   const text = call.arguments.text;
-  return call.name === 'type' && typeof text === 'string' && !summary.startsWith('Typed')
-    ? stableSerializeToolValue({ ...call.arguments, text: `[withheld: ${text.length} chars]` })
-    : json;
+  if (call.name !== 'type') {
+    return json;
+  }
+  if (typeof text !== 'string') {
+    return stableSerializeToolValue('text' in call.arguments ? { ...call.arguments, text: '[withheld]' } : call.arguments);
+  }
+  return !summary.startsWith('Typed') ? stableSerializeToolValue({ ...call.arguments, text: `[withheld: ${text.length} chars]` }) : json;
 }
 
 function redactUnknownValueForPersistence(value: unknown, secrets: readonly string[], cookies: readonly KnownCookie[], depth = 0): unknown {
@@ -1721,13 +1726,20 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         }
         return out;
       };
+      // A type call's text stays out of the export until it was typed: written before dispatch, or for a call that never ran.
+      const exportArgs = (call: (typeof turnToolCalls)[number], summary = '') => ({
+        arguments: redactUnknownValueForPersistence(
+          JSON.parse(withheldTypeArgs(call, summary, JSON.stringify(call.arguments))),
+          secrets,
+          turnAuditCookies
+        ) as Record<string, unknown>,
+        ...(call.rawArgumentsJson !== undefined
+          ? { rawArgumentsJson: scrubExportText(withheldTypeArgs(call, summary, call.rawArgumentsJson)) }
+          : {})
+      });
       const exportResponse: TaskExportTurnResponse = {
         text: scrubExportText(turnText),
-        toolCalls: turnToolCalls.map(call => ({
-          ...call,
-          arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-          ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {})
-        })),
+        toolCalls: turnToolCalls.map(call => ({ ...call, ...exportArgs(call) })),
         ...(turnStopReason ? { stopReason: turnStopReason } : {}),
         ...(turnUsage ? { usage: turnUsage } : {})
       };
@@ -1795,8 +1807,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             exportTurn.tool_results.push({
               callId: call.id,
               name: call.name,
-              arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-              ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
+              ...exportArgs(call),
               output: stopMsg,
               isError: true,
               wasTruncated: false,
@@ -1844,8 +1855,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
             exportTurn.tool_results.push({
               callId: call.id,
               name: call.name,
-              arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-              ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
+              ...exportArgs(call),
               output: skipMsg,
               isError: true,
               wasTruncated: false,
@@ -1940,6 +1950,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           if (stepCookies.length > 0) {
             exportToolOutput = redactCookieValues(exportToolOutput, stepCookies, false);
           }
+          Object.assign(exportResponse.toolCalls.find(exported => exported.id === call.id) ?? {}, exportArgs(call, toolResult.summary));
           exportTurn.tool_results.push({
             callId: call.id,
             name: call.name,
@@ -2009,8 +2020,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               exportTurn.tool_results.push({
                 callId: call.id,
                 name: call.name,
-                arguments: redactUnknownValueForPersistence(call.arguments, secrets, turnAuditCookies) as Record<string, unknown>,
-                ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: scrubExportText(call.rawArgumentsJson) } : {}),
+                ...exportArgs(call),
                 output: stopMsg,
                 isError: true,
                 wasTruncated: false,
