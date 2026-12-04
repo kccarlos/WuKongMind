@@ -88,6 +88,7 @@ import { mountConfirmationCard } from './views/ConfirmationCard';
 import { getProviderDisplayName, mountConsentDialog } from './views/ConsentDialog';
 import { mountDeveloperWireModal, mountSiteInspectorView, mountTaskExportDialog, mountToolTrialDialog } from './views/DeveloperViews';
 import { mountHistoryView } from './views/HistoryView';
+import { changeView } from './view-motion';
 import { mountReportDialog } from './views/ReportDialog';
 import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
 import { filterScriptsForPage, mountThisPagePopover } from './views/ThisPagePopover';
@@ -277,6 +278,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // Locate core DOM anchors.
   const goldRingEl = doc.getElementById('gold-ring') ?? doc.createElement('span');
+  // The whole panel: the view that fades in when a drawer closes back to the chat.
+  const appEl = doc.getElementById('app');
   const conversationListEl = doc.getElementById('conversation-list') ?? doc.createElement('section');
   const conversationListAnchor = doc.createComment('wk-conversation-list-anchor');
   const detachConversationList = (): void => {
@@ -286,6 +289,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   };
   const restoreConversationList = (): void => {
+    // Back to the chat: show it even if History closed before its fade finished.
+    if (appEl) {
+      delete appEl.dataset.viewEnter;
+    }
     if (conversationListAnchor.parentNode) {
       conversationListAnchor.replaceWith(conversationListEl);
     }
@@ -917,6 +924,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   });
 
   const siteInspectorView = mountSiteInspectorView(siteInspectorDrawerEl, {
+    changeView: update => changeView(doc, update, () => appEl),
     onClose: () => {
       composer.input.focus();
     },
@@ -944,7 +952,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       chromeApi
     );
     if (res.success && res.data) {
-      siteInspectorView.open(res.data);
+      const snapshot = res.data;
+      changeView(
+        doc,
+        () => siteInspectorView.open(snapshot),
+        () => siteInspectorDrawerEl
+      );
     }
   };
 
@@ -1005,6 +1018,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // HistoryView & deferred 8s Undo deletion for Saved Answers / Conversations
   const historyView = mountHistoryView(historyDrawerEl, {
+    changeView: update => changeView(doc, update, () => appEl),
     getCurrentHost: () => pageContext?.host ?? '',
     onClose: () => {
       restoreConversationList();
@@ -1734,6 +1748,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
 
   const closeEmbeddedSettings = (): void => {
+    changeView(doc, closeEmbeddedSettingsNow, () => appEl);
+  };
+
+  const closeEmbeddedSettingsNow = (): void => {
+    if (settingsDrawerEl.hidden) {
+      return;
+    }
     if (settingsIframe) {
       settingsIframe.removeAttribute('src');
       settingsIframe = null;
@@ -1748,6 +1769,14 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
 
   const openEmbeddedSettings = (section?: string): void => {
+    changeView(
+      doc,
+      () => openEmbeddedSettingsNow(section),
+      () => settingsDrawerEl
+    );
+  };
+
+  const openEmbeddedSettingsNow = (section?: string): void => {
     const frag = doc.createDocumentFragment();
 
     const header = doc.createElement('div');
@@ -1932,8 +1961,23 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   };
 
   const onHistoryClick = (): void => {
-    detachConversationList();
-    historyView.open(null, 'saved');
+    const fade = changeView(
+      doc,
+      () => {
+        detachConversationList();
+        historyView.open(null, 'saved');
+      },
+      () => historyDrawerEl
+    );
+    // The chat leaves the DOM as History opens; hide what moves up behind the fading drawer until it is opaque.
+    if (fade && appEl) {
+      appEl.dataset.viewEnter = 'history';
+      const reveal = (): void => {
+        delete appEl.dataset.viewEnter;
+      };
+      fade.onfinish = reveal;
+      fade.oncancel = reveal;
+    }
     void (async () => {
       const [ansRes, convoRes, watchRes] = await Promise.all([
         sendSidePanelMessage<{ answers: SavedAnswerRecord[] }>('listSavedAnswers', { limit: 100 }, chromeApi),
