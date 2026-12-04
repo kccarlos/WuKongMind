@@ -28,7 +28,7 @@ async function prepare(selector: string, submit?: boolean): Promise<{ ref: numbe
   }
   const scope = read.refScope ?? '';
   const described = (await handlePageBridgeMessage(
-    { action: 'pageBridge.describeRef', payload: { ref, scope, ...(submit === undefined ? {} : { submit }) } },
+    { action: 'pageBridge.describeRef', payload: { ref, scope, submit: submit === true, type: true } },
     document
   )) as {
     data: string;
@@ -460,5 +460,24 @@ describe('type with submit judges the field, its form and the submitter, whole',
   it('a plain search form stays a write', async () => {
     document.body.innerHTML = '<form action="/search"><input id="q" name="q" type="search"></form>';
     expect(await classify('#q')).toBe('write');
+  });
+
+  // The field's kind comes from the bridge's verdict on the field itself: the form's action says where it goes.
+  it('a search field in a form whose action is /account/search is a write, with and without submit', async () => {
+    document.body.innerHTML =
+      '<form action="/account/search"><input id="q" name="q" type="search" role="searchbox" aria-label="Search"><button>Search</button></form>';
+    expect(await classify('#q')).toBe('write');
+    const { ref, target } = await prepare('#q', false);
+    expect(classifyToolAction('type', { ref, text: 'x' }, { ...PAGE, target })).toBe('write');
+  });
+
+  it.each([
+    ['a password field under /account/search', '<form action="/account/search"><input id="f" name="p" type="password"></form>'],
+    ['a card field under /account/search', '<form action="/account/search"><input id="f" name="n" autocomplete="cc-number"></form>'],
+    ['an unlabelled six-digit code field only the bridge recognises', '<input id="f" type="tel" maxlength="6">']
+  ])('%s is still the user’s step', async (_label, html) => {
+    document.body.innerHTML = html;
+    const { ref, target } = await prepare('#f', false);
+    expect(classifyToolAction('type', { ref, text: 'x' }, { ...PAGE, target })).toBe('yourStep');
   });
 });

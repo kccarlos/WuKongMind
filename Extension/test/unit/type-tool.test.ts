@@ -99,6 +99,7 @@ describe('type tool', () => {
     const t = setup();
     await t.readInteractive();
     const res = await t.type({ ref: 1, text: 'blue mug', clear: true, submit: true });
+    expect(t.sent.find(m => m.action === 'pageBridge.describeRef')?.payload).toEqual({ ref: 1, scope: 'scope-1', submit: true, type: true });
     expect(t.acts()[0]).toEqual({
       action: 'pageBridge.type',
       payload: { ref: 1, scope: 'scope-1', target: SEARCH, text: 'blue mug', clear: true, submit: true }

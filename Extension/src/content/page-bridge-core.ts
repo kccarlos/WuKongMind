@@ -1,7 +1,7 @@
 // ISOLATED-world page bridge core: read_page, 7-metric PageStateSnapshot, inject_css, wait_for, extractPageFacts, and runtime message dispatch.
 
 import { BUILTIN_PAGE_FACT_KEYS } from '../shared/sites/index';
-import { isSensitiveFieldText, yourStepOf } from '../shared/tools/action-class';
+import { isSensitiveFieldText, PRIVATE_FIELD_MARK, yourStepOf } from '../shared/tools/action-class';
 import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
@@ -1943,6 +1943,17 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
   );
 }
 
+// The bridge's verdict that the field, or with submit a field of the form Enter submits, is private.
+function privateMark(el: Element, submit: boolean): string {
+  const form = submit ? ((el as HTMLInputElement).form ?? el.closest('form')) : null;
+  return [el, ...Array.from(form?.elements ?? [])].some(isSensitiveField) ? `${PRIVATE_FIELD_MARK} ` : '';
+}
+
+/** type's target: the bridge's verdict, then the field (and with submit its form) as press_key describes it. */
+export function describeTypeTarget(el: Element, submit: boolean): string {
+  return `${privateMark(el, submit)}${describeKeyTarget(el, submit)}`;
+}
+
 // Click's checks plus a writable field; with submit, judged with the form Enter would submit. Text goes to this element.
 async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLElement> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc) as HTMLElement;
@@ -1952,7 +1963,7 @@ async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLEle
       "Typing not sent: the 'enabled' check failed: it is read-only or not a text field. Nothing was typed; read the page again or wait before retrying."
     );
   }
-  const describe = (node: Element): string => describeKeyTarget(node, request.submit === true);
+  const describe = (node: Element): string => describeTypeTarget(node, request.submit === true);
   await actionableRef(el, request.ref, request.target ?? '', doc, { noun: 'Typing', past: 'typed' }, describe);
   return el;
 }
@@ -2048,7 +2059,7 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   let submitted = false;
   let notSubmitted: string | undefined;
   const target = request.submit === true ? describeKeyTarget(el, true) : '';
-  const form = request.submit === true ? `${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
+  const form = request.submit === true ? `${privateMark(el, true)}${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
   if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
     notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
   } else if (request.submit === true) {
@@ -2983,7 +2994,10 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
   },
   'pageBridge.describeRef': (payload, doc) => {
     // press_key sends `submit`, and may leave out the ref to act on the focused element.
-    const { ref, scope, submit } = (payload ?? {}) as { ref?: unknown; scope?: unknown; submit?: unknown };
+    const { ref, scope, submit, type } = (payload ?? {}) as { ref?: unknown; scope?: unknown; submit?: unknown; type?: unknown };
+    if (type === true) {
+      return describeTypeTarget(resolveRef(ref, String(scope ?? ''), doc), submit === true);
+    }
     if (typeof submit !== 'boolean') {
       return describeClickTarget(resolveRef(ref, String(scope ?? ''), doc));
     }

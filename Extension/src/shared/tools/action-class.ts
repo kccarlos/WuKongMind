@@ -68,6 +68,9 @@ const SENSITIVE_FIELD = new RegExp(
   `\\b(${SENSITIVE_FIELD_WORDS})\\d*\\b|\\bsin ?#|\\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|カード番号|セキュリティコード|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호`
 );
 
+/** Put ahead of type's target when the page bridge judges the field, or with submit a field of its form, private. */
+export const PRIVATE_FIELD_MARK = '[private field]';
+
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
 // through one regex test, joined by a newline that no pattern crosses.
 export function isSensitiveFieldText(text: string): boolean {
@@ -390,9 +393,12 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   }
   // Typing: private fields (the same signals that mask read_page values, judged on the field's own description), and a
   // submit to a checkout, consent or sign-in form, are the user's step; any write on those pages too.
+  // The field's kind is the bridge's verdict (PRIVATE_FIELD_MARK) or its words; paths and URLs (the form's action) say
+  // where the form goes, not what the field holds, so a search under /account stays a write.
   if (toolName === 'type') {
     const target = judgedTarget(context.target ?? '');
-    const field = isSensitiveFieldText(target) ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
+    const isPrivate = target.includes(PRIVATE_FIELD_MARK) || isSensitiveFieldText(target.replace(/\S*\/\S*/g, ' '));
+    const field = isPrivate ? (STEP_FIELDS.find(([, pattern]) => pattern.test(target))?.[0] ?? 'private') : undefined;
     const submit = args.submit === true ? triggerStep(target) : undefined;
     return field ?? submit ?? pageStep ?? (onSignIn ? 'password' : undefined);
   }

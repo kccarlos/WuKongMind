@@ -474,10 +474,10 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('type'),
-    // With submit, the field is judged with the form Enter would submit.
+    // With submit, the field is judged with the form Enter would submit; type asks for the bridge's private-field verdict.
     describeTarget: (args, ctx) => {
       const refs = withScope(ctx, { ref: args.ref });
-      return describeOnPage(ctx, refs && { ...refs, submit: args.submit === true });
+      return describeOnPage(ctx, refs && { ...refs, submit: args.submit === true, type: true });
     },
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });

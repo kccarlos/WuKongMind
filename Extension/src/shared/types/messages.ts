@@ -309,7 +309,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
-  | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean } }
+  | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean; type?: boolean } }
   | { action: 'pageBridge.click'; payload: ClickRequest }
   | { action: 'pageBridge.type'; payload: TypeRequest }
   | { action: 'pageBridge.pressKey'; payload: PressKeyRequest }
