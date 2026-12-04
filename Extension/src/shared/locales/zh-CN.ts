@@ -176,6 +176,8 @@ export const zhCN = {
   'sidepanel.card.scriptFix': '让代理修复',
   'sidepanel.card.scriptRollback': '撤销更新',
   'sidepanel.card.cacheUsage': '缓存读取 {read} · 写入 {write}',
+  'sidepanel.runTabs.group': '将标签页分组',
+  'sidepanel.runTabs.close': '关闭标签页',
 
   // Side Panel — ListenRow
   'sidepanel.listen.title': '正在朗读',

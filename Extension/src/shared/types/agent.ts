@@ -127,6 +127,10 @@ export interface AgentRunSummary {
   error?: string;
   sources?: SourceCitation[];
   nextSteps?: readonly NextStep[];
+  /** Tabs this run opened, for its tab group and "Close tabs". */
+  openedTabIds?: number[];
+  /** The run's Chrome tab group, once `tabGroups` is granted. */
+  tabGroupId?: number;
   createdAt: string;
   updatedAt: string;
   finishedAt?: string;

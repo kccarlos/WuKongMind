@@ -1134,6 +1134,7 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
       const toolRegistry = new ToolRegistry();
       const seenStates: Array<{ tabId?: number; url: string }> = [];
       let openCallCount = 0;
+      const openedForGroup: number[] = [];
 
       toolRegistry.registerGroup({
         id: 'outside_page',
@@ -1241,10 +1242,14 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
         recordAudit: async () => {},
         broadcast: async () => {},
         collectKnownSecrets: () => [],
-        collectKnownCookies: async () => []
+        collectKnownCookies: async () => [],
+        onTabOpened: tabId => {
+          openedForGroup.push(tabId);
+        }
       });
 
       expect(res.status).toBe('completed');
+      expect(openedForGroup).toEqual([60]);
       expect(seenStates).toEqual([
         { tabId: 11, url: 'https://tab11.example.com' },
         { tabId: 11, url: 'https://tab11.example.com' },

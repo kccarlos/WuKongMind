@@ -43,6 +43,7 @@ import type { AlarmsApiLike, JobRunHelpers, TransitionOptions } from './job-queu
 import { JobQueue } from './job-queue';
 import { broadcast as defaultBroadcast } from './message-router';
 import type { TaskContentSource } from './task-content-sources';
+import { closeRunTabs, groupRunTab, runGroupTitle } from './run-tabs';
 import { setGoldEdge } from './tools/page-bridge-client';
 import type { ToolConfirmationInput, ToolRegistry } from './tool-registry';
 
@@ -2262,6 +2263,41 @@ export class TaskService {
     return (await this.db.getRecord('tasks', taskId)) as StoredTaskRecord | undefined;
   }
 
+  /** "Group tabs" on a finished run, right after the panel was granted `tabGroups`. */
+  async groupRunTabs(taskId: string): Promise<void> {
+    const task = await this.getFinishedTask(taskId);
+    if (!task) {
+      return;
+    }
+    let groupId = task.summary.tabGroupId;
+    for (const tabId of task.summary.openedTabIds ?? []) {
+      groupId = await groupRunTab(tabId, groupId, runGroupTitle(task.summary.prompt));
+    }
+    await this.saveFinishedSummary(task, { ...task.summary, ...(groupId !== undefined ? { tabGroupId: groupId } : {}) });
+  }
+
+  /** "Close tabs" on a finished run: closes the tabs it opened that are still in its group. */
+  async closeRunTabs(taskId: string): Promise<void> {
+    const task = await this.getFinishedTask(taskId);
+    if (!task) {
+      return;
+    }
+    const { openedTabIds, tabGroupId, ...rest } = task.summary;
+    await closeRunTabs(openedTabIds ?? [], tabGroupId);
+    await this.saveFinishedSummary(task, rest);
+  }
+
+  private async getFinishedTask(taskId: string): Promise<StoredTaskRecord | undefined> {
+    const task = await this.getTask(taskId);
+    return task && isTerminalStatus(task.status) && !this.deletedTaskIds.has(taskId) ? task : undefined;
+  }
+
+  private async saveFinishedSummary(task: StoredTaskRecord, summary: AgentRunSummary): Promise<void> {
+    task.summary = summary;
+    await this.persistTask(task, { durable: true });
+    await this.broadcastFn({ action: 'taskUpdated', task: { ...summary } });
+  }
+
   async listTasks(limit = 50): Promise<StoredTaskRecord[]> {
     await this.initialize();
     const all = (await this.db.getAllRecords('tasks')) as StoredTaskRecord[];
@@ -2543,6 +2579,15 @@ export class TaskService {
         },
         onCheckpoint: async checkpoint => {
           await helpers.report({ checkpoint }, { durable: true });
+        },
+        onTabOpened: async tabId => {
+          const groupId = await groupRunTab(tabId, task.summary.tabGroupId, runGroupTitle(task.summary.prompt));
+          task.summary = {
+            ...task.summary,
+            openedTabIds: [...(task.summary.openedTabIds ?? []), tabId],
+            ...(groupId !== undefined ? { tabGroupId: groupId } : {})
+          };
+          await helpers.report({ summary: task.summary }, { durable: false });
         },
         now: () => new Date(this.now())
       });
