@@ -204,6 +204,20 @@ describe('click tool', () => {
     expect(res.result.content).toMatch(/already navigating before the click/);
   });
 
+  it('judges expect.url_contains on the destination when the page navigates before the receipt comes back', async () => {
+    const lost = 'The message channel closed before a response was received';
+    const t = setup({ liveUrl: 'https://shop.example.com/contact/sent?ticket=1', clickThrows: lost });
+    await t.readInteractive();
+    const hit = await t.clickRef({ ref: 1, expect: { url_contains: 'sent' } });
+    expect(hit.result.content).toMatch(/reached: yes \(the page navigated to a URL containing it\)/);
+
+    const miss = await t.clickRef({ ref: 1, expect: { url_contains: 'thanks' } });
+    expect(miss.result.content).toMatch(/reached: unknown; read the page to check/);
+
+    const text = await t.clickRef({ ref: 1, expect: { url_contains: 'sent', text_appears: 'Thanks' } });
+    expect(text.result.content).toMatch(/reached: unknown; read the page to check/);
+  });
+
   it('reports an unknown dispatch, a navigation and the new URL when the page unloads before the receipt comes back', async () => {
     const t = setup({
       liveUrl: 'https://shop.example.com/next',
