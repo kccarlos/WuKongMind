@@ -73,6 +73,7 @@ import {
 import { mountPageCard } from './components/PageCard';
 import { mountSetupCard } from './components/SetupCard';
 import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
+import { createErrorBannerElement, retryIsSafe } from './components/ErrorBanner';
 import { createRunCardElement } from './components/RunCard';
 import { createToolRowElement } from './components/ToolRow';
 import { createUserScriptsNotice } from './components/UserScriptsNotice';
@@ -839,11 +840,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const finalAnswer = task.summary.answer || turn.streamingText || '';
         const hasSummaryStep = task.steps.some(s => !s.isError && s.toolName === 'summarize_topic');
         if (failed) {
-          const errBanner = doc.createElement('div');
-          errBanner.className = 'wk-banner wk-banner-danger';
-          errBanner.setAttribute('role', 'alert');
-          errBanner.textContent = redactAuditText(task.error || task.summary.error || t('sidepanel.status.failed'));
-          taskWrap.appendChild(errBanner);
+          // Retry sends the same question again; it is offered on the latest run only, not for a step limit, and not once
+          // an action step succeeded (a replay could click or submit twice). It is a new run on the current tab: the
+          // original selection and picked-element context are not carried over.
+          const retryPrompt = question || task.summary.prompt;
+          const canRetry = task.summary.status === 'failed' && retryPrompt && turn === latestTaskTurn && retryIsSafe(task.steps);
+          taskWrap.appendChild(
+            createErrorBannerElement(
+              {
+                message: redactAuditText(task.error || task.summary.error || t('sidepanel.status.failed')),
+                ...(canRetry ? { onRetry: () => void submitTaskPrompt(retryPrompt) } : {})
+              },
+              doc
+            )
+          );
         } else if (finalAnswer) {
           if (working) {
             const streamEl = doc.createElement('div');
@@ -2281,6 +2291,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
               pageUrl: pending.pageUrl,
               targetUrl: pending.targetUrl,
               argumentsPreview: pending.argumentsPreview,
+              action: pending.action,
               createdAt: pending.createdAt
             },
             { restored: true }

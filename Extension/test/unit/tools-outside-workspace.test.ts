@@ -622,6 +622,46 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(listeners).toHaveLength(0);
   });
 
+  it('navigate reports the HTTP status of the page it loaded, and null when the page cannot say', async () => {
+    const run = async (navStatus: unknown) => {
+      const listeners: Array<(tabId: number, info: { status?: string }, tab: ChromeTabLike) => void> = [];
+      const chromeApi: ChromeToolsApi = {
+        tabs: {
+          get: vi.fn(async () => ({ id: 10, url: 'https://example.com/broken', title: 'Oops', status: 'complete' })),
+          update: vi.fn(async () => {
+            setTimeout(() => {
+              for (const cb of listeners) {
+                cb(10, { status: 'complete' }, { id: 10, url: 'https://example.com/broken', status: 'complete' });
+              }
+            }, 5);
+            return { id: 10, url: 'https://example.com/broken', status: 'loading' };
+          }),
+          sendMessage: vi.fn(async (_tabId: number, raw: unknown) => {
+            const action = (raw as { action: string }).action;
+            if (action === 'pageBridge.ping') return { success: true, data: { ready: true } };
+            if (navStatus === 'none') throw new Error('Could not establish connection. Receiving end does not exist.');
+            if (navStatus === 'hang') return new Promise(() => undefined);
+            return { success: true, data: navStatus };
+          }),
+          onUpdated: {
+            addListener: cb => void listeners.push(cb),
+            removeListener: cb => void listeners.splice(listeners.indexOf(cb), 1)
+          }
+        }
+      };
+      const h = await createTestHarness({ chrome: chromeApi });
+      cleanups.push(h.cleanup);
+      return (await h.registry.dispatch(makeCall('navigate', { url: 'https://example.com/broken' }), h.ctx)).result.content;
+    };
+    expect(await run(500)).toContain('"status":500');
+    expect(await run(200)).toContain('"status":200');
+    expect(await run('none')).toContain('"status":null');
+    // A page whose main thread is blocked does not hang navigate: about a second, then null.
+    const started = Date.now();
+    expect(await run('hang')).toContain('"status":null');
+    expect(Date.now() - started).toBeLessThan(2_500);
+  });
+
   it('D12: scriptFetch (wukong.fetch) blocks same-site to cross-site and localhost redirects when confirmBeforeWrites is ON, and validateRequestHeaders rejects whitespace-padded names', async () => {
     const fetchedUrls: string[] = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

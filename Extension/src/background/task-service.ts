@@ -22,6 +22,7 @@ import type {
   AgentRunSummary,
   AuditLogEntry,
   BroadcastEvent,
+  ConfirmationAction,
   ConfirmationKind,
   ConfirmationRequest,
   ConsentRequest,
@@ -367,6 +368,7 @@ function normalizePendingSessionEntry(mapKey: string, raw: unknown): PendingConf
     const pageUrl = typeof raw.pageUrl === 'string' && raw.pageUrl.length > 0 ? raw.pageUrl : undefined;
     const targetUrl = typeof raw.targetUrl === 'string' && raw.targetUrl.length > 0 ? raw.targetUrl : undefined;
     const argumentsPreview = typeof raw.argumentsPreview === 'string' && raw.argumentsPreview.length > 0 ? raw.argumentsPreview : undefined;
+    const action = sanitizeConfirmationAction(raw.action);
     // Tool confirmations are strictly single-task; drop/ignore any extraneous taskIds.
     return {
       requestId,
@@ -380,6 +382,7 @@ function normalizePendingSessionEntry(mapKey: string, raw: unknown): PendingConf
       ...(pageUrl ? { pageUrl } : {}),
       ...(targetUrl ? { targetUrl } : {}),
       ...(argumentsPreview ? { argumentsPreview } : {}),
+      ...(action ? { action } : {}),
       ...(queueOrder !== undefined ? { queueOrder } : {})
     };
   }
@@ -408,6 +411,33 @@ function sanitizePendingSessionMap(rawMap: unknown): {
   return { valid, corruptKeys };
 }
 
+const CONFIRMATION_VERBS: ReadonlySet<unknown> = new Set(['click', 'type', 'select_option', 'press_key']);
+
+// A stored action keeps only its known string fields.
+function sanitizeConfirmationAction(raw: unknown): ConfirmationAction | undefined {
+  const a = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  if (!CONFIRMATION_VERBS.has(a.verb)) {
+    return undefined;
+  }
+  const kept = (['role', 'name', 'alias', 'value'] as const).filter(key => typeof a[key] === 'string' && a[key] !== '');
+  return {
+    verb: a.verb as ConfirmationAction['verb'],
+    ...Object.fromEntries(kept.map(key => [key, String(a[key]).slice(0, 120)])),
+    ...(a.unseen === true ? { unseen: true } : {})
+  };
+}
+
+function redactConfirmationAction(action: ConfirmationAction, options: Parameters<typeof redactAuditText>[1]): ConfirmationAction {
+  const out = { ...action };
+  for (const key of ['name', 'alias', 'value'] as const) {
+    const text = out[key];
+    if (text) {
+      out[key] = redactAuditText(text, options);
+    }
+  }
+  return out;
+}
+
 function redactPendingSessionState(entry: PendingConfirmationState, secrets: readonly string[]): PendingConfirmationState {
   return {
     ...entry,
@@ -417,6 +447,7 @@ function redactPendingSessionState(entry: PendingConfirmationState, secrets: rea
     ...(entry.pageUrl ? { pageUrl: redactUrlQuerySecrets(entry.pageUrl, secrets) } : {}),
     ...(entry.targetUrl ? { targetUrl: redactUrlQuerySecrets(entry.targetUrl, secrets) } : {}),
     ...(entry.argumentsPreview ? { argumentsPreview: redactAuditText(entry.argumentsPreview, { secrets }) } : {}),
+    ...(entry.action ? { action: redactConfirmationAction(entry.action, { secrets }) } : {}),
     ...(entry.baseUrl ? { baseUrl: redactUrlQuerySecrets(entry.baseUrl, secrets) } : {}),
     ...(entry.reason ? { reason: redactAuditText(entry.reason, { secrets }) } : {})
   };
@@ -430,6 +461,7 @@ function pendingSessionStateChanged(a: PendingConfirmationState, b: PendingConfi
     || a.pageUrl !== b.pageUrl
     || a.targetUrl !== b.targetUrl
     || a.argumentsPreview !== b.argumentsPreview
+    || JSON.stringify(a.action) !== JSON.stringify(b.action)
     || a.baseUrl !== b.baseUrl
     || a.reason !== b.reason
   );
@@ -708,6 +740,7 @@ export class InteractionGate {
     const safePageUrl = input.pageUrl ? redactUrlQuerySecrets(input.pageUrl, secrets, cookies) : undefined;
     const safeTargetUrl = input.targetUrl ? redactUrlQuerySecrets(input.targetUrl, secrets, cookies) : undefined;
     const safeArgumentsPreview = input.argumentsPreview ? redactAuditText(input.argumentsPreview, { secrets, cookies }) : undefined;
+    const safeAction = input.action ? redactConfirmationAction(input.action, { secrets, cookies }) : undefined;
 
     const request: ConfirmationRequest = {
       requestId,
@@ -719,6 +752,7 @@ export class InteractionGate {
       ...(safePageUrl ? { pageUrl: safePageUrl } : {}),
       ...(safeTargetUrl ? { targetUrl: safeTargetUrl } : {}),
       ...(safeArgumentsPreview ? { argumentsPreview: safeArgumentsPreview } : {}),
+      ...(safeAction ? { action: safeAction } : {}),
       createdAt
     };
 
@@ -733,7 +767,8 @@ export class InteractionGate {
       kind: input.kind,
       ...(safePageUrl ? { pageUrl: safePageUrl } : {}),
       ...(safeTargetUrl ? { targetUrl: safeTargetUrl } : {}),
-      ...(safeArgumentsPreview ? { argumentsPreview: safeArgumentsPreview } : {})
+      ...(safeArgumentsPreview ? { argumentsPreview: safeArgumentsPreview } : {}),
+      ...(safeAction ? { action: safeAction } : {})
     };
 
     const deferred = Promise.withResolvers<boolean>();

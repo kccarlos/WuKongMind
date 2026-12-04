@@ -304,6 +304,7 @@ function formatKeyReceipt(r: PressKeyResult): string {
   return [
     `dispatched: yes (${r.events.join(', ')} ${JSON.stringify(r.key)} on <${r.tag}>)`,
     ...(r.key === 'Enter' ? [`submitted: ${submitted}`] : []),
+    ...reactionLines(r, ['pressing', 'key press']),
     `url: ${r.url}`
   ].join('\n');
 }
@@ -447,6 +448,31 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     }
   }
 
+  // The element's role and short name for the Ask card; nothing (a generic card) when the page cannot say.
+  async function labelOnPage(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>
+  ): Promise<{ role?: string; name?: string; alias?: string; unseen?: boolean; secret?: boolean } | undefined> {
+    const refs = withScope(ctx, { ref: args.ref });
+    if (ctx.tabId === undefined || refs === undefined) {
+      return undefined;
+    }
+    try {
+      const api = resolveChromeToolsApi(deps.chrome);
+      return await sendPageBridgeMessage<{ role?: string; name?: string; alias?: string; unseen?: boolean; secret?: boolean }>(
+        ctx.tabId,
+        { action: 'pageBridge.labelRef', payload: refs },
+        api,
+        ctx.signal
+      );
+    } catch (error: unknown) {
+      if (isAbortLikeError(error, ctx.signal)) {
+        throw error;
+      }
+      return undefined;
+    }
+  }
+
   // Sends one action to the page bridge and returns its receipt, or its typed error, as text.
   async function runPageAction<T extends PageActionResult>(
     ctx: ToolExecutionContext,
@@ -499,6 +525,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('click'),
+    describeLabel: (args, ctx) => labelOnPage(ctx, args),
     describeTarget: (args, ctx) => describeOnPage(ctx, withScope(ctx, { ref: args.ref })),
     async execute(args, ctx) {
       const refs = withScope(ctx, { ref: args.ref });
@@ -518,6 +545,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('press_key'),
+    describeLabel: (args, ctx) => labelOnPage(ctx, args),
     // Without a ref the focused element is judged; for Enter, with the form it would submit.
     describeTarget: (args, ctx) => {
       const refs = withScope(ctx, { ref: args.ref });
@@ -528,7 +556,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const modifiers = args.modifiers === undefined ? {} : { modifiers: args.modifiers };
       const payload = refs && { ...refs, key: args.key, target: ctx.actionTarget ?? '', ...modifiers };
       const request = payload && ({ action: 'pageBridge.pressKey', payload } as const);
-      return runPageAction<PressKeyResult>(ctx, request, ['Pressed', 'Key press'], formatKeyReceipt);
+      return runPageAction<PressKeyResult>(ctx, request, ['Pressed', 'Key press'], formatKeyReceipt, true);
     }
   };
 
@@ -537,6 +565,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('type'),
+    describeLabel: (args, ctx) => labelOnPage(ctx, args),
     // With submit, the field is judged with the form Enter would submit; type asks for the bridge's private-field verdict.
     describeTarget: (args, ctx) => {
       const refs = withScope(ctx, { ref: args.ref });
@@ -557,6 +586,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
     group: 'in_page',
     surface: 'text',
     definition: requireBuiltInDefinition('select_option'),
+    describeLabel: (args, ctx) => labelOnPage(ctx, args),
     // Judged as type is with submit (pages often submit on change): with its form and the bridge's private-field verdict.
     describeTarget: (args, ctx) => {
       const refs = withScope(ctx, { ref: args.ref });

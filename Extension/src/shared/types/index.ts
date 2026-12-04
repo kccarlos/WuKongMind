@@ -8,6 +8,7 @@ export type {
   AgentTaskRecord,
   AgentTaskStepRecord,
   AgentTokenUsage,
+  ConfirmationAction,
   ConfirmationKind,
   ConfirmationRequest,
   ConversationRecord,

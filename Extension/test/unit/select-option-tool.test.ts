@@ -45,6 +45,8 @@ function setup(options: Setup = {}) {
         };
       case 'pageBridge.describeRef':
         return { success: true, data: options.target ?? COUNTRY };
+      case 'pageBridge.labelRef':
+        return { success: true, data: { role: 'combobox', name: 'Country' } };
       case 'pageBridge.selectOption':
         return options.reply ?? { success: true, data: { selected: 'Canada', matches: true, reacted: 'dom', url: liveUrl } };
       default:
@@ -146,8 +148,8 @@ describe('select_option tool', () => {
     await t.choose({ ref: 1, option: 'France' });
     const card = t.ask.mock.calls[0]?.[0];
     expect(card).toMatchObject({ kind: 'write', toolName: 'select_option' });
-    expect(card?.detail).toContain(COUNTRY);
-    expect(card?.detail).toContain('France');
+    expect(card?.action).toEqual({ verb: 'select_option', role: 'combobox', name: 'Country', value: 'France' });
+    expect(card?.detail).toBe('');
   });
 
   it('Auto mode chooses an ordinary option without asking', async () => {
