@@ -14,6 +14,8 @@ import type { StoredTaskRecord } from '@/shared/types/agent';
 import type { SidePanelChromeApiLike } from '@/sidepanel/rpc';
 import { initSidePanel } from '@/sidepanel/sidepanel';
 import { reconcileChildren, TurnNodes } from '@/sidepanel/transcript-nodes';
+import { setLocale } from '@/shared/locales/i18n';
+import { USER_SCRIPTS_REQUIRED_SUMMARY } from '@/shared/permissions';
 
 // A long conversation must not rebuild (or re-parse the markdown of) every finished turn on each update.
 
@@ -106,6 +108,7 @@ const task = (id: string, status: StoredTaskRecord['status'], answer?: string, s
       status: status === 'completed' ? 'completed' : 'running',
       origin: 'typed',
       pageUrl: 'https://example.com/page',
+      pageTitle: 'Page',
       stepCount: steps,
       usage: { inputTokens: 1, outputTokens: 1 },
       ...(answer ? { answer } : {}),
@@ -129,61 +132,84 @@ const task = (id: string, status: StoredTaskRecord['status'], answer?: string, s
     completedAt: Date.now()
   }) as unknown as StoredTaskRecord;
 
+const mountPanel = async (initial: { userScriptsAvailable?: boolean } = {}) => {
+  // The theme and locale hydration listen to chrome.storage.sync for a language change.
+  const storageListeners: Array<(changes: Record<string, unknown>, area: string) => void> = [];
+  vi.stubGlobal('chrome', {
+    storage: {
+      sync: { get: vi.fn(async () => ({})) },
+      onChanged: { addListener: vi.fn((l: (typeof storageListeners)[number]) => void storageListeners.push(l)), removeListener: vi.fn() }
+    }
+  });
+  cleanups.push(() => {
+    vi.unstubAllGlobals();
+    setLocale('en');
+  });
+  const win = new Window();
+  win.document.write(HTML);
+  const doc = win.document as unknown as Document;
+  const tasks = new Map<string, StoredTaskRecord>();
+  const state = { userScriptsAvailable: true, ...initial };
+  const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
+  const config = {
+    general: { ...DEFAULT_SYNC_GENERAL_CONFIG, termsVersionAccepted: 1 },
+    roles: { ...DEFAULT_SYNC_ROLES_CONFIG, agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } },
+    safety: { ...DEFAULT_SYNC_SAFETY_CONFIG },
+    voice: { ...DEFAULT_SYNC_VOICE_CONFIG },
+    consent: { ...DEFAULT_LOCAL_CONSENT_STATE },
+    flags: { ...DEFAULT_LOCAL_FLAGS_STATE, onboardingCompleted: true },
+    providers: { openai: { hasApiKey: true } }
+  };
+  const chromeMock: SidePanelChromeApiLike = {
+    runtime: {
+      id: 'ext-long-convo',
+      sendMessage: vi.fn(async (msg: unknown) => {
+        const { action, payload } = msg as { action: string; payload?: { taskId?: string } };
+        switch (action) {
+          case 'getConfig':
+            return { success: true, data: config };
+          case 'getPageContext':
+            return { success: true, data: { tabId: 7, url: 'https://example.com/page', title: 'Page', host: 'example.com' } };
+          case 'getTask':
+            return { success: true, data: { task: tasks.get(payload?.taskId ?? '') ?? null } };
+          case 'checkUserScripts':
+            return { success: true, data: { available: state.userScriptsAvailable } };
+          default:
+            return { success: true, data: {} };
+        }
+      }),
+      onMessage: { addListener: vi.fn((l: (typeof listeners)[number]) => void listeners.push(l)), removeListener: vi.fn() }
+    }
+  };
+  const handle = initSidePanel({ doc, search: '?tabId=7', chrome: chromeMock, hasHostPermissionFn: async () => true });
+  cleanups.push(() => {
+    handle.dispose();
+    void win.close();
+  });
+  await handle.ready;
+  const slot = doc.getElementById('messages-slot') as HTMLElement;
+  const emit = (message: unknown): void => {
+    for (const l of listeners) l(message, {}, () => {});
+  };
+  const update = async (t: StoredTaskRecord, count: number): Promise<void> => {
+    tasks.set(t.id, t);
+    emit({ action: 'taskUpdated', task: t.summary });
+    await vi.waitFor(() => {
+      const card = slot.querySelector<HTMLElement>(`.wk-task-turn[data-task-id="${t.id}"]`);
+      expect(slot.querySelectorAll('.wk-task-turn').length).toBe(count);
+      expect(card?.querySelectorAll('[data-testid="tool-row"]').length).toBe(t.steps.length);
+    });
+  };
+
+  const setLanguage = (locale: string): void => {
+    for (const l of storageListeners) l({ wk_sync_general: { newValue: { ...config.general, locale } } }, 'sync');
+  };
+  return { slot, tasks, state, emit, update, setLanguage };
+};
+
 describe('Side panel transcript on a long conversation', () => {
   it('keeps finished run cards in place across updates and rebuilds only the live run', async () => {
-    const win = new Window();
-    win.document.write(HTML);
-    const doc = win.document as unknown as Document;
-    const tasks = new Map<string, StoredTaskRecord>();
-    const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
-    const config = {
-      general: { ...DEFAULT_SYNC_GENERAL_CONFIG, termsVersionAccepted: 1 },
-      roles: { ...DEFAULT_SYNC_ROLES_CONFIG, agent: { providerId: 'openai', modelId: 'gpt-4o-mini' } },
-      safety: { ...DEFAULT_SYNC_SAFETY_CONFIG },
-      voice: { ...DEFAULT_SYNC_VOICE_CONFIG },
-      consent: { ...DEFAULT_LOCAL_CONSENT_STATE },
-      flags: { ...DEFAULT_LOCAL_FLAGS_STATE, onboardingCompleted: true },
-      providers: { openai: { hasApiKey: true } }
-    };
-    const chromeMock: SidePanelChromeApiLike = {
-      runtime: {
-        id: 'ext-long-convo',
-        sendMessage: vi.fn(async (msg: unknown) => {
-          const { action, payload } = msg as { action: string; payload?: { taskId?: string } };
-          switch (action) {
-            case 'getConfig':
-              return { success: true, data: config };
-            case 'getPageContext':
-              return { success: true, data: { tabId: 7, url: 'https://example.com/page', title: 'Page', host: 'example.com' } };
-            case 'getTask':
-              return { success: true, data: { task: tasks.get(payload?.taskId ?? '') ?? null } };
-            default:
-              return { success: true, data: {} };
-          }
-        }),
-        onMessage: { addListener: vi.fn((l: (typeof listeners)[number]) => void listeners.push(l)), removeListener: vi.fn() }
-      }
-    };
-    const handle = initSidePanel({ doc, search: '?tabId=7', chrome: chromeMock, hasHostPermissionFn: async () => true });
-    cleanups.push(() => {
-      handle.dispose();
-      void win.close();
-    });
-    await handle.ready;
-    const slot = doc.getElementById('messages-slot') as HTMLElement;
-    const emit = (message: unknown): void => {
-      for (const l of listeners) l(message, {}, () => {});
-    };
-    const update = async (t: StoredTaskRecord, count: number): Promise<void> => {
-      tasks.set(t.id, t);
-      emit({ action: 'taskUpdated', task: t.summary });
-      await vi.waitFor(() => {
-        const card = slot.querySelector<HTMLElement>(`.wk-task-turn[data-task-id="${t.id}"]`);
-        expect(slot.querySelectorAll('.wk-task-turn').length).toBe(count);
-        expect(card?.querySelectorAll('[data-testid="tool-row"]').length).toBe(t.steps.length);
-      });
-    };
-
+    const { slot, tasks, emit, update } = await mountPanel();
     await update(task('t1', 'completed', '**First** answer'), 1);
     await update(task('t2', 'completed', 'Second answer'), 2);
     const first = slot.querySelector('.wk-task-turn[data-task-id="t1"]');
@@ -223,5 +249,46 @@ describe('Side panel transcript on a long conversation', () => {
     await vi.waitFor(() => expect(slot.querySelector('.wk-task-turn[data-task-id="t1"]')).not.toBe(first));
     expect(slot.querySelector('.wk-task-turn[data-task-id="t2"]')).toBe(second);
     expect([...slot.children].map(el => (el as HTMLElement).dataset.taskId)).toEqual(['t1', 't2', 't3']);
+  });
+  it('rebuilds finished cards when the language changes', async () => {
+    const { slot, update, setLanguage } = await mountPanel();
+    await update(task('t1', 'completed', 'First answer'), 1);
+    const first = slot.querySelector('.wk-task-turn[data-task-id="t1"]');
+    expect(first?.querySelector('[data-testid="run-meta"]')?.textContent).toContain('Just now');
+    setLanguage('zh-CN');
+    await vi.waitFor(() =>
+      expect(slot.querySelector('.wk-task-turn[data-task-id="t1"] [data-testid="run-meta"]')?.textContent).toContain('刚刚')
+    );
+    expect(slot.querySelector('.wk-task-turn[data-task-id="t1"]')).not.toBe(first);
+  });
+
+  it('drops the "allow user scripts" notice from a finished card once user scripts are available', async () => {
+    const { slot, state, emit, update } = await mountPanel({ userScriptsAvailable: false });
+    const blocked = task('t1', 'completed', 'First answer');
+    blocked.steps = blocked.steps.map(step => ({ ...step, isError: true, resultSummary: USER_SCRIPTS_REQUIRED_SUMMARY }));
+    await update(blocked, 1);
+    await vi.waitFor(() => expect(slot.querySelector('.wk-task-turn[data-task-id="t1"] .wk-banner-warning')).not.toBeNull());
+    // A later run, so t1 is no longer the latest (which alone would rebuild it).
+    await update(task('t2', 'completed', 'Second answer'), 2);
+    expect(slot.querySelector('.wk-task-turn[data-task-id="t1"] .wk-banner-warning')).not.toBeNull();
+    state.userScriptsAvailable = true;
+    emit({ action: 'userScriptsUpdated' });
+    await new Promise(r => setTimeout(r, 20));
+    await update(task('t3', 'completed', 'Third answer'), 3);
+    expect(slot.querySelector('.wk-task-turn[data-task-id="t1"] .wk-banner-warning')).toBeNull();
+  });
+
+  it('updates the age of a kept card in place instead of rebuilding it', async () => {
+    const { slot, update } = await mountPanel();
+    const old = task('t1', 'completed', 'First answer');
+    old.createdAt = Date.now() - 59_900;
+    await update(old, 1);
+    await update(task('t2', 'completed', 'Second answer'), 2);
+    const first = slot.querySelector('.wk-task-turn[data-task-id="t1"]');
+    expect(first?.querySelector('[data-testid="run-meta"]')?.textContent).toContain('Just now');
+    await new Promise(r => setTimeout(r, 200));
+    await update(task('t3', 'completed', 'Third answer'), 3);
+    expect(slot.querySelector('.wk-task-turn[data-task-id="t1"]')).toBe(first);
+    expect(first?.querySelector('[data-testid="run-meta"]')?.textContent).toMatch(/^1 step · 1\s?m(in\.?)? ago$/);
   });
 });

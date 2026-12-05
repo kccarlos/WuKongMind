@@ -76,7 +76,7 @@ import { mountPageCard } from './components/PageCard';
 import { mountSetupCard } from './components/SetupCard';
 import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
 import { createErrorBannerElement, retryIsSafe } from './components/ErrorBanner';
-import { createRunCardElement, formatRunAge } from './components/RunCard';
+import { createRunCardElement, runMetaText } from './components/RunCard';
 import { createToolRowElement } from './components/ToolRow';
 import { createUserScriptsNotice } from './components/UserScriptsNotice';
 import { mountUndoToast } from './components/UndoToast';
@@ -801,13 +801,22 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                 devMode,
                 turn === latestTaskTurn ? `latest:${isWorking}` : '',
                 task.conversationId ? keptConversationIds.has(task.conversationId) : '',
-                formatRunAge(task.createdAt, Date.now()),
+                userScriptsAvailable,
                 question,
-                cardNotices?.childElementCount ?? 0,
+                cardNotices?.textContent ?? '',
                 task.summary.pageUrl && task.summary.pageTitle ? '' : `${pageContext?.url}|${pageContext?.title}`
               ].join('|');
         const reused = turnNodes.reuse(turn.id, reuseKey);
         if (reused) {
+          // The age ticks by the minute: update it in place rather than rebuild the card.
+          const metaEl = reused.querySelector('[data-testid="run-meta"]');
+          const meta = runMetaText({
+            stepCount: task.steps.length,
+            sourceCount: task.summary.sources?.length ?? 0,
+            startedAt: task.createdAt,
+            now: Date.now()
+          });
+          if (metaEl && metaEl.textContent !== meta) metaEl.textContent = meta;
           nodes.push(reused);
           question = '';
           cardNotices = null;
@@ -2806,6 +2815,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         renderNotices();
         renderOverflowMenu();
         if (turns.length > 0) {
+          turnNodes.clear();
           renderTranscript();
         }
         syncRingAndComposer();

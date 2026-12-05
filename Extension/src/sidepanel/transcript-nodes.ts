@@ -29,6 +29,12 @@ export class TurnNodes {
     return this.reuse(id, key) ?? this.keep(id, key, build());
   }
 
+  /** Forgets every node, so the next render builds all turns again (e.g. in a new language). */
+  clear(): void {
+    this.kept.clear();
+    this.next.clear();
+  }
+
   /** Ends a render: turns it did not ask for are forgotten. */
   commit(): void {
     this.kept = this.next;
