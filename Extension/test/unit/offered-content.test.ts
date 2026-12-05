@@ -83,5 +83,9 @@ describe('OfferedContent', () => {
     expect(offered.isOfferedUrl('http://www.reddit.com:39223/r/t/comments/1abc2de/x/')).toBe(true);
     expect(offered.isOfferedUrl('http://www.reddit.com:39223/r/t/comments/1abc2de/x/?d=1')).toBe(false);
     expect(offered.isOfferedUrl('http://www.reddit.com:4444/r/t/comments/1abc2de/x/')).toBe(false);
+    // Only that direction: an offered http URL is not matched by the agent's https one.
+    offered.record({ name: 'navigate', arguments: {} }, result('{}', ['http://plain.example/p']), FORUM);
+    expect(offered.isOfferedUrl('http://plain.example/p')).toBe(true);
+    expect(offered.isOfferedUrl('https://plain.example/p')).toBe(false);
   });
 });
