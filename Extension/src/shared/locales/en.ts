@@ -823,7 +823,10 @@ export const en = {
   'error.invalidBackup': 'The backup file is invalid or unsupported.',
   'error.backupTooLarge': 'The backup exceeds Chrome sync storage size limits.',
   'error.networkFailed': 'The request couldn’t reach {host}.',
-  'error.unknown': 'Something went wrong.'
+  'error.unknown': 'Something went wrong.',
+  'agent.outputLimit.answer': 'This answer reached the model’s output limit and was cut off.',
+  'agent.outputLimit.toolCall':
+    'The model’s replies reached its output limit twice in a row, so its unfinished step did not run. Try a smaller request, or pick another model.'
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof en;

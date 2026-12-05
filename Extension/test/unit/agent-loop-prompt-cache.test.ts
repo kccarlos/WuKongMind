@@ -6,7 +6,8 @@ import {
   prunedCount,
   pruneAgentHistory,
   redactMessagesForPersistence,
-  runAgentLoop
+  runAgentLoop,
+  scrubWireExchangeForPersistence
 } from '@/background/agent-loop';
 import { ToolRegistry } from '@/background/tool-registry';
 import { buildAnthropicRequestBody } from '@/services/ai/anthropic';
@@ -15,8 +16,10 @@ import { createSiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
 import { WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
+import { t } from '@/shared/locales/i18n';
 import { buildToolDefinition, getBuiltInToolDefinition } from '@/shared/tools/tool-definitions';
-import type { AgentCheckpoint, AIContentPart, AIMessage, AIRequest, TaskLimitsSnapshot, ToolCall } from '@/shared/types';
+import type { AgentCheckpoint, AIContentPart, AIMessage, AIRequest, ProviderId, TaskLimitsSnapshot, ToolCall } from '@/shared/types';
+import { withoutThinking } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
 
 // Prompt-cache regression: within a run, request N serialized up to its last cache breakpoint must be a byte prefix of
@@ -84,7 +87,8 @@ function cacheBreaks(serialized: readonly { full: string; prefix: string }[]): n
   return breaks;
 }
 
-type Turn = { calls: ToolCall[]; text?: string } | { answer: string };
+type ThinkingPart = Extract<AIContentPart, { type: 'thinking' | 'redacted_thinking' }>;
+type Turn = ({ calls: ToolCall[]; text?: string } | { answer: string }) & { thinking?: ThinkingPart[]; stopReason?: string };
 
 describe('agent loop prompt-cache prefix stability', () => {
   const openDbs: WukongDatabase[] = [];
@@ -105,6 +109,8 @@ describe('agent loop prompt-cache prefix stability', () => {
     usage?: Record<string, number>;
     repairTarget?: { scriptId: string; scriptName: string };
     checkpoint?: AgentCheckpoint;
+    providerId?: ProviderId;
+    modelId?: string;
   }) {
     const storage = createFakeStorageHarness();
     const configStore = new ConfigStore({
@@ -121,13 +127,14 @@ describe('agent loop prompt-cache prefix stability', () => {
     const serialized: { full: string; prefix: string }[] = [];
     const requests: string[] = [];
     const checkpoints: AgentCheckpoint[] = [];
+    const maxTokens: Array<number | undefined> = [];
     let next = 0;
     const result = await runAgentLoop({
       taskId: `cache-${crypto.randomUUID()}`,
       prompt: options.prompt ?? 'Crawl the docs',
       origin: 'typed',
-      providerId: 'anthropic',
-      modelId: 'claude-sonnet-4-5',
+      providerId: options.providerId ?? 'anthropic',
+      modelId: options.modelId ?? 'claude-sonnet-4-5',
       supportsImageInput: true,
       config,
       limits: limits({ agentShareCookieValues: options.shareCookies ?? false }),
@@ -147,8 +154,12 @@ describe('agent loop prompt-cache prefix stability', () => {
           // Serialize at send time: later history changes must not leak into what this request carried.
           serialized.push(serializeForCache(req));
           requests.push(JSON.stringify(req.messages));
+          maxTokens.push(req.maxTokens);
           const turn = options.turns[next];
           next += 1;
+          for (const part of turn?.thinking ?? []) {
+            yield { type: 'thinking' as const, part };
+          }
           if (!turn || 'answer' in turn) {
             yield { type: 'text_delta' as const, text: turn?.answer ?? 'Done.' };
           } else {
@@ -159,7 +170,11 @@ describe('agent loop prompt-cache prefix stability', () => {
               yield { type: 'tool_call' as const, call };
             }
           }
-          yield { type: 'done' as const, usage: options.usage ?? { inputTokens: 10, outputTokens: 5 } };
+          yield {
+            type: 'done' as const,
+            ...(turn?.stopReason ? { stopReason: turn.stopReason } : {}),
+            usage: options.usage ?? { inputTokens: 10, outputTokens: 5 }
+          };
         }
       } as unknown as ProviderRegistry,
       sites: createSiteRegistry(),
@@ -170,7 +185,7 @@ describe('agent loop prompt-cache prefix stability', () => {
       collectKnownSecrets: () => options.secrets ?? [],
       collectKnownCookies: async () => options.cookies ?? []
     });
-    return { result, serialized, requests, checkpoints };
+    return { result, serialized, requests, checkpoints, maxTokens };
   }
 
   /** The tools and system blocks of a serialized request: the part every task should share. */
@@ -180,7 +195,9 @@ describe('agent loop prompt-cache prefix stability', () => {
       .filter(line => line.startsWith('tool:') || line.startsWith('system:'))
       .join('\n');
 
+  const executedReads: string[] = [];
   function crawlRegistry(): ToolRegistry {
+    executedReads.length = 0;
     const registry = new ToolRegistry();
     const fileRead = getBuiltInToolDefinition('file_read');
     const screenshot = getBuiltInToolDefinition('screenshot');
@@ -192,7 +209,10 @@ describe('agent loop prompt-cache prefix stability', () => {
       group: 'in_page',
       surface: 'text',
       definition: fileRead,
-      execute: async args => ({ content: `CONTENT OF ${String(args.path)} `.repeat(20), summary: 'Read' })
+      execute: async args => {
+        executedReads.push(String(args.path));
+        return { content: `CONTENT OF ${String(args.path)} `.repeat(20), summary: 'Read' };
+      }
     });
     let shot = 0;
     registry.register({
@@ -513,6 +533,166 @@ describe('agent loop prompt-cache prefix stability', () => {
     const once = redactMessagesForPersistence(history, ['s3cr3t-token'], []);
     expect(redactMessagesForPersistence(once, ['s3cr3t-token'], [])).toEqual(once);
     expect(JSON.stringify(once)).toContain('[withheld: 7 chars]');
+  });
+  const thought = (n: number): ThinkingPart => ({ type: 'thinking', thinking: n === 2 ? 'weighing options' : '', signature: `SIG-${n}` });
+  const assistantParts = (request: string | undefined): AIContentPart[][] =>
+    (JSON.parse(request ?? '[]') as AIMessage[]).filter(m => m.role === 'assistant').map(m => (Array.isArray(m.content) ? m.content : []));
+
+  it('replays each turn’s thinking first and byte-identical, keeps the cached prefix, and never shows it as answer text', async () => {
+    const redacted: ThinkingPart = { type: 'redacted_thinking', data: 'OPAQUE+/=' };
+    const { result, serialized, requests } = await run({
+      turns: [
+        { thinking: [thought(1)], calls: [type('t1', 'teapots')], text: 'Typing.' },
+        { thinking: [thought(2), redacted], calls: [type('t2', 'kettles')] },
+        { thinking: [thought(3)], answer: 'Filled in.' }
+      ],
+      registry: typeRegistry()
+    });
+    expect(result.status).toBe('completed');
+    expect(cacheBreaks(serialized)).toEqual([]);
+    expect(assistantParts(requests[1])[0]?.[0]).toEqual(thought(1));
+    expect(assistantParts(requests[2]).map(parts => parts.slice(0, parts[0]?.type === 'thinking' ? 2 : 0))).toEqual([
+      [thought(1), { type: 'text', text: 'Typing.' }],
+      [thought(2), redacted]
+    ]);
+    expect(requests[2]).toContain(JSON.stringify(thought(1)));
+    expect(result.answer).toBe('Filled in.');
+    expect(JSON.stringify(result.steps)).not.toContain('weighing options');
+  });
+
+  it('saves the conversation without thinking; a follow-up replays none and still reads the cached prefix before it', async () => {
+    const first = await run({
+      turns: [
+        { thinking: [thought(2)], calls: [type('t1', 'teapots')] },
+        { thinking: [thought(3)], answer: 'Filled in.' }
+      ],
+      registry: typeRegistry()
+    });
+    const live = JSON.stringify(first.result.messages);
+    expect(live).toContain('SIG-2');
+    const persisted = redactMessagesForPersistence(first.result.messages, [], []);
+    expect(JSON.stringify(persisted)).not.toMatch(/SIG-|weighing options|"thinking"/);
+    // Saving twice changes nothing.
+    expect(redactMessagesForPersistence(persisted, [], [])).toEqual(persisted);
+    // The answer is saved as plain text, as an answer without thinking is (restored history shows only those).
+    expect(persisted.at(-1)).toEqual({ role: 'assistant', content: 'Filled in.' });
+
+    const second = await run({ turns: [{ answer: 'Again.' }], registry: typeRegistry(), initialHistory: persisted, prompt: 'And now?' });
+    expect(second.requests[0]).not.toContain('SIG-');
+    expect(second.serialized[0]?.full.startsWith(first.serialized[0]?.prefix ?? '\u0000')).toBe(true);
+  });
+
+  it('after a prune batch, stops replaying older thinking that follows a pruned result, and replays newer thinking', async () => {
+    const reads = [1, 2, 3, 4, 5, 6, 7].map(n => ({ thinking: [thought(10 + n)], calls: [read(n)] }));
+    const { result, serialized, requests } = await run({ turns: [...reads, { answer: 'Summary.' }], registry: crawlRegistry() });
+    expect(result.status).toBe('completed');
+    // Request 6 carries the 6th file read: the batch prunes reads 1-4, and the history from read 1 on changes once.
+    expect(cacheBreaks(serialized)).toEqual([6]);
+    const signatures = (request: string | undefined) =>
+      assistantParts(request)
+        .flat()
+        .flatMap(part => (part.type === 'thinking' ? [part.signature] : []));
+    expect(signatures(requests[5])).toEqual(['SIG-11', 'SIG-12', 'SIG-13', 'SIG-14', 'SIG-15']);
+    // SIG-12..16 were made before the batch, after a result it rewrote; SIG-17 was made after it.
+    expect(signatures(requests[6])).toEqual(['SIG-11']);
+    expect(signatures(requests[7])).toEqual(['SIG-11', 'SIG-17']);
+  });
+
+  it('asks for up to the model’s output budget per turn (32k for current Claude models)', async () => {
+    const { maxTokens } = await run({ turns: [{ answer: 'Done.' }], registry: crawlRegistry() });
+    expect(maxTokens).toEqual([32_000]);
+  });
+
+  it('runs none of the tool calls of a reply cut off at max_tokens, and asks the model once to continue in shorter steps', async () => {
+    const truncated = { ...read(1), arguments: {}, rawArgumentsJson: '{"path":"docs/1' };
+    const { result, requests } = await run({
+      turns: [
+        { thinking: [thought(1)], text: 'Reading.', calls: [read(9), truncated], stopReason: 'max_tokens' },
+        { calls: [read(2)] },
+        { answer: 'Done.' }
+      ],
+      registry: crawlRegistry()
+    });
+    expect(result.status).toBe('completed');
+    expect(executedReads).toEqual(['docs/2.md']);
+    const history = JSON.parse(requests[1] ?? '[]') as AIMessage[];
+    expect(history.at(-2)).toEqual({ role: 'assistant', content: [thought(1), { type: 'text', text: 'Reading.' }] });
+    expect(history.at(-1)?.role).toBe('user');
+    expect(JSON.stringify(history.at(-1))).toMatch(/cut off at the output limit/);
+    expect(requests[1]).not.toContain('docs/9.md');
+  });
+
+  it('stops with a clear message when replies are cut off at the output limit twice in a row', async () => {
+    const { result } = await run({
+      turns: [
+        { calls: [read(1)], stopReason: 'max_tokens' },
+        { calls: [read(2)], stopReason: 'length' }
+      ],
+      registry: crawlRegistry()
+    });
+    expect(result.status).toBe('failed');
+    expect(result.error).toBe(t('agent.outputLimit.toolCall'));
+    expect(executedReads).toEqual([]);
+  });
+
+  it('treats a stop at the context window like a cut-off: its trailing tool call does not run', async () => {
+    const { result } = await run({
+      turns: [{ calls: [read(1)], stopReason: 'model_context_window_exceeded' }, { answer: 'Done.' }],
+      registry: crawlRegistry()
+    });
+    expect(result.status).toBe('completed');
+    expect(executedReads).toEqual([]);
+  });
+
+  it('never leaves two user turns in a row after a thinking-only cut-off, for Anthropic or a Gemini follow-up', async () => {
+    // Users' and tool results' turns are both "user" turns on the wire (Gemini rejects two in a row).
+    const alternates = (messages: AIMessage[]) =>
+      messages.every((m, i) => i === 0 || (m.role === 'assistant') !== (messages[i - 1]?.role === 'assistant'));
+    const unsigned: Turn = { calls: [], stopReason: 'max_tokens' };
+    const first = await run({
+      turns: [{ calls: [read(1)] }, { calls: [], thinking: [thought(4)], stopReason: 'max_tokens' }, unsigned, { answer: 'Done.' }],
+      registry: crawlRegistry()
+    });
+    expect(first.result.status).toBe('failed');
+    for (const request of first.requests) {
+      const messages = JSON.parse(request) as AIMessage[];
+      expect(alternates(messages)).toBe(true);
+      expect(alternates(withoutThinking(messages))).toBe(true);
+    }
+    const persisted = redactMessagesForPersistence(first.result.messages, [], []);
+    const second = await run({
+      turns: [{ answer: 'Again.' }],
+      registry: crawlRegistry(),
+      initialHistory: persisted,
+      prompt: 'And now?',
+      providerId: 'gemini',
+      modelId: 'gemini-3-pro'
+    });
+    expect(alternates(JSON.parse(second.requests[0] ?? '[]') as AIMessage[])).toBe(true);
+  });
+
+  it('keeps no reasoning in the stored wire exchange: thinking becomes a length marker, signatures are dropped', () => {
+    const scrubbed = scrubWireExchangeForPersistence(
+      {
+        url: 'https://api.anthropic.com/v1/messages',
+        method: 'POST',
+        requestBody: '{"messages":[{"content":[{"signature":"SIG-1","thinking":"private plan","type":"thinking"}],"role":"assistant"}]}',
+        responseBody: 'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"secret"}}\n\n',
+        timestamp: '2026-12-05T00:00:00.000Z'
+      },
+      [],
+      []
+    );
+    expect(`${scrubbed.requestBody}${scrubbed.responseBody}`).not.toMatch(/private plan|secret|SIG-1/);
+    expect(scrubbed.responseBody).toContain('"thinking":"[thinking: 6 chars]"');
+  });
+
+  it('keeps an answer cut off at the output limit and tells the user it was cut off', async () => {
+    const { result } = await run({ turns: [{ answer: 'Partial answer', stopReason: 'MAX_TOKENS' }], registry: crawlRegistry() });
+    expect(result.status).toBe('completed');
+    expect(result.answer).toBe(`Partial answer\n\n_${t('agent.outputLimit.answer')}_`);
+    // The history keeps only what the model wrote, so the cached prefix and a follow-up see the same bytes.
+    expect(result.messages.at(-1)).toEqual({ role: 'assistant', content: 'Partial answer' });
   });
 });
 

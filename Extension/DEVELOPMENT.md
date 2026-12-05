@@ -21,6 +21,16 @@ Everything here runs on Linux or macOS with Node 22.12+ and pnpm (the version is
 
 The design system tokens mirror `docs/wukongmind/design/design-system/tokens.json`. No gradients; motion is 250 ms or less and honors reduced motion.
 
+## Model replies: thinking and the output limit
+
+Claude 5-family models think by default even though the agent sends no `thinking` parameter. The Anthropic client keeps each `thinking` block (its text and signature) and each `redacted_thinking` block as a part of the assistant message, in the order it arrived. It never shows that text to the user.
+
+- **Within a run** the agent sends these blocks back to Anthropic unchanged, so the bytes stay the same and the prompt cache keeps working. The provider registry strips them for every other provider. When a pruning batch (`pruneAgentHistory`) rewrites an old tool result, the older thinking that comes after that result is no longer sent: the API checks each block against the history it was made after. Blocks made after the batch are still sent.
+- **Saved conversations, checkpoints and exports** hold no thinking: `redactMessagesForPersistence` drops it unless it is called with `keepThinking` (the live history only). A follow-up turn is sent without the earlier thinking, which the API accepts, since removing every thinking block is allowed. Keeping the blocks would mean storing the model's reasoning. They would also be refused once the system prompt, the tool set (it depends on the page) or the model changes before the next turn. The cost is a prompt-cache miss from the first reply that had thinking, once per follow-up turn.
+- **Developer Mode wire capture** (the raw wire viewer and the task export's raw request and response) holds no reasoning either. `scrubThinkingFromWireBody` replaces thinking text and redacted data with `[thinking: N chars]` and empties signatures. Capture scrubs a body before truncating it, and the scrub also catches a value already cut off at the end of a stored body.
+- **Output budget**: `agentMaxOutputTokens` gives current Claude models 32k tokens per turn, long-output Gemini models and the OpenAI, OpenRouter and xAI APIs 16k, and every other provider 8k. When an OpenAI-compatible provider refuses the budget (402, or a 400/422 that names `max_tokens`), the client retries with a smaller one: 16k, 8k, 4k, 2k, then 1k.
+- **Cut-off replies** (`max_tokens`, Anthropic's `model_context_window_exceeded`, `length`, `MAX_TOKENS`): no tool call from that reply runs, because the last one's input is incomplete. The agent asks the model once to go on in shorter steps. A cut-off reply with no text (only thinking, or nothing complete) is kept as a short placeholder text. That keeps assistant and user turns alternating, which Gemini requires, even after the thinking is stripped. If the next reply is cut off too, the run stops with a localized message. If a cut-off reply is a plain answer, the agent keeps it and adds a localized note that it was cut off. The note is shown to the user but is not added to the history.
+
 ## Toolchain with mise
 
 `mise.toml` in this folder pins Node 22 and the pnpm version from `package.json`, and wraps the common commands:

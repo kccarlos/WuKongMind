@@ -801,5 +801,7 @@ export const zhCN = {
   'error.invalidBackup': '备份文件无效或不受支持。',
   'error.backupTooLarge': '备份数据超出了 Chrome 同步存储大小限制。',
   'error.networkFailed': '请求无法连接到 {host}。',
-  'error.unknown': '出现了一些问题。'
+  'error.unknown': '出现了一些问题。',
+  'agent.outputLimit.answer': '这个回答达到了模型的输出上限，已被截断。',
+  'agent.outputLimit.toolCall': '模型的回复连续两次达到输出上限，未完成的步骤没有执行。请缩小请求范围，或换一个模型。'
 } as const satisfies Record<string, string>;

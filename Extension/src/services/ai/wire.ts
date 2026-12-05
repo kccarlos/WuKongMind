@@ -1,6 +1,7 @@
 // Redacted, size-bounded wire exchange capture for Developer Mode.
 
 import { redactAuditText, redactUrlQuerySecrets } from '@/shared/safety/audit';
+import { skipRedactedValue, URL_SECRET_QUERY_KEYS } from '@/shared/safety/redaction-marker';
 import { REDACTED_API_KEY_MARKER, redactSecrets } from '@/shared/tools/untrusted-content';
 import type { AIWireExchange, ProviderCredentials, ProviderId } from '@/shared/types';
 
@@ -62,11 +63,14 @@ const SAFE_HEADER_PREFIXES = ['x-ratelimit-', 'anthropic-ratelimit-'] as const;
 const HEURISTIC_SECRET_HEADER_NAME =
   /(auth|token|secret|apikey|api[-_]?key|cookie|password|passwd|credential|session|signature|sig|(?:^|[-_])keys?(?:$|[-_]))/i;
 
-export const EXTENDED_URL_SECRET_PARAM =
-  /([?&#](?:api-key|x-api-key|x-goog-api-key|refresh_token|password|passwd|client_secret|session_token|oauth_token|jwt|sig|signature)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+const URL_VALUE_TAIL = String.raw`${skipRedactedValue(String.raw`[^&#\s"'<>]`)}([^&#\s"'<>]+)`;
 
-const ALL_URL_SECRET_PARAM =
-  /([?&#](?:key|api[_-]?key|apikey|access_token|refresh_token|id_token|token|auth|secret|password|passwd|x-api-key|x-goog-api-key|client_secret|session_token|oauth_token|jwt|sig|signature)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+export const EXTENDED_URL_SECRET_PARAM = new RegExp(
+  String.raw`([?&#](?:api-key|x-api-key|x-goog-api-key|refresh_token|password|passwd|client_secret|session_token|oauth_token|jwt|sig|signature)=)${URL_VALUE_TAIL}`,
+  'gi'
+);
+
+const ALL_URL_SECRET_PARAM = new RegExp(String.raw`([?&#](?:${URL_SECRET_QUERY_KEYS})=)${URL_VALUE_TAIL}`, 'gi');
 
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 
@@ -224,11 +228,42 @@ function redactWireText(text: string, knownSecrets: readonly string[] = []): str
     return text;
   }
   const expandedSecrets = expandKnownSecretsForUrl(knownSecrets);
-  let output = redactAuditText(text, { secrets: expandedSecrets });
+  // Every body path redacts the whole text before slicing it, so no thinking value is cut in half first.
+  let output = redactAuditText(scrubThinkingFromWireBody(text), { secrets: expandedSecrets });
   output = output.replace(EXTENDED_URL_SECRET_PARAM, '$1[REDACTED]');
   output = scrubOAuthTokens(output);
   output = output.replace(JSON_SECRET_FIELD_PATTERN, '"$1":"[REDACTED]"');
   return output;
+}
+
+// JSON string values hold no raw newline, so a value cut off at capture ends at the input end or at the truncation note.
+const CLOSED_VALUE = String.raw`"((?:[^"\\\n]|\\.)*)"`;
+const CUT_VALUE = String.raw`"((?:[^"\\\n]|\\.)*\\?)(?=\n\.\.\.\[TRUNCATED|$)`;
+const THINKING_KEY = String.raw`"thinking"\s*:\s*|"signature"\s*:\s*|"type"\s*:\s*"redacted_thinking"\s*,\s*"data"\s*:\s*`;
+const THINKING_VALUES = new RegExp(
+  String.raw`(${THINKING_KEY})(?:${CLOSED_VALUE}|${CUT_VALUE})`
+    + String.raw`|("data"\s*:\s*)${CLOSED_VALUE}(?=\s*,\s*"type"\s*:\s*"redacted_thinking")`,
+  'g'
+);
+const THINKING_MARKER = /^\[thinking: \d+ chars\]$/;
+
+/**
+ * A raw Anthropic request or response body without reasoning: thinking text and redacted data become
+ * `[thinking: N chars]`, signatures are emptied. Works on JSON and SSE text; capture scrubs before truncating, and a
+ * value already cut off (at the end of a stored body, or before its truncation note) is scrubbed too. Idempotent.
+ */
+export function scrubThinkingFromWireBody(body: string): string {
+  if (!body.includes('thinking')) {
+    return body;
+  }
+  return body.replace(THINKING_VALUES, (match, ...groups: Array<string | undefined>) => {
+    const key = groups[0] ?? groups[3] ?? '';
+    const value = groups[1] ?? groups[2] ?? groups[4] ?? '';
+    if (key.startsWith('"signature"')) {
+      return `${key}""`;
+    }
+    return groups[2] === undefined && THINKING_MARKER.test(value) ? match : `${key}"[thinking: ${value.length} chars]"`;
+  });
 }
 
 export function redactWireBody(
