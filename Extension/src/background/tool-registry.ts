@@ -94,6 +94,8 @@ export const YOUR_STEP_DONE_MESSAGE =
 // `[withheld: N chars]`, and that placeholder is never typed or chosen.
 export const PRIVATE_ARGUMENTS: Readonly<Record<string, string>> = { type: 'text', select_option: 'option' };
 export const WITHHELD_VALUE = /^\[withheld(?:: \d+ chars)?\]$/;
+// Anywhere in a value: a placeholder reused with edits around it is refused too.
+const WITHHELD_PLACEHOLDER = /\[withheld(?:: \d+ chars)?\]/;
 export const WITHHELD_PLACEHOLDER_MESSAGE =
   'Error: That is a placeholder from the history: the earlier text is not available to you. Ask the user for it, or read it from the page.';
 export const ASK_USER_STEP_TOOL = 'ask_user_step';
@@ -857,7 +859,7 @@ export class ToolRegistry {
     }
     const privateKey = Object.hasOwn(PRIVATE_ARGUMENTS, call.name) ? PRIVATE_ARGUMENTS[call.name] : undefined;
     const privateValue = privateKey === undefined ? undefined : (validation.value as Record<string, unknown>)[privateKey];
-    if (typeof privateValue === 'string' && WITHHELD_VALUE.test(privateValue.trim())) {
+    if (typeof privateValue === 'string' && WITHHELD_PLACEHOLDER.test(privateValue)) {
       return errorResult(WITHHELD_PLACEHOLDER_MESSAGE, 'Withheld text not typed');
     }
 

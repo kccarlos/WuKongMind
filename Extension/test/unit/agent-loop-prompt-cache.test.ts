@@ -313,6 +313,7 @@ describe('agent loop prompt-cache prefix stability', () => {
         {
           calls: [
             type('t2', '[withheld: 7 chars]'),
+            type('t3', 'Dear [withheld: 7 chars], see you'),
             { id: 'o1', name: 'select_option', arguments: { option: '[withheld]' }, rawArgumentsJson: '{"option":"[withheld]"}' }
           ]
         },
@@ -323,7 +324,7 @@ describe('agent loop prompt-cache prefix stability', () => {
     expect(typedTexts).toEqual(['teapots']);
     const last = requests[2] ?? '';
     expect(last).toContain('earlier text is not available to you');
-    expect(last.match(/earlier text is not available to you/g)).toHaveLength(2);
+    expect(last.match(/earlier text is not available to you/g)).toHaveLength(3);
   });
 
   it('tells the model in the system prompt that text it typed earlier shows as withheld', () => {
