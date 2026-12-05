@@ -864,8 +864,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   const HISTORY_CLEANUP_MIN_GAP_MS = 6 * 60 * 60 * 1000;
   const openConversations = createOpenConversationTracker(api?.storage?.session);
   // The daily alarm exists only while this device has a limit; Forever registers nothing.
-  const syncHistoryCleanupAlarm = async (days: number): Promise<void> => {
+  // Never throws: a failed read must not stop the startup registrations that follow. Without `days`, reads this device's setting.
+  const syncHistoryCleanupAlarm = async (savedDays?: number): Promise<void> => {
     try {
+      const days = savedDays ?? (await loadHistoryRetentionDays(api?.storage?.local));
       const existing = await api?.alarms?.get?.(HISTORY_CLEANUP_ALARM);
       if (days === 0) {
         if (existing) await api?.alarms?.clear(HISTORY_CLEANUP_ALARM);
@@ -934,7 +936,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     } catch (error: unknown) {
       console.warn('WukongMind: failed to restore registered userScripts', error);
     }
-    await syncHistoryCleanupAlarm(await loadHistoryRetentionDays(api?.storage?.local));
+    await syncHistoryCleanupAlarm();
     try {
       await api?.storage?.session?.set?.({ [USER_SCRIPTS_AVAILABILITY_SESSION_KEY]: await checkUserScriptsFn() });
     } catch {
