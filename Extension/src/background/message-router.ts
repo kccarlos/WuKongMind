@@ -32,8 +32,9 @@ const PARTIAL_URL_SECRET_REGEX = new RegExp(
 const COOKIE_HEADER_LINE_REGEX = /\b((?:set-)?cookie)\s*:\s*[^\r\n]+/gi;
 const COOKIE_ASSIGN_REGEX = new RegExp(String.raw`\b((?:set-)?cookie)\s*=\s*${skipRedactedValue(String.raw`[^\s,]`)}[^\s,]+`, 'gi');
 const AUTH_SCHEME = 'bearer|basic|token|digest|apikey';
+// The `=` form right after `?`, `&` or `#` is a URL parameter, left to PARTIAL_URL_SECRET_REGEX.
 const AUTH_HEADER_REGEX = new RegExp(
-  String.raw`\b(authorization)\s*[:=]\s*${skipRedactedValue(String.raw`[^\s;,]`, String.raw`(?:(?:${AUTH_SCHEME})\s+)?`)}(?:(${AUTH_SCHEME})\s+)?[^\s;,]+`,
+  String.raw`\b(authorization)\s*(?::|(?<![?&#]authorization\s*)=)\s*${skipRedactedValue(String.raw`[^\s;,]`, String.raw`(?:(?:${AUTH_SCHEME})\s+)?`)}(?:(${AUTH_SCHEME})\s+)?[^\s;,]+`,
   'gi'
 );
 // Markers glued to a token are consumed with it, since `[` is not a token character.
@@ -42,7 +43,7 @@ const BEARER_SECRET_REGEX = new RegExp(
   'gi'
 );
 const API_KEY_HEADER_REGEX = new RegExp(
-  String.raw`\b(x-(?:goog-)?api-key)\s*[:=]\s*${skipRedactedValue(String.raw`[^\s;,]`)}[^\s;,]+`,
+  String.raw`\b(x-(?:goog-)?api-key)\s*(?::|(?<![?&#]x-(?:goog-)?api-key\s*)=)\s*${skipRedactedValue(String.raw`[^\s;,]`)}[^\s;,]+`,
   'gi'
 );
 const KNOWN_KEY_SECRET_REGEX = /(?:sk-ant-|sk-or-v1-|sk-proj-|sk-|AIza|gsk_|xai-|nvapi-)[A-Za-z0-9_-]{8,}/g;

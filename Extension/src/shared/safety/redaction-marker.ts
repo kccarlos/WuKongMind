@@ -3,7 +3,7 @@ export const WHOLE_REDACTION_MARKER = String.raw`\[(?:REDACTED(?:_API_KEY|_COOKI
 
 /** Regex source for the URL query and fragment keys whose values are always secret. */
 export const URL_SECRET_QUERY_KEYS =
-  'key|api[_-]?key|apikey|x-api-key|x-goog-api-key|access_token|refresh_token|id_token|token|auth|secret|password|passwd|client_secret|session_token|oauth_token|jwt|sig|signature';
+  'key|api[_-]?key|apikey|x-api-key|x-goog-api-key|access_token|refresh_token|id_token|token|auth|authorization|secret|password|passwd|client_secret|session_token|oauth_token|jwt|sig|signature';
 
 /**
  * Regex source for a negative lookahead that skips a value only when it is already redacted: an optional `prefix`,

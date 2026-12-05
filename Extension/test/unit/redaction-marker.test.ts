@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeErrorMessage } from '@/background/message-router';
 import { EXTENDED_URL_SECRET_PARAM, redactWireHeaders } from '@/services/ai/wire';
+import { redactAuditText } from '@/shared/safety/audit';
 import { redactSecrets } from '@/shared/tools/untrusted-content';
 
 // A value is skipped as already redacted only when it is a whole marker; text glued after the marker is a secret.
@@ -75,7 +76,7 @@ describe('message-router sanitizeErrorMessage', () => {
   });
 
   it('redacts every shared URL secret key', () => {
-    for (const key of ['token', 'password', 'sig', 'signature', 'jwt', 'client_secret', 'refresh_token']) {
+    for (const key of ['token', 'password', 'sig', 'signature', 'jwt', 'client_secret', 'refresh_token', 'x-api-key', 'authorization']) {
       expectLeakRedacted(redact, `failed /a?${key}=abc123xyz here`, 'abc123xyz');
     }
   });
@@ -146,5 +147,24 @@ describe('untrusted-content redactSecrets patterns', () => {
       ...QUERY_REDACTED('password'),
       ...ORDINARY
     ]);
+  });
+});
+
+describe('?authorization= as a URL parameter', () => {
+  const redactors: [string, Redact][] = [
+    ['untrusted-content', text => redactSecrets(text, [], { scrubPatterns: true })],
+    ['audit', text => redactAuditText(text)],
+    ['router', text => sanitizeErrorMessage(new Error(text))]
+  ];
+
+  it.each(redactors)('%s redacts it inside and outside a URL', (_, redact) => {
+    expectLeakRedacted(redact, 'see https://h.test/?authorization=SECRET99abc ok', 'SECRET99abc');
+    expectLeakRedacted(redact, 'see /a?x=1&authorization=SECRET99abc ok', 'SECRET99abc');
+    expectLeakRedacted(redact, 'see /a#authorization=SECRET99abc', 'SECRET99abc');
+    expectLeakRedacted(redact, 'see /a?authorization=[REDACTED]SECRET99abc', 'SECRET99abc');
+  });
+
+  it.each(redactors)('%s leaves an already-redacted value unchanged', (_, redact) => {
+    expectUnchangedAndIdempotent(redact, ['see /a?x=1&authorization=[REDACTED]&ok=yes', 'see /a?authorization=[REDACTED]']);
   });
 });
