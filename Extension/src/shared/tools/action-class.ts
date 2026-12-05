@@ -638,6 +638,27 @@ export function callLeavesPageSite(
   return !(toolName === 'click' && LINK_ELEMENT.test(target)) && (target.match(TARGET_URL) ?? []).some(goesThere);
 }
 
+/**
+ * The one registrable domain a "Allow for this task" grant for this call is keyed by: every target and every URL its
+ * element leads to share it. '' when the call cannot be granted: no site or two sites, script saves (they outlive the
+ * run), and run_js that may send off the page or runs after the task read another site or tab (its card always asks).
+ */
+export function grantSiteOfCall(
+  toolName: string,
+  args: Record<string, unknown>,
+  targets: readonly string[],
+  context: ToolActionContext
+): string {
+  if (toolName.startsWith('script_') || (toolName === 'run_js' && (context.readBeyondPage || runJsMaySendOffPage(args)))) {
+    return '';
+  }
+  const sites = new Set(
+    [...targets, ...(context.target?.match(TARGET_URL) ?? [])].map(url => (url === EVERY_SITE ? '' : siteRuleKey(url)))
+  );
+  const [site = ''] = sites;
+  return sites.size === 1 && !isSharedSuffix(site) ? site : '';
+}
+
 // Tools that never read or act on the current page: the sites they touch come from their arguments only.
 const PAGE_FREE_TOOLS = new Set([
   'file_read',

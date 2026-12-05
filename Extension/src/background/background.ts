@@ -1494,7 +1494,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       if (typeof payload.allow !== 'boolean') {
         throw createCodedError('INVALID_ARGUMENT', "Expected boolean field 'allow'.");
       }
-      return await taskService.resolveConfirmation(requestId, payload.allow);
+      return await taskService.resolveConfirmation(requestId, payload.allow, payload.forTask === true);
     },
     resolveConsent: async request => {
       const payload = isPlainRecord(request.payload) ? request.payload : {};

@@ -274,6 +274,7 @@ export const zhCN = {
   // Side Panel — ConfirmationCard
   'confirm.title': '确认操作',
   'confirm.allow': '允许',
+  'confirm.allowForTask': '本次任务中在 {site} 上都允许',
   'confirm.decline': '不允许',
   'confirm.targetUrl': '目标网址',
   'confirm.arguments': '详情',

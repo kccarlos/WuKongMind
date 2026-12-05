@@ -168,6 +168,8 @@ export interface ConfirmationRequest {
   targetUrl?: string;
   argumentsPreview?: string;
   action?: ConfirmationAction;
+  /** The live card offers "Allow for this task on <site>" (registrable domain); never persisted. */
+  taskGrantSite?: string;
   createdAt: string;
 }
 

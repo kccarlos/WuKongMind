@@ -282,6 +282,7 @@ export const en = {
   // Side Panel — ConfirmationCard
   'confirm.title': 'Confirm action',
   'confirm.allow': 'Allow',
+  'confirm.allowForTask': 'Allow for this task on {site}',
   'confirm.decline': 'Don’t allow',
   'confirm.targetUrl': 'Target URL',
   'confirm.arguments': 'Details',

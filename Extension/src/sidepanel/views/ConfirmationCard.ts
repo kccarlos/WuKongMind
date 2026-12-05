@@ -1,6 +1,7 @@
 // ConfirmationCard (`data-testid="confirmation-card"`) for interactive write/cookie/page_tool/notify confirmations, and
 // the Your step card (`data-testid="your-step-card"`), which has only Continue: the user does the step on the page.
-// Sends resolveConfirmation({ requestId, allow }) back to background SW.
+// Sends resolveConfirmation({ requestId, allow, forTask }) back to background SW. A write card the registry may grant
+// also offers "Allow for this task on <site>" (forTask): the run skips the card for that site and action class.
 // Layer: sidepanel (zero background imports, zero .then() chains).
 
 import { t } from '@/shared/locales/i18n';
@@ -8,7 +9,7 @@ import { actionParts } from '@/shared/tools/action-label';
 import type { ConfirmationAction, ConfirmationRequest } from '@/shared/types/agent';
 
 export interface ConfirmationCardCallbacks {
-  readonly onResolve: (requestId: string, allow: boolean) => Promise<void> | void;
+  readonly onResolve: (requestId: string, allow: boolean, forTask?: boolean) => Promise<void> | void;
 }
 
 export interface ConfirmationCardView {
@@ -58,6 +59,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
   let argsLabelEl: HTMLParagraphElement | null = null;
   let declineBtnEl: HTMLButtonElement | null = null;
   let allowBtnEl: HTMLButtonElement | null = null;
+  let allowForTaskBtnEl: HTMLButtonElement | null = null;
   let continueBtnEl: HTMLButtonElement | null = null;
   let warningEl: HTMLParagraphElement | null = null;
 
@@ -92,6 +94,9 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     if (allowBtnEl) {
       allowBtnEl.textContent = normalizeAsciiApostrophe(t('confirm.allow'));
     }
+    if (allowForTaskBtnEl) {
+      allowForTaskBtnEl.textContent = t('confirm.allowForTask', { site: currentRequest.taskGrantSite ?? '' });
+    }
   };
 
   const hide = (): void => {
@@ -103,6 +108,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     argsLabelEl = null;
     declineBtnEl = null;
     allowBtnEl = null;
+    allowForTaskBtnEl = null;
     continueBtnEl = null;
     warningEl = null;
     container.hidden = true;
@@ -110,14 +116,14 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     container.replaceChildren();
   };
 
-  const resolveDecision = (allow: boolean): void => {
+  const resolveDecision = (allow: boolean, forTask = false): void => {
     if (!currentRequest || resolving) {
       return;
     }
     resolving = true;
     const reqId = currentRequest.requestId;
     hide();
-    void callbacks.onResolve(reqId, allow);
+    void (forTask ? callbacks.onResolve(reqId, true, true) : callbacks.onResolve(reqId, allow));
   };
 
   const show = (request: ConfirmationRequest, options: { readonly restored?: boolean } = {}): void => {
@@ -128,6 +134,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     kindLineEl = null;
     declineBtnEl = null;
     allowBtnEl = null;
+    allowForTaskBtnEl = null;
     continueBtnEl = null;
     warningEl = null;
 
@@ -241,6 +248,17 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     allowBtnEl = allowBtn;
 
     actions.appendChild(declineBtn);
+    if (request.taskGrantSite) {
+      // A real button: keyboard reachable, named by its text with the site as a registrable domain, never a URL.
+      const allowForTaskBtn = doc.createElement('button');
+      allowForTaskBtn.type = 'button';
+      allowForTaskBtn.className = 'wk-btn wk-btn-secondary';
+      allowForTaskBtn.setAttribute('data-testid', 'confirm-allow-for-task');
+      allowForTaskBtn.textContent = t('confirm.allowForTask', { site: request.taskGrantSite });
+      allowForTaskBtn.addEventListener('click', () => resolveDecision(true, true));
+      allowForTaskBtnEl = allowForTaskBtn;
+      actions.appendChild(allowForTaskBtn);
+    }
     actions.appendChild(allowBtn);
     frag.appendChild(actions);
 
