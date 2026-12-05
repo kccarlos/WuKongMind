@@ -77,8 +77,10 @@ export const AGENT_LOOP_LIMITS = Object.freeze({
   minMaxSteps: 1,
   maxMaxSteps: 200,
   maxTokensPerTurn: 4_096,
-  keptFileReads: 3,
-  keptImageResults: 2,
+  // Old file reads and screenshots are pruned in batches (see pruneAgentHistory): up to `high` stay whole, then the
+  // oldest are dropped until `low` remain, so the cached history prefix is rewritten once per batch, not per result.
+  keptFileReads: Object.freeze({ high: 5, low: 2 }),
+  keptImageResults: Object.freeze({ high: 3, low: 1 }),
   maxVoiceContextChars: 4_000,
   maxPageContextUrlChars: 500,
   maxPageContextTitleChars: 200,
@@ -542,15 +544,36 @@ export function shouldAutoSaveAnswer(answer: string, citedSourceCount: number): 
   return citedSourceCount > 0 || trimmed.length >= AGENT_LOOP_LIMITS.savedAnswerMinLength;
 }
 
+export interface PruneWaterMarks {
+  readonly high: number;
+  readonly low: number;
+}
+
 /**
- * Deterministic, non-mutating history pruner (`AgentHistoryPruner`):
- * - Keeps newest `keptFileReads` (default 3) non-error `file_read` results whole.
- * - Keeps newest `keptImageResults` (default 2) image-bearing tool results with images;
- *   older image-bearing results clear images and append `[screenshot omitted, taken at step N]`.
+ * How many of the oldest `total` results to prune: none up to `high`; past it, down to `low`, after which the count
+ * only grows again once `high` is exceeded. A pure function of the count, so every request of a run (and a follow-up
+ * or resumed run over the same history) prunes the same results, and each batch changes the history prefix only once.
+ */
+export function prunedCount(total: number, marks: PruneWaterMarks): number {
+  const high = Math.max(0, marks.high);
+  const low = Math.min(Math.max(0, marks.low), high);
+  if (total <= high) {
+    return 0;
+  }
+  return total - low - ((total - high - 1) % (high - low + 1));
+}
+
+/**
+ * Deterministic, non-mutating history pruner (`AgentHistoryPruner`), batched so the prompt cache survives:
+ * - non-error `file_read` results: past `keptFileReads.high` (5), the oldest become a re-read notice until
+ *   `keptFileReads.low` (2) remain whole;
+ * - image-bearing tool results: past `keptImageResults.high` (3), the oldest lose their images (with
+ *   `[screenshot omitted, taken at step N]`) until `keptImageResults.low` (1) keep them.
+ * Pruning one old result per new one would rewrite the cached history from that result on every request.
  */
 export function pruneAgentHistory(
   messages: readonly AIMessage[],
-  options: { keptFileReads?: number; keptImageResults?: number } = {}
+  options: { keptFileReads?: PruneWaterMarks; keptImageResults?: PruneWaterMarks } = {}
 ): AIMessage[] {
   const keptFileReads = options.keptFileReads ?? AGENT_LOOP_LIMITS.keptFileReads;
   const keptImageResults = options.keptImageResults ?? AGENT_LOOP_LIMITS.keptImageResults;
@@ -606,8 +629,9 @@ export function pruneAgentHistory(
   }
 
   const pruneFileReads = new Set<string>();
-  if (fileReadLocs.length > keptFileReads) {
-    for (let i = 0; i < fileReadLocs.length - keptFileReads; i += 1) {
+  const fileReadsToPrune = prunedCount(fileReadLocs.length, keptFileReads);
+  if (fileReadsToPrune > 0) {
+    for (let i = 0; i < fileReadsToPrune; i += 1) {
       const loc = fileReadLocs[i];
       if (loc) {
         pruneFileReads.add(`${loc.msgIdx}:${loc.partIdx}`);
@@ -616,8 +640,9 @@ export function pruneAgentHistory(
   }
 
   const pruneImages = new Map<string, number>();
-  if (imageLocs.length > keptImageResults) {
-    for (let i = 0; i < imageLocs.length - keptImageResults; i += 1) {
+  const imagesToPrune = prunedCount(imageLocs.length, keptImageResults);
+  if (imagesToPrune > 0) {
+    for (let i = 0; i < imagesToPrune; i += 1) {
       const loc = imageLocs[i];
       if (loc) {
         pruneImages.set(`${loc.msgIdx}:${loc.partIdx}`, loc.stepNumber);
@@ -768,8 +793,14 @@ function withheldArguments(name: string, args: Record<string, unknown>): Record<
     return args;
   }
   const value = args[key];
-  return { ...args, ...(key in args ? { [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' } : {}) };
+  // Already withheld (history redacted when it was made, then persisted): kept as is, so redacting twice changes nothing.
+  if (!(key in args) || (typeof value === 'string' && WITHHELD_VALUE.test(value))) {
+    return args;
+  }
+  return { ...args, [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' };
 }
+
+const WITHHELD_VALUE = /^\[withheld(?:: \d+ chars)?\]$/;
 
 export function redactMessagesForPersistence(
   messages: readonly AIMessage[],
@@ -1448,6 +1479,14 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     return mergeKnownCookies(auditPageCookies, observedCookies, dispatchedCookies ?? []);
   };
   const modelPageCookies: readonly KnownCookie[] = options.limits.agentShareCookieValues ? [] : auditPageCookies;
+  // Each message enters the history in the form it will be persisted in (type text withheld, secrets and cookie values
+  // scrubbed), so later requests resend the bytes the prompt cache holds and a follow-up turn over the persisted history
+  // matches them too. The model's own output is new to the next request, so it is scrubbed fully; what the model reads
+  // (user turn, tool results) keeps cookie values only when the user chose to share them.
+  const persistedForm = (message: AIMessage, cookies: readonly KnownCookie[]): AIMessage =>
+    redactMessagesForPersistence([message], secrets, cookies)[0] ?? message;
+  const allCookies = () => mergeKnownCookies(auditPageCookies, observedCookies);
+  const modelReadCookies = () => (options.limits.agentShareCookieValues ? [] : allCookies());
   const safePageUrl = options.pageContext.url ? redactUrlQuerySecrets(options.pageContext.url, secrets, auditPageCookies) : '';
 
   // Audit: task start & initial page state digest.
@@ -1649,7 +1688,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           }
         }
         if (resumedResultParts.length > 0) {
-          messages.push({ role: 'tool', content: resumedResultParts });
+          messages.push(persistedForm({ role: 'tool', content: resumedResultParts }, modelReadCookies()));
         }
       }
     }
@@ -1687,7 +1726,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       secrets,
       cookies: modelPageCookies
     });
-    messages.push({ role: 'user', content: composedUserText });
+    messages.push(persistedForm({ role: 'user', content: composedUserText }, modelReadCookies()));
   }
 
   const startHistorySnapshot: AIMessage[] = redactMessagesForPersistence(
@@ -1808,10 +1847,15 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         });
       }
       if (assistantParts.length > 0) {
-        messages.push({
-          role: 'assistant',
-          content: assistantParts.length === 1 && assistantParts[0]?.type === 'text' ? assistantParts[0].text : assistantParts
-        });
+        messages.push(
+          persistedForm(
+            {
+              role: 'assistant',
+              content: assistantParts.length === 1 && assistantParts[0]?.type === 'text' ? assistantParts[0].text : assistantParts
+            },
+            allCookies()
+          )
+        );
       }
 
       const turnAuditCookies = mergeKnownCookies(auditPageCookies, observedCookies);
@@ -1868,7 +1912,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           acceptSuggestions(call);
         }
         if (turnToolCalls.length > 0) {
-          messages[messages.length - 1] = { role: 'assistant', content: turnText };
+          messages[messages.length - 1] = persistedForm({ role: 'assistant', content: turnText }, allCookies());
         }
         finalAnswer = turnText;
         finalStatus = 'completed';
@@ -2157,7 +2201,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       }
 
       if (toolResultParts.length > 0) {
-        messages.push({ role: 'tool', content: toolResultParts });
+        messages.push(persistedForm({ role: 'tool', content: toolResultParts }, modelReadCookies()));
       }
 
       if (hitAbort) {
