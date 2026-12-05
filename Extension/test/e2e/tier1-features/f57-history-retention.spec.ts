@@ -39,12 +39,16 @@ const oldConversation = (id: string, extra: Record<string, unknown> = {}) => ({
 const conversationIds = async (sp: Page): Promise<string[]> =>
   (await readIdbStore<StoredConversation>(sp, 'conversations')).map(c => c.id).sort();
 
-/** Fires the daily History cleanup alarm in the service worker, as Chrome would once a day. */
+/** The daily History cleanup alarm, or undefined when none is registered. */
+async function cleanupAlarm(harness: ExtensionHarness): Promise<chrome.alarms.Alarm | undefined> {
+  const sw = await harness.getServiceWorker();
+  return sw.evaluate(name => chrome.alarms.get(name), HISTORY_CLEANUP_ALARM);
+}
+
+/** Fires the History cleanup alarm once in the service worker, as Chrome would. */
 async function fireCleanupAlarm(harness: ExtensionHarness): Promise<void> {
   const sw = await harness.getServiceWorker();
-  const alarm = await sw.evaluate(name => chrome.alarms.get(name), HISTORY_CLEANUP_ALARM);
-  expect(alarm?.periodInMinutes).toBe(24 * 60);
-  await sw.evaluate(name => chrome.alarms.create(name, { delayInMinutes: 0.01, periodInMinutes: 24 * 60 }), HISTORY_CLEANUP_ALARM);
+  await sw.evaluate(name => chrome.alarms.create(name, { delayInMinutes: 0.01 }), HISTORY_CLEANUP_ALARM);
 }
 
 test.describe('F57 — History retention', () => {
@@ -56,7 +60,8 @@ test.describe('F57 — History retention', () => {
       const sp = await harness.openSidePanel(tab.tabId);
       await putIdbRecord(sp, 'conversations', oldConversation('c-old'));
 
-      // Default: Forever. Wait out the alarm (it fires after ~1s), then the old conversation is still there.
+      // Default: Forever registers no cleanup alarm. Even a fired one (say, left from an earlier limit) deletes nothing.
+      expect(await cleanupAlarm(harness)).toBeUndefined();
       await fireCleanupAlarm(harness);
       await sp.waitForTimeout(4_000);
       expect(await conversationIds(sp)).toEqual(['c-old']);
@@ -95,7 +100,8 @@ test.describe('F57 — History retention', () => {
         })
         .toBe(30);
 
-      // With the limit on, the daily alarm cleans up what ages past it; no prompt there.
+      // With the limit on, the daily alarm is registered and cleans up what ages past it; no prompt there.
+      await expect.poll(async () => (await cleanupAlarm(harness))?.periodInMinutes).toBe(24 * 60);
       await putIdbRecord(sp, 'conversations', oldConversation('c-old-2'));
       await fireCleanupAlarm(harness);
       await expect.poll(() => conversationIds(sp), { timeout: 15_000 }).toEqual([]);
@@ -109,10 +115,11 @@ test.describe('F57 — History retention', () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
-      const sw = await harness.getServiceWorker();
-      await sw.evaluate(() => chrome.storage.local.set({ wk_local_history_retention: 30 }));
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
+      // The same route Settings uses.
+      await sp.evaluate(() => chrome.runtime.sendMessage({ action: 'setHistoryRetention', payload: { days: 30 } }));
+      expect((await cleanupAlarm(harness))?.periodInMinutes).toBe(24 * 60);
 
       suite.ai.enqueueTurn({ textChunks: ['The open answer.'] });
       await askAndWaitForDone(sp, 'An open question');
