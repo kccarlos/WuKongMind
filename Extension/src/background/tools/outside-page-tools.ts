@@ -635,8 +635,8 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         const allowed = await ctx.askConfirmation({
           kind: 'cookie_cross_site',
           toolName: 'http_request',
-          title: `Send a request to ${validatedUrl.url.host} using your login there?`,
-          detail: validatedUrl.url.href,
+          title: `Send ${method === 'GET' ? 'a request' : `a ${method}`} to ${validatedUrl.url.host} using your login there?`,
+          detail: '', // the card's "Target URL" line already shows the address once
           pageUrl: ctx.pageContext.url || undefined,
           targetUrl: validatedUrl.url.href
         });
