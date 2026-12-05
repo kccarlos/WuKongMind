@@ -5060,15 +5060,22 @@ ${freshBundle}
       }
 
       const decision = await raceWithSignal(deferred.promise, options.signal);
+      // The user has answered: when the known secrets cannot be read, keep the decision and withhold the name.
+      let secrets: readonly string[] | null = null;
+      try {
+        secrets = await this.readyKnownSecrets();
+      } catch {
+        secrets = null;
+      }
 
       await this.emitAudit(
         createConfirmAuditEntry({
           taskId: request.taskId ?? `script-approval:${requestId}`,
           tool: request.mode === 'save' ? 'script_save' : request.mode === 'update' ? 'script_update' : 'script_import',
-          question: `${request.mode} userscript "${request.name}"`,
+          question: `${request.mode} userscript "${secrets ? request.name : '[withheld]'}"`,
           answer: decision.approved ? (decision.turnOn === false ? 'approved_off' : 'approved') : 'declined',
           time: new Date(this.now()),
-          secrets: await this.readyKnownSecrets()
+          secrets: secrets ?? []
         })
       );
 

@@ -321,6 +321,9 @@ function assertProviderId(raw: unknown): ProviderId {
   return raw as ProviderId;
 }
 
+/** How long redaction outside tasks waits for the known secrets before failing closed. */
+const SECRETS_READY_TIMEOUT_MS = 5_000;
+
 function extractSecretStrings(secrets: LocalSecretsLike): string[] {
   if (!isPlainRecord(secrets)) {
     return [];
@@ -405,16 +408,32 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   const collectKnownSecrets = deps.collectKnownSecrets ?? (() => cachedKnownSecrets);
   const waitForKnownSecrets = async (): Promise<readonly string[]> => {
     if (deps.collectKnownSecrets) return deps.collectKnownSecrets();
-    for (let failures = 0; ; ) {
-      const ready = secretsReady ?? startSecretsLoad();
-      try {
-        await ready;
-        if (ready === secretsReady) return cachedKnownSecrets;
-      } catch {
-        if (ready !== secretsReady) continue;
-        if (++failures > 1) throw createCodedError('SECRETS_UNAVAILABLE', 'Saved secrets could not be read, so the result is withheld.');
-        startSecretsLoad();
+    const unavailable = () => createCodedError('SECRETS_UNAVAILABLE', 'Saved secrets could not be read, so the result is withheld.');
+    // A storage read that never settles fails closed too.
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(unavailable());
+      }, SECRETS_READY_TIMEOUT_MS);
+    });
+    deadline.catch(() => undefined);
+    try {
+      for (let failures = 0; ; ) {
+        const ready = secretsReady ?? startSecretsLoad();
+        try {
+          await Promise.race([ready, deadline]);
+          if (ready === secretsReady) return cachedKnownSecrets;
+        } catch {
+          if (expired) throw unavailable();
+          if (ready !== secretsReady) continue;
+          if (++failures > 1) throw unavailable();
+          startSecretsLoad();
+        }
       }
+    } finally {
+      clearTimeout(timer);
     }
   };
 

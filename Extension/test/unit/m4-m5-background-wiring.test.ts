@@ -4003,7 +4003,7 @@ describe('known secrets are ready before cold-wake redaction', () => {
         );
         expect(handled).toBe(true);
       });
-    return { controller, saved, gmXhr };
+    return { controller, db, saved, gmXhr };
   }
 
   function slowSecrets(delayMs = 50) {
@@ -4067,5 +4067,58 @@ describe('known secrets are ready before cold-wake redaction', () => {
     void controller.handleStorageChanged({ wk_local_secrets: { newValue: stored } }, 'local');
     const response = await invokeRoute(controller.router, { action: 'buildScriptRepairContext', payload: { scriptId: saved.id } });
     expect(JSON.stringify(response)).not.toContain(SECRET);
+  });
+
+  it('fails closed when the secrets load never settles', async () => {
+    const { controller, saved } = await coldWake(() => new Promise<Secrets>(() => undefined));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let response: MessageResponse | undefined;
+      void (async () => {
+        response = await invokeRoute(controller.router, { action: 'buildScriptRepairContext', payload: { scriptId: saved.id } });
+      })();
+      let elapsedMs = 0;
+      while (!response && elapsedMs < 10_000) {
+        await new Promise(resolve => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(100);
+        elapsedMs += 100;
+      }
+      expect(elapsedMs).toBeGreaterThanOrEqual(5_000);
+      expect(response?.success).toBe(false);
+      if (response && !response.success) {
+        expect(response.code).toBe('SECRETS_UNAVAILABLE');
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps an approval decision and withholds the script name when the secrets cannot be read', async () => {
+    const loadSecrets = vi.fn(async (): Promise<Secrets> => {
+      throw new Error('storage unavailable');
+    });
+    const { controller, db } = await coldWake(loadSecrets);
+    const manager = controller.m4.scriptManager;
+    const decision = manager.requestScriptApproval(
+      {
+        mode: 'save',
+        name: `Probe ${SECRET}`,
+        matchRules: ['https://forum.custom.example/*'],
+        grants: [],
+        connectHosts: [],
+        unsupportedGrants: [],
+        provides: [],
+        js: 'void 0;',
+        css: ''
+      },
+      { broadcast: async () => undefined }
+    );
+    await vi.waitFor(() => expect(manager.listPendingApprovals()).toHaveLength(1));
+    expect(manager.resolveScriptApproval(manager.listPendingApprovals()[0]?.requestId ?? '', true)).toBe(true);
+    await expect(decision).resolves.toEqual({ approved: true });
+
+    const audit = JSON.stringify(await db.getAllRecords('auditLog'));
+    expect(audit).toContain('save userscript \\"[withheld]\\"');
+    expect(audit).not.toContain(SECRET);
   });
 });
