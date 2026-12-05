@@ -333,9 +333,12 @@ export function withoutThinking(messages: readonly AIMessage[]): AIMessage[] {
   return out;
 }
 
-/** A stop reason saying the reply hit the output token limit (Anthropic, OpenAI-compatible and Ollama, Gemini). */
+// Anthropic (`model_context_window_exceeded`: the context filled up mid-reply), OpenAI-compatible and Ollama, Gemini.
+const OUTPUT_LIMIT_STOPS = new Set(['max_tokens', 'model_context_window_exceeded', 'length', 'MAX_TOKENS']);
+
+/** A stop reason saying the reply was cut off by a token limit, so its last block may be incomplete. */
 export function isOutputLimitStop(stopReason?: string): boolean {
-  return stopReason === 'max_tokens' || stopReason === 'length' || stopReason === 'MAX_TOKENS';
+  return stopReason !== undefined && OUTPUT_LIMIT_STOPS.has(stopReason);
 }
 
 export interface AIWireExchange {

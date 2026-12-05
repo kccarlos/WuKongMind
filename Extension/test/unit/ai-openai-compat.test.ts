@@ -590,6 +590,30 @@ describe('OpenAI-compatible providers', () => {
     expect(events.filter(e => e.type === 'text_delta')).toEqual([{ type: 'text_delta', text: 'ok' }]);
   });
 
+  it('does not step max_tokens down when the provider says the parameter itself is not supported', async () => {
+    const limitFetch = vi.fn(
+      async () =>
+        new Response('{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported with this model."}}', { status: 400 })
+    );
+    await expect(
+      collectEvents(
+        streamOpenAICompatChat(
+          {
+            providerId: 'openai',
+            modelId: 'gpt-4o',
+            role: 'agent',
+            systemPrompt: '',
+            maxTokens: 16_384,
+            messages: [{ role: 'user', content: 'hi' }]
+          },
+          { apiKey: 'sk-test1234567890abcdef' },
+          { fetchImpl: limitFetch }
+        )
+      )
+    ).rejects.toBeInstanceOf(AIProviderError);
+    expect(limitFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('sends no thinking blocks to OpenAI-compatible providers', () => {
     const body = buildOpenAICompatRequestBody(
       'openrouter',

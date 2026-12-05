@@ -231,6 +231,36 @@ function redactWireText(text: string, knownSecrets: readonly string[] = []): str
   return output;
 }
 
+const JSON_STRING = String.raw`"((?:[^"\\]|\\.)*)"`;
+const THINKING_VALUES = new RegExp(
+  [
+    String.raw`("thinking":)${JSON_STRING}`,
+    String.raw`("signature":)${JSON_STRING}`,
+    String.raw`("data":)${JSON_STRING}(?=,"type":"redacted_thinking")`,
+    String.raw`("type":"redacted_thinking","data":)${JSON_STRING}`
+  ].join('|'),
+  'g'
+);
+const THINKING_MARKER = /^\[thinking: \d+ chars\]$/;
+
+/**
+ * A raw Anthropic request or response body without reasoning: thinking text and redacted data become
+ * `[thinking: N chars]`, signatures are emptied. Works on JSON and SSE text, truncated or not; idempotent.
+ */
+export function scrubThinkingFromWireBody(body: string): string {
+  if (!body.includes('thinking')) {
+    return body;
+  }
+  return body.replace(THINKING_VALUES, (match, ...groups: Array<string | undefined>) => {
+    const key = groups[0] ?? groups[2] ?? groups[4] ?? groups[6] ?? '';
+    const value = groups[1] ?? groups[3] ?? groups[5] ?? groups[7] ?? '';
+    if (key === '"signature":') {
+      return `${key}""`;
+    }
+    return THINKING_MARKER.test(value) ? match : `${key}"[thinking: ${value.length} chars]"`;
+  });
+}
+
 export function redactWireBody(
   body: string,
   options: { knownSecrets?: readonly string[]; maxChars?: number } = {}

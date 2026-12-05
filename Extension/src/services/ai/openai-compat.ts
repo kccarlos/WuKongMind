@@ -656,7 +656,9 @@ export async function* streamOpenAICompatChat(
     }
 
     const refusesBudget = candidate.status === 402 || candidate.status === 400 || candidate.status === 422;
-    if (refusesBudget && /max_tokens|max_completion_tokens|max output/i.test(lastErrorText) && stepDownQueue.length > 0) {
+    const namesBudget = /max_tokens|max_completion_tokens|max output/i.test(lastErrorText);
+    // "max_tokens is not supported" is about the parameter, not its size: a smaller value would be refused too.
+    if (refusesBudget && namesBudget && !/not supported|unsupported/i.test(lastErrorText) && stepDownQueue.length > 0) {
       maxTokensOverride = stepDownQueue.shift();
       continue;
     }

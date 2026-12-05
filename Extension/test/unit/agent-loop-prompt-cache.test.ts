@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { pruneAgentHistory, redactMessagesForPersistence, runAgentLoop } from '@/background/agent-loop';
+import { pruneAgentHistory, redactMessagesForPersistence, runAgentLoop, scrubWireExchangeForPersistence } from '@/background/agent-loop';
 import { ToolRegistry } from '@/background/tool-registry';
 import { buildAnthropicRequestBody } from '@/services/ai/anthropic';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
@@ -10,7 +10,8 @@ import { WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { t } from '@/shared/locales/i18n';
 import { buildToolDefinition, getBuiltInToolDefinition } from '@/shared/tools/tool-definitions';
-import type { AIContentPart, AIMessage, AIRequest, TaskLimitsSnapshot, ToolCall } from '@/shared/types';
+import type { AIContentPart, AIMessage, AIRequest, ProviderId, TaskLimitsSnapshot, ToolCall } from '@/shared/types';
+import { withoutThinking } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
 
 // Prompt-cache regression: within a run, request N serialized up to its last cache breakpoint must be a byte prefix of
@@ -95,6 +96,8 @@ describe('agent loop prompt-cache prefix stability', () => {
     initialHistory?: AIMessage[];
     secrets?: string[];
     prompt?: string;
+    providerId?: ProviderId;
+    modelId?: string;
   }) {
     const storage = createFakeStorageHarness();
     const configStore = new ConfigStore({
@@ -116,8 +119,8 @@ describe('agent loop prompt-cache prefix stability', () => {
       taskId: `cache-${crypto.randomUUID()}`,
       prompt: options.prompt ?? 'Crawl the docs',
       origin: 'typed',
-      providerId: 'anthropic',
-      modelId: 'claude-sonnet-4-5',
+      providerId: options.providerId ?? 'anthropic',
+      modelId: options.modelId ?? 'claude-sonnet-4-5',
       supportsImageInput: true,
       config,
       limits: limits(),
@@ -416,6 +419,58 @@ describe('agent loop prompt-cache prefix stability', () => {
     expect(result.status).toBe('failed');
     expect(result.error).toBe(t('agent.outputLimit.toolCall'));
     expect(executedReads).toEqual([]);
+  });
+
+  it('treats a stop at the context window like a cut-off: its trailing tool call does not run', async () => {
+    const { result } = await run({
+      turns: [{ calls: [read(1)], stopReason: 'model_context_window_exceeded' }, { answer: 'Done.' }],
+      registry: crawlRegistry()
+    });
+    expect(result.status).toBe('completed');
+    expect(executedReads).toEqual([]);
+  });
+
+  it('never leaves two user turns in a row after a thinking-only cut-off, for Anthropic or a Gemini follow-up', async () => {
+    // Users' and tool results' turns are both "user" turns on the wire (Gemini rejects two in a row).
+    const alternates = (messages: AIMessage[]) =>
+      messages.every((m, i) => i === 0 || (m.role === 'assistant') !== (messages[i - 1]?.role === 'assistant'));
+    const unsigned: Turn = { calls: [], stopReason: 'max_tokens' };
+    const first = await run({
+      turns: [{ calls: [read(1)] }, { calls: [], thinking: [thought(4)], stopReason: 'max_tokens' }, unsigned, { answer: 'Done.' }],
+      registry: crawlRegistry()
+    });
+    expect(first.result.status).toBe('failed');
+    for (const request of first.requests) {
+      const messages = JSON.parse(request) as AIMessage[];
+      expect(alternates(messages)).toBe(true);
+      expect(alternates(withoutThinking(messages))).toBe(true);
+    }
+    const persisted = redactMessagesForPersistence(first.result.messages, [], []);
+    const second = await run({
+      turns: [{ answer: 'Again.' }],
+      registry: crawlRegistry(),
+      initialHistory: persisted,
+      prompt: 'And now?',
+      providerId: 'gemini',
+      modelId: 'gemini-3-pro'
+    });
+    expect(alternates(JSON.parse(second.requests[0] ?? '[]') as AIMessage[])).toBe(true);
+  });
+
+  it('keeps no reasoning in the stored wire exchange: thinking becomes a length marker, signatures are dropped', () => {
+    const scrubbed = scrubWireExchangeForPersistence(
+      {
+        url: 'https://api.anthropic.com/v1/messages',
+        method: 'POST',
+        requestBody: '{"messages":[{"content":[{"signature":"SIG-1","thinking":"private plan","type":"thinking"}],"role":"assistant"}]}',
+        responseBody: 'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"secret"}}\n\n',
+        timestamp: '2026-12-05T00:00:00.000Z'
+      },
+      [],
+      []
+    );
+    expect(`${scrubbed.requestBody}${scrubbed.responseBody}`).not.toMatch(/private plan|secret|SIG-1/);
+    expect(scrubbed.responseBody).toContain('"thinking":"[thinking: 6 chars]"');
   });
 
   it('keeps an answer cut off at the output limit and tells the user it was cut off', async () => {

@@ -5,6 +5,7 @@
 
 import { ConsentGate, type ConsentPromptHandler } from '@/services/ai/consent-gate';
 import { agentMaxOutputTokens } from '@/services/ai/model-catalog';
+import { scrubThinkingFromWireBody } from '@/services/ai/wire';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
 import type { TaskExportTraceInput, TaskExportTurn, TaskExportTurnResponse } from '@/services/export/task-export';
 import { wireExchangeToExportRaw } from '@/services/export/task-export';
@@ -96,6 +97,9 @@ export const AGENT_LOOP_LIMITS = Object.freeze({
 export const CONTINUE_AFTER_STEP_LIMIT_PROMPT = 'Continue from where you stopped and finish the task.';
 
 // Sent once when a reply hits the output token limit: its tool calls did not run (the last one's input is incomplete).
+// Stands in for a cut-off reply with no text (only thinking, or nothing complete), so turns still alternate.
+export const OUTPUT_LIMIT_PLACEHOLDER = '[Reply cut off at the output limit.]';
+
 export const OUTPUT_LIMIT_CONTINUE_PROMPT =
   'Your last reply was cut off at the output limit, so none of its tool calls ran. Continue the task in shorter steps: keep each reply and each tool input small, and split large inputs across several calls.';
 
@@ -892,9 +896,11 @@ export function scrubWireExchangeForPersistence(
     ...exchange,
     url: typeof exchange.url === 'string' ? scrubString(redactUrlQuerySecrets(exchange.url, secrets, cookies)) : exchange.url,
     ...(exchange.requestHeaders ? { requestHeaders: scrubHeaders(exchange.requestHeaders) } : {}),
-    requestBody: typeof exchange.requestBody === 'string' ? scrubString(exchange.requestBody) : exchange.requestBody,
+    requestBody:
+      typeof exchange.requestBody === 'string' ? scrubString(scrubThinkingFromWireBody(exchange.requestBody)) : exchange.requestBody,
     ...(exchange.responseHeaders ? { responseHeaders: scrubHeaders(exchange.responseHeaders) } : {}),
-    responseBody: typeof exchange.responseBody === 'string' ? scrubString(exchange.responseBody) : exchange.responseBody
+    responseBody:
+      typeof exchange.responseBody === 'string' ? scrubString(scrubThinkingFromWireBody(exchange.responseBody)) : exchange.responseBody
   };
 }
 
@@ -1889,6 +1895,9 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       const assistantParts: AIContentPart[] = turnInOrder.some(p => 'type' in p && isThinkingPart(p))
         ? turnInOrder.flatMap(p => ('type' in p ? [p] : cutOff ? [] : [toolCallPart(p)]))
         : [...(turnText ? [{ type: 'text' as const, text: turnText }] : []), ...turnToolCalls.map(toolCallPart)];
+      if (cutOff && !turnText.trim()) {
+        assistantParts.push({ type: 'text', text: OUTPUT_LIMIT_PLACEHOLDER });
+      }
       if (assistantParts.length > 0) {
         messages.push(
           persistedForm(
