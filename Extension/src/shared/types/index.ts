@@ -99,7 +99,7 @@ export type {
   WaitForState
 } from './messages';
 
-export { AIProviderError, PROVIDER_DEFAULTS, PROVIDER_IDS } from './providers';
+export { AIProviderError, isOutputLimitStop, isThinkingPart, PROVIDER_DEFAULTS, PROVIDER_IDS, withoutThinking } from './providers';
 export type {
   AIContentPart,
   AIMessage,
@@ -108,6 +108,7 @@ export type {
   AIProviderErrorOptions,
   AIRequest,
   AIStreamEvent,
+  AIThinkingPart,
   AIWireExchange,
   BuiltInAIAvailability,
   BuiltInAIStatus,

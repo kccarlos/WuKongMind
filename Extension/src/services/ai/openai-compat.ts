@@ -360,22 +360,11 @@ export function buildOpenAICompatRequestBody(
   return body;
 }
 
+const TOKEN_BUDGET_STEPS = [16_384, 8192, 4096, 2048, 1024];
+
+/** Smaller max_tokens to retry with when a provider refuses the budget (credits or the model's output limit). */
 function buildTokenBudgetStepDown(requested?: number): number[] {
-  const candidates = [
-    requested !== undefined ? Math.min(requested, 4096) : 4096,
-    requested !== undefined ? Math.min(requested, 2048) : 2048,
-    requested !== undefined ? Math.min(requested, 1024) : 1024
-  ];
-  const unique: number[] = [];
-  for (const value of candidates) {
-    if (requested !== undefined && value >= requested) {
-      continue;
-    }
-    if (!unique.includes(value)) {
-      unique.push(value);
-    }
-  }
-  return unique;
+  return TOKEN_BUDGET_STEPS.filter(value => (requested === undefined ? value <= 4096 : value < requested));
 }
 
 interface PendingOpenAIToolCall {
@@ -666,7 +655,8 @@ export async function* streamOpenAICompatChat(
       }
     }
 
-    if (candidate.status === 402 && /max_tokens|max output/i.test(lastErrorText) && stepDownQueue.length > 0) {
+    const refusesBudget = candidate.status === 402 || candidate.status === 400 || candidate.status === 422;
+    if (refusesBudget && /max_tokens|max_completion_tokens|max output/i.test(lastErrorText) && stepDownQueue.length > 0) {
       maxTokensOverride = stepDownQueue.shift();
       continue;
     }

@@ -557,6 +557,67 @@ describe('OpenAI-compatible providers', () => {
       { id: 'call-3', name: 'tool_d', arguments: { w: 4 } }
     ]);
   });
+  it('steps max_tokens down from large budgets (16k to 1k) on a 402 or a 400/422 that names the token limit', async () => {
+    const sent: number[] = [];
+    const limitFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { max_tokens: number };
+      sent.push(body.max_tokens);
+      if (body.max_tokens > 8192) {
+        return new Response('{"error":{"message":"max_tokens exceeds credits"}}', { status: 402 });
+      }
+      if (body.max_tokens > 4096) {
+        return new Response('{"error":{"message":"Invalid max_tokens value, the valid range of max_tokens is [1, 4096]"}}', {
+          status: 400
+        });
+      }
+      return makeSseResponse(['data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n']);
+    });
+    const events = await collectEvents(
+      streamOpenAICompatChat(
+        {
+          providerId: 'deepseek',
+          modelId: 'deepseek-chat',
+          role: 'agent',
+          systemPrompt: '',
+          maxTokens: 32_000,
+          messages: [{ role: 'user', content: 'hi' }]
+        },
+        { apiKey: 'sk-test1234567890abcdef' },
+        { fetchImpl: limitFetch }
+      )
+    );
+    expect(sent).toEqual([32_000, 16_384, 8192, 4096]);
+    expect(events.filter(e => e.type === 'text_delta')).toEqual([{ type: 'text_delta', text: 'ok' }]);
+  });
+
+  it('sends no thinking blocks to OpenAI-compatible providers', () => {
+    const body = buildOpenAICompatRequestBody(
+      'openrouter',
+      {
+        providerId: 'openrouter',
+        modelId: 'openai/gpt-5',
+        role: 'agent',
+        systemPrompt: '',
+        messages: [
+          { role: 'user', content: 'Go' },
+          {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: 'secret plan', signature: 'SIG' },
+              { type: 'redacted_thinking', data: 'OPAQUE' },
+              { type: 'text', text: 'Reading.' }
+            ]
+          }
+        ]
+      },
+      { includeStreamOptions: false, responseFormatMode: 'none' }
+    );
+    const serialized = JSON.stringify(body);
+    expect(serialized).not.toContain('secret plan');
+    expect(serialized).not.toContain('SIG');
+    expect(serialized).not.toContain('OPAQUE');
+    expect(serialized).toContain('Reading.');
+  });
 });
 
 describe('OpenRouter prompt caching for Anthropic models', () => {

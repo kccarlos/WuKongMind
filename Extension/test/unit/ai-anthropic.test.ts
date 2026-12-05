@@ -235,4 +235,75 @@ describe('Anthropic AI client', () => {
     await expect(listAnthropicModels({})).rejects.toBeInstanceOf(AIProviderError);
     await expect(listAnthropicModels({})).rejects.toMatchObject({ code: 'MISSING_API_KEY', retryable: false });
   });
+  it('captures thinking (with its signature) and redacted_thinking blocks as thinking events, never as answer text', async () => {
+    const fetchImpl = vi.fn(async () =>
+      makeSseResponse([
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Plan: read "}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"the page."}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"EqQBCkYIBRgCIkB"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"x9z=="}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"ENCRYPTED+/="}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":1}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Reading."}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":2}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+      ])
+    );
+    const events: AIStreamEvent[] = [];
+    for await (const ev of streamAnthropicChat(
+      {
+        providerId: 'anthropic',
+        modelId: 'claude-opus-5-5',
+        role: 'agent',
+        systemPrompt: 'Sys',
+        messages: [{ role: 'user', content: 'Hi' }]
+      },
+      { apiKey: 'sk-ant-api03-secret12345678901234567890' },
+      { fetchImpl }
+    )) {
+      events.push(ev);
+    }
+    expect(events.filter(e => e.type === 'thinking')).toEqual([
+      { type: 'thinking', part: { type: 'thinking', thinking: 'Plan: read the page.', signature: 'EqQBCkYIBRgCIkBx9z==' } },
+      { type: 'thinking', part: { type: 'redacted_thinking', data: 'ENCRYPTED+/=' } }
+    ]);
+    expect(events.filter(e => e.type === 'text_delta')).toEqual([{ type: 'text_delta', text: 'Reading.' }]);
+    // Thinking comes before the text it preceded on the wire.
+    expect(events.findIndex(e => e.type === 'thinking')).toBeLessThan(events.findIndex(e => e.type === 'text_delta'));
+  });
+
+  it('replays thinking and redacted_thinking blocks unchanged and in place, and never marks them for caching', () => {
+    const body = buildAnthropicRequestBody({
+      providerId: 'anthropic',
+      modelId: 'claude-opus-5-5',
+      role: 'agent',
+      systemPrompt: 'Sys',
+      messages: [
+        { role: 'user', content: 'Go' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: '', signature: 'SIG1' },
+            { type: 'redacted_thinking', data: 'OPAQUE' },
+            { type: 'text', text: 'Reading.' },
+            { type: 'tool_call', id: 'toolu_1', name: 'read_page', arguments: {} }
+          ]
+        },
+        { role: 'tool', content: [{ type: 'tool_result', toolCallId: 'toolu_1', toolName: 'read_page', content: 'ok', isError: false }] },
+        { role: 'assistant', content: [{ type: 'thinking', thinking: 'Done?', signature: 'SIG2' }] }
+      ]
+    }) as { messages: Array<{ role: string; content: Record<string, unknown>[] }> };
+    expect(body.messages[1]?.content.slice(0, 2)).toEqual([
+      { type: 'thinking', thinking: '', signature: 'SIG1' },
+      { type: 'redacted_thinking', data: 'OPAQUE' }
+    ]);
+    // An empty thinking text (display "omitted") is still replayed: the signature carries the reasoning.
+    expect(body.messages[3]?.content).toEqual([{ type: 'thinking', thinking: 'Done?', signature: 'SIG2' }]);
+    expect(JSON.stringify(body.messages)).not.toMatch(/"(?:redacted_)?thinking"[^}]*cache_control/);
+  });
 });

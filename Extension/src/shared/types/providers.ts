@@ -297,11 +297,45 @@ export type AIContentPart =
       content: string;
       isError: boolean;
       images?: Array<{ mediaType: string; data: string }>;
-    };
+    }
+  // Anthropic reasoning, replayed byte-for-byte within a run (the signature binds it) and to Anthropic only.
+  | { type: 'thinking'; thinking: string; signature: string }
+  | { type: 'redacted_thinking'; data: string };
+
+export type AIThinkingPart = Extract<AIContentPart, { type: 'thinking' | 'redacted_thinking' }>;
 
 export interface AIMessage {
   role: 'user' | 'assistant' | 'tool';
   content: string | AIContentPart[];
+}
+
+export function isThinkingPart(part: AIContentPart): part is AIThinkingPart {
+  return part.type === 'thinking' || part.type === 'redacted_thinking';
+}
+
+/**
+ * The history without thinking parts (other providers, saved conversations): a message left empty is dropped, and one
+ * left with a single text part becomes plain text, the form a reply without thinking has.
+ */
+export function withoutThinking(messages: readonly AIMessage[]): AIMessage[] {
+  const out: AIMessage[] = [];
+  for (const msg of messages) {
+    if (typeof msg.content === 'string' || !msg.content.some(isThinkingPart)) {
+      out.push(msg);
+      continue;
+    }
+    const content = msg.content.filter(part => !isThinkingPart(part));
+    const only = content.length === 1 ? content[0] : undefined;
+    if (content.length > 0) {
+      out.push({ ...msg, content: only?.type === 'text' ? only.text : content });
+    }
+  }
+  return out;
+}
+
+/** A stop reason saying the reply hit the output token limit (Anthropic, OpenAI-compatible and Ollama, Gemini). */
+export function isOutputLimitStop(stopReason?: string): boolean {
+  return stopReason === 'max_tokens' || stopReason === 'length' || stopReason === 'MAX_TOKENS';
 }
 
 export interface AIWireExchange {
@@ -340,6 +374,7 @@ export interface AIRequest {
 export type AIStreamEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'tool_call'; call: ToolCall }
+  | { type: 'thinking'; part: AIThinkingPart }
   | { type: 'usage'; usage: AgentTokenUsage }
   | { type: 'wire'; exchange: AIWireExchange }
   | { type: 'done'; stopReason?: string; usage?: AgentTokenUsage }
