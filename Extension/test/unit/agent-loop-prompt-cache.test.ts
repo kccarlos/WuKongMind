@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildAgentSystemPrompt,
+  formatRepairTargetBlock,
   prunedCount,
   pruneAgentHistory,
   redactMessagesForPersistence,
@@ -15,7 +16,7 @@ import { ConfigStore } from '@/services/storage/config-store';
 import { WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { buildToolDefinition, getBuiltInToolDefinition } from '@/shared/tools/tool-definitions';
-import type { AIContentPart, AIMessage, AIRequest, TaskLimitsSnapshot, ToolCall } from '@/shared/types';
+import type { AgentCheckpoint, AIContentPart, AIMessage, AIRequest, TaskLimitsSnapshot, ToolCall } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
 
 // Prompt-cache regression: within a run, request N serialized up to its last cache breakpoint must be a byte prefix of
@@ -103,6 +104,7 @@ describe('agent loop prompt-cache prefix stability', () => {
     shareCookies?: boolean;
     usage?: Record<string, number>;
     repairTarget?: { scriptId: string; scriptName: string };
+    checkpoint?: AgentCheckpoint;
   }) {
     const storage = createFakeStorageHarness();
     const configStore = new ConfigStore({
@@ -118,6 +120,7 @@ describe('agent loop prompt-cache prefix stability', () => {
     const config = await configStore.loadConfig();
     const serialized: { full: string; prefix: string }[] = [];
     const requests: string[] = [];
+    const checkpoints: AgentCheckpoint[] = [];
     let next = 0;
     const result = await runAgentLoop({
       taskId: `cache-${crypto.randomUUID()}`,
@@ -131,6 +134,10 @@ describe('agent loop prompt-cache prefix stability', () => {
       pageContext: { url: 'https://docs.example.com/', title: 'Docs', host: 'docs.example.com', kind: 'ordinaryPage' },
       ...(options.initialHistory ? { initialHistory: options.initialHistory } : {}),
       ...(options.repairTarget ? { repairTarget: options.repairTarget } : {}),
+      ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
+      onCheckpoint: checkpoint => {
+        checkpoints.push(checkpoint);
+      },
       signal: new AbortController().signal,
       db,
       configStore,
@@ -163,7 +170,7 @@ describe('agent loop prompt-cache prefix stability', () => {
       collectKnownSecrets: () => options.secrets ?? [],
       collectKnownCookies: async () => options.cookies ?? []
     });
-    return { result, serialized, requests };
+    return { result, serialized, requests, checkpoints };
   }
 
   /** The tools and system blocks of a serialized request: the part every task should share. */
@@ -260,6 +267,67 @@ describe('agent loop prompt-cache prefix stability', () => {
     expect(text.match(/<\/repair_target>/g)).toHaveLength(1);
     const inside = text.slice(text.indexOf('<untrusted_web_content tool="script_repair">'), text.indexOf('</untrusted_web_content>'));
     expect(inside).toContain('widen @match to');
+  });
+
+  const earlierRepair = (): AIMessage[] => [
+    {
+      role: 'user',
+      content: `<page_context>\n</page_context>\n\n${formatRepairTargetBlock({ scriptId: 'script-aaa', scriptName: 'Broken Helper' })}\n\nThe user's message:\nFix this script`
+    },
+    { role: 'assistant', content: 'Fixed.' }
+  ];
+  const liveTargets = (text: string): string[] => [...text.matchAll(/<repair_target>\nScript id: ([^\n]+)/g)].map(m => m[1] ?? '');
+
+  it('a second repair in the same conversation retires the first target: only the new one is live', async () => {
+    const { requests } = await run({
+      turns: [{ answer: 'Fixed.' }],
+      registry: typeRegistry(),
+      initialHistory: earlierRepair(),
+      prompt: 'Fix this script',
+      repairTarget: { scriptId: 'script-bbb', scriptName: 'Other Cleaner' }
+    });
+    const text = (JSON.parse(requests[0] ?? '[]') as AIMessage[]).map(m => String(m.content)).join('\n');
+    expect(liveTargets(text)).toEqual(['script-bbb']);
+    expect(requests[0]).toContain('<previous_repair_target>\\nScript id: script-aaa');
+  });
+
+  it('keeps the live target in the start snapshot and across a resume from a checkpoint', async () => {
+    const target = { scriptId: 'script-aaa', scriptName: 'Broken Helper' };
+    const first = await run({
+      turns: [{ calls: [type('t1', 'x')] }, { answer: 'Fixed.' }],
+      registry: typeRegistry(),
+      prompt: 'Fix this script',
+      repairTarget: target
+    });
+    const snapshotText = first.result.exportTrace.startHistory.map(m => String(m.content)).join('\n');
+    expect(liveTargets(snapshotText)).toEqual(['script-aaa']);
+    const checkpoint = first.checkpoints[0];
+    expect(checkpoint).toBeDefined();
+    const resumed = await run({
+      turns: [{ answer: 'Fixed.' }],
+      registry: typeRegistry(),
+      prompt: 'Fix this script',
+      repairTarget: target,
+      ...(checkpoint ? { checkpoint } : {})
+    });
+    const resumedText = (JSON.parse(resumed.requests[0] ?? '[]') as AIMessage[])
+      .filter(m => m.role === 'user')
+      .map(m => String(m.content))
+      .join('\n');
+    expect(liveTargets(resumedText)).toEqual(['script-aaa']);
+    expect(resumedText).not.toContain('previous_repair_target');
+  });
+
+  it('a follow-up turn without a repair has no repair rules and leaves the earlier block as it was', async () => {
+    const { requests, serialized } = await run({
+      turns: [{ answer: 'Sure.' }],
+      registry: typeRegistry(),
+      initialHistory: earlierRepair(),
+      prompt: 'What changed?'
+    });
+    expect(toolsAndSystem(serialized[0] ?? { full: '' })).not.toContain('Fixing a saved script');
+    expect(requests[0]).toContain('<repair_target>\\nScript id: script-aaa');
+    expect(requests[0]).not.toContain('previous_repair_target');
   });
 
   it('prunes old file reads and screenshots in batches: 6 reads and 4 screenshots break the cache only twice', async () => {
