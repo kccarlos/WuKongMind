@@ -187,6 +187,15 @@ test.describe('F7 — 12 AI Providers, 3 Model Roles, Live Catalog, Favorites & 
       const scriptsProviderSelect = settings.getByLabel(/scripts.*provider|scripts role/i).first();
       const scriptsModelControl = settings.getByLabel(/scripts.*model/i).first();
 
+      // Summaries has its own model, so it shows expanded; unset Scripts is folded and says it follows Summaries.
+      await expect(settings.locator('[data-testid="role-same-toggle"][data-role="summary"]')).toHaveAttribute('aria-expanded', 'true');
+      const scriptsToggle = settings.locator('[data-testid="role-same-toggle"][data-role="scripts"]');
+      await expect(scriptsToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(settings.locator('[data-testid="role-same"][data-role="scripts"]')).toHaveText(
+        'Same as the Summaries model · Anthropic · claude-3-haiku-20240307'
+      );
+      await scriptsToggle.click();
+      await expect(scriptsToggle).toHaveAttribute('aria-expanded', 'true');
       await setRoleControl(agentProviderSelect, 'openai');
       await setRoleControl(summaryProviderSelect, 'anthropic');
       await setRoleControl(scriptsProviderSelect, 'ollama');
