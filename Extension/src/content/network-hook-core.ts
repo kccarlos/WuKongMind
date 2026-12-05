@@ -1,5 +1,6 @@
 // MAIN-world network hook core: 200-entry fetch/XHR ring buffer, strict URL redaction, error counter, and nonce-gated CustomEvent bridge.
 
+import { skipRedactedValue, WHOLE_REDACTION_MARKER } from '../shared/safety/redaction-marker';
 import { redactSecrets } from '../shared/tools/untrusted-content';
 import type { NetworkLogEntry, NetworkLogQuery } from '../shared/types/messages';
 
@@ -77,23 +78,35 @@ const SENSITIVE_KEY_SUBSTRINGS = [
   'private_key'
 ];
 
-const FALLBACK_SECRET_PARAM_PATTERN =
-  /([?&#](?:[a-z0-9_.-]*(?:secret|token|password|passwd|apikey|api_key|api-key|auth|session|signature|credential|private_key)[a-z0-9_.-]*|key|pwd|pass|sid|sig|jwt|bearer|code)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+const FALLBACK_SECRET_PARAM_PATTERN = new RegExp(
+  String.raw`([?&#](?:[a-z0-9_.-]*(?:secret|token|password|passwd|apikey|api_key|api-key|auth|session|signature|credential|private_key)[a-z0-9_.-]*|key|pwd|pass|sid|sig|jwt|bearer|code)=)${skipRedactedValue(String.raw`[^&#\s"'<>]`)}([^&#\s"'<>]+)`,
+  'gi'
+);
 
 const GOOGLE_OAUTH_BEARER_PATTERN = /\bya29\.[0-9A-Za-z._-]{16,}\b/g;
 // Matches userinfo on any RFC 3986 scheme (https://, ftp://, myapp://), scheme-less (://), or protocol-relative (//)
 // when anchored at start or a delimiter, using greedy [^/\s?#]+ so passwords containing '@' are scrubbed up to the host,
 // without corrupting ordinary emails (user@domain.com) or /@handle paths.
-const RAW_USERINFO_PATTERN = /((?:^|[\s"'(<[{,;:=])(?:[a-z][a-z0-9+.-]*:|:)?\/\/)(?!\[REDACTED\]@)([^/\s?#]+)@/gi;
+const RAW_USERINFO_PATTERN = new RegExp(
+  String.raw`((?:^|[\s"'(<[{,;:=])(?:[a-z][a-z0-9+.-]*:|:)?\/\/)(?!${WHOLE_REDACTION_MARKER}@)([^/\s?#]+)@`,
+  'gi'
+);
 // Matches explicit scheme:// or :// authorities embedded inside a URL path (e.g. proxy/archive paths like
 // /https://user:pass@host, /myapp://user:pass@host, /://user:pass@host), excluding bare '//' and /@handle paths.
-const PATH_EMBEDDED_USERINFO_PATTERN = /((?:^|[/\s"'(<[{,;:=])(?:[a-z][a-z0-9+.-]*:|:)\/\/)(?!\[REDACTED\]@)([^/\s?#]+)@/gi;
+const PATH_EMBEDDED_USERINFO_PATTERN = new RegExp(
+  String.raw`((?:^|[/\s"'(<[{,;:=])(?:[a-z][a-z0-9+.-]*:|:)\/\/)(?!${WHOLE_REDACTION_MARKER}@)([^/\s?#]+)@`,
+  'gi'
+);
 const EMBEDDED_URL_PATTERN = /(?:^|(?<=[\s"'(<[{,;:=]))(?:[a-z][a-z0-9+.-]*:|:)?\/\/[^\s"'<>]+/gi;
 const ANY_SCHEME_AUTHORITY_PATTERN = /(?:[a-z][a-z0-9+.-]*:|:)?\/\//i;
 const HASH_URL_AUTHORITY_PREFIX_PATTERN = /^(?:[a-z][a-z0-9+.-]*:|:)?\/\//i;
 // Scrubs Bearer tokens separated by spaces, '+', '%20', '%09', '%2b', or repeated percent-encoding ('%2520', etc.).
-const ENCODED_BEARER_PATTERN =
-  /\b(Bearer(?:\s|\+|%(?:25)*20|%(?:25)*09|%(?:25)*2b)+)(?!\[REDACTED|%5BREDACTED)(?:%(?!20|09|0[aAdD])[0-9A-Fa-f]{2}|[A-Za-z0-9._~+/=-]){6,}/gi;
+// Skipped only for a whole marker, raw or percent-encoded; a raw marker glued to a token is consumed with it.
+const BEARER_TOKEN_CHAR = String.raw`(?:%(?!20|09|0[aAdD])[0-9A-Fa-f]{2}|[A-Za-z0-9._~+/=-])`;
+const ENCODED_BEARER_PATTERN = new RegExp(
+  String.raw`\b(Bearer(?:\s|\+|%(?:25)*20|%(?:25)*09|%(?:25)*2b)+)${skipRedactedValue(BEARER_TOKEN_CHAR, '', String.raw`(?:${WHOLE_REDACTION_MARKER}|%5BREDACTED(?:_API_KEY|_COOKIE)?%5D)`)}(?:${WHOLE_REDACTION_MARKER})?${BEARER_TOKEN_CHAR}{6,}`,
+  'gi'
+);
 
 function isSensitiveParamName(name: string): boolean {
   const lower = name.trim().toLowerCase();
