@@ -65,7 +65,7 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
   retentionConfirmActions.className = 'wk-actions-row';
   const retentionDeleteBtn = doc.createElement('button');
   retentionDeleteBtn.type = 'button';
-  retentionDeleteBtn.className = 'wk-btn wk-btn-secondary';
+  retentionDeleteBtn.className = 'wk-btn wk-btn-danger';
   retentionDeleteBtn.dataset.testid = 'history-retention-delete';
   const retentionCancelBtn = doc.createElement('button');
   retentionCancelBtn.type = 'button';
@@ -78,8 +78,11 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
 
   let savedRetentionDays = 0;
   let pendingRetentionDays: number | null = null;
+  // Each choice gets a number; a preview that answers after a newer choice is dropped.
+  let retentionChoiceSeq = 0;
   // Per device: stored locally, not synced and not in backups.
   const saveRetention = async (days: number): Promise<void> => {
+    retentionChoiceSeq += 1;
     retentionConfirm.hidden = true;
     pendingRetentionDays = null;
     savedRetentionDays = days;
@@ -87,28 +90,57 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
   };
   retentionSelect.addEventListener('change', () => {
     void (async () => {
+      const seq = ++retentionChoiceSeq;
       const days = normalizeHistoryRetentionDays(Number(retentionSelect.value));
       const shorter = days !== 0 && (savedRetentionDays === 0 || days < savedRetentionDays);
-      const res = shorter ? await ctx.sendMessage<{ count: number }>('previewHistoryRetention', { days }) : null;
-      const count = res?.success ? (res.data?.count ?? 0) : 0;
+      if (!shorter) {
+        await saveRetention(days);
+        return;
+      }
+      // Unknown (failed or dropped preview) is not zero: save without asking only on a known count of 0.
+      let count: number | null = null;
+      try {
+        const res = await ctx.sendMessage<{ count: number }>('previewHistoryRetention', { days });
+        count = res.success && typeof res.data?.count === 'number' ? res.data.count : null;
+      } catch {
+        count = null;
+      }
+      if (seq !== retentionChoiceSeq) {
+        return;
+      }
       if (count === 0) {
         await saveRetention(days);
         return;
       }
       pendingRetentionDays = days;
-      retentionConfirmText.textContent = tn('settings.sync.historyRetentionConfirm', count, { days });
+      retentionConfirmText.textContent =
+        count === null
+          ? t('settings.sync.historyRetentionConfirmUnknown', { days })
+          : tn('settings.sync.historyRetentionConfirm', count, { days });
       retentionConfirm.hidden = false;
       retentionDeleteBtn.focus();
     })();
   });
   retentionDeleteBtn.addEventListener('click', () => {
-    if (pendingRetentionDays !== null) void saveRetention(pendingRetentionDays);
+    if (pendingRetentionDays !== null) {
+      void saveRetention(pendingRetentionDays);
+      retentionSelect.focus();
+    }
   });
-  retentionCancelBtn.addEventListener('click', () => {
+  const cancelRetention = (): void => {
+    retentionChoiceSeq += 1;
     pendingRetentionDays = null;
     retentionConfirm.hidden = true;
     retentionSelect.value = String(savedRetentionDays);
     retentionSelect.focus();
+  };
+  retentionCancelBtn.addEventListener('click', cancelRetention);
+  retentionConfirm.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelRetention();
+    }
   });
 
   // Include secrets opt-in checkbox (DEFAULT unchecked = false)

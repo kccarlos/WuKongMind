@@ -14,14 +14,21 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 }
 
-async function mount(initialDays: number, expiredCount: number): Promise<Harness> {
+type Preview = number | 'fail' | 'reject' | ((days: number) => Promise<unknown>);
+
+async function mount(initialDays: number, preview: Preview): Promise<Harness> {
   const win = new Window();
   const doc = win.document as unknown as Document;
   const calls: Harness['calls'] = [];
   const sendMessage = vi.fn(async (action: string, payload?: unknown) => {
     calls.push({ action, payload });
     if (action === 'getHistoryRetention') return { success: true, data: { days: initialDays } };
-    if (action === 'previewHistoryRetention') return { success: true, data: { count: expiredCount } };
+    if (action === 'previewHistoryRetention') {
+      if (preview === 'fail') return { success: false, error: 'Worker busy' };
+      if (preview === 'reject') throw new Error('Message port closed');
+      if (typeof preview === 'function') return preview((payload as { days: number }).days);
+      return { success: true, data: { count: preview } };
+    }
     if (action === 'setHistoryRetention') return { success: true, data: { days: (payload as { days: number }).days } };
     return { success: true, data: {} };
   });
@@ -90,5 +97,59 @@ describe('Shorter History limit asks first', () => {
     await flush();
     expect(longer.calls.some(c => c.action === 'previewHistoryRetention')).toBe(false);
     expect(sets(longer)).toEqual([90, 0]);
+  });
+});
+
+describe('Shorter History limit when the count is unknown or stale', () => {
+  for (const preview of ['fail', 'reject'] as const) {
+    it(`asks without a count when the preview ${preview === 'fail' ? 'fails' : 'rejects'}, and never saves on its own`, async () => {
+      const h = await mount(0, preview);
+      choose(h, '30');
+      await flush();
+      expect(confirmBox(h)?.hidden).toBe(false);
+      expect(confirmBox(h)?.textContent).toContain('Conversations older than 30 days will be deleted now. Kept conversations stay.');
+      expect(sets(h)).toEqual([]);
+    });
+  }
+
+  it('drops a preview that comes back after a newer choice', async () => {
+    let answer: (value: unknown) => void = () => {};
+    const h = await mount(0, () => new Promise(resolve => (answer = resolve)));
+    choose(h, '30');
+    await flush();
+    choose(h, '0');
+    await flush();
+    answer({ success: true, data: { count: 5 } });
+    await flush();
+    expect(confirmBox(h)?.hidden).toBe(true);
+    expect(h.select.value).toBe('0');
+    expect(sets(h)).toEqual([0]);
+  });
+});
+
+describe('Confirmation box behaviour', () => {
+  it('Delete now is a danger button and returns focus to the select', async () => {
+    const h = await mount(0, 2);
+    choose(h, '7');
+    await flush();
+    const del = confirmBox(h)?.querySelector<HTMLButtonElement>('[data-testid="history-retention-delete"]');
+    expect(del?.classList.contains('wk-btn-danger')).toBe(true);
+    del?.click();
+    await flush();
+    expect(h.doc.activeElement).toBe(h.select);
+    expect(sets(h)).toEqual([7]);
+  });
+
+  it('Escape in the box acts as Cancel', async () => {
+    const h = await mount(30, 2);
+    choose(h, '7');
+    await flush();
+    const view = h.doc.defaultView as unknown as typeof globalThis;
+    confirmBox(h)?.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flush();
+    expect(confirmBox(h)?.hidden).toBe(true);
+    expect(h.select.value).toBe('30');
+    expect(h.doc.activeElement).toBe(h.select);
+    expect(sets(h)).toEqual([]);
   });
 });
