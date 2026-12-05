@@ -88,7 +88,7 @@ test.describe('F67 — heavy agent reads stay off the page main thread', () => {
         w.__f67.stop = true;
         return w.__f67;
       });
-      const worstGap = Math.max(...probes.gaps);
+      const worstGap = probes.gaps.reduce((max, ms) => Math.max(max, ms), 0);
       console.log(
         `[f67] read_page x3 on 20k elements: ${elapsed} ms wall; worst main-thread gap ${worstGap} ms over ${probes.gaps.length} beats; long tasks ${JSON.stringify(probes.longTasks)}`
       );
