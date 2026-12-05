@@ -3,6 +3,7 @@ import {
   ConfigStore,
   computeModelCatalogCacheKey,
   LOCAL_KEYS,
+  MAX_ROLES_SYNC_ITEM_BYTES,
   MAX_SYNC_ITEM_BYTES,
   MODEL_CATALOG_TTL_MS,
   SYNC_DEBOUNCE_MS,
@@ -149,12 +150,15 @@ describe('ConfigStore (sync / local / session)', () => {
     });
     expect(harness.sync.setCalls).toBe(0);
 
-    // Oversized ASCII payload in roles (30 long favorite model IDs > 2048 bytes).
+    // Oversized roles item: 30 long favorite model IDs plus CJK role instructions > the 8192-byte roles quota.
     const bigFavorites = Array.from({ length: 30 }, (_, i) => ({
       providerId: 'openrouter' as const,
       modelId: `organization-name/very-long-model-identifier-number-${i}-${'x'.repeat(40)}`
     }));
-    await expect(store.updateRoles({ favorites: bigFavorites })).rejects.toThrow(SyncQuotaExceededError);
+    const cjkInstructions = { agent: '中'.repeat(1000), summary: '中'.repeat(1000) };
+    await expect(store.updateRoles({ favorites: bigFavorites, instructions: cjkInstructions })).rejects.toSatisfy(
+      err => err instanceof SyncQuotaExceededError && err.key === SYNC_KEYS.ROLES && err.byteLength > MAX_ROLES_SYNC_ITEM_BYTES
+    );
     expect(harness.sync.setCalls).toBe(0);
   });
 
@@ -1074,7 +1078,8 @@ describe('ConfigStore (sync / local / session)', () => {
           summary: { providerId: 'openrouter', modelId: 'moonshotai/kimi-k2' },
           scripts: null,
           favorites: hugeFavorites,
-          customModels: {}
+          customModels: {},
+          instructions: { agent: '中'.repeat(1000), summary: '中'.repeat(1000) }
         },
         [SYNC_KEYS.SAFETY]: {
           ...(await store.loadConfig()).safety,
