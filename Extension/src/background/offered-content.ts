@@ -53,10 +53,14 @@ export class OfferedContent {
     }
   }
 
-  /** Exact URL, or the same origin and path when the agent's URL adds no query or fragment. */
+  /**
+   * Exact URL, or the same origin and path when the agent's URL adds no query or fragment. The agent's http URL also
+   * matches an offered https one (Chrome upgrades HSTS sites such as reddit.com); nothing else may differ.
+   */
   isOfferedUrl(raw: string): boolean {
     try {
-      return this.urls.has(new URL(raw).href);
+      const href = new URL(raw).href;
+      return this.urls.has(href) || (href.startsWith('http://') && this.urls.has(`https://${href.slice('http://'.length)}`));
     } catch {
       return false;
     }

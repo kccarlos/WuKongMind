@@ -271,6 +271,12 @@ export const en = {
   'sidepanel.history.tabSaved': 'Saved answers',
   'sidepanel.history.tabTasks': 'Tasks',
   'sidepanel.history.statusSaved': 'Saved',
+  'sidepanel.card.keep': 'Keep conversation',
+  'sidepanel.history.kept': 'Kept',
+  'sidepanel.history.keep': 'Keep',
+  'sidepanel.history.unkeptExpired': 'No longer kept. It is older than {days} days, so History cleanup will remove it.',
+  'sidepanel.history.unkeptExpiredOpen':
+    'No longer kept. It is older than {days} days, so History cleanup will remove it after you close it.',
   'sidepanel.history.statusMessages': '{count} messages',
   'sidepanel.history.thisSite': 'This site',
   'sidepanel.history.tabFollowing': 'Following',

@@ -48,6 +48,7 @@ export type MessageAction =
   | 'listConversations'
   | 'getConversation'
   | 'deleteConversation'
+  | 'setConversationKept'
   | 'markConversationOpen'
   | 'getHistoryRetention'
   | 'previewHistoryRetention'
@@ -193,8 +194,12 @@ export type ReactionReceipt = {
 /** A result means the events were sent; `url` is the page URL after them. */
 export type PageActionResult = { url: string };
 
-/** changedDuringClick when the element's description differed right after the events. */
-export type ClickResult = PageActionResult & ReactionReceipt & { changedDuringClick?: boolean };
+/**
+ * changedDuringClick when the element's description differed right after the events. control: the checkbox or radio a
+ * label click reached (its label text and name attribute are page text).
+ */
+export type ClickResult = PageActionResult &
+  ReactionReceipt & { changedDuringClick?: boolean; control?: { type: string; label: string; name: string } };
 
 export interface TypeRequest extends Omit<ClickRequest, 'expect'> {
   text?: unknown;

@@ -74,6 +74,25 @@ describe('TaskContentSources', () => {
     expect(sources.hasReadBeyond({ tabId: 1, url: 'https://evil.test/' })).toBe(true);
   });
 
+  it('treats http and https of one registrable domain as one site (an HSTS-upgraded tab), other domains as beyond', () => {
+    const sources = new TaskContentSources();
+    // The model read the thread by its http URL while Chrome upgraded the tab to https (reddit.com is HSTS-preloaded).
+    sources.record(
+      'read_topic',
+      { url: 'http://www.reddit.com:39223/r/testing/comments/1abc2de/' },
+      { touchedUrls: ['http://www.reddit.com:39223/r/testing/comments/1abc2de/mock/'] },
+      { tabId: 1, pageUrl: 'https://www.reddit.com:39223/r/testing/comments/1abc2de/mock/' }
+    );
+    expect(sources.hasReadBeyond({ tabId: 1, url: 'https://www.reddit.com:39223/r/testing/comments/1abc2de/mock/' })).toBe(false);
+    expect(sources.hasReadBeyond({ tabId: 1, url: 'https://news.ycombinator.com/item?id=1' })).toBe(true);
+    // Only that direction: data read over TLS is not written to a plaintext page of the same domain unasked.
+    const tls = new TaskContentSources();
+    tls.record('read_page', {}, { touchedUrls: ['https://a.example/x'] }, { tabId: 1, pageUrl: 'https://a.example/x' });
+    expect(tls.hasReadBeyond({ tabId: 1, url: 'http://a.example/y' })).toBe(true);
+    sources.record('http_request', {}, { touchedUrls: ['http://evil.test/'] }, { tabId: 1, pageUrl: 'https://www.reddit.com/' });
+    expect(sources.hasReadBeyond({ tabId: 1, url: 'https://www.reddit.com/' })).toBe(true);
+  });
+
   it('counts http_request and wukong.fetch targets as other-site reads, and same-site fetches as harmless', () => {
     const sources = new TaskContentSources();
     sources.record('http_request', {}, { touchedUrls: ['https://api.example.com/v1'] }, { tabId: 1, pageUrl: 'https://example.com/' });
