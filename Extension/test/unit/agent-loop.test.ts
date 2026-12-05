@@ -415,7 +415,8 @@ describe('agent-loop.ts, ToolRegistry extensibility, PageFeedback, pruning, conf
       }
     ];
 
-    const pruned = pruneAgentHistory(history);
+    // Equal high and low water marks prune per result (keep newest 3 / 2); the batched defaults are in agent-loop-prompt-cache.test.ts.
+    const pruned = pruneAgentHistory(history, { keptFileReads: { high: 3, low: 3 }, keptImageResults: { high: 2, low: 2 } });
     const toolParts = Array.isArray(pruned[2]?.content) ? pruned[2].content : [];
 
     // Oldest file_read (f1) omitted; newest 3 (f2, f3, f4) kept whole.

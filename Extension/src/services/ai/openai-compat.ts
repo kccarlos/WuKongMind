@@ -244,6 +244,47 @@ function convertMessagesForOpenAI(systemPrompt: string, messages: readonly AIMes
   return out;
 }
 
+const CACHE_MARKER = Object.freeze({ type: 'ephemeral' });
+
+// OpenRouter passes Anthropic prompt caching through only with explicit cache_control on content parts.
+export function isOpenRouterAnthropicModel(modelId: string): boolean {
+  return /^~?anthropic\//i.test(modelId.trim());
+}
+
+function markedParts(content: unknown): Record<string, unknown>[] | undefined {
+  if (typeof content === 'string') {
+    return content.length > 0 ? [{ type: 'text', text: content, cache_control: CACHE_MARKER }] : undefined;
+  }
+  if (Array.isArray(content) && content.length > 0) {
+    const parts = content as Record<string, unknown>[];
+    return [...parts.slice(0, -1), { ...parts[parts.length - 1], cache_control: CACHE_MARKER }];
+  }
+  return undefined;
+}
+
+/**
+ * Two breakpoints, as on the direct Anthropic path: the system prompt (Anthropic renders tools before it, so tools and
+ * system are cached together) and the last block of the newest message (the whole history). Earlier messages keep
+ * their plain form, so the next request's prefix is byte-identical up to the previous breakpoint.
+ */
+function addOpenRouterCacheMarkers(messages: Record<string, unknown>[]): void {
+  const first = messages[0];
+  if (first?.role === 'system') {
+    const parts = markedParts(first.content);
+    if (parts) {
+      messages[0] = { ...first, content: parts };
+    }
+  }
+  const lastIndex = messages.length - 1;
+  const last = messages[lastIndex];
+  if (lastIndex > 0 && last) {
+    const parts = markedParts(last.content);
+    if (parts) {
+      messages[lastIndex] = { ...last, content: parts };
+    }
+  }
+}
+
 type ResponseFormatMode = 'json_schema' | 'json_object' | 'none';
 
 export interface OpenAIRequestBuildFlags {
@@ -271,6 +312,10 @@ export function buildOpenAICompatRequestBody(
 
   if (flags.includeStreamOptions) {
     body.stream_options = { include_usage: true };
+  }
+
+  if (providerId === 'openrouter' && isOpenRouterAnthropicModel(request.modelId)) {
+    addOpenRouterCacheMarkers(body.messages as Record<string, unknown>[]);
   }
 
   if (request.temperature !== undefined && !isReasoningOrFixedTempModel(request.modelId)) {
@@ -354,10 +399,14 @@ function extractOpenAIUsage(chunk: Record<string, unknown>): AgentTokenUsage | u
         ? rawUsage.prompt_cache_hit_tokens
         : undefined;
 
+  // OpenRouter reports Anthropic cache writes next to cached (read) tokens.
+  const cacheWrite = promptDetails && typeof promptDetails.cache_write_tokens === 'number' ? promptDetails.cache_write_tokens : undefined;
+
   return {
     inputTokens: Number(rawUsage.prompt_tokens ?? 0),
     outputTokens: Number(rawUsage.completion_tokens ?? 0),
-    ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {})
+    ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {})
   };
 }
 

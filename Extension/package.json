@@ -21,7 +21,9 @@
     "bench:replay": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts replay",
     "bench:live": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts live",
     "bench:agent": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts agent",
-    "bench:compare": "node --disable-warning=ExperimentalWarning test/bench/cli.ts compare"
+    "bench:compare": "node --disable-warning=ExperimentalWarning test/bench/cli.ts compare",
+    "bench:perf": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts run",
+    "bench:perf:compare": "node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts compare"
   },
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.21.0",
