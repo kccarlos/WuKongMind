@@ -563,6 +563,11 @@ function toStoredScriptRecord(record: UserScriptRecord, rpcNonce: string, nowMs:
   return row;
 }
 
+/** What the SPA observer's matches depend on for one script. */
+function spaObserverInput(record: UserScriptRecord): string {
+  return `${record.enabled ? 1 : 0}\n${record.matchRules.join('\n')}`;
+}
+
 function fromStoredScriptRecord(raw: StoreRecordMap['scripts']): { record: UserScriptRecord; rpcNonce: string } {
   const row = raw as unknown as Record<string, unknown>;
   const rawUpdated = row.updatedAt;
@@ -792,6 +797,9 @@ export class ScriptManager {
   private scriptEntriesGeneration = 0;
   private scriptsEnabledCache: { epoch: number; enabled: boolean } | null = null;
   private spaObserverMatchesKey: string | null = null;
+  // Each script's enabled flag and rules as of the last observer sync: writes that change neither (errors, counters,
+  // code) skip the sync. Null until a sync has read the store.
+  private spaObserverInputs: Map<string, string> | null = null;
   private spaObserverSyncTail: Promise<void> = Promise.resolve();
   private hadMenuCommands = false;
 
@@ -1784,6 +1792,11 @@ export class ScriptManager {
 
   private async putScriptRecord(record: StoreRecordMap['scripts']): Promise<void> {
     await this.db.putRecord('scripts', record);
+    const { record: written } = fromStoredScriptRecord(record);
+    if (this.spaObserverInputs?.get(written.id) === spaObserverInput(written)) {
+      this.invalidateScriptCache();
+      return;
+    }
     await this.handleScriptsChanged();
   }
 
@@ -1793,9 +1806,14 @@ export class ScriptManager {
   }
 
   private async handleScriptsChanged(): Promise<void> {
+    this.invalidateScriptCache();
+    await this.syncSpaObserverContentScript();
+  }
+
+  /** Drops the in-memory script list; call before writing the scripts store outside this manager (backup import). */
+  invalidateScriptCache(): void {
     this.scriptEntriesCache = null;
     this.scriptEntriesGeneration += 1;
-    await this.syncSpaObserverContentScript();
   }
 
   private async loadScriptEntries(): Promise<Array<{ record: UserScriptRecord; rpcNonce: string }>> {
@@ -1835,20 +1853,30 @@ export class ScriptManager {
       try {
         const enabled = enabledOverride ?? (await this.loadBrowserScriptsEnabled());
         const origins = new Set<string>();
+        let everySite = false;
+        let inputs: Map<string, string> | null = null;
         if (enabled) {
+          inputs = new Map();
           for (const { record } of await this.loadScriptEntries()) {
+            inputs.set(record.id, spaObserverInput(record));
             if (!record.enabled) {
               continue;
             }
-            for (const pattern of toChromeMatchPatterns(record.matchRules).matches) {
-              const origin = /^(\*|https?):\/\/[^/]+/.exec(pattern)?.[0];
-              if (origin) {
-                origins.add(`${origin}/*`);
+            for (const rule of record.matchRules) {
+              const compiled = toChromeMatchPatterns([rule]).matches;
+              // A legacy @include glob or regex has no Chrome pattern, yet matchesUrlRules still runs it on route changes.
+              everySite ||= compiled.length === 0;
+              for (const pattern of compiled) {
+                const origin = /^(\*|https?):\/\/[^/]+/.exec(pattern)?.[0];
+                if (origin) {
+                  origins.add(`${origin}/*`);
+                }
               }
             }
           }
         }
-        const matches = [...origins].sort();
+        this.spaObserverInputs = inputs;
+        const matches = everySite ? ['http://*/*', 'https://*/*'] : [...origins].sort();
         const key = matches.join(' ');
         if (key === this.spaObserverMatchesKey) {
           return;
@@ -1871,8 +1899,10 @@ export class ScriptManager {
         }
         this.spaObserverMatchesKey = key;
       } catch {
-        // Ignore missing host permissions or duplicate registration races; the next sync tries again.
+        // Missing host permissions or a duplicate-registration race: forget what is registered so the next sync
+        // (any script write, restore or kill-switch change) compares against nothing and registers again.
         this.spaObserverMatchesKey = null;
+        this.spaObserverInputs = null;
       }
     };
     this.spaObserverSyncTail = this.spaObserverSyncTail.then(run, run);
@@ -1917,8 +1947,7 @@ export class ScriptManager {
   async syncAllRegisteredScripts(): Promise<{ restored: number; available: boolean }> {
     const config = await this.configStore.loadConfig();
     // Restores and imports may have changed the store behind this manager, and Chrome may have lost the observer.
-    this.scriptEntriesCache = null;
-    this.scriptEntriesGeneration += 1;
+    this.invalidateScriptCache();
     this.spaObserverMatchesKey = null;
     await this.syncSpaObserverContentScript(config.safety.browserScriptsEnabled);
 

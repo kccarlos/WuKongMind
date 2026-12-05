@@ -38,10 +38,12 @@ const mount = async (scripts: unknown[] = []) => {
   win.document.write(HTML);
   const doc = win.document as unknown as Document;
   const sent: string[] = [];
+  const payloads: Array<{ action: string; payload?: Record<string, unknown> }> = [];
   let activeTab = { id: 1, url: 'https://one.example/', title: 'One' };
   let onActivated: (() => void) | undefined;
   let onUpdated: ((tabId: number, info: { status?: string; title?: string }) => void) | undefined;
   let selectionWords = 0;
+  let selectionDelay = 0;
   let broadcast: ((msg: unknown) => void) | undefined;
   const chromeMock: SidePanelChromeApiLike = {
     runtime: {
@@ -49,6 +51,7 @@ const mount = async (scripts: unknown[] = []) => {
       sendMessage: vi.fn(async (msg: unknown) => {
         const { action } = msg as { action: string };
         sent.push(action);
+        payloads.push(msg as { action: string; payload?: Record<string, unknown> });
         switch (action) {
           case 'getConfig':
             return { success: true, data: config };
@@ -70,8 +73,11 @@ const mount = async (scripts: unknown[] = []) => {
             return { success: true, data: { commands: [] } };
           case 'checkUserScripts':
             return { success: true, data: { available: true } };
-          case 'getPageSelection':
-            return { success: true, data: { words: selectionWords } };
+          case 'getPageSelection': {
+            const words = selectionWords;
+            if (selectionDelay > 0) await new Promise(r => setTimeout(r, selectionDelay));
+            return { success: true, data: { words } };
+          }
           default:
             return { success: true, data: {} };
         }
@@ -108,6 +114,7 @@ const mount = async (scripts: unknown[] = []) => {
   return {
     doc,
     sent,
+    payloads,
     switchTo: (id: number) => {
       activeTab = { id, url: `https://tab${id}.example/`, title: `Tab ${id}` };
       onActivated?.();
@@ -115,6 +122,9 @@ const mount = async (scripts: unknown[] = []) => {
     update: (tabId: number, info: { status?: string; title?: string }) => onUpdated?.(tabId, info),
     setSelectionWords: (n: number) => {
       selectionWords = n;
+    },
+    setSelectionDelay: (ms: number) => {
+      selectionDelay = ms;
     },
     broadcast: (msg: unknown) => broadcast?.(msg)
   };
@@ -171,5 +181,44 @@ describe('side panel page refresh', () => {
     input.focus();
     const seal = env.doc.querySelector('[data-testid="composer-scope-seal"]');
     await vi.waitFor(() => expect(seal?.textContent).toMatch(/Selection \(6 words\)/));
+  });
+
+  it('never sends the previous tab’s selection: the seal resets at once on a tab switch or a reload', async () => {
+    const env = await mount();
+    const input = env.doc.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]') as HTMLTextAreaElement;
+    const seal = env.doc.querySelector('[data-testid="composer-scope-seal"]');
+    env.setSelectionWords(6);
+    input.focus();
+    await vi.waitFor(() => expect(seal?.textContent).toMatch(/Selection \(6 words\)/));
+
+    // Switch, then send before the debounced refresh: no selection scope.
+    env.setSelectionWords(0);
+    env.switchTo(2);
+    expect(seal?.textContent).not.toMatch(/Selection/);
+    input.value = 'Explain this';
+    (env.doc.querySelector('[data-testid="composer-send"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(env.payloads.some(m => m.action === 'startTask')).toBe(true));
+    expect(env.payloads.find(m => m.action === 'startTask')?.payload?.scope).toBeUndefined();
+    await new Promise(r => setTimeout(r, 400));
+
+    // A reload of the same URL clears the page's selection too.
+    env.setSelectionWords(4);
+    input.blur();
+    input.focus();
+    await vi.waitFor(() => expect(seal?.textContent).toMatch(/Selection \(4 words\)/));
+    env.update(2, { status: 'complete' });
+    expect(seal?.textContent).not.toMatch(/Selection/);
+  });
+
+  it('drops a selection answer that lands after the tab changed', async () => {
+    const env = await mount();
+    const input = env.doc.querySelector<HTMLTextAreaElement>('[data-testid="composer-input"]') as HTMLTextAreaElement;
+    const seal = env.doc.querySelector('[data-testid="composer-scope-seal"]');
+    env.setSelectionWords(5);
+    env.setSelectionDelay(50);
+    input.focus();
+    env.switchTo(3);
+    await new Promise(r => setTimeout(r, 120));
+    expect(seal?.textContent).not.toMatch(/Selection \(5 words\)/);
   });
 });

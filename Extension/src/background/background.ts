@@ -1238,6 +1238,8 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const payload = isPlainRecord(request.payload) ? request.payload : {};
       const raw = Object.hasOwn(payload, 'payload') ? payload.payload : request.payload;
       const options = isPlainRecord(payload.options) ? (payload.options as ImportBackupOptions) : undefined;
+      // The import writes the scripts store directly; restoreRegisteredScripts below re-reads it and re-syncs the observer.
+      m4Handle.scriptManager.invalidateScriptCache();
       const result = await importBackup({ configStore, db, extensionVersion: manifestVersion, now }, raw, options);
       await refreshCachedSecrets();
       await syncDnr();

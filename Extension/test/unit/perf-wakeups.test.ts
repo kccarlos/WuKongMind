@@ -258,4 +258,40 @@ describe('SPA route observer only on sites with scripts', () => {
     expect((await nav('https://forum.example/t/3')).executedScriptIds).toEqual([]);
     expect(userScripts.executed.length).toBe(executedBefore);
   });
+
+  it('falls back to every http(s) site when a stored script has @include globs or regexes Chrome patterns cannot express', async () => {
+    const { manager, scripting, db } = await makeManager();
+    await manager.saveScript({ name: 'Forum', matchRules: ['https://forum.example/*'], js: 'void 0;', enabled: true });
+    expect(observer(scripting)?.matches).toEqual(['https://forum.example/*']);
+    // The editor only accepts match patterns; looser @include rules arrive with older records and backup imports
+    // (restored through syncAllRegisteredScripts). Next to a valid pattern the script stays registered, and route
+    // changes still run it on the glob's or regex's URLs through matchesUrlRules.
+    const legacy = await manager.saveScript({ name: 'Legacy', matchRules: ['https://legacy.example/*'], js: 'void 0;', enabled: true });
+    const storeWithRules = async (matchRules: string[]) => {
+      const row = await db.getRecord('scripts', legacy.id);
+      await db.putRecord('scripts', { ...row, matchRules } as NonNullable<typeof row>);
+      await manager.syncAllRegisteredScripts();
+    };
+    const everySite = ['http://*/*', 'https://*/*'];
+
+    await storeWithRules(['https://legacy.example/*', '*example.com/app*']);
+    expect([...(observer(scripting)?.matches ?? [])].sort()).toEqual(everySite);
+    await storeWithRules(['https://legacy.example/*']);
+    expect([...(observer(scripting)?.matches ?? [])].sort()).toEqual(['https://forum.example/*', 'https://legacy.example/*']);
+    await storeWithRules(['https://legacy.example/*', '/^https:\\/\\/app\\.example\\.org\\//']);
+    expect([...(observer(scripting)?.matches ?? [])].sort()).toEqual(everySite);
+  });
+
+  it('skips the observer sync when a write leaves the enabled flag and rules alone', async () => {
+    const { manager, scripting, db } = await makeManager();
+    const saved = await manager.saveScript({ name: 'Forum', matchRules: ['https://forum.example/*'], js: 'void 0;', enabled: true });
+    const reads = vi.spyOn(db, 'getAllRecords');
+    const lookups = scripting.api.getRegisteredContentScripts.mock.calls.length;
+    await manager.updateScript(saved.id, { name: 'Forum renamed' });
+    // Same enabled flag and rules: neither a store read nor a Chrome call.
+    expect(reads.mock.calls.filter(([store]) => store === 'scripts')).toHaveLength(0);
+    expect(scripting.api.getRegisteredContentScripts.mock.calls.length).toBe(lookups);
+    await manager.updateScript(saved.id, { matchRules: ['https://forum.example/*', 'https://two.example/*'] });
+    expect([...(observer(scripting)?.matches ?? [])].sort()).toEqual(['https://forum.example/*', 'https://two.example/*']);
+  });
 });
