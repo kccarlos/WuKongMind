@@ -266,6 +266,111 @@ describe('read_page in batches', () => {
       await read;
     }, 60_000);
 
+    // Runs `change` once, in a pause right after the snapshot's text walk styles the middle section.
+    const changeMidWalk = (change: () => void): (() => void) => {
+      const middle = document.body.children[Math.floor(document.body.children.length / 2)];
+      let done = false;
+      const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+        if (el === middle && !done) {
+          done = true;
+          setTimeout(change, 0);
+        }
+        return nativeStyle(el, pseudo);
+      });
+      return () => spy.mockRestore();
+    };
+    const expectUntorn = async (change: () => void): Promise<void> => {
+      const restore = changeMidWalk(change);
+      try {
+        const response = await snapshotNow();
+        expect(response).toEqual({ success: true, data: bridge.capturePageStateSnapshot(document) });
+      } finally {
+        restore();
+      }
+    };
+
+    it('sees a swap inside an open shadow root the walk already read', async () => {
+      resetDom();
+      const host = document.querySelector('.host') as HTMLElement;
+      host.shadowRoot?.append(document.createTextNode(` ${'shadow words '.repeat(400)}`));
+      const before = bridge.getSnapshotStats();
+      await expectUntorn(() => host.shadowRoot?.replaceChildren(document.createTextNode('swapped')));
+      expect(bridge.getSnapshotStats().torn).toBeGreaterThan(before.torn);
+    }, 60_000);
+
+    it('sees an already-read section hidden by the hidden attribute or a class', async () => {
+      resetDom();
+      const style = document.createElement('style');
+      style.textContent = '.gone { display: none; }';
+      document.head.append(style);
+      const first = document.body.children[1] as HTMLElement;
+      first.append(document.createTextNode(` ${'tab words '.repeat(500)}`));
+      await expectUntorn(() => first.setAttribute('hidden', ''));
+      first.removeAttribute('hidden');
+      await expectUntorn(() => first.classList.add('gone'));
+    }, 60_000);
+
+    it('disconnects its observer when a torn walk is abandoned', async () => {
+      resetDom();
+      const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+      const before = bridge.getSnapshotStats();
+      try {
+        await expectUntorn(() => (document.body.children[1] as HTMLElement).remove());
+        const after = bridge.getSnapshotStats();
+        expect(after.torn).toBeGreaterThan(before.torn);
+        // One observer per batched try, each disconnected: the torn one and the one that finished.
+        expect(disconnect.mock.calls.length).toBeGreaterThanOrEqual(after.batched - before.batched);
+      } finally {
+        disconnect.mockRestore();
+      }
+    }, 60_000);
+
+    it('does not tear for changes outside what the walk has read, such as an overlay on <html>', async () => {
+      resetDom();
+      const before = bridge.getSnapshotStats();
+      await expectUntorn(() => {
+        const overlay = document.createElement('div');
+        document.documentElement.append(overlay);
+        (document.body.lastElementChild as HTMLElement).setAttribute('class', 'later');
+      });
+      const after = bridge.getSnapshotStats();
+      expect(after.torn).toBe(before.torn);
+      expect(after.fallback).toBe(before.fallback);
+    }, 60_000);
+
+    for (const periodMs of [0, 100]) {
+      it(`measures how often a page whose ticker changes every ${periodMs} ms falls back to one task`, async () => {
+        resetDom();
+        const ticker = document.createElement('p');
+        ticker.textContent = 'tick 0';
+        document.body.prepend(ticker);
+        let n = 0;
+        let running = true;
+        const tick = (): void => {
+          if (!running) return;
+          n += 1;
+          ticker.textContent = `tick ${n}`;
+          setTimeout(tick, periodMs);
+        };
+        setTimeout(tick, periodMs);
+        const before = bridge.getSnapshotStats();
+        const runs = 3;
+        try {
+          for (let i = 0; i < runs; i += 1) {
+            const response = await snapshotNow();
+            // Compared in the task the capture finished in, before the ticker can move again.
+            expect(response).toEqual({ success: true, data: bridge.capturePageStateSnapshot(document) });
+          }
+        } finally {
+          running = false;
+        }
+        const after = bridge.getSnapshotStats();
+        const fallbacks = after.fallback - before.fallback;
+        console.info(`[snapshot churn ${periodMs} ms] ${runs} snapshots: ${after.torn - before.torn} torn tries, ${fallbacks} fallbacks`);
+        expect(fallbacks).toBeLessThanOrEqual(runs);
+      }, 60_000);
+    }
+
     it('guards the snapshot inside a batched read_page the same way', async () => {
       resetDom();
       const restore = swapOnce();
