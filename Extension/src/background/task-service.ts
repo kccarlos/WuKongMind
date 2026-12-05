@@ -11,7 +11,12 @@ import type { BuildTaskExportOptions, TaskExportAppInfo, TaskExportArtifact, Tas
 import { buildTaskExport, TaskExportError } from '@/services/export/task-export';
 import type { SiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
-import { countExpiredConversations, pruneConversations, putConversationKeepingFlag } from '@/services/storage/conversation-retention';
+import {
+  countExpiredConversations,
+  pruneConversations,
+  putConversationKeepingFlag,
+  setConversationKept
+} from '@/services/storage/conversation-retention';
 import { getDefaultDatabase, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
@@ -2415,6 +2420,11 @@ export class TaskService {
   async deleteConversation(conversationId: string): Promise<void> {
     await this.initialize();
     await this.db.deleteRecord('conversations', conversationId);
+  }
+
+  async setConversationKept(conversationId: string, kept: boolean): Promise<boolean> {
+    await this.initialize();
+    return setConversationKept(this.db, conversationId, kept);
   }
 
   /** History retention: drops old conversations, never kept ones, `openIds`, or those with work queued or running. */

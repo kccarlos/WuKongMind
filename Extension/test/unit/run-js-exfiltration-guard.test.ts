@@ -85,6 +85,10 @@ describe('TaskContentSources', () => {
     );
     expect(sources.hasReadBeyond({ tabId: 1, url: 'https://www.reddit.com:39223/r/testing/comments/1abc2de/mock/' })).toBe(false);
     expect(sources.hasReadBeyond({ tabId: 1, url: 'https://news.ycombinator.com/item?id=1' })).toBe(true);
+    // Only that direction: data read over TLS is not written to a plaintext page of the same domain unasked.
+    const tls = new TaskContentSources();
+    tls.record('read_page', {}, { touchedUrls: ['https://a.example/x'] }, { tabId: 1, pageUrl: 'https://a.example/x' });
+    expect(tls.hasReadBeyond({ tabId: 1, url: 'http://a.example/y' })).toBe(true);
     sources.record('http_request', {}, { touchedUrls: ['http://evil.test/'] }, { tabId: 1, pageUrl: 'https://www.reddit.com/' });
     expect(sources.hasReadBeyond({ tabId: 1, url: 'https://www.reddit.com/' })).toBe(true);
   });

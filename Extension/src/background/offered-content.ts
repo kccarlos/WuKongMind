@@ -22,10 +22,6 @@ const TEXT_SOURCES = new Set(['read_page', 'navigate', 'search_forum', 'search_c
 const PROMPT = '*';
 const MIN_TOKEN_LENGTH = 3;
 
-function withoutScheme(url: string): string {
-  return url.replace(/^https?:\/\//i, '//');
-}
-
 export class OfferedContent {
   private readonly urls = new Set<string>();
   private readonly texts: Array<{ readonly site: string; readonly text: string }> = [];
@@ -58,12 +54,13 @@ export class OfferedContent {
   }
 
   /**
-   * Exact URL, or the same origin and path when the agent's URL adds no query or fragment. http and https count as one
-   * (Chrome upgrades HSTS sites such as reddit.com while the agent may name the http URL); nothing else may differ.
+   * Exact URL, or the same origin and path when the agent's URL adds no query or fragment. The agent's http URL also
+   * matches an offered https one (Chrome upgrades HSTS sites such as reddit.com); nothing else may differ.
    */
   isOfferedUrl(raw: string): boolean {
     try {
-      return this.urls.has(withoutScheme(new URL(raw).href));
+      const href = new URL(raw).href;
+      return this.urls.has(href) || (href.startsWith('http://') && this.urls.has(`https://${href.slice('http://'.length)}`));
     } catch {
       return false;
     }
@@ -83,8 +80,8 @@ export class OfferedContent {
   private offerUrls(texts: readonly string[]): void {
     for (const url of texts.flatMap(extractUrls)) {
       if (url) {
-        this.urls.add(withoutScheme(url));
-        this.urls.add(withoutScheme(url.replace(/[?#].*$/, '')));
+        this.urls.add(url);
+        this.urls.add(url.replace(/[?#].*$/, ''));
       }
     }
   }

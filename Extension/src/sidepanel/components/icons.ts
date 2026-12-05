@@ -28,7 +28,8 @@ export type IconName =
   | 'export'
   | 'chevron'
   | 'external'
-  | 'crosshair';
+  | 'crosshair'
+  | 'bookmark';
 
 interface PathSpec {
   readonly d: string;
@@ -77,7 +78,8 @@ const ICON_PATHS: Readonly<Record<IconName, readonly PathSpec[]>> = {
   wrench: [{ d: 'M14.7 6.3a4 4 0 0 0-5.2 5.2L4.8 16.2a1.8 1.8 0 0 0 2.5 2.5l4.7-4.7a4 4 0 0 0 5.2-5.2l-2.3 2.3-2.5-2.5 2.3-2.3Z' }],
   code: [{ d: 'M8.5 8 4 12l4.5 4' }, { d: 'M15.5 8 20 12l-4.5 4' }, { d: 'M13.5 6.5 10.5 17.5' }],
   export: [{ d: 'M12 15V4.5' }, { d: 'M8 8.5 12 4.5l4 4' }, { d: 'M5 14.5v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4' }],
-  chevron: [{ d: 'M9 6l6 6-6 6' }]
+  chevron: [{ d: 'M9 6l6 6-6 6' }],
+  bookmark: [{ d: 'M7 4.5h10a.5.5 0 0 1 .5.5v14.5L12 16l-5.5 3.5V5a.5.5 0 0 1 .5-.5Z' }]
 };
 
 export function createIcon(name: IconName, doc: Document = document, size: number = 18): SVGSVGElement {
