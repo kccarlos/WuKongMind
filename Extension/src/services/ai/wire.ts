@@ -1,7 +1,7 @@
 // Redacted, size-bounded wire exchange capture for Developer Mode.
 
 import { redactAuditText, redactUrlQuerySecrets } from '@/shared/safety/audit';
-import { skipRedactedValue } from '@/shared/safety/redaction-marker';
+import { skipRedactedValue, URL_SECRET_QUERY_KEYS } from '@/shared/safety/redaction-marker';
 import { REDACTED_API_KEY_MARKER, redactSecrets } from '@/shared/tools/untrusted-content';
 import type { AIWireExchange, ProviderCredentials, ProviderId } from '@/shared/types';
 
@@ -70,10 +70,7 @@ export const EXTENDED_URL_SECRET_PARAM = new RegExp(
   'gi'
 );
 
-const ALL_URL_SECRET_PARAM = new RegExp(
-  String.raw`([?&#](?:key|api[_-]?key|apikey|access_token|refresh_token|id_token|token|auth|secret|password|passwd|x-api-key|x-goog-api-key|client_secret|session_token|oauth_token|jwt|sig|signature)=)${URL_VALUE_TAIL}`,
-  'gi'
-);
+const ALL_URL_SECRET_PARAM = new RegExp(String.raw`([?&#](?:${URL_SECRET_QUERY_KEYS})=)${URL_VALUE_TAIL}`, 'gi');
 
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 

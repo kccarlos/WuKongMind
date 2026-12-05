@@ -68,6 +68,18 @@ describe('message-router sanitizeErrorMessage', () => {
     expectLeakRedacted(redact, 'sent x-api-key: [REDACTED_API_KEY]key42', 'key42');
   });
 
+  it('redacts a token glued after several markers, and any residue after a marker', () => {
+    expectLeakRedacted(redact, 'sent Bearer [REDACTED][REDACTED]SECRET99', 'SECRET99');
+    expectLeakRedacted(redact, 'sent Bearer [REDACTED]ab', 'ab ');
+    expect(redact('sent Bearer [REDACTED]ab')).toBe('sent Bearer [REDACTED]');
+  });
+
+  it('redacts every shared URL secret key', () => {
+    for (const key of ['token', 'password', 'sig', 'signature', 'jwt', 'client_secret', 'refresh_token']) {
+      expectLeakRedacted(redact, `failed /a?${key}=abc123xyz here`, 'abc123xyz');
+    }
+  });
+
   it('leaves already-redacted values and ordinary text unchanged', () => {
     expectUnchangedAndIdempotent(redact, [
       ...QUERY_REDACTED('token'),
@@ -76,6 +88,8 @@ describe('message-router sanitizeErrorMessage', () => {
       'sent authorization: [REDACTED_API_KEY]',
       'sent Bearer [REDACTED] ok',
       'sent x-api-key: [REDACTED] ok',
+      'sent Bearer [REDACTED][REDACTED] ok',
+      ...QUERY_REDACTED('sig'),
       ...ORDINARY
     ]);
   });
@@ -94,6 +108,26 @@ describe('untrusted-content redactSecrets patterns', () => {
     expectLeakRedacted(redact, 'x-api-key: [REDACTED]key42', 'key42');
   });
 
+  it('redacts a token glued after several markers, and any residue after a marker', () => {
+    expectLeakRedacted(redact, 'Bearer [REDACTED][REDACTED]SECRET99', 'SECRET99');
+    expectLeakRedacted(redact, 'Bearer [REDACTED_API_KEY][cookie]SECRET99 ok', 'SECRET99');
+    expect(redact('Bearer [REDACTED]ab ok')).toBe('Bearer [REDACTED_API_KEY] ok');
+  });
+
+  it('accepts the `=` header forms', () => {
+    expectLeakRedacted(redact, 'authorization=Bearer tok12345', 'tok12345');
+    expectLeakRedacted(redact, 'authorization=tok12345', 'tok12345');
+    expectLeakRedacted(redact, 'x-api-key=key42abc', 'key42abc');
+    expectLeakRedacted(redact, 'x-goog-api-key = key42abc', 'key42abc');
+    expectLeakRedacted(redact, 'see /a?q=1&x-api-key: key42abc', 'key42abc');
+  });
+
+  it('redacts every shared URL secret key', () => {
+    for (const key of ['token', 'password', 'passwd', 'sig', 'signature', 'jwt', 'client_secret', 'session_token', 'oauth_token']) {
+      expectLeakRedacted(redact, `see /a?${key}=abc123xyz`, 'abc123xyz');
+    }
+  });
+
   it('leaves already-redacted values and ordinary text unchanged', () => {
     expectUnchangedAndIdempotent(redact, [
       ...QUERY_REDACTED('token'),
@@ -103,6 +137,13 @@ describe('untrusted-content redactSecrets patterns', () => {
       'Authorization: [REDACTED_API_KEY]',
       'Bearer [REDACTED_API_KEY] ok',
       'x-api-key: [REDACTED_API_KEY]',
+      'Bearer [REDACTED][REDACTED] ok',
+      'authorization=[REDACTED_API_KEY]',
+      'authorization=Bearer [REDACTED_API_KEY]',
+      'x-goog-api-key=[REDACTED_API_KEY]',
+      'see /a?x=1&x-goog-api-key=[REDACTED_API_KEY]&sig=[REDACTED_API_KEY]&ok=yes',
+      ...QUERY_REDACTED('sig'),
+      ...QUERY_REDACTED('password'),
       ...ORDINARY
     ]);
   });

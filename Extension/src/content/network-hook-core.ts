@@ -101,10 +101,10 @@ const EMBEDDED_URL_PATTERN = /(?:^|(?<=[\s"'(<[{,;:=]))(?:[a-z][a-z0-9+.-]*:|:)?
 const ANY_SCHEME_AUTHORITY_PATTERN = /(?:[a-z][a-z0-9+.-]*:|:)?\/\//i;
 const HASH_URL_AUTHORITY_PREFIX_PATTERN = /^(?:[a-z][a-z0-9+.-]*:|:)?\/\//i;
 // Scrubs Bearer tokens separated by spaces, '+', '%20', '%09', '%2b', or repeated percent-encoding ('%2520', etc.).
-// Skipped only for a whole marker, raw or percent-encoded; a raw marker glued to a token is consumed with it.
+// Skipped only for whole markers, raw or percent-encoded; raw markers glued to a token are consumed with it.
 const BEARER_TOKEN_CHAR = String.raw`(?:%(?!20|09|0[aAdD])[0-9A-Fa-f]{2}|[A-Za-z0-9._~+/=-])`;
 const ENCODED_BEARER_PATTERN = new RegExp(
-  String.raw`\b(Bearer(?:\s|\+|%(?:25)*20|%(?:25)*09|%(?:25)*2b)+)${skipRedactedValue(BEARER_TOKEN_CHAR, '', String.raw`(?:${WHOLE_REDACTION_MARKER}|%5BREDACTED(?:_API_KEY|_COOKIE)?%5D)`)}(?:${WHOLE_REDACTION_MARKER})?${BEARER_TOKEN_CHAR}{6,}`,
+  String.raw`\b(Bearer(?:\s|\+|%(?:25)*20|%(?:25)*09|%(?:25)*2b)+)${skipRedactedValue(BEARER_TOKEN_CHAR, '', String.raw`(?:${WHOLE_REDACTION_MARKER}|%5BREDACTED(?:_API_KEY|_COOKIE)?%5D)`)}(?:(?:${WHOLE_REDACTION_MARKER})+${BEARER_TOKEN_CHAR}+|${BEARER_TOKEN_CHAR}{6,})`,
   'gi'
 );
 

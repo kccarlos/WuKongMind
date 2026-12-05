@@ -29,7 +29,11 @@ describe('network-hook-core text patterns skip only a whole marker', () => {
       ['failed /a#session_id=[cookie]abc123', 'abc123'],
       ['sent Bearer%20%5BREDACTED%5Dabcdef123', 'abcdef123'],
       ['sent Bearer%20[REDACTED]abcdef123', 'abcdef123'],
-      ['via ftp://[REDACTED]pw42@b.test/', 'pw42']
+      ['via ftp://[REDACTED]pw42@b.test/', 'pw42'],
+      ['sent Bearer%20[REDACTED][REDACTED]SECRET99', 'SECRET99'],
+      ['sent Bearer+[REDACTED][REDACTED]SECRET99', 'SECRET99'],
+      ['sent Bearer%20%5BREDACTED%5D%5BREDACTED%5DSECRET99', 'SECRET99'],
+      ['sent Bearer%20[REDACTED]ab ok', 'ab ok']
     ];
     for (const [input, leak] of leaks) {
       const once = redactViaBridge(input);
@@ -46,6 +50,7 @@ describe('network-hook-core text patterns skip only a whole marker', () => {
       'failed /a#session_id=[REDACTED_COOKIE] now',
       'failed /a?session_id=[cookie] now',
       'sent Bearer%20%5BREDACTED%5D ok',
+      'sent Bearer%20%5BREDACTED%5D%5BREDACTED%5D ok',
       // A parsed URL with any userinfo is rebuilt as `[REDACTED]@`, so only that marker round-trips unchanged here.
       'via ftp://[REDACTED]@b.test/ now',
       'Price [REDACTED] list: a=1&b=2, mail user@example.com'
