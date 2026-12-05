@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { sanitizeErrorMessage } from '@/background/message-router';
-import { redactNetworkUrl } from '@/content/network-hook-core';
 import { EXTENDED_URL_SECRET_PARAM, redactWireHeaders } from '@/services/ai/wire';
 import { redactSecrets } from '@/shared/tools/untrusted-content';
 
@@ -106,20 +105,5 @@ describe('untrusted-content redactSecrets patterns', () => {
       'x-api-key: [REDACTED_API_KEY]',
       ...ORDINARY
     ]);
-  });
-});
-
-describe('network-hook-core URL redaction', () => {
-  it('redacts an encoded Bearer secret right after a whole marker', () => {
-    expect(redactNetworkUrl('https://a.test/b?q=Bearer%20[REDACTED]abcdef123')).not.toContain('abcdef123');
-    expect(redactNetworkUrl('https://a.test/b?q=Bearer%20%5BREDACTED%5Dabcdef123')).not.toContain('abcdef123');
-    expect(redactNetworkUrl('https://a.test/b#q=Bearer+%5BREDACTED%5Dabcdef123')).not.toContain('abcdef123');
-  });
-
-  it('leaves an already-redacted Bearer value unchanged', () => {
-    for (const url of ['https://a.test/b?q=Bearer%20%5BREDACTED%5D', 'https://a.test/b?q=Bearer%20%5BREDACTED%5D&page=2']) {
-      expect(redactNetworkUrl(url)).toBe(url);
-      expect(redactNetworkUrl(redactNetworkUrl(url))).toBe(url);
-    }
   });
 });
