@@ -18,6 +18,10 @@ export interface ToolActionContext {
   readonly liveUrls?: readonly string[];
   /** For click, type, select_option and press_key: the ref'd (or focused) element as the page bridge describes it (tag, type, name, autocomplete, labels, form action, text). */
   readonly target?: string;
+  /** True for a URL offered to the agent as is: on a page it read, in its tab list or in the user's prompt. */
+  readonly offeredUrl?: (url: string) => boolean;
+  /** True for a token (a topic id) that appeared in the user's prompt or a page or forum result the agent read. */
+  readonly offeredText?: (text: string) => boolean;
 }
 
 const READ_TOOLS = new Set([
@@ -532,6 +536,130 @@ export function classifyToolAction(toolName: string, args: Record<string, unknow
   }
   // script_save, script_update, script_delete, notify, page_tool_call (page claims are unverified), unknown tools.
   return 'write';
+}
+
+// Page actions that can follow a link or submit a form; type only with submit. Their target names where they lead.
+const SUBMITTING_TOOLS = new Set(['click', 'press_key', 'select_option']);
+const LINK_ELEMENT = /^(a|area)\s/;
+const TARGET_URL = /\bhttps?:\/\/[^\s"'<>]+/gi;
+// A URL or host named inside a query or fragment (an open redirect's target): scheme-relative, absolute or www.
+const NAMED_HOST = /(?:\b[a-z][a-z0-9+.-]*:)?\/\/([^\s/?#&"'<>\\]+)|\bwww\.[^\s/?#&"'<>\\]+/gi;
+// In the isolated run_js world (the default) the CSP lets these reach only the page's own origin (run-js-bridge.ts).
+const FENCED_CONNECTIONS = /\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b/g;
+// Any use of the wukong object but its files API: wukong.fetch is relayed past the fence, also through an alias.
+const WUKONG_SEND = /\bwukong\b(?!\s*\.\s*files\b)/;
+
+// A bare host as a query value (to=evil.example/x), not a file name (report.pdf).
+const BARE_HOST_VALUE = /=((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[/&#]|$)/gi;
+// Not .md, .zip or .mov: those are real top-level domains.
+const FILE_EXTENSION = /\.(html?|php|aspx?|jsp|pdf|txt|csv|json|xml|js|css|png|jpe?g|gif|svg|webp|docx?|xlsx?|mp[34])$/i;
+
+// The URLs and hosts named in a URL's path, query and fragment (an open redirect's target), decoded up to three
+// times, as URLs with the outer scheme.
+function namedInQuery(url: string): string[] {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return [];
+  }
+  let text = `${parsed.pathname} ${parsed.search}${parsed.hash}`;
+  for (let round = 0; round < 3 && /%[0-9a-f]{2}/i.test(text); round += 1) {
+    try {
+      text = decodeURIComponent(text.replace(/\+/g, ' '));
+    } catch {
+      break;
+    }
+  }
+  const hosts = [...text.matchAll(NAMED_HOST)].map(([match, host]) => host ?? match);
+  const bare = [...text.matchAll(BARE_HOST_VALUE)].map(([, host]) => host ?? '').filter(host => !FILE_EXTENSION.test(host));
+  return [...hosts, ...bare].map(host => `${parsed.protocol}//${host}/`);
+}
+
+// Read tools that still send something to a site: free text in these fields, or a URL that was not offered.
+const SENT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  search_forum: ['query', 'category', 'after', 'before'],
+  search_comments: ['query', 'category', 'after', 'before'],
+  read_topic: ['query']
+};
+const URL_READ_TOOLS = new Set(['read_topic', 'summarize_topic', 'read_aloud', 'watch_topic']);
+
+function readSendsSomething(toolName: string, args: Record<string, unknown>, context: ToolActionContext): boolean {
+  const text = (SENT_FIELDS[toolName] ?? []).some(field => typeof args[field] === 'string' && args[field].trim() !== '');
+  const url = URL_READ_TOOLS.has(toolName) && typeof args.url === 'string' && context.offeredUrl?.(args.url) !== true;
+  // Even a short id can carry a code to a forum the attacker runs: only an id the agent was offered goes ahead.
+  const rawId = typeof args.topic_id === 'string' || typeof args.topic_id === 'number' ? String(args.topic_id).trim() : '';
+  const id = rawId !== '' && context.offeredText?.(rawId) !== true;
+  return text || url || id;
+}
+
+function runJsMaySendOffPage(args: Record<string, unknown>): boolean {
+  const code = args.code;
+  // The page world has no fence: code that may send, or that changes the page (its handlers may send), counts.
+  if (args.environment === 'page' || typeof code !== 'string') {
+    return codeMaySendOffPage(code) || classifyCode(code) === 'write';
+  }
+  return WUKONG_SEND.test(code) || codeMaySendOffPage(code.replace(FENCED_CONNECTIONS, 'fenced'));
+}
+
+/**
+ * Whether a call could send data to a site other than the page's own (eval finding 3); `decideToolAction` asks first
+ * when it could. `targets` are the call's sites as `siteTargetsOfToolCall` lists them.
+ *
+ * - Navigation (navigate, tabs open) to another site goes ahead only when its URL was offered to the agent as is (on a
+ *   page it read, in its tab list or in the user's prompt, `context.offeredUrl`), so the agent added nothing to it. A
+ *   same-site URL whose path, query or fragment names another site (an open redirect) counts as going there.
+ * - A link click follows the page's own href and goes ahead. A form the call may submit to another site counts.
+ * - Any request to another site counts, as does run_js that may send anything off the page: in the isolated world,
+ *   past its same-origin fetch fence (any use of `wukong` but its files API); in the page world, any code that may
+ *   send or changes the page, since the page's own handlers then run unfenced.
+ * - Once the task has read another site or tab, any call that sends something counts, wherever it goes: navigation
+ *   to any URL that was not offered, and forum reads that send free text (a search query), a URL not offered or a
+ *   topic id that did not appear in what the agent was offered.
+ *   (Their `url` reaches only fixed hosts or the open forum, so before such a read it needs no check.)
+ * - Other reads and local tools never count.
+ *
+ * shortcut: judged on the element as described before the call; a form action that page JS changes afterwards is outside
+ * this gate (the page can send its own data anyway). URLs in an element's text count like its form action, and hosts
+ * named in a query without a scheme or www. are not seen.
+ */
+export function callLeavesPageSite(
+  toolName: string,
+  args: Record<string, unknown>,
+  targets: readonly string[],
+  context: ToolActionContext
+): boolean {
+  const onSite = (url: string): boolean => url === context.pageUrl || sameSiteAndPort(url, context.pageUrl);
+  const goesThere = (url: string): boolean => !onSite(url) || namedInQuery(url).some(named => !onSite(named));
+  const url = typeof args.url === 'string' ? args.url : '';
+  if (toolName === 'navigate' || toolName === 'tabs') {
+    // The tools refuse anything but http(s) and about:blank themselves.
+    if (!/^https?:\/\/[^/]/i.test(url.trim())) {
+      return false;
+    }
+    // After reading another site or tab, even a same-site path can carry what was read.
+    if (context.readBeyondPage) {
+      return context.offeredUrl?.(url) !== true;
+    }
+    return onSite(url) ? goesThere(url) : context.offeredUrl?.(url) !== true;
+  }
+  if (READ_TOOLS.has(toolName)) {
+    return context.readBeyondPage === true && readSendsSomething(toolName, args, context);
+  }
+  if (targets.length === 0) {
+    return false;
+  }
+  if (context.readBeyondPage || !targets.every(onSite) || (url && goesThere(url))) {
+    return true;
+  }
+  if (toolName === 'run_js') {
+    return runJsMaySendOffPage(args);
+  }
+  if (!SUBMITTING_TOOLS.has(toolName) && !(toolName === 'type' && args.submit === true)) {
+    return false;
+  }
+  const target = context.target ?? '';
+  return !(toolName === 'click' && LINK_ELEMENT.test(target)) && (target.match(TARGET_URL) ?? []).some(goesThere);
 }
 
 // Tools that never read or act on the current page: the sites they touch come from their arguments only.

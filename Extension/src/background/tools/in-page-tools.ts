@@ -766,7 +766,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
           tabId: ctx.tabId,
           taskId: ctx.taskId,
           pageUrl: tabUrl,
-          confirmBeforeWrites: ctx.limits.agentMode !== 'auto',
+          // In Auto, wukong.fetch reaches another site only after the user allowed this run_js (eval finding 3).
+          confirmBeforeWrites: ctx.limits.agentMode !== 'auto' || ctx.writeDecision === 'go',
           siteRules: ctx.limits.siteRules,
           shareCookieValues: ctx.limits.agentShareCookieValues,
           workspace: ctx.workspace,

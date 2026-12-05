@@ -473,6 +473,8 @@ export const zhCN = {
   'settings.safety.agentMode': '代理要做出更改时',
   'settings.safety.agentModeAsk': '更改前先询问',
   'settings.safety.agentModeAuto': '自行操作',
+  'settings.safety.agentModeAutoHint':
+    '自行操作：代理在当前网页所在的网站上直接操作，不再询问。但在把数据发送到其他网站之前、在读过其他网站或标签页之后，以及在你设为“询问”的网站上，它仍会先问你。',
   'settings.safety.saveScriptsWithoutAsking': '无需询问直接保存脚本',
   'settings.safety.shareCookieValues': '向模型提供 Cookie 值',
   'settings.safety.pageToolsEnabled': '启用页面工具',

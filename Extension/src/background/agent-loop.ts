@@ -58,6 +58,7 @@ import type {
   ToolNote,
   ToolResult
 } from '@/shared/types';
+import { OfferedContent } from './offered-content';
 import { extractUrls, parseNextSteps, SUGGEST_NEXT_TOOL_DEFINITION, SUGGEST_NEXT_TOOL_NAME } from './suggest-next';
 import { type TaskContentSource, TaskContentSources } from './task-content-sources';
 import {
@@ -1141,6 +1142,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     }
   };
   rememberUrls([options.prompt]);
+  // What the agent was offered as is, for the off-site check (callLeavesPageSite).
+  const offered = new OfferedContent(options.prompt);
   const acceptSuggestions = (call: ToolCall): string => {
     if (nextSteps) {
       return 'Ignored: suggestions were already given in this run.';
@@ -1192,6 +1195,28 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     }
   };
 
+  const PAGE_ACTION_TOOLS = new Set(['click', 'press_key', 'select_option', 'type']);
+  // Set while a page action reported a URL the page context has not reached yet (a navigation that may commit later).
+  let pendingDestination: string | undefined;
+  const refreshStalePageContext = async (): Promise<void> => {
+    if (pendingDestination === undefined || !options.resolvePageContext) {
+      return;
+    }
+    try {
+      const refreshed = await options.resolvePageContext(currentTabId);
+      if (refreshed?.url) {
+        currentPageContext = refreshed;
+        if (refreshed.host) {
+          touchedHosts.add(refreshed.host.toLowerCase());
+        }
+        if (refreshed.url === pendingDestination) {
+          pendingDestination = undefined;
+        }
+      }
+    } catch {
+      // Keep the committed context; try again before the next call.
+    }
+  };
   const refreshPageContextAfterTool = async (call: ToolCall, toolResult: ToolResult): Promise<void> => {
     if (toolResult.isError) {
       return;
@@ -1228,11 +1253,23 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           fallbackUrl = toolResult.touchedUrls?.[0] ?? (typeof call.arguments.url === 'string' ? call.arguments.url : undefined);
         }
       }
+    } else if (PAGE_ACTION_TOOLS.has(call.name)) {
+      // A click, key, choice or submit can move the tab to another page or site; its receipt reports where it is (and,
+      // last, a navigation still pending). Every gate reads the page context, so it follows the tab's committed URL:
+      // never a pending one, which the page may cancel (finding 3). Until the reported destination commits, the
+      // context is re-read before each call.
+      const reported = toolResult.touchedUrls ?? [];
+      if (reported.some(url => url !== currentPageContext.url)) {
+        pendingDestination = reported.at(-1);
+        await refreshStalePageContext();
+      }
+      return;
     }
 
     if (!shouldRefresh) {
       return;
     }
+    pendingDestination = undefined;
 
     if (options.resolvePageContext) {
       try {
@@ -1308,7 +1345,9 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     registerKnownCookies,
     capturePageSnapshot: currentTabId === options.tabId ? options.capturePageSnapshot : undefined,
     captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined,
-    hasReadContentBeyond: target => contentSources.hasReadBeyond(target)
+    hasReadContentBeyond: target => contentSources.hasReadBeyond(target),
+    isOfferedUrl: url => offered.isOfferedUrl(url),
+    isOfferedText: text => offered.isOfferedText(text, currentPageContext.url)
   });
 
   const recordContentSources = (call: ToolCall, toolResult: ToolResult, at: ToolExecutionContext): void => {
@@ -1509,12 +1548,14 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               return options.askConfirmation(confirmInput);
             };
             try {
+              await refreshStalePageContext();
               const resumeCtx = createToolContext(resumeStepNumber, preApprovedAsk);
               const dispatched = await options.toolRegistry.dispatch(pendingCall, resumeCtx);
               const toolResult = dispatched.result;
               const stepFinishedAt = now();
               recordContentSources(pendingCall, toolResult, resumeCtx);
               rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
+              offered.record(pendingCall, toolResult, resumeCtx.pageContext.url);
               await refreshPageContextAfterTool(pendingCall, toolResult);
               if (!dispatched.cookiesScrubbed) {
                 cookiesScrubbed = false;
@@ -1925,6 +1966,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         stepCount += 1;
         const stepStartedAt = now();
         let waitedForUser = false;
+        await refreshStalePageContext();
         const baseToolCtx = createToolContext(stepCount, input => {
           waitedForUser = true;
           return options.askConfirmation(input);
@@ -1960,6 +2002,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           lastStepOutput = dispatched.rawScrubbedOutput;
           recordContentSources(call, toolResult, toolCtx);
           rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
+          offered.record(call, toolResult, toolCtx.pageContext.url);
           await refreshPageContextAfterTool(call, toolResult);
 
           if (!dispatched.cookiesScrubbed) {

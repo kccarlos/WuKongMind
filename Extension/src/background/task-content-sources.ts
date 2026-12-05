@@ -45,6 +45,12 @@ const TAB_BOUND_TOOLS: ReadonlySet<string> = new Set([
   'page_tool_call'
 ]);
 
+// Read on `source`, judged for `target`: the same site, or an http read for the https page of that domain (an
+// HSTS-upgraded tab). Not the other way: data read over TLS stays beyond a plaintext page of the same domain.
+function sameOwner(source: string, target: string): boolean {
+  return source === target || (source.startsWith('http://') && target === `https://${source.slice('http://'.length)}`);
+}
+
 export class TaskContentSources {
   private readonly sources = new Map<string, TaskContentSource>();
 
@@ -87,11 +93,15 @@ export class TaskContentSources {
     }
   }
 
-  /** True when the task has read content from a site other than `target.url`'s, or from a tab other than `target.tabId`. */
+  /**
+   * True when the task has read content from a site other than `target.url`'s, or from a tab other than `target.tabId`.
+   * An http read counts as the https page's own site: Chrome upgrades HSTS sites (reddit.com) while a tool may still
+   * name the http URL. An https read stays beyond an http page.
+   */
   hasReadBeyond(target: { readonly tabId?: number; readonly url: string }): boolean {
     const targetSite = siteOfUrl(target.url);
     for (const source of this.sources.values()) {
-      if (source.site !== targetSite) {
+      if (!sameOwner(source.site, targetSite)) {
         return true;
       }
       if (source.tabId !== undefined && target.tabId !== undefined && source.tabId !== target.tabId) {

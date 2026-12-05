@@ -1028,10 +1028,18 @@ test.describe('Tier 3 — Cross-Feature Pairwise Combinations (Part 2: Safety, D
         textChunks: ['Synthesized WordPress, Hacker News, and Reddit threads and stopped at agentMaxTopicReads=3.']
       });
 
-      // Ask mode: leaving HN for Reddit after reading WordPress content (another site) is a write, so it asks once.
+      // Ask mode (eval finding 3): opening HN by a URL the agent wrote itself asks; leaving HN for Reddit after reading
+      // WordPress content (another site) asks; a topic id that was never offered, after reading other sites, asks.
       await askInSidePanel(sp, 'Research across WordPress, HN, and Reddit within budget 3');
-      await approveConfirmationCard(sp, 30_000);
+      const cards: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        await expect(spUi.confirmationCard).toBeVisible({ timeout: 30_000 });
+        cards.push((await spUi.confirmationCard.getByRole('heading').first().textContent()) ?? '');
+        await approveConfirmationCard(sp, 30_000);
+        await expect(spUi.confirmationCard).toBeHidden({ timeout: 10_000 });
+      }
       await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 45_000 });
+      expect(cards.map(title => /Allow (\w+)\?/.exec(title)?.[1])).toEqual(['navigate', 'navigate', 'read_topic']);
 
       const wpReqs = suite.forum.requests.filter(r => r.pathname === '/wp/wp-json/wp/v2/posts/42');
       expect(wpReqs.length).toBeGreaterThanOrEqual(2);
