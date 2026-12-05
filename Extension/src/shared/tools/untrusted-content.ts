@@ -1,5 +1,6 @@
 // Untrusted web content wrapping, secret & cookie redaction, and unforgeable WeakSet-sealed ToolNotes.
 
+import { skipRedactedValue, URL_SECRET_QUERY_KEYS, WHOLE_REDACTION_MARKER } from '../safety/redaction-marker';
 import type { ToolNote } from '../types/agent';
 
 export const UNTRUSTED_OPENING_TAG_PREFIX = '<untrusted_web_content';
@@ -27,9 +28,21 @@ export interface WrapUntrustedOptions {
   readonly scrubPatterns?: boolean;
 }
 
-const BEARER_PATTERN = /\b(Bearer\s+)(?!\[REDACTED)[A-Za-z0-9._~+/=-]{6,}/gi;
-const AUTH_HEADER_PATTERN = /\b(authorization\s*:\s*(?:(?:bearer|basic|token|digest|apikey)\s+)?)(?!\[REDACTED)[^\r\n,;"'\s]+/gi;
-const API_KEY_HEADER_PATTERN = /\b(x-(?:goog-)?api-key\s*:\s*)(?!\[REDACTED)([^\s,;"']+)/gi;
+// Markers glued to a token are consumed with it, since `[` is not a token character; any residue after them is secret.
+const BEARER_PATTERN = new RegExp(
+  String.raw`\b(Bearer\s+)${skipRedactedValue('[A-Za-z0-9._~+/=-]')}(?:(?:${WHOLE_REDACTION_MARKER})+[A-Za-z0-9._~+/=-]+|[A-Za-z0-9._~+/=-]{6,})`,
+  'gi'
+);
+// The `=` form right after `?`, `&` or `#` is a URL parameter, left to URL_SECRET_QUERY_PATTERN.
+const AUTH_SCHEME_PREFIX = String.raw`(?:(?:bearer|basic|token|digest|apikey)\s+)?`;
+const AUTH_HEADER_PATTERN = new RegExp(
+  String.raw`\b(authorization\s*(?::|(?<![?&#]authorization\s*)=)\s*${skipRedactedValue(String.raw`[^\r\n,;"'\s]`, AUTH_SCHEME_PREFIX)}${AUTH_SCHEME_PREFIX})[^\r\n,;"'\s]+`,
+  'gi'
+);
+const API_KEY_HEADER_PATTERN = new RegExp(
+  String.raw`\b(x-(?:goog-)?api-key\s*(?::|(?<![?&#]x-(?:goog-)?api-key\s*)=)\s*)${skipRedactedValue(String.raw`[^\s,;"']`)}([^\s,;"']+)`,
+  'gi'
+);
 const JSON_AUTH_HEADER_PATTERN =
   /("(?:authorization|proxy-authorization)"\s*:\s*"(?!(?:(?:bearer|basic|token|digest|apikey)\s+)?\[REDACTED(?:_API_KEY)?\]")(?:(?:bearer|basic|token|digest|apikey)\s+)?)((?:\\[\s\S]|[^"\\])+)"/gi;
 const JSON_API_KEY_HEADER_PATTERN =
@@ -45,9 +58,14 @@ const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
 const PROVIDER_KEY_PREFIX_PATTERN =
   /\b(?:sk-ant-[A-Za-z0-9_-]{16,}|sk-or-v1-[A-Za-z0-9]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|sk-svcacct-[A-Za-z0-9_-]{16,}|sk-admin-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|gsk_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{20,}|xai-[A-Za-z0-9_-]{20,})\b/g;
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
-const URL_SECRET_QUERY_PATTERN =
-  /([?&#](?:key|api[_-]?key|apikey|x-api-key|x-goog-api-key|access_token|id_token|token|auth|secret)=)(?!\[REDACTED)([^&#\s"'<>\\]+)/gi;
-const URL_USERINFO_PATTERN = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
+const URL_SECRET_QUERY_PATTERN = new RegExp(
+  String.raw`([?&#](?:${URL_SECRET_QUERY_KEYS})=)${skipRedactedValue(String.raw`[^&#\s"'<>\\]`)}([^&#\s"'<>\\]+)`,
+  'gi'
+);
+const URL_USERINFO_PATTERN = new RegExp(
+  String.raw`((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!${WHOLE_REDACTION_MARKER}@)([^/\s@]+)|(?!${WHOLE_REDACTION_MARKER}@)([^/\s:@]+))@`,
+  'gi'
+);
 
 const CLOSING_UNTRUSTED_TAG = /<\s*\/\s*untrusted_web_content/gi;
 // C0/C1 controls (incl. U+0085), zero-width and bidi characters: invisible text that can disguise a line.
