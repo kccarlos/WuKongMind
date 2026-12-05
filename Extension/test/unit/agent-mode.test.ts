@@ -246,6 +246,13 @@ describe('Auto asks before sending data to another site (eval finding 3)', () =>
       expect(nav('https://shop.example.com/out?to=https%253A%252F%252Fevil.example%252F')).toBe(true);
       expect(nav('https://shop.example.com/out?to=//evil.example/x')).toBe(true);
       expect(nav('https://shop.example.com/out#next=www.evil.example/x')).toBe(true);
+      // In the path (review 2), and a bare host as a query value; a file name is not a host.
+      expect(nav('https://shop.example.com/redirect/https%3A%2F%2Fevil.example%2F')).toBe(true);
+      expect(nav('https://shop.example.com/out/https://evil.example/')).toBe(true);
+      expect(nav('https://shop.example.com/out?to=evil.example/x')).toBe(true);
+      expect(nav('https://shop.example.com/out?to=evil.example')).toBe(true);
+      expect(nav('https://shop.example.com/files?name=report.pdf')).toBe(false);
+      expect(nav('https://shop.example.com/out?to=shop.example.com/cart')).toBe(false);
       expect(nav('https://shop.example.com/login?next=https%3A%2F%2Fshop.example.com%2Fcart')).toBe(false);
       // The tools refuse other schemes themselves, so they need no card first.
       expect(nav('javascript:alert(1)')).toBe(false);
@@ -254,10 +261,31 @@ describe('Auto asks before sending data to another site (eval finding 3)', () =>
       expect(callLeavesPageSite('http_request', { url: redirect, method: 'POST' }, [redirect], ctx)).toBe(true);
     });
 
-    it('flags any navigation off the site, and same-site navigation with data, after a cross-site read', () => {
+    it('after a cross-site read, flags navigation to any URL that was not offered, same site included', () => {
       expect(nav('https://other.test/guide', beyond)).toBe(true);
       expect(nav('https://example.com/search?q=secret', beyond)).toBe(true);
-      expect(nav('https://example.com/orders', beyond)).toBe(false);
+      // Data in a same-site path (review 2, must-fix 1).
+      expect(nav('https://shop.example.com/x/balance-1234', beyond)).toBe(true);
+      expect(nav('https://example.com/orders', beyond)).toBe(true);
+      expect(nav('https://docs.other.test/guide/start', beyond)).toBe(false);
+      expect(nav('https://news.test/a?utm_source=shop', beyond)).toBe(false);
+    });
+
+    it('after a cross-site read, flags forum reads that send free text or a URL that was not offered', () => {
+      const read = (tool: string, args: Record<string, unknown>, context: ToolActionContext = beyond) =>
+        callLeavesPageSite(tool, args, [page], context);
+      expect(read('search_forum', { query: 'balance 1234' })).toBe(true);
+      expect(read('search_comments', { query: 'balance 1234' })).toBe(true);
+      expect(read('search_forum', { query: 'x', category: 'y' }, ctx)).toBe(false);
+      expect(read('read_topic', { topic_id: '101', query: 'balance 1234' })).toBe(true);
+      expect(read('read_topic', { url: 'https://news.ycombinator.com/item?id=1&d=secret' })).toBe(true);
+      expect(read('summarize_topic', { url: 'https://www.reddit.com/r/x/comments/abc/secret_balance/' })).toBe(true);
+      expect(read('read_topic', { topic_id: 'jane-at-mail-com-balance-1234' })).toBe(true);
+      expect(read('read_topic', { topic_id: '101' })).toBe(false);
+      expect(read('read_topic', { url: 'https://other.test/' })).toBe(false);
+      expect(read('list_latest', {})).toBe(false);
+      expect(read('summarize_topic', { text: 'local text goes to the model, not a site' })).toBe(false);
+      expect(read('read_page', { mode: 'text' })).toBe(false);
     });
 
     it('flags requests and writes that touch another site', () => {
