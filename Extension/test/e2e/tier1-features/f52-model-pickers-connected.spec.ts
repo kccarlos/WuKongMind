@@ -28,7 +28,9 @@ test.describe('F52 — Model pickers offer only connected providers', () => {
       const agentNotice = page.locator('[data-testid="model-role-unavailable"][data-role="agent"]');
 
       expect(await optionValues(page, 'wk-agent-provider')).toEqual(['', 'openai', 'anthropic']);
-      expect(await optionValues(page, 'wk-scripts-provider')).toEqual(['', 'openai', 'anthropic']);
+      // Scripts has no empty "same as" option any more: folding the role does that, and it starts folded.
+      expect(await optionValues(page, 'wk-scripts-provider')).toEqual(['openai', 'anthropic']);
+      await expect(page.locator('[data-testid="role-same-toggle"][data-role="scripts"]')).toHaveAttribute('aria-expanded', 'false');
       expect(await optionValues(page, 'wk-custom-model-provider')).toEqual(['openai', 'anthropic']);
       await expect(agentNotice).toBeHidden();
       await expect(page.getByTestId('models-empty')).toBeHidden();

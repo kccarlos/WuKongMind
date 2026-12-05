@@ -18,6 +18,8 @@ export interface LaunchExtensionOptions {
   readonly fakeMediaStream?: boolean;
   readonly locale?: string;
   readonly colorScheme?: 'light' | 'dark';
+  /** 2 for screenshots people will look at (docs). */
+  readonly deviceScaleFactor?: number;
   readonly serviceWorkerTimeoutMs?: number;
   readonly installReadyTimeoutMs?: number;
   readonly waitForInstallReady?: boolean;
@@ -242,7 +244,8 @@ export async function launchExtensionContext(options: LaunchExtensionOptions = {
       headless,
       args,
       ...(options.locale ? { locale: options.locale } : {}),
-      ...(options.colorScheme ? { colorScheme: options.colorScheme } : {})
+      ...(options.colorScheme ? { colorScheme: options.colorScheme } : {}),
+      ...(options.deviceScaleFactor ? { deviceScaleFactor: options.deviceScaleFactor } : {})
     };
 
     context = await chromium.launchPersistentContext(createdUserDataDir, launchConfig);

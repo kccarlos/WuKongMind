@@ -1746,7 +1746,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const composerSeals = mountComposerSeals(composer.seals, {
     onPickModel: model => {
       void (async () => {
-        const res = await sendSidePanelMessage<PublicConfigSnapshot>('updateSyncConfig', { roles: { agent: model } }, chromeApi);
+        // Summaries set to "Same as the agent model" (an equal copy) keep following the agent.
+        const agent = config?.roles.agent;
+        const summary = config?.roles.summary;
+        const follows = agent && summary && agent.providerId === summary.providerId && agent.modelId === summary.modelId;
+        const roles = follows ? { agent: model, summary: model } : { agent: model };
+        const res = await sendSidePanelMessage<PublicConfigSnapshot>('updateSyncConfig', { roles }, chromeApi);
         if (res.success && res.data) {
           config = res.data;
           renderNotices();
