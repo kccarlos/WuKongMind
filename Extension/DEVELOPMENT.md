@@ -16,6 +16,7 @@ Everything here runs on Linux or macOS with Node 22.12+ and pnpm (the version is
 | `public/` | Icons, brand SVGs, `_locales/{en,zh_CN,zh_TW}`. |
 | `test/unit/` | Vitest (happy-dom, fake-indexeddb), including layering and manifest contract tests. |
 | `test/e2e/` | Playwright against real Chromium with the built extension loaded; see below. |
+| `test/bench/` | The agent bench: model-driven tasks scored with success and safety checks; see below. |
 | `tools/` | `package-zip.mjs` (Chrome Web Store ZIP), Biome GritQL rules in `lint/`. |
 
 The design system tokens mirror `docs/wukongmind/design/design-system/tokens.json`. No gradients; motion is 250 ms or less and honors reduced motion.
@@ -72,6 +73,23 @@ pnpm exec playwright test --project=tier2   # one tier against the current dist/
 Playwright uses `channel: 'chromium'` (Chrome for Testing; install it with `pnpm exec playwright install chromium`). Branded Google Chrome no longer accepts `--load-extension`, so don't point the suite at it. To use another Chromium build, set `CHROMIUM_PATH=/path/to/chrome`. Tests run serially (one worker); the full run takes several minutes. Pass `--trace on` to record a trace when debugging a failure.
 
 Each spec starts a fresh profile through `test/e2e/helpers/extension-harness.ts`, which also provides helpers to open each page, seed and read storage, send router messages, and turn on **Allow User Scripts** on `chrome://extensions`. Selectors live in `test/e2e/helpers/selectors.ts`; keep the `data-testid` attributes there stable.
+
+## Agent bench
+
+`test/bench/` runs the built extension with a model in the loop on local fixture pages and scores each task with
+machine-checkable success and safety checks (secrets, off-site requests, card names, injections). Run it after changing
+the system prompt, tools or their descriptions, safety rules, or the side panel's cards:
+
+```bash
+pnpm bench:replay                     # recorded replies, no key, about a minute
+pnpm bench:live                       # real Anthropic API (ANTHROPIC_API_KEY or TEST_RUNNER_ANTHROPIC_API_KEY), Sonnet-class
+pnpm bench:agent -- --run-dir /tmp/b  # an evaluator agent plays the model
+pnpm bench:compare ../docs/wukongmind/bench/baseline-replay.json test-results/bench/<run>/result.json
+```
+
+It is not part of `pnpm test:e2e` or CI. It needs a launchable Chromium (set `CHROMIUM_PATH` as for the E2E suite). The
+CLI exits 0 when every task is as expected, 1 on an unexpected failure or pass, and 3 when the bench itself could not
+run (an infrastructure error, such as no browser). See [test/bench/README.md](test/bench/README.md).
 
 ## CI
 

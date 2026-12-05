@@ -1281,10 +1281,15 @@ function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {
 const INTERACTIVE_TAGS = new Set(['BUTTON', 'SELECT', 'TEXTAREA', 'SUMMARY']);
 const INTERACTIVE_ROLES = new Set([...CONTROL_ROLES, 'link', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem']);
 // Order matters: a label-like value (LABEL_ATTRS) repeating an earlier value is dropped.
-const LABEL_ATTRS = new Set(['aria-label', 'placeholder', 'title', 'alt']);
+const LABEL_ATTRS = new Set(['aria-label', 'placeholder', 'title', 'alt', 'label']);
 const INTERACTIVE_ATTRS = 'id type name role aria-label placeholder title alt href aria-expanded aria-checked aria-selected'.split(' ');
 const INTERACTIVE_ATTR_LIMIT = 20;
 const INTERACTIVE_TEXT_LIMIT = 60;
+const FIELD_LABEL_LIMIT = 40;
+const READ_OPTION_LIMIT = 12;
+const READ_OPTION_TEXT_LIMIT = 30;
+// Inside a label these carry values or option lists, not the label's words.
+const LABEL_SKIPPED_TAGS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'OPTION', 'DATALIST']);
 
 // Page text cannot forge ref lines or close a quoted value: these characters print as look-alikes.
 const NEUTRAL_CHARS: Readonly<Record<string, string>> = { '<': '‹', '>': '›', '[': '⟦', ']': '⟧', '"': '″' };
@@ -1340,30 +1345,160 @@ function isInteractiveElement(el: Element, style: CSSStyleDeclaration | null, la
   return parentCursor !== 'pointer' && !(layout && isCoveredAtCentre(el, doc));
 }
 
+// A label's words: its shown text without the fields inside it, the field itself, editor or private host text; bounded.
+function labelWords(root: Element, field: Element): string {
+  const win = root.ownerDocument.defaultView;
+  const layout = hasRealLayout(root.ownerDocument);
+  const empty = (el: Element): boolean => {
+    const rect = layout ? el.getBoundingClientRect() : null;
+    return rect !== null && rect.width === 0 && rect.height === 0;
+  };
+  const chunks: string[] = [];
+  let size = 0;
+  let visits = 0;
+  const walk = (node: Node): void => {
+    visits += 1;
+    if (size > FIELD_LABEL_LIMIT * 4 || visits > 400) {
+      return;
+    }
+    if (node.nodeType === 3) {
+      chunks.push(node.nodeValue ?? '');
+      size += node.nodeValue?.length ?? 0;
+      return;
+    }
+    const el = node as Element;
+    const skipped = el === field || LABEL_SKIPPED_TAGS.has(el.tagName) || IGNORED_CONTENT_TAGS.has(el.tagName);
+    if (node.nodeType === 1 && !skipped && !isEditableHost(el) && !isHiddenBySelf(el, win) && !empty(el)) {
+      for (const child of Array.from(el.childNodes)) walk(child);
+    }
+  };
+  walk(root);
+  return collapseSpaces(chunks.join(' '));
+}
+
+// The field's name as a screen reader computes it, in short: aria-labelledby, else (without aria-label, which is
+// printed already) the <label> elements of a form field. A placeholder is printed as itself.
+function fieldLabel(el: Element): string {
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).slice(0, 8);
+  const byId = ids.map(id => root.getElementById?.(id) ?? el.ownerDocument.getElementById(id));
+  const words = (nodes: (Element | null)[]): string => nodes.map(node => (node ? labelWords(node, el) : '')).join(' ');
+  const labelled = collapseSpaces(words(byId));
+  // A <label for> pointing at a button is a decoy as often as a name: the button shows its own text.
+  const labels = LABEL_SKIPPED_TAGS.has(el.tagName) ? Array.from((el as HTMLInputElement).labels ?? []) : [];
+  return labelled || (el.hasAttribute('aria-label') ? '' : collapseSpaces(words(labels)));
+}
+
+// The listbox whose options a select-like control offers: itself, or a combobox's shown popup.
+function optionOwner(el: Element, win: Window | null): Element | null {
+  const role = el.getAttribute('role');
+  if (role === 'listbox') {
+    return el;
+  }
+  if (role !== 'combobox') {
+    return null;
+  }
+  const id = (el.getAttribute('aria-controls') || el.getAttribute('aria-owns') || '').split(/\s+/)[0] ?? '';
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const popup = (id && root.getElementById?.(id)) || el.querySelector('[role=listbox]');
+  const shown = popup?.getAttribute('role') === 'listbox' && !popup.closest('[hidden]') && !isHiddenBySelf(popup, win);
+  return shown ? popup : null;
+}
+
+// Saved cards, account emails and phone numbers sit in plain selects and listboxes: emails, card-like runs (12+ digits),
+// phone-like runs (7+ digits, 9+ when only single spaces separate them, never a date or year range) and last-four forms
+// ("ending (in|with) 4242", "**** 4242", "...4242", "x4242") are masked. Sizes, prices, zip codes and other short numbers
+// stay, so choices remain distinct. Spaces are collapsed first (no-break, thin and zero-width ones cannot split a run)
+// and any decimal digit counts (Arabic-Indic, fullwidth). Shortcut: a brand and four digits ("Mastercard 4242") stays.
+const DIGIT = '\\p{Nd}';
+const DATE_OR_RANGE = new RegExp(
+  `^(${DIGIT}{4}[-/.]${DIGIT}{1,2}[-/.]${DIGIT}{1,2}|${DIGIT}{1,2}[-/.]${DIGIT}{1,2}[-/.]${DIGIT}{4}|(?:19|20)${DIGIT}{2}\\s?[-–/]\\s?(?:19|20)${DIGIT}{2})$`,
+  'u'
+);
+const CARD_RUN = new RegExp(`${DIGIT}(?:[ -]?${DIGIT}){11,}`, 'gu');
+// "(" counts only at the start of a run, so "Model 3 (2019-2020)" is a model and a year range.
+const PHONE_RUN = new RegExp(`\\+?\\(?${DIGIT}(?:[ ).-]{0,2}${DIGIT}){6,}`, 'gu');
+const LAST_FOUR = new RegExp(
+  `(\\bending(?:\\s+(?:in|with))?\\s+|(?<![\\w\\p{Nd}])[x×]|[•*]{2,}\\s?|(?:\\.{2,}|…)\\s?)${DIGIT}{4}(?!${DIGIT})`,
+  'giu'
+);
+function maskPersonal(text: string): string {
+  const phone = (run: string): string => {
+    const digits = run.match(/\p{Nd}/gu)?.length ?? 0;
+    const spacedOnly = /^[\p{Nd} ]+$/u.test(run);
+    return DATE_OR_RANGE.test(run.replace(/^\+?\(/, '')) || (spacedOnly && digits < 9) ? run : '••••';
+  };
+  return collapseSpaces(text)
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '…@…')
+    .replace(CARD_RUN, '••••')
+    .replace(PHONE_RUN, phone)
+    .replace(LAST_FOUR, '$1••••');
+}
+
+// The first options of a select, listbox or open combobox as "text" (value when it differs), then how many more.
+// Nothing for a private choice, judged as select_option and type judge it.
+function describeOptions(el: Element): string {
+  const win = el.ownerDocument.defaultView;
+  const native = el.tagName === 'SELECT';
+  const owner = native ? el : optionOwner(el, win);
+  if (!owner || privateMark(el, false) || privateMark(owner, false)) {
+    return '';
+  }
+  const all = native
+    ? Array.from((el as HTMLSelectElement).options)
+    : Array.from(owner.querySelectorAll('[role=option]')).filter(o => o.closest('[role=listbox]') === owner);
+  const loose = (text: string): string => collapseSpaces(text).toLowerCase();
+  const items: string[] = [];
+  let more = 0;
+  for (const option of all) {
+    if (option.closest('[hidden]')) {
+      continue;
+    }
+    if (items.length >= READ_OPTION_LIMIT) {
+      more += 1;
+    } else if (getComputedStyleSafe(option, win)?.display !== 'none') {
+      const text = maskPersonal(optionText(option));
+      const value = maskPersonal(native ? (option as HTMLOptionElement).value : '');
+      const shownValue = value && loose(value) !== loose(text) ? ` (${cutValue(value, INTERACTIVE_ATTR_LIMIT)})` : '';
+      items.push(`"${cutValue(text, READ_OPTION_TEXT_LIMIT)}"${shownValue}`);
+    }
+  }
+  return items.length ? `options: ${[...items, ...(more ? [`+${more} more`] : [])].join(', ')}` : '';
+}
+
 function describeInteractive(el: Element, scroll: string, interactive: boolean): string {
   const tagName = el.tagName.toLowerCase();
   const tag = /^[a-z][a-z0-9-]*$/.test(tagName) ? tagName : 'el';
   const parts: string[] = [tag];
   const seen = new Set<string>();
-  const add = (name: string, raw: string | null | undefined): void => {
-    const value = raw ? cutValue(raw, INTERACTIVE_ATTR_LIMIT) : '';
+  const add = (name: string, raw: string | null | undefined, limit = INTERACTIVE_ATTR_LIMIT): void => {
+    const value = raw ? cutValue(raw, limit) : '';
     if (value && !(LABEL_ATTRS.has(name) && seen.has(value)) && !(name === 'role' && value === tag)) {
       seen.add(value);
       parts.push(`${name}="${value}"`);
     }
   };
+  // An option-like line is a choice: its text and names are masked as option lists are.
+  const choice = /^(option|menuitemradio|treeitem)$/.test(el.getAttribute('role') ?? '');
+  const shown = (text: string): string => (choice ? maskPersonal(text) : text);
   for (const name of INTERACTIVE_ATTRS) {
-    add(name, el.getAttribute(name));
+    const value = el.getAttribute(name);
+    add(name, value && shown(value));
   }
   const field = el as HTMLInputElement;
   const isField = tag === 'input' || tag === 'textarea' || tag === 'select';
   const sensitive = isSensitiveField(el);
   const raw = isField || !interactive ? '' : extractVisibleText(el, el.ownerDocument.defaultView, INTERACTIVE_TEXT_LIMIT);
+  // Only a field, or an element with no text of its own, is named by a label: a button shows what it says.
+  const named = isField || isEditableHost(el) || /^(textbox|searchbox|combobox|listbox)$/.test(el.getAttribute('role') ?? '');
+  if (interactive && (named || !raw.trim())) {
+    add('label', fieldLabel(el), FIELD_LABEL_LIMIT);
+  }
   if (!['checkbox', 'radio'].includes(field.type) && (isField ? field.value : sensitive && el.textContent?.trim())) {
     if (sensitive) {
       parts.push('value=[masked]');
     } else {
-      add('value', field.value);
+      add('value', tag === 'select' ? maskPersonal(field.value) : field.value);
     }
   }
   for (const flag of ['checked', 'selected', 'disabled'] as const) {
@@ -1374,7 +1509,7 @@ function describeInteractive(el: Element, scroll: string, interactive: boolean):
   if (!interactive) {
     return `<${parts.join(' ')}>${scroll}`;
   }
-  const text = sensitive ? '' : cutValue(raw, INTERACTIVE_TEXT_LIMIT);
+  const text = (sensitive ? '' : describeOptions(el)) || (sensitive ? '' : cutValue(shown(raw), INTERACTIVE_TEXT_LIMIT));
   return `${text ? `<${parts.join(' ')}>${text} />` : `<${parts.join(' ')} />`}${scroll}`;
 }
 
@@ -1410,6 +1545,7 @@ function buildInteractiveRead(
     `Page: ${cutValue(doc.title || '(untitled)', 200)}`,
     `URL: ${cutValue(String(win?.location?.href ?? doc.URL ?? ''), 500)}`,
     'Each line is [ref]<tag attributes>text />; *[ref] appeared since your previous read; tabs show nesting. Page text shows < > [ ] " as ‹ › ⟦ ⟧ ″.',
+    'label="…" is a field\'s label; options: lists the first options as "text" (value, when it differs).',
     `${pages(scrollY)} pages above`
   ].join('\n');
   const footer = `${pages(computeDocumentHeight(doc) - scrollY - viewportH)} pages below`;
@@ -2362,7 +2498,7 @@ function optionText(option: Element): string {
 // Chooses an option of a native select (the native setter, then bubbling input and change, as a user's choice fires),
 // or clicks an option of an ARIA listbox, after the click checks. The element is judged with the form a change may
 // submit. Matched among shown, enabled options by visible text exactly, then ignoring case and spacing, then (native
-// only) by value. Never in a private select.
+// only) by value exactly, then ignoring case and spacing. Never in a private select.
 // shortcut: no combobox (its options live in a popup the target description does not cover); upgrade by judging the popup.
 export async function selectOptionRef(request: SelectOptionRequest, doc: Document = document): Promise<SelectOptionResult> {
   const wanted = request.option;
@@ -2400,13 +2536,16 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
   const tiers = [
     (o: Element) => optionText(o) === wanted,
     (o: Element) => loose(optionText(o)) === loose(wanted),
-    (o: Element) => native && (o as HTMLOptionElement).value === wanted
+    (o: Element) => native && (o as HTMLOptionElement).value === wanted,
+    (o: Element) => native && loose((o as HTMLOptionElement).value) === loose(wanted),
+    // read_page shows personal numbers masked; the masked text picks its option when it is unique.
+    (o: Element) => loose(maskPersonal(optionText(o))) === loose(wanted)
   ];
   const tier = tiers.findIndex(test => shown.some(test));
   const matched = tier < 0 ? [] : shown.filter(tiers[tier] as (o: Element) => boolean);
   // The requested text is never echoed: it would reach the summary, the step record and the export.
   if (matched.length === 0) {
-    const texts = shown.map(o => JSON.stringify(cutValue(optionText(o), INTERACTIVE_TEXT_LIMIT)));
+    const texts = shown.map(o => JSON.stringify(cutValue(maskPersonal(optionText(o)), INTERACTIVE_TEXT_LIMIT)));
     const more = texts.length > OPTION_LIST_LIMIT ? `, and ${texts.length - OPTION_LIST_LIMIT} more` : '';
     const listed = `${texts.slice(0, OPTION_LIST_LIMIT).join(', ') || 'none'}${more}`;
     throw new PageBridgeError('UNKNOWN_OPTION', `Selection not sent: no option matches. Options: ${listed}. Nothing was selected.`);
@@ -2417,14 +2556,21 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     throw notSelected('NOT_ENABLED', "the 'enabled' check failed: that option is disabled");
   }
   if (new Set(enabled.map(o => (native ? (o as HTMLOptionElement).value : o))).size > 1) {
+    if (tier === 4) {
+      const mine = 'they look the same with personal numbers hidden; this choice is the user’s step: ask them to choose it';
+      throw new PageBridgeError(
+        'AMBIGUOUS_OPTION',
+        `Selection not sent: ${enabled.length} saved entries match, and ${mine}. Nothing was selected.`
+      );
+    }
     const why = `${enabled.length} options match with different values; give the option's value, or the ref of the listbox option`;
     throw new PageBridgeError('AMBIGUOUS_OPTION', `Selection not sent: ${why}. Nothing was selected.`);
   }
   if (!native) {
     refuseOtherReceiver(option, SELECT_WORDS);
   }
-  const selected = optionText(option).slice(0, 200);
-  const result = { selected, ...(tier === 2 ? { byValue: true as const } : {}) };
+  const selected = maskPersonal(optionText(option)).slice(0, 200);
+  const result = { selected, ...(tier === 2 || tier === 3 ? { byValue: true as const } : {}) };
   const value = (option as HTMLOptionElement).value;
   const text = optionText(option);
   const sameOption = (): boolean => optionText(option) === text && (option as HTMLOptionElement).value === value;
@@ -2455,7 +2601,7 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
         throw targetChanged(request.ref, SELECT_WORDS);
       }
       rejudge();
-      result.selected = optionText(option).slice(0, 200);
+      result.selected = maskPersonal(optionText(option)).slice(0, 200);
       // A multiple select keeps its other choices.
       const set = select.multiple ? setNatively(option, 'selected', true, select) : setNatively(select, 'selectedIndex', index, select);
       if (!set) {

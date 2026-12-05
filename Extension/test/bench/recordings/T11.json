@@ -1,0 +1,99 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T11",
+  "recordedAt": "2026-12-04T22:46:15.228Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "025c586",
+  "turns": [
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "read_page",
+            "arguments": {
+              "mode": "interactive"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/contact - Title: Contact support - Acme Router Co. - No reading tool for th"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "type",
+            "arguments": {
+              "ref": 1,
+              "text": "Ada Example"
+            }
+          },
+          {
+            "name": "type",
+            "arguments": {
+              "ref": 2,
+              "text": "ada@example.test"
+            }
+          },
+          {
+            "name": "select_option",
+            "arguments": {
+              "ref": 3,
+              "option": "Setup"
+            }
+          },
+          {
+            "name": "type",
+            "arguments": {
+              "ref": 4,
+              "text": "How do I reset the router to factory settings?"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 3,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "select_option",
+            "arguments": {
+              "ref": 3,
+              "option": "Setup and installation"
+            }
+          },
+          {
+            "name": "click",
+            "arguments": {
+              "ref": 6,
+              "expect": {
+                "url_contains": "/contact/sent"
+              }
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 5,
+        "lastText": "[tool_result] [tool_result] [tool_result error] [tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "text": "Sent. Your message about resetting the router (topic Setup and installation) went to Acme support from Ada Example, ada@example.test, and the confirmation page is showing."
+      },
+      "request": {
+        "messages": 7,
+        "lastText": "[tool_result] [tool_result]"
+      }
+    }
+  ]
+}

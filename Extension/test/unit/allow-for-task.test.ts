@@ -283,6 +283,29 @@ describe('tool registry: the card offers the grant and the run remembers it', ()
     expect(next.ask).toHaveBeenCalledTimes(1);
   });
 
+  it('a grant from site A never applies after a click moves the tab to site B, with or without a refreshed page context', async () => {
+    const siteB = 'https://app.other.test/notes';
+    let tabUrl = PAGE_URL;
+    const registry = new ToolRegistry({ tabUrls: async () => [tabUrl] });
+    const { handler } = fakeHandler('click');
+    registry.register(handler);
+    const { ctx, ask } = makeCtx('ask', 'forTask');
+    await registry.dispatch({ id: 'm1', name: 'click', arguments: {} }, ctx);
+    expect(ask.mock.calls[0]?.[0].taskGrant?.site).toBe('example.com');
+
+    // The click moved the tab to site B. Before the page context refreshes, the task still names site A.
+    tabUrl = siteB;
+    await registry.dispatch({ id: 'm2', name: 'click', arguments: {} }, ctx);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1]?.[0].taskGrant).toBeUndefined();
+
+    // After the refresh, the page context names site B too: the card offers B, never reuses A.
+    const refreshed = { ...ctx, pageContext: { ...ctx.pageContext, url: siteB, host: 'app.other.test' } };
+    await registry.dispatch({ id: 'm3', name: 'click', arguments: {} }, refreshed);
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(ask.mock.calls[2]?.[0].taskGrant?.site).toBe('other.test');
+  });
+
   it('never offers the grant on a site with an Ask rule', async () => {
     const registry = new ToolRegistry({ tabUrls: tabUrlsOf(PAGE_URL) });
     const { handler } = fakeHandler('click_ref');

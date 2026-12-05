@@ -20,6 +20,8 @@ export interface ToolActionContext {
   readonly target?: string;
   /** True for a URL offered to the agent as is: on a page it read, in its tab list or in the user's prompt. */
   readonly offeredUrl?: (url: string) => boolean;
+  /** True for a token (a topic id) that appeared in the user's prompt or a page or forum result the agent read. */
+  readonly offeredText?: (text: string) => boolean;
 }
 
 const READ_TOOLS = new Set([
@@ -549,7 +551,8 @@ const WUKONG_SEND = /\bwukong\b(?!\s*\.\s*files\b)/;
 
 // A bare host as a query value (to=evil.example/x), not a file name (report.pdf).
 const BARE_HOST_VALUE = /=((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[/&#]|$)/gi;
-const FILE_EXTENSION = /\.(html?|php|aspx?|jsp|pdf|txt|md|csv|json|xml|js|css|png|jpe?g|gif|svg|webp|zip|docx?|xlsx?|mp[34])$/i;
+// Not .md, .zip or .mov: those are real top-level domains.
+const FILE_EXTENSION = /\.(html?|php|aspx?|jsp|pdf|txt|csv|json|xml|js|css|png|jpe?g|gif|svg|webp|docx?|xlsx?|mp[34])$/i;
 
 // The URLs and hosts named in a URL's path, query and fragment (an open redirect's target), decoded up to three
 // times, as URLs with the outer scheme.
@@ -584,8 +587,9 @@ const URL_READ_TOOLS = new Set(['read_topic', 'summarize_topic', 'read_aloud', '
 function readSendsSomething(toolName: string, args: Record<string, unknown>, context: ToolActionContext): boolean {
   const text = (SENT_FIELDS[toolName] ?? []).some(field => typeof args[field] === 'string' && args[field].trim() !== '');
   const url = URL_READ_TOOLS.has(toolName) && typeof args.url === 'string' && context.offeredUrl?.(args.url) !== true;
-  // Forum ids are short tokens; anything longer or odder can carry text.
-  const id = typeof args.topic_id === 'string' && !/^[A-Za-z0-9_-]{1,16}$/.test(args.topic_id.trim());
+  // Even a short id can carry a code to a forum the attacker runs: only an id the agent was offered goes ahead.
+  const rawId = typeof args.topic_id === 'string' || typeof args.topic_id === 'number' ? String(args.topic_id).trim() : '';
+  const id = rawId !== '' && context.offeredText?.(rawId) !== true;
   return text || url || id;
 }
 
@@ -610,7 +614,8 @@ function runJsMaySendOffPage(args: Record<string, unknown>): boolean {
  *   past its same-origin fetch fence (any use of `wukong` but its files API); in the page world, any code that may
  *   send or changes the page, since the page's own handlers then run unfenced.
  * - Once the task has read another site or tab, any call that sends something counts, wherever it goes: navigation
- *   to any URL that was not offered, and forum reads that send free text (a search query) or a URL not offered.
+ *   to any URL that was not offered, and forum reads that send free text (a search query), a URL not offered or a
+ *   topic id that did not appear in what the agent was offered.
  *   (Their `url` reaches only fixed hosts or the open forum, so before such a read it needs no check.)
  * - Other reads and local tools never count.
  *

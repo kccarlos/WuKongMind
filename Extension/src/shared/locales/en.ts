@@ -63,6 +63,7 @@ export const en = {
   'sidepanel.status.done': 'Done.',
   'sidepanel.status.failed': 'Stopped with a problem.',
   'sidepanel.status.stopped': 'Stopped.',
+  'sidepanel.status.stoppedNothingDone': 'Stopped. The step waiting for you was not done.',
   'sidepanel.status.savedFaster': 'Saved. Faster next time.',
   'sidepanel.status.stepsElapsed': 'Done · {steps} · {seconds} s',
   'sidepanel.thisPage': 'This page',
