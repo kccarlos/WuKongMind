@@ -2,6 +2,7 @@
 // Zero DOM globals, zero .then() chains (chrome-extensions Skill Rule 5).
 
 import { redactUrlQuerySecrets } from '@/shared/safety/audit';
+import { skipRedactedValue, URL_SECRET_QUERY_KEYS, WHOLE_REDACTION_MARKER } from '@/shared/safety/redaction-marker';
 import type { BroadcastEvent, MessageRequest, MessageResponse } from '@/shared/types/messages';
 
 export type MessageRouteHandler<TReq extends MessageRequest = MessageRequest, TRes = unknown> = (
@@ -24,12 +25,27 @@ export interface BroadcastRuntimeApi {
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 const IGNORED_BROADCAST_ERRORS = /receiving end does not exist|message port closed before a response/i;
 const EMBEDDED_URL_REGEX = /(?:https?|wss?):\/\/[^\s"'<>]+/gi;
-const PARTIAL_URL_SECRET_REGEX = /([?&#](?:key|api_key|apikey|access_token|id_token|token|auth|secret)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+const PARTIAL_URL_SECRET_REGEX = new RegExp(
+  String.raw`([?&#](?:${URL_SECRET_QUERY_KEYS})=)${skipRedactedValue(String.raw`[^&#\s"'<>]`)}([^&#\s"'<>]+)`,
+  'gi'
+);
 const COOKIE_HEADER_LINE_REGEX = /\b((?:set-)?cookie)\s*:\s*[^\r\n]+/gi;
-const COOKIE_ASSIGN_REGEX = /\b((?:set-)?cookie)\s*=\s*(?!\[REDACTED)[^\s,]+/gi;
-const AUTH_HEADER_REGEX = /\b(authorization)\s*[:=]\s*(?:(bearer|basic|token|digest|apikey)\s+)?(?!\[REDACTED)[^\s;,]+/gi;
-const BEARER_SECRET_REGEX = /\b(Bearer\s+)(?!\[REDACTED)[A-Za-z0-9._~+/-]+=*/gi;
-const API_KEY_HEADER_REGEX = /\b(x-(?:goog-)?api-key)\s*[:=]\s*(?!\[REDACTED)[^\s;,]+/gi;
+const COOKIE_ASSIGN_REGEX = new RegExp(String.raw`\b((?:set-)?cookie)\s*=\s*${skipRedactedValue(String.raw`[^\s,]`)}[^\s,]+`, 'gi');
+const AUTH_SCHEME = 'bearer|basic|token|digest|apikey';
+// The `=` form right after `?`, `&` or `#` is a URL parameter, left to PARTIAL_URL_SECRET_REGEX.
+const AUTH_HEADER_REGEX = new RegExp(
+  String.raw`\b(authorization)\s*(?::|(?<![?&#]authorization\s*)=)\s*${skipRedactedValue(String.raw`[^\s;,]`, String.raw`(?:(?:${AUTH_SCHEME})\s+)?`)}(?:(${AUTH_SCHEME})\s+)?[^\s;,]+`,
+  'gi'
+);
+// Markers glued to a token are consumed with it, since `[` is not a token character.
+const BEARER_SECRET_REGEX = new RegExp(
+  String.raw`\b(Bearer\s+)${skipRedactedValue('[A-Za-z0-9._~+/=-]')}(?:${WHOLE_REDACTION_MARKER})*[A-Za-z0-9._~+/-]+=*`,
+  'gi'
+);
+const API_KEY_HEADER_REGEX = new RegExp(
+  String.raw`\b(x-(?:goog-)?api-key)\s*(?::|(?<![?&#]x-(?:goog-)?api-key\s*)=)\s*${skipRedactedValue(String.raw`[^\s;,]`)}[^\s;,]+`,
+  'gi'
+);
 const KNOWN_KEY_SECRET_REGEX = /(?:sk-ant-|sk-or-v1-|sk-proj-|sk-|AIza|gsk_|xai-|nvapi-)[A-Za-z0-9_-]{8,}/g;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
