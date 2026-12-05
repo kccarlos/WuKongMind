@@ -1,6 +1,7 @@
 // Redacted, size-bounded wire exchange capture for Developer Mode.
 
 import { redactAuditText, redactUrlQuerySecrets } from '@/shared/safety/audit';
+import { skipRedactedValue } from '@/shared/safety/redaction-marker';
 import { REDACTED_API_KEY_MARKER, redactSecrets } from '@/shared/tools/untrusted-content';
 import type { AIWireExchange, ProviderCredentials, ProviderId } from '@/shared/types';
 
@@ -62,11 +63,17 @@ const SAFE_HEADER_PREFIXES = ['x-ratelimit-', 'anthropic-ratelimit-'] as const;
 const HEURISTIC_SECRET_HEADER_NAME =
   /(auth|token|secret|apikey|api[-_]?key|cookie|password|passwd|credential|session|signature|sig|(?:^|[-_])keys?(?:$|[-_]))/i;
 
-export const EXTENDED_URL_SECRET_PARAM =
-  /([?&#](?:api-key|x-api-key|x-goog-api-key|refresh_token|password|passwd|client_secret|session_token|oauth_token|jwt|sig|signature)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+const URL_VALUE_TAIL = String.raw`${skipRedactedValue(String.raw`[^&#\s"'<>]`)}([^&#\s"'<>]+)`;
 
-const ALL_URL_SECRET_PARAM =
-  /([?&#](?:key|api[_-]?key|apikey|access_token|refresh_token|id_token|token|auth|secret|password|passwd|x-api-key|x-goog-api-key|client_secret|session_token|oauth_token|jwt|sig|signature)=)(?!\[REDACTED)([^&#\s"'<>]+)/gi;
+export const EXTENDED_URL_SECRET_PARAM = new RegExp(
+  String.raw`([?&#](?:api-key|x-api-key|x-goog-api-key|refresh_token|password|passwd|client_secret|session_token|oauth_token|jwt|sig|signature)=)${URL_VALUE_TAIL}`,
+  'gi'
+);
+
+const ALL_URL_SECRET_PARAM = new RegExp(
+  String.raw`([?&#](?:key|api[_-]?key|apikey|access_token|refresh_token|id_token|token|auth|secret|password|passwd|x-api-key|x-goog-api-key|client_secret|session_token|oauth_token|jwt|sig|signature)=)${URL_VALUE_TAIL}`,
+  'gi'
+);
 
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 
