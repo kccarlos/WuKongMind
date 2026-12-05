@@ -48,8 +48,16 @@ const SENSITIVE_QUERY_KEY_LIST = [
   'login_hint'
 ];
 const SENSITIVE_QUERY_KEYS = new Set(SENSITIVE_QUERY_KEY_LIST);
-const PARTIAL_URL_SECRET_PARAM = new RegExp(`([?&#](?:${SENSITIVE_QUERY_KEY_LIST.join('|')})=)(?!\\[REDACTED)([^&#\\s"'<>]+)`, 'gi');
-const PARTIAL_URL_USERINFO = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
+// A value is skipped as already redacted only when it is a whole marker, so `token=[REDACTED]abc123` loses `abc123`.
+const WHOLE_MARKER = String.raw`\[(?:REDACTED(?:_API_KEY|_COOKIE)?|cookie)\]`;
+const PARTIAL_URL_SECRET_PARAM = new RegExp(
+  `([?&#](?:${SENSITIVE_QUERY_KEY_LIST.join('|')})=)(?!${WHOLE_MARKER}(?:[&#\\s"'<>]|$))([^&#\\s"'<>]+)`,
+  'gi'
+);
+const PARTIAL_URL_USERINFO = new RegExp(
+  String.raw`((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!${WHOLE_MARKER}@)([^/\s@]+)|(?!${WHOLE_MARKER}@)([^/\s:@]+))@`,
+  'gi'
+);
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
 // Stems that make any key sensitive wherever they appear in it (j_password, newPasswd, client_secret, JSESSIONID).
@@ -205,9 +213,19 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
  * sent with GET, a magic link or an OAuth return puts them there. Page text outside URLs is left alone.
  */
 export function redactEmbeddedUrls(text: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
-  // Sentence and bracket punctuation after a URL is not part of it: `(https://a/t?code=1).` keeps its `).`.
+  // Sentence and bracket punctuation after a URL is not part of it: `(https://a/t?code=1).` keeps its `).`. A closing
+  // bracket stays in the URL when it pairs with one inside it (`?token=[REDACTED]`), so it is not added a second time.
+  const count = (text: string, ch: string): number => text.split(ch).length - 1;
   return text.replace(EMBEDDED_URL_PATTERN, match => {
-    const url = match.replace(/[.,;:!?)\]]+$/, '');
+    let url = match;
+    for (;;) {
+      const last = url.at(-1) ?? '';
+      const open = last === ')' ? '(' : last === ']' ? '[' : '';
+      if (!/[.,;:!?]/.test(last) && !(open && count(url, last) > count(url, open))) {
+        break;
+      }
+      url = url.slice(0, -1);
+    }
     return `${redactUrlQuerySecrets(url, secrets, cookies)}${match.slice(url.length)}`;
   });
 }
