@@ -51,6 +51,8 @@ export interface ModelPicker {
   setOptions(options: readonly ModelOption[]): void;
   setState(state: { enabled: boolean; hint: string; allowCustom: boolean }): void;
   setLoading(loading: boolean): void;
+  /** The choice to keep: while the list is open, the value it opened with (the field holds filter text). */
+  currentValue(): string;
 }
 
 export function createModelPicker(doc: Document, opts: { id: string; onOpen?: () => void; onChange?: () => void }): ModelPicker {
@@ -163,13 +165,17 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
     render();
     setActive(shown.findIndex(o => o.id === activeId));
   };
+  let openValue = '';
+  const show = (from: string): void => {
+    if (isOpen()) return;
+    openValue = from;
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    opts.onOpen?.();
+  };
   const open = (): void => {
     if (input.disabled) return;
-    if (!isOpen()) {
-      list.hidden = false;
-      input.setAttribute('aria-expanded', 'true');
-      opts.onOpen?.();
-    }
+    show(input.value.trim());
     render();
     setActive(shown.findIndex(o => o.id === input.value.trim()));
   };
@@ -191,11 +197,8 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
 
   input.addEventListener('input', () => {
     query = input.value;
-    if (!isOpen()) {
-      list.hidden = false;
-      input.setAttribute('aria-expanded', 'true');
-      opts.onOpen?.();
-    }
+    // The value before this keystroke is the choice being replaced.
+    show(committed);
     render();
     setActive(-1);
     if (allowCustom) {
@@ -248,6 +251,9 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
       hint.hidden = !state.hint;
       committed = input.value.trim();
       if (!state.enabled) close();
+    },
+    currentValue() {
+      return isOpen() ? openValue : input.value.trim();
     },
     setLoading(next) {
       loading = next;

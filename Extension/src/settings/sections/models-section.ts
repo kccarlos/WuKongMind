@@ -302,7 +302,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
         saved: collectModelIds(pid, 'saved'),
         listed: collectModelIds(pid, 'listed'),
         recommended: isProviderId(pid) && discovered.length > 0 ? pickDefaultModel(pid, discovered) : null,
-        current: row.modelInput.value
+        current: row.picker.currentValue()
       })
     );
     const hint = !isProviderId(pid)

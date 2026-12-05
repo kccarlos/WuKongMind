@@ -170,6 +170,19 @@ describe('model picker element', () => {
     expect(input.value).toBe('model-5');
   });
 
+  it('while you type, the choice to keep is the one the picker opened with, not the filter text', () => {
+    const picker = createModelPicker(doc, { id: 'wk-typing-model' });
+    doc.body.appendChild(picker.root);
+    picker.input.value = 'model-30';
+    picker.setState({ enabled: true, hint: '', allowCustom: true });
+    expect(picker.currentValue()).toBe('model-30');
+    picker.input.click();
+    type(picker.input, 'vendor-a');
+    expect(picker.currentValue()).toBe('model-30');
+    key(picker.input, 'Escape');
+    expect(picker.currentValue()).toBe('vendor-a');
+  });
+
   it('a list that arrives while open keeps the current choice active', () => {
     const picker = createModelPicker(doc, { id: 'wk-late-model' });
     doc.body.appendChild(picker.root);
