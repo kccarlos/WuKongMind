@@ -92,25 +92,38 @@ describe('read_page in batches', () => {
   }, 30_000);
 
   it('skips elements removed mid-walk and never hands out refs to them', async () => {
-    resetDom();
-    const read = batchedReader();
-    const sections = Array.from(document.body.children);
-    const late = sections.slice(Math.floor(sections.length / 2));
-    const pending = read({ mode: 'interactive', maxChars: 5_000_000 });
-    const pendingText = read({ mode: 'text', maxChars: 5_000_000 });
-    setTimeout(() => {
-      for (const node of late) node.remove();
-    }, 0);
-    const result = await pending;
-    const text = await pendingText;
-    const lastId = late.at(-1)?.querySelector('form')?.id ?? '';
-    expect(lastId).not.toBe('');
-    expect(result.content).not.toContain(`Send ${lastId.slice(2)}`);
-    expect(text.content).not.toContain(`Send ${lastId.slice(2)}`);
-    for (const match of result.content.matchAll(/\[(\d+)\]/g)) {
-      expect(() => bridge.resolveRef(Number(match[1]), result.refScope ?? '', document)).not.toThrow();
+    const nativeStyle = window.getComputedStyle.bind(window);
+    for (const mode of ['interactive', 'text'] as const) {
+      resetDom();
+      const sections = Array.from(document.body.children);
+      const middle = sections[Math.floor(sections.length / 2) - 1];
+      const late = sections.slice(Math.floor(sections.length / 2));
+      const lastId = late.at(-1)?.querySelector('form')?.id ?? '';
+      expect(lastId).not.toBe('');
+      // Once the main walk (after the snapshot's own text walk, which ends by styling <html>) reaches the middle, the
+      // page removes the second half, whose sections the walk has already listed.
+      let snapshotDone = false;
+      let removed = false;
+      const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+        if (el === document.documentElement) snapshotDone = true;
+        if (snapshotDone && el === middle && !removed) {
+          removed = true;
+          for (const node of late) node.remove();
+        }
+        return nativeStyle(el, pseudo);
+      });
+      try {
+        const result = await batchedReader()({ mode, maxChars: 5_000_000 });
+        expect(removed).toBe(true);
+        expect(result.content).not.toContain(`Send ${lastId.slice(2)}`);
+        for (const match of result.content.matchAll(/\[(\d+)\]/g)) {
+          expect(() => bridge.resolveRef(Number(match[1]), result.refScope ?? '', document)).not.toThrow();
+        }
+      } finally {
+        spy.mockRestore();
+      }
     }
-  }, 30_000);
+  }, 60_000);
 
   it('walks a node the page moves mid-read only once', async () => {
     const once = (content: string): number => content.split('\n').filter(line => /Send 0(?!\d)/.test(line)).length;
@@ -119,14 +132,15 @@ describe('read_page in batches', () => {
       resetDom();
       const middle = document.body.children[Math.floor(document.body.children.length / 2)];
       // The page snapshot styles <html> once its own text walk is done; after that, styling the middle section means
-      // the main walk has passed #f-0. The page then moves that form into the last section, which is walked later.
+      // the main walk has passed #f-0. The form then moves into the last section, which is walked later. The move is
+      // made right there (a timer could fire after a fast read had already finished).
       let snapshotDone = false;
       let moved = false;
       const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
         if (el === document.documentElement) snapshotDone = true;
         if (snapshotDone && el === middle && !moved) {
           moved = true;
-          setTimeout(() => document.body.lastElementChild?.append(document.getElementById('f-0') as HTMLElement), 0);
+          document.body.lastElementChild?.append(document.getElementById('f-0') as HTMLElement);
         }
         return nativeStyle(el, pseudo);
       });
