@@ -66,11 +66,13 @@ import {
   ASK_USER_STEP_TOOL,
   chromeTabUrls,
   handOverInstruction,
+  PRIVATE_ARGUMENTS,
   TOOL_DECLINED_MESSAGE,
   type ToolConfirmationInput,
   type ToolExecutionBudget,
   type ToolExecutionContext,
-  type ToolRegistry
+  type ToolRegistry,
+  WITHHELD_VALUE
 } from './tool-registry';
 
 export const AGENT_LOOP_LIMITS = Object.freeze({
@@ -78,8 +80,11 @@ export const AGENT_LOOP_LIMITS = Object.freeze({
   minMaxSteps: 1,
   maxMaxSteps: 200,
   maxTokensPerTurn: 4_096,
-  keptFileReads: 3,
-  keptImageResults: 2,
+  // Old file reads and screenshots are pruned in batches (see pruneAgentHistory): up to `high` stay whole; past it the
+  // oldest are dropped until `low` remain, and from then on between `low` and `high` stay whole until the next batch. The
+  // cached history prefix is rewritten once per batch, not per result.
+  keptFileReads: Object.freeze({ high: 5, low: 2 }),
+  keptImageResults: Object.freeze({ high: 3, low: 1 }),
   maxVoiceContextChars: 4_000,
   maxPageContextUrlChars: 500,
   maxPageContextTitleChars: 200,
@@ -388,6 +393,10 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
   const runJsFallback = names.has('run_js')
     ? ' Use `run_js` only for what no action tool can do, such as reading computed data, bulk extraction or calling a page API.'
     : '';
+  const withheldNote =
+    names.has('type') || names.has('select_option')
+      ? ' Text you typed or chose earlier shows as `[withheld: N chars]` in this conversation; if you need it again, ask the user or read it from the page.'
+      : '';
   const scrollRule = names.has('scroll')
     ? ' To see more of the page or of a scrolling container (lazy-loading lists load more as you go), use `scroll` and repeat it until its receipt says the end was reached and no new content appeared; keys do not scroll and `run_js` is not needed for it.'
     : '';
@@ -397,7 +406,7 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
     '',
     'Operating rules:',
     actionTools.length > 0
-      ? `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`) before modifying DOM, styles, or state. To act on an element, take its ref from \`read_page\` mode 'interactive' and use ${actionToolList}: each checks the element first and its receipt says what happened.${runJsFallback}${scrollRule}`
+      ? `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`) before modifying DOM, styles, or state. To act on an element, take its ref from \`read_page\` mode 'interactive' and use ${actionToolList}: each checks the element first and its receipt says what happened.${withheldNote}${runJsFallback}${scrollRule}`
       : `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`)${names.has('run_js') ? ' or `run_js`' : ''} before modifying DOM, styles, or state.${scrollRule}`,
     actionTools.length > 0
       ? '2. Verify after changing: after injecting CSS or mutating the page, check the result with `read_page` or `wait_for`.'
@@ -550,15 +559,36 @@ export function shouldAutoSaveAnswer(answer: string, citedSourceCount: number): 
   return citedSourceCount > 0 || trimmed.length >= AGENT_LOOP_LIMITS.savedAnswerMinLength;
 }
 
+export interface PruneWaterMarks {
+  readonly high: number;
+  readonly low: number;
+}
+
 /**
- * Deterministic, non-mutating history pruner (`AgentHistoryPruner`):
- * - Keeps newest `keptFileReads` (default 3) non-error `file_read` results whole.
- * - Keeps newest `keptImageResults` (default 2) image-bearing tool results with images;
- *   older image-bearing results clear images and append `[screenshot omitted, taken at step N]`.
+ * How many of the oldest `total` results to prune: none up to `high`; past it, down to `low`, after which the count
+ * only grows again once `high` is exceeded. A pure function of the count, so every request of a run (and a follow-up
+ * or resumed run over the same history) prunes the same results, and each batch changes the history prefix only once.
+ */
+export function prunedCount(total: number, marks: PruneWaterMarks): number {
+  const high = Math.max(0, marks.high);
+  const low = Math.min(Math.max(0, marks.low), high);
+  if (total <= high) {
+    return 0;
+  }
+  return total - low - ((total - high - 1) % (high - low + 1));
+}
+
+/**
+ * Deterministic, non-mutating history pruner (`AgentHistoryPruner`), batched so the prompt cache survives:
+ * - non-error `file_read` results: past `keptFileReads.high` (5), the oldest become a re-read notice until
+ *   `keptFileReads.low` (2) remain whole; then 2 to 5 stay whole until the next batch;
+ * - image-bearing tool results: past `keptImageResults.high` (3), the oldest lose their images (with
+ *   `[screenshot omitted, taken at step N]`) until `keptImageResults.low` (1) keep them; then 1 to 3 keep them.
+ * Pruning one old result per new one would rewrite the cached history from that result on every request.
  */
 export function pruneAgentHistory(
   messages: readonly AIMessage[],
-  options: { keptFileReads?: number; keptImageResults?: number } = {}
+  options: { keptFileReads?: PruneWaterMarks; keptImageResults?: PruneWaterMarks } = {}
 ): AIMessage[] {
   const keptFileReads = options.keptFileReads ?? AGENT_LOOP_LIMITS.keptFileReads;
   const keptImageResults = options.keptImageResults ?? AGENT_LOOP_LIMITS.keptImageResults;
@@ -614,8 +644,9 @@ export function pruneAgentHistory(
   }
 
   const pruneFileReads = new Set<string>();
-  if (fileReadLocs.length > keptFileReads) {
-    for (let i = 0; i < fileReadLocs.length - keptFileReads; i += 1) {
+  const fileReadsToPrune = prunedCount(fileReadLocs.length, keptFileReads);
+  if (fileReadsToPrune > 0) {
+    for (let i = 0; i < fileReadsToPrune; i += 1) {
       const loc = fileReadLocs[i];
       if (loc) {
         pruneFileReads.add(`${loc.msgIdx}:${loc.partIdx}`);
@@ -624,8 +655,9 @@ export function pruneAgentHistory(
   }
 
   const pruneImages = new Map<string, number>();
-  if (imageLocs.length > keptImageResults) {
-    for (let i = 0; i < imageLocs.length - keptImageResults; i += 1) {
+  const imagesToPrune = prunedCount(imageLocs.length, keptImageResults);
+  if (imagesToPrune > 0) {
+    for (let i = 0; i < imagesToPrune; i += 1) {
       const loc = imageLocs[i];
       if (loc) {
         pruneImages.set(`${loc.msgIdx}:${loc.partIdx}`, loc.stepNumber);
@@ -763,9 +795,6 @@ function redactUnknownValueForPersistence(value: unknown, secrets: readonly stri
   return value;
 }
 
-// The argument that may hold the user's private input, by tool (type's text): kept only as its length.
-const PRIVATE_ARGUMENTS: Readonly<Record<string, string>> = { type: 'text', select_option: 'option' };
-
 function withheldArguments(name: string, args: Record<string, unknown>): Record<string, unknown> {
   // A hand-over is saved as the card showed it: the cleaned instruction.
   if (name === ASK_USER_STEP_TOOL && typeof args.instruction === 'string') {
@@ -776,7 +805,11 @@ function withheldArguments(name: string, args: Record<string, unknown>): Record<
     return args;
   }
   const value = args[key];
-  return { ...args, ...(key in args ? { [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' } : {}) };
+  // Already withheld (history redacted when it was made, then persisted): kept as is, so redacting twice changes nothing.
+  if (!(key in args) || (typeof value === 'string' && WITHHELD_VALUE.test(value))) {
+    return args;
+  }
+  return { ...args, [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' };
 }
 
 export function redactMessagesForPersistence(
@@ -1457,6 +1490,12 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     return mergeKnownCookies(auditPageCookies, observedCookies, dispatchedCookies ?? []);
   };
   const modelPageCookies: readonly KnownCookie[] = options.limits.agentShareCookieValues ? [] : auditPageCookies;
+  // The model's messages and tool results enter the history in the form they will be persisted in (type text withheld,
+  // secrets and cookie values scrubbed), so later requests resend the bytes the prompt cache holds and a follow-up turn
+  // over the persisted history matches them too. Cookie values stay only when the user chose to share them with the model.
+  const persistedForm = (message: AIMessage, cookies: readonly KnownCookie[]): AIMessage =>
+    redactMessagesForPersistence([message], secrets, cookies)[0] ?? message;
+  const modelReadCookies = () => (options.limits.agentShareCookieValues ? [] : mergeKnownCookies(auditPageCookies, observedCookies));
   const safePageUrl = options.pageContext.url ? redactUrlQuerySecrets(options.pageContext.url, secrets, auditPageCookies) : '';
 
   // Audit: task start & initial page state digest.
@@ -1658,7 +1697,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           }
         }
         if (resumedResultParts.length > 0) {
-          messages.push({ role: 'tool', content: resumedResultParts });
+          messages.push(persistedForm({ role: 'tool', content: resumedResultParts }, modelReadCookies()));
         }
       }
     }
@@ -1696,6 +1735,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       secrets,
       cookies: modelPageCookies
     });
+    // The user's own words stay as composed (a link with a token in it must still work); the saved copy is scrubbed, so a
+    // follow-up turn may rewrite the cache from this message when the prompt held something the persistence scrub removes.
     messages.push({ role: 'user', content: composedUserText });
   }
 
@@ -1817,10 +1858,15 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         });
       }
       if (assistantParts.length > 0) {
-        messages.push({
-          role: 'assistant',
-          content: assistantParts.length === 1 && assistantParts[0]?.type === 'text' ? assistantParts[0].text : assistantParts
-        });
+        messages.push(
+          persistedForm(
+            {
+              role: 'assistant',
+              content: assistantParts.length === 1 && assistantParts[0]?.type === 'text' ? assistantParts[0].text : assistantParts
+            },
+            modelReadCookies()
+          )
+        );
       }
 
       const turnAuditCookies = mergeKnownCookies(auditPageCookies, observedCookies);
@@ -1877,7 +1923,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           acceptSuggestions(call);
         }
         if (turnToolCalls.length > 0) {
-          messages[messages.length - 1] = { role: 'assistant', content: turnText };
+          messages[messages.length - 1] = persistedForm({ role: 'assistant', content: turnText }, modelReadCookies());
         }
         finalAnswer = turnText;
         finalStatus = 'completed';
@@ -2166,7 +2212,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       }
 
       if (toolResultParts.length > 0) {
-        messages.push({ role: 'tool', content: toolResultParts });
+        messages.push(persistedForm({ role: 'tool', content: toolResultParts }, modelReadCookies()));
       }
 
       if (hitAbort) {
