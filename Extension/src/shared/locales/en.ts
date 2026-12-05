@@ -573,6 +573,18 @@ export const en = {
   'settings.sync.exportJson': 'Export JSON backup',
   'settings.sync.includeSecrets': 'Include API keys in export',
   'settings.sync.importJson': 'Import JSON backup',
+  'settings.sync.historyRetention': 'Keep conversations',
+  'settings.sync.historyRetention7': 'For 7 days',
+  'settings.sync.historyRetention30': 'For 30 days',
+  'settings.sync.historyRetention90': 'For 90 days',
+  'settings.sync.historyRetentionForever': 'Forever',
+  'settings.sync.historyRetentionHint':
+    'On this device, conversations are kept forever unless you choose a limit. With a limit, older conversations are deleted automatically, except the ones you keep.',
+  'settings.sync.historyRetentionConfirm.one': 'This will delete {count} conversation older than {days} days now. Kept conversations stay.',
+  'settings.sync.historyRetentionConfirm.other':
+    'This will delete {count} conversations older than {days} days now. Kept conversations stay.',
+  'settings.sync.historyRetentionConfirmUnknown': 'Conversations older than {days} days will be deleted now. Kept conversations stay.',
+  'settings.sync.historyRetentionDeleteNow': 'Delete now',
   'settings.sync.importModeMerge': 'Merge with existing data',
   'settings.sync.importModeReplace': 'Replace existing data',
   'settings.sync.importSuccess': 'Backup imported.',
