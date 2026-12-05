@@ -63,13 +63,16 @@ function recordEvents(el: Element): Array<{ type: string; target: EventTarget | 
 }
 
 /** Reads, describes and clicks the element with this id, giving every element a box and the element the hit test. */
-async function clickById(id: string, root: Document | ShadowRoot = document) {
+async function clickById(id: string, root: Document | ShadowRoot = document, other?: [Element, Box]) {
   const read = readPage({ mode: 'interactive' }, document);
   const ref = refOf(read.content, `id="${id}"`);
   const el = root.getElementById(id) as HTMLElement;
   setBox(el, BOX);
-  hitTest(() => el);
-  Object.defineProperty(root, 'elementFromPoint', { configurable: true, value: () => el });
+  // Another element with its own box (left, top) is hit at its own centre; everything else hits the element.
+  if (other) setBox(other[0], other[1]);
+  const hit = (x: number): Element => (other && x === other[1].left + other[1].width / 2 ? other[0] : el);
+  hitTest(hit);
+  Object.defineProperty(root, 'elementFromPoint', { configurable: true, value: hit });
   const described = await handlePageBridgeMessage({ action: 'pageBridge.describeRef', payload: { ref, scope: read.refScope } }, document);
   const target = described.success ? (described as { data: string }).data : '';
   return click({ ref, scope: read.refScope, target });
@@ -249,7 +252,11 @@ describe('click on a ref', () => {
       + '<div id="wrap" style="cursor: pointer"><input type="radio" id="pick" name="p"> Pick me</div>'
       + '<div id="two" style="cursor: pointer"><input type="checkbox" id="a"><input type="checkbox" id="b"> Both</div>';
     // A label forwards the click to its control, so the control's ref is the target: the label never reaches the watch.
-    expect(await clickById('news-label')).toMatchObject({ success: false, code: 'NOT_TARGET' });
+    const news = document.getElementById('news') as HTMLElement;
+    expect(await clickById('news-label', document, [news, { left: 300, top: 300, width: 20, height: 20 }])).toMatchObject({
+      success: false,
+      code: 'NOT_TARGET'
+    });
     expect((document.getElementById('news') as HTMLInputElement).checked).toBe(false);
     const wrap = document.getElementById('wrap') as HTMLElement;
     wrap.addEventListener('click', () => {
@@ -266,6 +273,124 @@ describe('click on a ref', () => {
       (document.getElementById('a') as HTMLInputElement).checked = true;
     });
     expect(((await clickById('two')) as { data: Record<string, unknown> }).data.changed).toBeUndefined();
+  });
+
+  describe('a label whose checkbox or radio cannot take the click itself', () => {
+    const OTHER: Box = { left: 300, top: 300, width: 20, height: 20 };
+
+    /** Reads, describes and clicks the label with this id; the label's own box and hit point, the rest by `hits`. */
+    async function clickLabel(id: string, hits: (x: number, y: number) => Element | null = () => null) {
+      const read = readPage({ mode: 'interactive' }, document);
+      const ref = refOf(read.content, `id="${id}"`);
+      const label = document.getElementById(id) as HTMLElement;
+      setBox(label, BOX);
+      hitTest((x, y) => (x === 60 && y === 40 ? label : hits(x, y)));
+      const described = await handlePageBridgeMessage(
+        { action: 'pageBridge.describeRef', payload: { ref, scope: read.refScope } },
+        document
+      );
+      return click({ ref, scope: read.refScope, target: (described as { data: string }).data });
+    }
+
+    const box = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
+
+    it.each([
+      [
+        'inside the label, display:none',
+        '<label id="l" style="cursor:pointer"><input type="checkbox" id="c" style="display:none"><span>Gift wrap</span></label>'
+      ],
+      [
+        'linked by for, opacity:0',
+        '<input type="checkbox" id="c" style="opacity:0"><label id="l" for="c" style="cursor:pointer">Gift wrap</label>'
+      ],
+      [
+        'a radio with visibility:hidden',
+        '<label id="l" style="cursor:pointer"><input type="radio" name="r" id="c" style="visibility:hidden">Express</label>'
+      ],
+      ['with no box of its own', '<label id="l" style="cursor:pointer"><input type="checkbox" id="c">Gift wrap</label>']
+    ])('clicks the label for a control %s and reports the control ticked', async (_name, html) => {
+      document.body.innerHTML = html;
+      const res = await clickLabel('l');
+      expect(res).toMatchObject({ success: true });
+      expect(box('c').checked).toBe(true);
+      expect((res as { data: Record<string, unknown> }).data.changed).toEqual([{ name: 'checked', now: 'yes', was: 'no' }]);
+    });
+
+    it('clicks the label when something else is on top of the control (a styled box over it)', async () => {
+      document.body.innerHTML =
+        '<label id="l" style="cursor:pointer"><input type="checkbox" id="c"><span id="skin"></span>Gift wrap</label>';
+      setBox(box('c'), OTHER);
+      const res = await clickLabel('l', () => document.getElementById('skin'));
+      expect(res).toMatchObject({ success: true });
+      expect(box('c').checked).toBe(true);
+    });
+
+    it('still refuses the label of a control that can be clicked itself, and clicks nothing', async () => {
+      document.body.innerHTML = '<label id="l" for="c" style="cursor:pointer">Gift wrap</label><input type="checkbox" id="c">';
+      setBox(box('c'), OTHER);
+      const res = await clickLabel('l', () => box('c'));
+      expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+      expect((res as { error: string }).error).toContain('use the ref of that <input>');
+      expect(box('c').checked).toBe(false);
+    });
+
+    it('refuses a hidden control that is disabled with NOT_ENABLED, and clicks nothing', async () => {
+      document.body.innerHTML =
+        '<label id="l" style="cursor:pointer"><input type="checkbox" id="c" style="display:none" disabled>Gift wrap</label>';
+      const res = await clickLabel('l');
+      expect(res).toMatchObject({ success: false, code: 'NOT_ENABLED' });
+      expect((res as { error: string }).error).toContain('disabled');
+      expect(box('c').checked).toBe(false);
+    });
+
+    it.each([
+      [
+        'a hidden button',
+        '<form><button id="c" style="display:none">Place order</button></form><label id="l" for="c" style="cursor:pointer">Gift wrap</label>'
+      ],
+      [
+        'a hidden submit input',
+        '<form><input type="submit" id="c" style="display:none"></form><label id="l" for="c" style="cursor:pointer">Gift wrap</label>'
+      ],
+      ['a hidden text field', '<label id="l" style="cursor:pointer">Gift note<input id="c" style="display:none"></label>'],
+      [
+        'a hidden select',
+        '<label id="l" style="cursor:pointer">Size<select id="c" style="display:none"><option>S</option></select></label>'
+      ]
+    ])('still refuses the label of %s: only a checkbox or radio is clicked through its label', async (_name, html) => {
+      document.body.innerHTML = html;
+      const submitted = vi.fn();
+      document.querySelector('form')?.addEventListener('submit', submitted);
+      expect(await clickLabel('l')).toMatchObject({ success: false, code: 'NOT_TARGET' });
+      expect(submitted).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'the label is inside a link',
+        '<a href="/pay"><label id="l" style="cursor:pointer"><input type="checkbox" id="c" style="display:none">Gift wrap</label></a>',
+        'a'
+      ],
+      [
+        'the control is inside a link',
+        '<a href="/pay"><input type="checkbox" id="c" style="display:none"></a><label id="l" for="c" style="cursor:pointer">Gift wrap</label>',
+        'a'
+      ],
+      [
+        'the control is inside a submit button',
+        '<form><button><input type="checkbox" id="c" style="display:none"></button></form><label id="l" for="c" style="cursor:pointer">Gift wrap</label>',
+        'button'
+      ]
+    ])('refuses when %s: the click would activate that too', async (_name, html, outer) => {
+      document.body.innerHTML = html;
+      const submitted = vi.fn();
+      document.querySelector('form')?.addEventListener('submit', submitted);
+      const res = await clickLabel('l');
+      expect(res).toMatchObject({ success: false, code: 'NOT_TARGET' });
+      expect((res as { error: string }).error).toContain(`<${outer}>`);
+      expect(box('c').checked).toBe(false);
+      expect(submitted).not.toHaveBeenCalled();
+    });
   });
 
   it('ignores text ticks elsewhere on the page when judging whether the page reacted', async () => {

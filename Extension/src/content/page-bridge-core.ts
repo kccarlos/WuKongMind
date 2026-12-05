@@ -1921,7 +1921,7 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  refuseOtherReceiver(el, CLICK_WORDS);
+  refuseOtherReceiver(el, CLICK_WORDS, await unclickableLabelControl(el, doc));
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
   let changedDuringClick = true;
   const receipt = await watchReaction(el, doc, request.expect, () => {
@@ -1949,12 +1949,13 @@ const ARIA_STATES = ['aria-checked', 'aria-selected', 'aria-expanded'] as const;
 /**
  * The states of the control an action on `target` drives: checked for a checkbox or radio, a
  * select's value (never a private one's), and ARIA checked, selected and expanded. Property changes are not mutations,
- * so a reaction watch would miss them. A wrapper holding exactly one checkbox or radio drives that one (a label is
- * refused before any click: its control's ref is the target).
+ * so a reaction watch would miss them. A wrapper holding exactly one checkbox or radio drives that one, and a label its
+ * checkbox or radio (clicked only when that control cannot take the click itself: unclickableLabelControl).
  */
 function controlState(target: Element): Partial<Record<ControlStateName, string>> {
+  const control = target.tagName === 'LABEL' ? checkOrRadio((target as HTMLLabelElement).control) : null;
   const boxes = target.tagName === 'INPUT' ? [] : target.querySelectorAll('input[type=checkbox], input[type=radio]');
-  const el = boxes.length === 1 && !target.hasAttribute('aria-checked') ? (boxes[0] as Element) : target;
+  const el = control ?? (boxes.length === 1 && !target.hasAttribute('aria-checked') ? (boxes[0] as Element) : target);
   const state: Partial<Record<ControlStateName, string>> = {};
   if (el.tagName === 'INPUT' && /^(checkbox|radio)$/i.test((el as HTMLInputElement).type)) {
     state.checked = (el as HTMLInputElement).checked ? 'yes' : 'no';
@@ -2096,27 +2097,64 @@ async function actionableRef(
   return checked;
 }
 
-/** Refuses an element another one would receive the event for: an activating ancestor, or an uncheckable closed shadow root. */
-function refuseOtherReceiver(el: Element, words: ActionWords): void {
+function checkOrRadio(el: Element | null | undefined): HTMLInputElement | null {
+  return el?.tagName === 'INPUT' && /^(checkbox|radio)$/i.test((el as HTMLInputElement).type) ? (el as HTMLInputElement) : null;
+}
+
+/**
+ * The checkbox or radio a clicked label forwards to, when that control cannot take a click itself: hidden (no ref of
+ * its own) or without a visible, uncovered box, as styled boxes are. Null otherwise: a clickable control's own ref is
+ * the target, and a label's button, select or text field is never reached through it (a hidden button would act out
+ * of sight; a select or field only takes focus, which select_option and type do on their own ref). A disabled control
+ * is refused: the click would change nothing.
+ */
+async function unclickableLabelControl(el: Element, doc: Document): Promise<HTMLInputElement | null> {
+  const control = el.tagName === 'LABEL' ? checkOrRadio((el as HTMLLabelElement).control) : null;
+  if (!control) {
+    return null;
+  }
+  const hidden = hasHiddenAncestorOrSelf(control, doc.defaultView);
+  const check = hidden ? null : await checkClickable(control, doc);
+  if (!hidden && !(Array.isArray(check) && (check[0] === 'visible' || check[0] === 'covered'))) {
+    return null;
+  }
+  if (control.matches(':disabled') || control.closest('[aria-disabled="true"], [inert]')) {
+    throw new PageBridgeError(
+      'NOT_ENABLED',
+      `Click not sent: the ${control.type} this label controls is disabled, so the click would change nothing. Nothing was clicked.`
+    );
+  }
+  return control;
+}
+
+/**
+ * Refuses an element another one would receive the event for: an activating ancestor, or an uncheckable closed shadow
+ * root. `control` is a label's checkbox or radio that the click may reach through the label (unclickableLabelControl):
+ * the control's own ancestors are then checked too.
+ */
+function refuseOtherReceiver(el: Element, words: ActionWords, control: HTMLInputElement | null = null): void {
   // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
   // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
   // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
-  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
-  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
-    const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
-    // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
-    // one, and body, div and span all can: every action is refused, by design.
-    const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
-    if (hosts) {
-      const why = findRoot
-        ? 'it is placed in a closed shadow root that cannot be checked'
-        : `this browser gives the extension no chrome.dom to check closed shadow roots, so every ${words.noun.toLowerCase()} is refused`;
-      throw new PageBridgeError('NOT_TARGET', `${words.noun} not sent: ${why}. Nothing was ${words.past}.`);
+  let activated: Element | null = el.tagName === 'LABEL' && !control ? (el as HTMLLabelElement).control : null;
+  for (const start of control ? [el, control] : [el]) walk(start);
+  function walk(start: Element): void {
+    for (let node: Node | null = start; node && !activated; node = composedParent(node)) {
+      const host = (node as Element).assignedSlot ? null : node.parentElement;
+      const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
+      // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
+      // one, and body, div and span all can: every action is refused, by design.
+      const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
+      if (hosts) {
+        const why = findRoot
+          ? 'it is placed in a closed shadow root that cannot be checked'
+          : `this browser gives the extension no chrome.dom to check closed shadow roots, so every ${words.noun.toLowerCase()} is refused`;
+        throw new PageBridgeError('NOT_TARGET', `${words.noun} not sent: ${why}. Nothing was ${words.past}.`);
+      }
+      const label = node as HTMLLabelElement;
+      const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
+      activated = node !== el && node !== start && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
     }
-    const label = node as HTMLLabelElement;
-    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
-    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
   }
   if (activated && activated !== el) {
     const name = `<${activated.tagName.toLowerCase()}>`;
