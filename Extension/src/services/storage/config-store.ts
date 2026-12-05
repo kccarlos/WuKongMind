@@ -35,6 +35,7 @@ import type {
   VoiceEyesFree,
   VoiceProviderId
 } from '@/shared/types';
+import { normalizeRoleInstructions } from '@/shared/role-instructions';
 import { storedSiteRuleKey, stricterSiteRule } from '@/shared/tools/action-class';
 import {
   CONFIG_LIMIT_RANGES,
@@ -70,6 +71,12 @@ export const SESSION_KEYS = Object.freeze({
 } as const);
 
 export const MAX_SYNC_ITEM_BYTES = 2048;
+/** The roles item also carries up to three 2,000-character role instructions, so it uses Chrome's own per-item quota. */
+export const MAX_ROLES_SYNC_ITEM_BYTES = 8192;
+
+export function maxSyncItemBytes(key: SyncStorageKey): number {
+  return key === SYNC_STORAGE_KEYS.roles ? MAX_ROLES_SYNC_ITEM_BYTES : MAX_SYNC_ITEM_BYTES;
+}
 export const SYNC_DEBOUNCE_MS = 500;
 export const MODEL_CATALOG_TTL_MS = 10 * 60 * 1000;
 export const MAX_MODEL_CATALOG_ENTRIES = 32;
@@ -291,12 +298,14 @@ export function serializeSyncRoles(raw: unknown): SyncRolesConfig {
     }
   }
 
+  const instructions = normalizeRoleInstructions(input.instructions);
   return {
     agent,
     summary,
     scripts,
     favorites,
-    customModels
+    customModels,
+    ...(instructions ? { instructions } : {})
   };
 }
 
@@ -556,8 +565,9 @@ export function measureSyncItemBytes(key: SyncStorageKey, value: unknown): numbe
 
 export function assertSyncItemWithinQuota(key: SyncStorageKey, value: unknown): number {
   const byteLength = measureSyncItemBytes(key, value);
-  if (byteLength > MAX_SYNC_ITEM_BYTES) {
-    throw new SyncQuotaExceededError(key, byteLength, MAX_SYNC_ITEM_BYTES);
+  const maxBytes = maxSyncItemBytes(key);
+  if (byteLength > maxBytes) {
+    throw new SyncQuotaExceededError(key, byteLength, maxBytes);
   }
   return byteLength;
 }
@@ -776,6 +786,11 @@ export class ConfigStore {
       this.boundStorageListener = null;
     }
     this.subscribers.clear();
+  }
+
+  /** Moves on with every sync-section write and external sync change, so callers can cache values read from config. */
+  get syncEpoch(): number {
+    return this.syncMutationEpoch;
   }
 
   private getSyncKeyEpoch(key: SyncStorageKey): number {

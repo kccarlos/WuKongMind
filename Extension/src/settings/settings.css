@@ -205,6 +205,72 @@
     flex: 1 1 180px;
   }
 
+  /* Per-role instructions: one compact row under each role's pickers, spanning the grid. */
+  .wk-role-instructions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    margin-block-start: calc(-1 * var(--space-1));
+  }
+
+  .wk-role-instructions-toggle {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    min-block-size: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--gold-ink);
+    font-size: var(--type-footnote-size);
+    line-height: var(--type-footnote-line-height);
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .wk-role-instructions-toggle::before {
+    content: "\203A";
+    display: inline-block;
+    transition: transform var(--motion-quick) var(--motion-ease-out);
+  }
+
+  .wk-role-instructions-toggle[aria-expanded="true"]::before {
+    transform: rotate(90deg);
+  }
+
+  .wk-role-instructions-title {
+    flex: none;
+  }
+
+  .wk-role-instructions-preview {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ink-muted);
+    font-weight: 400;
+  }
+
+  .wk-role-instructions-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .wk-role-instructions-foot > .wk-field-hint:first-child {
+    flex: 1 1 200px;
+  }
+
+  .wk-role-instructions-counter {
+    font-variant-numeric: tabular-nums;
+  }
+
   .wk-switch-row {
     display: flex;
     align-items: center;
@@ -595,6 +661,136 @@
     gap: var(--space-2);
   }
 
+  /* Models: one block per role (provider, then model); Summaries and Scripts fold to "Same as the agent model". */
+  .wk-role-blocks {
+    display: grid;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .wk-role-block {
+    display: grid;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    padding-block-end: var(--space-3);
+    border-block-end: var(--hairline-width) solid var(--hairline);
+  }
+
+  .wk-role-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .wk-role-title {
+    margin: 0;
+    font-size: var(--type-footnote-size);
+    line-height: var(--type-footnote-line-height);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .wk-role-fields[hidden],
+  .wk-role-instructions-slot:empty {
+    display: none;
+  }
+
+  .wk-input:disabled {
+    color: var(--ink-muted);
+    background-color: var(--surface-raised);
+    cursor: not-allowed;
+  }
+
+  .wk-model-picker {
+    position: relative;
+    display: grid;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .wk-model-picker-list {
+    position: absolute;
+    z-index: 20;
+    inset-inline: 0;
+    inset-block-start: calc(var(--control-height) + var(--space-1));
+    max-block-size: min(260px, 50vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: var(--space-1);
+    list-style: none;
+    background-color: var(--surface-raised);
+    border: var(--hairline-width) solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-pop);
+  }
+
+  .wk-model-picker-list[hidden] {
+    display: none;
+  }
+
+  .wk-model-picker-group,
+  .wk-model-picker-note {
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    color: var(--ink-muted);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line-height);
+  }
+
+  .wk-model-picker-group {
+    font-weight: 600;
+  }
+
+  .wk-model-picker-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: 32px;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  .wk-model-picker-option > .wk-type-code {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .wk-model-picker-option:hover,
+  .wk-model-picker-option.is-active {
+    background-color: var(--gold-wash);
+  }
+
+  .wk-model-picker-option.is-active {
+    outline: 2px solid var(--gold-ink);
+    outline-offset: -2px;
+  }
+
+  .wk-model-picker-option[aria-selected="true"] {
+    font-weight: 600;
+  }
+
+  .wk-model-picker-option[aria-selected="true"]::after {
+    content: "✓";
+    color: var(--gold-ink);
+  }
+
+  .wk-model-picker-badge {
+    flex: none;
+    padding-inline: var(--space-1);
+    border: var(--hairline-width) solid var(--gold-ink);
+    border-radius: var(--radius-sm);
+    color: var(--gold-ink);
+    font-size: var(--type-caption-size);
+    line-height: var(--type-caption-line-height);
+  }
+
   .wk-provider-radio {
     display: flex;
     align-items: center;
@@ -666,8 +862,13 @@
     .wk-select,
     .wk-textarea,
     .wk-settings-section,
-    .wk-list-row {
+    .wk-list-row,
+    .wk-model-picker-list {
       border-color: CanvasText;
+    }
+
+    .wk-model-picker-option.is-active {
+      outline-color: Highlight;
     }
   }
 }

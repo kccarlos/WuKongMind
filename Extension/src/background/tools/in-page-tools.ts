@@ -399,7 +399,19 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
   // Each tab's ref scope from its last interactive read; a ref from another document then fails closed.
   const refScopes = new Map<number, string>();
   // A navigation already makes old refs stale (a new document has a new scope); a closed tab's entry is dropped.
-  globalThis.chrome?.tabs?.onRemoved?.addListener(tabId => refScopes.delete(tabId));
+  // The tab-close listener exists only while a scope is held: a listener wakes the service worker on every tab close.
+  const onTabRemoved = (tabId: number): void => {
+    refScopes.delete(tabId);
+    if (refScopes.size === 0) {
+      globalThis.chrome?.tabs?.onRemoved?.removeListener?.(onTabRemoved);
+    }
+  };
+  const setRefScope = (tabId: number, scope: string): void => {
+    if (refScopes.size === 0) {
+      globalThis.chrome?.tabs?.onRemoved?.addListener(onTabRemoved);
+    }
+    refScopes.set(tabId, scope);
+  };
 
   const readPageHandler: ToolHandler = {
     name: 'read_page',
@@ -433,7 +445,7 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const touchedUrls = result.url ? [result.url] : [];
       const summary = `${result.content.length} chars (${result.mode})`;
       if (result.refScope) {
-        refScopes.set(ctx.tabId, result.refScope);
+        setRefScope(ctx.tabId, result.refScope);
       }
 
       // The tab may have reached a blocked site since the registry's check: never save it to the workspace.

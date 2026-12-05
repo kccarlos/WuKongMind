@@ -700,7 +700,7 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(u5.result.content).toContain('stop exploring');
   });
 
-  it('auto-boots synchronously at module top-level and registers all 11 Chrome listeners before any microtask', async () => {
+  it('auto-boots synchronously at module top-level and registers its Chrome listeners before any microtask, and no tab listeners', async () => {
     const env = createWiredFakeChrome();
     vi.resetModules();
     vi.stubGlobal('chrome', env.fakeChrome);
@@ -717,8 +717,9 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(env.listeners.alarm).toHaveLength(1);
     expect(env.listeners.notificationClicked).toHaveLength(1);
     expect(env.listeners.userScriptMessage).toHaveLength(1);
-    // Menu commands retire with their tab; the click tool forgets the tab's ref scope.
-    expect(env.listeners.tabsRemoved).toHaveLength(2);
+    // Tab listeners wake the worker on every tab close: they are added only once there is state to clean up
+    // (menu commands, the click tool's ref scopes; see perf-wakeups.test.ts).
+    expect(env.listeners.tabsRemoved).toHaveLength(0);
   });
 
   it('dual-routes onUserScriptMessage cleanly across run_js, gm_rpc, gm_lifecycle, and unrelated messages', async () => {
@@ -836,10 +837,40 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
       expect(syncKillSpy).toHaveBeenCalledWith(false);
     });
 
-    // 4. tabs.onRemoved retires tab menu commands cleanly.
+    // 4. tabs.onRemoved retires tab menu commands cleanly (listened to once a menu command exists).
+    expect(env.listeners.tabsRemoved).toHaveLength(0);
+    await env.storage.sync.set({ [SYNC_KEYS.SAFETY]: { browserScriptsEnabled: true } });
+    env.listeners.storageChanged[0]?.({ [SYNC_KEYS.SAFETY]: { newValue: { browserScriptsEnabled: true } } }, 'sync');
+    await vi.waitFor(() => {
+      expect(syncKillSpy).toHaveBeenCalledWith(true);
+    });
+    const menuScript = await controller.m4.scriptManager.saveScript({
+      name: 'Menu Badge',
+      matchRules: ['https://forum.custom.example/*'],
+      js: "GM_registerMenuCommand('Open', () => {});",
+      grants: ['GM_registerMenuCommand'],
+      enabled: true
+    });
+    const menuStored = await db.getRecord('scripts', menuScript.id);
+    await new Promise(resolveMenu => {
+      controller.handleUserScriptMessage(
+        {
+          type: GM_LIFECYCLE_MESSAGE_TYPE,
+          scriptId: menuScript.id,
+          worldId: menuScript.worldId,
+          nonce: menuStored?.rpcNonce,
+          event: 'menu_register',
+          payload: { commandId: 'cmd-1', title: 'Open', docToken: 'doc-10' }
+        },
+        { id: 'm4m5-wire-ext', frameId: 0, url: 'https://forum.custom.example/', tab: { id: 10 } as chrome.tabs.Tab },
+        resolveMenu
+      );
+    });
+    expect(controller.m4.scriptManager.listMenuCommands(10)).toHaveLength(1);
     const retireSpy = vi.spyOn(controller.m4.scriptManager, 'retireTabMenuCommands');
     env.listeners.tabsRemoved[0]?.(10);
     expect(retireSpy).toHaveBeenCalledWith(10);
+    expect(controller.m4.scriptManager.listMenuCommands(10)).toHaveLength(0);
 
     // 5. canUseIdb === false resilience (no indexedDB + throwing chrome.userScripts getter).
     const noIdbEnv = createWiredFakeChrome({ userScriptsThrow: true });
