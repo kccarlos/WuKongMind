@@ -187,4 +187,95 @@ describe('read_page in batches', () => {
     const slices = yieldsAt.map((at, i) => at - (yieldsAt[i - 1] ?? 0));
     expect(Math.max(...slices)).toBeLessThanOrEqual(25);
   }, 60_000);
+
+  describe('page snapshot in batches', () => {
+    const snapshotNow = (): Promise<unknown> => bridge.handlePageBridgeMessage({ action: 'pageBridge.snapshot' }, document);
+    const nativeStyle = window.getComputedStyle.bind(window);
+    const swapOnce = (): (() => void) => {
+      // When the snapshot's text walk styles the middle section, the page (a SPA) swaps its whole content.
+      const middle = document.body.children[Math.floor(document.body.children.length / 2)];
+      let swapped = false;
+      const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+        if (el === middle && !swapped) {
+          swapped = true;
+          setTimeout(() => {
+            document.body.replaceChildren();
+            const p = document.createElement('p');
+            p.textContent = 'Loading next view';
+            document.body.append(p);
+          }, 0);
+        }
+        return nativeStyle(el, pseudo);
+      });
+      return () => spy.mockRestore();
+    };
+
+    it('yields to the page and returns the same snapshot as the single-task capture', async () => {
+      resetDom();
+      const expected = bridge.capturePageStateSnapshot(document);
+      let ticks = 0;
+      let running = true;
+      const tick = (): void => {
+        if (running) {
+          ticks += 1;
+          setTimeout(tick, 0);
+        }
+      };
+      setTimeout(tick, 0);
+      const response = await snapshotNow();
+      running = false;
+      expect(response).toEqual({ success: true, data: expected });
+      expect(ticks).toBeGreaterThan(0);
+    }, 60_000);
+
+    it('never returns a torn snapshot when the page swaps its content between slices', async () => {
+      resetDom();
+      const restore = swapOnce();
+      try {
+        const response = (await snapshotNow()) as { success: boolean; data: { textLength: number } };
+        expect(response).toEqual({ success: true, data: bridge.capturePageStateSnapshot(document) });
+        expect(response.data.textLength).toBe('Loading next view'.length);
+      } finally {
+        restore();
+      }
+    }, 60_000);
+
+    it('falls back to the single-task capture when the page keeps changing', async () => {
+      resetDom();
+      let changing = true;
+      const churn = (): void => {
+        if (!changing) return;
+        document.body.append(document.createTextNode('.'));
+        setTimeout(churn, 0);
+      };
+      setTimeout(churn, 0);
+      const response = await snapshotNow();
+      const expected = bridge.capturePageStateSnapshot(document);
+      changing = false;
+      expect(response).toEqual({ success: true, data: expected });
+    }, 60_000);
+
+    it('does not wait behind a read of the same document', async () => {
+      resetDom();
+      let readDone = false;
+      const read = batchedReader()({ mode: 'interactive', maxChars: 5_000_000 }).then(() => {
+        readDone = true;
+      });
+      await snapshotNow();
+      expect(readDone).toBe(false);
+      await read;
+    }, 60_000);
+
+    it('guards the snapshot inside a batched read_page the same way', async () => {
+      resetDom();
+      const restore = swapOnce();
+      try {
+        const result = await batchedReader()({ mode: 'text', maxChars: 5_000_000 });
+        expect(result.snapshot).toEqual(bridge.capturePageStateSnapshot(document));
+        expect(result.content).toBe('Loading next view');
+      } finally {
+        restore();
+      }
+    }, 60_000);
+  });
 });

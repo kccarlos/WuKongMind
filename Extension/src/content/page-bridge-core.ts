@@ -811,11 +811,24 @@ function yieldToPage(): Promise<void> {
   });
 }
 
-async function runWalkInBatches<T>(walk: Walk<T>, doc: Document): Promise<T> {
+// Thrown by runWalkInBatches when `failOnTear` is set and the page added, removed or changed nodes or text during a
+// pause: the walk's result would mix two versions of the page.
+const TORN_WALK = new Error('The page changed while it was being read.');
+
+async function runWalkInBatches<T>(walk: Walk<T>, doc: Document, failOnTear = false): Promise<T> {
   // The code-box verdict cache covers this read only: it is set around each batch (never left installed while the page
   // runs) and dropped when the page changed during a pause, so no verdict outlives the DOM it judged.
   let verdicts = new WeakMap<Element, boolean>();
-  const observer = typeof MutationObserver === 'function' ? new MutationObserver(() => {}) : null;
+  // Records arrive through the callback (delivered before the pause ends) and through takeRecords(), whichever is first.
+  let changed = false;
+  let torn = false;
+  const note = (records: MutationRecord[]): void => {
+    for (const record of records) {
+      changed = true;
+      torn ||= record.type !== 'attributes';
+    }
+  };
+  const observer = typeof MutationObserver === 'function' ? new MutationObserver(note) : null;
   observer?.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
   try {
     for (;;) {
@@ -838,8 +851,15 @@ async function runWalkInBatches<T>(walk: Walk<T>, doc: Document): Promise<T> {
         return step.value;
       }
       await yieldToPage();
-      if (observer && observer.takeRecords().length > 0) {
+      if (observer) {
+        note(observer.takeRecords());
+      }
+      if (changed) {
         verdicts = new WeakMap();
+        changed = false;
+      }
+      if (failOnTear && torn) {
+        throw TORN_WALK;
       }
     }
   } finally {
@@ -1272,16 +1292,39 @@ const pendingReads = new WeakMap<Document, Promise<unknown>>();
  * A read the background stops waiting for (the 15 s bridge timeout) keeps running, and delays the next queued read.
  */
 export function readPageInBatches(request: ReadPageRequest = {}, doc: Document = document): Promise<ReadPageResult> {
-  const previous = pendingReads.get(doc) ?? Promise.resolve();
-  const run = previous.then(
-    () => runWalkInBatches(readPageSteps(request, doc), doc),
-    () => runWalkInBatches(readPageSteps(request, doc), doc)
-  );
+  const read = async (): Promise<ReadPageResult> => {
+    const snapshot = await capturePageStateSnapshotInBatches(doc);
+    // The snapshot's last slice and the walk's first would otherwise run in one task.
+    await yieldToPage();
+    return runWalkInBatches(readPageSteps(request, doc, snapshot), doc);
+  };
+  const run = (pendingReads.get(doc) ?? Promise.resolve()).then(read, read);
   pendingReads.set(doc, run);
   return run;
 }
 
-function* readPageSteps(request: ReadPageRequest, doc: Document): Walk<ReadPageResult> {
+const SNAPSHOT_BATCHED_TRIES = 2;
+
+/**
+ * capturePageStateSnapshot in batches: its visible-text walk covers the whole page. A snapshot is compared with the
+ * next one to tell the agent whether its action broke the page, so it must not mix two versions of a page that swapped
+ * its content during a pause: such a walk is restarted, and after SNAPSHOT_BATCHED_TRIES torn tries the snapshot is
+ * taken in one task. Not queued behind reads, which can outlive the background's wait.
+ */
+export async function capturePageStateSnapshotInBatches(doc: Document = document): Promise<PageStateSnapshot> {
+  for (let tries = 0; tries < SNAPSHOT_BATCHED_TRIES; tries += 1) {
+    try {
+      return await runWalkInBatches(snapshotSteps(doc, {}), doc, true);
+    } catch (error) {
+      if (error !== TORN_WALK) {
+        throw error;
+      }
+    }
+  }
+  return capturePageStateSnapshot(doc);
+}
+
+function* readPageSteps(request: ReadPageRequest, doc: Document, preparedSnapshot?: PageStateSnapshot): Walk<ReadPageResult> {
   const mode: ReadPageMode = request.mode ?? 'structure';
   if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
@@ -1311,7 +1354,7 @@ function* readPageSteps(request: ReadPageRequest, doc: Document): Walk<ReadPageR
   const title = collapseSpaces(doc.title || '');
   const lang = doc.documentElement?.lang?.trim() || 'unknown';
   const linksCount = doc.querySelectorAll('a[href]').length;
-  const snapshot = yield* snapshotSteps(doc, {});
+  const snapshot = preparedSnapshot ?? (yield* snapshotSteps(doc, {}));
 
   if (!root) {
     return {
@@ -3877,7 +3920,7 @@ type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<
 const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
   'pageBridge.ping': () => ({ ready: true }),
   'pageBridge.readPage': (payload, doc) => readPageInBatches((payload as ReadPageRequest | undefined) ?? {}, doc),
-  'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshot(doc),
+  'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshotInBatches(doc),
   'pageBridge.pageFacts': (payload, doc) => extractPageFacts(doc, (payload as PageFactKeys | undefined) ?? BUILTIN_PAGE_FACT_KEYS),
   'pageBridge.selection': (_payload, doc) => ({
     text: (doc.getSelection()?.toString() ?? '').trim().slice(0, DEFAULT_TEXT_MAX_CHARS),
