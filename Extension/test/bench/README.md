@@ -215,11 +215,15 @@ registered on every page). Runs alternate between configurations. The scenario (
   1.2 MB file) and `topLevelEvalMs` (the bundle's synchronous top level). Async boot work after that is not timed.
 - **Worker memory**: `Runtime.getHeapUsage` after `HeapProfiler.collectGarbage`, after the warm phases and 1 s after
   each wake.
-- **Page main-thread blocks**: an init script in every http(s) page runs a heartbeat, a `MessageChannel` task paced by
-  `setTimeout(0)`. A gap of 50 ms or more between beats is a long block. Content scripts share the page's main thread,
-  so their long tasks show up here, while the page's own `longtask` observer does not report them. Only the front tab
-  is measured (background tabs throttle timers). Compare an extension configuration with `none` for the same phase: the
-  heavy page's own load and the fetch burst block for a few hundred ms without any extension.
+- **Page main-thread blocks**: an init script in every http(s) page runs a heartbeat (`installHeartbeat` in
+  `perf/pages.ts`): a `MessageChannel` that posts to itself, one hop per beat, so the next beat is queued as soon as
+  the last one ran. A gap of 50 ms or more between beats is a long block. Content scripts share the page's main thread,
+  so their long tasks show up here, while the page's own `longtask` observer does not report them; work that yields
+  every 20 ms shows no long block. Each run starts with a self-check in the browser (30 ms yielding slices must give no
+  long block, one 80 ms task exactly one) and fails if the heartbeat does not hold. Only the front tab is read. Compare
+  an extension configuration with `none` for the same phase: the heavy page's own load and the fetch burst block for a
+  few hundred ms without any extension. (Before December 2026 the beats were paced by `setTimeout(0)` between two hops,
+  so one gap spanned two yielded slices and 20 ms slices read as 50 ms blocks; baselines from then are not comparable.)
 
 ### Reading the result
 

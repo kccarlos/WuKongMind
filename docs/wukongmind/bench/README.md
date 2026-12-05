@@ -28,21 +28,22 @@ Refresh the baseline when a change is intended: re-record the affected tasks (`p
 
 - [baseline-perf.json](baseline-perf.json) and [baseline-perf.md](baseline-perf.md): the perf bench
   ([Extension/test/bench/README.md, "Perf bench"](../../../Extension/test/bench/README.md#perf-bench-what-the-extension-costs-ordinary-browsing))
-  on extension `23ad613` (`feat/exciting-gauss-6y7gpj`, December 2026), Chromium 158 headless in a cloud container,
-  3 runs per configuration, medians. It took 223 s.
+  on extension `66dc348` (`feat/exciting-gauss-6y7gpj`, December 2026, after f66 and f67), Chromium 158 headless in a
+  cloud container, 3 runs per configuration, medians. It took 235 s. It was written with the one-hop heartbeat; page
+  timings from earlier baselines (two hops per beat, which read 20 ms yielding work as 50 ms blocks) are not
+  comparable.
 
 What the numbers say on that commit:
 
-- **Worker wakes**: 6 of 7 ordinary steps wake a stopped service worker (navigate, reload, pushState, replaceState,
-  new tab, close tab; only a tab switch without the side panel does not). Each wake loads the 1.18 MB `background.js`:
-  about 47 ms from worker start to its first line and 22 ms of top-level evaluation, and leaves 1.8 MB of JS heap
-  (2.95 MB after the warm phases). Navigations reach the worker as `tabs.onUpdated` (3 calls per page load), SPA route
-  changes as `tabs.onUpdated` plus one `spaNavigated` message each, closing a tab as `tabs.onRemoved`.
-- **Side panel**: 5 requests per tab switch (`getPageContext`, `listScripts`, `listMenuCommands`, `checkUserScripts`,
-  `getPageSelection`).
-- **Page main thread**: one `read_page` (interactive) on a 2,500-row page blocks the page for about 1.2 s in one task
-  (no extension: no gap over 22 ms in the same window). With Developer Mode on, the network hook adds gaps on page loads
-  (530 ms blocked over six loads against 283 ms without the extension) and on a fetch burst (359 ms against 197 ms).
+- **Worker wakes**: 1 of 7 ordinary steps wakes a stopped service worker (closing a tab; no extension listener runs on
+  that wake). On 23ad613, before f66, it was 6 of 7. A wake loads the 1.24 MB `background.js`: about 50–70 ms from
+  worker start to its first line and 25–35 ms of top-level evaluation in this container, and leaves 1.9 MB of JS heap
+  (3.1 MB after the warm phases).
+- **Page loads and SPA routes** reach no extension listener (18 and 32 listener calls on 23ad613).
+- **Side panel**: 2 requests per tab switch (`getPageContext`, `checkUserScripts`; 5 on 23ad613).
+- **Page main thread**: one `read_page` (interactive) on a 2,500-row page now runs in slices; its longest gap is
+  about 40–70 ms, at most one ≥ 50 ms block per run (1.2 s in one task on 23ad613). Developer Mode's page-load and
+  fetch-burst numbers are within noise of the no-extension run.
 
 Compare a new run with it:
 

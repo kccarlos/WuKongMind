@@ -828,7 +828,9 @@ async function runWalkInBatches<T>(walk: Walk<T>, doc: Document): Promise<T> {
         do {
           step = walk.next();
           steps += 1;
-        } while (!step.done && steps < READ_BATCH_STEPS && (steps % 64 !== 0 || performance.now() - started < READ_BATCH_MS));
+          // The clock is read after every step: one element can cost a millisecond on a heavy page, and the budget must
+          // hold there too. performance.now() is cheap next to a step.
+        } while (!step.done && steps < READ_BATCH_STEPS && performance.now() - started < READ_BATCH_MS);
       } finally {
         codeBoxVerdicts = outer;
       }

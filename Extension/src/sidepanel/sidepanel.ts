@@ -76,7 +76,7 @@ import { mountPageCard } from './components/PageCard';
 import { mountSetupCard } from './components/SetupCard';
 import { computeCommands, mountSuggestionRow, runSuggestion } from './components/SuggestionRow';
 import { createErrorBannerElement, retryIsSafe } from './components/ErrorBanner';
-import { createRunCardElement } from './components/RunCard';
+import { createRunCardElement, runMetaText } from './components/RunCard';
 import { createToolRowElement } from './components/ToolRow';
 import { createUserScriptsNotice } from './components/UserScriptsNotice';
 import { mountUndoToast } from './components/UndoToast';
@@ -92,6 +92,7 @@ import { mountConfirmationCard } from './views/ConfirmationCard';
 import { getProviderDisplayName, mountConsentDialog } from './views/ConsentDialog';
 import { mountDeveloperWireModal, mountSiteInspectorView, mountTaskExportDialog, mountToolTrialDialog } from './views/DeveloperViews';
 import { mountHistoryView, unkeptNote } from './views/HistoryView';
+import { reconcileChildren, TurnNodes } from './transcript-nodes';
 import { changeView } from './view-motion';
 import { mountReportDialog } from './views/ReportDialog';
 import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
@@ -425,6 +426,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   // When each turn, step and result card first showed. Restored ones never animate; a re-render mid-entry resumes the
   // entry where it was.
   const shownAtByKey = new Map<string, number>();
+  // Finished turns keep their node across re-renders while what they show is unchanged (transcript-nodes.ts).
+  const turnNodes = new TurnNodes();
   /** Runs whose folded steps the user opened; kept across re-renders. */
   const openRunSteps = new Set<string>();
   const stepKey = (taskId: string, step: AgentTaskStepRecord): string => `${taskId}:${step.toolCallId}`;
@@ -706,7 +709,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
     pageCardEl.hidden = isWorking || turns.length > 0;
 
-    const frag = doc.createDocumentFragment();
+    const nodes: HTMLElement[] = [];
     const devMode = isDevMode();
 
     const latestTaskTurn = turns.findLast(item => item.kind === 'task');
@@ -728,37 +731,53 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           cardNotices = doc.createDocumentFragment();
           continue;
         }
-        const bubble = doc.createElement('div');
-        bubble.className = 'wk-user-bubble';
-        bubble.textContent = turn.text ?? '';
-        frag.appendChild(enterOnce(bubble, turn.id));
+        nodes.push(
+          turnNodes.get(turn.id, turn.text ?? '', () => {
+            const bubble = doc.createElement('div');
+            bubble.className = 'wk-user-bubble';
+            bubble.textContent = turn.text ?? '';
+            return enterOnce(bubble, turn.id);
+          })
+        );
         continue;
       }
 
       if (turn.kind === 'voice') {
-        const el = doc.createElement('div');
-        el.className = turn.speaker === 'user' ? 'wk-user-bubble' : 'wk-answer-card';
-        el.dataset.voiceTranscript = turn.speaker ?? 'assistant';
-        el.textContent = turn.text ?? '';
-        frag.appendChild(enterOnce(el, turn.id));
+        nodes.push(
+          turnNodes.get(turn.id, turn.text ?? '', () => {
+            const el = doc.createElement('div');
+            el.className = turn.speaker === 'user' ? 'wk-user-bubble' : 'wk-answer-card';
+            el.dataset.voiceTranscript = turn.speaker ?? 'assistant';
+            el.textContent = turn.text ?? '';
+            return enterOnce(el, turn.id);
+          })
+        );
         continue;
       }
 
       if (turn.kind === 'notice') {
-        const notice = doc.createElement('div');
-        notice.className = 'wk-banner';
-        notice.setAttribute('data-testid', 'run-notice');
-        notice.textContent = turn.text ?? '';
-        (cardNotices ?? frag).append(enterOnce(notice, turn.id));
+        const buildNotice = (): HTMLElement => {
+          const notice = doc.createElement('div');
+          notice.className = 'wk-banner';
+          notice.setAttribute('data-testid', 'run-notice');
+          notice.textContent = turn.text ?? '';
+          return enterOnce(notice, turn.id);
+        };
+        if (cardNotices) cardNotices.append(buildNotice());
+        else nodes.push(turnNodes.get(turn.id, turn.text ?? '', buildNotice));
         continue;
       }
 
       if (turn.kind === 'error') {
-        const err = doc.createElement('div');
-        err.className = 'wk-banner wk-banner-danger';
-        err.setAttribute('role', 'alert');
-        err.textContent = redactAuditText(turn.text ?? t('error.unknown'));
-        frag.appendChild(enterOnce(err, turn.id));
+        nodes.push(
+          turnNodes.get(turn.id, turn.text ?? '', () => {
+            const err = doc.createElement('div');
+            err.className = 'wk-banner wk-banner-danger';
+            err.setAttribute('role', 'alert');
+            err.textContent = redactAuditText(turn.text ?? t('error.unknown'));
+            return enterOnce(err, turn.id);
+          })
+        );
         continue;
       }
 
@@ -767,6 +786,42 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const working = task.status === 'running' || task.status === 'queued' || task.status === 'waiting_user_action';
         const failed = task.status === 'failed' || task.summary.status === 'failed' || task.summary.status === 'stepLimitReached';
         renderedTaskIds.add(task.id);
+        // A finished run is rebuilt only when something it shows changed; the live run and script cards always are.
+        const reuseKey =
+          working || task.steps.some(s => s.toolName === 'script_save' || s.toolName === 'script_update')
+            ? null
+            : [
+                task.updatedAt,
+                task.status,
+                task.steps.length,
+                task.wireExchanges?.length ?? 0,
+                // Covers the answer, sources, opened tabs and tab group, which can change after the run finished.
+                JSON.stringify(task.summary),
+                turn.streamingText?.length ?? 0,
+                devMode,
+                turn === latestTaskTurn ? `latest:${isWorking}` : '',
+                task.conversationId ? keptConversationIds.has(task.conversationId) : '',
+                userScriptsAvailable,
+                question,
+                cardNotices?.textContent ?? '',
+                task.summary.pageUrl && task.summary.pageTitle ? '' : `${pageContext?.url}|${pageContext?.title}`
+              ].join('|');
+        const reused = turnNodes.reuse(turn.id, reuseKey);
+        if (reused) {
+          // The age ticks by the minute: update it in place rather than rebuild the card.
+          const metaEl = reused.querySelector('[data-testid="run-meta"]');
+          const meta = runMetaText({
+            stepCount: task.steps.length,
+            sourceCount: task.summary.sources?.length ?? 0,
+            startedAt: task.createdAt,
+            now: Date.now()
+          });
+          if (metaEl && metaEl.textContent !== meta) metaEl.textContent = meta;
+          nodes.push(reused);
+          question = '';
+          cardNotices = null;
+          continue;
+        }
         const { card: taskWrap, steps: stepsEl } = createRunCardElement(
           {
             taskId: task.id,
@@ -1002,11 +1057,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           );
         }
 
-        frag.appendChild(enterOnce(taskWrap, turn.id));
+        nodes.push(turnNodes.keep(turn.id, reuseKey, enterOnce(taskWrap, turn.id)));
       }
     }
 
-    messagesSlotEl.replaceChildren(frag);
+    reconcileChildren(messagesSlotEl, nodes);
+    turnNodes.commit();
     for (const id of openRunSteps) {
       if (!renderedTaskIds.has(id)) openRunSteps.delete(id);
     }
@@ -2759,6 +2815,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         renderNotices();
         renderOverflowMenu();
         if (turns.length > 0) {
+          turnNodes.clear();
           renderTranscript();
         }
         syncRingAndComposer();
