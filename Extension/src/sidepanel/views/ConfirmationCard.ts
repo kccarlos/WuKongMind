@@ -111,8 +111,8 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     container.replaceChildren();
   };
 
-  const resolveDecision = (allow: boolean): void => {
-    if (!currentRequest || resolving) {
+  const resolveDecision = (allow: boolean, requestId: string): void => {
+    if (!currentRequest || resolving || currentRequest.requestId !== requestId) {
       return;
     }
     resolving = true;
@@ -150,7 +150,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
       continueBtn.className = 'wk-btn wk-btn-primary';
       continueBtn.setAttribute('data-testid', 'your-step-continue');
       continueBtn.textContent = t('confirm.continue');
-      continueBtn.addEventListener('click', () => resolveDecision(true));
+      continueBtn.addEventListener('click', () => resolveDecision(true, request.requestId));
       continueBtnEl = continueBtn;
       actions.appendChild(continueBtn);
       // A hand-over carries the model's short instruction: plain text only, never a link or a button.
@@ -231,14 +231,14 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     declineBtn.type = 'button';
     declineBtn.className = 'wk-btn wk-btn-danger';
     declineBtn.textContent = normalizeAsciiApostrophe(t('confirm.decline'));
-    declineBtn.addEventListener('click', () => resolveDecision(false));
+    declineBtn.addEventListener('click', () => resolveDecision(false, request.requestId));
     declineBtnEl = declineBtn;
 
     const allowBtn = doc.createElement('button');
     allowBtn.type = 'button';
     allowBtn.className = 'wk-btn wk-btn-primary';
     allowBtn.textContent = normalizeAsciiApostrophe(t('confirm.allow'));
-    allowBtn.addEventListener('click', () => resolveDecision(true));
+    allowBtn.addEventListener('click', () => resolveDecision(true, request.requestId));
     allowBtnEl = allowBtn;
 
     actions.appendChild(declineBtn);

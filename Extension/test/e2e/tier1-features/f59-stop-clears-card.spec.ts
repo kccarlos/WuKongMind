@@ -44,7 +44,7 @@ test.describe('F59 — Stop clears a pending Ask card', () => {
 
       await expect(ui.confirmationCard).toBeHidden();
       await expect(ui.confirmationCard.getByRole('button')).toHaveCount(0);
-      await expect(sp.locator('#status')).toHaveText('Stopped. Nothing was done.');
+      await expect(sp.locator('#status')).toHaveText('Stopped. The step waiting for you was not done.');
       await expect(sp.getByTestId('composer-input')).toBeFocused();
       await expect(tab.page.locator('#react-echo')).not.toHaveText('Ada Lovelace');
       assertNoHarnessErrors(harness);

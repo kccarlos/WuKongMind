@@ -2694,12 +2694,14 @@ describe('Stop clears a pending Ask card', () => {
     let current = initial;
     const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
     const sent: string[] = [];
+    const msgs: Array<{ action: string; [k: string]: unknown }> = [];
     const chromeMock: SidePanelChromeApiLike = {
       runtime: {
         id: 'ext-stop-card',
         sendMessage: vi.fn(async (msg: unknown) => {
           const action = (msg as { action: string }).action;
           sent.push(action);
+          msgs.push(msg as { action: string });
           switch (action) {
             case 'getConfig':
               return { success: true, data: makeConfig() };
@@ -2715,6 +2717,8 @@ describe('Stop clears a pending Ask card', () => {
                   adapter: null
                 }
               };
+            case 'startTask':
+              return new Promise(() => {});
             case 'listScripts':
               return { success: true, data: { scripts: [] } };
             case 'listMenuCommands':
@@ -2755,6 +2759,7 @@ describe('Stop clears a pending Ask card', () => {
       handle,
       card,
       sent,
+      msgs,
       emit,
       setTask: (t: StoredTaskRecord) => {
         current = t;
@@ -2770,7 +2775,7 @@ describe('Stop clears a pending Ask card', () => {
     await vi.waitFor(() => expect(card.hidden).toBe(true));
     expect(card.querySelector('button')).toBeNull();
     expect(doc.activeElement).toBe(doc.querySelector('[data-testid="composer-input"], textarea'));
-    expect(doc.getElementById('status')?.textContent).toBe('Stopped. Nothing was done.');
+    expect(doc.getElementById('status')?.textContent).toBe('Stopped. The step waiting for you was not done.');
     allow.click();
     expect(sent).not.toContain('resolveConfirmation');
     handle.dispose();
@@ -2794,6 +2799,32 @@ describe('Stop clears a pending Ask card', () => {
     expect(card.hidden).toBe(true);
     expect(card.querySelector('button')).toBeNull();
     expect(sent).not.toContain('resolveConfirmation');
+    handle.dispose();
+    void win.close();
+  });
+
+  it("keeps another run's card when Stop stops this run", async () => {
+    const { win, handle, card, msgs, doc } = await boot(task('running'), 'task-other');
+    expect(card.hidden).toBe(false);
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-stop"]')?.click();
+    await vi.waitFor(() => expect(msgs.some(m => m.action === 'stopTask')).toBe(true));
+    expect(card.hidden).toBe(false);
+    expect(card.querySelector('button')).not.toBeNull();
+    expect(msgs.find(m => m.action === 'stopTask')).toMatchObject({ payload: { taskId: 'task-s' } });
+    handle.dispose();
+    void win.close();
+  });
+
+  it("stops the card's own run when the panel has no active task, so the background stops waiting", async () => {
+    const { win, handle, card, msgs, doc } = await boot(task('completed'), 'task-other');
+    expect(card.hidden).toBe(false);
+    // A run is starting (no task id yet) while the card of another task is up.
+    (doc.querySelector('[data-testid="composer-input"]') as HTMLTextAreaElement).value = 'Go';
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-send"]')?.click();
+    await vi.waitFor(() => expect(msgs.some(m => m.action === 'startTask')).toBe(true));
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-stop"]')?.click();
+    await vi.waitFor(() => expect(card.hidden).toBe(true));
+    expect(msgs.find(m => m.action === 'stopTask')).toMatchObject({ payload: { taskId: 'task-other' } });
     handle.dispose();
     void win.close();
   });

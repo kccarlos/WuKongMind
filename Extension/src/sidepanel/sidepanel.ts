@@ -1070,7 +1070,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   // A card whose run has stopped or ended must not linger: remove it (its buttons go with it) and hand focus to the composer.
   const dismissPendingCard = (taskId?: string): boolean => {
     const cardTaskId = confirmationCard.getCurrentTaskId();
-    if (!confirmationCard.getCurrentRequestId() || (taskId && cardTaskId && cardTaskId !== taskId)) {
+    if (!confirmationCard.getCurrentRequestId() || (taskId && cardTaskId !== taskId)) {
       return false;
     }
     const hadFocus = confirmationCardEl.contains(doc.activeElement);
@@ -1653,15 +1653,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         latestCompletedTask = runningTurn.task;
       }
 
-      const clearedCard = dismissPendingCard();
+      // Stop only touches this run's card; with no active run (restored panel) it stops the run the card belongs to.
+      const stopTarget = stopId ?? confirmationCard.getCurrentTaskId();
+      if (stopTarget) {
+        stoppedTaskIds.add(stopTarget);
+      }
+      const clearedCard = stopTarget ? dismissPendingCard(stopTarget) : false;
       composer.setWorking(false);
       syncRingAndComposer();
       setStatusText(t(clearedCard ? 'sidepanel.status.stoppedNothingDone' : 'sidepanel.status.stopped'));
       if (clearedCard) {
         composer.input.focus();
       }
-      if (stopId) {
-        await sendSidePanelMessage('stopTask', { taskId: stopId, reason: 'user_stop' }, chromeApi);
+      if (stopTarget) {
+        await sendSidePanelMessage('stopTask', { taskId: stopTarget, reason: 'user_stop' }, chromeApi);
       }
     },
     onMicClick: async () => {
