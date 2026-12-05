@@ -1,0 +1,12 @@
+[
+  {
+    "source": "src/background/background-core.ts",
+    "url": "/src/background/background-core.js",
+    "global": "wukongBackgroundCore"
+  },
+  {
+    "source": "src/background/js-parser.ts",
+    "url": "/src/background/js-parser.js",
+    "global": "wukongJsParser"
+  }
+]

@@ -1,7 +1,9 @@
-// Perf bench (test-only): a copy of dist/ whose background.js counts what reaches the service worker. Production code
-// in src/ is untouched; only the bench's temporary copy gets the counters.
+// Perf bench (test-only): a copy of dist/ whose service-worker script (manifest background.service_worker) counts
+// what reaches the service worker. Production code in src/ is untouched; only the bench's temporary copy gets the
+// counters.
 //
-// The prelude runs before the bundle (background.js is one classic IIFE, no imports), so it can:
+// The prelude runs before the worker script (one classic IIFE, no imports; it loads the background core later with
+// importScripts, inside the same global scope), so it can:
 // - wrap addListener on every chrome.* event (two levels deep, e.g. tabs.onUpdated, storage.local.onChanged), counting
 //   each call of an extension listener by event name;
 // - add its own runtime.onMessage listener first, counting each message once by sender (content script, side panel,
@@ -12,7 +14,15 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export const BACKGROUND_PATH = join('src', 'background', 'background.js');
+/** The worker script Chrome evaluates on every wake, as dist/manifest.json names it. */
+export function workerScriptPath(distDir: string): string {
+  const manifest = JSON.parse(readFileSync(join(distDir, 'manifest.json'), 'utf8')) as { background?: { service_worker?: unknown } };
+  const path = manifest.background?.service_worker;
+  if (typeof path !== 'string' || path === '') {
+    throw new Error(`${join(distDir, 'manifest.json')} names no background.service_worker.`);
+  }
+  return path;
+}
 
 /** What the instrumented worker exposes as globalThis.__wkPerf.snapshot(). */
 export interface WorkerCounters {
@@ -84,12 +94,12 @@ export interface InstrumentedDist {
 }
 
 export function instrumentDist(sourceDist: string): InstrumentedDist {
-  const background = join(sourceDist, BACKGROUND_PATH);
-  const backgroundBytes = statSync(background).size;
+  const worker = workerScriptPath(sourceDist);
+  const backgroundBytes = statSync(join(sourceDist, worker)).size;
   const dir = mkdtempSync(join(tmpdir(), 'wk-perf-dist-'));
   cpSync(sourceDist, dir, { recursive: true });
-  const code = readFileSync(join(dir, BACKGROUND_PATH), 'utf8');
-  writeFileSync(join(dir, BACKGROUND_PATH), `${PRELUDE}${code}${EPILOGUE}`, 'utf8');
+  const code = readFileSync(join(dir, worker), 'utf8');
+  writeFileSync(join(dir, worker), `${PRELUDE}${code}${EPILOGUE}`, 'utf8');
   return {
     dir,
     backgroundBytes,

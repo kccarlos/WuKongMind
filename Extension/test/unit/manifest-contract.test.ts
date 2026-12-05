@@ -63,7 +63,7 @@ describe('MV3 manifest contract', () => {
     expect(manifest.action?.default_title).toBe('__MSG_actionTitle__');
   });
 
-  it('configures Side Panel without default_popup, options_ui in tab, and module service worker', () => {
+  it('configures Side Panel without default_popup, options_ui in tab, and classic service worker', () => {
     expect(manifest.action).toBeDefined();
     expect(manifest.action.default_popup).toBeUndefined();
     expect(manifest.side_panel?.default_path).toBe('src/sidepanel/sidepanel.html');
@@ -73,9 +73,10 @@ describe('MV3 manifest contract', () => {
       open_in_tab: true
     });
     expect(existsSync(resolve(ROOT, manifest.options_ui.page))).toBe(true);
+    // Classic, not "type": "module": Chrome keeps a classic worker's compiled code between wakes, and only a classic
+    // worker can load the background core on demand (importScripts; import() is not allowed in service workers).
     expect(manifest.background).toEqual({
-      service_worker: 'src/background/background.ts',
-      type: 'module'
+      service_worker: 'src/background/service-worker.ts'
     });
     expect(existsSync(resolve(ROOT, manifest.background.service_worker))).toBe(true);
   });

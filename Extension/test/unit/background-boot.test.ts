@@ -14,6 +14,7 @@ import { createTaskStartAuditEntry } from '@/shared/safety/audit';
 import { LOCAL_STORAGE_KEYS, type MessageResponse } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
 import { EXTENSION_PAGE_SENDER } from './_helpers/senders';
+import { bootServiceWorkerEntry } from './_helpers/service-worker-entry';
 
 function createFakeChrome(options?: {
   extensionId?: string;
@@ -118,12 +119,9 @@ describe('MV3 Background Service Worker Boot', () => {
     vi.resetModules();
   });
 
-  it('auto-boots synchronously at top level, registers all 6 listeners, sets openPanelOnActionClick: true, and syncs DNR', async () => {
+  it('registers all 6 listeners synchronously at top level and loads the background only when an event needs it', async () => {
     const env = createFakeChrome({ extensionId: 'boot-test-id', userScriptsMode: 'available' });
-    vi.resetModules();
-    vi.stubGlobal('chrome', env.fakeChrome);
-
-    await import('@/background/background');
+    const { imported } = await bootServiceWorkerEntry(env.fakeChrome);
 
     // All 6 listeners MUST be registered synchronously in the initial module evaluation turn.
     expect(env.installedListeners).toHaveLength(1);
@@ -133,12 +131,44 @@ describe('MV3 Background Service Worker Boot', () => {
     expect(env.storageChangedListeners).toHaveLength(1);
     expect(env.messageListeners).toHaveLength(1);
 
-    // Exact spelling openPanelOnActionClick: true (Rule 2).
-    expect(SIDE_PANEL_BEHAVIOR).toEqual({ openPanelOnActionClick: true });
-    expect(env.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
+    // A wake parses only the entry: no background code, no boot work.
+    await new Promise(r => setTimeout(r, 15));
+    expect(imported).toEqual([]);
+    expect(env.setPanelBehavior).not.toHaveBeenCalled();
+    expect(env.updateDynamicRules).not.toHaveBeenCalled();
 
-    // Wait for async initial DNR sync to complete.
+    // A storage change the background does not act on leaves it unloaded.
+    env.storageChangedListeners[0]?.({ [LOCAL_STORAGE_KEYS.flags]: {} }, 'local');
+    expect(imported).toEqual([]);
+
+    // The first message loads the background synchronously and is answered by its router.
+    const pageSender = {
+      id: 'boot-test-id',
+      url: 'chrome-extension://boot-test-id/src/sidepanel/sidepanel.html',
+      origin: 'chrome-extension://boot-test-id'
+    };
+    const response = await new Promise<MessageResponse>(resolve => {
+      expect(env.messageListeners[0]?.({ action: 'ping' }, pageSender, resolve)).toBe(true);
+    });
+    expect(response).toMatchObject({ success: true, data: { ready: true, extensionId: 'boot-test-id' } });
+    expect(imported).toEqual(['/src/background/background-core.js']);
+    // The router's sender checks still apply (T2-B24): another extension's page is ignored, a web page is refused.
+    const ignored = vi.fn();
+    expect(env.messageListeners[0]?.({ action: 'ping' }, EXTENSION_PAGE_SENDER, ignored)).toBe(false);
+    expect(ignored).not.toHaveBeenCalled();
+    const refused = vi.fn();
+    const pageScript = { id: 'boot-test-id', url: 'https://example.com/', origin: 'https://example.com', tab: { id: 3 } };
+    expect(env.messageListeners[0]?.({ action: 'getConfig' }, pageScript, refused)).toBe(false);
+    expect(refused).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'FORBIDDEN' }));
+    // Side panel behavior and the DNR rule persist across worker restarts: a wake does not rewrite them.
+    expect(env.setPanelBehavior).not.toHaveBeenCalled();
+    expect(env.updateDynamicRules).not.toHaveBeenCalled();
+
+    // Browser startup sets openPanelOnActionClick: true (exact spelling, Rule 2) and syncs the DNR rule.
+    expect(SIDE_PANEL_BEHAVIOR).toEqual({ openPanelOnActionClick: true });
+    env.startupListeners[0]?.();
     await vi.waitFor(() => {
+      expect(env.setPanelBehavior).toHaveBeenCalledWith({ openPanelOnActionClick: true });
       expect(env.dynamicRules).toHaveLength(1);
     });
     expect(env.dynamicRules[0]).toMatchObject({
@@ -148,6 +178,14 @@ describe('MV3 Background Service Worker Boot', () => {
         requestDomains: ['localhost', '127.0.0.1']
       }
     });
+    expect(imported).toEqual(['/src/background/background-core.js']);
+  });
+
+  it('imports every on-demand script while the worker is installed, so later wakes may load them', async () => {
+    const env = createFakeChrome({ extensionId: 'install-id' });
+    const { imported } = await bootServiceWorkerEntry(env.fakeChrome, 'parsed');
+    expect(imported).toEqual(['/src/background/background-core.js', '/src/background/js-parser.js']);
+    expect(env.messageListeners).toHaveLength(1);
   });
 
   it('handles onInstalled (install vs update) and onStartup properly', async () => {
@@ -200,14 +238,16 @@ describe('MV3 Background Service Worker Boot', () => {
       ollama: { baseUrl: 'http://lan-ollama.local:11434' }
     };
 
-    initBackground({
+    const controller = initBackground({
       chrome: env.fakeChrome,
       loadSecrets: async () => currentSecrets
     });
 
-    await vi.waitFor(() => {
-      expect(env.dynamicRules).toHaveLength(1);
-    });
+    // A wake leaves the persisted rule alone; install, update and browser startup write it.
+    await new Promise(r => setTimeout(r, 15));
+    expect(env.updateDynamicRules).not.toHaveBeenCalled();
+    await controller.handleStartup();
+    expect(env.dynamicRules).toHaveLength(1);
     expect(env.dynamicRules[0]?.condition.requestDomains).toEqual(['localhost', '127.0.0.1']);
 
     // Grant custom host permission -> permissions.onAdded updates DNR.
