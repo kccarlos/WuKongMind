@@ -579,6 +579,10 @@ export const en = {
   'settings.sync.historyRetentionForever': 'Forever',
   'settings.sync.historyRetentionHint':
     'On this device, conversations are kept forever unless you choose a limit. With a limit, older conversations are deleted automatically, except the ones you keep.',
+  'settings.sync.historyRetentionConfirm.one': 'This will delete {count} conversation older than {days} days now. Kept conversations stay.',
+  'settings.sync.historyRetentionConfirm.other':
+    'This will delete {count} conversations older than {days} days now. Kept conversations stay.',
+  'settings.sync.historyRetentionDeleteNow': 'Delete now',
   'settings.sync.importModeMerge': 'Merge with existing data',
   'settings.sync.importModeReplace': 'Replace existing data',
   'settings.sync.importSuccess': 'Backup imported.',

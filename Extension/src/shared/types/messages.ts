@@ -50,6 +50,7 @@ export type MessageAction =
   | 'deleteConversation'
   | 'markConversationOpen'
   | 'getHistoryRetention'
+  | 'previewHistoryRetention'
   | 'setHistoryRetention'
   | 'listSavedAnswers'
   | 'deleteSavedAnswer'

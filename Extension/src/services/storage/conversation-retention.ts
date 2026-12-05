@@ -69,37 +69,73 @@ export function planConversationCleanup(records: readonly ConversationLike[], op
     .sort();
 }
 
-/**
- * Deletes expired conversations in one transaction, so a Keep that lands first is always honoured. Forever opens no
- * transaction; with a limit only records at or before the cutoff are read, through the `updatedAt` index.
- */
-export async function pruneConversations(db: WukongDatabase, options: ConversationCleanupOptions): Promise<string[]> {
+/** Walks records at or before the cutoff through the `updatedAt` index; `remove` deletes the expired ones as it goes. */
+async function walkExpired(db: WukongDatabase, options: ConversationCleanupOptions, remove: boolean): Promise<string[]> {
   const cutoff = cleanupCutoff(options);
   if (cutoff === null) {
     return [];
   }
   const range = db.keyRange.upperBound(cutoff);
-  const ids = await db.runTransaction('conversations', 'readwrite', tx => {
+  const ids = await db.runTransaction('conversations', remove ? 'readwrite' : 'readonly', tx => {
     const request = tx.objectStore('conversations').index('updatedAt').openCursor(range);
     return new Promise<string[]>((resolve, reject) => {
-      const removed: string[] = [];
+      const found: string[] = [];
       request.onerror = () => reject(request.error ?? new Error('Conversation cleanup failed'));
       request.onsuccess = () => {
         const cursor = request.result;
         if (!cursor) {
-          resolve(removed);
+          resolve(found);
           return;
         }
         const record = cursor.value as ConversationLike;
         if (isExpired(record, cutoff, options)) {
-          cursor.delete();
-          removed.push(record.id);
+          if (remove) cursor.delete();
+          found.push(record.id);
         }
         cursor.continue();
       };
     });
   });
   return ids.sort();
+}
+
+/**
+ * Deletes expired conversations in one transaction, so a Keep that lands first is always honoured. Forever opens no
+ * transaction; with a limit only records at or before the cutoff are read, through the `updatedAt` index.
+ */
+export function pruneConversations(db: WukongDatabase, options: ConversationCleanupOptions): Promise<string[]> {
+  return walkExpired(db, options, true);
+}
+
+/** How many conversations a cleanup with `options` would delete now (for the confirmation before a shorter limit). */
+export async function countExpiredConversations(db: WukongDatabase, options: ConversationCleanupOptions): Promise<number> {
+  return (await walkExpired(db, options, false)).length;
+}
+
+const OPEN_CONVERSATIONS_SESSION_KEY = 'wkOpenConversationIds';
+const MAX_OPEN_CONVERSATIONS = 20;
+
+/** The conversations side panels show, kept in session storage. Writes are serialized, and a failed one never blocks the next. */
+export function createOpenConversationTracker(session: StorageAreaLike | undefined) {
+  let writes: Promise<void> = Promise.resolve();
+  const read = async (): Promise<string[]> => {
+    try {
+      const ids = (await session?.get(OPEN_CONVERSATIONS_SESSION_KEY))?.[OPEN_CONVERSATIONS_SESSION_KEY];
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  const mark = (conversationId: string): Promise<void> => {
+    writes = writes
+      .then(async () => {
+        const ids = (await read()).filter(id => id !== conversationId);
+        await session?.set({ [OPEN_CONVERSATIONS_SESSION_KEY]: [...ids, conversationId].slice(-MAX_OPEN_CONVERSATIONS) });
+      })
+      .catch(() => {});
+    return writes;
+  };
+  return { read, mark, settled: (): Promise<void> => writes };
 }
 
 /** Saves a conversation, carrying over the stored kept flag in the same transaction so a Keep made meanwhile stays. */

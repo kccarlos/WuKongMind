@@ -565,6 +565,8 @@ export const zhTW = {
   'settings.sync.historyRetention90': '90 天',
   'settings.sync.historyRetentionForever': '永久',
   'settings.sync.historyRetentionHint': '在此裝置上，除非你選擇期限，對話會永久保留。設定期限後，較早的對話會自動刪除，你保留的對話除外。',
+  'settings.sync.historyRetentionConfirm.other': '這將立即刪除 {count} 個超過 {days} 天的對話。已保留的對話不受影響。',
+  'settings.sync.historyRetentionDeleteNow': '立即刪除',
   'settings.sync.importModeMerge': '與現有資料合併',
   'settings.sync.importModeReplace': '取代現有資料',
   'settings.sync.importSuccess': '備份已匯入。',

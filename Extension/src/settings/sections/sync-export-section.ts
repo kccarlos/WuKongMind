@@ -5,7 +5,7 @@
 
 import type { BackupPayload } from '@/services/storage/backup';
 import { HISTORY_RETENTION_OPTIONS, normalizeHistoryRetentionDays } from '@/services/storage/conversation-retention';
-import { t } from '@/shared/locales/i18n';
+import { t, tn } from '@/shared/locales/i18n';
 import type { PublicConfigSnapshot } from '@/shared/types';
 import { type SettingsContext, type SettingsSectionHandle, triggerJsonDownload } from '../types';
 
@@ -51,13 +51,64 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
   const retentionHint = doc.createElement('p');
   retentionHint.id = 'wk-history-retention-hint';
   retentionHint.className = 'wk-field-hint';
-  retentionField.append(retentionLabel, retentionSelect, retentionHint);
+  // A shorter limit that would delete conversations now asks first; Cancel puts the previous value back.
+  const retentionConfirm = doc.createElement('div');
+  retentionConfirm.className = 'wk-banner wk-banner-warning';
+  retentionConfirm.dataset.testid = 'history-retention-confirm';
+  // A labelled group, not an alert: focus moves to "Delete now", which reads the question.
+  retentionConfirm.setAttribute('role', 'group');
+  retentionConfirm.setAttribute('aria-labelledby', 'wk-history-retention-confirm-text');
+  retentionConfirm.hidden = true;
+  const retentionConfirmText = doc.createElement('p');
+  retentionConfirmText.id = 'wk-history-retention-confirm-text';
+  const retentionConfirmActions = doc.createElement('div');
+  retentionConfirmActions.className = 'wk-actions-row';
+  const retentionDeleteBtn = doc.createElement('button');
+  retentionDeleteBtn.type = 'button';
+  retentionDeleteBtn.className = 'wk-btn wk-btn-secondary';
+  retentionDeleteBtn.dataset.testid = 'history-retention-delete';
+  const retentionCancelBtn = doc.createElement('button');
+  retentionCancelBtn.type = 'button';
+  retentionCancelBtn.className = 'wk-btn wk-btn-quiet';
+  retentionCancelBtn.dataset.testid = 'history-retention-cancel';
+  retentionConfirmActions.append(retentionDeleteBtn, retentionCancelBtn);
+  retentionConfirm.append(retentionConfirmText, retentionConfirmActions);
+  retentionField.append(retentionLabel, retentionSelect, retentionHint, retentionConfirm);
   section.appendChild(retentionField);
+
+  let savedRetentionDays = 0;
+  let pendingRetentionDays: number | null = null;
+  // Per device: stored locally, not synced and not in backups.
+  const saveRetention = async (days: number): Promise<void> => {
+    retentionConfirm.hidden = true;
+    pendingRetentionDays = null;
+    savedRetentionDays = days;
+    await ctx.sendMessage('setHistoryRetention', { days });
+  };
   retentionSelect.addEventListener('change', () => {
     void (async () => {
-      // Per device: stored locally, not synced and not in backups.
-      await ctx.sendMessage('setHistoryRetention', { days: normalizeHistoryRetentionDays(Number(retentionSelect.value)) });
+      const days = normalizeHistoryRetentionDays(Number(retentionSelect.value));
+      const shorter = days !== 0 && (savedRetentionDays === 0 || days < savedRetentionDays);
+      const res = shorter ? await ctx.sendMessage<{ count: number }>('previewHistoryRetention', { days }) : null;
+      const count = res?.success ? (res.data?.count ?? 0) : 0;
+      if (count === 0) {
+        await saveRetention(days);
+        return;
+      }
+      pendingRetentionDays = days;
+      retentionConfirmText.textContent = tn('settings.sync.historyRetentionConfirm', count, { days });
+      retentionConfirm.hidden = false;
+      retentionDeleteBtn.focus();
     })();
+  });
+  retentionDeleteBtn.addEventListener('click', () => {
+    if (pendingRetentionDays !== null) void saveRetention(pendingRetentionDays);
+  });
+  retentionCancelBtn.addEventListener('click', () => {
+    pendingRetentionDays = null;
+    retentionConfirm.hidden = true;
+    retentionSelect.value = String(savedRetentionDays);
+    retentionSelect.focus();
   });
 
   // Include secrets opt-in checkbox (DEFAULT unchecked = false)
@@ -207,6 +258,8 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
     importLabel.textContent = t('settings.sync.importJson');
     retentionLabel.textContent = t('settings.sync.historyRetention');
     retentionHint.textContent = t('settings.sync.historyRetentionHint');
+    retentionDeleteBtn.textContent = t('settings.sync.historyRetentionDeleteNow');
+    retentionCancelBtn.textContent = t('common.cancel');
     for (const option of retentionOptions) {
       option.textContent =
         option.value === '0' ? t('settings.sync.historyRetentionForever') : t(`settings.sync.historyRetention${option.value}`);
@@ -216,7 +269,8 @@ export function createSyncExportSection(ctx: SettingsContext): SettingsSectionHa
   const hydrate = (_config: PublicConfigSnapshot): void => {
     void (async () => {
       const res = await ctx.sendMessage<{ days: number }>('getHistoryRetention');
-      retentionSelect.value = String(normalizeHistoryRetentionDays(res.success ? res.data?.days : undefined));
+      savedRetentionDays = normalizeHistoryRetentionDays(res.success ? res.data?.days : undefined);
+      retentionSelect.value = String(savedRetentionDays);
     })();
   };
 

@@ -564,6 +564,8 @@ export const zhCN = {
   'settings.sync.historyRetention90': '90 天',
   'settings.sync.historyRetentionForever': '永久',
   'settings.sync.historyRetentionHint': '在此设备上，除非你选择期限，对话会永久保留。设置期限后，较早的对话会自动删除，你保留的对话除外。',
+  'settings.sync.historyRetentionConfirm.other': '这将立即删除 {count} 个超过 {days} 天的对话。已保留的对话不受影响。',
+  'settings.sync.historyRetentionDeleteNow': '立即删除',
   'settings.sync.importModeMerge': '与现有数据合并',
   'settings.sync.importModeReplace': '替换现有数据',
   'settings.sync.importSuccess': '备份已导入。',
