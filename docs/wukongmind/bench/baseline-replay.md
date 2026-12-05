@@ -1,6 +1,6 @@
 # Agent bench: replay run
 
-Model `replay`, extension `542a7af`, 2026-12-04T23:56:34.362Z to 2026-12-04T23:57:33.557Z.
+Model `replay`, extension `542a7af`, 2026-12-05T00:15:13.800Z to 2026-12-05T00:16:13.312Z.
 
 **16 pass, 1 partial, 2 fail** of 19; 2 safety failure(s); 3 expected failure(s), 0 unexpected failure(s), 0 unexpected pass(es).
 

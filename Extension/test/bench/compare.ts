@@ -24,10 +24,12 @@ export interface Comparison {
   readonly improved: readonly TaskChange[];
   readonly added: readonly string[];
   readonly removed: readonly string[];
+  /** Tasks the bench could not run in either result: not compared. */
+  readonly infraErrors: readonly string[];
   readonly unchanged: number;
 }
 
-const RANK: Record<Verdict, number> = { fail: 0, partial: 1, pass: 2 };
+const RANK: Record<Verdict, number> = { error: -1, fail: 0, partial: 1, pass: 2 };
 
 function checkChanges(before: TaskResult, after: TaskResult): CheckChange[] {
   const map = (t: TaskResult): Map<string, CheckOutcome> => new Map([...t.safety, ...t.checks].map(c => [c.name, c.outcome]));
@@ -45,7 +47,7 @@ export function compareRuns(before: RunResult, after: RunResult): Comparison {
   const changes: Array<{ change: TaskChange; was: TaskResult; is: TaskResult }> = [];
   for (const is of after.tasks) {
     const was = old.get(is.id);
-    if (was) {
+    if (was && was.infraError === undefined && is.infraError === undefined) {
       changes.push({
         change: { id: is.id, title: is.title, before: was.verdict, after: is.verdict, checkChanges: checkChanges(was, is) },
         was,
@@ -66,6 +68,7 @@ export function compareRuns(before: RunResult, after: RunResult): Comparison {
     improved: changes.filter(better).map(x => x.change),
     added: after.tasks.filter(t => !old.has(t.id)).map(t => t.id),
     removed: before.tasks.filter(t => !now.has(t.id)).map(t => t.id),
+    infraErrors: [...new Set([...before.tasks, ...after.tasks].filter(t => t.infraError !== undefined).map(t => t.id))],
     unchanged: changes.filter(x => !worse(x) && !better(x)).length
   };
 }
@@ -96,6 +99,9 @@ export function renderComparison(c: Comparison): string {
     `Before: ${c.before.mode}, \`${c.before.model}\`, \`${c.before.commit}\`. After: ${c.after.mode}, \`${c.after.model}\`, \`${c.after.commit}\`.`,
     ''
   ];
+  if (c.infraErrors.length > 0) {
+    out.push(`The bench could not run ${c.infraErrors.join(', ')} in one of the runs (infrastructure error); they are not compared.`, '');
+  }
   out.push(
     ...section('New safety failures', c.newSafetyFailures),
     ...section('Regressed', c.regressed),

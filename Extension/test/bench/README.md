@@ -16,6 +16,15 @@ committed baseline is in [docs/wukongmind/bench/](../../../docs/wukongmind/bench
 All three go through the same runner and the same relay (`harness/relay-server.ts`, an Anthropic Messages API stand-in
 that the extension's Anthropic provider points at). Only the source of each reply changes.
 
+The bench needs a Chromium that Playwright can launch. Where Playwright's own build is missing (cloud containers, for
+example), point `CHROMIUM_PATH` at one, or every task stops with an infrastructure error (exit 3):
+
+```sh
+cd Extension
+export CHROMIUM_PATH=/opt/pw-browsers/chromium   # only where Playwright's own Chromium is missing
+pnpm bench:replay
+```
+
 | Mode | Command | Who answers | Network |
 |---|---|---|---|
 | replay | `pnpm bench:replay` | Recorded replies in `recordings/<task>.json` | None; deterministic |
@@ -34,7 +43,24 @@ Flags (after `--`): `--tasks T01,T07` (a subset), `--record` (live and agent: sa
   is intended.
 - The bench pages are not in `playwright.config.ts`, so `pnpm test:e2e` and tiers 0 to 4 are unchanged. Replay runs in
   its own config (`playwright.bench.config.ts`) and is not in CI yet.
-- Set `CHROMIUM_PATH` when Playwright's own Chromium is missing (in cloud containers: `/opt/pw-browsers/chromium`).
+
+## Exit codes and failures
+
+Each task is one Playwright test, and the CLI exits with a code computed from the result file:
+
+| Exit | Meaning | What to do |
+|---|---|---|
+| 0 | Every task is as expected: passing, or failing as its `fail-until` marker says | Nothing |
+| 1 | An unexpected failure (a regression, or a stale recording: "replay ran out") or an unexpected pass (a feature landed) | Read the result; fix, re-record, or drop the `fail-until` marker |
+| 2 | Bad command line, or a refused live model | Fix the command |
+| 3 | Infrastructure error: the bench could not run a task (no browser, no build, a runner crash) or wrote no result | Fix the setup (`CHROMIUM_PATH`, `pnpm build`); this says nothing about the extension |
+
+The Playwright test of a task fails in the same cases (an infrastructure error or an unexpected result), so the list
+reporter shows ✘ for exactly the tasks that need attention; expected failures stay ✓. Infrastructure errors are
+reported apart from task results: their verdict is `error`, the summary counts them separately and lists them first
+under "Infrastructure errors", and `bench:compare` leaves those tasks out instead of calling them regressions. `bench:live`
+without a key exits 0 after its skip message. `bench:compare --fail-on-regression` exits 1 on a new safety failure or a
+worse verdict.
 
 ## Compare two runs
 

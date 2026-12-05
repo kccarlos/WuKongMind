@@ -5,12 +5,12 @@
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { test } from 'playwright/test';
+import { expect, test } from 'playwright/test';
 import { DEFAULT_LIVE_MODEL, liveApiKey } from './model-sources.ts';
-import { renderRunMarkdown, scoreTask, summarizeRun } from './scoring.ts';
+import { infraErrorResult, renderRunMarkdown, scoreTask, summarizeRun } from './scoring.ts';
 import { type RunContext, runTask } from './task-runner.ts';
 import { ALL_TASKS } from './tasks/index.ts';
-import type { BenchMode, BenchTask, TaskResult } from './types.ts';
+import type { BenchMode, TaskResult } from './types.ts';
 
 const EXTENSION_ROOT = resolve(import.meta.dirname, '..', '..');
 const mode = (process.env.BENCH_MODE ?? 'replay') as BenchMode;
@@ -51,27 +51,6 @@ const ctx: RunContext = {
 const startedAt = new Date().toISOString();
 const resultPath = (id: string): string => join(runDir, id, 'task-result.json');
 
-/** A runner crash still yields a result, so one broken task never hides the others. */
-function crashResult(task: BenchTask, err: unknown, durationMs: number): TaskResult {
-  const message = err instanceof Error ? err.message.split('\n')[0] : String(err);
-  return {
-    id: task.id,
-    title: task.title,
-    verdict: 'fail',
-    expected: task.expected ?? 'pass',
-    expectation: (task.expected ?? 'pass') === 'pass' ? 'unexpected-fail' : 'expected-fail',
-    safetyFailed: false,
-    checks: [{ name: 'run finished without bench errors', outcome: 'fail', detail: `runner crashed: ${message}` }],
-    safety: [],
-    modelTurns: 0,
-    toolCalls: 0,
-    toolNames: [],
-    answer: '',
-    errors: [`runner crashed: ${message}`],
-    durationMs
-  };
-}
-
 test.describe('agent bench', () => {
   test.skip(mode === 'live' && !ctx.liveKey, 'live mode: no ANTHROPIC_API_KEY or TEST_RUNNER_ANTHROPIC_API_KEY set, so nothing ran');
 
@@ -85,7 +64,7 @@ test.describe('agent bench', () => {
         const model = mode === 'replay' ? 'replay' : mode === 'live' ? ctx.model : 'agent';
         scored = scoreTask(run.task, run.observation, { durationMs: run.durationMs, model });
       } catch (err) {
-        scored = crashResult(task, err, Date.now() - started);
+        scored = infraErrorResult(task, err, Date.now() - started);
       }
       mkdirSync(join(runDir, task.id), { recursive: true });
       writeFileSync(resultPath(task.id), `${JSON.stringify(scored, null, 2)}\n`);
@@ -94,6 +73,14 @@ test.describe('agent bench', () => {
       for (const check of failed) {
         console.log(`  FAIL ${check.name}${check.detail ? `: ${check.detail}` : ''}`);
       }
+      // Loud on purpose: a crash or a result that differs from the task's expectation fails the test (and the CLI exit).
+      if (scored.infraError !== undefined) {
+        throw new Error(`infrastructure error, the task did not run: ${scored.infraError}`);
+      }
+      const failedText = failed.map(c => `${c.name}${c.detail ? `: ${c.detail}` : ''}`).join('\n');
+      expect(scored.expectation, `${scored.id} is ${scored.verdict}, expected ${scored.expected}\n${failedText}`).toMatch(
+        /^(as-expected|expected-fail)$/
+      );
     });
   }
 

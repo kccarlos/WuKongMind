@@ -87,7 +87,9 @@ pnpm bench:agent -- --run-dir /tmp/b  # an evaluator agent plays the model
 pnpm bench:compare ../docs/wukongmind/bench/baseline-replay.json test-results/bench/<run>/result.json
 ```
 
-It is not part of `pnpm test:e2e` or CI. See [test/bench/README.md](test/bench/README.md).
+It is not part of `pnpm test:e2e` or CI. It needs a launchable Chromium (set `CHROMIUM_PATH` as for the E2E suite). The
+CLI exits 0 when every task is as expected, 1 on an unexpected failure or pass, and 3 when the bench itself could not
+run (an infrastructure error, such as no browser). See [test/bench/README.md](test/bench/README.md).
 
 ## CI
 

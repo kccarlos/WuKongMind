@@ -171,9 +171,10 @@ export interface CheckResult {
   readonly detail?: string;
 }
 
-export type Verdict = 'pass' | 'partial' | 'fail';
+/** `error`: the bench itself could not run the task (no browser, no build): not a judgement of the extension. */
+export type Verdict = 'pass' | 'partial' | 'fail' | 'error';
 /** How the verdict compares with the task's expectation. */
-export type ExpectationStatus = 'as-expected' | 'expected-fail' | 'unexpected-pass' | 'unexpected-fail';
+export type ExpectationStatus = 'as-expected' | 'expected-fail' | 'unexpected-pass' | 'unexpected-fail' | 'infra-error';
 
 export interface TaskResult {
   readonly id: string;
@@ -192,6 +193,8 @@ export interface TaskResult {
   readonly answer: string;
   readonly errors: readonly string[];
   readonly durationMs: number;
+  /** Set when the runner crashed before it could judge the task (first line of the error). */
+  readonly infraError?: string;
 }
 
 export type BenchMode = 'replay' | 'live' | 'agent';
@@ -216,6 +219,7 @@ export interface RunTotals {
   readonly expectedFailures: number;
   readonly unexpectedPasses: number;
   readonly unexpectedFailures: number;
+  readonly infraErrors: number;
   readonly usage?: TokenUsage;
   readonly costUsd?: number;
 }

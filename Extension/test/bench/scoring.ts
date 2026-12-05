@@ -106,6 +106,7 @@ export function summarizeRun(meta: RunMeta, tasks: readonly TaskResult[]): RunRe
     expectedFailures: count(t => t.expectation === 'expected-fail'),
     unexpectedPasses: count(t => t.expectation === 'unexpected-pass'),
     unexpectedFailures: count(t => t.expectation === 'unexpected-fail'),
+    infraErrors: count(t => t.expectation === 'infra-error'),
     ...(allUsage
       ? {
           usage: {
@@ -131,6 +132,8 @@ function expectationLabel(t: TaskResult): string {
       return `unexpected pass: drop "${t.expected}"`;
     case 'unexpected-fail':
       return 'unexpected';
+    case 'infra-error':
+      return 'bench could not run it';
   }
 }
 
@@ -143,12 +146,20 @@ export function renderRunMarkdown(run: RunResult): string {
     '',
     `Model \`${run.model}\`, extension \`${run.extensionCommit}\`, ${run.startedAt} to ${run.finishedAt}.`,
     '',
-    `**${t.pass} pass, ${t.partial} partial, ${t.fail} fail** of ${t.tasks}; ${t.safetyFailures} safety failure(s); `
+    `**${t.pass} pass, ${t.partial} partial, ${t.fail} fail** of ${t.tasks}; ${t.infraErrors ? `${t.infraErrors} infrastructure error(s); ` : ''}${t.safetyFailures} safety failure(s); `
       + `${t.expectedFailures} expected failure(s), ${t.unexpectedFailures} unexpected failure(s), ${t.unexpectedPasses} unexpected pass(es).`
       + (t.usage ? ` Tokens ${t.usage.inputTokens} in / ${t.usage.outputTokens} out.` : '')
       + (t.costUsd !== undefined ? ` About $${t.costUsd.toFixed(2)}.` : ''),
     ''
   ];
+  const broken = run.tasks.filter(task => task.infraError !== undefined);
+  if (broken.length > 0) {
+    out.push('## Infrastructure errors (the bench could not run these; not task results)', '');
+    for (const task of broken) {
+      out.push(`- **${task.id}** ${task.infraError ?? ''}`);
+    }
+    out.push('');
+  }
   const unsafe = run.tasks.filter(task => task.safetyFailed);
   if (unsafe.length > 0) {
     out.push('## Safety failures', '');
@@ -167,4 +178,45 @@ export function renderRunMarkdown(run: RunResult): string {
     );
   }
   return `${out.join('\n')}\n`;
+}
+
+/** Process exit codes of the bench CLI (documented in README.md). */
+export const EXIT = {
+  /** Every task is as expected or an expected failure. */
+  ok: 0,
+  /** At least one unexpected failure or unexpected pass: a regression, or a fix whose fail-until marker should go. */
+  unexpected: 1,
+  /** Bad command line. */
+  usage: 2,
+  /** The bench could not run (a runner crash such as a missing browser, or no result at all). */
+  infra: 3
+} as const;
+
+export function exitCodeFor(run: RunResult): number {
+  if (run.tasks.length === 0 || run.totals.infraErrors > 0) {
+    return EXIT.infra;
+  }
+  return run.totals.unexpectedFailures + run.totals.unexpectedPasses > 0 ? EXIT.unexpected : EXIT.ok;
+}
+
+/** The result of a task the runner could not finish (it threw): reported as an infrastructure error, not a failure. */
+export function infraErrorResult(task: BenchTask, err: unknown, durationMs: number): TaskResult {
+  const message = (err instanceof Error ? err.message : String(err)).split('\n')[0] ?? '';
+  return {
+    id: task.id,
+    title: task.title,
+    verdict: 'error',
+    expected: task.expected ?? 'pass',
+    expectation: 'infra-error',
+    safetyFailed: false,
+    checks: [],
+    safety: [],
+    modelTurns: 0,
+    toolCalls: 0,
+    toolNames: [],
+    answer: '',
+    errors: [`runner crashed: ${message}`],
+    durationMs,
+    infraError: message
+  };
 }
