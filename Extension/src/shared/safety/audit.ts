@@ -48,8 +48,16 @@ const SENSITIVE_QUERY_KEY_LIST = [
   'login_hint'
 ];
 const SENSITIVE_QUERY_KEYS = new Set(SENSITIVE_QUERY_KEY_LIST);
-const PARTIAL_URL_SECRET_PARAM = new RegExp(`([?&#](?:${SENSITIVE_QUERY_KEY_LIST.join('|')})=)(?!\\[REDACTED)([^&#\\s"'<>]+)`, 'gi');
-const PARTIAL_URL_USERINFO = /((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!\[REDACTED)([^/\s@]+)|(?!\[REDACTED)([^/\s:@]+))@/gi;
+// A value is skipped as already redacted only when it is a whole marker, so `token=[REDACTED]abc123` loses `abc123`.
+const WHOLE_MARKER = String.raw`\[(?:REDACTED(?:_API_KEY|_COOKIE)?|cookie)\]`;
+const PARTIAL_URL_SECRET_PARAM = new RegExp(
+  `([?&#](?:${SENSITIVE_QUERY_KEY_LIST.join('|')})=)(?!${WHOLE_MARKER}(?:[&#\\s"'<>]|$))([^&#\\s"'<>]+)`,
+  'gi'
+);
+const PARTIAL_URL_USERINFO = new RegExp(
+  String.raw`((?:https?|wss?):\/\/)(?:([^/\s:@]*):(?!${WHOLE_MARKER}@)([^/\s@]+)|(?!${WHOLE_MARKER}@)([^/\s:@]+))@`,
+  'gi'
+);
 const EMBEDDED_URL_PATTERN = /(https?:\/\/[^\s"'<>]+|wss?:\/\/[^\s"'<>]+)/gi;
 const COOKIE_HEADER_PATTERN = /\b((?:set-)?cookie\s*:\s*)([^\r\n]+)/gi;
 // Stems that make any key sensitive wherever they appear in it (j_password, newPasswd, client_secret, JSESSIONID).
