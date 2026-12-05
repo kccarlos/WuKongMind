@@ -111,6 +111,13 @@ function convertMessagesForAnthropic(messages: readonly AIMessage[]): AnthropicW
               data: stripDataUriPrefix(part.data)
             }
           });
+        } else if (part.type === 'thinking' || part.type === 'redacted_thinking') {
+          // Unchanged and in place: the API checks the signature (or the encrypted data) against the block it sent.
+          blocks.push(
+            part.type === 'thinking'
+              ? { type: 'thinking', thinking: part.thinking, signature: part.signature }
+              : { type: 'redacted_thinking', data: part.data }
+          );
         } else if (part.type === 'tool_call') {
           blocks.push({
             type: 'tool_use',
@@ -171,7 +178,7 @@ function convertMessagesForAnthropic(messages: readonly AIMessage[]): AnthropicW
   const lastMessage = result[result.length - 1];
   if (lastMessage && lastMessage.content.length > 0) {
     const lastBlock = lastMessage.content[lastMessage.content.length - 1];
-    if (lastBlock) {
+    if (lastBlock && lastBlock.type !== 'thinking' && lastBlock.type !== 'redacted_thinking') {
       lastBlock.cache_control = { type: 'ephemeral' };
     }
   }
@@ -231,6 +238,9 @@ interface PendingAnthropicBlock {
   name: string;
   jsonBuf: string;
   initialInput?: Record<string, unknown>;
+  // thinking: its text and signature; redacted_thinking: its encrypted data (in `text`).
+  text: string;
+  signature: string;
 }
 
 function finalizeAnthropicToolBlock(index: number, block: PendingAnthropicBlock): ToolCall {
@@ -496,7 +506,9 @@ export async function* streamAnthropicChat(
         const name = typeof blockObj.name === 'string' ? blockObj.name : '';
         const initialInput =
           blockType === 'tool_use' && isRecord(blockObj.input) && Object.keys(blockObj.input).length > 0 ? blockObj.input : undefined;
-        blocks.set(index, { type: blockType, id, name, jsonBuf: '', initialInput });
+        const text = blockType === 'redacted_thinking' ? blockObj.data : blockObj.thinking;
+        const signature = typeof blockObj.signature === 'string' ? blockObj.signature : '';
+        blocks.set(index, { type: blockType, id, name, jsonBuf: '', initialInput, text: typeof text === 'string' ? text : '', signature });
 
         if (blockType === 'text' && typeof blockObj.text === 'string' && blockObj.text.length > 0) {
           yield { type: 'text_delta', text: blockObj.text };
@@ -518,8 +530,16 @@ export async function* streamAnthropicChat(
           if (block) {
             block.jsonBuf += delta.partial_json;
           }
+        } else if (deltaType === 'thinking_delta' || deltaType === 'signature_delta') {
+          // Reasoning is collected for replay, never yielded as visible text.
+          const block = blocks.get(index);
+          if (block && typeof delta.thinking === 'string') {
+            block.text += delta.thinking;
+          }
+          if (block && typeof delta.signature === 'string') {
+            block.signature += delta.signature;
+          }
         }
-        // thinking_delta and signature_delta are ignored so internal reasoning never leaks into visible text.
         continue;
       }
 
@@ -530,6 +550,10 @@ export async function* streamAnthropicChat(
           blocks.delete(index);
           if (block.type === 'tool_use') {
             yield { type: 'tool_call', call: finalizeAnthropicToolBlock(index, block) };
+          } else if (block.type === 'thinking' && block.signature) {
+            yield { type: 'thinking', part: { type: 'thinking', thinking: block.text, signature: block.signature } };
+          } else if (block.type === 'redacted_thinking' && block.text) {
+            yield { type: 'thinking', part: { type: 'redacted_thinking', data: block.text } };
           }
         }
         continue;

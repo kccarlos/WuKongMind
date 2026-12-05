@@ -2,7 +2,7 @@
 // 25 MB middle-turn raw-request pruning, deep secret/cookie/query scrubbing, and fail-closed verification.
 // Layer: services (imports ONLY from services/ and shared/; zero DOM globals, zero background/ imports).
 
-import { expandKnownSecretsForUrl, redactWireBody, redactWireHeaders, redactWireUrl } from '@/services/ai/wire';
+import { expandKnownSecretsForUrl, redactWireBody, redactWireHeaders, redactWireUrl, scrubThinkingFromWireBody } from '@/services/ai/wire';
 import { redactAuditText, redactUrlQuerySecrets } from '@/shared/safety/audit';
 import { FORBIDDEN_PROTO_KEYS, findPrototypePollutionKey } from '@/shared/tools/schema-validator';
 import { sortJsonValue } from '@/shared/tools/tool-definitions';
@@ -476,8 +476,8 @@ export function wireExchangeToExportRaw(
   knownSecrets: readonly string[] = []
 ): { raw_request: TaskExportRawRequest; raw_response: TaskExportRawResponse } {
   const expandedSecrets = expandExportSecrets(knownSecrets);
-  const reqBody = redactWireBody(exchange.requestBody, { knownSecrets: expandedSecrets });
-  const resBody = redactWireBody(exchange.responseBody, { knownSecrets: expandedSecrets });
+  const reqBody = redactWireBody(scrubThinkingFromWireBody(exchange.requestBody), { knownSecrets: expandedSecrets });
+  const resBody = redactWireBody(scrubThinkingFromWireBody(exchange.responseBody), { knownSecrets: expandedSecrets });
 
   const raw_request: TaskExportRawRequest = {
     url: redactWireUrl(exchange.url, expandedSecrets),

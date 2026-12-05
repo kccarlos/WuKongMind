@@ -10,6 +10,7 @@ import {
   iterateSseEvents,
   parseRetryAfterMs,
   redactWireBody,
+  scrubThinkingFromWireBody,
   redactWireHeaders,
   redactWireUrl,
   sanitizeErrorMessage,
@@ -490,5 +491,39 @@ describe('AI error classification & Retry-After parsing', () => {
     expect(err.rawBody).not.toContain('PW_ERR_66');
     expect(err.rawBody).not.toContain(upperEncoded);
     expect(err.rawBody).not.toContain(lowerEncoded);
+  });
+  it('keeps no thinking text in a captured body cut off mid-thinking (request and SSE response)', () => {
+    const plan = 'private plan that runs on and on';
+    const request = `{"messages":[{"content":[{"signature":"SIG-1","thinking":"${plan}","type":"thinking"}],"role":"assistant"}]}`;
+    const cut = request.indexOf('runs');
+    const { body, truncated } = redactWireBody(request, { maxChars: cut });
+    expect(truncated).toBe(true);
+    expect(body).not.toMatch(/private|SIG-1/);
+
+    const sse = [
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"secret reasoning goes here"}}',
+      'data: {"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"OPAQUE-DATA-BLOB"}}',
+      ''
+    ].join('\n\n');
+    for (const maxChars of [sse.indexOf('reasoning'), sse.indexOf('DATA')]) {
+      const fits = new WireBodyAccumulator(maxChars);
+      fits.append(sse);
+      expect(fits.finalize().body).not.toMatch(/secret|reasoning|OPAQUE|BLOB/);
+    }
+    // Longer than the buffer: capture stops at a hard cut inside the thinking value.
+    const long = `data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"${'secret '.repeat(400)}"}}\n\n`;
+    const overflow = new WireBodyAccumulator(100);
+    overflow.append(long);
+    expect(overflow.finalize().body).not.toContain('secret');
+  });
+
+  it('scrubs thinking from already-stored truncated traces and allows whitespace around colons', () => {
+    const stored = '{"content":[{"signature": "SIG-1", "thinking" : "secret plan\n...[TRUNCATED 99 chars]';
+    const scrubbed = scrubThinkingFromWireBody(stored);
+    expect(scrubbed).not.toMatch(/secret|SIG-1/);
+    expect(scrubbed).toContain('...[TRUNCATED 99 chars]');
+    const redacted = scrubThinkingFromWireBody('{"type": "redacted_thinking", "data": "OPAQUE');
+    expect(redacted).not.toContain('OPAQUE');
+    expect(scrubThinkingFromWireBody(scrubbed)).toBe(scrubbed);
   });
 });

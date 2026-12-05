@@ -15,7 +15,7 @@ import type {
   ProviderId,
   ProviderMeta
 } from '@/shared/types';
-import { AIProviderError, PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
+import { AIProviderError, PROVIDER_DEFAULTS, PROVIDER_IDS, withoutThinking } from '@/shared/types';
 import { streamAnthropicChat } from './anthropic';
 import type { BuiltInAIAvailabilityOptions } from './builtin-ai';
 import { BuiltInAIAdapter, getDefaultBuiltInAIAdapter } from './builtin-ai';
@@ -197,8 +197,10 @@ export class ProviderRegistry {
     });
   }
 
-  private async *streamChatOnce(request: AIRequest, options: StreamChatOptions): AsyncGenerator<AIStreamEvent> {
-    assertValidProviderId(request.providerId);
+  private async *streamChatOnce(anyRequest: AIRequest, options: StreamChatOptions): AsyncGenerator<AIStreamEvent> {
+    assertValidProviderId(anyRequest.providerId);
+    // Thinking blocks are Anthropic's own: replayed to it, never sent to another provider.
+    const request = anyRequest.providerId === 'anthropic' ? anyRequest : { ...anyRequest, messages: withoutThinking(anyRequest.messages) };
 
     // Load stored credentials unless explicitly provided on options or request.
     const allSecrets = await this.configStore.getSecrets();

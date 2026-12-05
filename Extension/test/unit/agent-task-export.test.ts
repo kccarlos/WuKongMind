@@ -324,4 +324,47 @@ describe('task-export.ts replayable Developer Mode export & fail-closed redactio
     expect(artifact.json).not.toContain(encLower);
     expect(artifact.json).not.toContain('sk-svcacct-ABCDEFGHIJKLMNOPQRSTUVWXYZ123456');
   });
+  it('replaces thinking text and redacted data with a length marker and drops signatures in raw wire bodies', () => {
+    const requestBody = JSON.stringify({
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            { signature: 'SIG-REQ', thinking: 'private plan', type: 'thinking' },
+            { data: 'OPAQUE-REQ', type: 'redacted_thinking' },
+            { source: { data: 'IMAGEBYTES', type: 'base64' }, type: 'image' }
+          ]
+        }
+      ]
+    });
+    const responseBody = [
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"more \\"quoted\\" plan"}}',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"SIG-RES"}}',
+      'data: {"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"OPAQUE-RES"}}',
+      ''
+    ].join('\n\n');
+    const { raw_request, raw_response } = wireExchangeToExportRaw({
+      url: 'https://api.anthropic.com/v1/messages',
+      method: 'POST',
+      requestBody,
+      responseBody,
+      timestamp: '2026-12-05T00:00:00.000Z'
+    });
+    const both = `${raw_request.body}\n${raw_response.body}`;
+    expect(both).not.toMatch(/private plan|quoted|SIG-REQ|SIG-RES|OPAQUE-REQ|OPAQUE-RES/);
+    expect(raw_request.body).toContain('"thinking":"[thinking: 12 chars]"');
+    expect(raw_request.body).toContain('IMAGEBYTES');
+    expect(raw_response.body).toContain('"data":"[thinking: 10 chars]"');
+    // Scrubbing twice changes nothing.
+    const again = wireExchangeToExportRaw({
+      url: 'https://api.anthropic.com/v1/messages',
+      method: 'POST',
+      requestBody: raw_request.body,
+      responseBody: raw_response.body,
+      timestamp: '2026-12-05T00:00:00.000Z'
+    });
+    expect(again.raw_request.body).toBe(raw_request.body);
+    expect(again.raw_response.body).toBe(raw_response.body);
+  });
 });

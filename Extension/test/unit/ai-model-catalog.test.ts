@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  agentMaxOutputTokens,
   CURATED_MODELS,
   inferModelSupportsImageInput,
   isFavoriteModel,
@@ -591,5 +592,24 @@ describe('ModelCatalogService & 3-role resolution', () => {
     expect(resAfterInvalidate.source).toBe('live');
     expect(resAfterInvalidate.fromCache).toBe(false);
     expect(resAfterInvalidate.models[0]?.id).toBe('fresh/v6');
+  });
+});
+
+describe('agentMaxOutputTokens', () => {
+  it('gives current Claude models 32k, long-output Gemini and big cloud APIs 16k, and the rest 8k', () => {
+    expect(agentMaxOutputTokens('anthropic', 'claude-opus-5-5')).toBe(32_000);
+    expect(agentMaxOutputTokens('anthropic', 'claude-sonnet-4-5')).toBe(32_000);
+    expect(agentMaxOutputTokens('anthropic', 'claude-haiku-5-5')).toBe(32_000);
+    expect(agentMaxOutputTokens('openrouter', 'anthropic/claude-sonnet-5-5')).toBe(32_000);
+    expect(agentMaxOutputTokens('anthropic', 'claude-3-5-haiku-latest')).toBe(8192);
+    expect(agentMaxOutputTokens('gemini', 'gemini-2.5-flash')).toBe(16_384);
+    expect(agentMaxOutputTokens('vertexai', 'gemini-4-argon')).toBe(16_384);
+    expect(agentMaxOutputTokens('gemini', 'gemini-2.0-flash')).toBe(8192);
+    expect(agentMaxOutputTokens('openai', 'gpt-5')).toBe(16_384);
+    expect(agentMaxOutputTokens('openrouter', 'openai/gpt-5')).toBe(16_384);
+    expect(agentMaxOutputTokens('xai', 'grok-4')).toBe(16_384);
+    for (const id of ['deepseek', 'groq', 'nvidia', 'ollama', 'lmstudio', 'chromeBuiltin'] as const) {
+      expect(agentMaxOutputTokens(id, 'any-model')).toBe(8192);
+    }
   });
 });
