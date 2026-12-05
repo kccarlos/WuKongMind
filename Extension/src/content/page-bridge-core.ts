@@ -309,7 +309,8 @@ function* visibleTextSteps(root: Node, win: Window | null, limit: number): Walk<
   let size = 0;
   let visits = 0;
   const live = root.isConnected;
-  const seen = new WeakSet<Node>();
+  const watch = tearWatch;
+  const seen = watch?.visited ?? new WeakSet<Node>();
 
   function* walk(node: Node): Walk {
     visits += 1;
@@ -360,6 +361,7 @@ function* visibleTextSteps(root: Node, win: Window | null, limit: number): Walk<
         yield* walk(child);
       }
       if (el.shadowRoot) {
+        watch?.enterShadow(el.shadowRoot);
         chunks.push('\n');
         for (const shadowChild of Array.from(el.shadowRoot.childNodes)) {
           yield* walk(shadowChild);
@@ -811,16 +813,78 @@ function yieldToPage(): Promise<void> {
   });
 }
 
-async function runWalkInBatches<T>(walk: Walk<T>, doc: Document): Promise<T> {
+/** Thrown by runWalkInBatches when `failOnTear` is set and a pause let the page change what the walk had already read. */
+class TornWalkError extends Error {
+  constructor() {
+    super('The page changed what was already read while the read was paused.');
+    this.name = 'TornWalkError';
+  }
+}
+
+// Attributes that can change what is visible (isHiddenBySelf, isInsideClosedDetails and the computed style).
+const VISIBILITY_ATTRS = new Set(['hidden', 'inert', 'aria-hidden', 'class', 'style', 'open']);
+const OBSERVED = { subtree: true, childList: true, attributes: true, characterData: true };
+const isStyleSheetNode = (node: Node | null): boolean => node?.nodeName === 'STYLE' || node?.nodeName === 'LINK';
+
+/**
+ * Whether a change made during a pause tears a walk that has read `visited`: it changed a node already read (nodes and
+ * text, or an attribute that can hide or show it), a visibility attribute on <html> (menu-open, modal-open, theme and
+ * reader-mode classes cascade to everything; <body> is the walk's root, so already read), or a style sheet, which can
+ * change what is visible anywhere. A change to a node the walk has not reached yet is read as it is when the walk gets
+ * there; nodes added to <html> itself (overlays) do not tear. Not seen, because they make no mutation record: viewport
+ * resizes (media queries), adoptedStyleSheets, CSSOM edits (insertRule, CSS-in-JS libraries that use it), and
+ * pseudo-classes driven by state rather than attributes (:checked, :hover, :has() over such state).
+ */
+function tearsWalk(record: MutationRecord, visited: WeakSet<Node>): boolean {
+  if (record.type === 'attributes' && !VISIBILITY_ATTRS.has(record.attributeName ?? '') && !isStyleSheetNode(record.target)) {
+    return false;
+  }
+  if (record.type === 'attributes' && record.target === record.target.ownerDocument?.documentElement) {
+    return true;
+  }
+  const changedNodes = record.type === 'childList' ? [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)] : [];
+  if (isStyleSheetNode(record.target) || isStyleSheetNode(record.target.parentNode) || changedNodes.some(isStyleSheetNode)) {
+    return true;
+  }
+  return visited.has(record.target);
+}
+
+// Set around each batch of a tear-checked walk: its text walk shares the visited set and reports open shadow roots it
+// enters, which the document's observer does not reach.
+let tearWatch: { visited: WeakSet<Node>; enterShadow(root: ShadowRoot): void } | undefined;
+
+async function runWalkInBatches<T>(walk: Walk<T>, doc: Document, failOnTear = false): Promise<T> {
   // The code-box verdict cache covers this read only: it is set around each batch (never left installed while the page
   // runs) and dropped when the page changed during a pause, so no verdict outlives the DOM it judged.
   let verdicts = new WeakMap<Element, boolean>();
-  const observer = typeof MutationObserver === 'function' ? new MutationObserver(() => {}) : null;
-  observer?.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  const visited = new WeakSet<Node>();
+  // Records arrive through the callback (delivered before the pause ends) and through takeRecords(), whichever is first.
+  let changed = false;
+  let torn = false;
+  const note = (records: MutationRecord[]): void => {
+    for (const record of records) {
+      changed = true;
+      torn ||= failOnTear && tearsWalk(record, visited);
+    }
+  };
+  const observer = typeof MutationObserver === 'function' ? new MutationObserver(note) : null;
+  observer?.observe(doc, OBSERVED);
+  const watch =
+    failOnTear && observer
+      ? {
+          visited,
+          enterShadow: (root: ShadowRoot) => {
+            visited.add(root);
+            observer.observe(root, OBSERVED);
+          }
+        }
+      : undefined;
   try {
     for (;;) {
       const outer = codeBoxVerdicts;
+      const outerWatch = tearWatch;
       codeBoxVerdicts = outer ?? verdicts;
+      tearWatch = watch;
       const started = performance.now();
       let step: IteratorResult<void, T>;
       try {
@@ -833,13 +897,21 @@ async function runWalkInBatches<T>(walk: Walk<T>, doc: Document): Promise<T> {
         } while (!step.done && steps < READ_BATCH_STEPS && performance.now() - started < READ_BATCH_MS);
       } finally {
         codeBoxVerdicts = outer;
+        tearWatch = outerWatch;
       }
       if (step.done) {
         return step.value;
       }
       await yieldToPage();
-      if (observer && observer.takeRecords().length > 0) {
+      if (observer) {
+        note(observer.takeRecords());
+      }
+      if (changed) {
         verdicts = new WeakMap();
+        changed = false;
+      }
+      if (torn) {
+        throw new TornWalkError();
       }
     }
   } finally {
@@ -1270,18 +1342,54 @@ const pendingReads = new WeakMap<Document, Promise<unknown>>();
  * DOM. Reads of one document run one at a time, so interactive refs and "new since last read" marks stay consistent.
  * html mode still runs in one task: its live-to-clone masking pairs elements by position and must not see mutations.
  * A read the background stops waiting for (the 15 s bridge timeout) keeps running, and delays the next queued read.
+ * The result's snapshot is taken (torn-checked) before the walk starts, so it can predate changes the walk then sees.
  */
 export function readPageInBatches(request: ReadPageRequest = {}, doc: Document = document): Promise<ReadPageResult> {
-  const previous = pendingReads.get(doc) ?? Promise.resolve();
-  const run = previous.then(
-    () => runWalkInBatches(readPageSteps(request, doc), doc),
-    () => runWalkInBatches(readPageSteps(request, doc), doc)
-  );
+  const read = async (): Promise<ReadPageResult> => {
+    const snapshot = await capturePageStateSnapshotInBatches(doc);
+    // The snapshot's last slice and the walk's first would otherwise run in one task.
+    await yieldToPage();
+    return runWalkInBatches(readPageSteps(request, doc, snapshot), doc);
+  };
+  const run = (pendingReads.get(doc) ?? Promise.resolve()).then(read, read);
   pendingReads.set(doc, run);
   return run;
 }
 
-function* readPageSteps(request: ReadPageRequest, doc: Document): Walk<ReadPageResult> {
+const SNAPSHOT_BATCHED_TRIES = 2;
+const snapshotStats = { batched: 0, torn: 0, fallback: 0 };
+
+/**
+ * How many batched snapshot tries ran, how many were torn, and how many snapshots fell back to one task, since the
+ * content script loaded. Cumulative: compare two readings to measure a stretch of work.
+ */
+export function getSnapshotStats(): { batched: number; torn: number; fallback: number } {
+  return { ...snapshotStats };
+}
+
+/**
+ * capturePageStateSnapshot in batches: its visible-text walk covers the whole page. A snapshot is compared with the
+ * next one to tell the agent whether its action broke the page, so it must not mix two versions of a page that swapped
+ * its content during a pause: such a walk is restarted, and after SNAPSHOT_BATCHED_TRIES torn tries the snapshot is
+ * taken in one task. Not queued behind reads, which can outlive the background's wait.
+ */
+export async function capturePageStateSnapshotInBatches(doc: Document = document): Promise<PageStateSnapshot> {
+  for (let tries = 0; tries < SNAPSHOT_BATCHED_TRIES; tries += 1) {
+    snapshotStats.batched += 1;
+    try {
+      return await runWalkInBatches(snapshotSteps(doc, {}), doc, true);
+    } catch (error) {
+      if (!(error instanceof TornWalkError)) {
+        throw error;
+      }
+      snapshotStats.torn += 1;
+    }
+  }
+  snapshotStats.fallback += 1;
+  return capturePageStateSnapshot(doc);
+}
+
+function* readPageSteps(request: ReadPageRequest, doc: Document, preparedSnapshot?: PageStateSnapshot): Walk<ReadPageResult> {
   const mode: ReadPageMode = request.mode ?? 'structure';
   if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
@@ -1311,7 +1419,7 @@ function* readPageSteps(request: ReadPageRequest, doc: Document): Walk<ReadPageR
   const title = collapseSpaces(doc.title || '');
   const lang = doc.documentElement?.lang?.trim() || 'unknown';
   const linksCount = doc.querySelectorAll('a[href]').length;
-  const snapshot = yield* snapshotSteps(doc, {});
+  const snapshot = preparedSnapshot ?? (yield* snapshotSteps(doc, {}));
 
   if (!root) {
     return {
@@ -3877,7 +3985,7 @@ type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<
 const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
   'pageBridge.ping': () => ({ ready: true }),
   'pageBridge.readPage': (payload, doc) => readPageInBatches((payload as ReadPageRequest | undefined) ?? {}, doc),
-  'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshot(doc),
+  'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshotInBatches(doc),
   'pageBridge.pageFacts': (payload, doc) => extractPageFacts(doc, (payload as PageFactKeys | undefined) ?? BUILTIN_PAGE_FACT_KEYS),
   'pageBridge.selection': (_payload, doc) => ({
     text: (doc.getSelection()?.toString() ?? '').trim().slice(0, DEFAULT_TEXT_MAX_CHARS),
