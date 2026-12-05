@@ -33,11 +33,15 @@ test.describe('F60 — Honest receipts: state changes and choices that did not s
       const read = getToolMessageByCallId(suite.ai.requests[1]?.json, 'tc-read') ?? '';
       const ref = (id: string): number => Number(read.match(new RegExp(`\\[(\\d+)\\]<\\w+ id="${id}"`))?.[1]);
       expect(ref('tax')).toBeGreaterThan(0);
+      expect(ref('ship-label')).toBeGreaterThan(0);
+      expect(ref('stock-row')).toBeGreaterThan(0);
 
       suite.ai.enqueueTurn({
         toolCalls: [
           { id: 'tc-box', name: 'click', arguments: { ref: ref('tax') } },
-          { id: 'tc-conn', name: 'select_option', arguments: { ref: ref('conn'), option: 'Wi-Fi' } }
+          { id: 'tc-conn', name: 'select_option', arguments: { ref: ref('conn'), option: 'Wi-Fi' } },
+          { id: 'tc-label', name: 'click', arguments: { ref: ref('ship-label') } },
+          { id: 'tc-row', name: 'click', arguments: { ref: ref('stock-row') } }
         ]
       });
       suite.ai.enqueueTurn({ textChunks: ['Ticked and chose.'] });
@@ -48,6 +52,14 @@ test.describe('F60 — Honest receipts: state changes and choices that did not s
       expect(result('tc-box')).not.toContain('again');
       expect(result('tc-conn')).toContain('selected: "Wi-Fi"\nkept: yes\nvalue: "wifi" (was "")');
       expect(result('tc-conn')).not.toContain('again');
+      // A label's text forwards the click to its box, so the box's own ref is asked for and nothing is clicked.
+      expect(result('tc-label')).toContain('NOT_TARGET');
+      expect(result('tc-label')).toContain('use the ref of that <input>');
+      // A clickable row around one box reports that box's state.
+      expect(result('tc-row')).toContain('checked: yes (was no)');
+      expect(result('tc-row')).not.toContain('again');
+      await expect(tab.page.locator('#ship')).not.toBeChecked();
+      await expect(tab.page.locator('#stock')).toBeChecked();
       await expect(tab.page.locator('#tax')).toBeChecked();
       await expect(tab.page.locator('#conn')).toHaveValue('wifi');
       assertNoHarnessErrors(harness);

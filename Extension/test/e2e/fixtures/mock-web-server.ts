@@ -968,6 +968,8 @@ function buildReceiptsLabHtml(): string {
   <h1>Receipts Lab</h1>
   <form onsubmit="return false">
     <label><input id="tax" type="checkbox" name="tax" /> Show prices with tax</label>
+    <label id="ship-label" for="ship" style="cursor: pointer">Free shipping only</label><input id="ship" type="checkbox" name="ship" />
+    <div id="stock-row" onclick="if (event.target.id !== 'stock') { const b = document.getElementById('stock'); b.checked = !b.checked; }" style="cursor: pointer"><input id="stock" type="checkbox" name="stock" /> <span>In stock only</span></div>
     <label for="conn">Connection</label>
     <select id="conn" name="conn"><option value="">Choose…</option><option value="wifi">Wi-Fi</option><option value="cable">Cable</option></select>
     <label for="airport">Airport</label>

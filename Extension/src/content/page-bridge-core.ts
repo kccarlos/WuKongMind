@@ -1947,11 +1947,14 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
 const ARIA_STATES = ['aria-checked', 'aria-selected', 'aria-expanded'] as const;
 
 /**
- * The states of the control an action on `el` drives: checked for a checkbox or radio, a
+ * The states of the control an action on `target` drives: checked for a checkbox or radio, a
  * select's value (never a private one's), and ARIA checked, selected and expanded. Property changes are not mutations,
- * so a reaction watch would miss them.
+ * so a reaction watch would miss them. A wrapper holding exactly one checkbox or radio drives that one (a label is
+ * refused before any click: its control's ref is the target).
  */
-function controlState(el: Element): Partial<Record<ControlStateName, string>> {
+function controlState(target: Element): Partial<Record<ControlStateName, string>> {
+  const boxes = target.tagName === 'INPUT' ? [] : target.querySelectorAll('input[type=checkbox], input[type=radio]');
+  const el = boxes.length === 1 && !target.hasAttribute('aria-checked') ? (boxes[0] as Element) : target;
   const state: Partial<Record<ControlStateName, string>> = {};
   if (el.tagName === 'INPUT' && /^(checkbox|radio)$/i.test((el as HTMLInputElement).type)) {
     state.checked = (el as HTMLInputElement).checked ? 'yes' : 'no';
