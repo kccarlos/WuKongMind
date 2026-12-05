@@ -55,6 +55,10 @@ export function formatRunAge(startedAt: number, now: number): string {
 const counts = (steps: number, sources: number): string =>
   sources > 0 ? `${tn('common.count.step', steps)} · ${tn('common.count.source', sources)}` : tn('common.count.step', steps);
 
+/** The meta line: "6 steps · 4 sources · 20m ago". */
+export const runMetaText = (options: Pick<RunCardOptions, 'stepCount' | 'sourceCount' | 'startedAt' | 'now'>): string =>
+  `${counts(options.stepCount, options.sourceCount)} · ${formatRunAge(options.startedAt, options.now)}`;
+
 /** Element ids from the run id, which comes from the background (letters, digits, dashes); anything else is dropped. */
 const idPart = (taskId: string): string => taskId.replace(/[^a-zA-Z0-9_-]/g, '');
 
@@ -87,7 +91,7 @@ export function createRunCardElement(options: RunCardOptions, doc: Document = do
   const line = doc.createElement('span');
   line.className = 'wk-type-caption wk-muted wk-tabular';
   line.dataset.testid = 'run-meta';
-  line.textContent = `${counts(options.stepCount, options.sourceCount)} · ${formatRunAge(options.startedAt, options.now)}`;
+  line.textContent = runMetaText(options);
   meta.appendChild(line);
   header.appendChild(meta);
   card.appendChild(header);

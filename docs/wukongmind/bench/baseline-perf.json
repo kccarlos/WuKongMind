@@ -1,0 +1,1150 @@
+{
+  "schema": "wukongmind-perf/1",
+  "extensionCommit": "23ad613",
+  "browserVersion": "Chrome/158.0.8127.88",
+  "startedAt": "2026-12-05T09:27:31.622Z",
+  "finishedAt": "2026-12-05T09:31:14.859Z",
+  "durationMs": 223237,
+  "runs": 3,
+  "configs": [
+    "none",
+    "default",
+    "developer"
+  ],
+  "metrics": {
+    "static.backgroundJsBytes": {
+      "kind": "bytes",
+      "value": 1235618,
+      "samples": [
+        1235618,
+        1235618,
+        1235618
+      ],
+      "description": "Size of dist/src/background/background.js",
+      "tolerance": {
+        "ratio": 0.25,
+        "abs": 262144
+      }
+    },
+    "none.browse.longBlocks": {
+      "kind": "blocks",
+      "value": 1,
+      "samples": [
+        1,
+        1,
+        1
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "none.browse.blockedMs": {
+      "kind": "ms",
+      "value": 283,
+      "samples": [
+        290,
+        254,
+        283
+      ],
+      "description": "Sum of those gaps during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "none.browse.maxGapMs": {
+      "kind": "ms",
+      "value": 283,
+      "samples": [
+        290,
+        254,
+        283
+      ],
+      "description": "Longest page main-thread gap during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "none.fetch.longBlocks": {
+      "kind": "blocks",
+      "value": 1,
+      "samples": [
+        1,
+        1,
+        1
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "none.fetch.blockedMs": {
+      "kind": "ms",
+      "value": 197,
+      "samples": [
+        212,
+        197,
+        196
+      ],
+      "description": "Sum of those gaps during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "none.fetch.maxGapMs": {
+      "kind": "ms",
+      "value": 197,
+      "samples": [
+        212,
+        197,
+        196
+      ],
+      "description": "Longest page main-thread gap during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "none.spa.longBlocks": {
+      "kind": "blocks",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "none.spa.blockedMs": {
+      "kind": "ms",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Sum of those gaps during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "none.spa.maxGapMs": {
+      "kind": "ms",
+      "value": 15,
+      "samples": [
+        19,
+        15,
+        15
+      ],
+      "description": "Longest page main-thread gap during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "none.agent.longBlocks": {
+      "kind": "blocks",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the same window on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "none.agent.blockedMs": {
+      "kind": "ms",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Sum of those gaps during the same window on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "none.agent.maxGapMs": {
+      "kind": "ms",
+      "value": 22,
+      "samples": [
+        22,
+        24,
+        21
+      ],
+      "description": "Longest page main-thread gap during the same window on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "default.browse.swListenerCalls": {
+      "kind": "count",
+      "value": 18,
+      "samples": [
+        18,
+        18,
+        18
+      ],
+      "description": "Extension listener calls in the worker while loading 6 pages",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.browse.contentMessages": {
+      "kind": "count",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Runtime messages from content scripts while loading 6 pages",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.spa.swListenerCalls": {
+      "kind": "count",
+      "value": 32,
+      "samples": [
+        32,
+        32,
+        32
+      ],
+      "description": "Worker listener calls during 8 SPA route changes",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.spa.contentMessages": {
+      "kind": "count",
+      "value": 8,
+      "samples": [
+        8,
+        8,
+        8
+      ],
+      "description": "Content-script messages during 8 SPA route changes",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.tabs.swListenerCalls": {
+      "kind": "count",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Worker listener calls during 6 tab switches, no side panel",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.panel.sidepanelMessagesPerSwitch": {
+      "kind": "count",
+      "value": 5,
+      "samples": [
+        5,
+        5,
+        5
+      ],
+      "description": "Side panel → worker messages per tab switch",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.panel.swListenerCallsPerSwitch": {
+      "kind": "count",
+      "value": 5,
+      "samples": [
+        5,
+        5,
+        5
+      ],
+      "description": "Worker listener calls per tab switch with the side panel open",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.agent.contentMessages": {
+      "kind": "count",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Content-script messages during one agent turn with read_page",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.browse.longBlocks": {
+      "kind": "blocks",
+      "value": 1,
+      "samples": [
+        1,
+        1,
+        2
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "default.browse.blockedMs": {
+      "kind": "ms",
+      "value": 299,
+      "samples": [
+        299,
+        261,
+        325
+      ],
+      "description": "Sum of those gaps during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "default.browse.maxGapMs": {
+      "kind": "ms",
+      "value": 261,
+      "samples": [
+        299,
+        261,
+        222
+      ],
+      "description": "Longest page main-thread gap during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "default.fetch.longBlocks": {
+      "kind": "blocks",
+      "value": 1,
+      "samples": [
+        1,
+        1,
+        1
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "default.fetch.blockedMs": {
+      "kind": "ms",
+      "value": 205,
+      "samples": [
+        205,
+        198,
+        208
+      ],
+      "description": "Sum of those gaps during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "default.fetch.maxGapMs": {
+      "kind": "ms",
+      "value": 205,
+      "samples": [
+        205,
+        198,
+        208
+      ],
+      "description": "Longest page main-thread gap during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "default.spa.longBlocks": {
+      "kind": "blocks",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "default.spa.blockedMs": {
+      "kind": "ms",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Sum of those gaps during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "default.spa.maxGapMs": {
+      "kind": "ms",
+      "value": 15,
+      "samples": [
+        14,
+        15,
+        15
+      ],
+      "description": "Longest page main-thread gap during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "default.agent.longBlocks": {
+      "kind": "blocks",
+      "value": 1,
+      "samples": [
+        1,
+        1,
+        1
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the agent turn with read_page on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "default.agent.blockedMs": {
+      "kind": "ms",
+      "value": 1189,
+      "samples": [
+        1228,
+        1183,
+        1189
+      ],
+      "description": "Sum of those gaps during the agent turn with read_page on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "default.agent.maxGapMs": {
+      "kind": "ms",
+      "value": 1189,
+      "samples": [
+        1228,
+        1183,
+        1189
+      ],
+      "description": "Longest page main-thread gap during the agent turn with read_page on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "default.cold.wakes": {
+      "kind": "count",
+      "value": 6,
+      "samples": [
+        6,
+        6,
+        6
+      ],
+      "description": "Service-worker starts caused by 7 ordinary steps (worker stopped before each)",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "default.cold.scriptStartMs": {
+      "kind": "ms",
+      "value": 47.6,
+      "samples": [
+        47.6,
+        54.55,
+        45.65
+      ],
+      "description": "Worker start to first line of background.js (start, fetch, compile), median of the wakes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 50
+      }
+    },
+    "default.cold.topLevelEvalMs": {
+      "kind": "ms",
+      "value": 22.35,
+      "samples": [
+        25.65,
+        22.35,
+        20.25
+      ],
+      "description": "Top-level evaluation of background.js on a wake, median",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 25
+      }
+    },
+    "default.cold.heapAfterWakeBytes": {
+      "kind": "bytes",
+      "value": 1921426,
+      "samples": [
+        1921440,
+        1921418,
+        1921426
+      ],
+      "description": "Worker JS heap 1 s after a wake, after GC, median",
+      "tolerance": {
+        "ratio": 0.25,
+        "abs": 262144
+      }
+    },
+    "default.warm.heapBytes": {
+      "kind": "bytes",
+      "value": 3091620,
+      "samples": [
+        3091644,
+        3091500,
+        3091620
+      ],
+      "description": "Worker JS heap after the warm phases, after GC",
+      "tolerance": {
+        "ratio": 0.25,
+        "abs": 262144
+      }
+    },
+    "developer.browse.swListenerCalls": {
+      "kind": "count",
+      "value": 18,
+      "samples": [
+        18,
+        18,
+        18
+      ],
+      "description": "Extension listener calls in the worker while loading 6 pages",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.browse.contentMessages": {
+      "kind": "count",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Runtime messages from content scripts while loading 6 pages",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.spa.swListenerCalls": {
+      "kind": "count",
+      "value": 32,
+      "samples": [
+        32,
+        32,
+        32
+      ],
+      "description": "Worker listener calls during 8 SPA route changes",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.spa.contentMessages": {
+      "kind": "count",
+      "value": 8,
+      "samples": [
+        8,
+        8,
+        8
+      ],
+      "description": "Content-script messages during 8 SPA route changes",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.tabs.swListenerCalls": {
+      "kind": "count",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Worker listener calls during 6 tab switches, no side panel",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.panel.sidepanelMessagesPerSwitch": {
+      "kind": "count",
+      "value": 5,
+      "samples": [
+        5,
+        5,
+        5
+      ],
+      "description": "Side panel → worker messages per tab switch",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.panel.swListenerCallsPerSwitch": {
+      "kind": "count",
+      "value": 5,
+      "samples": [
+        5,
+        5,
+        5
+      ],
+      "description": "Worker listener calls per tab switch with the side panel open",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.agent.contentMessages": {
+      "kind": "count",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Content-script messages during one agent turn with read_page",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.browse.longBlocks": {
+      "kind": "blocks",
+      "value": 3,
+      "samples": [
+        5,
+        3,
+        3
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "developer.browse.blockedMs": {
+      "kind": "ms",
+      "value": 530,
+      "samples": [
+        691,
+        490,
+        530
+      ],
+      "description": "Sum of those gaps during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "developer.browse.maxGapMs": {
+      "kind": "ms",
+      "value": 269,
+      "samples": [
+        395,
+        269,
+        265
+      ],
+      "description": "Longest page main-thread gap during the 6 page loads",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "developer.fetch.longBlocks": {
+      "kind": "blocks",
+      "value": 2,
+      "samples": [
+        2,
+        3,
+        2
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "developer.fetch.blockedMs": {
+      "kind": "ms",
+      "value": 359,
+      "samples": [
+        359,
+        394,
+        313
+      ],
+      "description": "Sum of those gaps during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "developer.fetch.maxGapMs": {
+      "kind": "ms",
+      "value": 205,
+      "samples": [
+        210,
+        205,
+        204
+      ],
+      "description": "Longest page main-thread gap during a burst of 40 fetch calls with 60 KB JSON replies",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "developer.spa.longBlocks": {
+      "kind": "blocks",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "developer.spa.blockedMs": {
+      "kind": "ms",
+      "value": 0,
+      "samples": [
+        0,
+        0,
+        0
+      ],
+      "description": "Sum of those gaps during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "developer.spa.maxGapMs": {
+      "kind": "ms",
+      "value": 15,
+      "samples": [
+        19,
+        15,
+        15
+      ],
+      "description": "Longest page main-thread gap during the SPA route changes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "developer.agent.longBlocks": {
+      "kind": "blocks",
+      "value": 1,
+      "samples": [
+        1,
+        1,
+        1
+      ],
+      "description": "Page main-thread gaps ≥ 50 ms during the agent turn with read_page on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 3
+      }
+    },
+    "developer.agent.blockedMs": {
+      "kind": "ms",
+      "value": 1371,
+      "samples": [
+        1889,
+        1371,
+        1325
+      ],
+      "description": "Sum of those gaps during the agent turn with read_page on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 150
+      }
+    },
+    "developer.agent.maxGapMs": {
+      "kind": "ms",
+      "value": 1371,
+      "samples": [
+        1889,
+        1371,
+        1325
+      ],
+      "description": "Longest page main-thread gap during the agent turn with read_page on the heavy page",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 100
+      }
+    },
+    "developer.cold.wakes": {
+      "kind": "count",
+      "value": 6,
+      "samples": [
+        6,
+        6,
+        6
+      ],
+      "description": "Service-worker starts caused by 7 ordinary steps (worker stopped before each)",
+      "tolerance": {
+        "ratio": 0.1,
+        "abs": 1
+      }
+    },
+    "developer.cold.scriptStartMs": {
+      "kind": "ms",
+      "value": 47.1,
+      "samples": [
+        50.85,
+        45.4,
+        47.1
+      ],
+      "description": "Worker start to first line of background.js (start, fetch, compile), median of the wakes",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 50
+      }
+    },
+    "developer.cold.topLevelEvalMs": {
+      "kind": "ms",
+      "value": 24.7,
+      "samples": [
+        27.35,
+        22.4,
+        24.7
+      ],
+      "description": "Top-level evaluation of background.js on a wake, median",
+      "tolerance": {
+        "ratio": 1,
+        "abs": 25
+      }
+    },
+    "developer.cold.heapAfterWakeBytes": {
+      "kind": "bytes",
+      "value": 2233460,
+      "samples": [
+        2233468,
+        2233460,
+        2233448
+      ],
+      "description": "Worker JS heap 1 s after a wake, after GC, median",
+      "tolerance": {
+        "ratio": 0.25,
+        "abs": 262144
+      }
+    },
+    "developer.warm.heapBytes": {
+      "kind": "bytes",
+      "value": 3504548,
+      "samples": [
+        3504892,
+        3504548,
+        3504544
+      ],
+      "description": "Worker JS heap after the warm phases, after GC",
+      "tolerance": {
+        "ratio": 0.25,
+        "abs": 262144
+      }
+    }
+  },
+  "details": {
+    "none": {
+      "networkHookInstalled": false
+    },
+    "default": {
+      "registeredContentScripts": [
+        "wk-spa-observer-isolated (ISOLATED)",
+        "wk-webmcp-main (MAIN)"
+      ],
+      "browse": {
+        "listenerCalls": {
+          "tabs.onUpdated": 18
+        },
+        "messages": {}
+      },
+      "networkHookInstalled": false,
+      "fetch": {
+        "listenerCalls": {},
+        "messages": {}
+      },
+      "spa": {
+        "listenerCalls": {
+          "tabs.onUpdated": 24,
+          "runtime.onMessage": 8
+        },
+        "messages": {
+          "content": {
+            "spaNavigated": 8
+          }
+        }
+      },
+      "tabs": {
+        "listenerCalls": {},
+        "messages": {}
+      },
+      "panel": {
+        "listenerCalls": {
+          "runtime.onMessage": 30
+        },
+        "messages": {
+          "sidepanel": {
+            "getPageContext": 6,
+            "listScripts": 6,
+            "listMenuCommands": 6,
+            "checkUserScripts": 6,
+            "getPageSelection": 6
+          }
+        }
+      },
+      "agent": {
+        "listenerCalls": {
+          "runtime.onMessage": 21,
+          "storage.onChanged": 2
+        },
+        "messages": {
+          "sidepanel": {
+            "getPageSelection": 3,
+            "updateFlags": 1,
+            "getConfig": 1,
+            "getPageContext": 3,
+            "listScripts": 2,
+            "listMenuCommands": 2,
+            "checkUserScripts": 2,
+            "startTask": 1,
+            "getTask": 5,
+            "markConversationOpen": 1
+          }
+        }
+      },
+      "cold": {
+        "navigate": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 3
+          },
+          "messages": {}
+        },
+        "reload": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 2
+          },
+          "messages": {}
+        },
+        "spa-push": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 3,
+            "runtime.onMessage": 1
+          },
+          "messages": {
+            "content": {
+              "spaNavigated": 1
+            }
+          }
+        },
+        "spa-replace": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 3,
+            "runtime.onMessage": 1
+          },
+          "messages": {
+            "content": {
+              "spaNavigated": 1
+            }
+          }
+        },
+        "tab-switch": {
+          "woke": false
+        },
+        "new-tab": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 5
+          },
+          "messages": {}
+        },
+        "close-tab": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onRemoved": 2
+          },
+          "messages": {}
+        }
+      }
+    },
+    "developer": {
+      "registeredContentScripts": [
+        "wk-spa-observer-isolated (ISOLATED)",
+        "wk-webmcp-main (MAIN)",
+        "wk-network-hook-main (MAIN)"
+      ],
+      "browse": {
+        "listenerCalls": {
+          "tabs.onUpdated": 18
+        },
+        "messages": {}
+      },
+      "networkHookInstalled": true,
+      "fetch": {
+        "listenerCalls": {},
+        "messages": {}
+      },
+      "spa": {
+        "listenerCalls": {
+          "tabs.onUpdated": 24,
+          "runtime.onMessage": 8
+        },
+        "messages": {
+          "content": {
+            "spaNavigated": 8
+          }
+        }
+      },
+      "tabs": {
+        "listenerCalls": {},
+        "messages": {}
+      },
+      "panel": {
+        "listenerCalls": {
+          "runtime.onMessage": 30
+        },
+        "messages": {
+          "sidepanel": {
+            "getPageContext": 6,
+            "listScripts": 6,
+            "listMenuCommands": 6,
+            "checkUserScripts": 6,
+            "getPageSelection": 6
+          }
+        }
+      },
+      "agent": {
+        "listenerCalls": {
+          "runtime.onMessage": 21,
+          "storage.onChanged": 2
+        },
+        "messages": {
+          "sidepanel": {
+            "getPageSelection": 3,
+            "updateFlags": 1,
+            "getPageContext": 3,
+            "getConfig": 1,
+            "listScripts": 2,
+            "listMenuCommands": 2,
+            "checkUserScripts": 2,
+            "startTask": 1,
+            "getTask": 5,
+            "markConversationOpen": 1
+          }
+        }
+      },
+      "cold": {
+        "navigate": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 3
+          },
+          "messages": {}
+        },
+        "reload": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 2
+          },
+          "messages": {}
+        },
+        "spa-push": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 3,
+            "runtime.onMessage": 1
+          },
+          "messages": {
+            "content": {
+              "spaNavigated": 1
+            }
+          }
+        },
+        "spa-replace": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 3,
+            "runtime.onMessage": 1
+          },
+          "messages": {
+            "content": {
+              "spaNavigated": 1
+            }
+          }
+        },
+        "tab-switch": {
+          "woke": false
+        },
+        "new-tab": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onUpdated": 5
+          },
+          "messages": {}
+        },
+        "close-tab": {
+          "woke": true,
+          "listenerCalls": {
+            "tabs.onRemoved": 2
+          },
+          "messages": {}
+        }
+      }
+    }
+  }
+}
