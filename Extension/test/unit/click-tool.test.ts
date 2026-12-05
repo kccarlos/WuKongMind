@@ -13,6 +13,7 @@ interface Setup {
   rule?: SiteRule;
   liveUrl?: string;
   target?: string;
+  label?: Record<string, unknown>;
   clickResult?: unknown;
   clickError?: { error: string; code: string };
   clickThrows?: string;
@@ -49,7 +50,7 @@ function setup(options: Setup = {}) {
       case 'pageBridge.describeRef':
         return { success: true, data: options.target ?? 'button Save draft' };
       case 'pageBridge.labelRef':
-        return { success: true, data: { role: 'button', name: 'Save draft' } };
+        return { success: true, data: options.label ?? { role: 'button', name: 'Save draft' } };
       case 'pageBridge.click':
         clickSent = true;
         if (options.clickThrows) {
@@ -170,6 +171,20 @@ describe('click tool', () => {
     expect(res.result.content).not.toContain('again');
     expect(res.result.content).not.toContain('bogus');
     expect(res.result.summary).toBe('Clicked (state)');
+  });
+
+  it('names the box a label click changed, quoted and cut, and drops a control of any other type', async () => {
+    const control = { type: 'checkbox', label: 'Continue', name: `authorize_recurring_charge${'x'.repeat(100)}` };
+    const changed = [{ name: 'checked', now: 'yes', was: 'no' }];
+    const t = setup({ clickResult: { reacted: 'none', changed, control, url: PAGE_URL } });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.content).toContain(
+      `control: checkbox "Continue", name "authorize_recurring_charge${'x'.repeat(34)}…" (clicked through its label)\nchecked: yes (was no)`
+    );
+    const odd = setup({ clickResult: { reacted: 'none', changed, control: { type: 'submit\nreacted', label: 'x' }, url: PAGE_URL } });
+    await odd.readInteractive();
+    expect((await odd.clickRef()).result.content).not.toContain('control:');
   });
 
   it('validates expect: typed properties only, nothing else', async () => {
@@ -293,6 +308,17 @@ describe('click tool', () => {
       // The card is built from the verb and a short label, not the classifier string (ask-card-text.test.ts).
       expect(t.ask.mock.calls[0]?.[0].action).toEqual({ verb: 'click', role: 'button', name: 'Save draft' });
       expect(t.ask.mock.calls[0]?.[0].detail).not.toContain('Page element');
+      // A label that ticks a hidden box: the gate text carries the box (page-bridge-click.test.ts) and the card names it.
+      const box = setup({
+        mode: 'ask',
+        approve: false,
+        target: 'label Continue input checkbox authorize_recurring_charge',
+        label: { role: 'checkbox', name: 'Continue' }
+      });
+      await box.readInteractive();
+      await box.clickRef();
+      expect(box.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', action: { verb: 'click', role: 'checkbox', name: 'Continue' } });
+      expect(box.clicks()).toHaveLength(0);
       const long = setup({ mode: 'ask', approve: false, target: `button ${'x'.repeat(2000)} Pay` });
       await long.readInteractive();
       await long.clickRef();
