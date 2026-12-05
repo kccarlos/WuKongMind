@@ -96,6 +96,9 @@ export interface AnswerCardOptions {
   readonly onCopy?: CopyHandler;
   readonly onReadAloud?: (text: string, title?: string) => void;
   readonly onReport?: (target: OutputReportTarget) => void;
+  /** Keep: whether the conversation is kept from History cleanup; the button shows only with `onToggleKeep`. */
+  readonly kept?: boolean;
+  readonly onToggleKeep?: (kept: boolean) => void;
   readonly onInspectWire?: () => void;
   readonly onExportTask?: () => void;
   /** Follow-ups the model offered; shown as seals only when `onNextStep` is given (latest answer, nothing running). */
@@ -174,6 +177,19 @@ function createCopyAction(doc: Document, text: string, onCopy: CopyHandler): [HT
   return [btn, status];
 }
 
+/** Shows a Keep change on the answer cards under `root`, which all belong to the shown conversation; History rows are left alone. */
+export function paintAnswerKeepButtons(
+  root: ParentNode,
+  change: { conversationId: string; activeConversationId?: string; kept: boolean }
+): void {
+  if (change.conversationId !== change.activeConversationId) {
+    return;
+  }
+  for (const btn of root.querySelectorAll('[data-testid="answer-keep"]')) {
+    btn.setAttribute('aria-pressed', String(change.kept));
+  }
+}
+
 export function createAnswerCardElement(options: AnswerCardOptions, doc: Document = document): HTMLElement {
   const article = doc.createElement('article');
   article.className = 'wk-answer-card';
@@ -219,6 +235,19 @@ export function createAnswerCardElement(options: AnswerCardOptions, doc: Documen
         options.onReadAloud?.(options.answer, options.reportTarget.pageTitle)
       )
     );
+  }
+
+  if (options.onToggleKeep) {
+    const onToggleKeep = options.onToggleKeep;
+    const keepBtn = createActionButton(doc, 'bookmark', t('sidepanel.card.keep'), () => {
+      const next = keepBtn.getAttribute('aria-pressed') !== 'true';
+      keepBtn.setAttribute('aria-pressed', String(next));
+      onToggleKeep(next);
+    });
+    keepBtn.classList.add('wk-keep-btn');
+    keepBtn.dataset.testid = 'answer-keep';
+    keepBtn.setAttribute('aria-pressed', String(options.kept === true));
+    footer.appendChild(keepBtn);
   }
 
   if (options.onReport) {

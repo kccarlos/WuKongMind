@@ -61,6 +61,7 @@ import { mountListenRow } from './components/ListenRow';
 import { MarkdownScheduler, renderSafeMarkdown } from './components/markdown';
 import {
   createAnswerCardElement,
+  paintAnswerKeepButtons,
   createRunTabsElement,
   fillRunTabSeals,
   createForumListingCardElement,
@@ -89,7 +90,7 @@ import {
 import { mountConfirmationCard } from './views/ConfirmationCard';
 import { getProviderDisplayName, mountConsentDialog } from './views/ConsentDialog';
 import { mountDeveloperWireModal, mountSiteInspectorView, mountTaskExportDialog, mountToolTrialDialog } from './views/DeveloperViews';
-import { mountHistoryView } from './views/HistoryView';
+import { mountHistoryView, unkeptNote } from './views/HistoryView';
 import { changeView } from './view-motion';
 import { mountReportDialog } from './views/ReportDialog';
 import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
@@ -371,6 +372,49 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   let liveStartMicPermissionShown = false;
   let savedAnswersCache: SavedAnswerRecord[] = [];
   let conversationsCache: ConversationRecord[] = [];
+  // Conversations the user kept (Keep on an answer or in History); History cleanup never deletes them.
+  const keptConversationIds = new Set<string>();
+  // Update the shown conversation's answer cards in place, so focus stays on the button.
+  const paintKeepButtons = (conversationId: string): void =>
+    paintAnswerKeepButtons(doc, { conversationId, activeConversationId, kept: keptConversationIds.has(conversationId) });
+  // Days History cleanup keeps conversations on this device; 0 is Forever.
+  let historyRetentionDays = 0;
+  // Only the latest toggle of a conversation may revert it when the save fails.
+  const keepToggleSeq = new Map<string, number>();
+  const setConversationKept = async (conversationId: string, kept: boolean): Promise<void> => {
+    const seq = (keepToggleSeq.get(conversationId) ?? 0) + 1;
+    keepToggleSeq.set(conversationId, seq);
+    const apply = (value: boolean): void => {
+      if (value) keptConversationIds.add(conversationId);
+      else keptConversationIds.delete(conversationId);
+      conversationsCache = conversationsCache.map(c => (c.id === conversationId ? { ...c, kept: value } : c));
+    };
+    apply(kept);
+    const res = await sendSidePanelMessage<{ updated: boolean }>('setConversationKept', { conversationId, kept }, chromeApi);
+    if ((!res.success || !res.data?.updated) && keepToggleSeq.get(conversationId) === seq) {
+      apply(!kept);
+      paintKeepButtons(conversationId);
+      if (historyView.isOpen()) {
+        historyView.updateData({ savedAnswers: savedAnswersCache, conversations: conversationsCache, watched: watchedCache });
+      }
+    }
+  };
+  // The conversation shown here: cleanup skips it, and its Keep button shows the stored state.
+  const noteOpenConversation = (conversationId: string, kept?: boolean): void => {
+    void sendSidePanelMessage('markConversationOpen', { conversationId }, chromeApi);
+    if (kept !== undefined) {
+      if (kept) keptConversationIds.add(conversationId);
+      else keptConversationIds.delete(conversationId);
+      return;
+    }
+    void (async () => {
+      const res = await sendSidePanelMessage<{ conversation: ConversationRecord | null }>('getConversation', { conversationId }, chromeApi);
+      if (res.success && res.data?.conversation?.kept === true && !keptConversationIds.has(conversationId)) {
+        keptConversationIds.add(conversationId);
+        paintKeepButtons(conversationId);
+      }
+    })();
+  };
   let watchedCache: WatchedTopic[] = [];
   const turns: TranscriptTurn[] = [];
   const stoppedTaskIds = new Set<string>();
@@ -899,6 +943,15 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
                   void startReadAloud(txt, title);
                 },
                 onReport: target => reportDialog.open(target),
+                ...(task.conversationId
+                  ? {
+                      kept: keptConversationIds.has(task.conversationId),
+                      onToggleKeep: (kept: boolean) => {
+                        void setConversationKept(task.conversationId, kept);
+                        paintKeepButtons(task.conversationId);
+                      }
+                    }
+                  : {}),
                 onInspectWire: devMode && hasWireExchanges ? () => wireModal.open(task.wireExchanges ?? []) : undefined,
                 onExportTask: devMode && hasWireExchanges ? () => taskExportDialog.open(task.id) : undefined,
                 ...(turn === latestTaskTurn && !isWorking && task.summary.nextSteps?.length
@@ -1067,6 +1120,21 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   });
 
+  // A card whose run has stopped or ended must not linger: remove it (its buttons go with it) and hand focus to the composer.
+  const dismissPendingCard = (taskId?: string): boolean => {
+    const cardTaskId = confirmationCard.getCurrentTaskId();
+    if (!confirmationCard.getCurrentRequestId() || (taskId && cardTaskId !== taskId)) {
+      return false;
+    }
+    const hadFocus = confirmationCardEl.contains(doc.activeElement);
+    confirmationCard.hide();
+    hasPendingGate = false;
+    if (hadFocus) {
+      composer.input.focus();
+    }
+    return true;
+  };
+
   // ConsentDialog
   const consentDialog = mountConsentDialog(consentDialogEl, {
     onResolve: async (request, decision) => {
@@ -1124,6 +1192,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     onOpenConversation: convo => {
       restoreConversationList();
       activeConversationId = convo.id;
+      noteOpenConversation(convo.id, convo.kept === true);
       stoppedExplicitly = false;
       turns.length = 0;
       for (let i = 0; i < convo.messages.length; i += 1) {
@@ -1197,6 +1266,14 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
           await sendSidePanelMessage('deleteConversation', { conversationId: convo.id }, chromeApi);
         }
       });
+    },
+    onToggleKeepConversation: (convo, kept) => {
+      void setConversationKept(convo.id, kept);
+      paintKeepButtons(convo.id);
+      historyView.updateData({ savedAnswers: savedAnswersCache, conversations: conversationsCache, watched: watchedCache });
+      historyView.announce(unkeptNote(convo, { kept, retentionDays: historyRetentionDays, now: Date.now(), activeConversationId }));
+      // The list re-renders; keep focus on this row's Keep button.
+      historyDrawerEl.querySelector<HTMLElement>(`[data-conversation-id="${CSS.escape(convo.id)}"] [data-testid="activity-keep"]`)?.focus();
     },
     onUnfollowTopic: async topic => {
       await sendSidePanelMessage('removeWatch', { id: topic.id }, chromeApi);
@@ -1366,7 +1443,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       stoppedExplicitly = false;
       activeTaskId = res.data.taskId;
-      activeConversationId = res.data.task.conversationId || activeConversationId;
+      const startedConversationId = res.data.task.conversationId;
+      if (startedConversationId) {
+        noteOpenConversation(startedConversationId, keptConversationIds.has(startedConversationId));
+      }
+      activeConversationId = startedConversationId || activeConversationId;
 
       const existingTurn = turns.find(item => item.kind === 'task' && item.id === res.data.taskId);
       if (existingTurn) {
@@ -1638,11 +1719,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         latestCompletedTask = runningTurn.task;
       }
 
+      // Stop only touches this run's card; with no active run (restored panel) it stops the run the card belongs to.
+      const stopTarget = stopId ?? confirmationCard.getCurrentTaskId();
+      if (stopTarget) {
+        stoppedTaskIds.add(stopTarget);
+      }
+      const clearedCard = stopTarget ? dismissPendingCard(stopTarget) : false;
       composer.setWorking(false);
       syncRingAndComposer();
-      setStatusText(t('sidepanel.status.stopped'));
-      if (stopId) {
-        await sendSidePanelMessage('stopTask', { taskId: stopId, reason: 'user_stop' }, chromeApi);
+      setStatusText(t(clearedCard ? 'sidepanel.status.stoppedNothingDone' : 'sidepanel.status.stopped'));
+      if (clearedCard) {
+        composer.input.focus();
+      }
+      if (stopTarget) {
+        await sendSidePanelMessage('stopTask', { taskId: stopTarget, reason: 'user_stop' }, chromeApi);
       }
     },
     onMicClick: async () => {
@@ -2094,7 +2184,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       const [ansRes, convoRes, watchRes] = await Promise.all([
         sendSidePanelMessage<{ answers: SavedAnswerRecord[] }>('listSavedAnswers', { limit: 100 }, chromeApi),
         sendSidePanelMessage<{ conversations: ConversationRecord[] }>('listConversations', { limit: 50 }, chromeApi),
-        sendSidePanelMessage<{ watched: WatchedTopic[] }>('listWatched', undefined, chromeApi)
+        sendSidePanelMessage<{ watched: WatchedTopic[] }>('listWatched', undefined, chromeApi),
+        (async () => {
+          const res = await sendSidePanelMessage<{ days: number }>('getHistoryRetention', undefined, chromeApi);
+          historyRetentionDays = res.success && typeof res.data?.days === 'number' ? res.data.days : 0;
+        })()
       ]);
       savedAnswersCache = ansRes.success && Array.isArray(ansRes.data?.answers) ? ansRes.data.answers : [];
       conversationsCache = convoRes.success && Array.isArray(convoRes.data?.conversations) ? convoRes.data.conversations : [];
@@ -2252,6 +2346,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       if (matchingTask) {
         activeConversationId = matchingTask.conversationId;
+        if (activeConversationId) {
+          noteOpenConversation(activeConversationId);
+        }
         turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: showEntryQuotes(matchingTask.summary.prompt) });
         turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
         markTurnsRestored();
@@ -2269,7 +2366,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
     if (pendingConfRes.success && Array.isArray(pendingConfRes.data?.confirmations)) {
       const pending = pendingConfRes.data.confirmations[0];
-      if (pending) {
+      const pendingTask = tasksRes.success ? tasksRes.data?.tasks?.find(tk => tk.id === pending?.taskId) : undefined;
+      const runEnded = pendingTask !== undefined && !['running', 'queued', 'waiting_user_action'].includes(pendingTask.status);
+      if (pending && !runEnded) {
         hasPendingGate = true;
         if (pending.entryType === 'consent' && pending.providerId) {
           consentDialog.show({
@@ -2373,6 +2472,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const taskId = summary.taskId;
         if (stoppedTaskIds.has(taskId)) {
           return undefined;
+        }
+        if (['completed', 'failed', 'cancelled', 'stopped'].includes(summary.status)) {
+          dismissPendingCard(taskId);
         }
         void (async () => {
           const fullRes = await sendSidePanelMessage<{ task: StoredTaskRecord | null }>('getTask', { taskId }, chromeApi);

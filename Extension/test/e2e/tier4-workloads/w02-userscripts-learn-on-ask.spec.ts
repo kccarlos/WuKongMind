@@ -433,6 +433,10 @@ test.describe('Tier 4 — Real-World Workloads (Part 2: Userscripts & Learn-on-A
       });
 
       await askInSidePanel(sp, 'Open the demo userscript link');
+      // The agent wrote this URL to another site itself (not offered on the page or in the prompt): asks first (finding 3).
+      await expect(spUi.confirmationCard).toBeVisible({ timeout: 15_000 });
+      await expect(spUi.confirmationCard).toContainText('demo-update.user.js');
+      await approveConfirmationCard(sp);
       await expect(spUi.scriptReviewSheet).toBeVisible({ timeout: 15_000 });
       await expect(spUi.scriptReviewSheet).toContainText('Mock Demo Script');
       await expect(spUi.scriptReviewSheet).toContainText('lib-helper.js');

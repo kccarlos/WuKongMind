@@ -15,6 +15,8 @@ import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
   ClickRequest,
+  ControlStateChange,
+  ControlStateName,
   ClickResult,
   InjectCssRequest,
   InjectCssResult,
@@ -1764,7 +1766,9 @@ export function describeClickTarget(el: Element): string {
     resolved(form?.getAttribute('action') ?? null),
     ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
   ];
-  return judgedText(parts.join(' '));
+  // A label's checkbox or radio is what a click on it may change (unclickableLabelControl): judged with it.
+  const control = el.tagName === 'LABEL' ? checkOrRadio((el as HTMLLabelElement).control) : null;
+  return judgedText([...parts, control ? describeClickTarget(control) : ''].join(' '));
 }
 
 // What the user sees on an Ask card: the element's role and short accessible name. The classifier string (describeClickTarget
@@ -1788,7 +1792,7 @@ function labelRole(el: Element): string {
   if (tag === 'select') return 'combobox';
   if (tag === 'textarea') return 'textbox';
   if (tag === 'input') return INPUT_ROLES[(el as HTMLInputElement).type] ?? 'textbox';
-  return 'element';
+  return (tag === 'label' && checkOrRadio((el as HTMLLabelElement).control)?.type.toLowerCase()) || 'element';
 }
 
 export function describeLabel(el: Element): { role: string; name?: string; alias?: string; unseen?: true; secret?: true } {
@@ -1919,14 +1923,20 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  refuseOtherReceiver(el, CLICK_WORDS);
+  const control = await unclickableLabelControl(el, doc);
+  refuseOtherReceiver(el, CLICK_WORDS, control);
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
+  // The label must still forward to the box judged: page code may swap it for a look-alike between the checks.
+  const sameControl = (): boolean => !control || (el as HTMLLabelElement).control === control;
+  if (!sameControl()) {
+    throw targetChanged(request.ref, CLICK_WORDS);
+  }
   let changedDuringClick = true;
   const receipt = await watchReaction(el, doc, request.expect, () => {
     outlineTarget(el, doc);
     let focused: Element | null;
     try {
-      focused = dispatchPointerSequence(el, checked, String(request.target));
+      focused = dispatchPointerSequence(el, checked, String(request.target), sameControl);
     } catch (error) {
       removeTargetOutline?.();
       throw error;
@@ -1939,7 +1949,40 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     }
     return focused;
   });
-  return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}) };
+  const via = control && { type: control.type.toLowerCase(), label: describeLabel(control).name ?? '', name: cutValue(control.name, 100) };
+  return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}), ...(via ? { control: via } : {}) };
+}
+
+const ARIA_STATES = ['aria-checked', 'aria-selected', 'aria-expanded'] as const;
+
+/**
+ * The states of the control an action on `target` drives: checked for a checkbox or radio, a
+ * select's value (never a private one's), and ARIA checked, selected and expanded. Property changes are not mutations,
+ * so a reaction watch would miss them. A wrapper holding exactly one checkbox or radio drives that one, and a label its
+ * checkbox or radio (clicked only when that control cannot take the click itself: unclickableLabelControl).
+ */
+function controlState(target: Element): Partial<Record<ControlStateName, string>> {
+  const control = target.tagName === 'LABEL' ? checkOrRadio((target as HTMLLabelElement).control) : null;
+  const boxes = target.tagName === 'INPUT' ? [] : target.querySelectorAll('input[type=checkbox], input[type=radio]');
+  const el = control ?? (boxes.length === 1 && !target.hasAttribute('aria-checked') ? (boxes[0] as Element) : target);
+  const state: Partial<Record<ControlStateName, string>> = {};
+  if (el.tagName === 'INPUT' && /^(checkbox|radio)$/i.test((el as HTMLInputElement).type)) {
+    state.checked = (el as HTMLInputElement).checked ? 'yes' : 'no';
+  }
+  if (el.tagName === 'SELECT' && !isSensitiveField(el)) {
+    state.value = cutValue(maskPersonal((el as HTMLSelectElement).value), 200);
+  }
+  for (const name of ARIA_STATES) {
+    const value = el.getAttribute(name);
+    if (value !== null) state[name] = cutValue(value, 50);
+  }
+  return state;
+}
+
+function stateChanges(was: Partial<Record<ControlStateName, string>>, el: Element): ControlStateChange[] {
+  const now = controlState(el);
+  const names = [...new Set([...Object.keys(was), ...Object.keys(now)])] as ControlStateName[];
+  return names.filter(name => was[name] !== now[name]).map(name => ({ name, now: now[name] ?? '', was: was[name] ?? '' }));
 }
 
 /**
@@ -2004,6 +2047,7 @@ async function watchReaction(
   for (const target of [doc, ...collectOpenShadowRoots(doc)]) {
     observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
   }
+  const stateBefore = controlState(el);
   try {
     const focused = act();
     const reacted = (): PageReaction => {
@@ -2018,7 +2062,8 @@ async function watchReaction(
     while (hasExpect && Date.now() < start + 1_500 && missing().length > 0) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    const result = { reacted: reacted(), url: href() };
+    const changed = stateChanges(stateBefore, el);
+    const result = { reacted: reacted(), url: href(), ...(changed.length ? { changed } : {}) };
     if (!hasExpect) {
       return result;
     }
@@ -2061,27 +2106,64 @@ async function actionableRef(
   return checked;
 }
 
-/** Refuses an element another one would receive the event for: an activating ancestor, or an uncheckable closed shadow root. */
-function refuseOtherReceiver(el: Element, words: ActionWords): void {
+function checkOrRadio(el: Element | null | undefined): HTMLInputElement | null {
+  return el?.tagName === 'INPUT' && /^(checkbox|radio)$/i.test((el as HTMLInputElement).type) ? (el as HTMLInputElement) : null;
+}
+
+/**
+ * The checkbox or radio a clicked label forwards to, when that control cannot take a click itself: hidden (no ref of
+ * its own) or without a visible, uncovered box, as styled boxes are. Null otherwise: a clickable control's own ref is
+ * the target, and a label's button, select or text field is never reached through it (a hidden button would act out
+ * of sight; a select or field only takes focus, which select_option and type do on their own ref). A disabled control
+ * is refused: the click would change nothing.
+ */
+async function unclickableLabelControl(el: Element, doc: Document): Promise<HTMLInputElement | null> {
+  const control = el.tagName === 'LABEL' ? checkOrRadio((el as HTMLLabelElement).control) : null;
+  if (!control) {
+    return null;
+  }
+  const hidden = hasHiddenAncestorOrSelf(control, doc.defaultView);
+  const check = hidden ? null : await checkClickable(control, doc);
+  if (!hidden && !(Array.isArray(check) && (check[0] === 'visible' || check[0] === 'covered'))) {
+    return null;
+  }
+  if (control.matches(':disabled') || control.closest('[aria-disabled="true"], [inert]')) {
+    throw new PageBridgeError(
+      'NOT_ENABLED',
+      `Click not sent: the ${control.type} this label controls is disabled, so the click would change nothing. Nothing was clicked.`
+    );
+  }
+  return control;
+}
+
+/**
+ * Refuses an element another one would receive the event for: an activating ancestor, or an uncheckable closed shadow
+ * root. `control` is a label's checkbox or radio that the click may reach through the label (unclickableLabelControl):
+ * the control's own ancestors are then checked too.
+ */
+function refuseOtherReceiver(el: Element, words: ActionWords, control: HTMLInputElement | null = null): void {
   // A synthetic click still activates every ancestor link, button or form control on its composed path, and a label
   // forwards it to its control (one that labels nothing, or the ref itself, forwards nothing). A light child of a
   // shadow host with no slot is in a closed shadow root this walk cannot see into: refused.
-  let activated: Element | null = el.tagName === 'LABEL' ? (el as HTMLLabelElement).control : null;
-  for (let node: Node | null = el; node && !activated; node = composedParent(node)) {
-    const host = (node as Element).assignedSlot ? null : node.parentElement;
-    const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
-    // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
-    // one, and body, div and span all can: every action is refused, by design.
-    const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
-    if (hosts) {
-      const why = findRoot
-        ? 'it is placed in a closed shadow root that cannot be checked'
-        : `this browser gives the extension no chrome.dom to check closed shadow roots, so every ${words.noun.toLowerCase()} is refused`;
-      throw new PageBridgeError('NOT_TARGET', `${words.noun} not sent: ${why}. Nothing was ${words.past}.`);
+  let activated: Element | null = el.tagName === 'LABEL' && !control ? (el as HTMLLabelElement).control : null;
+  for (const start of control ? [el, control] : [el]) walk(start);
+  function walk(start: Element): void {
+    for (let node: Node | null = start; node && !activated; node = composedParent(node)) {
+      const host = (node as Element).assignedSlot ? null : node.parentElement;
+      const findRoot = globalThis.chrome?.dom?.openOrClosedShadowRoot as ((e: HTMLElement) => ShadowRoot | null) | undefined;
+      // Without chrome.dom (Chrome always gives it to content scripts), any element that can host a shadow root may hide
+      // one, and body, div and span all can: every action is refused, by design.
+      const hosts = host instanceof HTMLElement && (findRoot ? findRoot(host) : SHADOW_HOST.test(host.localName));
+      if (hosts) {
+        const why = findRoot
+          ? 'it is placed in a closed shadow root that cannot be checked'
+          : `this browser gives the extension no chrome.dom to check closed shadow roots, so every ${words.noun.toLowerCase()} is refused`;
+        throw new PageBridgeError('NOT_TARGET', `${words.noun} not sent: ${why}. Nothing was ${words.past}.`);
+      }
+      const label = node as HTMLLabelElement;
+      const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
+      activated = node !== el && node !== start && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
     }
-    const label = node as HTMLLabelElement;
-    const forwards = node.nodeName !== 'LABEL' || (label.control !== null && label.control !== el);
-    activated = node !== el && node.nodeType === 1 && label.matches(ACTIVATING) && forwards ? label : null;
   }
   if (activated && activated !== el) {
     const name = `<${activated.tagName.toLowerCase()}>`;
@@ -2623,7 +2705,15 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     const inList = (): boolean => option === owner || option.closest('[role=listbox]') === owner;
     return dispatchPointerSequence(option, at, judged, () => option.isConnected && inList() && sameOption());
   });
-  return { ...receipt, ...result, matches: option.getAttribute('aria-selected') === 'true' };
+  // A combobox holding or controlling the list: its options often answer keys on the input, not clicks.
+  const listId = owner.id;
+  const controls = (c: Element): boolean =>
+    `${c.getAttribute('aria-controls') ?? ''} ${c.getAttribute('aria-owns') ?? ''}`.split(/\s+/).includes(listId);
+  const combobox =
+    owner.closest('[role=combobox]')
+    ?? (listId ? Array.from(doc.querySelectorAll('[role=combobox], input[aria-controls]')).find(controls) : undefined);
+  const matches = option.getAttribute('aria-selected') === 'true';
+  return { ...receipt, ...result, matches, ...(combobox ? { combobox: true as const } : {}) };
 }
 
 /** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */

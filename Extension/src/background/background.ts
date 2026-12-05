@@ -18,6 +18,14 @@ import {
   SYNC_KEYS,
   type StorageAreaLike
 } from '@/services/storage/config-store';
+import {
+  HISTORY_CLEANUP_ALARM,
+  HISTORY_CLEANUP_PERIOD_MINUTES,
+  createOpenConversationTracker,
+  loadHistoryRetentionDays,
+  normalizeHistoryRetentionDays,
+  saveHistoryRetentionDays
+} from '@/services/storage/conversation-retention';
 import { getDefaultDatabase, listAuditEntries, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { isRestrictedBrowserUrl, isUserScriptsAvailable } from '@/shared/permissions';
@@ -724,6 +732,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       alarmsApi: api?.alarms,
       collectKnownCookies,
       resolvePageContext,
+      checkUserScripts: checkUserScriptsFn,
       appInfo: { version: manifestVersion, platform: 'chrome-extension' },
       now
     });
@@ -850,6 +859,50 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     }
   };
 
+  // History retention, with this device's setting: at worker start (at most every few hours), once a day, and when the
+  // setting changes. The side panel names the conversations it shows.
+  const HISTORY_CLEANUP_STAMP_SESSION_KEY = 'wkHistoryCleanupAt';
+  const HISTORY_CLEANUP_MIN_GAP_MS = 6 * 60 * 60 * 1000;
+  const openConversations = createOpenConversationTracker(api?.storage?.session);
+  // The daily alarm exists only while this device has a limit; Forever registers nothing.
+  // Never throws: a failed read must not stop the startup registrations that follow. Without `days`, reads this device's setting.
+  const syncHistoryCleanupAlarm = async (savedDays?: number): Promise<void> => {
+    try {
+      const days = savedDays ?? (await loadHistoryRetentionDays(api?.storage?.local));
+      const existing = await api?.alarms?.get?.(HISTORY_CLEANUP_ALARM);
+      if (days === 0) {
+        if (existing) await api?.alarms?.clear(HISTORY_CLEANUP_ALARM);
+      } else if (!existing) {
+        await api?.alarms?.create(HISTORY_CLEANUP_ALARM, { periodInMinutes: HISTORY_CLEANUP_PERIOD_MINUTES });
+      }
+    } catch (error: unknown) {
+      console.warn('WukongMind: failed to schedule history cleanup', error);
+    }
+  };
+  const runHistoryCleanup = async (options: { force?: boolean } = {}): Promise<void> => {
+    if (!canUseIdb) {
+      return;
+    }
+    try {
+      const days = await loadHistoryRetentionDays(api?.storage?.local);
+      if (days === 0) {
+        return;
+      }
+      const now = Date.now();
+      if (!options.force) {
+        const stamp = (await api?.storage?.session?.get?.(HISTORY_CLEANUP_STAMP_SESSION_KEY))?.[HISTORY_CLEANUP_STAMP_SESSION_KEY];
+        if (typeof stamp === 'number' && now - stamp < HISTORY_CLEANUP_MIN_GAP_MS) {
+          return;
+        }
+      }
+      await api?.storage?.session?.set?.({ [HISTORY_CLEANUP_STAMP_SESSION_KEY]: now });
+      await openConversations.settled();
+      await taskService.pruneConversations(days, await openConversations.read());
+    } catch (error: unknown) {
+      console.warn('WukongMind: history cleanup failed', error);
+    }
+  };
+
   // Every service-worker wake: only what message handlers and alarms need. Registrations made with
   // `chrome.userScripts.register` / `registerContentScripts({ persistAcrossSessions: true })` and alarms
   // persist across service-worker restarts, so they are re-synced only on install, update, browser
@@ -866,6 +919,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       console.warn('WukongMind: failed to restore task service state', error);
     }
     await resyncUserScriptsIfNewlyAvailable();
+    await runHistoryCleanup();
   };
 
   const syncPersistentRegistrations = async (): Promise<void> => {
@@ -883,6 +937,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     } catch (error: unknown) {
       console.warn('WukongMind: failed to restore registered userScripts', error);
     }
+    await syncHistoryCleanupAlarm();
     try {
       await api?.storage?.session?.set?.({ [USER_SCRIPTS_AVAILABILITY_SESSION_KEY]: await checkUserScriptsFn() });
     } catch {
@@ -927,6 +982,10 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       }
       if (alarm.name === WATCH_CHECK_ALARM || alarm.name === watchScheduler.alarmName) {
         await watchScheduler.handleAlarm(alarm);
+        return;
+      }
+      if (alarm.name === HISTORY_CLEANUP_ALARM) {
+        await runHistoryCleanup({ force: true });
         return;
       }
       if (alarm.name === SCRIPT_UPDATE_CHECK_ALARM) {
@@ -1536,6 +1595,27 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       const conversationId = requireNonEmptyString(request.payload, 'conversationId');
       await taskService.deleteConversation(conversationId);
       return { deleted: true };
+    },
+    setConversationKept: async request => {
+      const conversationId = requireNonEmptyString(request.payload, 'conversationId');
+      const kept = (request.payload as { kept?: unknown } | undefined)?.kept === true;
+      return { updated: await taskService.setConversationKept(conversationId, kept), kept };
+    },
+    markConversationOpen: async request => {
+      await openConversations.mark(requireNonEmptyString(request.payload, 'conversationId'));
+      return { marked: true };
+    },
+    getHistoryRetention: async () => ({ days: await loadHistoryRetentionDays(api?.storage?.local) }),
+    previewHistoryRetention: async request => {
+      const days = normalizeHistoryRetentionDays((request.payload as { days?: unknown } | undefined)?.days);
+      await openConversations.settled();
+      return { count: canUseIdb ? await taskService.countExpiredConversations(days, await openConversations.read()) : 0 };
+    },
+    setHistoryRetention: async request => {
+      const days = await saveHistoryRetentionDays(api?.storage?.local, (request.payload as { days?: unknown } | undefined)?.days);
+      await syncHistoryCleanupAlarm(days);
+      await runHistoryCleanup({ force: true });
+      return { days };
     },
     listSavedAnswers: async request => {
       const limit = clampLimit(request.payload, 50, 100);

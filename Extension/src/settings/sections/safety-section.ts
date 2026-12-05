@@ -78,7 +78,16 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
   modeSelect.append(modeAskOpt, modeAutoOpt);
   modeSelect.value = DEFAULT_SYNC_SAFETY_CONFIG.agentMode;
   modeRow.append(modeLabel, modeSelect);
-  switchesContainer.appendChild(modeRow);
+  const modeHint = doc.createElement('p');
+  modeHint.id = 'wk-safety-agent-mode-hint';
+  modeHint.className = 'wk-field-hint';
+  modeHint.setAttribute('data-testid', 'agent-mode-hint');
+  modeSelect.setAttribute('aria-describedby', modeHint.id);
+  switchesContainer.append(modeRow, modeHint);
+  // The hint explains Auto, so it shows only while Auto is selected.
+  const showModeHint = (): void => {
+    modeHint.hidden = readMode() !== 'auto';
+  };
   const readMode = (): AgentMode => (modeSelect.value === 'auto' ? 'auto' : 'ask');
 
   const saveScriptsNoAsk = makeSwitchRow({
@@ -252,6 +261,7 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
   };
 
   modeSelect.addEventListener('change', () => {
+    showModeHint();
     void persistSafetyPatch({ agentMode: readMode() });
   });
   saveScriptsNoAsk.input.addEventListener('change', () => {
@@ -353,6 +363,7 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
     modeLabel.textContent = t('settings.safety.agentMode');
     modeAskOpt.textContent = t('settings.safety.agentModeAsk');
     modeAutoOpt.textContent = t('settings.safety.agentModeAuto');
+    modeHint.textContent = t('settings.safety.agentModeAutoHint');
     saveScriptsNoAsk.label.textContent = t('settings.safety.saveScriptsWithoutAsking');
     shareCookies.label.textContent = t('settings.safety.shareCookieValues');
     pageTools.label.textContent = t('settings.safety.pageToolsEnabled');
@@ -383,6 +394,7 @@ export function createSafetySection(ctx: SettingsContext): SafetySectionHandle {
   const hydrate = (config: PublicConfigSnapshot): void => {
     const s = config.safety;
     modeSelect.value = s.agentMode;
+    showModeHint();
     saveScriptsNoAsk.input.checked = s.agentSaveScriptsWithoutAsking;
     shareCookies.input.checked = s.agentShareCookieValues;
     pageTools.input.checked = s.agentPageToolsEnabled;

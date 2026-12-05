@@ -800,6 +800,12 @@ test.describe('Tier 4 — Real-World Workloads (Part 1: Onboarding, Research, Lo
 
       await askInSidePanel(sp, 'Investigate this SPA across tabs, inspect network and screenshot, POST probe, and check cookies');
 
+      // Confirmation #0: opening a tab on another site (another port) by a URL the agent wrote itself (finding 3).
+      await expect(ui.confirmationCard).toBeVisible({ timeout: 20_000 });
+      await expect(ui.confirmationCard).toContainText('/t/mock-discourse-discussion-on-caching/101');
+      await approveConfirmationCard(sp);
+      await expect(ui.confirmationCard).toBeHidden({ timeout: 10_000 });
+
       // Confirmation #1: http_request POST
       await expect(ui.confirmationCard).toBeVisible({ timeout: 20_000 });
       await expect(ui.confirmationCard).toContainText('/api/spa-data');

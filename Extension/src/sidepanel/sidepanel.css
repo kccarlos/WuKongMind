@@ -1391,6 +1391,23 @@
     color: var(--gold-ink);
   }
 
+  /* Keep: a pressed bookmark fills in gold */
+  .wk-keep-btn[aria-pressed="true"] {
+    color: var(--gold-ink);
+  }
+
+  .wk-keep-btn[aria-pressed="true"] path,
+  .wk-kept-mark path {
+    fill: currentColor;
+  }
+
+  .wk-kept-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    vertical-align: middle;
+  }
+
   .wk-activity-list,
   .wk-activity-list section {
     display: flex;

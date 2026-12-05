@@ -1249,3 +1249,30 @@ describe('M6b modal <dialog> native Escape dismissal & dispose() cleanup ([CHAL8
     void win.close();
   });
 });
+
+describe('ConfirmationCard stale handlers', () => {
+  it('ignores a click on the buttons of an earlier card once a newer card is showing', () => {
+    const { win, doc } = makeDoc();
+    const root = doc.getElementById('root') as HTMLElement;
+    const onResolve = vi.fn();
+    const card = mountConfirmationCard(root, { onResolve });
+    const request = (requestId: string) => ({
+      requestId,
+      taskId: 't-1',
+      kind: 'write' as const,
+      toolName: 'click',
+      title: 'Click',
+      detail: '',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    });
+    card.show(request('req-a'));
+    const staleAllow = root.querySelector<HTMLButtonElement>('.wk-btn-primary') as HTMLButtonElement;
+    card.show(request('req-b'));
+    staleAllow.click();
+    expect(onResolve).not.toHaveBeenCalled();
+    expect(card.getCurrentRequestId()).toBe('req-b');
+    root.querySelector<HTMLButtonElement>('.wk-btn-primary')?.click();
+    expect(onResolve).toHaveBeenCalledWith('req-b', true);
+    void win.close();
+  });
+});

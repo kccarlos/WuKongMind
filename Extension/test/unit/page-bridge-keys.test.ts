@@ -421,6 +421,20 @@ describe('press_key Enter: the real description feeds Your step', () => {
     }
   });
 
+  it('judges far and fixed-bar buttons on identifiers split into words (confirm_purchase, authorizeRecurringCharge)', () => {
+    document.body.innerHTML =
+      '<div><div><div><div><input id="far" aria-label="Name"></div></div></div><button>confirm_purchase</button></div>'
+      + '<div class="co"><div><input id="fixed-bar" aria-label="Email"></div><div style="position: fixed; bottom: 0"><button>placeOrder</button></div></div>'
+      + '<div><div><div><div><input id="consent" aria-label="Name"></div></div></div><button>authorizeRecurringCharge</button></div>';
+    for (const id of ['far', 'fixed-bar', 'consent']) {
+      expect([id, judge(document.getElementById(id) as Element, true)]).toEqual([id, 'yourStep']);
+    }
+    // An article's ad slot still drops shopping-ad words, split or not.
+    document.body.innerHTML =
+      '<article><h2>Post</h2><div><textarea id="comment" aria-label="Comment"></textarea></div><footer><button>buy_now</button></footer></article>';
+    expect(judge(document.getElementById('comment') as Element, true)).toBe('write');
+  });
+
   it('finds payment words across the 80-character head of long button text', () => {
     document.body.innerHTML =
       `<form><input id="pay" aria-label="Note"><button type="button">${'a'.repeat(78)} Pay now</button></form>`

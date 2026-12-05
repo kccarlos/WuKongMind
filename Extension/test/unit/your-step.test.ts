@@ -10,7 +10,16 @@ import {
   type ToolHandler,
   ToolRegistry
 } from '@/background/tool-registry';
-import { classifyToolAction, type ToolActionContext, yourStepOf } from '@/shared/tools/action-class';
+import {
+  classifyToolAction,
+  isCheckoutCommitText,
+  isStrongPayOrConsentText,
+  isStrongPayText,
+  splitIdentifiers,
+  type ToolActionContext,
+  yourStepOf,
+  yourStepWords
+} from '@/shared/tools/action-class';
 import type { AgentMode, SiteRule, TaskLimitsSnapshot } from '@/shared/types';
 
 const PAGE = { pageUrl: 'https://shop.example.com/cart' };
@@ -492,5 +501,84 @@ describe('press_key is judged like click; hover is a read except on Your step pa
     expect(yourStepOf('hover', { ref: 2 }, { pageUrl: 'https://example.com/login' })).toBe('password');
     expect(yourStepOf('hover', { ref: 2 }, { pageUrl: 'https://accounts.example.com/o/oauth2/auth?x=1' })).toBe('permission');
     expect(classifyToolAction('hover', { ref: 2 }, { pageUrl: 'https://shop.example.com/products' })).toBe('read');
+  });
+});
+
+describe('identifiers are judged as their words (snake_case, camelCase, kebab-case)', () => {
+  const ON_PAGE = { pageUrl: 'https://shop.example.com/products' };
+  // Each identifier gets the step its spaced form gets. "accept" is not a consent word, so acceptTerms stays a write.
+  const cases = [
+    ['authorize_recurring_charge', 'authorize recurring charge', 'permission'],
+    ['authorizeRecurringCharge', 'authorize recurring charge', 'permission'],
+    ['authorize-recurring-charge', 'authorize recurring charge', 'permission'],
+    ['acceptTerms', 'accept terms', undefined],
+    ['i-agree-to-terms', 'i agree to terms', 'permission'],
+    ['iAgreeToTerms', 'i agree to terms', 'permission'],
+    ['confirm_purchase', 'confirm purchase', 'payment'],
+    ['confirmPurchase', 'confirm purchase', 'payment'],
+    ['grant_access', 'grant access', 'permission'],
+    ['placeOrderButton', 'place order button', 'payment'],
+    ['user_pwd', 'user pwd', 'password'],
+    ['otpInput', 'otp input', 'code']
+  ] as const;
+
+  it.each(cases)('%s on a checkbox or button gets the step of "%s"', (id, spaced, step) => {
+    for (const element of ['input checkbox', 'button']) {
+      for (const tool of ['click', 'press_key']) {
+        const of = (words: string) => ({ ...ON_PAGE, target: `${element} ${words}` });
+        expect(yourStepOf(tool, { ref: 1 }, of(id))).toBe(yourStepOf(tool, { ref: 1 }, of(spaced)));
+        expect(yourStepOf(tool, { ref: 1 }, of(id))).toBe(step);
+        for (const mode of ['auto', 'ask'] as const) {
+          const decide = (words: string) => decideToolAction(tool, classifyToolAction(tool, { ref: 1 }, of(words)), limits(mode));
+          expect(decide(id)).toBe(decide(spaced));
+        }
+      }
+    }
+  });
+
+  it('a select or a submitting type gets the step too', () => {
+    for (const mode of ['auto', 'ask'] as const) {
+      const context = { ...ON_PAGE, target: 'select name=authorize_recurring_charge' };
+      expect(decideToolAction('select_option', classifyToolAction('select_option', { ref: 1 }, context), limits(mode))).toBe('yourStep');
+    }
+    expect(yourStepOf('type', { ref: 1, submit: true }, { ...ON_PAGE, target: 'input text confirmPurchase' })).toBe('payment');
+  });
+
+  it('click and press_key split every token: page text shaped like a path or scheme still hands over', () => {
+    for (const tool of ['click', 'press_key']) {
+      const of = (target: string) => yourStepOf(tool, { ref: 1 }, { ...ON_PAGE, target });
+      expect(of('button /authorize_recurring_charge')).toBe('permission');
+      expect(of('button x://authorize_recurring_charge')).toBe('permission');
+      expect(of('button /confirm_purchase')).toBe('payment');
+    }
+  });
+
+  it('splitIdentifiers feeds the page-side scope checks and keeps the step words of long text', () => {
+    expect(splitIdentifiers('confirm_purchase authorizeRecurringCharge i-agree /x_y')).toBe(
+      'confirm purchase authorize Recurring Charge i agree /x y'
+    );
+    expect(splitIdentifiers('/x_y', true)).toBe('/x_y');
+    expect(isStrongPayText('button confirm_purchase')).toBe(true);
+    expect(isStrongPayText('button placeOrder')).toBe(true);
+    expect(isStrongPayOrConsentText('button authorize_recurring_charge')).toBe(true);
+    expect(isCheckoutCommitText('button confirmPurchase')).toBe(true);
+    expect(isCheckoutCommitText('button buy_now add_to_cart')).toBe(false);
+    expect(isStrongPayText('button subscribe_newsletter')).toBe(false);
+    expect(yourStepWords('authorize_recurring_charge')).toContain('authorize');
+  });
+
+  it('URLs are not split: a form posting to /resetPassword does not make an email field private', () => {
+    expect(yourStepOf('type', { ref: 1 }, { ...ON_PAGE, target: 'input email Email /account/resetPassword' })).toBeUndefined();
+  });
+
+  it('dev-page names without a step word stay writes', () => {
+    for (const words of [
+      'input text authorization_header',
+      'button authorizationHeader',
+      'input text payload_size',
+      'button agreement-list'
+    ]) {
+      expect(yourStepOf('click', { ref: 1 }, { ...ON_PAGE, target: words })).toBeUndefined();
+    }
   });
 });
