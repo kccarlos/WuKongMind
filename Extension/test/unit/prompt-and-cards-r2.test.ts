@@ -41,7 +41,17 @@ describe('run_js is not offered while Chrome user scripts are off', () => {
 
   it('the prompt does not point at run_js when it is not registered', () => {
     const prompt = buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'click'] });
-    expect(prompt).not.toContain('Use `run_js` only for what no action tool can do');
+    expect(prompt).not.toContain('run_js');
+    const noActions = buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'inject_css', 'wait_for'] });
+    expect(noActions).not.toContain('run_js');
+    expect(noActions).toContain('after injecting CSS or mutating the page, check the result with `read_page` or `wait_for`');
+    expect(noActions).toContain('after `inject_css`, WukongMind adds');
+  });
+
+  it('still names run_js in rules 2 and 6 when it is registered', () => {
+    const prompt = buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'run_js', 'inject_css', 'wait_for'] });
+    expect(prompt).toContain('check the result with `read_page`, `run_js`, or `wait_for`');
+    expect(prompt).toContain('after `run_js` or `inject_css`, WukongMind adds');
   });
 });
 
