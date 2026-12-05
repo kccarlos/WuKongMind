@@ -607,7 +607,8 @@ export const zhTW = {
   'settings.models.instructions.clear': '清除',
   'settings.models.instructions.saved': '指令已儲存。',
   'settings.models.instructions.cleared': '指令已清除。',
-  'settings.models.instructions.notSaved': '無法儲存指令，請縮短內容後再試。',
+  'settings.models.instructions.notSaved': '無法儲存指令。',
+  'settings.models.instructions.tooLong': '內容太長，無法同步。請縮短這些指令或其他模型的指令。',
 
   // Settings — Developer Mode
   'settings.developer.mode': '開發者模式',

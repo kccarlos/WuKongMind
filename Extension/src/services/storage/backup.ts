@@ -456,6 +456,7 @@ export async function importBackup(deps: BackupDeps, raw: unknown, options: Impo
             ...payload.sync.wk_sync_roles,
             favorites: [...existing.roles.favorites, ...payload.sync.wk_sync_roles.favorites],
             customModels: { ...existing.roles.customModels, ...payload.sync.wk_sync_roles.customModels },
+            // Merge adds or replaces per role; it cannot clear one (empty roles are not exported). Replace mode can.
             instructions: { ...existing.roles.instructions, ...payload.sync.wk_sync_roles.instructions }
           });
           const mergedSafety = serializeSyncSafety({ ...existing.safety, ...payload.sync.wk_sync_safety });

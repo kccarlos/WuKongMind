@@ -625,7 +625,8 @@ export const en = {
   'settings.models.instructions.clear': 'Clear',
   'settings.models.instructions.saved': 'Instructions saved.',
   'settings.models.instructions.cleared': 'Instructions cleared.',
-  'settings.models.instructions.notSaved': "Couldn't save the instructions. Try a shorter text.",
+  'settings.models.instructions.notSaved': "Couldn't save the instructions.",
+  'settings.models.instructions.tooLong': "Too long to sync. Shorten these or another model's instructions.",
 
   // Settings — Developer Mode
   'settings.developer.mode': 'Developer mode',

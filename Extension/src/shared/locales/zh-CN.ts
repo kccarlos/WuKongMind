@@ -606,7 +606,8 @@ export const zhCN = {
   'settings.models.instructions.clear': '清除',
   'settings.models.instructions.saved': '指令已保存。',
   'settings.models.instructions.cleared': '指令已清除。',
-  'settings.models.instructions.notSaved': '无法保存指令，请缩短内容后重试。',
+  'settings.models.instructions.notSaved': '无法保存指令。',
+  'settings.models.instructions.tooLong': '内容太长，无法同步。请缩短这些指令或其他模型的指令。',
 
   // Settings — Developer Mode
   'settings.developer.mode': '开发者模式',

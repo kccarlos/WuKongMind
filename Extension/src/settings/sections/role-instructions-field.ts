@@ -2,15 +2,23 @@
 // set and opens to a textarea with a counter and Clear. Saves into roles.instructions; mounted once per role.
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
+import { MAX_ROLES_SYNC_ITEM_BYTES, measureSyncItemBytes, serializeSyncRoles } from '@/services/storage/config-store';
 import { getLocale, t } from '@/shared/locales/i18n';
 import { MAX_ROLE_INSTRUCTIONS_LENGTH } from '@/shared/role-instructions';
-import type { ModelRole, PublicConfigSnapshot } from '@/shared/types';
+import type { ModelRole, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
+import { SYNC_STORAGE_KEYS } from '@/shared/types';
 import type { SettingsContext } from '../types';
 
 export interface RoleInstructionsField {
   readonly element: HTMLElement;
   hydrate(config: PublicConfigSnapshot): void;
   updateLabels(): void;
+}
+
+/** UTF-8 size of the roles sync item if this role's instructions were `value` (CJK text costs three bytes a character). */
+export function rolesItemBytesWith(roles: SyncRolesConfig, role: ModelRole, value: string): number {
+  const next = serializeSyncRoles({ ...roles, instructions: { ...roles.instructions, [role]: value } });
+  return measureSyncItemBytes(SYNC_STORAGE_KEYS.roles, next);
 }
 
 export function mountRoleInstructionsField(ctx: SettingsContext, parent: HTMLElement, role: ModelRole): RoleInstructionsField {
@@ -47,7 +55,13 @@ export function mountRoleInstructionsField(ctx: SettingsContext, parent: HTMLEle
   textarea.name = id;
   textarea.className = 'wk-textarea';
   textarea.maxLength = MAX_ROLE_INSTRUCTIONS_LENGTH;
-  textarea.setAttribute('aria-describedby', `${id}-hint ${id}-counter`);
+  textarea.setAttribute('aria-describedby', `${id}-hint ${id}-counter ${id}-too-long`);
+  // The cap counts characters, the sync quota counts bytes of the whole roles item: say so before saving.
+  const tooLong = doc.createElement('p');
+  tooLong.id = `${id}-too-long`;
+  tooLong.className = 'wk-field-error';
+  tooLong.dataset.testid = 'role-instructions-too-long';
+  tooLong.hidden = true;
   const foot = doc.createElement('div');
   foot.className = 'wk-role-instructions-foot';
   const hint = doc.createElement('span');
@@ -61,11 +75,13 @@ export function mountRoleInstructionsField(ctx: SettingsContext, parent: HTMLEle
   clearBtn.type = 'button';
   clearBtn.className = 'wk-btn wk-btn-quiet wk-btn-sm';
   foot.append(hint, counter, clearBtn);
-  panel.append(label, textarea, foot);
+  panel.append(label, textarea, tooLong, foot);
   root.append(toggle, panel);
   parent.appendChild(root);
 
   let saved = '';
+  let refusedForQuota = false;
+  const overBudget = (value: string): boolean => rolesItemBytesWith(ctx.getConfig().roles, role, value) > MAX_ROLES_SYNC_ITEM_BYTES;
 
   const render = (): void => {
     const set = saved.trim().length > 0;
@@ -78,6 +94,11 @@ export function mountRoleInstructionsField(ctx: SettingsContext, parent: HTMLEle
       max: fmt.format(MAX_ROLE_INSTRUCTIONS_LENGTH)
     });
     clearBtn.disabled = textarea.value.length === 0;
+    const over = refusedForQuota || overBudget(textarea.value);
+    tooLong.textContent = t('settings.models.instructions.tooLong');
+    tooLong.hidden = !over;
+    if (over) textarea.setAttribute('aria-invalid', 'true');
+    else textarea.removeAttribute('aria-invalid');
   };
 
   const setExpanded = (expanded: boolean): void => {
@@ -88,6 +109,10 @@ export function mountRoleInstructionsField(ctx: SettingsContext, parent: HTMLEle
 
   const save = async (value: string): Promise<void> => {
     if (value === saved) return;
+    if (overBudget(value)) {
+      ctx.announceAlert(t('settings.models.instructions.tooLong'));
+      return;
+    }
     const current = ctx.getConfig().roles.instructions ?? {};
     const res = await ctx.sendMessage<PublicConfigSnapshot>('updateSyncConfig', {
       roles: { instructions: { ...current, [role]: value } }
@@ -97,13 +122,17 @@ export function mountRoleInstructionsField(ctx: SettingsContext, parent: HTMLEle
       saved = res.data.roles.instructions?.[role] ?? '';
       ctx.announceStatus(t(saved ? 'settings.models.instructions.saved' : 'settings.models.instructions.cleared'));
     } else {
-      ctx.announceAlert(t('settings.models.instructions.notSaved'));
+      refusedForQuota = !res.success && res.code === 'SYNC_ITEM_TOO_LARGE';
+      ctx.announceAlert(t(refusedForQuota ? 'settings.models.instructions.tooLong' : 'settings.models.instructions.notSaved'));
     }
     render();
   };
 
   toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true'));
-  textarea.addEventListener('input', render);
+  textarea.addEventListener('input', () => {
+    refusedForQuota = false;
+    render();
+  });
   textarea.addEventListener('change', () => void save(textarea.value));
   textarea.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
