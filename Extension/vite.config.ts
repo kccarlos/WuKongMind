@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import webExtension from 'vite-plugin-web-extension';
+import installedScripts from './src/background/installed-scripts.json' with { type: 'json' };
 
 // The background core gets `meriyah` through js-parser-on-demand.ts, which loads the parser (built separately as
 // js-parser.js) on first use; see src/background/installed-scripts.ts. Only js-parser.ts bundles the real package.
@@ -34,8 +35,7 @@ export default defineConfig(({ mode }) => ({
       additionalInputs: [
         'src/onboarding/onboarding.html',
         'src/permissions/mic-permission.html',
-        'src/background/background-core.ts',
-        'src/background/js-parser.ts',
+        ...installedScripts.map(script => script.source),
         'src/worklets/pcm-capture-worklet.ts',
         'src/content/page-bridge.ts',
         'src/content/network-hook.ts',

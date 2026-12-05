@@ -2298,6 +2298,8 @@ export class TaskService {
   }
 
   async listPendingConfirmations(): Promise<PendingConfirmationState[]> {
+    // Reconcile first: on a cold wake the session may still hold entries for terminal or missing tasks.
+    await this.initialize();
     const rawMap = await this.configStore.getPendingConfirmations();
     const { valid } = sanitizePendingSessionMap(rawMap);
     const freshSecrets = await this.loadConfiguredSecrets();

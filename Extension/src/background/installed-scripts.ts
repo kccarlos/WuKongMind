@@ -3,18 +3,33 @@
 // first evaluated fails. So the entry imports every on-demand script once while the worker is installed or updated
 // (its own state is then 'parsed'); Chrome keeps them with the installed worker, and later wakes import each one from
 // that cache only when a handler first needs it. A wake that needs none of them parses only the small entry.
+// installed-scripts.json is the one list of these scripts: vite.config.ts builds each `source`, and
+// tools/package-zip.mjs requires each `url` in the package. A script missing at install would fail the worker.
 // Layer: background (zero DOM, zero .then() chains).
 
+import INSTALLED_SCRIPT_LIST from './installed-scripts.json';
+
 export interface InstalledScript {
-  /** Path inside the extension package, as built by vite.config.ts. */
+  /** Source entry vite.config.ts builds as a classic IIFE. */
+  readonly source: string;
+  /** Path inside the extension package. */
   readonly url: string;
   /** The global the script assigns its API to when it runs. */
   readonly global: string;
 }
 
-export const BACKGROUND_CORE_SCRIPT: InstalledScript = { url: '/src/background/background-core.js', global: 'wukongBackgroundCore' };
-export const JS_PARSER_SCRIPT: InstalledScript = { url: '/src/background/js-parser.js', global: 'wukongJsParser' };
-export const INSTALLED_SCRIPTS: readonly InstalledScript[] = [BACKGROUND_CORE_SCRIPT, JS_PARSER_SCRIPT];
+export const INSTALLED_SCRIPTS: readonly InstalledScript[] = INSTALLED_SCRIPT_LIST;
+
+function installedScript(global: string): InstalledScript {
+  const script = INSTALLED_SCRIPTS.find(entry => entry.global === global);
+  if (!script) {
+    throw new Error(`WukongMind: installed-scripts.json lists no ${global}.`);
+  }
+  return script;
+}
+
+export const BACKGROUND_CORE_SCRIPT = installedScript('wukongBackgroundCore');
+export const JS_PARSER_SCRIPT = installedScript('wukongJsParser');
 
 export interface WorkerScopeLike {
   readonly serviceWorker?: { readonly state?: string };
@@ -28,14 +43,21 @@ export function isFirstEvaluation(workerScope: WorkerScopeLike = scope()): boole
   return workerScope.serviceWorker?.state !== 'activated';
 }
 
-/** Call at the entry's top level: on install and update, imports every on-demand script so later wakes may. */
+/**
+ * Call at the entry's top level: on install and update, imports every on-demand script so later wakes may. Never
+ * throws, so the listeners still register; a script that failed here fails its own loads later (per event).
+ */
 export function installScripts(workerScope: WorkerScopeLike = scope()): void {
   if (!isFirstEvaluation(workerScope) || typeof workerScope.importScripts !== 'function') {
     return;
   }
   for (const script of INSTALLED_SCRIPTS) {
-    if ((workerScope as Record<string, unknown>)[script.global] === undefined) {
-      workerScope.importScripts(script.url);
+    try {
+      if ((workerScope as Record<string, unknown>)[script.global] === undefined) {
+        workerScope.importScripts(script.url);
+      }
+    } catch (error: unknown) {
+      console.error(`WukongMind: could not install ${script.url}`, error);
     }
   }
 }

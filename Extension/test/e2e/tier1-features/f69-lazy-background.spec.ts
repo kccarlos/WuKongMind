@@ -73,6 +73,14 @@ test.describe('F69 — Lazy background on a cold service-worker wake', () => {
     expect(manifest.background).toEqual({ service_worker: 'src/background/service-worker.js' });
 
     const size = (path: string): number => statSync(join(EXTENSION_DIST_DIR, path)).size;
+    // Every script the worker imports at install is in the build (one missing would fail the worker's registration).
+    const installed = JSON.parse(readFileSync(join(EXTENSION_DIST_DIR, '..', 'src/background/installed-scripts.json'), 'utf8')) as Array<{
+      url: string;
+    }>;
+    expect(installed.map(script => script.url)).toEqual(['/src/background/background-core.js', '/src/background/js-parser.js']);
+    for (const script of installed) {
+      expect(size(script.url.slice(1))).toBeGreaterThan(0);
+    }
     // Budget: every wake parses the entry. It was the whole 1.24 MB background before the split.
     expect(size('src/background/service-worker.js')).toBeLessThan(16 * 1024);
     // The parser (meriyah) is no longer part of the core.

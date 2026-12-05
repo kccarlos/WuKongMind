@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import * as meriyah from 'meriyah';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundCoreApi } from '@/background/background-core';
@@ -35,6 +37,31 @@ describe('installed scripts (on-demand service-worker scripts)', () => {
     importScripts.mockClear();
     installScripts({ serviceWorker: { state: 'activated' }, importScripts });
     expect(importScripts).not.toHaveBeenCalled();
+  });
+
+  it('keeps going when an install-time import fails, so the listeners still register', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const importScripts = vi.fn((url: string) => {
+      if (url === BACKGROUND_CORE_SCRIPT.url) throw new Error("Failed to execute 'importScripts'");
+    });
+    expect(() => installScripts({ serviceWorker: { state: 'parsed' }, importScripts })).not.toThrow();
+    expect(importScripts.mock.calls.flat()).toEqual(['/src/background/background-core.js', '/src/background/js-parser.js']);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('background-core.js'), expect.any(Error));
+  });
+
+  it('lists each script once, with a built path that matches its source, and the source defines its global', () => {
+    const root = resolve(import.meta.dirname, '../..');
+    expect(new Set(INSTALLED_SCRIPTS.map(script => script.global)).size).toBe(INSTALLED_SCRIPTS.length);
+    for (const script of INSTALLED_SCRIPTS) {
+      expect(script.url).toBe(`/${script.source.replace(/\.ts$/, '.js')}`);
+      expect(existsSync(join(root, script.source))).toBe(true);
+    }
+    // Each source assigns its API to the global the entry reads (through the constant naming it).
+    expect(readFileSync(join(root, 'src/background/background-core.ts'), 'utf8')).toContain('[BACKGROUND_CORE_SCRIPT.global]');
+    expect(readFileSync(join(root, 'src/background/js-parser.ts'), 'utf8')).toContain('[JS_PARSER_SCRIPT.global]');
+    // The build and the package read the same list.
+    expect(readFileSync(join(root, 'vite.config.ts'), 'utf8')).toContain('...installedScripts.map(script => script.source)');
+    expect(readFileSync(join(root, 'tools/package-zip.mjs'), 'utf8')).toContain("'src/background/installed-scripts.json'");
   });
 
   it('loads a script once, on first use, and returns the API it defines', () => {
