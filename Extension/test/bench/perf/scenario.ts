@@ -25,7 +25,7 @@ import { askAndWaitForDone, seedConfiguredAgent, waitForNetworkHookRegistration 
 import { CdpClient, WorkerProbe, readDevToolsEndpoint } from './cdp.ts';
 import type { InstrumentedDist, WorkerCounters } from './instrument.ts';
 import { median } from './metrics.ts';
-import { HEARTBEAT_INIT_SCRIPT, type HeartbeatStats, benchDataJson, heavyPageHtml } from './pages.ts';
+import { HEARTBEAT_INIT_SCRIPT, type HeartbeatControl, type HeartbeatStats, benchDataJson, heavyPageHtml } from './pages.ts';
 import { BROWSE_PATHS, COLD_STEPS, EXTENSION_CONFIGS, FETCHES, type PerfConfig, SETTLE_MS, SPA_CLICKS, SWITCHES } from './specs.ts';
 
 export interface RunOutput {
@@ -40,7 +40,7 @@ function delay(ms: number): Promise<void> {
 
 const sum = (o: Readonly<Record<string, number>> | undefined): number => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
 
-type HeartbeatWindow = Window & { __wkHeartbeat?: { rearm(): void; read(): HeartbeatStats } };
+type HeartbeatWindow = Window & { __wkHeartbeat?: HeartbeatControl };
 
 async function readHeartbeat(page: Page): Promise<HeartbeatStats> {
   const stats = await page.evaluate(() => (window as HeartbeatWindow).__wkHeartbeat?.read());
@@ -49,6 +49,46 @@ async function readHeartbeat(page: Page): Promise<HeartbeatStats> {
 
 async function rearmHeartbeat(page: Page): Promise<void> {
   await page.evaluate(() => (window as HeartbeatWindow).__wkHeartbeat?.rearm());
+}
+
+async function checkHeartbeat(page: Page): Promise<{ yielding: HeartbeatStats; block: HeartbeatStats }> {
+  const result = await page.evaluate(
+    async ({ sliceMs, slices, blockMs }) => {
+      const hb = (window as HeartbeatWindow).__wkHeartbeat;
+      if (!hb) {
+        return null;
+      }
+      const busy = (ms: number): void => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          // Hold the thread.
+        }
+      };
+      const yieldTask = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
+      await yieldTask();
+      hb.rearm();
+      for (let i = 0; i < slices; i += 1) {
+        busy(sliceMs);
+        await yieldTask();
+      }
+      const yielding = hb.read();
+      hb.rearm();
+      busy(blockMs);
+      await yieldTask();
+      await yieldTask();
+      return { yielding, block: hb.read() };
+    },
+    { sliceMs: 30, slices: 10, blockMs: 80 }
+  );
+  if (!result) {
+    throw new Error('Heartbeat self-check: the init script did not install __wkHeartbeat.');
+  }
+  if (result.yielding.longBlocks !== 0 || result.block.longBlocks !== 1) {
+    throw new Error(
+      `Heartbeat self-check failed: 30 ms yielding slices gave ${result.yielding.longBlocks} long block(s) (max gap ${Math.round(result.yielding.maxGapMs)} ms, want 0); one 80 ms task gave ${result.block.longBlocks} (want 1).`
+    );
+  }
+  return result;
 }
 
 function addHeartbeat(values: Record<string, number>, prefix: string, all: readonly HeartbeatStats[]): void {
@@ -143,8 +183,14 @@ export async function runOnce(config: PerfConfig, suite: MockSuite, dist: Instru
       return counters;
     };
 
-    // browse
+    // A self-check of the heartbeat in this browser: work that yields every 30 ms must show no long block, and one
+    // 80 ms task must show one. Otherwise the run's page timings would be wrong, so the run fails.
     const tabA = await context.newPage();
+    await tabA.goto(url('/article'), { waitUntil: 'load' });
+    await delay(SETTLE_MS);
+    details.heartbeatCheck = await checkHeartbeat(tabA);
+
+    // browse
     const browseBeats: HeartbeatStats[] = [];
     const browse = await phaseCounters('browse', async () => {
       for (const path of BROWSE_PATHS) {
