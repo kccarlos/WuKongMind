@@ -3,6 +3,7 @@
 
 import { USER_SCRIPTS_REQUIRED_SUMMARY, buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
 import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
+import { cleanLabelText } from '@/shared/tools/clean-label-text';
 import { comparePageSnapshots } from '@/shared/tools/page-feedback';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { redactCookieValues, redactSecrets, TOOL_NOTES } from '@/shared/tools/untrusted-content';
@@ -282,9 +283,19 @@ function reactionLines(r: ReactionReceipt, [doing, noun]: [string, string], advi
   return [...states, `reacted: ${reacted}`, ...(r.reached === undefined ? [] : [`reached: ${reached}`])];
 }
 
+// The box a label click reached: its type (checkbox or radio only), label and name attribute, quoted page text.
+function controlLine(c: ClickResult['control']): string[] {
+  if (!c || !['checkbox', 'radio'].includes(c.type)) return [];
+  const name = cleanLabelText(c.name, 60);
+  return [
+    `control: ${c.type} ${JSON.stringify(cleanLabelText(c.label, 60) ?? '')}${name ? `, name ${JSON.stringify(name)}` : ''} (clicked through its label)`
+  ];
+}
+
 function formatClickReceipt(r: ClickResult): string {
   return [
     'dispatched: yes (pointerdown, mousedown, pointerup, mouseup, click at its centre)',
+    ...controlLine(r.control),
     ...reactionLines(r, ['clicking', 'click']),
     ...(r.changedDuringClick ? ['the element is different after the click; read the page again'] : []),
     `url: ${r.url}`

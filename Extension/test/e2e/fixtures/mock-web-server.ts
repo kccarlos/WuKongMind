@@ -995,6 +995,27 @@ function buildReceiptsLabHtml(): string {
 </html>`;
 }
 
+function buildHiddenLabelLabHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Hidden Label Lab</title><style>
+  body { font: 16px sans-serif; } label { display: block; margin: 8px; cursor: pointer; }
+  .box { display: inline-block; width: 14px; height: 14px; border: 2px solid #345; vertical-align: middle; }
+  input:checked + .box { background: #345; }
+</style></head>
+<body>
+  <h1>Hidden Label Lab</h1>
+  <form onsubmit="return false">
+    <label id="wrap-label"><input id="wrap" type="checkbox" name="wrap" style="display: none" /><span class="box"></span> Gift wrap</label>
+    <input id="express" type="radio" name="speed" style="position: absolute; opacity: 0; width: 0; height: 0" />
+    <label id="express-label" for="express">Express delivery</label>
+    <label id="news-label" for="news">Newsletter</label><input id="news" type="checkbox" name="news" />
+    <label id="gold-label"><input id="gold" type="checkbox" name="gold" disabled style="display: none" /><span class="box"></span> Gold support</label>
+  </form>
+</body>
+</html>`;
+}
+
 function buildLabelsLabHtml(): string {
   const many = Array.from({ length: 20 }, (_, i) => `<option value="c${i}">City ${i}</option>`).join('');
   const boxes = [7, 3, 9, 1, 5, 8].map((d, i) => `<input id="otp${i}" maxlength="1" inputmode="numeric" value="${d}" />`).join('');
@@ -1434,6 +1455,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/receipts-lab') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildReceiptsLabHtml());
+      return;
+    }
+
+    if (pathname === '/hidden-label-lab') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildHiddenLabelLabHtml());
       return;
     }
 
