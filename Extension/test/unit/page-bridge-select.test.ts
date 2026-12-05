@@ -487,6 +487,30 @@ describe('select_option on a ref', () => {
     expect((res as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Small', matches: false });
   });
 
+  it('reports the value a native choice changed, as a state change the DOM does not show', async () => {
+    document.body.innerHTML = '<select id="conn" name="conn"><option value="">Choose…</option><option value="wifi">Wi-Fi</option></select>';
+    const prepared = await prepare('#conn');
+    const res = await select(prepared, 'Wi-Fi');
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({
+      selected: 'Wi-Fi',
+      matches: true,
+      changed: [{ name: 'value', now: 'wifi', was: '' }]
+    });
+  });
+
+  it('marks a listbox a combobox controls, so a choice that did not stick can name the key fallback', async () => {
+    document.body.innerHTML =
+      '<input id="city" role="combobox" aria-controls="cities" aria-expanded="true" aria-label="Airport">'
+      + '<div id="cities" role="listbox" aria-label="Airports"><div id="zrh" role="option" aria-selected="false">Zurich Airport</div></div>';
+    const prepared = await prepare('#cities', '#zrh');
+    const res = await select(prepared, 'Zurich Airport');
+    expect((res as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Zurich Airport', matches: false, combobox: true });
+    document.body.innerHTML =
+      '<div id="sizes" role="listbox" aria-label="Size"><div id="s" role="option" aria-selected="false">Small</div></div>';
+    const plain = await select(await prepare('#sizes', '#s'), 'Small');
+    expect((plain as { data: Record<string, unknown> }).data.combobox).toBeUndefined();
+  });
+
   it('refuses a native <option> ref: the select receives the choice', async () => {
     document.body.innerHTML = `<select id="country" name="country" size="3">${COUNTRIES.replace('<option value="ca">', '<option id="ca" value="ca" role="option">')}</select>`;
     const prepared = await prepare('#ca');

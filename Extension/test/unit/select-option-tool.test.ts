@@ -109,9 +109,37 @@ describe('select_option tool', () => {
     });
     await t.readInteractive();
     const res = await t.choose();
-    expect(res.result.content).toContain('selected: "A\\nreacted: yes (navigation)"');
-    expect(res.result.content).toContain('the page now shows "B"');
+    expect(res.result.content).toContain('chosen: no; the page did not keep "A\\nreacted: yes (navigation)"');
+    expect(res.result.content).toContain('it now shows "B"');
+    expect(res.result.content).not.toMatch(/^selected:/m);
     expect(res.result.content.match(/^reacted:/gm)).toHaveLength(1);
+  });
+
+  it('never claims a combobox suggestion was selected when it did not stick, and names the key fallback', async () => {
+    const data = { selected: 'Zurich Airport', matches: false, combobox: true, reacted: 'none', url: PAGE_URL };
+    const t = setup({ reply: { success: true, data } });
+    await t.readInteractive();
+    const res = await t.choose({ ref: 1, option: 'Zurich Airport' });
+    expect(res.result.content).not.toMatch(/^selected:/m);
+    expect(res.result.content).not.toMatch(/^kept:/m);
+    expect(res.result.content).toContain('chosen: no; the page did not keep "Zurich Airport"; it now shows no chosen option');
+    expect(res.result.content).toMatch(/^next: .*combobox.*press_key ArrowDown.*Enter.*type/m);
+    expect(res.result.content).not.toContain('again');
+    expect(res.result.summary).toBe('Not chosen');
+  });
+
+  it('reports a kept choice with no DOM change as a state change, never as advice to choose again', async () => {
+    const changed = [{ name: 'value', now: 'wifi', was: '' }];
+    const t = setup({ reply: { success: true, data: { selected: 'Wi-Fi', matches: true, changed, reacted: 'none', url: PAGE_URL } } });
+    await t.readInteractive();
+    const res = await t.choose({ ref: 1, option: 'Wi-Fi' });
+    expect(res.result.content).toContain('selected: "Wi-Fi"\nkept: yes\nvalue: "wifi" (was "")\nreacted: yes (state changed)');
+    expect(res.result.content).not.toContain('again');
+    const already = setup({ reply: { success: true, data: { selected: 'Canada', matches: true, reacted: 'none', url: PAGE_URL } } });
+    await already.readInteractive();
+    const quiet = await already.choose();
+    expect(quiet.result.content).toContain('kept: yes');
+    expect(quiet.result.content).not.toContain('again');
   });
 
   it('judges the select with the form a change may submit', async () => {
