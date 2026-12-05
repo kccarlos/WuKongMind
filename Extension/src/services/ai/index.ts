@@ -131,6 +131,7 @@ export {
   buildRedactedWireExchange,
   collectCredentialSecrets,
   redactWireBody,
+  scrubThinkingFromWireBody,
   redactWireHeaders,
   redactWireUrl,
   WIRE_LIMITS,

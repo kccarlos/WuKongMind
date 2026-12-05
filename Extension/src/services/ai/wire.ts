@@ -224,40 +224,41 @@ function redactWireText(text: string, knownSecrets: readonly string[] = []): str
     return text;
   }
   const expandedSecrets = expandKnownSecretsForUrl(knownSecrets);
-  let output = redactAuditText(text, { secrets: expandedSecrets });
+  // Every body path redacts the whole text before slicing it, so no thinking value is cut in half first.
+  let output = redactAuditText(scrubThinkingFromWireBody(text), { secrets: expandedSecrets });
   output = output.replace(EXTENDED_URL_SECRET_PARAM, '$1[REDACTED]');
   output = scrubOAuthTokens(output);
   output = output.replace(JSON_SECRET_FIELD_PATTERN, '"$1":"[REDACTED]"');
   return output;
 }
 
-const JSON_STRING = String.raw`"((?:[^"\\]|\\.)*)"`;
+// JSON string values hold no raw newline, so a value cut off at capture ends at the input end or at the truncation note.
+const CLOSED_VALUE = String.raw`"((?:[^"\\\n]|\\.)*)"`;
+const CUT_VALUE = String.raw`"((?:[^"\\\n]|\\.)*\\?)(?=\n\.\.\.\[TRUNCATED|$)`;
+const THINKING_KEY = String.raw`"thinking"\s*:\s*|"signature"\s*:\s*|"type"\s*:\s*"redacted_thinking"\s*,\s*"data"\s*:\s*`;
 const THINKING_VALUES = new RegExp(
-  [
-    String.raw`("thinking":)${JSON_STRING}`,
-    String.raw`("signature":)${JSON_STRING}`,
-    String.raw`("data":)${JSON_STRING}(?=,"type":"redacted_thinking")`,
-    String.raw`("type":"redacted_thinking","data":)${JSON_STRING}`
-  ].join('|'),
+  String.raw`(${THINKING_KEY})(?:${CLOSED_VALUE}|${CUT_VALUE})`
+    + String.raw`|("data"\s*:\s*)${CLOSED_VALUE}(?=\s*,\s*"type"\s*:\s*"redacted_thinking")`,
   'g'
 );
 const THINKING_MARKER = /^\[thinking: \d+ chars\]$/;
 
 /**
  * A raw Anthropic request or response body without reasoning: thinking text and redacted data become
- * `[thinking: N chars]`, signatures are emptied. Works on JSON and SSE text, truncated or not; idempotent.
+ * `[thinking: N chars]`, signatures are emptied. Works on JSON and SSE text; capture scrubs before truncating, and a
+ * value already cut off (at the end of a stored body, or before its truncation note) is scrubbed too. Idempotent.
  */
 export function scrubThinkingFromWireBody(body: string): string {
   if (!body.includes('thinking')) {
     return body;
   }
   return body.replace(THINKING_VALUES, (match, ...groups: Array<string | undefined>) => {
-    const key = groups[0] ?? groups[2] ?? groups[4] ?? groups[6] ?? '';
-    const value = groups[1] ?? groups[3] ?? groups[5] ?? groups[7] ?? '';
-    if (key === '"signature":') {
+    const key = groups[0] ?? groups[3] ?? '';
+    const value = groups[1] ?? groups[2] ?? groups[4] ?? '';
+    if (key.startsWith('"signature"')) {
       return `${key}""`;
     }
-    return THINKING_MARKER.test(value) ? match : `${key}"[thinking: ${value.length} chars]"`;
+    return groups[2] === undefined && THINKING_MARKER.test(value) ? match : `${key}"[thinking: ${value.length} chars]"`;
   });
 }
 
