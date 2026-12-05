@@ -143,20 +143,58 @@ describe('model picker element', () => {
     expect(first?.textContent).toContain('Recommended');
   });
 
-  it('Esc closes without changing the value; a typed custom id stays when the provider allows it', () => {
+  it('Esc puts back the value the list opened with; Enter keeps a typed custom id when the provider allows it', () => {
     const picker = mount();
     picker.setState({ enabled: true, hint: '', allowCustom: true });
     const { input, root } = picker;
     input.value = 'model-3';
+    picker.setState({ enabled: true, hint: '', allowCustom: true });
     type(input, 'my-own-model');
     expect(visibleOptions(root)).toEqual([]);
     expect(root.textContent).toContain('Press Enter to use “my-own-model”');
     key(input, 'Escape');
     expect(input.getAttribute('aria-expanded')).toBe('false');
-    expect(input.value).toBe('my-own-model');
+    expect(input.value).toBe('model-3');
     type(input, 'another-own');
     key(input, 'Enter');
     expect(input.value).toBe('another-own');
+  });
+
+  it('built-in provider: type then Esc keeps the old model; a list that arrives mid-typing does not make the filter the fallback', () => {
+    const picker = mount();
+    picker.input.value = 'model-5';
+    picker.setState({ enabled: true, hint: '', allowCustom: false });
+    type(picker.input, 'gpt');
+    key(picker.input, 'Escape');
+    expect(picker.input.value).toBe('model-5');
+    type(picker.input, 'gpt');
+    picker.setOptions(buildModelOptions({ saved: [], listed: ['model-5', 'model-6'], recommended: null }));
+    picker.setState({ enabled: true, hint: '', allowCustom: false });
+    // Tab away (blur) with the filter text still in the field.
+    picker.input.dispatchEvent(new win.FocusEvent('blur') as unknown as Event);
+    expect(picker.input.value).toBe('model-5');
+  });
+
+  it('while filtering, the selected mark stays on the value the list opened with', () => {
+    const picker = mount();
+    picker.input.value = 'model-12';
+    picker.setState({ enabled: true, hint: '', allowCustom: true });
+    type(picker.input, 'model-1');
+    expect(picker.root.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')?.dataset.value).toBe('model-12');
+  });
+
+  it('options sit in labelled groups', () => {
+    const picker = createModelPicker(doc, { id: 'wk-group-model' });
+    doc.body.appendChild(picker.root);
+    picker.setOptions(buildModelOptions({ saved: ['mine'], listed: ['a', 'b'], recommended: null }));
+    picker.setState({ enabled: true, hint: '', allowCustom: true });
+    key(picker.input, 'ArrowDown');
+    const groups = Array.from(picker.root.querySelectorAll<HTMLElement>('[role="listbox"] > [role="group"]'));
+    expect(groups.map(g => doc.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent)).toEqual([
+      'Your models',
+      'Available models'
+    ]);
+    expect(groups.map(g => g.querySelectorAll('[role="option"]').length)).toEqual([1, 2]);
   });
 
   it('without custom ids, leaving the field with an unknown id puts the last choice back', () => {
@@ -180,6 +218,9 @@ describe('model picker element', () => {
     type(picker.input, 'vendor-a');
     expect(picker.currentValue()).toBe('model-30');
     key(picker.input, 'Escape');
+    expect(picker.currentValue()).toBe('model-30');
+    type(picker.input, 'vendor-a');
+    key(picker.input, 'Enter');
     expect(picker.currentValue()).toBe('vendor-a');
   });
 
@@ -280,6 +321,7 @@ describe('models section: provider first, summaries and scripts same as the agen
     }
     const agentModel = byId<HTMLInputElement>('wk-agent-model');
     type(agentModel, 'gpt-4o');
+    key(agentModel, 'Enter');
     const patch = section.readRolesPatch();
     expect(patch.agent).toEqual({ providerId: 'openai', modelId: 'gpt-4o' });
     expect(patch.summary).toEqual({ providerId: 'openai', modelId: 'gpt-4o' });
@@ -315,6 +357,13 @@ describe('models section: provider first, summaries and scripts same as the agen
     const patch = section.readRolesPatch();
     expect(patch.summary).toEqual(own);
     expect(patch.scripts).toEqual(own);
+  });
+
+  it('saving while the agent picker is open keeps the model it opened with, not the filter text', () => {
+    const section = mountSection(makeConfig({ agent: gpt, summary: gpt }));
+    const agentModel = byId<HTMLInputElement>('wk-agent-model');
+    type(agentModel, 'gp');
+    expect(section.readRolesPatch().agent).toEqual(gpt);
   });
 
   it('leaves one empty slot per role for role instructions', () => {

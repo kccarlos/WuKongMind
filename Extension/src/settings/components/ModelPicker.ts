@@ -70,7 +70,7 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-expanded', 'false');
-  const list = doc.createElement('ul');
+  const list = doc.createElement('div');
   list.id = `${opts.id}-list`;
   list.className = 'wk-model-picker-list';
   list.setAttribute('role', 'listbox');
@@ -109,31 +109,39 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
     }
   };
 
-  const note = (text: string): HTMLLIElement => {
-    const li = doc.createElement('li');
-    li.className = 'wk-model-picker-note';
-    li.setAttribute('role', 'presentation');
-    li.textContent = text;
-    return li;
+  const note = (text: string, className = 'wk-model-picker-note'): HTMLDivElement => {
+    const el = doc.createElement('div');
+    el.className = className;
+    el.setAttribute('role', 'presentation');
+    el.textContent = text;
+    return el;
   };
 
   const render = (): void => {
     shown = filterModelOptions(options, query);
     const frag = doc.createDocumentFragment();
-    let group: ModelOption['group'] | null = null;
+    const selected = currentValue();
+    let group: HTMLElement | null = null;
     shown.forEach((o, i) => {
-      if (o.group !== group) {
-        group = o.group;
-        const head = note(t(o.group === 'saved' ? 'settings.models.pickerSaved' : 'settings.models.pickerListed'));
-        head.className = 'wk-model-picker-group';
-        frag.appendChild(head);
+      if (group?.dataset.group !== o.group) {
+        const label = note(
+          t(o.group === 'saved' ? 'settings.models.pickerSaved' : 'settings.models.pickerListed'),
+          'wk-model-picker-group'
+        );
+        label.id = `${list.id}-${o.group}`;
+        group = doc.createElement('div');
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-labelledby', label.id);
+        group.dataset.group = o.group;
+        group.appendChild(label);
+        frag.appendChild(group);
       }
-      const li = doc.createElement('li');
+      const li = doc.createElement('div');
       li.id = `${list.id}-${i}`;
       li.className = 'wk-model-picker-option';
       li.setAttribute('role', 'option');
       li.dataset.value = o.id;
-      li.setAttribute('aria-selected', String(o.id === input.value.trim()));
+      li.setAttribute('aria-selected', String(o.id === selected));
       const name = doc.createElement('span');
       name.className = 'wk-type-code';
       name.textContent = o.id;
@@ -144,7 +152,7 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
         badge.textContent = t('settings.models.pickerRecommended');
         li.append(' ', badge);
       }
-      frag.appendChild(li);
+      group.appendChild(li);
     });
     if (loading) frag.appendChild(note(t('settings.models.pickerLoading')));
     else if (shown.length === 0) {
@@ -158,6 +166,9 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
   };
 
   const isOpen = (): boolean => !list.hidden;
+  // The value the list opened with: the choice while the field holds filter text, and what Esc puts back.
+  let openValue = '';
+  const currentValue = (): string => (isOpen() ? openValue : input.value.trim());
   // Keep the same option active by id (the list often arrives after the picker opened).
   const rerender = (): void => {
     if (!isOpen()) return;
@@ -165,7 +176,6 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
     render();
     setActive(shown.findIndex(o => o.id === activeId));
   };
-  let openValue = '';
   const show = (from: string): void => {
     if (isOpen()) return;
     openValue = from;
@@ -187,7 +197,7 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
   };
   const commit = (value: string): void => {
     const known = options.some(o => o.id === value);
-    input.value = allowCustom || known || !value ? value : committed;
+    input.value = allowCustom || known || !value ? value : openValue;
     if (input.value !== committed) {
       committed = input.value;
       opts.onChange?.();
@@ -201,10 +211,6 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
     show(committed);
     render();
     setActive(-1);
-    if (allowCustom) {
-      committed = input.value.trim();
-      opts.onChange?.();
-    }
   });
   input.addEventListener('click', () => (isOpen() ? close() : open()));
   input.addEventListener('keydown', event => {
@@ -223,6 +229,7 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
     } else if (k === 'Escape' && isOpen()) {
       event.preventDefault();
       event.stopPropagation();
+      input.value = openValue;
       close();
     }
   });
@@ -241,7 +248,7 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
     input,
     setOptions(next) {
       options = next;
-      committed = input.value.trim();
+      if (!isOpen()) committed = input.value.trim();
       rerender();
     },
     setState(state) {
@@ -249,12 +256,10 @@ export function createModelPicker(doc: Document, opts: { id: string; onOpen?: ()
       allowCustom = state.allowCustom;
       hint.textContent = state.hint;
       hint.hidden = !state.hint;
-      committed = input.value.trim();
+      if (!isOpen()) committed = input.value.trim();
       if (!state.enabled) close();
     },
-    currentValue() {
-      return isOpen() ? openValue : input.value.trim();
-    },
+    currentValue,
     setLoading(next) {
       loading = next;
       rerender();

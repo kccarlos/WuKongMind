@@ -40,6 +40,7 @@ import type {
   SavedAnswerRecord,
   StoredTaskRecord
 } from '@/shared/types/agent';
+import { agentSwitchPatch } from '@/shared/model-roles';
 import type { PendingConfirmationState, PublicConfigSnapshot } from '@/shared/types/config';
 import type { ConsentRequest } from '@/shared/types/safety';
 import type {
@@ -1746,11 +1747,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   const composerSeals = mountComposerSeals(composer.seals, {
     onPickModel: model => {
       void (async () => {
-        // Summaries set to "Same as the agent model" (an equal copy) keep following the agent.
-        const agent = config?.roles.agent;
-        const summary = config?.roles.summary;
-        const follows = agent && summary && agent.providerId === summary.providerId && agent.modelId === summary.modelId;
-        const roles = follows ? { agent: model, summary: model } : { agent: model };
+        // Roles set to "Same as the agent model" in Settings keep following the agent.
+        const roles = config ? agentSwitchPatch(config.roles, model) : { agent: model };
         const res = await sendSidePanelMessage<PublicConfigSnapshot>('updateSyncConfig', { roles }, chromeApi);
         if (res.success && res.data) {
           config = res.data;

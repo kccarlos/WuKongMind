@@ -4,6 +4,7 @@
 
 import { getCuratedModels, type ModelCatalogResult, pickDefaultModel } from '@/services/ai/model-catalog';
 import { t } from '@/shared/locales/i18n';
+import { rolesFollowingAgent } from '@/shared/model-roles';
 import type { FavoriteModel, ModelSelection, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
 import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
 import { buildModelOptions, createModelPicker } from '../components/ModelPicker';
@@ -335,21 +336,20 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     }
   };
 
-  const readSelection = (providerSelect: HTMLSelectElement, modelInput: HTMLInputElement): ModelSelection | null => {
-    const pid = providerSelect.value;
+  const readSelection = (row: RoleRow): ModelSelection | null => {
+    const pid = row.providerSelect.value;
     if (!isProviderId(pid)) {
       return null;
     }
-    const modelId = modelInput.value.trim() || pickDefaultModel(pid, ctx.getDiscoveredModels(pid));
+    const modelId = row.picker.currentValue() || pickDefaultModel(pid, ctx.getDiscoveredModels(pid));
     return modelId ? { providerId: pid, modelId } : null;
   };
 
-  const agentSelection = (): ModelSelection | null => readSelection(agentRow.providerSelect, agentRow.modelInput);
+  const agentSelection = (): ModelSelection | null => readSelection(agentRow);
   // Folded Summaries copy the agent model (the stored shape keeps a summary); folded Scripts stay null and follow Summaries.
   const summarySelection = (): ModelSelection =>
-    (summaryRow.same ? agentSelection() : readSelection(summaryRow.providerSelect, summaryRow.modelInput)) ?? ctx.getConfig().roles.summary;
-  const scriptsSelection = (): ModelSelection | null =>
-    scriptsRow.same ? null : readSelection(scriptsRow.providerSelect, scriptsRow.modelInput);
+    (summaryRow.same ? agentSelection() : readSelection(summaryRow)) ?? ctx.getConfig().roles.summary;
+  const scriptsSelection = (): ModelSelection | null => (scriptsRow.same ? null : readSelection(scriptsRow));
 
   const describe = (sel: ModelSelection | null): string =>
     sel ? `${PROVIDER_DEFAULTS[sel.providerId].displayName} · ${sel.modelId}` : t('settings.models.notChosen');
@@ -610,12 +610,10 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     refreshProviders();
 
     // Folded ("Same as the agent model") when the stored choice already is the agent's.
-    const { agent, summary, scripts } = config.roles;
-    const sameAs = (a: ModelSelection | null, b: ModelSelection | null): boolean =>
-      Boolean(a && b && a.providerId === b.providerId && a.modelId === b.modelId);
+    const follows = rolesFollowingAgent(config.roles);
     summaryRow.same = scriptsRow.same = false;
-    setSame(summaryRow, sameAs(summary, agent));
-    setSame(scriptsRow, scripts === null || (sameAs(scripts, agent) && sameAs(summary, agent)));
+    setSame(summaryRow, follows.summary);
+    setSame(scriptsRow, follows.scripts);
     renderFavorites();
     renderCustomModels();
   };

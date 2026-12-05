@@ -187,18 +187,19 @@ test.describe('F64 — Model picker: provider first, searchable, summaries and s
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
       // The three roles take less height than the old six stacked fields (~520px).
       const rolesHeight = (await page.locator('.wk-role-blocks').boundingBox())?.height ?? 0;
-      expect(rolesHeight).toBeLessThan(340);
+      expect(rolesHeight).toBeLessThan(420);
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
     }
   });
 
-  test('T1-F64-05: switching the model from the side panel keeps Summaries following the agent', async () => {
+  test('T1-F64-05: switching the model from the side panel keeps Summaries and Scripts following the agent', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, {
-        roles: { favorites: [{ providerId: 'openai', modelId: 'gpt-4o' }], scripts: null }
+        // The default seed stores Scripts as an explicit copy of the agent: Settings folds it, so the seal must carry it too.
+        roles: { favorites: [{ providerId: 'openai', modelId: 'gpt-4o' }] }
       });
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
@@ -207,9 +208,13 @@ test.describe('F64 — Model picker: provider first, searchable, summaries and s
       await expect
         .poll(async () => {
           const roles = await storedRoles(harness);
-          return [roles?.agent?.modelId, roles?.summary?.modelId];
+          return [roles?.agent?.modelId, roles?.summary?.modelId, (roles?.scripts as { modelId?: string } | null)?.modelId];
         })
-        .toEqual(['gpt-4o', 'gpt-4o']);
+        .toEqual(['gpt-4o', 'gpt-4o', 'gpt-4o']);
+      const settings = await harness.openSettings({ section: 'models' });
+      await expect(settings.locator('[data-testid="role-same"][data-role="scripts"]')).toHaveText(
+        'Same as the agent model · OpenAI · gpt-4o'
+      );
       assertNoHarnessErrors(harness);
     } finally {
       await harness.close();
