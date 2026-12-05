@@ -558,3 +558,84 @@ describe('OpenAI-compatible providers', () => {
     ]);
   });
 });
+
+describe('OpenRouter prompt caching for Anthropic models', () => {
+  const flags = { includeStreamOptions: true, responseFormatMode: 'none' as const };
+  const request = (modelId: string, messages: AIRequest['messages']): AIRequest => ({
+    providerId: 'openrouter',
+    modelId,
+    role: 'agent',
+    systemPrompt: 'You are an agent.',
+    messages
+  });
+  const toolTurn: AIRequest['messages'] = [
+    { role: 'user', content: 'Read it' },
+    { role: 'assistant', content: [{ type: 'tool_call', id: 'c1', name: 'read_page', arguments: {} }] },
+    { role: 'tool', content: [{ type: 'tool_result', toolCallId: 'c1', toolName: 'read_page', content: 'PAGE', isError: false }] }
+  ];
+  const marker = { type: 'ephemeral' };
+
+  it('marks the system prompt and the last message block for anthropic/* models', () => {
+    const body = buildOpenAICompatRequestBody('openrouter', request('anthropic/claude-sonnet-4.5', toolTurn), flags);
+    const messages = body.messages as Array<Record<string, unknown>>;
+    expect(messages[0]).toEqual({ role: 'system', content: [{ type: 'text', text: 'You are an agent.', cache_control: marker }] });
+    expect(messages.at(-1)).toEqual({
+      role: 'tool',
+      tool_call_id: 'c1',
+      content: [{ type: 'text', text: 'PAGE', cache_control: marker }]
+    });
+    // Only the last message: earlier ones keep their plain string form (the cached prefix stays byte-identical).
+    expect(messages[1]).toEqual({ role: 'user', content: 'Read it' });
+    expect(JSON.stringify(body).match(/cache_control/g)).toHaveLength(2);
+  });
+
+  it('marks the last part of a multi-part (image) last message', () => {
+    const body = buildOpenAICompatRequestBody(
+      'openrouter',
+      request('anthropic/claude-opus-4.1', [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Look' },
+            { type: 'image', mediaType: 'image/png', data: 'AAAA' }
+          ]
+        }
+      ]),
+      flags
+    );
+    const last = (body.messages as Array<{ content: Array<Record<string, unknown>> }>).at(-1);
+    expect(last?.content[0]?.cache_control).toBeUndefined();
+    expect(last?.content[1]?.cache_control).toEqual(marker);
+  });
+
+  it('adds no markers for non-Anthropic models or other providers', () => {
+    for (const [providerId, modelId] of [
+      ['openrouter', 'openai/gpt-4o'],
+      ['openrouter', 'google/gemini-2.5-pro'],
+      ['openai', 'gpt-4o']
+    ] as const) {
+      const body = buildOpenAICompatRequestBody(providerId, { ...request(modelId, toolTurn), providerId }, flags);
+      expect(JSON.stringify(body)).not.toContain('cache_control');
+    }
+  });
+
+  it('parses OpenRouter cache read and write token counts', async () => {
+    const fetchImpl = vi.fn(async () =>
+      makeSseResponse([
+        'data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}\n\n',
+        'data: {"choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":800,"cache_write_tokens":300}}}\n\n',
+        'data: [DONE]\n\n'
+      ])
+    );
+    const events = await collectEvents(
+      streamOpenAICompatChat(request('anthropic/claude-sonnet-4.5', toolTurn), { apiKey: 'sk-or-test' }, { fetchImpl })
+    );
+    const done = events.find(event => event.type === 'done');
+    expect(done?.type === 'done' && done.usage).toEqual({
+      inputTokens: 1200,
+      outputTokens: 5,
+      cacheReadTokens: 800,
+      cacheWriteTokens: 300
+    });
+  });
+});
