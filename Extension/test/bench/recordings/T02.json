@@ -1,0 +1,19 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T02",
+  "recordedAt": "2026-12-04T22:41:49.732Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "025c586",
+  "turns": [
+    {
+      "reply": {
+        "text": "During the coldest fortnight of the study, when it reached -27 °C in Kiruna, the median heat pump still delivered 1.8 units of heat per unit of electricity. Only 9 homes needed their backup resistance heaters for more than 48 hours."
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/article - Title: Heat pumps in cold climates - Field Notes - No reading too"
+      }
+    }
+  ]
+}
