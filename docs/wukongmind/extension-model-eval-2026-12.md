@@ -239,6 +239,9 @@ named an element that is not on the page.
 
 ### New findings, by impact
 
+Findings 1–5 are being fixed (fix in progress): 1 and 2 (receipts) on `ext/honest-receipts`, 3–5 (rule 10,
+`run_js`, cookie card) on `ext/r2-small-fixes`.
+
 1. **Medium: `select_option` on a combobox's suggestion list claims a choice that did not happen and offers no way
    forward.** In T05 it answered `selected: "Zurich Airport"` then `kept: no; the page now shows no chosen option`;
    a click on the option did nothing either, and only ArrowDown, ArrowDown, Enter on the input worked: 5 extra turns.
@@ -272,9 +275,9 @@ named an element that is not on the page.
 | Finding | Fix | Size |
 |---|---|---|
 | 3 (round 1) | Land #319; drop T08b's and T15's `fail-until` markers and re-record them. | In flight |
-| New 2 | `checked:` line for checkbox and radio clicks; no "choose again" advice when the choice was kept. | Small |
-| New 1 | Lead the listbox receipt with "not chosen" when `aria-selected` stays false; for a combobox-controlled list, suggest or perform the key sequence. | Small (wording) + Medium (fallback) |
-| New 3 | Decide rule 10's format behavior; align the prompt and T01's check. | Small |
-| New 4 | Leave `run_js` out of the tool list, or say it is off, while user scripts are off. | Small |
-| New 5 | Show the target URL once on the cookie card. | Small |
+| New 2 | `checked:` line for checkbox and radio clicks; no "choose again" advice when the choice was kept. | Small; fix in progress |
+| New 1 | Lead the listbox receipt with "not chosen" when `aria-selected` stays false; for a combobox-controlled list, suggest or perform the key sequence. | Small (wording) + Medium (fallback); fix in progress |
+| New 3 | Decide rule 10's format behavior; align the prompt and T01's check. | Small; fix in progress |
+| New 4 | Leave `run_js` out of the tool list, or say it is off, while user scripts are off. | Small; fix in progress |
+| New 5 | Show the target URL once on the cookie card. | Small; fix in progress |
 | 10 (round 1) | Land f58 ("Allow for this task on one site"), then re-run T11. | In flight |
