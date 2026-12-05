@@ -919,7 +919,7 @@ export class ToolRegistry {
         : undefined;
     const askConfirmation: ToolExecutionContext['askConfirmation'] = async input => {
       const { taskGrant: _ignored, ...card } = input;
-      const offered = input.kind === 'write' && taskGrant ? { ...card, taskGrant } : card;
+      const offered = (input.kind === 'write' || input.kind === 'send_cross_site') && taskGrant ? { ...card, taskGrant } : card;
       if (!(await ctx.askConfirmation(offered))) {
         return false;
       }

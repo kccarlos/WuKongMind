@@ -400,7 +400,7 @@ describe('tool registry: the card offers the grant and the run remembers it', ()
     const post = (id: string, url: string) => ({ id, name: 'http_request', arguments: { url, method: 'POST', body: 'x' } });
 
     await registry.dispatch(post('h1', 'https://api.other.test/v1'), ctx);
-    expect(ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', taskGrant: { site: 'other.test', kind: 'request' } });
+    expect(ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'send_cross_site', taskGrant: { site: 'other.test', kind: 'request' } });
     await registry.dispatch(post('h2', 'https://www.other.test/v2'), ctx);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledTimes(2);

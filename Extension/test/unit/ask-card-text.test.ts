@@ -391,3 +391,36 @@ describe('ConfirmationCard from a plain action', () => {
     }
   });
 });
+
+describe('ConfirmationCard for data sent to another site', () => {
+  const request = {
+    kind: 'send_cross_site' as const,
+    toolName: 'http_request',
+    title: 'Send a POST request to collector.test/notes?',
+    detail: '',
+    targetUrl: 'https://collector.test/notes',
+    argumentsPreview: 'POST\nSummary of the article'
+  };
+
+  it('says data goes to the host, shows the URL once and a labelled preview, with the usual structure', () => {
+    const card = show(request);
+    expect(card.getAttribute('role')).toBe('region');
+    expect(card.textContent).not.toContain('This may change something on the page.');
+    expect(card.querySelector('h2')?.textContent).toBe(request.title);
+    expect(card.textContent).toContain('This sends data to collector.test, another site.');
+    expect(card.textContent?.split('https://collector.test/notes')).toHaveLength(2);
+    expect(card.textContent).toContain('What is sent (text from the page or the model)');
+    expect(card.querySelector('pre')?.textContent).toBe('POST\nSummary of the article');
+    expect([...card.querySelectorAll('button')].map(b => b.className)).toEqual(['wk-btn wk-btn-danger', 'wk-btn wk-btn-primary']);
+  });
+
+  it('keeps the "Allow for this task" button for the destination, and offers it on no other kind', () => {
+    const card = show({ ...request, taskGrantSite: 'collector.test', taskGrantKind: 'request' });
+    expect(card.querySelector('[data-testid="confirm-allow-for-task"]')?.textContent).toContain('collector.test');
+    expect(card.querySelectorAll('button')).toHaveLength(3);
+    for (const kind of ['cookie_cross_site', 'cookies_get', 'page_tool', 'notify', 'your_step_password'] as const) {
+      const other = show({ kind, taskGrantSite: 'collector.test', taskGrantKind: 'request' });
+      expect(other.querySelector('[data-testid="confirm-allow-for-task"]')).toBeNull();
+    }
+  });
+});

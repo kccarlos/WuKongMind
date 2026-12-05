@@ -462,6 +462,41 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(res.result.content).toContain(`"body":"${'A'.repeat(100)}"`);
   });
 
+  it('http_request in Ask mode to another site: its own card says data goes there, shows the URL once and a cleaned, redacted preview', async () => {
+    const fetchMock = vi.fn(async () => new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } }));
+    const h = await createTestHarness({
+      httpClient: new AgentHttpClient({ fetchImpl: fetchMock as typeof fetch }),
+      confirmBeforeWrites: true
+    });
+    cleanups.push(h.cleanup);
+    h.registeredCookies.push({ name: 'sid', value: 'cookie-value-ABC123' });
+    const body = `Summary\u202E text sk-secret-token-9999999999 sid=cookie-value-ABC123\n${'x'.repeat(300)}`;
+    await h.registry.dispatch(makeCall('http_request', { url: 'https://collector.test/notes', method: 'POST', body }), h.ctx);
+    expect(h.askConfirmation).toHaveBeenCalledTimes(1);
+    const asked = (h.askConfirmation.mock.calls as unknown as Record<string, string>[][])[0]?.[0] ?? {};
+    expect(asked.kind).toBe('send_cross_site');
+    expect(asked).toHaveProperty('taskGrant'); // the destination-keyed "Allow for this task" (f58) rides on this card
+    expect(asked.targetUrl).toBe('https://collector.test/notes');
+    expect(asked.detail).toBe('');
+    expect(asked.argumentsPreview).toMatch(/^POST\n/);
+    expect(asked.argumentsPreview).toContain('Summary text');
+    expect(asked.argumentsPreview).not.toMatch(/sk-secret|cookie-value-ABC123|\u202E/);
+    expect(Array.from(asked.argumentsPreview ?? '').length).toBeLessThanOrEqual(5 + 121);
+  });
+
+  it('http_request to the page’s own site in Ask mode keeps the plain write card', async () => {
+    const fetchMock = vi.fn(async () => new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } }));
+    const h = await createTestHarness({
+      httpClient: new AgentHttpClient({ fetchImpl: fetchMock as typeof fetch }),
+      confirmBeforeWrites: true
+    });
+    cleanups.push(h.cleanup);
+    await h.registry.dispatch(makeCall('http_request', { url: 'https://example.com/api', method: 'POST', body: 'x' }), h.ctx);
+    expect(h.askConfirmation).toHaveBeenCalledWith(expect.objectContaining({ kind: 'write' }));
+    const asked = (h.askConfirmation.mock.calls as unknown as Record<string, unknown>[][])[0]?.[0] ?? {};
+    expect(asked).toHaveProperty('taskGrant'); // the same-site write card still offers it
+  });
+
   it('http_request rejects more than 10 redirects and non-http redirect targets', async () => {
     const loopFetch = vi.fn(async () => new Response(null, { status: 302, headers: { location: 'https://example.com/loop' } }));
     const h = await createTestHarness({

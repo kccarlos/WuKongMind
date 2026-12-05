@@ -287,6 +287,8 @@ export const zhTW = {
   'confirm.targetUrl': '目標網址',
   'confirm.arguments': '詳細資料',
   'confirm.kind.write': '這可能會變更頁面上的內容。',
+  'confirm.kind.send_cross_site': '這會向其他網站 {host} 傳送資料。',
+  'confirm.sendPreview': '傳送的內容(來自頁面或模型的文字)',
   'confirm.do.click': '點擊{target}',
   'confirm.do.type': '在{target}中輸入「{value}」',
   'confirm.do.select_option': '在{target}中選擇「{value}」',

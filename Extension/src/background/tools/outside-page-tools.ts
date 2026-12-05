@@ -2,6 +2,7 @@
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { isRestrictedBrowserUrl } from '@/shared/permissions';
+import { cleanLabelText } from '@/shared/tools/clean-label-text';
 import { blockedSiteOf, isSharedSuffix, siteBlockedReason, siteRuleKey } from '@/shared/tools/action-class';
 import { createFetchAuditEntry } from '@/shared/safety/audit';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
@@ -160,6 +161,20 @@ async function collectAuditCookiesForUrls(urls: readonly string[], ctx: ToolExec
   } catch {
     return [];
   }
+}
+
+const SEND_PREVIEW_LIMIT = 120;
+
+/** What an Ask card shows of an outgoing request: the method and the first words of the body, with secrets and cookie values masked. */
+async function sendPreview(method: string, body: string | undefined, urls: readonly string[], ctx: ToolExecutionContext): Promise<string> {
+  const cookies = await collectAuditCookiesForUrls(urls, ctx);
+  const redacted = redactCookieValues(
+    redactSecrets(body ?? '', ctx.collectKnownSecrets(), { scrubPatterns: true }),
+    cookies,
+    ctx.limits.agentShareCookieValues
+  );
+  const text = cleanLabelText(redacted, SEND_PREVIEW_LIMIT);
+  return text ? `${method}\n${text}` : method;
 }
 
 async function scrubForWorkspaceSave(text: string, urls: readonly string[], ctx: ToolExecutionContext): Promise<string> {
@@ -654,11 +669,18 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
         }
       } else if (ctx.writeDecision !== 'go') {
         const pathPart = validatedUrl.url.pathname === '/' ? '' : validatedUrl.url.pathname;
+        // Another site gets its own card: it says data goes there and shows what, with the address only once.
+        const card = isSameSiteWithPage
+          ? { kind: 'write' as const, detail: validatedUrl.url.href }
+          : {
+              kind: 'send_cross_site' as const,
+              detail: '',
+              argumentsPreview: await sendPreview(method, body, [ctx.pageContext.url, validatedUrl.url.href], ctx)
+            };
         const allowed = await ctx.askConfirmation({
-          kind: 'write',
+          ...card,
           toolName: 'http_request',
           title: `Send a ${method} request to ${validatedUrl.url.host}${pathPart}?`,
-          detail: validatedUrl.url.href,
           pageUrl: ctx.pageContext.url || undefined,
           targetUrl: validatedUrl.url.href
         });

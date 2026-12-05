@@ -296,6 +296,8 @@ export const en = {
   'confirm.targetUrl': 'Target URL',
   'confirm.arguments': 'Details',
   'confirm.kind.write': 'This may change something on the page.',
+  'confirm.kind.send_cross_site': 'This sends data to {host}, another site.',
+  'confirm.sendPreview': 'What is sent (text from the page or the model)',
   'confirm.do.click': 'Click {target}',
   'confirm.do.type': 'Type “{value}” into {target}',
   'confirm.do.select_option': 'Choose “{value}” in {target}',
