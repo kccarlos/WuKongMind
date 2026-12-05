@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { compareRuns, hasRegressions, renderComparison } from './compare.ts';
+import { playwrightLauncher } from './launch.ts';
 import { EXIT, exitCodeFor } from './scoring.ts';
 import type { RunResult } from './types.ts';
 
@@ -55,7 +56,12 @@ function runMode(mode: 'replay' | 'live' | 'agent'): number {
     // Node's fetch follows HTTPS_PROXY only when asked to (live mode behind a proxy).
     ...(mode === 'live' && process.env.HTTPS_PROXY ? { NODE_USE_ENV_PROXY: '1' } : {})
   };
-  const result = spawnSync('pnpm', ['exec', 'playwright', 'test', '-c', 'test/bench/playwright.bench.config.ts'], {
+  const launch = playwrightLauncher(EXTENSION_ROOT, process.execPath, existsSync);
+  if ('error' in launch) {
+    console.error(`bench: ${launch.error} Exit ${EXIT.infra} (infrastructure error).`);
+    return EXIT.infra;
+  }
+  const result = spawnSync(launch.command, [...launch.args], {
     cwd: EXTENSION_ROOT,
     env,
     stdio: 'inherit'

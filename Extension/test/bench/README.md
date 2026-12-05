@@ -44,6 +44,11 @@ Flags (after `--`): `--tasks T01,T07` (a subset), `--record` (live and agent: sa
 - The bench pages are not in `playwright.config.ts`, so `pnpm test:e2e` and tiers 0 to 4 are unchanged. Replay runs in
   its own config (`playwright.bench.config.ts`) and is not in CI yet.
 
+The `bench:*` scripts build with pnpm, then `cli.ts` starts the locally installed Playwright
+(`node_modules/playwright/cli.js`) with the same Node, never through pnpm. That keeps a git worktree whose
+`node_modules` links to another checkout from reinstalling packages there. To skip the build, call the CLI directly:
+`node --disable-warning=ExperimentalWarning test/bench/cli.ts replay`.
+
 ## Exit codes and failures
 
 Each task is one Playwright test, and the CLI exits with a code computed from the result file:
