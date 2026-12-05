@@ -15,6 +15,11 @@ export const NETWORK_LOG_CLONE_SKIP_BYTES = 1_048_576;
  * leaving headroom so a secret that starts inside the preview is still matched whole.
  */
 export const NETWORK_LOG_PREVIEW_SCAN_CHARS = 16_384;
+/**
+ * Raw URLs up to this length wait in the MAIN-world ring buffer and are redacted when network_log reads them.
+ * Longer ones are redacted at capture, so a URL is never cut before redaction.
+ */
+export const NETWORK_LOG_RAW_URL_MAX_CHARS = 8_192;
 
 export const NETWORK_BRIDGE_REQ_EVENT = '__wukong_network_bridge_req__';
 export const NETWORK_BRIDGE_RES_EVENT = '__wukong_network_bridge_res__';
@@ -521,9 +526,34 @@ export function redactNetworkUrl(rawUrl: string, baseHref?: string): string {
   return redactNetworkUrlInner(rawUrl, baseHref, 0);
 }
 
+/**
+ * A ring-buffer record. The page's request path stores the raw URL and a capped raw body slice; both are redacted
+ * the first time the entry is read and only redacted copies ever leave the buffer.
+ */
+export interface StoredNetworkEntry extends NetworkLogEntry {
+  pendingUrl?: { raw: string; baseHref: string | undefined };
+  pendingBody?: string;
+}
+
+export type NetworkRingInput = Omit<NetworkLogEntry, 'id'> & Pick<StoredNetworkEntry, 'pendingUrl' | 'pendingBody'>;
+
+function materializeEntry(item: StoredNetworkEntry, includeBodies: boolean): void {
+  if (item.pendingUrl) {
+    item.url = redactNetworkUrl(item.pendingUrl.raw, item.pendingUrl.baseHref);
+    item.pendingUrl = undefined;
+  }
+  if (includeBodies && item.pendingBody !== undefined) {
+    const preview = buildPreview(item.pendingBody);
+    if (preview) {
+      item.responsePreview = preview;
+    }
+    item.pendingBody = undefined;
+  }
+}
+
 export interface NetworkRingBuffer {
   readonly maxEntries: number;
-  push(entry: Omit<NetworkLogEntry, 'id'>): NetworkLogEntry;
+  push(entry: NetworkRingInput): StoredNetworkEntry;
   query(options?: NetworkLogQuery): NetworkLogEntry[];
   clear(): number;
   size(): number;
@@ -532,14 +562,14 @@ export interface NetworkRingBuffer {
 export function createNetworkRingBuffer(maxEntries = NETWORK_LOG_MAX_ENTRIES): NetworkRingBuffer {
   const safeMax = typeof maxEntries === 'number' && Number.isFinite(maxEntries) ? maxEntries : NETWORK_LOG_MAX_ENTRIES;
   const limitMax = Math.max(1, Math.floor(safeMax));
-  const buffer: NetworkLogEntry[] = [];
+  const buffer: StoredNetworkEntry[] = [];
   let nextId = 1;
 
   return {
     maxEntries: limitMax,
 
-    push(entry: Omit<NetworkLogEntry, 'id'>): NetworkLogEntry {
-      const stored: NetworkLogEntry = {
+    push(entry: NetworkRingInput): StoredNetworkEntry {
+      const stored: StoredNetworkEntry = {
         ...entry,
         id: nextId
       };
@@ -566,6 +596,7 @@ export function createNetworkRingBuffer(maxEntries = NETWORK_LOG_MAX_ENTRIES): N
         if (!item) {
           continue;
         }
+        materializeEntry(item, includeBodies);
         if (filterText && !item.url.toLowerCase().includes(filterText)) {
           continue;
         }
@@ -746,18 +777,64 @@ function extractFetchUrlAndMethod(input: RequestInfo | URL, init?: RequestInit):
   return { rawUrl, method };
 }
 
-function computeUtf8Bytes(text: string, EncoderCtor: typeof TextEncoder): number {
-  try {
-    return new EncoderCtor().encode(text).byteLength;
-  } catch {
-    return text.length;
-  }
+/**
+ * The first `maxChars` characters of `JSON.stringify(value)` for JSON-parsed values, without serializing the rest.
+ * Stops walking as soon as the cap is reached.
+ */
+export function boundedJsonPrefix(value: unknown, maxChars: number, stringify: typeof JSON.stringify = JSON.stringify): string {
+  const parts: string[] = [];
+  let length = 0;
+  const emit = (text: string): boolean => {
+    parts.push(text);
+    length += text.length;
+    return length < maxChars;
+  };
+  // A string longer than the cap is cut first: its closing quote would fall past the cap anyway.
+  const quote = (text: string): string => stringify(text.length > maxChars ? text.slice(0, maxChars) : text);
+  const isSkipped = (v: unknown): boolean => v === undefined || typeof v === 'function' || typeof v === 'symbol';
+  const walk = (v: unknown): boolean => {
+    if (typeof v === 'string') {
+      return emit(quote(v));
+    }
+    if (v === null || typeof v !== 'object' || typeof (v as { toJSON?: unknown }).toJSON === 'function') {
+      return emit(stringify(v) ?? 'null');
+    }
+    if (Array.isArray(v)) {
+      if (!emit('[')) {
+        return false;
+      }
+      for (let i = 0; i < v.length; i += 1) {
+        if ((i > 0 && !emit(',')) || !(isSkipped(v[i]) ? emit('null') : walk(v[i]))) {
+          return false;
+        }
+      }
+      return emit(']');
+    }
+    if (!emit('{')) {
+      return false;
+    }
+    let first = true;
+    for (const key of Object.keys(v)) {
+      const child = (v as Record<string, unknown>)[key];
+      if (isSkipped(child)) {
+        continue;
+      }
+      if (!emit(`${first ? '' : ','}${quote(key)}:`) || !walk(child)) {
+        return false;
+      }
+      first = false;
+    }
+    return emit('}');
+  };
+  walk(value);
+  const joined = parts.join('');
+  return joined.length > maxChars ? joined.slice(0, maxChars) : joined;
 }
 
 async function readBoundedClonePreview(
   response: Response,
   DecoderCtor: typeof TextDecoder
-): Promise<{ sizeBytes: number; preview: string } | null> {
+): Promise<{ sizeBytes: number; text: string } | null> {
   if (typeof response.clone !== 'function') {
     return null;
   }
@@ -818,7 +895,7 @@ async function readBoundedClonePreview(
     clearTimeout(timer);
   }
 
-  return { sizeBytes: totalBytes, preview: buildPreview(text) };
+  return { sizeBytes: totalBytes, text: text.slice(0, NETWORK_LOG_PREVIEW_SCAN_CHARS) };
 }
 
 interface XhrMeta {
@@ -855,10 +932,19 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
   const nativeJsonStringify = JSON.stringify;
   const nativeJsonParse = JSON.parse;
   const NativeCustomEvent = win.CustomEvent ?? CustomEvent;
-  const NativeTextEncoder = win.TextEncoder ?? TextEncoder;
   const NativeTextDecoder = win.TextDecoder ?? TextDecoder;
   const perfNow = typeof win.performance?.now === 'function' ? win.performance.now.bind(win.performance) : () => Date.now();
   const getBaseHref = (): string | undefined => (typeof win.location?.href === 'string' ? win.location.href : undefined);
+  // Redaction waits until network_log reads the entry; the base href is captured now because the page may navigate.
+  const captureUrl = (rawUrl: string): Pick<NetworkRingInput, 'url' | 'pendingUrl'> =>
+    rawUrl.length > NETWORK_LOG_RAW_URL_MAX_CHARS
+      ? { url: redactNetworkUrl(rawUrl, getBaseHref()) }
+      : { url: '', pendingUrl: { raw: rawUrl, baseHref: getBaseHref() } };
+  // A slice of a large page string can keep the whole string alive; a JSON round trip stores an independent copy.
+  const capRawBody = (text: string): string =>
+    text.length > NETWORK_LOG_PREVIEW_SCAN_CHARS
+      ? (nativeJsonParse(nativeJsonStringify(text.slice(0, NETWORK_LOG_PREVIEW_SCAN_CHARS))) as string)
+      : text;
 
   const ring = createNetworkRingBuffer(NETWORK_LOG_MAX_ENTRIES);
   let pageErrorCount = 0;
@@ -870,7 +956,7 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
   if (originalFetch) {
     wrappedFetch = async function wukongWrappedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
       const { rawUrl, method } = extractFetchUrlAndMethod(input, init);
-      const redactedUrl = redactNetworkUrl(rawUrl, getBaseHref());
+      const capturedUrl = captureUrl(rawUrl);
       const startedPerf = perfNow();
       const timestamp = Date.now();
 
@@ -882,7 +968,7 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
         const entry = ring.push({
           kind: 'fetch',
           method,
-          url: redactedUrl,
+          ...capturedUrl,
           status: response.status,
           ok: response.ok,
           durationMs,
@@ -903,8 +989,8 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
             if (headerLength === null && inspected.sizeBytes > 0) {
               entry.sizeBytes = inspected.sizeBytes;
             }
-            if (inspected.preview) {
-              entry.responsePreview = inspected.preview;
+            if (inspected.text) {
+              entry.pendingBody = capRawBody(inspected.text);
             }
           })();
         }
@@ -915,7 +1001,7 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
         ring.push({
           kind: 'fetch',
           method,
-          url: redactedUrl,
+          ...capturedUrl,
           status: 0,
           ok: false,
           durationMs,
@@ -959,17 +1045,18 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
       }
 
       let sizeBytes = headerSize ?? 0;
-      let responsePreview: string | undefined;
+      let pendingBody: string | undefined;
 
       try {
         const rType = xhr.responseType ?? '';
         if (rType === '' || rType === 'text') {
+          // Only a capped slice is kept; without Content-Length the size is the character count, never a full encode.
           const text = typeof xhr.responseText === 'string' ? xhr.responseText : '';
           if (headerSize === null && text) {
-            sizeBytes = computeUtf8Bytes(text, NativeTextEncoder);
+            sizeBytes = text.length;
           }
           if (text && (isTextualContentType(contentType) || !contentType)) {
-            responsePreview = buildPreview(text);
+            pendingBody = capRawBody(text);
           }
         } else if (
           rType === 'json'
@@ -977,11 +1064,12 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
           && xhr.response !== null
           && (headerSize === null || headerSize <= NETWORK_LOG_CLONE_SKIP_BYTES)
         ) {
-          const serialized = nativeJsonStringify(xhr.response);
+          // Without Content-Length, a JSON body longer than the cap reports the capped length as a lower bound.
+          const serialized = boundedJsonPrefix(xhr.response, NETWORK_LOG_PREVIEW_SCAN_CHARS, nativeJsonStringify);
           if (headerSize === null) {
-            sizeBytes = computeUtf8Bytes(serialized, NativeTextEncoder);
+            sizeBytes = serialized.length;
           }
-          responsePreview = buildPreview(serialized);
+          pendingBody = serialized;
         } else if (rType === 'arraybuffer' && xhr.response instanceof ArrayBuffer) {
           if (headerSize === null) {
             sizeBytes = xhr.response.byteLength;
@@ -996,11 +1084,10 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
         // Never let InvalidStateError from inspecting responseText/response propagate to page code.
       }
 
-      const redactedUrl = redactNetworkUrl(meta.rawUrl, getBaseHref());
       ring.push({
         kind: 'xhr',
         method: meta.method,
-        url: redactedUrl,
+        ...captureUrl(meta.rawUrl),
         status,
         ok,
         durationMs,
@@ -1009,7 +1096,7 @@ export function installNetworkHook(win: NetworkHookWindowLike = globalThis as un
         timestamp,
         isoTimestamp: new Date(timestamp).toISOString(),
         ...(meta.failureReason ? { error: meta.failureReason } : {}),
-        ...(responsePreview ? { responsePreview } : {})
+        ...(pendingBody !== undefined ? { pendingBody } : {})
       });
     };
 

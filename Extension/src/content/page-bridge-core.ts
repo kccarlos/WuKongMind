@@ -301,17 +301,24 @@ function isElementVisible(el: Element, win: Window | null, doc: Document): boole
 
 // With a limit, stops collecting once about `limit` characters (or limit * 8 nodes) were seen.
 function extractVisibleText(root: Node, win: Window | null, limit = Number.POSITIVE_INFINITY): string {
-  return withCodeBoxVerdicts(() => extractVisibleTextOnce(root, win, limit));
+  return withCodeBoxVerdicts(() => runWalk(visibleTextSteps(root, win, limit)));
 }
 
-function extractVisibleTextOnce(root: Node, win: Window | null, limit: number): string {
+function* visibleTextSteps(root: Node, win: Window | null, limit: number): Walk<string> {
   const chunks: string[] = [];
   let size = 0;
   let visits = 0;
+  const live = root.isConnected;
 
-  function walk(node: Node): void {
+  function* walk(node: Node): Walk {
     visits += 1;
     if (size > limit || visits > limit * 8) {
+      return;
+    }
+    if (node.nodeType === 1) {
+      yield;
+    }
+    if (live && !node.isConnected) {
       return;
     }
     if (node.nodeType === 3) {
@@ -348,12 +355,12 @@ function extractVisibleTextOnce(root: Node, win: Window | null, limit: number): 
         chunks.push('\n');
       }
       for (const child of Array.from(el.childNodes)) {
-        walk(child);
+        yield* walk(child);
       }
       if (el.shadowRoot) {
         chunks.push('\n');
         for (const shadowChild of Array.from(el.shadowRoot.childNodes)) {
-          walk(shadowChild);
+          yield* walk(shadowChild);
         }
       }
       if (isBlock) {
@@ -366,11 +373,11 @@ function extractVisibleTextOnce(root: Node, win: Window | null, limit: number): 
 
     // DocumentFragment / ShadowRoot
     for (const child of Array.from(node.childNodes)) {
-      walk(child);
+      yield* walk(child);
     }
   }
 
-  walk(root);
+  yield* walk(root);
 
   return chunks
     .join('')
@@ -772,6 +779,70 @@ function withCodeBoxVerdicts<T>(read: () => T): T {
   }
 }
 
+// A page walk that pauses (yields) before each element it visits. runWalk finishes it in the current task;
+// runWalkInBatches gives the page its main thread back every READ_BATCH_ELEMENTS elements or READ_BATCH_MS.
+type Walk<T = void> = Generator<void, T, void>;
+
+const READ_BATCH_ELEMENTS = 2_000;
+const READ_BATCH_MS = 20;
+
+function runWalk<T>(walk: Walk<T>): T {
+  for (;;) {
+    const step = walk.next();
+    if (step.done) {
+      return step.value;
+    }
+  }
+}
+
+// A plain macrotask, queued behind the page's own tasks. Not scheduler.yield(): its continuation runs ahead of
+// them, and not setTimeout: background-tab throttling can stretch each pause to a second.
+function yieldToPage(): Promise<void> {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(null);
+  });
+}
+
+async function runWalkInBatches<T>(walk: Walk<T>, doc: Document): Promise<T> {
+  // The code-box verdict cache covers this read only: it is set around each batch (never left installed while the page
+  // runs) and dropped when the page changed during a pause, so no verdict outlives the DOM it judged.
+  let verdicts = new WeakMap<Element, boolean>();
+  const observer = typeof MutationObserver === 'function' ? new MutationObserver(() => {}) : null;
+  observer?.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  try {
+    for (;;) {
+      const outer = codeBoxVerdicts;
+      codeBoxVerdicts = outer ?? verdicts;
+      const started = performance.now();
+      let step: IteratorResult<void, T>;
+      try {
+        let count = 0;
+        do {
+          step = walk.next();
+          count += 1;
+        } while (!step.done && count < READ_BATCH_ELEMENTS && (count % 64 !== 0 || performance.now() - started < READ_BATCH_MS));
+      } finally {
+        codeBoxVerdicts = outer;
+      }
+      if (step.done) {
+        return step.value;
+      }
+      await yieldToPage();
+      if (observer && observer.takeRecords().length > 0) {
+        verdicts = new WeakMap();
+      }
+    }
+  } finally {
+    observer?.disconnect();
+    walk.return(undefined as T);
+  }
+}
+
 // A form field or editable host whose value must not reach the model: sensitive words in its attributes or labels, a
 // short code field (numeric with 3, 4 or 6 digits, named or labelled "code" with 4 to 8 characters, or one box of a
 // split code), or a value shaped like a card number or SSN.
@@ -888,12 +959,12 @@ function clipWithMark(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
-function buildStructureSummary(
+function* structureSteps(
   doc: Document,
   root: Element,
   selectorScope: string | undefined,
   maxChars: number
-): { content: string; totalChars: number; truncated: boolean; linksCount: number } {
+): Walk<{ content: string; totalChars: number; truncated: boolean; linksCount: number }> {
   const win = doc.defaultView;
   const title = collapseSpaces(doc.title || '') || '(untitled)';
   const url = String(win?.location?.href ?? doc.URL ?? '');
@@ -917,9 +988,14 @@ function buildStructureSummary(
   lines.push('---');
 
   const startEl = root === doc.documentElement && doc.body ? doc.body : root;
+  const live = startEl.isConnected;
 
-  function walkElement(el: Element, depth: number): void {
+  function* walkElement(el: Element, depth: number): Walk {
     if (depth > 25) {
+      return;
+    }
+    yield;
+    if (live && !el.isConnected) {
       return;
     }
     const tag = el.tagName;
@@ -978,7 +1054,7 @@ function buildStructureSummary(
     }
 
     for (const child of Array.from(el.children)) {
-      walkElement(child, nextDepth);
+      yield* walkElement(child, nextDepth);
     }
 
     if (el.shadowRoot) {
@@ -992,13 +1068,13 @@ function buildStructureSummary(
             lines.push(`${shadowTextIndent}[text ${sel}] ${clipWithMark(txt, 240)}`);
           }
         } else if (shadowChild.nodeType === 1) {
-          walkElement(shadowChild as Element, nextDepth + 1);
+          yield* walkElement(shadowChild as Element, nextDepth + 1);
         }
       }
     }
   }
 
-  walkElement(startEl, 0);
+  yield* walkElement(startEl, 0);
 
   const full = lines.join('\n');
   const totalChars = full.length;
@@ -1112,9 +1188,13 @@ export interface CaptureSnapshotOptions {
 }
 
 export function capturePageStateSnapshot(doc: Document = document, options: CaptureSnapshotOptions = {}): PageStateSnapshot {
+  return withCodeBoxVerdicts(() => runWalk(snapshotSteps(doc, options)));
+}
+
+function* snapshotSteps(doc: Document, options: CaptureSnapshotOptions): Walk<PageStateSnapshot> {
   const win = doc.defaultView;
   const url = String(win?.location?.href ?? doc.URL ?? '');
-  const textLength = doc.body ? extractVisibleText(doc.body, win).length : 0;
+  const textLength = doc.body ? (yield* visibleTextSteps(doc.body, win, Number.POSITIVE_INFINITY)).length : 0;
   const documentHeight = computeDocumentHeight(doc);
   const viewportHeight = win?.innerHeight || doc.documentElement?.clientHeight || 0;
 
@@ -1173,10 +1253,26 @@ export function capturePageStateSnapshot(doc: Document = document, options: Capt
 }
 
 export function readPage(request: ReadPageRequest = {}, doc: Document = document): ReadPageResult {
-  return withCodeBoxVerdicts(() => readPageOnce(request, doc));
+  return withCodeBoxVerdicts(() => runWalk(readPageSteps(request, doc)));
 }
 
-function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {
+const pendingReads = new WeakMap<Document, Promise<unknown>>();
+
+/**
+ * readPage, with the walk split into batches so a big page stays responsive. Output is identical for an unchanged
+ * DOM. Reads of one document run one at a time, so interactive refs and "new since last read" marks stay consistent.
+ */
+export function readPageInBatches(request: ReadPageRequest = {}, doc: Document = document): Promise<ReadPageResult> {
+  const previous = pendingReads.get(doc) ?? Promise.resolve();
+  const run = previous.then(
+    () => runWalkInBatches(readPageSteps(request, doc), doc),
+    () => runWalkInBatches(readPageSteps(request, doc), doc)
+  );
+  pendingReads.set(doc, run);
+  return run;
+}
+
+function* readPageSteps(request: ReadPageRequest, doc: Document): Walk<ReadPageResult> {
   const mode: ReadPageMode = request.mode ?? 'structure';
   if (mode !== 'structure' && mode !== 'text' && mode !== 'html' && mode !== 'interactive') {
     throw new PageBridgeError('invalidArguments', `Unsupported read_page mode: ${String(mode)}`);
@@ -1206,7 +1302,7 @@ function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {
   const title = collapseSpaces(doc.title || '');
   const lang = doc.documentElement?.lang?.trim() || 'unknown';
   const linksCount = doc.querySelectorAll('a[href]').length;
-  const snapshot = capturePageStateSnapshot(doc);
+  const snapshot = yield* snapshotSteps(doc, {});
 
   if (!root) {
     return {
@@ -1223,7 +1319,7 @@ function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {
   }
 
   if (mode === 'structure') {
-    const built = buildStructureSummary(doc, root, selector, maxChars);
+    const built = yield* structureSteps(doc, root, selector, maxChars);
     return {
       url,
       title,
@@ -1239,13 +1335,13 @@ function readPageOnce(request: ReadPageRequest, doc: Document): ReadPageResult {
 
   if (mode === 'interactive') {
     const budget = Number.isFinite(request.maxChars) ? maxChars : DEFAULT_INTERACTIVE_MAX_CHARS;
-    const built = buildInteractiveRead(doc, root, budget, Boolean(selector));
+    const built = yield* interactiveSteps(doc, root, budget, Boolean(selector));
     return { url, title, lang, mode, ...built, linksCount, snapshot, refScope: getDocState(doc).refScope };
   }
 
   if (mode === 'text') {
     const textRoot = !selector && doc.body ? doc.body : root;
-    const fullText = extractVisibleText(textRoot, win);
+    const fullText = yield* visibleTextSteps(textRoot, win, Number.POSITIVE_INFINITY);
     const totalChars = fullText.length;
     const truncated = totalChars > maxChars;
     return {
@@ -1531,12 +1627,12 @@ function describeScroll(el: Element, style: CSSStyleDeclaration | null): string 
 const INTERACTIVE_SELECTOR =
   'a[href], button, input:not([type=hidden]), select, textarea, summary, [role], [tabindex], [onclick], [contenteditable]';
 
-function buildInteractiveRead(
+function* interactiveSteps(
   doc: Document,
   root: Element,
   maxChars: number,
   scoped: boolean
-): { content: string; totalChars: number; truncated: boolean } {
+): Walk<{ content: string; totalChars: number; truncated: boolean }> {
   const win = doc.defaultView;
   const state = getDocState(doc);
   const layout = hasRealLayout(doc);
@@ -1565,8 +1661,15 @@ function buildInteractiveRead(
   let used = header.length;
   let full = false;
   let hidden = 0;
+  const start = root === doc.documentElement && doc.body ? doc.body : root;
+  const live = start.isConnected;
 
-  function walk(el: Element, depth: number): void {
+  function* walk(el: Element, depth: number): Walk {
+    yield;
+    // An element the page removed while the read was paused gets no line and no ref.
+    if (live && !el.isConnected) {
+      return;
+    }
     if (full) {
       hidden += el.matches(INTERACTIVE_SELECTOR) ? 1 : 0;
     } else if (IGNORED_CONTENT_TAGS.has(el.tagName) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
@@ -1600,10 +1703,10 @@ function buildInteractiveRead(
     }
     const children = isSensitiveField(el) ? [] : [...Array.from(el.children), ...Array.from(el.shadowRoot?.children ?? [])];
     for (const child of children) {
-      walk(child, next);
+      yield* walk(child, next);
     }
   }
-  walk(root === doc.documentElement && doc.body ? doc.body : root, 0);
+  yield* walk(start, 0);
   state.lastShown = shown;
 
   if (hidden > 0) {
@@ -3762,7 +3865,7 @@ type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<
 
 const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
   'pageBridge.ping': () => ({ ready: true }),
-  'pageBridge.readPage': (payload, doc) => readPage((payload as ReadPageRequest | undefined) ?? {}, doc),
+  'pageBridge.readPage': (payload, doc) => readPageInBatches((payload as ReadPageRequest | undefined) ?? {}, doc),
   'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshot(doc),
   'pageBridge.pageFacts': (payload, doc) => extractPageFacts(doc, (payload as PageFactKeys | undefined) ?? BUILTIN_PAGE_FACT_KEYS),
   'pageBridge.selection': (_payload, doc) => ({
