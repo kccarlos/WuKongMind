@@ -58,6 +58,7 @@ import type {
   ToolNote,
   ToolResult
 } from '@/shared/types';
+import { OfferedContent } from './offered-content';
 import { extractUrls, parseNextSteps, SUGGEST_NEXT_TOOL_DEFINITION, SUGGEST_NEXT_TOOL_NAME } from './suggest-next';
 import { type TaskContentSource, TaskContentSources } from './task-content-sources';
 import {
@@ -1126,43 +1127,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     }
   };
   rememberUrls([options.prompt]);
-  // URLs offered to the agent as is, for the off-site check (callLeavesPageSite): the prompt, and pages and tab lists it
-  // read without error. Not other tool results, which may echo URLs the agent wrote itself (a file it saved).
-  const offeredUrls = new Set<string>();
-  const offerUrls = (texts: readonly string[]): void => {
-    for (const url of texts.flatMap(extractUrls)) {
-      if (url) {
-        offeredUrls.add(url);
-        offeredUrls.add(url.replace(/[?#].*$/, ''));
-      }
-    }
-  };
-  const OFFERING_TOOLS = new Set(['read_page', 'tabs', 'navigate', 'search_forum', 'search_comments', 'list_latest', 'read_topic']);
-  // The same texts, for tokens such as topic ids (isOfferedText).
-  const offeredTexts: string[] = [options.prompt];
-  const offerFrom = (call: ToolCall, toolResult: ToolResult): void => {
-    if (!toolResult.isError && OFFERING_TOOLS.has(call.name)) {
-      offerUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
-      offeredTexts.push(toolResult.content);
-    }
-  };
-  const isOfferedText = (raw: string): boolean => {
-    const token = raw.trim();
-    if (!token) {
-      return false;
-    }
-    const pattern = new RegExp(`(?<![\\w-])${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
-    return offeredTexts.some(text => pattern.test(text));
-  };
-  // Exact URL, or the same origin and path when the agent's URL adds no query or fragment.
-  const isOfferedUrl = (raw: string): boolean => {
-    try {
-      return offeredUrls.has(new URL(raw).href);
-    } catch {
-      return false;
-    }
-  };
-  offerUrls([options.prompt]);
+  // What the agent was offered as is, for the off-site check (callLeavesPageSite).
+  const offered = new OfferedContent(options.prompt);
   const acceptSuggestions = (call: ToolCall): string => {
     if (nextSteps) {
       return 'Ignored: suggestions were already given in this run.';
@@ -1331,8 +1297,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     capturePageSnapshot: currentTabId === options.tabId ? options.capturePageSnapshot : undefined,
     captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined,
     hasReadContentBeyond: target => contentSources.hasReadBeyond(target),
-    isOfferedUrl,
-    isOfferedText
+    isOfferedUrl: url => offered.isOfferedUrl(url),
+    isOfferedText: text => offered.isOfferedText(text, currentPageContext.url)
   });
 
   const recordContentSources = (call: ToolCall, toolResult: ToolResult, at: ToolExecutionContext): void => {
@@ -1539,7 +1505,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               const stepFinishedAt = now();
               recordContentSources(pendingCall, toolResult, resumeCtx);
               rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
-              offerFrom(pendingCall, toolResult);
+              offered.record(pendingCall, toolResult, resumeCtx.pageContext.url);
               await refreshPageContextAfterTool(pendingCall, toolResult);
               if (!dispatched.cookiesScrubbed) {
                 cookiesScrubbed = false;
@@ -1985,7 +1951,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           lastStepOutput = dispatched.rawScrubbedOutput;
           recordContentSources(call, toolResult, toolCtx);
           rememberUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
-          offerFrom(call, toolResult);
+          offered.record(call, toolResult, toolCtx.pageContext.url);
           await refreshPageContextAfterTool(call, toolResult);
 
           if (!dispatched.cookiesScrubbed) {
