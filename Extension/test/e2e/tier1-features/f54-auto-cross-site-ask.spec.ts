@@ -146,4 +146,37 @@ test.describe('F54 — Auto asks before sending data to another site', () => {
       await harness.close();
     }
   });
+  test('T1-F54-06: in Auto, after reading other tabs, a forum search that sends text shows the card', async () => {
+    const harness = await launchExtensionContext({ dismissOnboarding: true });
+    try {
+      await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'auto' } });
+      const tab = await harness.openTargetTab(suite.forum.url('/t/mock-discourse-discussion-on-caching/101'), { waitUntil: 'load' });
+      const sp = await harness.openSidePanel(tab.tabId);
+      const ui = sidepanelLocators(sp);
+
+      // Before reading beyond the page, a search on the open forum goes ahead.
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f54-search-1', name: 'search_forum', arguments: { query: 'caching' } }] });
+      // The tab list brings other tabs' titles and URLs into the task.
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f54-tabs', name: 'tabs', arguments: { action: 'list' } }] });
+      suite.ai.enqueueTurn({
+        toolCalls: [{ id: 'tc-f54-search-2', name: 'search_forum', arguments: { query: 'what the other tab said' } }]
+      });
+      suite.ai.enqueueTurn({ textChunks: ['You declined the second search.'] });
+      await askInSidePanel(sp, 'Search this forum');
+
+      await expect(ui.confirmationCard).toBeVisible({ timeout: 15_000 });
+      await ui.confirmationCard
+        .getByRole('button', { name: /don't allow/i })
+        .first()
+        .click();
+      await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+
+      const lastRequest = suite.ai.requests.at(-1)?.json;
+      expect(getToolMessageByCallId(lastRequest, 'tc-f54-search-1') ?? '').not.toMatch(/declined/i);
+      expect(getToolMessageByCallId(lastRequest, 'tc-f54-search-2') ?? '').toMatch(/declined/i);
+      assertNoHarnessErrors(harness);
+    } finally {
+      await harness.close();
+    }
+  });
 });
