@@ -836,6 +836,9 @@ function withheldArguments(name: string, args: Record<string, unknown>): Record<
  * Messages in their saved form. Thinking is dropped unless `keepThinking` (the live history of a run, which replays it to
  * Anthropic unchanged): a saved conversation, checkpoint or export holds no reasoning, and a follow-up turn replays none,
  * which the API accepts; replaying it after the system prompt, tools or model changed would be refused.
+ * With `keepThinking`, a live run replays the model's own signed thinking unscrubbed, so it may mention a value the
+ * history shows as withheld; it never leaves the run (stripped on every save) and cannot be scrubbed without breaking
+ * its signature.
  */
 export function redactMessagesForPersistence(
   messages: readonly AIMessage[],
