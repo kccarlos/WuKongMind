@@ -582,6 +582,7 @@ export const en = {
   'settings.sync.historyRetentionConfirm.one': 'This will delete {count} conversation older than {days} days now. Kept conversations stay.',
   'settings.sync.historyRetentionConfirm.other':
     'This will delete {count} conversations older than {days} days now. Kept conversations stay.',
+  'settings.sync.historyRetentionConfirmUnknown': 'Conversations older than {days} days will be deleted now. Kept conversations stay.',
   'settings.sync.historyRetentionDeleteNow': 'Delete now',
   'settings.sync.importModeMerge': 'Merge with existing data',
   'settings.sync.importModeReplace': 'Replace existing data',
