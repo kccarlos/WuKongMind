@@ -252,6 +252,10 @@ describe('Auto asks before sending data to another site (eval finding 3)', () =>
       expect(nav('https://shop.example.com/out?to=evil.example/x')).toBe(true);
       expect(nav('https://shop.example.com/out?to=evil.example')).toBe(true);
       expect(nav('https://shop.example.com/files?name=report.pdf')).toBe(false);
+      // .md, .zip and .mov are real top-level domains.
+      expect(nav('https://shop.example.com/out?to=evil.md')).toBe(true);
+      expect(nav('https://shop.example.com/out?to=evil.zip/x')).toBe(true);
+      expect(nav('https://shop.example.com/out?to=evil.mov')).toBe(true);
       expect(nav('https://shop.example.com/out?to=shop.example.com/cart')).toBe(false);
       expect(nav('https://shop.example.com/login?next=https%3A%2F%2Fshop.example.com%2Fcart')).toBe(false);
       // The tools refuse other schemes themselves, so they need no card first.
@@ -281,7 +285,13 @@ describe('Auto asks before sending data to another site (eval finding 3)', () =>
       expect(read('read_topic', { url: 'https://news.ycombinator.com/item?id=1&d=secret' })).toBe(true);
       expect(read('summarize_topic', { url: 'https://www.reddit.com/r/x/comments/abc/secret_balance/' })).toBe(true);
       expect(read('read_topic', { topic_id: 'jane-at-mail-com-balance-1234' })).toBe(true);
-      expect(read('read_topic', { topic_id: '101' })).toBe(false);
+      // A topic id goes ahead only when it appeared in what the agent was offered (review 3): an OTP does not.
+      const seen = { ...beyond, offeredText: (text: string) => text === '101' };
+      expect(read('read_topic', { topic_id: '101' }, seen)).toBe(false);
+      expect(read('read_topic', { topic_id: 101 }, seen)).toBe(false);
+      expect(read('read_topic', { topic_id: '483920' }, seen)).toBe(true);
+      expect(read('read_topic', { topic_id: '101' })).toBe(true);
+      expect(read('read_topic', { topic_id: '483920' }, ctx)).toBe(false);
       expect(read('read_topic', { url: 'https://other.test/' })).toBe(false);
       expect(read('list_latest', {})).toBe(false);
       expect(read('summarize_topic', { text: 'local text goes to the model, not a site' })).toBe(false);
@@ -504,6 +514,21 @@ describe('tool registry gate before dispatch', () => {
       registry.register(handler);
       const { ctx, ask } = makeCtx(mode, { hasReadContentBeyond: () => false, isOfferedUrl: (u: string) => u === offered });
       await registry.dispatch({ id: 'c-nav-offered', name: 'navigate', arguments: { url } }, ctx);
+      expect(ask).toHaveBeenCalledTimes(asks);
+      expect(execute).toHaveBeenCalledTimes(1 - asks);
+    }
+  });
+
+  it('Auto, after a cross-site read: a topic id the agent was offered goes ahead, any other id asks', async () => {
+    for (const [topicId, asks] of [
+      ['101', 0],
+      ['483920', 1]
+    ] as const) {
+      const registry = new ToolRegistry({ tabUrls: async () => [PAGE.pageUrl] });
+      const { handler, execute } = fakeHandler('read_topic');
+      registry.register(handler);
+      const { ctx, ask } = makeCtx('auto', { hasReadContentBeyond: () => true, isOfferedText: (t: string) => t === '101' });
+      await registry.dispatch({ id: 'c-topic', name: 'read_topic', arguments: { topic_id: topicId } }, ctx);
       expect(ask).toHaveBeenCalledTimes(asks);
       expect(execute).toHaveBeenCalledTimes(1 - asks);
     }

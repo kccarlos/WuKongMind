@@ -1137,11 +1137,22 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       }
     }
   };
-  const OFFERING_TOOLS = new Set(['read_page', 'tabs', 'navigate']);
+  const OFFERING_TOOLS = new Set(['read_page', 'tabs', 'navigate', 'search_forum', 'search_comments', 'list_latest', 'read_topic']);
+  // The same texts, for tokens such as topic ids (isOfferedText).
+  const offeredTexts: string[] = [options.prompt];
   const offerFrom = (call: ToolCall, toolResult: ToolResult): void => {
     if (!toolResult.isError && OFFERING_TOOLS.has(call.name)) {
       offerUrls([toolResult.content, ...(toolResult.touchedUrls ?? [])]);
+      offeredTexts.push(toolResult.content);
     }
+  };
+  const isOfferedText = (raw: string): boolean => {
+    const token = raw.trim();
+    if (!token) {
+      return false;
+    }
+    const pattern = new RegExp(`(?<![\\w-])${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+    return offeredTexts.some(text => pattern.test(text));
   };
   // Exact URL, or the same origin and path when the agent's URL adds no query or fragment.
   const isOfferedUrl = (raw: string): boolean => {
@@ -1320,7 +1331,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     capturePageSnapshot: currentTabId === options.tabId ? options.capturePageSnapshot : undefined,
     captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined,
     hasReadContentBeyond: target => contentSources.hasReadBeyond(target),
-    isOfferedUrl
+    isOfferedUrl,
+    isOfferedText
   });
 
   const recordContentSources = (call: ToolCall, toolResult: ToolResult, at: ToolExecutionContext): void => {

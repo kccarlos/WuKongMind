@@ -203,6 +203,8 @@ export interface ToolExecutionContext {
   hasReadContentBeyond?(target: { readonly tabId?: number; readonly url: string }): boolean;
   /** True for a URL offered to the agent as is (a page it read, its tab list, the user's prompt); see callLeavesPageSite. */
   isOfferedUrl?(url: string): boolean;
+  /** True for a token (a topic id) that appeared in the prompt or in a page or forum result the agent read. */
+  isOfferedText?(text: string): boolean;
   /**
    * Set by `ToolRegistry.dispatch` from `decideToolAction`, for handlers with `ownsWriteConfirmation`. Anything but
    * 'go' means ask first, so a handler reached without the registry fails closed.
@@ -788,7 +790,8 @@ export class ToolRegistry {
     // Block refuses reads too, so a blocked page is never asked to describe its element.
     const target = site.rule === 'block' ? undefined : await handler.describeTarget?.(validation.value, ctx);
     const offeredUrl = (url: string): boolean => ctx.isOfferedUrl?.(url) === true;
-    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target, offeredUrl };
+    const offeredText = (text: string): boolean => ctx.isOfferedText?.(text) === true;
+    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target, offeredUrl, offeredText };
     const actionClass = classifyToolAction(call.name, validation.value, actionContext);
     const leavesPageSite = callLeavesPageSite(call.name, validation.value, site.targets, actionContext);
     const decision = decideToolAction(call.name, actionClass, ctx.limits, { ...site, leavesPageSite });
