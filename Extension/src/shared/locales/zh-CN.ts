@@ -274,7 +274,7 @@ export const zhCN = {
   // Side Panel — ConfirmationCard
   'confirm.title': '确认操作',
   'confirm.allow': '允许',
-  'confirm.allowForTask.page': '本次任务中允许在 {site} 上点击和输入',
+  'confirm.allowForTask.page': '本次任务中允许在 {site} 上输入和点击',
   'confirm.allowForTask.request': '本次任务中允许向 {site} 发送请求',
   'confirm.allowForTask.other': '本次任务中允许在 {site} 上执行此操作',
   'confirm.decline': '不允许',

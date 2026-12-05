@@ -274,7 +274,7 @@ export const zhTW = {
   // Side Panel — ConfirmationCard
   'confirm.title': '確認動作',
   'confirm.allow': '允許',
-  'confirm.allowForTask.page': '本次任務中允許在 {site} 上點擊和輸入',
+  'confirm.allowForTask.page': '本次任務中允許在 {site} 上輸入和點擊',
   'confirm.allowForTask.request': '本次任務中允許向 {site} 傳送請求',
   'confirm.allowForTask.other': '本次任務中允許在 {site} 上執行此操作',
   'confirm.decline': '不允許',

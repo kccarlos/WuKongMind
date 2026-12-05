@@ -282,7 +282,7 @@ export const en = {
   // Side Panel — ConfirmationCard
   'confirm.title': 'Confirm action',
   'confirm.allow': 'Allow',
-  'confirm.allowForTask.page': 'Allow clicks and typing on {site} for this task',
+  'confirm.allowForTask.page': 'Allow typing and clicks on {site} for this task',
   'confirm.allowForTask.request': 'Allow requests to {site} for this task',
   'confirm.allowForTask.other': 'Allow this action on {site} for this task',
   'confirm.decline': 'Don’t allow',
