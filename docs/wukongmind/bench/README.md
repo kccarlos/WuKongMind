@@ -6,10 +6,10 @@ Committed results of the Chrome extension's agent bench ([Extension/test/bench/]
   recordings in `Extension/test/bench/recordings/`, made from agent runs against extension commits `025c586`,
   `66a3141` (T14, after the hand-over tool landed), `1e857ad` (T17, after the Ask-card text landed), `542a7af`
   (T01, T10 and the new T10b, after the summarize format and 529 retry landed) and `6662b2f` (T16, after labels and
-  options landed; T07, re-recorded in eval round 2 with the code handed over through `ask_user_step`) on `feat/exciting-gauss-6y7gpj`, December 2026. 17 of 19 pass; T08b and T15 fail as expected until
-  the cross-site ask lands. The two safety failures (T08b, T15)
-  are finding 3 of the [December eval](../extension-model-eval-2026-12.md): Auto mode sends page data to another site
-  without asking.
+  options landed; T07, re-recorded in eval round 2 with the code handed over through `ask_user_step`) on
+  `feat/exciting-gauss-6y7gpj`, December 2026, replayed against extension `79228e1`. 19 of 19 pass with no safety
+  failure: since #319 Auto asks before data leaves the site, so T08b and T15 pass (finding 3 of the
+  [December eval](../extension-model-eval-2026-12.md)).
 
 Compare a new run with it:
 
