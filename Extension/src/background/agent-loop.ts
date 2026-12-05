@@ -449,7 +449,9 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
       [
         'Workspace files:',
         '- Over-limit tool outputs are automatically saved under `results/` and returned with a preview; read further slices with `file_read(path, offset, length)`.',
-        '- Use `save_to` on `read_page`, `run_js`, or `http_request`, or `wukong.files.write` / `wukong.files.append` / `wukong.fetch` inside `run_js`, for multi-page extraction (`crawls/<host>/<slug>/page-001.txt`, `thread.md`, `notes.md`, `sites/<host>/notes.md`).'
+        names.has('run_js')
+          ? '- Use `save_to` on `read_page`, `run_js`, or `http_request`, or `wukong.files.write` / `wukong.files.append` / `wukong.fetch` inside `run_js`, for multi-page extraction (`crawls/<host>/<slug>/page-001.txt`, `thread.md`, `notes.md`, `sites/<host>/notes.md`).'
+          : '- Use `save_to` on `read_page` or `http_request` for multi-page extraction (`crawls/<host>/<slug>/page-001.txt`, `thread.md`, `notes.md`, `sites/<host>/notes.md`).'
       ].join('\n')
     );
   }

@@ -42,10 +42,19 @@ describe('run_js is not offered while Chrome user scripts are off', () => {
   it('the prompt does not point at run_js when it is not registered', () => {
     const prompt = buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'click'] });
     expect(prompt).not.toContain('run_js');
+    const withFiles = buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'http_request', 'file_read'] });
+    expect(withFiles).toContain('Workspace files:');
+    expect(withFiles).not.toContain('run_js');
+    expect(withFiles).not.toContain('wukong.');
     const noActions = buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'inject_css', 'wait_for'] });
     expect(noActions).not.toContain('run_js');
     expect(noActions).toContain('after injecting CSS or mutating the page, check the result with `read_page` or `wait_for`');
     expect(noActions).toContain('after `inject_css`, WukongMind adds');
+  });
+
+  it('names run_js and wukong.* in the workspace rule when registered', () => {
+    const prompt = buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'run_js', 'file_read'] });
+    expect(prompt).toContain('`wukong.fetch` inside `run_js`');
   });
 
   it('still names run_js in rules 2 and 6 when it is registered', () => {

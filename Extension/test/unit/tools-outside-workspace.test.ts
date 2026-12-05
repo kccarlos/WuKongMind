@@ -361,6 +361,31 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(capHit.result.content).toContain('Tab limit reached: 30 open');
   });
 
+  it('the cross-site cookie card title names the method unless it is a GET', async () => {
+    const titles: Record<string, string> = {};
+    for (const method of ['GET', 'POST']) {
+      const fetchMock = vi.fn(async () => new Response('ok', { status: 200 }));
+      const h = await createTestHarness({
+        httpClient: new AgentHttpClient({ fetchImpl: fetchMock as typeof fetch, maxBodyBytes: 100 }),
+        confirmBeforeWrites: false,
+        confirmDecision: true
+      });
+      cleanups.push(h.cleanup);
+      await h.registry.dispatch(
+        makeCall('http_request', {
+          url: 'https://api.other.org/x',
+          method,
+          send_cookies: true,
+          ...(method === 'POST' ? { body: 'a=1' } : {})
+        }),
+        h.ctx
+      );
+      titles[method] = (h.askConfirmation.mock.calls as unknown as { title: string }[][])[0]?.[0]?.title ?? '';
+    }
+    expect(titles.GET).toBe('Send a request to api.other.org using your login there?');
+    expect(titles.POST).toBe('Send a POST to api.other.org using your login there?');
+  });
+
   it('http_request enforces cross-site cookie confirmation even when confirmBeforeWrites is OFF, strips headers/cookies on redirects, strips Set-Cookie, and caps streaming responses', async () => {
     const seenRequests: Array<{ url: string; headers: Record<string, string>; credentials?: RequestCredentials }> = [];
 
