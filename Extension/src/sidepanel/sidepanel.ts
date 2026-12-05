@@ -124,6 +124,8 @@ interface PendingRepairInfo {
 
 /** The composer keyboard hint is shown until the user has sent this many messages. */
 const HINT_SEND_LIMIT = 3;
+/** Rapid tab switches and repeated load events refresh the page data once. */
+const TAB_REFRESH_DEBOUNCE_MS = 250;
 
 interface TranscriptTurn {
   readonly kind: 'user' | 'task' | 'voice' | 'notice' | 'error';
@@ -1797,9 +1799,18 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     signal: abortController.signal
   });
   // Scope seal: the page's selection, read again when the user comes back to the composer.
+  // The seal decides whether a send carries `scope: 'selection'`, so it must never show another page's selection:
+  // a tab switch or reload clears it at once (resetSelection), and an answer that lands after either is dropped.
+  let selectionEpoch = 0;
+  const resetSelection = (): void => {
+    selectionEpoch += 1;
+    composerSeals.setSelectionWords(0);
+  };
   const refreshSelection = async (): Promise<void> => {
+    const epoch = selectionEpoch;
     const tabId = await getTabId();
     const res = await sendSidePanelMessage<{ words: number }>('getPageSelection', tabId !== undefined ? { tabId } : {}, chromeApi);
+    if (epoch !== selectionEpoch || (await getTabId()) !== tabId) return;
     composerSeals.setSelectionWords(res.success ? (res.data?.words ?? 0) : 0);
   };
   composer.input.addEventListener('focus', () => void refreshSelection(), { signal: abortController.signal });
@@ -2271,22 +2282,35 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     });
   };
 
-  const refreshPageData = async (): Promise<void> => {
+  // Following the active tab stays cheap: each message wakes the service worker. Tab-driven refreshes are debounced,
+  // reuse the script list until a userScriptsUpdated broadcast or an explicit refresh, skip menu commands when no
+  // script exists, and leave the page selection to composer focus.
+  // Stale until the first listScripts answer, so the first refresh (tab-driven or not) always fetches the list.
+  let scriptsStale = true;
+  const refreshPageData = async (options: { tabDriven?: boolean } = {}): Promise<void> => {
     const tabId = await getTabId();
+    const reuseScripts = options.tabDriven === true && !scriptsStale;
+    const skipMenu = reuseScripts && allScripts.length === 0;
     const [ctxRes, scriptsRes, menuRes, usRes] = await Promise.all([
       sendSidePanelMessage<PageContext & { adapter?: string | null }>('getPageContext', tabId !== undefined ? { tabId } : {}, chromeApi),
-      sendSidePanelMessage<{ scripts: UserScriptRecord[] }>('listScripts', {}, chromeApi),
-      sendSidePanelMessage<{ commands: ScriptMenuCommand[] }>('listMenuCommands', tabId !== undefined ? { tabId } : {}, chromeApi),
+      reuseScripts ? null : sendSidePanelMessage<{ scripts: UserScriptRecord[] }>('listScripts', {}, chromeApi),
+      skipMenu
+        ? null
+        : sendSidePanelMessage<{ commands: ScriptMenuCommand[] }>('listMenuCommands', tabId !== undefined ? { tabId } : {}, chromeApi),
       sendSidePanelMessage<{ available: boolean }>('checkUserScripts', undefined, chromeApi)
     ]);
 
+    const previousPage = pageContext ? `${pageContext.tabId}|${pageContext.url}` : '';
     if (ctxRes.success && ctxRes.data) {
       pageContext = ctxRes.data;
     }
-    if (scriptsRes.success && Array.isArray(scriptsRes.data?.scripts)) {
+    if (scriptsRes?.success && Array.isArray(scriptsRes.data?.scripts)) {
       allScripts = scriptsRes.data.scripts;
+      scriptsStale = false;
     }
-    if (menuRes.success && Array.isArray(menuRes.data?.commands)) {
+    if (skipMenu) {
+      menuCommands = [];
+    } else if (menuRes?.success && Array.isArray(menuRes.data?.commands)) {
       menuCommands = menuRes.data.commands;
     }
     if (usRes.success && typeof usRes.data?.available === 'boolean') {
@@ -2301,7 +2325,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       hasHostAccess = true;
     }
 
-    void refreshSelection();
+    // A new page has its own selection: read it now if the user is in the composer (or on an explicit refresh),
+    // otherwise when the composer next gets focus.
+    if ((pageContext ? `${pageContext.tabId}|${pageContext.url}` : '') !== previousPage) {
+      if (!options.tabDriven || doc.activeElement === composer.input) void refreshSelection();
+      else resetSelection();
+    }
     suggestionRow.update(pageContext, allScripts);
     pageCard.update(pageContext, allScripts);
     renderPageHeader();
@@ -2309,9 +2338,19 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     renderNotices();
   };
 
+  let tabRefreshTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleTabRefresh = (): void => {
+    clearTimeout(tabRefreshTimer);
+    tabRefreshTimer = setTimeout(() => void refreshPageData({ tabDriven: true }), TAB_REFRESH_DEBOUNCE_MS);
+  };
+  abortController.signal.addEventListener('abort', () => clearTimeout(tabRefreshTimer));
+
   // Follow the panel's tab: switching tabs (unbound panel) or a finished navigation / title change on it.
   const onTabActivated = (): void => {
-    if (explicitTabId === undefined) void refreshPageData();
+    if (explicitTabId === undefined) {
+      resetSelection();
+      scheduleTabRefresh();
+    }
   };
   const onTabUpdated = (tabId: number, info: { status?: string; title?: string }): void => {
     if (info.title !== undefined) {
@@ -2319,7 +2358,8 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
     if (!pageContext || tabId !== pageContext.tabId) return;
     if (info.status === 'complete') {
-      void refreshPageData();
+      resetSelection();
+      scheduleTabRefresh();
     } else if (info.title !== undefined) {
       // A title-only change: no scripts, menu commands or access check to reload.
       pageContext = { ...pageContext, title: info.title };
@@ -2576,6 +2616,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       }
 
       case 'userScriptsUpdated': {
+        scriptsStale = true;
         void (async () => {
           await refreshPageData();
           if (
