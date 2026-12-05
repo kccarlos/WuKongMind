@@ -63,7 +63,8 @@ import {
 } from './dnr-headers';
 import { clearDnrRedirectSessionRules } from './dnr-redirect-guard';
 import { blockedContentSite, blockedSiteNote } from './agent-loop';
-import { createEntryMenus, type EntryPointsChromeLike, registerEntryPoints } from './entry-points';
+import { type BackgroundEventHandlers, registerBackgroundListeners } from './background-listeners';
+import { createEntryMenus, type EntryPointsChromeLike, handleEntryCommand, handleEntryMenuClick } from './entry-points';
 import { TASK_WAKE_ALARM } from './job-queue';
 import { type M4ExtensionsHandle, registerM4Extensions, type TaskM4ContextEnrichment } from './m4-wiring';
 import { broadcast as defaultBroadcast, createMessageRouter, type RuntimeMessageListener } from './message-router';
@@ -263,21 +264,13 @@ export interface BackgroundDeps {
   collectKnownCookies?: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** False when the caller registers the Chrome listeners itself (service-worker.ts). Default true. */
+  registerListeners?: boolean;
 }
 
-export interface BackgroundController {
+export interface BackgroundController extends BackgroundEventHandlers {
   configureSidePanel: () => Promise<void>;
   syncDnr: () => Promise<SyncLocalModelDnrResult>;
-  router: RuntimeMessageListener;
-  handleInstalled: (details: chrome.runtime.InstalledDetails) => Promise<void>;
-  handleStartup: () => Promise<void>;
-  handleAlarm: (alarm: chrome.alarms.Alarm) => Promise<void>;
-  handleNotificationClicked: (notificationId: string) => Promise<void>;
-  handleUserScriptMessage: (
-    message: unknown,
-    sender: chrome.runtime.MessageSender,
-    sendResponse: (response?: unknown) => void
-  ) => boolean | undefined;
   taskService: TaskService;
   watchScheduler: WatchScheduler;
   toolRegistry: ToolRegistry;
@@ -912,12 +905,6 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     if (!canUseIdb) {
       return;
     }
-    try {
-      // Reconciles and resumes tasks that were running when the previous worker was stopped.
-      await taskService.initialize();
-    } catch (error: unknown) {
-      console.warn('WukongMind: failed to restore task service state', error);
-    }
     await resyncUserScriptsIfNewlyAvailable();
     await runHistoryCleanup();
   };
@@ -948,6 +935,15 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   // Install, update and browser startup: wake state plus a full registration re-sync.
   const restoreBackgroundState = async (): Promise<void> => {
     await restoreWakeState();
+    if (canUseIdb) {
+      try {
+        // Reconciles tasks the previous browser session left running. On a plain wake the task service does this on
+        // first use instead (every TaskService entry point, including the 30-second wake alarm of a running task).
+        await taskService.initialize();
+      } catch (error: unknown) {
+        console.warn('WukongMind: failed to restore task service state', error);
+      }
+    }
     await syncPersistentRegistrations();
   };
 
@@ -1738,36 +1734,13 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     ...m5.messageRoutes
   });
 
-  // Register the Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
-  api?.runtime?.onInstalled?.addListener(details => {
-    void handleInstalled(details);
-    void createEntryMenus(api);
-  });
-  api?.runtime?.onStartup?.addListener(() => {
-    void handleStartup();
-  });
-  api?.permissions?.onAdded?.addListener(() => {
-    void syncDnr();
-    // New host access: re-sync content-script and userscript registrations that may have failed without it.
-    void syncPersistentRegistrations();
-  });
-  api?.permissions?.onRemoved?.addListener(() => {
-    void syncDnr();
-  });
-  api?.storage?.onChanged?.addListener((changes, areaName) => {
-    void handleStorageChanged(changes, areaName);
-  });
-  api?.runtime?.onMessage?.addListener(router);
-  api?.alarms?.onAlarm?.addListener(alarm => {
-    void handleAlarm(alarm);
-  });
-  api?.notifications?.onClicked?.addListener(notificationId => {
-    void handleNotificationClicked(notificationId);
-  });
-  api?.runtime?.onUserScriptMessage?.addListener(handleUserScriptMessage);
-  if (api) {
-    registerEntryPoints(api);
-  }
+  const handlePermissionsChanged = async (change: 'added' | 'removed'): Promise<void> => {
+    await syncDnr();
+    if (change === 'added') {
+      // New host access: re-sync content-script and userscript registrations that may have failed without it.
+      await syncPersistentRegistrations();
+    }
+  };
   // Not top-level on purpose: a top-level tabs listener wakes the worker on every page load, title or favicon change.
   // They only retire GM menu commands, which live in memory, so a worker that slept has nothing to retire.
   const onTabRemoved = (tabId: number): void => {
@@ -1788,12 +1761,9 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     }
   });
 
-  // Every service-worker wake, without blocking listener registration: cheap idempotent boot configuration
-  // (the DNR sync compares before writing) and the state message handlers need. Content scripts, userscripts
-  // and alarms persist across worker restarts, so `onInstalled` / `onStartup` and the config and
-  // permission listeners above re-sync them instead of every wake.
-  void configureSidePanel();
-  void syncDnr();
+  // Every service-worker wake that loads the background, without blocking the handler that needed it: the state
+  // message handlers need. The side panel behavior, the DNR rule, content scripts, userscripts and alarms persist
+  // across worker restarts, so `onInstalled` / `onStartup` and the config and permission handlers re-sync them.
   void clearDnrRedirectSessionRules({ dnr: api?.declarativeNetRequest, extensionId: api?.runtime?.id });
   void restoreWakeState();
 
@@ -1807,15 +1777,20 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     configStore.dispose();
   };
 
-  return {
+  const controller: BackgroundController = {
     configureSidePanel,
     syncDnr,
     router,
     handleInstalled,
+    createEntryMenus: async () => (api ? await createEntryMenus(api) : undefined),
     handleStartup,
+    handlePermissionsChanged,
+    handleStorageChanged,
     handleAlarm,
     handleNotificationClicked,
     handleUserScriptMessage,
+    handleEntryCommand: (command, tab) => (api ? handleEntryCommand(api, command, tab) : undefined),
+    handleEntryMenuClick: (info, tab) => (api ? handleEntryMenuClick(api, info, tab) : undefined),
     taskService,
     watchScheduler,
     toolRegistry,
@@ -1827,8 +1802,8 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     m5,
     dispose
   };
-}
-
-if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
-  initBackground();
+  if (api && deps.registerListeners !== false) {
+    registerBackgroundListeners(api, () => controller);
+  }
+  return controller;
 }

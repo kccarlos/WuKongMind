@@ -40,7 +40,11 @@ export function metricSpecs(configs: readonly PerfConfig[]): MetricSpec[] {
     );
   };
   if (configs.some(c => c !== 'none')) {
-    specs.push({ name: 'static.backgroundJsBytes', kind: 'bytes', description: 'Size of dist/src/background/background.js' });
+    specs.push({
+      name: 'static.backgroundJsBytes',
+      kind: 'bytes',
+      description: 'Size of the worker script evaluated on every wake (manifest background.service_worker)'
+    });
   }
   for (const c of configs) {
     const ext = c !== 'none';
@@ -78,12 +82,12 @@ export function metricSpecs(configs: readonly PerfConfig[]): MetricSpec[] {
         {
           name: `${c}.cold.scriptStartMs`,
           kind: 'ms',
-          description: 'Worker start to first line of background.js (start, fetch, compile), median of the wakes'
+          description: 'Worker start to first line of the worker script (start, fetch, compile), median of the wakes'
         },
         {
           name: `${c}.cold.topLevelEvalMs`,
           kind: 'ms',
-          description: 'Top-level evaluation of background.js on a wake, median',
+          description: 'Top-level evaluation of the worker script on a wake, median (the core loads later, inside a listener)',
           tolerance: { ratio: 1, abs: 25 }
         },
         { name: `${c}.cold.heapAfterWakeBytes`, kind: 'bytes', description: 'Worker JS heap 1 s after a wake, after GC, median' },

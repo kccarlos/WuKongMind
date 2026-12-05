@@ -36,7 +36,11 @@ const REQUIRED_DIST_FILES = [
   '_locales/en/messages.json',
   '_locales/zh_CN/messages.json',
   '_locales/zh_TW/messages.json',
-  'src/background/background.js',
+  'src/background/service-worker.js',
+  // The scripts the worker imports at install (src/background/installed-scripts.ts): one missing fails the worker.
+  ...JSON.parse(readFileSync(join(EXTENSION_ROOT, 'src/background/installed-scripts.json'), 'utf8')).map(script =>
+    script.url.replace(/^\//, '')
+  ),
   'src/sidepanel/sidepanel.html',
   'src/settings/settings.html',
   'src/onboarding/onboarding.html',

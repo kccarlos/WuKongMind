@@ -29,6 +29,7 @@ import type {
 } from '@/shared/types';
 import { createFakeStorageHarness } from './_helpers/fake-storage';
 import { contentScriptSender, EXTENSION_PAGE_SENDER } from './_helpers/senders';
+import { bootServiceWorkerEntry } from './_helpers/service-worker-entry';
 
 const EXTENSION_ROOT = resolve(import.meta.dirname, '../..');
 
@@ -700,12 +701,10 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(u5.result.content).toContain('stop exploring');
   });
 
-  it('auto-boots synchronously at module top-level and registers its Chrome listeners before any microtask, and no tab listeners', async () => {
+  it('registers its Chrome listeners at module top-level before any microtask, and no tab listeners', async () => {
     const env = createWiredFakeChrome();
-    vi.resetModules();
-    vi.stubGlobal('chrome', env.fakeChrome);
-
-    await import('@/background/background');
+    const { imported } = await bootServiceWorkerEntry(env.fakeChrome);
+    expect(imported).toEqual([]);
 
     // All 10 MV3 event listeners MUST be registered synchronously during module evaluation.
     expect(env.listeners.installed).toHaveLength(1);
@@ -719,6 +718,14 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(env.listeners.userScriptMessage).toHaveLength(1);
     // Tab listeners wake the worker on every tab close: they are added only once there is state to clean up
     // (menu commands, the click tool's ref scopes; see perf-wakeups.test.ts).
+    expect(env.listeners.tabsRemoved).toHaveLength(0);
+
+    // A userscript message loads the background synchronously and keeps the handler's synchronous answer.
+    const sendResponse = vi.fn();
+    const sender = { tab: { id: 10 }, url: 'https://forum.custom.example/topic/101', frameId: 0 } as chrome.runtime.MessageSender;
+    expect(env.listeners.userScriptMessage[0]?.({ type: 'unrelated_ping' }, sender, sendResponse)).toBe(false);
+    expect(sendResponse).not.toHaveBeenCalled();
+    expect(imported).toEqual(['/src/background/background-core.js']);
     expect(env.listeners.tabsRemoved).toHaveLength(0);
   });
 

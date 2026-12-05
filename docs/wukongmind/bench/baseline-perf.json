@@ -1,10 +1,10 @@
 {
   "schema": "wukongmind-perf/1",
-  "extensionCommit": "66dc348",
+  "extensionCommit": "30d0c8a",
   "browserVersion": "Chrome/158.0.8127.88",
-  "startedAt": "2026-12-05T10:53:53.401Z",
-  "finishedAt": "2026-12-05T10:57:48.417Z",
-  "durationMs": 235016,
+  "startedAt": "2026-12-05T11:37:46.913Z",
+  "finishedAt": "2026-12-05T11:41:33.522Z",
+  "durationMs": 226609,
   "runs": 3,
   "configs": [
     "none",
@@ -14,13 +14,13 @@
   "metrics": {
     "static.backgroundJsBytes": {
       "kind": "bytes",
-      "value": 1242916,
+      "value": 4452,
       "samples": [
-        1242916,
-        1242916,
-        1242916
+        4452,
+        4452,
+        4452
       ],
-      "description": "Size of dist/src/background/background.js",
+      "description": "Size of the worker script evaluated on every wake (manifest background.service_worker)",
       "tolerance": {
         "ratio": 0.25,
         "abs": 262144
@@ -28,10 +28,10 @@
     },
     "none.browse.longBlocks": {
       "kind": "blocks",
-      "value": 2,
+      "value": 1,
       "samples": [
-        2,
-        2,
+        3,
+        1,
         1
       ],
       "description": "Page main-thread gaps ≥ 50 ms during the 6 page loads",
@@ -42,11 +42,11 @@
     },
     "none.browse.blockedMs": {
       "kind": "ms",
-      "value": 354,
+      "value": 250,
       "samples": [
-        354,
-        398,
-        287
+        304,
+        250,
+        245
       ],
       "description": "Sum of those gaps during the 6 page loads",
       "tolerance": {
@@ -56,11 +56,11 @@
     },
     "none.browse.maxGapMs": {
       "kind": "ms",
-      "value": 221,
+      "value": 245,
       "samples": [
-        212,
-        221,
-        287
+        116,
+        250,
+        245
       ],
       "description": "Longest page main-thread gap during the 6 page loads",
       "tolerance": {
@@ -84,11 +84,11 @@
     },
     "none.fetch.blockedMs": {
       "kind": "ms",
-      "value": 298,
+      "value": 189,
       "samples": [
-        260,
-        298,
-        304
+        189,
+        162,
+        209
       ],
       "description": "Sum of those gaps during a burst of 40 fetch calls with 60 KB JSON replies",
       "tolerance": {
@@ -98,11 +98,11 @@
     },
     "none.fetch.maxGapMs": {
       "kind": "ms",
-      "value": 298,
+      "value": 189,
       "samples": [
-        260,
-        298,
-        304
+        189,
+        162,
+        209
       ],
       "description": "Longest page main-thread gap during a burst of 40 fetch calls with 60 KB JSON replies",
       "tolerance": {
@@ -140,11 +140,11 @@
     },
     "none.spa.maxGapMs": {
       "kind": "ms",
-      "value": 17,
+      "value": 28,
       "samples": [
-        22,
-        17,
-        14
+        14,
+        28,
+        30
       ],
       "description": "Longest page main-thread gap during the SPA route changes",
       "tolerance": {
@@ -182,11 +182,11 @@
     },
     "none.agent.maxGapMs": {
       "kind": "ms",
-      "value": 15,
+      "value": 23,
       "samples": [
-        15,
-        15,
-        17
+        23,
+        23,
+        15
       ],
       "description": "Longest page main-thread gap during the same window on the heavy page",
       "tolerance": {
@@ -308,11 +308,11 @@
     },
     "default.browse.longBlocks": {
       "kind": "blocks",
-      "value": 2,
+      "value": 1,
       "samples": [
+        2,
         1,
-        4,
-        2
+        1
       ],
       "description": "Page main-thread gaps ≥ 50 ms during the 6 page loads",
       "tolerance": {
@@ -322,11 +322,11 @@
     },
     "default.browse.blockedMs": {
       "kind": "ms",
-      "value": 369,
+      "value": 274,
       "samples": [
-        311,
-        419,
-        369
+        275,
+        274,
+        232
       ],
       "description": "Sum of those gaps during the 6 page loads",
       "tolerance": {
@@ -336,11 +336,11 @@
     },
     "default.browse.maxGapMs": {
       "kind": "ms",
-      "value": 204,
+      "value": 232,
       "samples": [
-        311,
-        131,
-        204
+        204,
+        274,
+        232
       ],
       "description": "Longest page main-thread gap during the 6 page loads",
       "tolerance": {
@@ -364,11 +364,11 @@
     },
     "default.fetch.blockedMs": {
       "kind": "ms",
-      "value": 252,
+      "value": 181,
       "samples": [
-        232,
-        252,
-        308
+        289,
+        164,
+        181
       ],
       "description": "Sum of those gaps during a burst of 40 fetch calls with 60 KB JSON replies",
       "tolerance": {
@@ -378,11 +378,11 @@
     },
     "default.fetch.maxGapMs": {
       "kind": "ms",
-      "value": 252,
+      "value": 181,
       "samples": [
-        232,
-        252,
-        308
+        289,
+        164,
+        181
       ],
       "description": "Longest page main-thread gap during a burst of 40 fetch calls with 60 KB JSON replies",
       "tolerance": {
@@ -420,11 +420,11 @@
     },
     "default.spa.maxGapMs": {
       "kind": "ms",
-      "value": 14,
+      "value": 18,
       "samples": [
-        20,
-        14,
-        14
+        13,
+        18,
+        31
       ],
       "description": "Longest page main-thread gap during the SPA route changes",
       "tolerance": {
@@ -434,11 +434,11 @@
     },
     "default.agent.longBlocks": {
       "kind": "blocks",
-      "value": 1,
+      "value": 0,
       "samples": [
         0,
-        1,
-        1
+        0,
+        0
       ],
       "description": "Page main-thread gaps ≥ 50 ms during the agent turn with read_page on the heavy page",
       "tolerance": {
@@ -448,11 +448,11 @@
     },
     "default.agent.blockedMs": {
       "kind": "ms",
-      "value": 61,
+      "value": 0,
       "samples": [
         0,
-        61,
-        70
+        0,
+        0
       ],
       "description": "Sum of those gaps during the agent turn with read_page on the heavy page",
       "tolerance": {
@@ -462,11 +462,11 @@
     },
     "default.agent.maxGapMs": {
       "kind": "ms",
-      "value": 61,
+      "value": 25,
       "samples": [
-        37,
-        61,
-        70
+        23,
+        42,
+        25
       ],
       "description": "Longest page main-thread gap during the agent turn with read_page on the heavy page",
       "tolerance": {
@@ -490,13 +490,13 @@
     },
     "default.cold.scriptStartMs": {
       "kind": "ms",
-      "value": 68.5,
+      "value": 11.2,
       "samples": [
-        92.5,
-        68.5,
-        51.7
+        11.2,
+        10.6,
+        13
       ],
-      "description": "Worker start to first line of background.js (start, fetch, compile), median of the wakes",
+      "description": "Worker start to first line of the worker script (start, fetch, compile), median of the wakes",
       "tolerance": {
         "ratio": 1,
         "abs": 50
@@ -504,13 +504,13 @@
     },
     "default.cold.topLevelEvalMs": {
       "kind": "ms",
-      "value": 35.9,
+      "value": 6.9,
       "samples": [
-        38.6,
-        35.9,
-        26.3
+        6.9,
+        6.2,
+        9
       ],
-      "description": "Top-level evaluation of background.js on a wake, median",
+      "description": "Top-level evaluation of the worker script on a wake, median (the core loads later, inside a listener)",
       "tolerance": {
         "ratio": 1,
         "abs": 25
@@ -518,11 +518,11 @@
     },
     "default.cold.heapAfterWakeBytes": {
       "kind": "bytes",
-      "value": 1929456,
+      "value": 559068,
       "samples": [
-        1929472,
-        1929456,
-        1929456
+        559068,
+        559068,
+        559044
       ],
       "description": "Worker JS heap 1 s after a wake, after GC, median",
       "tolerance": {
@@ -532,11 +532,11 @@
     },
     "default.warm.heapBytes": {
       "kind": "bytes",
-      "value": 3080312,
+      "value": 4403984,
       "samples": [
-        3080332,
-        3080312,
-        3080252
+        4404000,
+        4403912,
+        4403984
       ],
       "description": "Worker JS heap after the warm phases, after GC",
       "tolerance": {
@@ -660,7 +660,7 @@
       "kind": "blocks",
       "value": 3,
       "samples": [
-        4,
+        3,
         3,
         1
       ],
@@ -672,11 +672,11 @@
     },
     "developer.browse.blockedMs": {
       "kind": "ms",
-      "value": 397,
+      "value": 232,
       "samples": [
-        533,
-        397,
-        308
+        407,
+        232,
+        226
       ],
       "description": "Sum of those gaps during the 6 page loads",
       "tolerance": {
@@ -686,11 +686,11 @@
     },
     "developer.browse.maxGapMs": {
       "kind": "ms",
-      "value": 203,
+      "value": 226,
       "samples": [
-        176,
-        203,
-        308
+        226,
+        98,
+        226
       ],
       "description": "Longest page main-thread gap during the 6 page loads",
       "tolerance": {
@@ -714,11 +714,11 @@
     },
     "developer.fetch.blockedMs": {
       "kind": "ms",
-      "value": 221,
+      "value": 202,
       "samples": [
-        214,
-        221,
-        238
+        206,
+        202,
+        175
       ],
       "description": "Sum of those gaps during a burst of 40 fetch calls with 60 KB JSON replies",
       "tolerance": {
@@ -728,11 +728,11 @@
     },
     "developer.fetch.maxGapMs": {
       "kind": "ms",
-      "value": 221,
+      "value": 202,
       "samples": [
-        214,
-        221,
-        238
+        206,
+        202,
+        175
       ],
       "description": "Longest page main-thread gap during a burst of 40 fetch calls with 60 KB JSON replies",
       "tolerance": {
@@ -770,11 +770,11 @@
     },
     "developer.spa.maxGapMs": {
       "kind": "ms",
-      "value": 19,
+      "value": 14,
       "samples": [
         14,
-        19,
-        25
+        14,
+        15
       ],
       "description": "Longest page main-thread gap during the SPA route changes",
       "tolerance": {
@@ -786,7 +786,7 @@
       "kind": "blocks",
       "value": 0,
       "samples": [
-        1,
+        0,
         0,
         0
       ],
@@ -800,7 +800,7 @@
       "kind": "ms",
       "value": 0,
       "samples": [
-        54,
+        0,
         0,
         0
       ],
@@ -812,10 +812,10 @@
     },
     "developer.agent.maxGapMs": {
       "kind": "ms",
-      "value": 49,
+      "value": 27,
       "samples": [
-        54,
-        49,
+        26,
+        27,
         33
       ],
       "description": "Longest page main-thread gap during the agent turn with read_page on the heavy page",
@@ -840,13 +840,13 @@
     },
     "developer.cold.scriptStartMs": {
       "kind": "ms",
-      "value": 61.3,
+      "value": 9.5,
       "samples": [
-        55.4,
-        61.4,
-        61.3
+        8.4,
+        13.4,
+        9.5
       ],
-      "description": "Worker start to first line of background.js (start, fetch, compile), median of the wakes",
+      "description": "Worker start to first line of the worker script (start, fetch, compile), median of the wakes",
       "tolerance": {
         "ratio": 1,
         "abs": 50
@@ -854,13 +854,13 @@
     },
     "developer.cold.topLevelEvalMs": {
       "kind": "ms",
-      "value": 26.6,
+      "value": 6.2,
       "samples": [
-        22.6,
-        34.8,
-        26.6
+        6.2,
+        4.5,
+        10.4
       ],
-      "description": "Top-level evaluation of background.js on a wake, median",
+      "description": "Top-level evaluation of the worker script on a wake, median (the core loads later, inside a listener)",
       "tolerance": {
         "ratio": 1,
         "abs": 25
@@ -868,11 +868,11 @@
     },
     "developer.cold.heapAfterWakeBytes": {
       "kind": "bytes",
-      "value": 2242624,
+      "value": 559068,
       "samples": [
-        2242664,
-        2242624,
-        2242512
+        559068,
+        559068,
+        559068
       ],
       "description": "Worker JS heap 1 s after a wake, after GC, median",
       "tolerance": {
@@ -882,11 +882,11 @@
     },
     "developer.warm.heapBytes": {
       "kind": "bytes",
-      "value": 3494376,
+      "value": 4804120,
       "samples": [
-        3494468,
-        3494292,
-        3494376
+        4804168,
+        4804096,
+        4804120
       ],
       "description": "Worker JS heap after the warm phases, after GC",
       "tolerance": {
@@ -899,16 +899,16 @@
     "none": {
       "heartbeatCheck": {
         "yielding": {
-          "ticks": 2544,
+          "ticks": 4558,
           "longBlocks": 0,
           "blockedMs": 0,
-          "maxGapMs": 30.300000000017462
+          "maxGapMs": 30.100000000558794
         },
         "block": {
-          "ticks": 698,
+          "ticks": 946,
           "longBlocks": 1,
-          "blockedMs": 80.60000000000582,
-          "maxGapMs": 80.60000000000582
+          "blockedMs": 80.40000000037253,
+          "maxGapMs": 80.40000000037253
         }
       },
       "networkHookInstalled": false
@@ -919,16 +919,16 @@
       ],
       "heartbeatCheck": {
         "yielding": {
-          "ticks": 1803,
+          "ticks": 4951,
           "longBlocks": 0,
           "blockedMs": 0,
-          "maxGapMs": 30.29999999998836
+          "maxGapMs": 30.100000000558794
         },
         "block": {
-          "ticks": 662,
+          "ticks": 1743,
           "longBlocks": 1,
-          "blockedMs": 80.79999999998836,
-          "maxGapMs": 80.79999999998836
+          "blockedMs": 80.3999999994412,
+          "maxGapMs": 80.3999999994412
         }
       },
       "browse": {
@@ -1012,16 +1012,16 @@
       ],
       "heartbeatCheck": {
         "yielding": {
-          "ticks": 2654,
+          "ticks": 3737,
           "longBlocks": 0,
           "blockedMs": 0,
-          "maxGapMs": 30.20000000001164
+          "maxGapMs": 30.200000000186265
         },
         "block": {
-          "ticks": 957,
+          "ticks": 1618,
           "longBlocks": 1,
-          "blockedMs": 81.19999999995343,
-          "maxGapMs": 81.19999999995343
+          "blockedMs": 80.29999999981374,
+          "maxGapMs": 80.29999999981374
         }
       },
       "browse": {
