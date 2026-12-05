@@ -366,12 +366,17 @@ describe('models section: provider first, summaries and scripts same as the agen
     expect(section.readRolesPatch().agent).toEqual(gpt);
   });
 
-  it('leaves one empty slot per role for role instructions', () => {
-    mountSection(makeConfig({ agent: gpt, summary: gpt }));
+  it('mounts each role’s instructions in its slot, outside the fold, collapsed', () => {
+    mountSection(makeConfig({ agent: gpt, summary: gpt, scripts: null }));
     for (const role of ['agent', 'summary', 'scripts']) {
-      const slot = doc.querySelector(`[data-role-block="${role}"] [data-slot="role-instructions"]`);
-      expect(slot).not.toBeNull();
-      expect(slot?.childElementCount).toBe(0);
+      const slot = doc.querySelector<HTMLElement>(`[data-role-block="${role}"] > [data-slot="role-instructions"]`);
+      const field = slot?.querySelector<HTMLElement>(`[data-testid="role-instructions"][data-role="${role}"]`);
+      expect(field).not.toBeNull();
+      expect(field?.closest('.wk-role-fields')).toBeNull();
+      expect(field?.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');
     }
+    // Folded Summaries still show their instructions toggle.
+    expect(byId('wk-summary-role-fields').hidden).toBe(true);
+    expect(doc.querySelector('[data-testid="role-instructions"][data-role="summary"]')?.closest('[hidden]')).toBeNull();
   });
 });

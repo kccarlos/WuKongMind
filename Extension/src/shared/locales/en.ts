@@ -613,6 +613,20 @@ export const en = {
   'settings.appearance.readingLanguage': 'Reading language',
   'settings.appearance.goldEdge': 'Mark the tab the agent is working on with a gold edge',
   'settings.appearance.systemPrompt': 'Custom instructions',
+  'settings.appearance.systemPromptHint':
+    'Applies to every model that writes for you: the agent and summaries. To add instructions for just one model, use Models.',
+  'settings.models.instructions.add': 'Add instructions for this model',
+  'settings.models.instructions.edit': 'Instructions for this model',
+  'settings.models.instructions.label.agent': 'Instructions for the agent model',
+  'settings.models.instructions.label.summary': 'Instructions for the summaries model',
+  'settings.models.instructions.label.scripts': 'Instructions for the scripts model',
+  'settings.models.instructions.hint': 'Only this model gets these, in its system instructions. Leave empty to add nothing.',
+  'settings.models.instructions.counter': '{count} / {max} characters',
+  'settings.models.instructions.clear': 'Clear',
+  'settings.models.instructions.saved': 'Instructions saved.',
+  'settings.models.instructions.cleared': 'Instructions cleared.',
+  'settings.models.instructions.notSaved': "Couldn't save the instructions.",
+  'settings.models.instructions.tooLong': "Too long to sync. Shorten these or another model's instructions.",
 
   // Settings — Developer Mode
   'settings.developer.mode': 'Developer mode',

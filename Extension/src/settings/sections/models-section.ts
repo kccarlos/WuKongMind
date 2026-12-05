@@ -5,10 +5,11 @@
 import { getCuratedModels, type ModelCatalogResult, pickDefaultModel } from '@/services/ai/model-catalog';
 import { t } from '@/shared/locales/i18n';
 import { rolesFollowingAgent } from '@/shared/model-roles';
-import type { FavoriteModel, ModelSelection, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
+import type { FavoriteModel, ModelRole, ModelSelection, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
 import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
 import { buildModelOptions, createModelPicker } from '../components/ModelPicker';
 import type { SettingsContext, SettingsSectionHandle } from '../types';
+import { mountRoleInstructionsField, type RoleInstructionsField } from './role-instructions-field';
 
 export interface ModelsSectionHandle extends SettingsSectionHandle {
   readRolesPatch(): SyncRolesConfig;
@@ -53,7 +54,8 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   const rolesWrap = doc.createElement('div');
   rolesWrap.className = 'wk-role-blocks';
 
-  type RoleKey = 'agent' | 'summary' | 'scripts';
+  type RoleKey = ModelRole;
+  const instructionFields: RoleInstructionsField[] = [];
   // One block per role: provider first, then its model. Summaries and Scripts fold to "Same as the agent model".
   const buildRoleRow = (role: RoleKey, opts: { providerIdAttr: string; modelIdAttr: string; allowEmpty: boolean }) => {
     const block = doc.createElement('div');
@@ -125,11 +127,12 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     modelField.append(modelLabel, picker.root);
     fields.append(providerField, modelField);
 
-    // Slot for per-role instructions (mounted by the role-instructions feature, one call per role).
+    // Per-role instructions, outside the fold: they still apply when the role uses the agent's model.
     const instructionsSlot = doc.createElement('div');
-    instructionsSlot.className = 'wk-role-instructions';
+    instructionsSlot.className = 'wk-role-instructions-slot';
     instructionsSlot.dataset.slot = 'role-instructions';
     block.append(fields, instructionsSlot);
+    instructionFields.push(mountRoleInstructionsField(ctx, instructionsSlot, role));
     rolesWrap.appendChild(block);
 
     return {
@@ -587,6 +590,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
 
     renderFavorites();
     renderCustomModels();
+    for (const field of instructionFields) field.updateLabels();
   };
 
   const hydrate = (config: PublicConfigSnapshot): void => {
@@ -616,6 +620,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     setSame(scriptsRow, follows.scripts);
     renderFavorites();
     renderCustomModels();
+    for (const field of instructionFields) field.hydrate(config);
   };
 
   updateLabels();

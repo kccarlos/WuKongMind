@@ -19,7 +19,7 @@ import { SYNC_STORAGE_KEYS } from '@/shared/types';
 import {
   assertSyncItemWithinQuota,
   type ConfigStore,
-  MAX_SYNC_ITEM_BYTES,
+  maxSyncItemBytes,
   measureSyncItemBytes,
   normalizeLocalConsent,
   normalizeLocalFlags,
@@ -291,15 +291,16 @@ export function validateBackupPayload(raw: unknown): BackupValidationResult {
           errors.push(`sync.${key} must be an object.`);
           continue;
         }
+        const maxBytes = maxSyncItemBytes(key);
         const rawBytes = measureSyncItemBytes(key, rawSync[key]);
-        if (rawBytes > MAX_SYNC_ITEM_BYTES) {
-          errors.push(`sync.${key} exceeds the ${MAX_SYNC_ITEM_BYTES}-byte sync quota (${rawBytes} bytes).`);
+        if (rawBytes > maxBytes) {
+          errors.push(`sync.${key} exceeds the ${maxBytes}-byte sync quota (${rawBytes} bytes).`);
           continue;
         }
         const cleaned = serializer(rawSync[key]);
         const bytes = measureSyncItemBytes(key, cleaned);
-        if (bytes > MAX_SYNC_ITEM_BYTES) {
-          errors.push(`sync.${key} exceeds the ${MAX_SYNC_ITEM_BYTES}-byte sync quota (${bytes} bytes).`);
+        if (bytes > maxBytes) {
+          errors.push(`sync.${key} exceeds the ${maxBytes}-byte sync quota (${bytes} bytes).`);
           continue;
         }
         nextSync[key] = cleaned;
@@ -454,7 +455,9 @@ export async function importBackup(deps: BackupDeps, raw: unknown, options: Impo
             ...existing.roles,
             ...payload.sync.wk_sync_roles,
             favorites: [...existing.roles.favorites, ...payload.sync.wk_sync_roles.favorites],
-            customModels: { ...existing.roles.customModels, ...payload.sync.wk_sync_roles.customModels }
+            customModels: { ...existing.roles.customModels, ...payload.sync.wk_sync_roles.customModels },
+            // Merge adds or replaces per role; it cannot clear one (empty roles are not exported). Replace mode can.
+            instructions: { ...existing.roles.instructions, ...payload.sync.wk_sync_roles.instructions }
           });
           const mergedSafety = serializeSyncSafety({ ...existing.safety, ...payload.sync.wk_sync_safety });
           const mergedVoice = serializeSyncVoice({ ...existing.voice, ...payload.sync.wk_sync_voice });

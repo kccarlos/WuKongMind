@@ -205,6 +205,72 @@
     flex: 1 1 180px;
   }
 
+  /* Per-role instructions: one compact row under each role's pickers, spanning the grid. */
+  .wk-role-instructions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    margin-block-start: calc(-1 * var(--space-1));
+  }
+
+  .wk-role-instructions-toggle {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    min-block-size: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--gold-ink);
+    font-size: var(--type-footnote-size);
+    line-height: var(--type-footnote-line-height);
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .wk-role-instructions-toggle::before {
+    content: "\203A";
+    display: inline-block;
+    transition: transform var(--motion-quick) var(--motion-ease-out);
+  }
+
+  .wk-role-instructions-toggle[aria-expanded="true"]::before {
+    transform: rotate(90deg);
+  }
+
+  .wk-role-instructions-title {
+    flex: none;
+  }
+
+  .wk-role-instructions-preview {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--ink-muted);
+    font-weight: 400;
+  }
+
+  .wk-role-instructions-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .wk-role-instructions-foot > .wk-field-hint:first-child {
+    flex: 1 1 200px;
+  }
+
+  .wk-role-instructions-counter {
+    font-variant-numeric: tabular-nums;
+  }
+
   .wk-switch-row {
     display: flex;
     align-items: center;
@@ -627,7 +693,7 @@
   }
 
   .wk-role-fields[hidden],
-  .wk-role-instructions:empty {
+  .wk-role-instructions-slot:empty {
     display: none;
   }
 

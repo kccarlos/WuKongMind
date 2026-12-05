@@ -59,6 +59,7 @@ export type {
   ProviderSecrets,
   PublicConfigSnapshot,
   PublicProviderStatus,
+  RoleInstructions,
   SessionStorageKey,
   SiteRule,
   SupportedLocale,

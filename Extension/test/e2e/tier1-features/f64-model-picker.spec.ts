@@ -186,7 +186,11 @@ test.describe('F64 — Model picker: provider first, searchable, summaries and s
       expect((listBox?.x ?? 0) + (listBox?.width ?? 0)).toBeLessThanOrEqual(360);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
       // The three roles take less height than the old six stacked fields (~520px).
-      const rolesHeight = (await page.locator('.wk-role-blocks').boundingBox())?.height ?? 0;
+      // (Not counting the per-role instructions toggles, which the old layout did not have either.)
+      const rolesHeight = await page.locator('.wk-role-blocks').evaluate(el => {
+        const slots = Array.from(el.querySelectorAll<HTMLElement>('[data-slot="role-instructions"]'));
+        return el.getBoundingClientRect().height - slots.reduce((sum, slot) => sum + slot.getBoundingClientRect().height, 0);
+      });
       expect(rolesHeight).toBeLessThan(420);
       assertNoHarnessErrors(harness);
     } finally {
