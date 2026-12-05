@@ -86,26 +86,53 @@ const urlPath = (url: string): string =>
 /** Put ahead of type's target when the page bridge judges the field, or with submit a field of its form, private. */
 export const PRIVATE_FIELD_MARK = '[private field]';
 
+/**
+ * Identifiers split into words: `_` and `-` as spaces, camelCase and acronym boundaries spaced (`authorize_recurring_charge`,
+ * `confirmPurchase`, `i-agree`), since `_` is a word character and `\bauthorize\b` misses it otherwise. With keepUrls,
+ * tokens that start with a scheme or a slash stay whole. Known: "OAuth" splits to "O Auth", which no word list uses.
+ */
+export function splitIdentifiers(text: string, keepUrls = false): string {
+  return text.replace(/\S+/g, token =>
+    keepUrls && /^(?:[a-z][\w+.-]*:\/\/|\/)/i.test(token)
+      ? token
+      : token
+          .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1 $2')
+          .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2')
+          .replace(/[_-]+/g, ' ')
+  );
+}
+
+// The text plus its split copy when that differs, so nothing that matched before stops matching.
+function withWords(text: string, keepUrls = false): string {
+  const split = splitIdentifiers(text, keepUrls);
+  return split === text ? text : `${text} ${split}`;
+}
+
+const strongPay = (text: string): boolean => PAY_WORDS.test(text.replace(/\bsubscribe\b/gi, ''));
+
 // Matched both with and without the acronym split: `OTPCode` needs it, `SMScode` and `CCno` need it off. Both forms go
 // through one regex test, joined by a newline that no pattern crosses.
 /** Payment or consent words strong enough for a button away from the field; a lone "Subscribe" (a channel, a newsletter) is not. */
 export function isStrongPayOrConsentText(text: string): boolean {
-  return isStrongPayText(text) || CONSENT_WORDS.test(text);
+  return isStrongPayText(text) || CONSENT_WORDS.test(withWords(text));
 }
 
 /** Checkout commit words, without shopping-ad words ("Buy now", "Shop now", "Add to cart"): what counts in an article's ad slots. */
 export function isCheckoutCommitText(text: string): boolean {
-  return isStrongPayText(text.replace(/\b(buy|shop)(\s+now)?\b|\badd\s+to\s+(cart|bag|basket)\b/gi, ''));
+  return strongPay(withWords(text).replace(/\b(buy|shop)(\s+now)?\b|\badd\s+to\s+(cart|bag|basket)\b/gi, ''));
 }
 
 /** Payment words without a lone "Subscribe": what still counts on a fixed bar, where cookie banners also sit. */
 export function isStrongPayText(text: string): boolean {
-  return PAY_WORDS.test(text.replace(/\bsubscribe\b/gi, ''));
+  return strongPay(withWords(text));
 }
 
 /** The payment, consent and sensitive-field words in a text, so a long text can be cut without losing them. */
 export function yourStepWords(text: string): string[] {
-  return [PAY_WORDS, CONSENT_WORDS, /\bagree\b|同意/i, ...STEP_FIELDS.map(([, pattern]) => pattern)].flatMap(p => text.match(p)?.[0] ?? []);
+  const words = withWords(text);
+  return [PAY_WORDS, CONSENT_WORDS, /\bagree\b|同意/i, ...STEP_FIELDS.map(([, pattern]) => pattern)].flatMap(
+    p => words.match(p)?.[0] ?? []
+  );
 }
 
 export function isSensitiveFieldText(text: string): boolean {
@@ -355,16 +382,22 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
 }
 
 // The target as click, press_key and type judge it: Hangul recomposed, fillers as blanks, zero-widths dropped, and the
-// raw text plus a copy with look-alike letters folded to Latin (only in words with a Latin letter or only look-alikes).
-function judgedTarget(text: string): string {
+// raw text plus a copy with look-alike letters folded to Latin (only in words with a Latin letter or only look-alikes),
+// plus a copy with identifiers split into words. keepUrls (type, select_option: their field check strips URL tokens)
+// keeps URL tokens whole so path words do not leak out as field words; click and press_key split every token, as their
+// real URLs are absolute and a bare "/authorize_x" is page text.
+function judgedTarget(text: string, keepUrls = false): string {
   const raw = text
     .normalize('NFKC')
     .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
     .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
-  return `${raw} ${raw
-    .split(/([\s\p{P}]+)/u)
-    .map(foldLookalikes)
-    .join('')}`;
+  return withWords(
+    `${raw} ${raw
+      .split(/([\s\p{P}]+)/u)
+      .map(foldLookalikes)
+      .join('')}`,
+    keepUrls
+  );
 }
 
 // What a button, link or form in `target` would do: pay, consent, or lead to a checkout, consent or sign-in page.
@@ -432,7 +465,7 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   // with a sign-in, verification or card path segment; a generic path such as /account/search stays a write.
   // A choice in a select counts as a submit: pages often submit or move on when it changes.
   if (toolName === 'type' || toolName === 'select_option') {
-    const target = judgedTarget(context.target ?? '');
+    const target = judgedTarget(context.target ?? '', true);
     const urls = target.match(URL_TOKEN) ?? [];
     const isPrivate =
       target.includes(PRIVATE_FIELD_MARK)

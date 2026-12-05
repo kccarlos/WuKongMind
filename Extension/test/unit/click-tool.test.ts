@@ -312,13 +312,24 @@ describe('click tool', () => {
       const box = setup({
         mode: 'ask',
         approve: false,
-        target: 'label Continue input checkbox authorize_recurring_charge',
+        target: 'label Continue input checkbox remember_device',
         label: { role: 'checkbox', name: 'Continue' }
       });
       await box.readInteractive();
       await box.clickRef();
       expect(box.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'write', action: { verb: 'click', role: 'checkbox', name: 'Continue' } });
       expect(box.clicks()).toHaveLength(0);
+      // A hidden box whose name is a consent identifier is handed over, not asked as a write (identifiers split, #328).
+      const consent = setup({
+        mode: 'ask',
+        approve: false,
+        target: 'label Continue input checkbox authorize_recurring_charge',
+        label: { role: 'checkbox', name: 'Continue' }
+      });
+      await consent.readInteractive();
+      await consent.clickRef();
+      expect(consent.ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'your_step_permission' });
+      expect(consent.clicks()).toHaveLength(0);
       const long = setup({ mode: 'ask', approve: false, target: `button ${'x'.repeat(2000)} Pay` });
       await long.readInteractive();
       await long.clickRef();
