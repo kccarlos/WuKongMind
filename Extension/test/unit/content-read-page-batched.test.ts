@@ -310,6 +310,23 @@ describe('read_page in batches', () => {
       await expectUntorn(() => first.classList.add('gone'));
     }, 60_000);
 
+    it('sees a visibility class or attribute on <html>, which cascades to what was already read', async () => {
+      resetDom();
+      const style = document.createElement('style');
+      style.textContent = 'html.menu-open section { display: none; }';
+      document.head.append(style);
+      for (const change of [
+        () => document.documentElement.classList.add('menu-open'),
+        () => document.documentElement.setAttribute('hidden', '')
+      ]) {
+        const before = bridge.getSnapshotStats();
+        await expectUntorn(change);
+        expect(bridge.getSnapshotStats().torn).toBeGreaterThan(before.torn);
+        document.documentElement.classList.remove('menu-open');
+        document.documentElement.removeAttribute('hidden');
+      }
+    }, 60_000);
+
     it('disconnects its observer when a torn walk is abandoned', async () => {
       resetDom();
       const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');

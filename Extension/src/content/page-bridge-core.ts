@@ -828,13 +828,19 @@ const isStyleSheetNode = (node: Node | null): boolean => node?.nodeName === 'STY
 
 /**
  * Whether a change made during a pause tears a walk that has read `visited`: it changed a node already read (nodes and
- * text, or an attribute that can hide or show it), or a style sheet, which can change what is visible anywhere. A change
- * to a node the walk has not reached yet is read as it is when the walk gets there. Not seen: viewport resizes (media
- * queries) and adoptedStyleSheets, which make no mutation record.
+ * text, or an attribute that can hide or show it), a visibility attribute on <html> (menu-open, modal-open, theme and
+ * reader-mode classes cascade to everything; <body> is the walk's root, so already read), or a style sheet, which can
+ * change what is visible anywhere. A change to a node the walk has not reached yet is read as it is when the walk gets
+ * there; nodes added to <html> itself (overlays) do not tear. Not seen, because they make no mutation record: viewport
+ * resizes (media queries), adoptedStyleSheets, CSSOM edits (insertRule, CSS-in-JS libraries that use it), and
+ * pseudo-classes driven by state rather than attributes (:checked, :hover, :has() over such state).
  */
 function tearsWalk(record: MutationRecord, visited: WeakSet<Node>): boolean {
   if (record.type === 'attributes' && !VISIBILITY_ATTRS.has(record.attributeName ?? '') && !isStyleSheetNode(record.target)) {
     return false;
+  }
+  if (record.type === 'attributes' && record.target === record.target.ownerDocument?.documentElement) {
+    return true;
   }
   const changedNodes = record.type === 'childList' ? [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)] : [];
   if (isStyleSheetNode(record.target) || isStyleSheetNode(record.target.parentNode) || changedNodes.some(isStyleSheetNode)) {
@@ -1353,7 +1359,10 @@ export function readPageInBatches(request: ReadPageRequest = {}, doc: Document =
 const SNAPSHOT_BATCHED_TRIES = 2;
 const snapshotStats = { batched: 0, torn: 0, fallback: 0 };
 
-/** How many batched snapshot tries ran, how many were torn, and how many snapshots fell back to one task. */
+/**
+ * How many batched snapshot tries ran, how many were torn, and how many snapshots fell back to one task, since the
+ * content script loaded. Cumulative: compare two readings to measure a stretch of work.
+ */
 export function getSnapshotStats(): { batched: number; torn: number; fallback: number } {
   return { ...snapshotStats };
 }
