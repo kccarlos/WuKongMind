@@ -48,6 +48,7 @@ export type MessageAction =
   | 'listConversations'
   | 'getConversation'
   | 'deleteConversation'
+  | 'setConversationKept'
   | 'markConversationOpen'
   | 'getHistoryRetention'
   | 'previewHistoryRetention'
