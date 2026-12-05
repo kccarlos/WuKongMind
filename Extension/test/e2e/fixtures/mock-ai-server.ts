@@ -104,6 +104,8 @@ export interface MockAIServer {
   setDefaultTurn(turn: ScriptedTurn): void;
   setRejectChromeExtensionOrigin(reject: boolean): void;
   setRequiredApiKey(key: string | null, modelsPublic?: boolean): void;
+  /** OpenAI-compatible /v1/models answers with these ids when the request carries `Bearer <apiKey>`; null clears. */
+  setModelsForKey(apiKey: string, modelIds: readonly string[] | null): void;
   enqueueVoiceResponse(response: ScriptedVoiceResponse): void;
   setDefaultVoiceResponse(response: ScriptedVoiceResponse): void;
   setTtsFault(fault: TtsFaultConfig | null): void;
@@ -291,6 +293,7 @@ export async function startMockAIServer(): Promise<MockAIServer> {
   let rejectChromeExtensionOrigin = true;
   let requiredApiKey: string | null = null;
   let modelsPublic = false;
+  const modelsByKey = new Map<string, readonly string[]>();
   let ttsFault: TtsFaultConfig | null = null;
   let origin = '';
 
@@ -829,6 +832,14 @@ export async function startMockAIServer(): Promise<MockAIServer> {
         });
         return;
       }
+      const keyedModels = modelsByKey.get((headers.authorization ?? '').replace(/^Bearer /, ''));
+      if (keyedModels) {
+        writeJsonResponse(res, 200, {
+          object: 'list',
+          data: keyedModels.map((id, i) => ({ id, object: 'model', created: 1735689600 + i, owned_by: 'mock' }))
+        });
+        return;
+      }
       writeJsonResponse(res, 200, {
         object: 'list',
         data: [
@@ -1231,6 +1242,13 @@ export async function startMockAIServer(): Promise<MockAIServer> {
       requiredApiKey = key;
       modelsPublic = isModelsPublic;
     },
+    setModelsForKey(apiKey: string, modelIds: readonly string[] | null): void {
+      if (modelIds) {
+        modelsByKey.set(apiKey, [...modelIds]);
+      } else {
+        modelsByKey.delete(apiKey);
+      }
+    },
     enqueueVoiceResponse(response: ScriptedVoiceResponse): void {
       voiceQueue.push(response);
     },
@@ -1253,6 +1271,7 @@ export async function startMockAIServer(): Promise<MockAIServer> {
       rejectChromeExtensionOrigin = true;
       requiredApiKey = null;
       modelsPublic = false;
+      modelsByKey.clear();
       ttsFault = null;
     },
     async close(): Promise<void> {

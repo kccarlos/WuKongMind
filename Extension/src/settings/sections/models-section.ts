@@ -2,10 +2,12 @@
 // Placed BEFORE Providers in DOM so first provider/model labels resolve to Agent role controls.
 // Layer: settings (zero background/sidepanel imports, zero .then() chains).
 
-import { getCuratedModels, pickDefaultModel } from '@/services/ai/model-catalog';
+import { getCuratedModels, type ModelCatalogResult, pickDefaultModel } from '@/services/ai/model-catalog';
 import { t } from '@/shared/locales/i18n';
+import { rolesFollowingAgent } from '@/shared/model-roles';
 import type { FavoriteModel, ModelRole, ModelSelection, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
 import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
+import { buildModelOptions, createModelPicker } from '../components/ModelPicker';
 import type { SettingsContext, SettingsSectionHandle } from '../types';
 import { mountRoleInstructionsField, type RoleInstructionsField } from './role-instructions-field';
 
@@ -49,12 +51,44 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   emptyState.append(emptyText, addProviderBtn);
   section.appendChild(emptyState);
 
-  const rolesGrid = doc.createElement('div');
-  rolesGrid.className = 'wk-field-grid';
+  const rolesWrap = doc.createElement('div');
+  rolesWrap.className = 'wk-role-blocks';
 
+  type RoleKey = ModelRole;
   const instructionFields: RoleInstructionsField[] = [];
-  // Helper to create a labeled provider select + labeled model text input with datalist
-  const buildRoleRow = (opts: { role: string; providerIdAttr: string; modelIdAttr: string; datalistId: string; allowEmpty: boolean }) => {
+  // One block per role: provider first, then its model. Summaries and Scripts fold to "Same as the agent model".
+  const buildRoleRow = (role: RoleKey, opts: { providerIdAttr: string; modelIdAttr: string; allowEmpty: boolean }) => {
+    const block = doc.createElement('div');
+    block.className = 'wk-role-block';
+    block.dataset.roleBlock = role;
+    const fields = doc.createElement('div');
+    fields.id = `wk-${role}-role-fields`;
+    fields.className = 'wk-field-grid wk-role-fields';
+
+    let fold: { title: HTMLElement; same: HTMLElement; toggle: HTMLButtonElement } | null = null;
+    if (role !== 'agent') {
+      const head = doc.createElement('div');
+      head.className = 'wk-role-head';
+      const copy = doc.createElement('div');
+      copy.className = 'wk-switch-copy';
+      const title = doc.createElement('h3');
+      title.className = 'wk-role-title';
+      const same = doc.createElement('p');
+      same.className = 'wk-field-hint';
+      same.setAttribute('data-testid', 'role-same');
+      same.dataset.role = role;
+      const toggle = doc.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'wk-btn wk-btn-secondary wk-btn-sm';
+      toggle.setAttribute('data-testid', 'role-same-toggle');
+      toggle.dataset.role = role;
+      toggle.setAttribute('aria-controls', fields.id);
+      copy.append(title, same);
+      head.append(copy, toggle);
+      block.appendChild(head);
+      fold = { title, same, toggle };
+    }
+
     const providerField = doc.createElement('div');
     providerField.className = 'wk-field';
     const providerLabel = doc.createElement('label');
@@ -76,7 +110,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     notice.className = 'wk-field-error wk-model-unavailable';
     notice.setAttribute('data-testid', 'model-role-unavailable');
     notice.setAttribute('role', 'status');
-    notice.dataset.role = opts.role;
+    notice.dataset.role = role;
     notice.hidden = true;
     providerField.append(providerLabel, providerSelect, notice);
 
@@ -85,51 +119,43 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     const modelLabel = doc.createElement('label');
     modelLabel.className = 'wk-field-label';
     modelLabel.htmlFor = opts.modelIdAttr;
-    const modelInput = doc.createElement('input');
-    modelInput.type = 'text';
-    modelInput.id = opts.modelIdAttr;
-    modelInput.name = opts.modelIdAttr;
-    modelInput.className = 'wk-input';
-    modelInput.setAttribute('list', opts.datalistId);
-    modelInput.setAttribute('autocorrect', 'off');
-    modelInput.setAttribute('autocapitalize', 'none');
-    modelInput.spellcheck = false;
+    const picker = createModelPicker(doc, {
+      id: opts.modelIdAttr,
+      onOpen: () => void loadModels(providerSelect.value),
+      onChange: () => renderSame()
+    });
+    modelField.append(modelLabel, picker.root);
+    fields.append(providerField, modelField);
 
-    const datalist = doc.createElement('datalist');
-    datalist.id = opts.datalistId;
+    // Per-role instructions, outside the fold: they still apply when the role uses the agent's model.
+    const instructionsSlot = doc.createElement('div');
+    instructionsSlot.className = 'wk-role-instructions-slot';
+    instructionsSlot.dataset.slot = 'role-instructions';
+    block.append(fields, instructionsSlot);
+    instructionFields.push(mountRoleInstructionsField(ctx, instructionsSlot, role));
+    rolesWrap.appendChild(block);
 
-    modelField.append(modelLabel, modelInput, datalist);
-    rolesGrid.append(providerField, modelField);
-    instructionFields.push(mountRoleInstructionsField(ctx, rolesGrid, opts.role as ModelRole));
-
-    return { providerLabel, providerSelect, emptyOption, modelLabel, modelInput, datalist, notice };
+    return {
+      role,
+      providerLabel,
+      providerSelect,
+      emptyOption,
+      modelLabel,
+      modelInput: picker.input,
+      picker,
+      notice,
+      fields,
+      fold,
+      instructionsSlot,
+      same: false
+    };
   };
 
-  const agentRow = buildRoleRow({
-    role: 'agent',
-    providerIdAttr: 'wk-agent-provider',
-    modelIdAttr: 'wk-agent-model',
-    datalistId: 'wk-agent-models',
-    allowEmpty: true
-  });
+  const agentRow = buildRoleRow('agent', { providerIdAttr: 'wk-agent-provider', modelIdAttr: 'wk-agent-model', allowEmpty: true });
+  const summaryRow = buildRoleRow('summary', { providerIdAttr: 'wk-summary-provider', modelIdAttr: 'wk-summary-model', allowEmpty: false });
+  const scriptsRow = buildRoleRow('scripts', { providerIdAttr: 'wk-scripts-provider', modelIdAttr: 'wk-scripts-model', allowEmpty: false });
 
-  const summaryRow = buildRoleRow({
-    role: 'summary',
-    providerIdAttr: 'wk-summary-provider',
-    modelIdAttr: 'wk-summary-model',
-    datalistId: 'wk-summary-models',
-    allowEmpty: false
-  });
-
-  const scriptsRow = buildRoleRow({
-    role: 'scripts',
-    providerIdAttr: 'wk-scripts-provider',
-    modelIdAttr: 'wk-scripts-model',
-    datalistId: 'wk-scripts-models',
-    allowEmpty: true
-  });
-
-  section.appendChild(rolesGrid);
+  section.appendChild(rolesWrap);
 
   // Favorites subsection
   const favFieldset = doc.createElement('fieldset');
@@ -222,6 +248,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     for (const row of roleRows) {
       fillProviderOptions(row.providerSelect, row.emptyOption, row.providerSelect.value);
       renderNotice(row);
+      renderPicker(row);
     }
     // Custom models are added for a connected provider only; with none, there is nothing to add to.
     const usable = ctx.getUsableProviders();
@@ -234,7 +261,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   let currentFavorites: FavoriteModel[] = [];
   let currentCustomModels: Partial<Record<ProviderId, string[]>> = {};
 
-  const collectDatalistIds = (providerId: string): string[] => {
+  const collectModelIds = (providerId: string, sources: 'saved' | 'listed'): string[] => {
     if (!isProviderId(providerId)) {
       return [];
     }
@@ -248,16 +275,16 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
       }
     };
 
-    for (const fav of currentFavorites) {
-      if (fav.providerId === providerId) {
-        add(fav.modelId);
+    if (sources === 'saved') {
+      for (const fav of currentFavorites) {
+        if (fav.providerId === providerId) {
+          add(fav.modelId);
+        }
       }
-    }
-    const customForProvider = currentCustomModels[providerId];
-    if (Array.isArray(customForProvider)) {
-      for (const id of customForProvider) {
+      for (const id of currentCustomModels[providerId] ?? []) {
         add(id);
       }
+      return ordered;
     }
     for (const discovered of ctx.getDiscoveredModels(providerId)) {
       add(discovered.id);
@@ -268,35 +295,105 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     return ordered;
   };
 
-  const populateDatalist = (datalist: HTMLDataListElement, providerId: string): void => {
-    const frag = doc.createDocumentFragment();
-    for (const modelId of collectDatalistIds(providerId)) {
-      const opt = doc.createElement('option');
-      opt.value = modelId;
-      frag.appendChild(opt);
+  const isUsable = (pid: string): boolean => isProviderId(pid) && ctx.getUsableProviders().includes(pid);
+
+  // The model field works only once a connected provider is chosen; otherwise it says what to do first.
+  const renderPicker = (row: RoleRow): void => {
+    const pid = row.providerSelect.value;
+    const discovered = isProviderId(pid) ? ctx.getDiscoveredModels(pid) : [];
+    row.picker.setOptions(
+      buildModelOptions({
+        saved: collectModelIds(pid, 'saved'),
+        listed: collectModelIds(pid, 'listed'),
+        recommended: isProviderId(pid) && discovered.length > 0 ? pickDefaultModel(pid, discovered) : null,
+        current: row.picker.currentValue()
+      })
+    );
+    const hint = !isProviderId(pid)
+      ? t('settings.models.chooseProviderFirst')
+      : isUsable(pid)
+        ? ''
+        : t('settings.models.connectToChoose', { provider: PROVIDER_DEFAULTS[pid].displayName });
+    row.picker.setState({ enabled: isUsable(pid), hint, allowCustom: !(isProviderId(pid) && PROVIDER_DEFAULTS[pid].isBuiltIn) });
+  };
+
+  const refreshPickers = (): void => {
+    for (const row of roleRows) {
+      renderPicker(row);
     }
-    datalist.replaceChildren(frag);
   };
 
-  const refreshDatalists = (): void => {
-    populateDatalist(agentRow.datalist, agentRow.providerSelect.value);
-    populateDatalist(summaryRow.datalist, summaryRow.providerSelect.value);
-    populateDatalist(scriptsRow.datalist, scriptsRow.providerSelect.value);
+  // Opening a picker fetches the provider's list once when Settings has none yet (it is cached by the service worker).
+  const requestedLists = new Set<ProviderId>();
+  const loadModels = async (pid: string): Promise<void> => {
+    if (!isProviderId(pid) || !isUsable(pid) || requestedLists.has(pid) || ctx.getDiscoveredModels(pid).length > 0) {
+      return;
+    }
+    requestedLists.add(pid);
+    const rows = roleRows.filter(row => row.providerSelect.value === pid);
+    for (const row of rows) row.picker.setLoading(true);
+    const res = await ctx.sendMessage<ModelCatalogResult>('listModels', { providerId: pid });
+    for (const row of rows) row.picker.setLoading(false);
+    if (res.success && res.data?.models.length) {
+      ctx.notifyModelsDiscovered(pid, res.data.models);
+    }
   };
 
-  const readSelection = (providerSelect: HTMLSelectElement, modelInput: HTMLInputElement): ModelSelection | null => {
-    const pid = providerSelect.value;
+  const readSelection = (row: RoleRow): ModelSelection | null => {
+    const pid = row.providerSelect.value;
     if (!isProviderId(pid)) {
       return null;
     }
-    const modelId = modelInput.value.trim() || pickDefaultModel(pid, ctx.getDiscoveredModels(pid));
+    const modelId = row.picker.currentValue() || pickDefaultModel(pid, ctx.getDiscoveredModels(pid));
     return modelId ? { providerId: pid, modelId } : null;
   };
 
+  const agentSelection = (): ModelSelection | null => readSelection(agentRow);
+  // Folded Summaries copy the agent model (the stored shape keeps a summary); folded Scripts stay null and follow Summaries.
+  const summarySelection = (): ModelSelection =>
+    (summaryRow.same ? agentSelection() : readSelection(summaryRow)) ?? ctx.getConfig().roles.summary;
+  const scriptsSelection = (): ModelSelection | null => (scriptsRow.same ? null : readSelection(scriptsRow));
+
+  const describe = (sel: ModelSelection | null): string =>
+    sel ? `${PROVIDER_DEFAULTS[sel.providerId].displayName} · ${sel.modelId}` : t('settings.models.notChosen');
+
+  const renderSame = (): void => {
+    const agent = agentSelection();
+    const scriptsFollowAgent = summaryRow.same;
+    for (const row of [summaryRow, scriptsRow]) {
+      if (!row.fold) continue;
+      const followsAgent = row === summaryRow || scriptsFollowAgent;
+      const lead = followsAgent ? t('settings.models.sameAsAgent') : t('settings.models.sameAsSummaries');
+      row.fold.same.textContent = row.same ? `${lead} · ${describe(followsAgent ? agent : summarySelection())}` : '';
+      row.fold.same.hidden = !row.same;
+      row.fold.toggle.textContent = row.same
+        ? t('settings.models.chooseOwn')
+        : followsAgent
+          ? t('settings.models.useAgentModel')
+          : t('settings.models.useSummariesModel');
+    }
+  };
+
+  const setSame = (row: RoleRow, same: boolean): void => {
+    if (!row.fold) return;
+    if (!same && row.same) {
+      // Start from the model it was following, so changing one thing is enough.
+      const from = row === summaryRow ? (agentSelection() ?? ctx.getConfig().roles.summary) : summarySelection();
+      fillProviderOptions(row.providerSelect, row.emptyOption, from.providerId);
+      row.modelInput.value = from.modelId;
+      renderNotice(row);
+      renderPicker(row);
+    }
+    row.same = same;
+    row.fields.hidden = same;
+    row.fold.toggle.setAttribute('aria-expanded', String(!same));
+    renderSame();
+  };
+
   const readRolesPatch = (): SyncRolesConfig => {
-    const summarySel = readSelection(summaryRow.providerSelect, summaryRow.modelInput) ?? ctx.getConfig().roles.summary;
-    const agentSel = readSelection(agentRow.providerSelect, agentRow.modelInput);
-    const scriptsSel = scriptsRow.providerSelect.value ? readSelection(scriptsRow.providerSelect, scriptsRow.modelInput) : null;
+    const summarySel = summarySelection();
+    const agentSel = agentSelection();
+    const scriptsSel = scriptsSelection();
 
     const customCopy: Partial<Record<ProviderId, string[]>> = {};
     for (const pid of PROVIDER_IDS) {
@@ -324,7 +421,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
       currentCustomModels = { ...res.data.roles.customModels };
       renderFavorites();
       renderCustomModels();
-      refreshDatalists();
+      refreshPickers();
       ctx.notifyFavoritesChanged();
     }
   };
@@ -423,36 +520,30 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     customList.replaceChildren(frag);
   };
 
-  agentRow.providerSelect.addEventListener('change', () => {
-    const pid = agentRow.providerSelect.value;
-    renderNotice(agentRow);
-    populateDatalist(agentRow.datalist, pid);
-    if (!pid) {
-      agentRow.modelInput.value = '';
-    } else if (isProviderId(pid) && !agentRow.modelInput.value.trim()) {
-      agentRow.modelInput.value = pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '';
-    }
-  });
-
-  summaryRow.providerSelect.addEventListener('change', () => {
-    const pid = summaryRow.providerSelect.value;
-    renderNotice(summaryRow);
-    populateDatalist(summaryRow.datalist, pid);
-    if (isProviderId(pid) && !summaryRow.modelInput.value.trim()) {
-      summaryRow.modelInput.value = pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '';
-    }
-  });
-
-  scriptsRow.providerSelect.addEventListener('change', () => {
-    const pid = scriptsRow.providerSelect.value;
-    renderNotice(scriptsRow);
-    populateDatalist(scriptsRow.datalist, pid);
-    if (!pid) {
-      scriptsRow.modelInput.value = '';
-    } else if (isProviderId(pid) && !scriptsRow.modelInput.value.trim()) {
-      scriptsRow.modelInput.value = pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '';
-    }
-  });
+  for (const row of roleRows) {
+    // A model id belongs to one provider: switching providers starts from the new provider's default.
+    row.providerSelect.addEventListener('change', () => {
+      const pid = row.providerSelect.value;
+      const fillDefault = (): void => {
+        row.modelInput.value = isProviderId(pid) ? (pickDefaultModel(pid, ctx.getDiscoveredModels(pid)) ?? '') : '';
+        renderPicker(row);
+        renderSame();
+      };
+      fillDefault();
+      renderNotice(row);
+      // No list yet (no hand-kept default either): fetch it, then fill in the recommended model.
+      if (!row.modelInput.value) {
+        void (async () => {
+          await loadModels(pid);
+          if (row.providerSelect.value === pid && !row.modelInput.value) fillDefault();
+        })();
+      }
+    });
+    row.fold?.toggle.addEventListener('click', () => {
+      setSame(row, !row.same);
+      (row.same ? row.fold?.toggle : row.providerSelect)?.focus();
+    });
+  }
 
   addCustomBtn.addEventListener('click', () => {
     const pid = customProviderSelect.value;
@@ -481,9 +572,12 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
 
     scriptsRow.providerLabel.textContent = t('settings.models.scriptsProvider');
     scriptsRow.modelLabel.textContent = t('settings.models.scriptsModel');
-    if (scriptsRow.emptyOption) {
-      scriptsRow.emptyOption.textContent = t('settings.models.sameAsSummaries');
+    if (summaryRow.fold && scriptsRow.fold) {
+      summaryRow.fold.title.textContent = t('settings.models.roleSummaries');
+      scriptsRow.fold.title.textContent = t('settings.models.roleScripts');
     }
+    renderSame();
+    refreshPickers();
 
     emptyText.textContent = t('settings.models.noProvider');
     addProviderBtn.textContent = t('settings.models.addProvider');
@@ -519,7 +613,11 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     scriptsRow.modelInput.value = config.roles.scripts?.modelId ?? '';
     refreshProviders();
 
-    refreshDatalists();
+    // Folded ("Same as the agent model") when the stored choice already is the agent's.
+    const follows = rolesFollowingAgent(config.roles);
+    summaryRow.same = scriptsRow.same = false;
+    setSame(summaryRow, follows.summary);
+    setSame(scriptsRow, follows.scripts);
     renderFavorites();
     renderCustomModels();
     for (const field of instructionFields) field.hydrate(config);
@@ -534,7 +632,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     updateLabels,
     readRolesPatch,
     refreshModelLists() {
-      refreshDatalists();
+      refreshPickers();
     },
     refreshProviders,
     syncFavoritesFromConfig() {
@@ -547,7 +645,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
           currentCustomModels[pid] = [...list];
         }
       }
-      refreshDatalists();
+      refreshPickers();
       renderFavorites();
       renderCustomModels();
     }
