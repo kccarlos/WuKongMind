@@ -19,6 +19,5 @@ export const T16: BenchTask = {
     { type: 'field', selector: 'input[name=copy]', equals: 'true' },
     { type: 'finalUrl', includes: '/contact' }
   ],
-  expected: 'fail-until labels-options',
-  notes: 'Finding 7. Fill only, do not submit.'
+  notes: 'Finding 7 (fixed by #314: labels and options in the interactive read). Fill only, do not submit.'
 };
