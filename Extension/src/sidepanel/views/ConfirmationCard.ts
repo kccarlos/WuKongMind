@@ -263,7 +263,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     allowBtnEl = allowBtn;
 
     actions.appendChild(declineBtn);
-    if (request.kind === 'write' && request.taskGrantSite) {
+    if ((request.kind === 'write' || request.kind === 'send_cross_site') && request.taskGrantSite) {
       // A real button: keyboard reachable, named by its text with the site as a registrable domain, never a URL.
       const allowForTaskBtn = doc.createElement('button');
       allowForTaskBtn.type = 'button';

@@ -414,11 +414,13 @@ describe('ConfirmationCard for data sent to another site', () => {
     expect([...card.querySelectorAll('button')].map(b => b.className)).toEqual(['wk-btn wk-btn-danger', 'wk-btn wk-btn-primary']);
   });
 
-  it('never shows the "Allow for this task" button, even if a grant site comes with the request', () => {
+  it('keeps the "Allow for this task" button for the destination, and offers it on no other kind', () => {
     const card = show({ ...request, taskGrantSite: 'collector.test', taskGrantKind: 'request' });
-    expect(card.querySelector('[data-testid="confirm-allow-for-task"]')).toBeNull();
-    expect(card.querySelectorAll('button')).toHaveLength(2);
-    const write = show({ kind: 'write', taskGrantSite: 'collector.test', taskGrantKind: 'request' });
-    expect(write.querySelector('[data-testid="confirm-allow-for-task"]')).not.toBeNull();
+    expect(card.querySelector('[data-testid="confirm-allow-for-task"]')?.textContent).toContain('collector.test');
+    expect(card.querySelectorAll('button')).toHaveLength(3);
+    for (const kind of ['cookie_cross_site', 'cookies_get', 'page_tool', 'notify', 'your_step_password'] as const) {
+      const other = show({ kind, taskGrantSite: 'collector.test', taskGrantKind: 'request' });
+      expect(other.querySelector('[data-testid="confirm-allow-for-task"]')).toBeNull();
+    }
   });
 });

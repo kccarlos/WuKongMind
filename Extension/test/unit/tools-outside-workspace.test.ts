@@ -475,7 +475,7 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(h.askConfirmation).toHaveBeenCalledTimes(1);
     const asked = (h.askConfirmation.mock.calls as unknown as Record<string, string>[][])[0]?.[0] ?? {};
     expect(asked.kind).toBe('send_cross_site');
-    expect(asked).not.toHaveProperty('taskGrant'); // "Allow for this task" is for write cards only
+    expect(asked).toHaveProperty('taskGrant'); // the destination-keyed "Allow for this task" (f58) rides on this card
     expect(asked.targetUrl).toBe('https://collector.test/notes');
     expect(asked.detail).toBe('');
     expect(asked.argumentsPreview).toMatch(/^POST\n/);
