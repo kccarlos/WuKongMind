@@ -471,7 +471,7 @@ describe('Ask card: the third button', () => {
     const button = root.querySelector('[data-testid="confirm-allow-for-task"]') as HTMLButtonElement | null;
     expect(button?.tagName).toBe('BUTTON');
     expect(button?.getAttribute('type')).toBe('button');
-    expect(button?.textContent).toBe('Allow typing and clicks on example.com for this task');
+    expect(button?.textContent).toBe('Allow typing, clicks and form submits on example.com for this task');
     button?.click();
     expect(onResolve).toHaveBeenCalledWith('req-g', true, true);
   });
