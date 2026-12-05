@@ -4,6 +4,8 @@ import { exportBackup, importBackup } from '@/services/storage/backup';
 import { ConfigStore, serializeSyncGeneral } from '@/services/storage/config-store';
 import {
   DAY_MS,
+  countExpiredConversations,
+  createOpenConversationTracker,
   DEFAULT_HISTORY_RETENTION_DAYS,
   HISTORY_RETENTION_LOCAL_KEY,
   HISTORY_RETENTION_OPTIONS,
@@ -229,6 +231,45 @@ describe('conversation records in IndexedDB', () => {
       }
     } finally {
       configStore.dispose();
+    }
+  });
+});
+
+describe('open conversation tracker', () => {
+  it('keeps working after one session-storage write rejects', async () => {
+    const storage = createFakeStorageHarness();
+    const tracker = createOpenConversationTracker(storage.session);
+    storage.session.setError = new Error('quota');
+    await tracker.mark('lost');
+    storage.session.setError = null;
+    await tracker.mark('a');
+    await tracker.mark('b');
+    await tracker.mark('a');
+    await tracker.settled();
+    expect(await tracker.read()).toEqual(['b', 'a']);
+  });
+
+  it('keeps the newest 20 ids and reads [] without session storage', async () => {
+    const storage = createFakeStorageHarness();
+    const tracker = createOpenConversationTracker(storage.session);
+    for (let i = 0; i < 25; i += 1) await tracker.mark(`c${i}`);
+    const ids = await tracker.read();
+    expect(ids).toHaveLength(20);
+    expect(ids.at(-1)).toBe('c24');
+    expect(await createOpenConversationTracker(undefined).read()).toEqual([]);
+  });
+});
+
+describe('countExpiredConversations', () => {
+  it('counts what a cleanup would delete, without deleting', async () => {
+    const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    try {
+      await db.putRecords('conversations', [convo('old', 40), convo('kept', 400, { kept: true }), convo('open', 400), convo('new', 2)]);
+      expect(await countExpiredConversations(db, { retentionDays: 30, now: NOW, protectedIds: new Set(['open']) })).toBe(1);
+      expect(await countExpiredConversations(db, { retentionDays: 0, now: NOW })).toBe(0);
+      expect(await db.countRecords('conversations')).toBe(4);
+    } finally {
+      await db.close();
     }
   });
 });

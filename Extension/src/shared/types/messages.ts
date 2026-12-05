@@ -51,6 +51,7 @@ export type MessageAction =
   | 'setConversationKept'
   | 'markConversationOpen'
   | 'getHistoryRetention'
+  | 'previewHistoryRetention'
   | 'setHistoryRetention'
   | 'listSavedAnswers'
   | 'deleteSavedAnswer'

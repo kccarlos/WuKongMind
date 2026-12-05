@@ -11,7 +11,12 @@ import type { BuildTaskExportOptions, TaskExportAppInfo, TaskExportArtifact, Tas
 import { buildTaskExport, TaskExportError } from '@/services/export/task-export';
 import type { SiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
-import { pruneConversations, putConversationKeepingFlag, setConversationKept } from '@/services/storage/conversation-retention';
+import {
+  countExpiredConversations,
+  pruneConversations,
+  putConversationKeepingFlag,
+  setConversationKept
+} from '@/services/storage/conversation-retention';
 import { getDefaultDatabase, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
@@ -2410,13 +2415,23 @@ export class TaskService {
   /** History retention: drops old conversations, never kept ones, `openIds`, or those with work queued or running. */
   async pruneConversations(retentionDays: number, openIds: readonly string[] = []): Promise<string[]> {
     await this.initialize();
+    return pruneConversations(this.db, { retentionDays, now: this.now(), protectedIds: this.protectedConversationIds(openIds) });
+  }
+
+  /** How many conversations `pruneConversations` would delete now. */
+  async countExpiredConversations(retentionDays: number, openIds: readonly string[] = []): Promise<number> {
+    await this.initialize();
+    return countExpiredConversations(this.db, { retentionDays, now: this.now(), protectedIds: this.protectedConversationIds(openIds) });
+  }
+
+  private protectedConversationIds(openIds: readonly string[]): Set<string> {
     const protectedIds = new Set(openIds);
     for (const task of this.queue.listAll()) {
       if (task.conversationId && !isTerminalStatus(task.status)) {
         protectedIds.add(task.conversationId);
       }
     }
-    return pruneConversations(this.db, { retentionDays, now: this.now(), protectedIds });
+    return protectedIds;
   }
 
   async listSavedAnswers(limit = MAX_SAVED_ANSWERS): Promise<SavedAnswerRecord[]> {

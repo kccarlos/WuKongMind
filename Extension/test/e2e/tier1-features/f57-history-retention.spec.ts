@@ -48,7 +48,7 @@ async function fireCleanupAlarm(harness: ExtensionHarness): Promise<void> {
 }
 
 test.describe('F57 — History retention', () => {
-  test('T1-F57-01: with default settings (Forever) the alarm deletes nothing; choosing 30 days does', async () => {
+  test('T1-F57-01: with default settings (Forever) the alarm deletes nothing; a shorter limit asks with the count, Cancel keeps Forever, confirming deletes', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -61,12 +61,26 @@ test.describe('F57 — History retention', () => {
       await sp.waitForTimeout(4_000);
       expect(await conversationIds(sp)).toEqual(['c-old']);
 
-      // The user picks 30 days in Settings; the next cleanup deletes it.
+      // The user picks 30 days in Settings: it asks first, with the count. Cancel puts Forever back and deletes nothing.
       const settings = await harness.openSettings({ section: 'sync-export' });
       const select = settings.getByLabel('Keep conversations');
       await expect(select).toHaveValue('0');
       await expect(settings.locator('#wk-history-retention-hint')).toHaveText(/kept forever unless you choose a limit/);
+      const confirm = settings.getByTestId('history-retention-confirm');
       await select.selectOption('30');
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toContainText('This will delete 1 conversation older than 30 days now. Kept conversations stay.');
+      await expect(settings.getByRole('button', { name: 'Delete now' })).toBeFocused();
+      await settings.getByRole('button', { name: 'Cancel' }).click();
+      await expect(confirm).toBeHidden();
+      await expect(select).toHaveValue('0');
+      expect(await conversationIds(sp)).toEqual(['c-old']);
+
+      // Confirming saves the limit on this device and deletes at once.
+      await select.selectOption('30');
+      await settings.getByRole('button', { name: 'Delete now' }).click();
+      await expect(confirm).toBeHidden();
+      await expect.poll(() => conversationIds(sp), { timeout: 15_000 }).toEqual([]);
       await expect
         .poll(async () => {
           const sw = await harness.getServiceWorker();
@@ -80,6 +94,9 @@ test.describe('F57 — History retention', () => {
           });
         })
         .toBe(30);
+
+      // With the limit on, the daily alarm cleans up what ages past it; no prompt there.
+      await putIdbRecord(sp, 'conversations', oldConversation('c-old-2'));
       await fireCleanupAlarm(harness);
       await expect.poll(() => conversationIds(sp), { timeout: 15_000 }).toEqual([]);
       assertNoHarnessErrors(harness);
