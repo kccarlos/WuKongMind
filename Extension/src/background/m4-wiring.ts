@@ -30,6 +30,8 @@ export interface M4WiringDeps {
   readonly broadcast?: (event: BroadcastEvent) => Promise<void>;
   readonly recordAudit?: (entry: AuditLogEntry) => Promise<void>;
   readonly collectKnownSecrets?: () => readonly string[];
+  /** Known secrets once the background's load settles; throws when they cannot be read. */
+  readonly waitForKnownSecrets?: () => Promise<readonly string[]>;
   readonly collectKnownCookies?: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
   readonly captureSnapshot?: (tabId: number) => Promise<PageStateSnapshot | null>;
   readonly getRepairTarget?: ScriptToolsDeps['getRepairTarget'];
@@ -194,6 +196,7 @@ export function registerM4Extensions(deps: M4WiringDeps): M4ExtensionsHandle {
       ...(deps.broadcast ? { broadcast: deps.broadcast } : {}),
       recordAudit,
       collectKnownSecrets,
+      ...(deps.waitForKnownSecrets ? { waitForKnownSecrets: deps.waitForKnownSecrets } : {}),
       ...(deps.captureSnapshot ? { captureSnapshot: deps.captureSnapshot } : {}),
       now,
       onVerifyLearnedScript: async (candidate, tabId) => {
@@ -217,6 +220,7 @@ export function registerM4Extensions(deps: M4WiringDeps): M4ExtensionsHandle {
       ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
       recordAudit,
       collectKnownSecrets,
+      ...(deps.waitForKnownSecrets ? { waitForKnownSecrets: deps.waitForKnownSecrets } : {}),
       ...(deps.collectKnownCookies ? { collectKnownCookies: deps.collectKnownCookies } : {}),
       now
     });

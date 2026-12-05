@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { composeUserTurnMessage, runAgentLoop, scrubWireExchangeForPersistence } from '@/background/agent-loop';
-import { type BackgroundChromeLike, initBackground } from '@/background/background';
+import { type BackgroundChromeLike, type BackgroundDeps, initBackground } from '@/background/background';
 import { SCRIPT_UPDATE_CHECK_ALARM } from '@/background/script-manager';
 import { RUN_JS_RPC_TYPE } from '@/background/tools';
 import { ALL_VOICE_TOOL_NAMES, SHARED_VOICE_TOOL_NAMES, VOICE_ONLY_TOOL_NAMES } from '@/background/voice-bridge';
@@ -3947,5 +3947,123 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
         expect(surface).not.toContain(needle);
       }
     }
+  });
+});
+
+// A cold wake runs the event that loaded the background core before the wake's secrets load resolves. Redaction on
+// message and user-script paths must wait for it, and must fail closed when the saved secrets cannot be read.
+describe('known secrets are ready before cold-wake redaction', () => {
+  type Secrets = Awaited<ReturnType<NonNullable<BackgroundDeps['loadSecrets']>>>;
+  const SECRET = 'custom-cold-wake-secret-4242';
+  // A provider entry with an API key, as the secrets storage holds it.
+  const STORED = { gemini: { apiKey: SECRET } } as Secrets;
+  const SENDER = { tab: { id: 10 }, url: 'https://forum.custom.example/topic/101', frameId: 0 } as chrome.runtime.MessageSender;
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  // Saves a script whose source holds the secret with a warm background, then returns a cold one on the same IDB.
+  async function coldWake(loadSecrets: () => Promise<Secrets>, fetchImpl?: typeof fetch) {
+    const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    const warm = initBackground({ chrome: createWiredFakeChrome().fakeChrome, db, loadSecrets: async () => ({}) });
+    const saved = await warm.m4.scriptManager.saveScript({
+      name: 'Cold wake probe',
+      matchRules: ['https://forum.custom.example/*'],
+      grants: ['GM_xmlhttpRequest'],
+      js: `const key = "${SECRET}";`,
+      enabled: true,
+      source: { kind: 'agent', userPrompt: 'Cold wake probe' }
+    });
+    warm.dispose();
+    const rpcNonce = ((await db.getRecord('scripts', saved.id)) as { rpcNonce?: string } | undefined)?.rpcNonce ?? '';
+    const controller = initBackground({ chrome: createWiredFakeChrome().fakeChrome, db, loadSecrets, ...(fetchImpl ? { fetchImpl } : {}) });
+    cleanups.push(async () => {
+      controller.dispose();
+      await db.close();
+    });
+    const gmXhr = () =>
+      new Promise<Record<string, unknown>>(resolve => {
+        const handled = controller.handleUserScriptMessage(
+          {
+            type: GM_RPC_MESSAGE_TYPE,
+            scriptId: saved.id,
+            worldId: saved.worldId,
+            nonce: rpcNonce,
+            method: 'GM_xmlhttpRequest',
+            args: [{ method: 'GET', url: 'https://forum.custom.example/api/data' }]
+          },
+          SENDER,
+          resp => resolve(resp as Record<string, unknown>)
+        );
+        expect(handled).toBe(true);
+      });
+    return { controller, saved, gmXhr };
+  }
+
+  function slowSecrets(delayMs = 50) {
+    return vi.fn(() => new Promise<Secrets>(resolve => setTimeout(() => resolve(STORED), delayMs)));
+  }
+
+  const leakingFetch = (() =>
+    vi.fn(async () => {
+      throw new Error(`network error with ${SECRET}`);
+    })) as () => typeof fetch;
+
+  it('redacts the first router response of a cold wake (buildScriptRepairContext)', async () => {
+    const { controller, saved } = await coldWake(slowSecrets());
+    const response = await invokeRoute(controller.router, { action: 'buildScriptRepairContext', payload: { scriptId: saved.id } });
+    expect(response.success).toBe(true);
+    expect(JSON.stringify(response)).toContain('Cold wake probe');
+    expect(JSON.stringify(response)).not.toContain(SECRET);
+  });
+
+  it('redacts the first GM_* user-script response of a cold wake', async () => {
+    const { gmXhr } = await coldWake(slowSecrets(), leakingFetch());
+    const response = await gmXhr();
+    expect(response.ok).toBe(false);
+    expect(String(response.error)).toContain('network error');
+    expect(JSON.stringify(response)).not.toContain(SECRET);
+  });
+
+  it('retries a failed secrets load once before redacting', async () => {
+    const loadSecrets = vi.fn<() => Promise<Secrets>>().mockRejectedValueOnce(new Error('storage busy')).mockResolvedValue(STORED);
+    const { controller, saved } = await coldWake(loadSecrets);
+    const response = await invokeRoute(controller.router, { action: 'buildScriptRepairContext', payload: { scriptId: saved.id } });
+    expect(response.success).toBe(true);
+    expect(JSON.stringify(response)).not.toContain(SECRET);
+    expect(loadSecrets).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails closed when the saved secrets cannot be read', async () => {
+    const loadSecrets = vi.fn(async (): Promise<Secrets> => {
+      throw new Error('storage unavailable');
+    });
+    const { controller, saved, gmXhr } = await coldWake(loadSecrets, leakingFetch());
+    const repair = await invokeRoute(controller.router, { action: 'buildScriptRepairContext', payload: { scriptId: saved.id } });
+    expect(repair.success).toBe(false);
+    if (!repair.success) {
+      expect(repair.code).toBe('SECRETS_UNAVAILABLE');
+    }
+    expect(JSON.stringify(repair)).not.toContain(SECRET);
+
+    const xhr = await gmXhr();
+    expect(xhr.ok).toBe(false);
+    expect(String(xhr.error)).toMatch(/withheld/i);
+    expect(JSON.stringify(xhr)).not.toContain(SECRET);
+  });
+
+  it('waits for the reload a secrets storage change starts', async () => {
+    let stored: Secrets = {};
+    const loadSecrets = vi.fn(() => new Promise<Secrets>(resolve => setTimeout(() => resolve(stored), 20)));
+    const { controller, saved } = await coldWake(loadSecrets);
+    await invokeRoute(controller.router, { action: 'buildScriptRepairContext', payload: { scriptId: saved.id } });
+    stored = STORED;
+    void controller.handleStorageChanged({ wk_local_secrets: { newValue: stored } }, 'local');
+    const response = await invokeRoute(controller.router, { action: 'buildScriptRepairContext', payload: { scriptId: saved.id } });
+    expect(JSON.stringify(response)).not.toContain(SECRET);
   });
 });

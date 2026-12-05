@@ -199,6 +199,8 @@ export interface ScriptManagerDependencies {
   readonly broadcast?: (event: BroadcastEvent) => Promise<void> | void;
   readonly recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
   readonly collectKnownSecrets?: () => readonly string[];
+  /** Known secrets once the background's load settles; throws when they cannot be read (fail closed). */
+  readonly waitForKnownSecrets?: () => Promise<readonly string[]>;
   readonly captureSnapshot?: (tabId: number) => Promise<PageStateSnapshot | null>;
   readonly now?: () => number;
   readonly aiLimits?: Partial<GmAiLimits>;
@@ -752,6 +754,7 @@ export class ScriptManager {
   private readonly broadcastFn?: (event: BroadcastEvent) => Promise<void> | void;
   private readonly recordAuditFn?: (entry: AuditLogEntry) => Promise<void> | void;
   private readonly collectKnownSecretsFn?: () => readonly string[];
+  private readonly waitForKnownSecretsFn?: () => Promise<readonly string[]>;
   private readonly captureSnapshotFn?: (tabId: number) => Promise<PageStateSnapshot | null>;
   private readonly now: () => number;
   private readonly aiLimits: GmAiLimits;
@@ -825,6 +828,7 @@ export class ScriptManager {
     this.broadcastFn = deps.broadcast;
     this.recordAuditFn = deps.recordAudit;
     this.collectKnownSecretsFn = deps.collectKnownSecrets;
+    this.waitForKnownSecretsFn = deps.waitForKnownSecrets;
     this.captureSnapshotFn = deps.captureSnapshot;
     this.now = deps.now ?? (() => Date.now());
     this.aiLimits = { ...DEFAULT_GM_AI_LIMITS, ...(deps.aiLimits ?? {}) };
@@ -902,6 +906,20 @@ export class ScriptManager {
       return this.collectKnownSecretsFn?.() ?? [];
     } catch {
       return [];
+    }
+  }
+
+  /** Known secrets for async redaction: waits for the background's load; throws when it cannot finish. */
+  private async readyKnownSecrets(): Promise<readonly string[]> {
+    return this.waitForKnownSecretsFn ? await this.waitForKnownSecretsFn() : this.getKnownSecrets();
+  }
+
+  /** Redacts an error for a user script, or withholds it when the known secrets cannot be read. */
+  private async redactErrorText(raw: string): Promise<string> {
+    try {
+      return redactSecrets(raw, await this.readyKnownSecrets(), { scrubPatterns: true });
+    } catch {
+      return 'Error withheld: saved secrets could not be read.';
     }
   }
 
@@ -2300,7 +2318,7 @@ ${freshBundle}
       sendResponse({ ok: true, value });
     } catch (err: unknown) {
       if (err instanceof GMAiError) {
-        const safeError = redactSecrets(err.message, this.getKnownSecrets(), { scrubPatterns: true }) || 'AI service error';
+        const safeError = (await this.redactErrorText(err.message)) || 'AI service error';
         if (verification) {
           verification.serviceFailures.push(safeError);
         } else if (authenticated && !authenticated.isVerification) {
@@ -2333,7 +2351,7 @@ ${freshBundle}
           : rawMsg.includes('is not in @connect') || rawMsg.includes('needs @grant') || rawMsg.includes('limit')
             ? 'api'
             : 'script';
-      const safeError = redactSecrets(rawMsg, this.getKnownSecrets(), { scrubPatterns: true });
+      const safeError = await this.redactErrorText(rawMsg);
       sendResponse({ ok: false, error: safeError, errorKind: errKind });
     } finally {
       if (verification) {
@@ -2460,7 +2478,7 @@ ${freshBundle}
       sendResponse({ ok: true });
     } catch (err: unknown) {
       const rawMsg = err instanceof Error ? err.message : String(err);
-      const safeError = redactSecrets(rawMsg, this.getKnownSecrets(), { scrubPatterns: true });
+      const safeError = await this.redactErrorText(rawMsg);
       sendResponse({ ok: false, error: safeError });
     }
   }
@@ -2821,6 +2839,7 @@ ${freshBundle}
   }
 
   async executeGmXmlHttpRequest(record: UserScriptRecord, req: GmXhrRequest, pageUrl: string): Promise<GmXhrResponse> {
+    const secrets = await this.readyKnownSecrets();
     const startedAt = this.now();
     const slot = this.acquireXhrRateSlot(record.id);
     if (!slot.ok) {
@@ -2878,7 +2897,7 @@ ${freshBundle}
             isError: true,
             summary: initialCheck.reason,
             time: new Date(this.now()),
-            secrets: this.getKnownSecrets()
+            secrets
           })
         );
         const err = new Error(initialCheck.reason ?? 'Blocked by @connect policy.');
@@ -2968,7 +2987,7 @@ ${freshBundle}
               isError: response.status >= 400,
               summary: `${response.status} ${response.statusText}`.trim(),
               time: new Date(this.now()),
-              secrets: this.getKnownSecrets()
+              secrets
             })
           );
 
@@ -3172,7 +3191,7 @@ ${freshBundle}
             isError: true,
             summary: msg,
             time: new Date(this.now()),
-            secrets: this.getKnownSecrets()
+            secrets
           })
         );
         throw err;
@@ -4091,7 +4110,7 @@ ${freshBundle}
       throw new Error(`Script "${scriptId}" not found.`);
     }
 
-    const secrets = this.getKnownSecrets();
+    const secrets = await this.readyKnownSecrets();
     const wrap = (label: string, text: string): string => {
       return `${label}:\n${wrapUntrustedWebContent('script_repair', text, { secrets, scrubPatterns: true })}`;
     };
@@ -5049,7 +5068,7 @@ ${freshBundle}
           question: `${request.mode} userscript "${request.name}"`,
           answer: decision.approved ? (decision.turnOn === false ? 'approved_off' : 'approved') : 'declined',
           time: new Date(this.now()),
-          secrets: this.getKnownSecrets()
+          secrets: await this.readyKnownSecrets()
         })
       );
 
