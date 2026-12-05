@@ -40,10 +40,9 @@ const oldConversation = (id: string, question: string, answer: string, kept: boo
   ...(kept ? { kept: true } : {})
 });
 
-/** This device's History cleanup limit (local storage, not synced). */
-async function setRetention(harness: ExtensionHarness, days: number): Promise<void> {
-  const sw = await harness.getServiceWorker();
-  await sw.evaluate(value => chrome.storage.local.set({ wk_local_history_retention: value }), days);
+/** Sets this device's History cleanup limit through the route Settings uses (it also registers the daily alarm). */
+async function setRetention(page: Page, days: number): Promise<void> {
+  await page.evaluate(value => chrome.runtime.sendMessage({ action: 'setHistoryRetention', payload: { days: value } }), days);
 }
 
 const conversations = (sp: Page): Promise<StoredConversation[]> => readIdbStore<StoredConversation>(sp, 'conversations');
@@ -92,9 +91,9 @@ test.describe('F53 — Keep a conversation from History cleanup', () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
-      await setRetention(harness, 30);
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
+      await setRetention(sp, 30);
 
       suite.ai.enqueueTurn({ textChunks: ['The open answer.'] });
       await askAndWaitForDone(sp, 'An open question');
@@ -187,7 +186,7 @@ test.describe('F53 — Keep a conversation from History cleanup', () => {
       const tab = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId);
       await putIdbRecord(sp, 'conversations', oldConversation('c-kept', 'Kept question', 'Kept answer', true));
-      await setRetention(harness, 30);
+      await setRetention(sp, 30);
 
       await sidepanelLocators(sp).historyBtn.click();
       await sp.getByTestId('activity-tab-tasks').click();
