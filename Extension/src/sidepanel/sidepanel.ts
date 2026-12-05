@@ -1113,9 +1113,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
   // ConfirmationCard
   const confirmationCard = mountConfirmationCard(confirmationCardEl, {
-    onResolve: async (requestId, allow) => {
+    onResolve: async (requestId, allow, forTask) => {
       hasPendingGate = false;
-      await sendSidePanelMessage('resolveConfirmation', { requestId, allow }, chromeApi);
+      await sendSidePanelMessage('resolveConfirmation', { requestId, allow, forTask }, chromeApi);
       syncRingAndComposer();
     }
   });
