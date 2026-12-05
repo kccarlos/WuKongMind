@@ -802,5 +802,7 @@ export const zhTW = {
   'error.invalidBackup': '備份檔案無效或不受支援。',
   'error.backupTooLarge': '備份資料超過 Chrome 同步儲存大小限制。',
   'error.networkFailed': '請求無法連線至 {host}。',
-  'error.unknown': '發生了一些問題。'
+  'error.unknown': '發生了一些問題。',
+  'agent.outputLimit.answer': '這個回答達到了模型的輸出上限，已被截斷。',
+  'agent.outputLimit.toolCall': '模型的回覆連續兩次達到輸出上限，未完成的步驟沒有執行。請縮小要求範圍，或改用其他模型。'
 } as const satisfies Record<string, string>;

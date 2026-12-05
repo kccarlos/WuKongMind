@@ -4,6 +4,8 @@
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { ConsentGate, type ConsentPromptHandler } from '@/services/ai/consent-gate';
+import { agentMaxOutputTokens } from '@/services/ai/model-catalog';
+import { scrubThinkingFromWireBody } from '@/services/ai/wire';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
 import type { TaskExportTraceInput, TaskExportTurn, TaskExportTurnResponse } from '@/services/export/task-export';
 import { wireExchangeToExportRaw } from '@/services/export/task-export';
@@ -59,8 +61,10 @@ import type {
   ToolNote,
   ToolResult
 } from '@/shared/types';
+import { isOutputLimitStop, isThinkingPart, withoutThinking } from '@/shared/types';
 import { OfferedContent } from './offered-content';
 import { extractUrls, parseNextSteps, SUGGEST_NEXT_TOOL_DEFINITION, SUGGEST_NEXT_TOOL_NAME } from './suggest-next';
+import { t } from '@/shared/locales/i18n';
 import { type TaskContentSource, TaskContentSources } from './task-content-sources';
 import {
   ASK_USER_STEP_TOOL,
@@ -79,7 +83,6 @@ export const AGENT_LOOP_LIMITS = Object.freeze({
   defaultMaxSteps: 30,
   minMaxSteps: 1,
   maxMaxSteps: 200,
-  maxTokensPerTurn: 4_096,
   // Old file reads and screenshots are pruned in batches (see pruneAgentHistory): up to `high` stay whole; past it the
   // oldest are dropped until `low` remain, and from then on between `low` and `high` stay whole until the next batch. The
   // cached history prefix is rewritten once per batch, not per result.
@@ -96,6 +99,13 @@ export const AGENT_LOOP_LIMITS = Object.freeze({
 } as const);
 
 export const CONTINUE_AFTER_STEP_LIMIT_PROMPT = 'Continue from where you stopped and finish the task.';
+
+// Sent once when a reply hits the output token limit: its tool calls did not run (the last one's input is incomplete).
+// Stands in for a cut-off reply with no text (only thinking, or nothing complete), so turns still alternate.
+export const OUTPUT_LIMIT_PLACEHOLDER = '[Reply cut off at the output limit.]';
+
+export const OUTPUT_LIMIT_CONTINUE_PROMPT =
+  'Your last reply was cut off at the output limit, so none of its tool calls ran. Continue the task in shorter steps: keep each reply and each tool input small, and split large inputs across several calls.';
 
 // Matches Markdown links `[title](https://...)` allowing up to one level of nested brackets inside `title`.
 const MARKDOWN_CITATION_PATTERN = /\[((?:[^[\]\n]|\[[^[\]\n]*\])+)\]\((https?:\/\/[^)\s]+)\)/g;
@@ -665,12 +675,22 @@ export function pruneAgentHistory(
     }
   }
 
+  // A thinking block is bound to the history it was made after. It is replayed only while the pruning before it is what
+  // it was then (the count pruned below its message only grows), so a batch drops it once, together with the rewrite.
+  const prunedBelow = (locs: ToolResultLoc[], pruned: number, marks: PruneWaterMarks, mIdx: number): boolean => {
+    const before = locs.filter(loc => loc.msgIdx < mIdx).length;
+    return Math.min(pruned, before) !== prunedCount(before, marks);
+  };
+  const thinkingStale = (mIdx: number): boolean =>
+    prunedBelow(fileReadLocs, fileReadsToPrune, keptFileReads, mIdx) || prunedBelow(imageLocs, imagesToPrune, keptImageResults, mIdx);
+
   // Build non-mutating copy.
   return messages.map((msg, mIdx) => {
     if (typeof msg.content === 'string') {
       return { role: msg.role, content: msg.content };
     }
-    const clonedParts: AIContentPart[] = msg.content.map((part, pIdx) => {
+    const parts = msg.content.some(isThinkingPart) && thinkingStale(mIdx) ? msg.content.filter(p => !isThinkingPart(p)) : msg.content;
+    const clonedParts: AIContentPart[] = parts.map((part, pIdx) => {
       if (part.type !== 'tool_result') {
         return { ...part };
       }
@@ -812,10 +832,19 @@ function withheldArguments(name: string, args: Record<string, unknown>): Record<
   return { ...args, [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' };
 }
 
+/**
+ * Messages in their saved form. Thinking is dropped unless `keepThinking` (the live history of a run, which replays it to
+ * Anthropic unchanged): a saved conversation, checkpoint or export holds no reasoning, and a follow-up turn replays none,
+ * which the API accepts; replaying it after the system prompt, tools or model changed would be refused.
+ * With `keepThinking`, a live run replays the model's own signed thinking unscrubbed, so it may mention a value the
+ * history shows as withheld; it never leaves the run (stripped on every save) and cannot be scrubbed without breaking
+ * its signature.
+ */
 export function redactMessagesForPersistence(
   messages: readonly AIMessage[],
   secrets: readonly string[],
-  cookies: readonly KnownCookie[]
+  cookies: readonly KnownCookie[],
+  { keepThinking = false }: { keepThinking?: boolean } = {}
 ): AIMessage[] {
   const scrubString = (text: string): string => {
     let out = redactSecrets(text, secrets, { scrubPatterns: true });
@@ -825,7 +854,7 @@ export function redactMessagesForPersistence(
     return out;
   };
 
-  return messages.map(msg => {
+  return (keepThinking ? messages : withoutThinking(messages)).map(msg => {
     if (typeof msg.content === 'string') {
       return { role: msg.role, content: scrubString(msg.content) };
     }
@@ -880,10 +909,32 @@ export function scrubWireExchangeForPersistence(
     ...exchange,
     url: typeof exchange.url === 'string' ? scrubString(redactUrlQuerySecrets(exchange.url, secrets, cookies)) : exchange.url,
     ...(exchange.requestHeaders ? { requestHeaders: scrubHeaders(exchange.requestHeaders) } : {}),
-    requestBody: typeof exchange.requestBody === 'string' ? scrubString(exchange.requestBody) : exchange.requestBody,
+    requestBody:
+      typeof exchange.requestBody === 'string' ? scrubString(scrubThinkingFromWireBody(exchange.requestBody)) : exchange.requestBody,
     ...(exchange.responseHeaders ? { responseHeaders: scrubHeaders(exchange.responseHeaders) } : {}),
-    responseBody: typeof exchange.responseBody === 'string' ? scrubString(exchange.responseBody) : exchange.responseBody
+    responseBody:
+      typeof exchange.responseBody === 'string' ? scrubString(scrubThinkingFromWireBody(exchange.responseBody)) : exchange.responseBody
   };
+}
+
+function toolCallPart(call: ToolCall): AIContentPart {
+  return {
+    type: 'tool_call',
+    id: call.id,
+    name: call.name,
+    arguments: call.arguments,
+    ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: call.rawArgumentsJson } : {}),
+    ...(call.thoughtSignature !== undefined ? { thoughtSignature: call.thoughtSignature } : {})
+  };
+}
+
+function appendText(reply: Array<AIContentPart | ToolCall>, text: string): void {
+  const last = reply.at(-1);
+  if (last && 'type' in last && last.type === 'text') {
+    last.text += text;
+  } else {
+    reply.push({ type: 'text', text });
+  }
 }
 
 function addUsage(target: AgentTokenUsage, delta?: AgentTokenUsage): void {
@@ -1494,7 +1545,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   // secrets and cookie values scrubbed), so later requests resend the bytes the prompt cache holds and a follow-up turn
   // over the persisted history matches them too. Cookie values stay only when the user chose to share them with the model.
   const persistedForm = (message: AIMessage, cookies: readonly KnownCookie[]): AIMessage =>
-    redactMessagesForPersistence([message], secrets, cookies)[0] ?? message;
+    redactMessagesForPersistence([message], secrets, cookies, { keepThinking: true })[0] ?? message;
   const modelReadCookies = () => (options.limits.agentShareCookieValues ? [] : mergeKnownCookies(auditPageCookies, observedCookies));
   const safePageUrl = options.pageContext.url ? redactUrlQuerySecrets(options.pageContext.url, secrets, auditPageCookies) : '';
 
@@ -1748,6 +1799,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
 
   let lastSeenUrl = options.pageContext.url;
   let lastStepOutput: string | undefined;
+  let lastTurnCutOff = false;
+  const uiLocale = options.config.general.locale === 'auto' ? undefined : options.config.general.locale;
   try {
     if (resumeAborted) {
       finalStatus = 'stopped';
@@ -1770,7 +1823,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         systemPrompt,
         messages: prunedMessages,
         tools: toolDeclarations,
-        maxTokens: AGENT_LOOP_LIMITS.maxTokensPerTurn,
+        maxTokens: agentMaxOutputTokens(options.providerId, options.modelId),
         signal: options.signal,
         recordWire: options.limits.developerMode,
         taskId: options.taskId
@@ -1778,6 +1831,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
 
       let turnText = '';
       const turnToolCalls: ToolCall[] = [];
+      // Thinking, text and tool calls in the order they came, kept as one reply when it has thinking (replayed in place).
+      const turnInOrder: Array<AIContentPart | ToolCall> = [];
       let turnStopReason: string | undefined;
       let turnUsage: AgentTokenUsage | undefined;
       let turnWire: AIWireExchange | undefined;
@@ -1797,12 +1852,17 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         switch (event.type) {
           case 'text_delta':
             turnText += event.text;
+            appendText(turnInOrder, event.text);
             if (options.onTextDelta) {
               await options.onTextDelta(event.text, stepCount);
             }
             break;
           case 'tool_call':
             turnToolCalls.push(event.call);
+            turnInOrder.push(event.call);
+            break;
+          case 'thinking':
+            turnInOrder.push(event.part);
             break;
           case 'usage':
             turnUsage = event.usage;
@@ -1842,20 +1902,15 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         break;
       }
 
+      // A reply cut off at the output limit runs none of its tool calls: the last one's input is incomplete.
+      const cutOff = isOutputLimitStop(turnStopReason);
+      const cutCalls = cutOff ? turnToolCalls.splice(0) : [];
       // Append assistant message to conversation history.
-      const assistantParts: AIContentPart[] = [];
-      if (turnText) {
-        assistantParts.push({ type: 'text', text: turnText });
-      }
-      for (const call of turnToolCalls) {
-        assistantParts.push({
-          type: 'tool_call',
-          id: call.id,
-          name: call.name,
-          arguments: call.arguments,
-          ...(call.rawArgumentsJson !== undefined ? { rawArgumentsJson: call.rawArgumentsJson } : {}),
-          ...(call.thoughtSignature !== undefined ? { thoughtSignature: call.thoughtSignature } : {})
-        });
+      const assistantParts: AIContentPart[] = turnInOrder.some(p => 'type' in p && isThinkingPart(p))
+        ? turnInOrder.flatMap(p => ('type' in p ? [p] : cutOff ? [] : [toolCallPart(p)]))
+        : [...(turnText ? [{ type: 'text' as const, text: turnText }] : []), ...turnToolCalls.map(toolCallPart)];
+      if (cutOff && !turnText.trim()) {
+        assistantParts.push({ type: 'text', text: OUTPUT_LIMIT_PLACEHOLDER });
       }
       if (assistantParts.length > 0) {
         messages.push(
@@ -1917,6 +1972,19 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       };
       traceTurns.push(exportTurn);
 
+      // Cut off with unrun tool calls or nothing to show: ask once for shorter steps; cut off again in a row, stop.
+      if (cutOff && (cutCalls.length > 0 || !turnText.trim())) {
+        if (lastTurnCutOff) {
+          finalStatus = 'failed';
+          finalError = t('agent.outputLimit.toolCall', undefined, uiLocale);
+          break;
+        }
+        lastTurnCutOff = true;
+        messages.push(persistedForm({ role: 'user', content: OUTPUT_LIMIT_CONTINUE_PROMPT }, modelReadCookies()));
+        continue;
+      }
+      lastTurnCutOff = false;
+
       // No tool calls (or only suggest_next next to the answer text) -> final plain-text answer!
       if (turnToolCalls.length === 0 || (turnText && turnToolCalls.every(call => call.name === SUGGEST_NEXT_TOOL_NAME))) {
         for (const call of turnToolCalls) {
@@ -1925,7 +1993,8 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         if (turnToolCalls.length > 0) {
           messages[messages.length - 1] = persistedForm({ role: 'assistant', content: turnText }, modelReadCookies());
         }
-        finalAnswer = turnText;
+        // A cut-off answer is kept; the note is for the user only, not the history.
+        finalAnswer = cutOff ? `${turnText}\n\n_${t('agent.outputLimit.answer', undefined, uiLocale)}_` : turnText;
         finalStatus = 'completed';
         break;
       }
@@ -2039,7 +2108,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         try {
           if (options.onCheckpoint) {
             await options.onCheckpoint({
-              messages: structuredClone(messages),
+              messages: withoutThinking(structuredClone(messages)),
               stepCount,
               usage: { ...usage },
               pendingToolCall: call,

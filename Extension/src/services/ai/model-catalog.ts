@@ -67,6 +67,25 @@ const OPENAI_VISION_PATTERN = /^(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-[5-9]|gpt-\d{2,}
 const LOCAL_VISION_PATTERN =
   /(?:llava|bakllava|moondream|llama-?3\.2-vision|qwen2\.?5?-?vl|minicpm-v|pixtral|gemma-?3|internvl|mistral-small3\.1|vision)/i;
 
+// Claude 4 and later (any provider's id, e.g. anthropic/claude-sonnet-5-5). 32k is within every matched model's output
+// limit: the smallest are Claude Opus 4 / 4.1 (32k); Haiku 4.5 and Sonnet 4 / 4.5 allow 64k, 4.6 and later 128k.
+const CURRENT_CLAUDE_PATTERN = /(?:^|\/)claude-(?:opus|sonnet|haiku|fable|mythos)-(?:[4-9]|\d{2,})(?:[.-]|$)/i;
+const LONG_OUTPUT_GEMINI_PATTERN = /gemini-(?:2\.5|[3-9]|\d{2,})/i;
+
+/**
+ * The agent's output budget per model turn. Large enough that a long answer or a big tool input (file_write, run_js)
+ * is not cut off; providers whose models often cap output at 8k get 8k, since an over-limit budget is refused.
+ */
+export function agentMaxOutputTokens(providerId: ProviderId, modelId: string): number {
+  if (CURRENT_CLAUDE_PATTERN.test(modelId)) {
+    return 32_000;
+  }
+  if (providerId === 'gemini' || providerId === 'vertexai') {
+    return LONG_OUTPUT_GEMINI_PATTERN.test(modelId) ? 16_384 : 8192;
+  }
+  return providerId === 'openai' || providerId === 'openrouter' || providerId === 'xai' ? 16_384 : 8192;
+}
+
 export function inferModelSupportsImageInput(providerId: ProviderId, modelId?: string, modelInfo?: ModelInfo): boolean {
   if (typeof modelInfo?.supportsImages === 'boolean') {
     return modelInfo.supportsImages;

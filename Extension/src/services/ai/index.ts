@@ -73,6 +73,7 @@ export type { GeminiClientOptions, GeminiProviderId } from './gemini';
 export {
   CURATED_MODELS,
   getCuratedModels,
+  agentMaxOutputTokens,
   inferModelSupportsImageInput,
   isFavoriteModel,
   MAX_FAVORITE_MODELS,
@@ -130,6 +131,7 @@ export {
   buildRedactedWireExchange,
   collectCredentialSecrets,
   redactWireBody,
+  scrubThinkingFromWireBody,
   redactWireHeaders,
   redactWireUrl,
   WIRE_LIMITS,
