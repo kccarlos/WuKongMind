@@ -11,7 +11,7 @@ import {
   loadInstalledScript
 } from '@/background/installed-scripts';
 import { parseModule, parseScript } from '@/background/js-parser-on-demand';
-import { createLazyBackground } from '@/background/service-worker';
+import { clearStaleTabListeners, createLazyBackground } from '@/background/service-worker';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -212,5 +212,30 @@ describe('lazy background', () => {
     expect(isBackgroundStorageChange({ wk_local_flags: {} }, 'local')).toBe(false);
     expect(isBackgroundStorageChange({ wk_sync_voice: {} }, 'sync')).toBe(false);
     expect(isBackgroundStorageChange({ wk_local_secrets: {} }, 'session')).toBe(false);
+  });
+});
+
+describe('stale tab listeners', () => {
+  it('adds and removes one listener per tab event at startup, leaving none registered', () => {
+    const calls: string[] = [];
+    const event = (name: string) => {
+      const registered = new Set<() => void>();
+      return {
+        registered,
+        addListener: (cb: () => void) => {
+          calls.push(`add:${name}`);
+          registered.add(cb);
+        },
+        removeListener: (cb: () => void) => {
+          calls.push(`remove:${name}`);
+          registered.delete(cb);
+        }
+      };
+    };
+    const tabs = { onRemoved: event('onRemoved'), onUpdated: event('onUpdated') };
+    clearStaleTabListeners(tabs);
+    expect(calls).toEqual(['add:onRemoved', 'remove:onRemoved', 'add:onUpdated', 'remove:onUpdated']);
+    expect(tabs.onRemoved.registered.size + tabs.onUpdated.registered.size).toBe(0);
+    expect(() => clearStaleTabListeners(undefined)).not.toThrow();
   });
 });

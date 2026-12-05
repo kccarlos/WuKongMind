@@ -27,12 +27,34 @@ export function createLazyBackground(
   };
 }
 
-export function startServiceWorker(api: BackgroundListenersChromeLike, lazy: LazyBackground = createLazyBackground()): LazyBackground {
+type RemovableEvent = { addListener?: (cb: () => void) => void; removeListener?: (cb: () => void) => void };
+
+/**
+ * The background adds tab listeners only while it has per-tab state (GM menu commands, click ref scopes, navigation
+ * waits). Chrome keeps such a listener registered after the worker stops and wakes the next worker for every tab
+ * close or load, which never re-adds it. Adding and removing one at startup drops that stale registration.
+ */
+export function clearStaleTabListeners(tabs: { onRemoved?: RemovableEvent; onUpdated?: RemovableEvent } | undefined): void {
+  for (const event of [tabs?.onRemoved, tabs?.onUpdated]) {
+    if (typeof event?.addListener !== 'function' || typeof event.removeListener !== 'function') {
+      continue;
+    }
+    const noop = (): void => undefined;
+    event.addListener(noop);
+    event.removeListener(noop);
+  }
+}
+
+export function startServiceWorker(
+  api: BackgroundListenersChromeLike & { tabs?: Parameters<typeof clearStaleTabListeners>[0] },
+  lazy: LazyBackground = createLazyBackground()
+): LazyBackground {
   installScripts();
+  clearStaleTabListeners(api.tabs);
   registerBackgroundListeners(api, lazy.getHandlers, lazy.isLoaded);
   return lazy;
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
-  startServiceWorker(chrome as unknown as BackgroundListenersChromeLike);
+  startServiceWorker(chrome as unknown as Parameters<typeof startServiceWorker>[0]);
 }
