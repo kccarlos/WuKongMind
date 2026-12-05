@@ -778,6 +778,11 @@ export class ConfigStore {
     this.subscribers.clear();
   }
 
+  /** Moves on with every sync-section write and external sync change, so callers can cache values read from config. */
+  get syncEpoch(): number {
+    return this.syncMutationEpoch;
+  }
+
   private getSyncKeyEpoch(key: SyncStorageKey): number {
     return this.syncKeyEpochs.get(key) ?? 0;
   }

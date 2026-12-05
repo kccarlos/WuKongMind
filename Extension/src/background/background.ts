@@ -1736,7 +1736,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     ...m5.messageRoutes
   });
 
-  // Register all 12 Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
+  // Register the Chrome event listeners SYNCHRONOUSLY in the initial turn (no await before registration).
   api?.runtime?.onInstalled?.addListener(details => {
     void handleInstalled(details);
     void createEntryMenus(api);
@@ -1766,12 +1766,23 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   if (api) {
     registerEntryPoints(api);
   }
-  api?.tabs?.onRemoved?.addListener(tabId => {
+  // Not top-level on purpose: a top-level tabs listener wakes the worker on every page load, title or favicon change.
+  // They only retire GM menu commands, which live in memory, so a worker that slept has nothing to retire.
+  const onTabRemoved = (tabId: number): void => {
     m4Handle.scriptManager.retireTabMenuCommands(tabId);
-  });
-  api?.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
+  };
+  const onTabUpdated = (tabId: number, changeInfo: { status?: string }): void => {
     if (changeInfo.status === 'loading') {
       m4Handle.scriptManager.retireTabMenuCommands(tabId);
+    }
+  };
+  m4Handle.scriptManager.setMenuPresenceListener(hasCommands => {
+    if (hasCommands) {
+      api?.tabs?.onRemoved?.addListener(onTabRemoved);
+      api?.tabs?.onUpdated?.addListener(onTabUpdated);
+    } else {
+      api?.tabs?.onRemoved?.removeListener?.(onTabRemoved);
+      api?.tabs?.onUpdated?.removeListener?.(onTabUpdated);
     }
   });
 
@@ -1786,6 +1797,9 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
 
   const dispose = (): void => {
     repairTargetsByTaskId.clear();
+    m4Handle.scriptManager.setMenuPresenceListener(null);
+    api?.tabs?.onRemoved?.removeListener?.(onTabRemoved);
+    api?.tabs?.onUpdated?.removeListener?.(onTabUpdated);
     m5.dispose();
     m4Handle.dispose();
     configStore.dispose();
