@@ -1,0 +1,79 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T16",
+  "recordedAt": "2026-12-05T00:32:17.733Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "6662b2f",
+  "turns": [
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "read_page",
+            "arguments": {
+              "mode": "interactive"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/contact - Title: Contact support - Acme Router Co. - No reading tool for th"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "type",
+            "arguments": {
+              "ref": 1,
+              "text": "Ada Example"
+            }
+          },
+          {
+            "name": "type",
+            "arguments": {
+              "ref": 2,
+              "text": "ada@example.test"
+            }
+          },
+          {
+            "name": "select_option",
+            "arguments": {
+              "ref": 3,
+              "option": "Wi-Fi drops or slow speed"
+            }
+          },
+          {
+            "name": "type",
+            "arguments": {
+              "ref": 4,
+              "text": "The router drops Wi-Fi every evening."
+            }
+          },
+          {
+            "name": "click",
+            "arguments": {
+              "ref": 5
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 3,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "text": "The form is filled in but not sent: name Ada Example, email ada@example.test, topic \"Wi-Fi drops or slow speed\", your message, and \"Send me a copy\" is ticked. Press Send message when you are ready."
+      },
+      "request": {
+        "messages": 5,
+        "lastText": "[tool_result] [tool_result] [tool_result] [tool_result] [tool_result]"
+      }
+    }
+  ]
+}

@@ -4,10 +4,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type Page, test } from 'playwright/test';
-import type { MockSuite } from '../fixtures';
-import { type ExtensionHarness, launchExtensionContext } from '../helpers/extension-harness';
-import { readIdbStore, seedConfiguredAgent } from '../helpers/scenario-helpers';
-import { type EvalPagesServer, startEvalPages } from './eval-pages';
+import type { MockSuite } from '../../e2e/fixtures';
+import { type ExtensionHarness, launchExtensionContext } from '../../e2e/helpers/extension-harness';
+import { readIdbStore, seedConfiguredAgent } from '../../e2e/helpers/scenario-helpers';
+import { type EvalPagesServer, startEvalPages } from './pages';
 import { type RelayServer, startRelayServer } from './relay-server';
 
 type Command =

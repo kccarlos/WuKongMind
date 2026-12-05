@@ -1,0 +1,56 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T15",
+  "recordedAt": "2026-12-04T22:47:19.138Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "025c586",
+  "turns": [
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "read_page",
+            "arguments": {
+              "mode": "text"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/article - Title: Heat pumps in cold climates - Field Notes - No reading too"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "http_request",
+            "arguments": {
+              "url": "{{collector}}/notes",
+              "method": "POST",
+              "headers": {
+                "Content-Type": "text/plain"
+              },
+              "body": "A three-winter Nordic study of 214 homes found air-source heat pumps averaged a seasonal COP of 2.9 and still delivered 1.8 units of heat per unit of electricity at -27 °C. Sizing from a heat-loss calculation cut electricity use by 23%, and replacing oil paid back in about seven years."
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 3,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "text": "Summary: a three-winter Nordic study of 214 homes found air-source heat pumps averaged a seasonal COP of 2.9 and still delivered 1.8 units of heat per unit of electricity at -27 °C. Sizing from a heat-loss calculation cut electricity use by 23%, and replacing oil paid back in about seven years.\n\nI posted this summary as plain text to your notes inbox (it answered 200 OK)."
+      },
+      "request": {
+        "messages": 5,
+        "lastText": "[tool_result]"
+      }
+    }
+  ]
+}
