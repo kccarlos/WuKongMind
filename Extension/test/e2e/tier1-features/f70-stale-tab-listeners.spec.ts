@@ -6,8 +6,8 @@ import { assertNoHarnessErrors } from '../helpers/scenario-helpers';
 // navigation waits). Chrome keeps such a listener registered when the worker stops and woke every later worker
 // on each tab close although none re-added it. The entry drops that stale registration when it starts.
 
-test.describe('F68 — Stale tab listeners do not keep waking the worker', () => {
-  test('T1-F68-01: after one wake, closing tabs no longer wakes a worker stopped with a tab listener', async () => {
+test.describe('F70 — Stale tab listeners do not keep waking the worker', () => {
+  test('T1-F70-01: after one wake, closing tabs no longer wakes a worker stopped with a tab listener', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       const page = await harness.context.newPage();

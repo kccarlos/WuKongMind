@@ -65,8 +65,8 @@ async function setStorageFromPage(page: Page, area: 'local' | 'sync', items: Rec
   await page.evaluate(async ({ areaName, data }) => chrome.storage[areaName].set(data), { areaName: area, data: items });
 }
 
-test.describe('F67 — Lazy background on a cold service-worker wake', () => {
-  test('T1-F67-01: the worker entry is a small classic script and the heavy code ships as on-demand scripts', async () => {
+test.describe('F69 — Lazy background on a cold service-worker wake', () => {
+  test('T1-F69-01: the worker entry is a small classic script and the heavy code ships as on-demand scripts', async () => {
     const manifest = JSON.parse(readFileSync(join(EXTENSION_DIST_DIR, 'manifest.json'), 'utf8')) as {
       background: { service_worker: string; type?: string };
     };
@@ -81,7 +81,7 @@ test.describe('F67 — Lazy background on a cold service-worker wake', () => {
     expect(readFileSync(join(EXTENSION_DIST_DIR, 'src/background/background-core.js'), 'utf8')).not.toContain('meriyah');
   });
 
-  test('T1-F67-02: a wake for an unrelated storage change loads nothing; the first message loads only the core', async () => {
+  test('T1-F69-02: a wake for an unrelated storage change loads nothing; the first message loads only the core', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       // An extension page that sends no messages of its own, so nothing but this test wakes the worker.
@@ -101,7 +101,7 @@ test.describe('F67 — Lazy background on a cold service-worker wake', () => {
     }
   });
 
-  test('T1-F67-03: after a cold wake the side panel opens, an agent task runs on the mock provider, and a confirmation survives another stop', async () => {
+  test('T1-F69-03: after a cold wake the side panel opens, an agent task runs on the mock provider, and a confirmation survives another stop', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite, { safety: { agentMode: 'ask' } });
@@ -132,7 +132,7 @@ test.describe('F67 — Lazy background on a cold service-worker wake', () => {
     }
   });
 
-  test('T1-F67-04: after a cold wake a userscript runs with GM storage, and the kill switch still stops it', async () => {
+  test('T1-F69-04: after a cold wake a userscript runs with GM storage, and the kill switch still stops it', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await requireUserScriptsEnabled(harness);

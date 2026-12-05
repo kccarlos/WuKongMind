@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { instrumentDist } from '../bench/perf/instrument.ts';
+import { instrumentDist, workerScriptPath } from '../bench/perf/instrument.ts';
 import {
   DEFAULT_TOLERANCE,
   PERF_SCHEMA,
@@ -125,12 +125,12 @@ describe('perf bench pages and instrumentation', () => {
     expect(HEARTBEAT_INIT_SCRIPT).toContain('MessageChannel');
   });
 
-  it('wraps a copy of background.js and leaves the source dist untouched', () => {
+  it('wraps a copy of the manifest worker script and leaves the source dist untouched', () => {
     const source = mkdtempSync(join(tmpdir(), 'wk-perf-src-'));
     try {
       mkdirSync(join(source, 'src', 'background'), { recursive: true });
       writeFileSync(join(source, 'src', 'background', 'background.js'), 'var _=1;', 'utf8');
-      writeFileSync(join(source, 'manifest.json'), '{}', 'utf8');
+      writeFileSync(join(source, 'manifest.json'), '{"background":{"service_worker":"src/background/background.js"}}', 'utf8');
       const dist = instrumentDist(source);
       try {
         const code = readFileSync(join(dist.dir, 'src', 'background', 'background.js'), 'utf8');
@@ -143,6 +143,18 @@ describe('perf bench pages and instrumentation', () => {
       } finally {
         dist.cleanup();
       }
+    } finally {
+      rmSync(source, { recursive: true, force: true });
+    }
+  });
+
+  it('finds the worker script in the manifest and refuses a dist without one', () => {
+    const source = mkdtempSync(join(tmpdir(), 'wk-perf-src-'));
+    try {
+      writeFileSync(join(source, 'manifest.json'), '{"background":{"service_worker":"src/background/service-worker.js"}}', 'utf8');
+      expect(workerScriptPath(source)).toBe('src/background/service-worker.js');
+      writeFileSync(join(source, 'manifest.json'), '{}', 'utf8');
+      expect(() => workerScriptPath(source)).toThrow(/names no background.service_worker/);
     } finally {
       rmSync(source, { recursive: true, force: true });
     }
