@@ -43,9 +43,11 @@ Read first: [Extension/DEVELOPMENT.md](../../Extension/DEVELOPMENT.md) (layout, 
 
 - **Chromium:** the repo pins a Playwright whose bundled browser is not installed. Use
   `CHROMIUM_PATH=/opt/pw-browsers/chromium` for E2E and the bench. Pass `--trace off`.
-- **Known E2E failures in cloud containers** (they fail on the base branch too, because of the HN/Reddit mock host):
-  T1-F09-04, T1-F09-05, T1-F13-03, T1-F13-04, T2-F09-04, T3-C02-07, T4-W01-02. Anything else failing is yours. A full
-  run (375 tests) takes about 15 minutes. Run it in the background.
+- **Mock-host E2E tests need `NO_PROXY`.** Seven tests stand mock servers in for real hosts: T1-F09-04, T1-F09-05,
+  T1-F13-03, T1-F13-04, T2-F09-04, T3-C02-07 and T4-W01-02. In a cloud container they fail until those hosts bypass the
+  agent proxy. Set `NO_PROXY=$NO_PROXY,www.reddit.com,old.reddit.com,reddit.com,hn.algolia.com,news.ycombinator.com`
+  (and the same in `no_proxy`); then all seven pass (checked 2026-12-05). They are not allowed failures: one hid a real
+  regression in #319. A full run (about 375 tests) takes about 15 minutes. Run it in the background.
 - **Shallow clone:** the container's checkout is shallow, so `git merge` between `main` and the base fails with
   "refusing to merge unrelated histories". Run `git fetch --unshallow origin` before judging merges or ancestry.
 - **GitHub limits:** only `gh api` (REST) works, not `gh pr` or GraphQL. The proxy refuses **deleting branches** (both
