@@ -724,6 +724,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
       alarmsApi: api?.alarms,
       collectKnownCookies,
       resolvePageContext,
+      checkUserScripts: checkUserScriptsFn,
       appInfo: { version: manifestVersion, platform: 'chrome-extension' },
       now
     });

@@ -417,6 +417,10 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
 
     expect(h.askConfirmation).toHaveBeenCalledTimes(1);
     expect(h.askConfirmation).toHaveBeenCalledWith(expect.objectContaining({ kind: 'cookie_cross_site' }));
+    // The URL is shown once (the card's "Target URL" line), not again as the detail.
+    const asked = (h.askConfirmation.mock.calls as unknown as { detail?: string; targetUrl?: string }[][])[0]?.[0] ?? {};
+    expect(asked.targetUrl).toBe('https://api.other.org/start');
+    expect(asked.detail).toBe('');
     expect(res.result.isError).toBe(false);
 
     // Redirect hop 2 MUST have stripped Authorization, Cookie, and switched credentials to omit

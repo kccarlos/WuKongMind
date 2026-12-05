@@ -636,7 +636,7 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
           kind: 'cookie_cross_site',
           toolName: 'http_request',
           title: `Send a request to ${validatedUrl.url.host} using your login there?`,
-          detail: validatedUrl.url.href,
+          detail: '', // the card's "Target URL" line already shows the address once
           pageUrl: ctx.pageContext.url || undefined,
           targetUrl: validatedUrl.url.href
         });
