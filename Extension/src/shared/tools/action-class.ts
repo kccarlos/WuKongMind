@@ -351,16 +351,27 @@ function classifyHttpRequest(args: Record<string, unknown>, context: ToolActionC
 }
 
 // The target as click, press_key and type judge it: Hangul recomposed, fillers as blanks, zero-widths dropped, and the
-// raw text plus a copy with look-alike letters folded to Latin (only in words with a Latin letter or only look-alikes).
+// raw text plus a copy with look-alike letters folded to Latin (only in words with a Latin letter or only look-alikes),
+// then a copy with identifiers split into words (`authorize_recurring_charge`, `confirmPurchase`, `i-agree`): `_` is a
+// word character, so `\bauthorize\b` misses it otherwise. URL tokens stay whole, so path words do not leak out of them.
 function judgedTarget(text: string): string {
   const raw = text
     .normalize('NFKC')
     .replace(/[\u115F\u1160\u3164\uFFA0]/gu, ' ')
     .replace(/\p{Default_Ignorable_Code_Point}/gu, '');
-  return `${raw} ${raw
+  const judged = `${raw} ${raw
     .split(/([\s\p{P}]+)/u)
     .map(foldLookalikes)
     .join('')}`;
+  const split = judged.replace(/\S+/g, token =>
+    /^(?:[a-z][\w+.-]*:\/\/|\/)/i.test(token)
+      ? token
+      : token
+          .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1 $2')
+          .replace(/([\p{Ll}\d])(\p{Lu})/gu, '$1 $2')
+          .replace(/[_-]+/g, ' ')
+  );
+  return split === judged ? judged : `${judged} ${split}`;
 }
 
 // What a button, link or form in `target` would do: pay, consent, or lead to a checkout, consent or sign-in page.

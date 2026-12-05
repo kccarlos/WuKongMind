@@ -494,3 +494,59 @@ describe('press_key is judged like click; hover is a read except on Your step pa
     expect(classifyToolAction('hover', { ref: 2 }, { pageUrl: 'https://shop.example.com/products' })).toBe('read');
   });
 });
+
+describe('identifiers are judged as their words (snake_case, camelCase, kebab-case)', () => {
+  const ON_PAGE = { pageUrl: 'https://shop.example.com/products' };
+  // Each identifier gets the step its spaced form gets. "accept" is not a consent word, so acceptTerms stays a write.
+  const cases = [
+    ['authorize_recurring_charge', 'authorize recurring charge', 'permission'],
+    ['authorizeRecurringCharge', 'authorize recurring charge', 'permission'],
+    ['authorize-recurring-charge', 'authorize recurring charge', 'permission'],
+    ['acceptTerms', 'accept terms', undefined],
+    ['i-agree-to-terms', 'i agree to terms', 'permission'],
+    ['iAgreeToTerms', 'i agree to terms', 'permission'],
+    ['confirm_purchase', 'confirm purchase', 'payment'],
+    ['confirmPurchase', 'confirm purchase', 'payment'],
+    ['grant_access', 'grant access', 'permission'],
+    ['placeOrderButton', 'place order button', 'payment'],
+    ['user_pwd', 'user pwd', 'password'],
+    ['otpInput', 'otp input', 'code']
+  ] as const;
+
+  it.each(cases)('%s on a checkbox or button gets the step of "%s"', (id, spaced, step) => {
+    for (const element of ['input checkbox', 'button']) {
+      for (const tool of ['click', 'press_key']) {
+        const of = (words: string) => ({ ...ON_PAGE, target: `${element} ${words}` });
+        expect(yourStepOf(tool, { ref: 1 }, of(id))).toBe(yourStepOf(tool, { ref: 1 }, of(spaced)));
+        expect(yourStepOf(tool, { ref: 1 }, of(id))).toBe(step);
+        for (const mode of ['auto', 'ask'] as const) {
+          const decide = (words: string) => decideToolAction(tool, classifyToolAction(tool, { ref: 1 }, of(words)), limits(mode));
+          expect(decide(id)).toBe(decide(spaced));
+        }
+      }
+    }
+  });
+
+  it('a select or a submitting type gets the step too', () => {
+    for (const mode of ['auto', 'ask'] as const) {
+      const context = { ...ON_PAGE, target: 'select name=authorize_recurring_charge' };
+      expect(decideToolAction('select_option', classifyToolAction('select_option', { ref: 1 }, context), limits(mode))).toBe('yourStep');
+    }
+    expect(yourStepOf('type', { ref: 1, submit: true }, { ...ON_PAGE, target: 'input text confirmPurchase' })).toBe('payment');
+  });
+
+  it('URLs are not split: a form posting to /resetPassword does not make an email field private', () => {
+    expect(yourStepOf('type', { ref: 1 }, { ...ON_PAGE, target: 'input email Email /account/resetPassword' })).toBeUndefined();
+  });
+
+  it('dev-page names without a step word stay writes', () => {
+    for (const words of [
+      'input text authorization_header',
+      'button authorizationHeader',
+      'input text payload_size',
+      'button agreement-list'
+    ]) {
+      expect(yourStepOf('click', { ref: 1 }, { ...ON_PAGE, target: words })).toBeUndefined();
+    }
+  });
+});
