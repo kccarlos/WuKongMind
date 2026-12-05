@@ -1,5 +1,7 @@
 # Developing the WukongMind Chrome extension
 
+Agents: read [the extension handoff](../docs/wukongmind/extension-agent-handoff.md) first.
+
 Everything here runs on Linux or macOS with Node 22.12+ and pnpm (the version is pinned in `package.json`). No Mac mini, simulator, or iPhone is involved: the `scripts/remote-test.sh` and `scripts/device-check.sh` rules in the root `CLAUDE.md` apply to the iOS app only.
 
 ## Layout
