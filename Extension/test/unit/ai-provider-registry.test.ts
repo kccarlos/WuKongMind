@@ -348,4 +348,61 @@ describe('ProviderRegistry', () => {
       expect(openaiWire.exchange.responseBody).not.toContain('opaque-other-provider-bearer-999');
     }
   });
+  it('replays thinking blocks to Anthropic only, and strips them for every other provider', async () => {
+    const store = makeStore();
+    for (const id of ['anthropic', 'openai', 'gemini'] as const) {
+      await store.setProviderSecret(id, { apiKey: `key-${id}-1234567890abcdef` });
+      await store.setProviderConsent(id, 'allowed');
+    }
+    const bodies = new Map<string, string>();
+    const encoder = new TextEncoder();
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const host = new URL(String(url)).host;
+      bodies.set(host, String(init?.body ?? ''));
+      const payload = host.includes('anthropic')
+        ? 'data: {"type":"message_stop"}\n\n'
+        : host.includes('googleapis')
+          ? 'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}\n\n'
+          : host.includes('localhost')
+            ? '{"message":{"role":"assistant","content":"ok"},"done":true}\n'
+            : 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(payload));
+            controller.close();
+          }
+        }),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+      );
+    });
+    const registry = new ProviderRegistry({ configStore: store, fetchImpl });
+    const messages = [
+      { role: 'user' as const, content: 'Go' },
+      {
+        role: 'assistant' as const,
+        content: [
+          { type: 'thinking' as const, thinking: 'secret plan', signature: 'SIG-123' },
+          { type: 'text' as const, text: 'Reading.' }
+        ]
+      },
+      { role: 'assistant' as const, content: [{ type: 'redacted_thinking' as const, data: 'OPAQUE-456' }] },
+      { role: 'user' as const, content: 'Next' }
+    ];
+    for (const [providerId, modelId] of [
+      ['anthropic', 'claude-opus-5-5'],
+      ['openai', 'gpt-5'],
+      ['gemini', 'gemini-3-pro'],
+      ['ollama', 'llama3.2']
+    ] as const) {
+      await collectEvents(registry.streamChat({ providerId, modelId, role: 'agent', systemPrompt: '', messages }));
+    }
+    expect(bodies.get('api.anthropic.com')).toContain('SIG-123');
+    expect(bodies.get('api.anthropic.com')).toContain('OPAQUE-456');
+    for (const host of ['api.openai.com', 'generativelanguage.googleapis.com', 'localhost:11434']) {
+      const body = bodies.get(host) ?? '';
+      expect(body).toContain('Reading.');
+      expect(body).not.toMatch(/secret plan|SIG-123|OPAQUE-456/);
+    }
+  });
 });
