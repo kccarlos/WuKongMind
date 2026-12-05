@@ -44,7 +44,7 @@ test.describe('Tier 0 Smoke — M1 Baseline & Mock Fixture Suite', () => {
     const harness: ExtensionHarness = await launchExtensionContext({ dismissOnboarding: false });
     try {
       const sw = await harness.getServiceWorker();
-      expect(sw.url()).toBe(`chrome-extension://${harness.extensionId}/src/background/background.js`);
+      expect(sw.url()).toBe(`chrome-extension://${harness.extensionId}/src/background/service-worker.js`);
 
       const onboardingPage = await harness.waitForAutoOnboardingPage(5_000);
       expect(onboardingPage).not.toBeNull();

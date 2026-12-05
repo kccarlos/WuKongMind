@@ -28,8 +28,7 @@
     "open_in_tab": true
   },
   "background": {
-    "service_worker": "src/background/background.ts",
-    "type": "module"
+    "service_worker": "src/background/service-worker.ts"
   },
   "commands": {
     "open-side-panel": {
