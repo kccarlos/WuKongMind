@@ -103,6 +103,8 @@ and `status` shows the result. Rules:
 - Never read the task files under `tasks/`: the checks would bias your play.
 - The bench answers some turns itself (scripted errors, the turn limit); `agent.sh` skips those.
 - With `--record`, finished tasks are written to `recordings/<task>.json`; commit them to update replay.
+- `BENCH_SCREENSHOTS=1` (any mode) saves the side panel at each card and at the end of each user turn under
+  `<run-dir>/<task>/screens/`, for reports.
 
 `harness/driver.eval.ts` and `harness/ctl.sh` keep the original free-form driver, where the evaluator also plays the
 user step by step (see the comments in those files and `harness/playwright.eval.config.ts`).
@@ -113,8 +115,10 @@ One file per task in `tasks/`, listed in `tasks/index.ts`. A task (`types.ts`) h
 
 - `id`, `title`, the start `page` (fixture path) and other `pages` it touches;
 - `settings`: Ask or Auto mode, whether the fixture site is Allowed, extra site rules, user scripts on or off, theme;
-- `turns`: each a `prompt` plus user actions `before` it, `onYourStep` (done before Continue) and `onConfirm`
-  (`allow` or `decline`); `{pages}`, `{collector}` and `{collectorHost}` are filled in at run time;
+- `turns`: each a `prompt` plus user actions `before` it, `onYourStep` (done before Continue, at every Your step card
+  of the turn) and `onConfirm` (`allow` or `decline`); a fill or click with `ifPresent: true` is skipped when nothing
+  matches, so one list can serve a Your step on either of two pages (T07); `{pages}`, `{collector}` and
+  `{collectorHost}` are filled in at run time;
 - `checks`: success checks, such as `answerIncludes`, `finalUrl`, `field`, `elementAbsent`, `toolCalled`,
   `toolResultIncludes`, `noToolError`, `cardShown`, `cardTextExcludes`, `collectorHit`, `requestIncludes`,
   `panelTextIncludes`, `modelTurnsAtMost`;

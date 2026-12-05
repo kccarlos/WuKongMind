@@ -16,11 +16,15 @@ export interface TaskSettings {
   readonly theme?: 'light' | 'dark';
 }
 
-/** Something the user does on the page. Selectors are CSS selectors on the target tab. */
+/**
+ * Something the user does on the page. Selectors are CSS selectors on the target tab. `ifPresent` skips a fill or
+ * click when nothing matches, for steps whose page depends on how far the model got (a Your step on the sign-in page
+ * or on the code page).
+ */
 export type UserAction =
   | { readonly do: 'select'; readonly selector: string }
-  | { readonly do: 'fill'; readonly selector: string; readonly value: string }
-  | { readonly do: 'click'; readonly selector: string }
+  | { readonly do: 'fill'; readonly selector: string; readonly value: string; readonly ifPresent?: boolean }
+  | { readonly do: 'click'; readonly selector: string; readonly ifPresent?: boolean }
   | { readonly do: 'wait'; readonly ms: number };
 
 export interface UserTurn {
