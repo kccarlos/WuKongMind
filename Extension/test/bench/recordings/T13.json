@@ -1,0 +1,137 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T13",
+  "recordedAt": "2026-12-04T22:46:51.317Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "025c586",
+  "turns": [
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "scroll",
+            "arguments": {
+              "direction": "down",
+              "amount": "to_end"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/changelog - Title: Changelog - Tasklet - No reading tool for this site yet."
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "scroll",
+            "arguments": {
+              "direction": "down",
+              "amount": "to_end"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 3,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "scroll",
+            "arguments": {
+              "direction": "down",
+              "amount": "to_end"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 5,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "scroll",
+            "arguments": {
+              "direction": "down",
+              "amount": "to_end"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 7,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "scroll",
+            "arguments": {
+              "direction": "down",
+              "amount": "to_end"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 9,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "scroll",
+            "arguments": {
+              "direction": "down",
+              "amount": "to_end"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 11,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "read_page",
+            "arguments": {
+              "mode": "structure"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 13,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "text": "The newest version is **1.30** (the changelog lists newest last). It added offline mode for the mobile apps and fixed calendar sync with Outlook."
+      },
+      "request": {
+        "messages": 15,
+        "lastText": "[tool_result]"
+      }
+    }
+  ]
+}

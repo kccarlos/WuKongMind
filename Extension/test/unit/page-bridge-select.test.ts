@@ -98,6 +98,50 @@ describe('select_option on a ref', () => {
     expect((byValue as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Fig', byValue: true });
   });
 
+  it('matches a value ignoring case after an exact value, and visible text before any value', async () => {
+    document.body.innerHTML =
+      '<select id="s" name="s"><option value="free">Free</option><option value="pro_plus">Pro</option><option value="ID">Idaho</option><option value="id">Indonesia</option><option value="x">free</option></select>';
+    const prepared = await prepare('#s');
+    const el = prepared.el as HTMLSelectElement;
+    const loose = await select(prepared, 'PRO_PLUS');
+    expect(el.value).toBe('pro_plus');
+    expect((loose as { data: Record<string, unknown> }).data).toMatchObject({ selected: 'Pro', byValue: true });
+    await select(prepared, 'id');
+    expect(el.value).toBe('id');
+    await select(prepared, 'ID');
+    expect(el.value).toBe('ID');
+    // Visible text wins over a value: "free" is the text of the option whose value is x.
+    await select(prepared, 'free');
+    expect(el.value).toBe('x');
+  });
+
+  it('never echoes a card number in the receipt, picks a masked option by its shown text, and keeps sizes apart', async () => {
+    document.body.innerHTML =
+      '<select id="s" name="s"><option value="v">Visa 4242 4242 4242 4242</option><option value="a">Amex ending 1005</option><option value="1024">1024 GB</option><option value="2048">2048 GB</option></select>';
+    const prepared = await prepare('#s');
+    const el = prepared.el as HTMLSelectElement;
+    const byValue = await select(prepared, 'v');
+    expect(el.value).toBe('v');
+    expect(JSON.stringify(byValue)).not.toContain('4242');
+    await select(prepared, 'Amex ending ••••');
+    expect(el.value).toBe('a');
+    await select(prepared, '2048 GB');
+    expect(el.value).toBe('2048');
+    await select(prepared, '1024 gb');
+    expect(el.value).toBe('1024');
+  });
+
+  it('saved cards that look the same once masked are the user’s step, so the model stops retrying', async () => {
+    document.body.innerHTML =
+      '<select id="s" name="s"><option value="a">Visa ending 4242</option><option value="b">Visa ending 1111</option></select>';
+    const prepared = await prepare('#s');
+    const reply = await select(prepared, 'Visa ending ••••');
+    expect(reply).toMatchObject({ success: false, code: 'AMBIGUOUS_OPTION' });
+    expect((reply as { error: string }).error).toContain('user’s step');
+    expect((reply as { error: string }).error).not.toMatch(/4242|1111/);
+    expect((prepared.el as HTMLSelectElement).value).toBe('a');
+  });
+
   it('never matches a hidden duplicate, skips a disabled one, and refuses visible duplicates with different values', async () => {
     document.body.innerHTML = [
       '<select id="a" name="a"><option value="premium" hidden>Free</option><option value="free">Free</option></select>',

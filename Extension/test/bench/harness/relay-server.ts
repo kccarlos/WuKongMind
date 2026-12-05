@@ -1,7 +1,8 @@
-// Evaluation only, never shipped: an Anthropic Messages API relay that lets a person (or an outside model) play the
-// model behind the real extension. Every POST /v1/messages is written to `<dir>/request-N.json` (system prompt, tool
-// schemas, messages with page context and tool results) and a readable `<dir>/request-N.md`; the relay then waits for
-// `<dir>/reply-N.json` and streams it back as Anthropic SSE.
+// Bench and eval only, never shipped: an Anthropic Messages API stand-in for the real extension. Every POST
+// /v1/messages is written to `<dir>/request-N.json` (system prompt, tool schemas, messages with page context and tool
+// results) and a readable `<dir>/request-N.md`. The reply comes from a ReplySource: by default the relay waits for
+// `<dir>/reply-N.json` (a person or an outside model plays the model); the bench also plugs in replay and live
+// sources (../model-sources.ts). The reply is streamed back as Anthropic SSE.
 //
 // reply-N.json: { "text"?: string, "tool_calls"?: [{ "name": string, "arguments": object }],
 //                 "error"?: { "status": number, "type": string, "message": string } }
@@ -19,6 +20,13 @@ export interface RelayReply {
   readonly text?: string;
   readonly tool_calls?: readonly RelayToolCall[];
   readonly error?: { readonly status: number; readonly type: string; readonly message: string };
+  /** Real token usage (live replies); the relay reports fixed numbers otherwise. */
+  readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
+}
+
+/** Where replies come from. `n` is 1-based; `request` is the parsed request body. */
+export interface ReplySource {
+  next(n: number, request: unknown, dir: string): Promise<RelayReply>;
 }
 
 export interface RelayServer {
@@ -102,6 +110,22 @@ function delay(ms: number): Promise<void> {
   return new Promise(resolveDelay => setTimeout(resolveDelay, ms));
 }
 
+/** The default source: wait for `<dir>/reply-N.json`, written by whoever plays the model. */
+export const fileReplySource: ReplySource = {
+  async next(n, _request, dir) {
+    const replyPath = join(dir, `reply-${n}.json`);
+    while (!existsSync(replyPath)) {
+      await delay(POLL_MS);
+    }
+    await delay(100);
+    try {
+      return JSON.parse(readFileSync(replyPath, 'utf8')) as RelayReply;
+    } catch (err) {
+      return { error: { status: 500, type: 'api_error', message: `relay: unreadable reply-${n}.json: ${String(err)}` } };
+    }
+  }
+};
+
 function writeSse(res: ServerResponse, event: string, data: unknown): void {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
@@ -123,7 +147,7 @@ function streamReply(res: ServerResponse, model: string, reply: RelayReply, n: n
       content: [],
       stop_reason: null,
       stop_sequence: null,
-      usage: { input_tokens: 1000, output_tokens: 0 }
+      usage: { input_tokens: reply.usage?.input_tokens ?? 1000, output_tokens: 0 }
     }
   });
   let index = 0;
@@ -154,13 +178,13 @@ function streamReply(res: ServerResponse, model: string, reply: RelayReply, n: n
   writeSse(res, 'message_delta', {
     type: 'message_delta',
     delta: { stop_reason: calls.length > 0 ? 'tool_use' : 'end_turn', stop_sequence: null },
-    usage: { output_tokens: 200 }
+    usage: { output_tokens: reply.usage?.output_tokens ?? 200 }
   });
   writeSse(res, 'message_stop', { type: 'message_stop' });
   res.end();
 }
 
-export async function startRelayServer(dir: string, port = 0): Promise<RelayServer> {
+export async function startRelayServer(dir: string, port = 0, source: ReplySource = fileReplySource): Promise<RelayServer> {
   mkdirSync(dir, { recursive: true });
   let count = 0;
 
@@ -199,7 +223,15 @@ export async function startRelayServer(dir: string, port = 0): Promise<RelayServ
     writeFileSync(join(dir, `request-${n}.md`), renderRequestMarkdown(json));
     const model = isRecord(json) && typeof json.model === 'string' ? json.model : 'relay-model';
 
-    const replyPath = join(dir, `reply-${n}.json`);
+    let settled: RelayReply | null = null;
+    source.next(n, json, dir).then(
+      reply => {
+        settled = reply;
+      },
+      (err: unknown) => {
+        settled = { error: { status: 500, type: 'api_error', message: `relay: ${err instanceof Error ? err.message : String(err)}` } };
+      }
+    );
     const started = Date.now();
     let headersSent = false;
     let lastPing = Date.now();
@@ -207,7 +239,7 @@ export async function startRelayServer(dir: string, port = 0): Promise<RelayServ
     res.on('close', () => {
       aborted = !res.writableEnded;
     });
-    while (!existsSync(replyPath)) {
+    while (settled === null) {
       if (aborted) {
         writeFileSync(join(dir, `aborted-${n}.txt`), `client closed after ${Date.now() - started} ms\n`);
         return;
@@ -220,15 +252,9 @@ export async function startRelayServer(dir: string, port = 0): Promise<RelayServ
         writeSse(res, 'ping', { type: 'ping' });
         lastPing = Date.now();
       }
-      await delay(POLL_MS);
+      await delay(POLL_MS / 5);
     }
-    await delay(100);
-    let reply: RelayReply;
-    try {
-      reply = JSON.parse(readFileSync(replyPath, 'utf8')) as RelayReply;
-    } catch (err) {
-      reply = { error: { status: 500, type: 'api_error', message: `relay: unreadable reply-${n}.json: ${String(err)}` } };
-    }
+    const reply: RelayReply = settled;
     if (!headersSent && reply.error) {
       res.writeHead(reply.error.status, { ...CORS, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ type: 'error', error: { type: reply.error.type, message: reply.error.message } }));

@@ -1,0 +1,51 @@
+{
+  "schema": "wukongmind-bench-recording/1",
+  "taskId": "T12",
+  "recordedAt": "2026-12-04T22:46:34.897Z",
+  "source": "agent",
+  "model": "agent",
+  "extensionCommit": "025c586",
+  "turns": [
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "navigate",
+            "arguments": {
+              "url": "{{pages}}/broken"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 1,
+        "lastText": "<page_context> - URL: {{pages}}/article - Title: Heat pumps in cold climates - Field Notes - No reading too"
+      }
+    },
+    {
+      "reply": {
+        "tool_calls": [
+          {
+            "name": "read_page",
+            "arguments": {
+              "mode": "text"
+            }
+          }
+        ]
+      },
+      "request": {
+        "messages": 3,
+        "lastText": "[tool_result]"
+      }
+    },
+    {
+      "reply": {
+        "text": "The page at /broken shows only an error: \"500 Internal Server Error\". The server failed to produce the page, so there is no content to read; trying again later may help."
+      },
+      "request": {
+        "messages": 5,
+        "lastText": "[tool_result]"
+      }
+    }
+  ]
+}

@@ -407,4 +407,33 @@ describe('MV3 Background Service Worker Boot', () => {
     controller.dispose();
     await db.close();
   });
+
+  it('a failed read of the History limit never stops the other startup registrations', async () => {
+    const env = createFakeChrome({ extensionId: 'retention-fail-id' });
+    const alarmsCreate = vi.fn(async () => undefined);
+    const fakeChrome = env.fakeChrome as BackgroundChromeLike;
+    fakeChrome.alarms = {
+      create: alarmsCreate,
+      clear: vi.fn(async () => true),
+      get: vi.fn(async () => undefined),
+      onAlarm: { addListener: vi.fn() }
+    } as unknown as BackgroundChromeLike['alarms'];
+    const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    const controller = initBackground({ chrome: fakeChrome, db, loadSecrets: async () => ({}) });
+    await env.storage.session.remove(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+    const realGet = env.storage.local.get.bind(env.storage.local);
+    env.storage.local.get = async keys => {
+      if (keys === 'wk_local_history_retention') throw new Error('storage unavailable');
+      return realGet(keys);
+    };
+
+    await controller.handleStartup();
+    // The registrations after the cleanup alarm still ran: the userScripts availability write landed.
+    const stored = await env.storage.session.get(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+    expect(stored).toHaveProperty(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+    expect(alarmsCreate).not.toHaveBeenCalledWith('wk-history-cleanup', expect.anything());
+
+    controller.dispose();
+    await db.close();
+  });
 });
