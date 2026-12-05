@@ -219,6 +219,30 @@ describe('click on a ref', () => {
     expect((focused as { data: Record<string, unknown> }).data).toMatchObject({ reacted: 'focus' });
   });
 
+  it('reports what a click changed in the control: checked for a checkbox or radio, and ARIA states', async () => {
+    document.body.innerHTML =
+      '<input type="checkbox" id="copy"><input type="radio" id="pick" name="p">' + '<button id="menu" aria-expanded="false">Menu</button>';
+    const box = await clickById('copy');
+    expect((box as { data: Record<string, unknown> }).data).toMatchObject({
+      reacted: 'none',
+      changed: [{ name: 'checked', now: 'yes', was: 'no' }]
+    });
+    expect((document.getElementById('copy') as HTMLInputElement).checked).toBe(true);
+    const radio = await clickById('pick');
+    expect((radio as { data: Record<string, unknown> }).data).toMatchObject({ changed: [{ name: 'checked', now: 'yes', was: 'no' }] });
+    const menu = document.getElementById('menu') as HTMLElement;
+    menu.addEventListener('click', () => menu.setAttribute('aria-expanded', 'true'));
+    const opened = await clickById('menu');
+    expect((opened as { data: Record<string, unknown> }).data).toMatchObject({
+      changed: [{ name: 'aria-expanded', now: 'true', was: 'false' }]
+    });
+    const again = document.createElement('button');
+    again.id = 'plain';
+    again.textContent = 'Plain';
+    document.body.append(again);
+    expect(((await clickById('plain')) as { data: Record<string, unknown> }).data.changed).toBeUndefined();
+  });
+
   it('ignores text ticks elsewhere on the page when judging whether the page reacted', async () => {
     document.body.innerHTML = '<header><span id="clock">0</span></header><main><div><button id="b">Idle</button></div></main>';
     const button = document.getElementById('b') as HTMLElement;

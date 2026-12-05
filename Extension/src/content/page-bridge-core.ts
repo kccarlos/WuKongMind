@@ -15,6 +15,8 @@ import type { PageStateSnapshot } from '../shared/types/agent';
 import type {
   ClickExpect,
   ClickRequest,
+  ControlStateChange,
+  ControlStateName,
   ClickResult,
   InjectCssRequest,
   InjectCssResult,
@@ -1942,6 +1944,34 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}) };
 }
 
+const ARIA_STATES = ['aria-checked', 'aria-selected', 'aria-expanded'] as const;
+
+/**
+ * The states of the control an action on `el` drives: checked for a checkbox or radio, a
+ * select's value (never a private one's), and ARIA checked, selected and expanded. Property changes are not mutations,
+ * so a reaction watch would miss them.
+ */
+function controlState(el: Element): Partial<Record<ControlStateName, string>> {
+  const state: Partial<Record<ControlStateName, string>> = {};
+  if (el.tagName === 'INPUT' && /^(checkbox|radio)$/i.test((el as HTMLInputElement).type)) {
+    state.checked = (el as HTMLInputElement).checked ? 'yes' : 'no';
+  }
+  if (el.tagName === 'SELECT' && !isSensitiveField(el)) {
+    state.value = cutValue(maskPersonal((el as HTMLSelectElement).value), 200);
+  }
+  for (const name of ARIA_STATES) {
+    const value = el.getAttribute(name);
+    if (value !== null) state[name] = cutValue(value, 50);
+  }
+  return state;
+}
+
+function stateChanges(was: Partial<Record<ControlStateName, string>>, el: Element): ControlStateChange[] {
+  const now = controlState(el);
+  const names = [...new Set([...Object.keys(was), ...Object.keys(now)])] as ControlStateName[];
+  return names.filter(name => was[name] !== now[name]).map(name => ({ name, now: now[name] ?? '', was: was[name] ?? '' }));
+}
+
 /**
  * Runs `act` (which sends an action to `el` and returns the element focused by it) while watching the page: whether it
  * reacted (navigation, a DOM change near `el` or new or removed elements, focus moving away) and, with `expect`,
@@ -2004,6 +2034,7 @@ async function watchReaction(
   for (const target of [doc, ...collectOpenShadowRoots(doc)]) {
     observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
   }
+  const stateBefore = controlState(el);
   try {
     const focused = act();
     const reacted = (): PageReaction => {
@@ -2018,7 +2049,8 @@ async function watchReaction(
     while (hasExpect && Date.now() < start + 1_500 && missing().length > 0) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    const result = { reacted: reacted(), url: href() };
+    const changed = stateChanges(stateBefore, el);
+    const result = { reacted: reacted(), url: href(), ...(changed.length ? { changed } : {}) };
     if (!hasExpect) {
       return result;
     }
@@ -2623,7 +2655,15 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     const inList = (): boolean => option === owner || option.closest('[role=listbox]') === owner;
     return dispatchPointerSequence(option, at, judged, () => option.isConnected && inList() && sameOption());
   });
-  return { ...receipt, ...result, matches: option.getAttribute('aria-selected') === 'true' };
+  // A combobox holding or controlling the list: its options often answer keys on the input, not clicks.
+  const listId = owner.id;
+  const controls = (c: Element): boolean =>
+    `${c.getAttribute('aria-controls') ?? ''} ${c.getAttribute('aria-owns') ?? ''}`.split(/\s+/).includes(listId);
+  const combobox =
+    owner.closest('[role=combobox]')
+    ?? (listId ? Array.from(doc.querySelectorAll('[role=combobox], input[aria-controls]')).find(controls) : undefined);
+  const matches = option.getAttribute('aria-selected') === 'true';
+  return { ...receipt, ...result, matches, ...(combobox ? { combobox: true as const } : {}) };
 }
 
 /** Moves the pointer onto the judged ref after the click checks: over, enter (on it and every ancestor) and move. */
