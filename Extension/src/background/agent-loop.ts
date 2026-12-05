@@ -20,6 +20,7 @@ import {
   redactAuditText,
   redactUrlQuerySecrets
 } from '@/shared/safety/audit';
+import { roleInstructionsFor } from '@/shared/role-instructions';
 import { blockedSiteOf } from '@/shared/tools/action-class';
 import { stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import type { KnownCookie } from '@/shared/tools/untrusted-content';
@@ -355,6 +356,8 @@ export interface BuildSystemPromptOptions {
   readonly registeredToolNames: ReadonlySet<string> | readonly string[];
   readonly locale?: SupportedLocale | 'auto';
   readonly customInstructions?: string;
+  /** The agent role's own instructions; they follow the global ones. */
+  readonly agentInstructions?: string;
   readonly repairTarget?: { readonly scriptId: string; readonly scriptName: string } | null;
 }
 
@@ -501,6 +504,10 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
   const trimmedCustom = options.customInstructions?.trim();
   if (trimmedCustom) {
     sections.push(`User preferences:\n${trimmedCustom}`);
+  }
+  const trimmedAgent = options.agentInstructions?.trim();
+  if (trimmedAgent) {
+    sections.push(`Additional instructions for the agent model:\n${trimmedAgent}`);
   }
 
   return sections.join('\n\n');
@@ -987,6 +994,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     registeredToolNames: registeredNames,
     locale: options.config.general.locale,
     customInstructions: options.config.general.systemPrompt,
+    agentInstructions: roleInstructionsFor(options.config.roles, 'agent'),
     repairTarget: options.repairTarget
   });
 

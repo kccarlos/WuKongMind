@@ -49,12 +49,17 @@ export interface SyncGeneralConfig {
   agentGoldEdge: boolean;
 }
 
+/** Optional instructions the user wrote for one model role; a missing or empty role adds nothing. */
+export type RoleInstructions = Partial<Record<ModelRole, string>>;
+
 export interface SyncRolesConfig {
   agent: ModelSelection | null;
   summary: ModelSelection;
   scripts: ModelSelection | null;
   favorites: FavoriteModel[];
   customModels: Partial<Record<ProviderId, string[]>>;
+  /** Left out when no role has any. */
+  instructions?: RoleInstructions;
 }
 
 /** Ask: changes (the 'write' action class) ask first. Auto: the agent acts on its own. */

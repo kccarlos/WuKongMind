@@ -596,6 +596,18 @@ export const zhTW = {
   'settings.appearance.readingLanguage': '閱讀語言',
   'settings.appearance.goldEdge': '用金色邊框標出智慧代理正在操作的分頁',
   'settings.appearance.systemPrompt': '自訂指令',
+  'settings.appearance.systemPromptHint': '適用於所有為你撰寫內容的模型：代理和摘要。若只想給某一個模型加指令，請到「模型」中設定。',
+  'settings.models.instructions.add': '為此模型新增指令',
+  'settings.models.instructions.edit': '此模型的指令',
+  'settings.models.instructions.label.agent': '代理模型的指令',
+  'settings.models.instructions.label.summary': '摘要模型的指令',
+  'settings.models.instructions.label.scripts': '腳本模型的指令',
+  'settings.models.instructions.hint': '只有此模型會收到，作為它的系統指令的一部分。留空則不新增任何內容。',
+  'settings.models.instructions.counter': '{count} / {max} 個字元',
+  'settings.models.instructions.clear': '清除',
+  'settings.models.instructions.saved': '指令已儲存。',
+  'settings.models.instructions.cleared': '指令已清除。',
+  'settings.models.instructions.notSaved': '無法儲存指令，請縮短內容後再試。',
 
   // Settings — Developer Mode
   'settings.developer.mode': '開發者模式',
