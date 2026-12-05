@@ -1210,7 +1210,9 @@ describe('Joint M4+M5 Background Service Worker Integration Wiring', () => {
     expect(turn1MessagesText).toContain('<page_context>');
     expect(turn1MessagesText).toContain('Broken Helper');
     expect(turn1Req.systemPrompt).toContain('Fixing a saved script:');
-    expect(turn1Req.systemPrompt).toContain('Broken Helper');
+    // The script itself is named in the user turn, so every repair shares one cached system prompt.
+    expect(turn1Req.systemPrompt).not.toContain('Broken Helper');
+    expect(turn1MessagesText).toContain('<repair_target>');
     expect(turn1Req.systemPrompt).toContain('Do not widen');
 
     // 2. Verify repairTarget was populated before script_update executed and blocked the widening attempt.
