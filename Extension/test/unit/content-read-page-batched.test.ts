@@ -154,4 +154,37 @@ describe('read_page in batches', () => {
       }
     }
   }, 60_000);
+
+  it('yields within the time budget even when each step is slow', async () => {
+    resetDom();
+    // A fake clock that only moves when the walk styles an element: 0.5 ms per style read, about 1 ms per element step
+    // (several reads each), as on the perf bench's heavy page. Slices may overrun the 20 ms budget by one step only.
+    let now = 0;
+    const nativeStyle = window.getComputedStyle.bind(window);
+    const styleSpy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      now += 0.5;
+      return nativeStyle(el, pseudo);
+    });
+    const clockSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    // Every pause to the page posts on a fresh MessageChannel; note the fake time at each one.
+    const yieldsAt: number[] = [];
+    const NativeChannel = globalThis.MessageChannel;
+    class RecordingChannel extends NativeChannel {
+      constructor() {
+        super();
+        yieldsAt.push(now);
+      }
+    }
+    vi.stubGlobal('MessageChannel', RecordingChannel);
+    try {
+      await batchedReader()({ mode: 'interactive', maxChars: 5_000_000 });
+    } finally {
+      vi.unstubAllGlobals();
+      clockSpy.mockRestore();
+      styleSpy.mockRestore();
+    }
+    expect(yieldsAt.length).toBeGreaterThan(10);
+    const slices = yieldsAt.map((at, i) => at - (yieldsAt[i - 1] ?? 0));
+    expect(Math.max(...slices)).toBeLessThanOrEqual(25);
+  }, 60_000);
 });

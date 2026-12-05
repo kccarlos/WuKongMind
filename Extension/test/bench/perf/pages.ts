@@ -11,42 +11,76 @@ export interface HeartbeatStats {
   readonly maxGapMs: number;
 }
 
+export interface HeartbeatControl {
+  rearm(): void;
+  read(): HeartbeatStats;
+  stop(): void;
+}
+
 /**
- * Init script for http(s) pages: a main-thread heartbeat. Each beat is a MessageChannel task, paced by setTimeout(0) so
- * the page is not busy-looping. A gap between beats is time the main thread spent on something else; extension
- * content scripts run on the same thread, so their long tasks show up as gaps even though the page's longtask
- * observer does not report them. It starts at document start; `__wkHeartbeat.rearm()` starts a new window (call it
- * after bringing a tab to the front: background tabs throttle timers to once a second).
+ * A main-thread heartbeat: a MessageChannel that posts to itself, one hop per beat, so the next beat is queued as soon
+ * as the last one ran. A gap between beats is time the thread spent on something else. Extension content scripts run
+ * on the page's thread, so their long tasks show up as gaps even though the page's longtask observer does not report
+ * them, and work that yields every 20 ms never shows a gap of 50 ms.
+ *
+ * (The first version paced beats with setTimeout(0) between two hops: one recorded gap then spanned two yielded slices,
+ * so code yielding every ~20 ms read as ≥ 50 ms blocks.)
+ *
+ * Self-contained, so it can be serialized into the init script; installs `__wkHeartbeat` on `host` once.
  */
-export const HEARTBEAT_INIT_SCRIPT = `(() => {
-  if (!/^https?:$/.test(location.protocol) || window.__wkHeartbeat) return;
-  const LONG = ${LONG_BLOCK_MS};
+export function installHeartbeat(host: { __wkHeartbeat?: HeartbeatControl }, longMs: number): void {
+  if (host.__wkHeartbeat) return;
   const channel = new MessageChannel();
+  const empty = (): HeartbeatStats => ({ ticks: 0, longBlocks: 0, blockedMs: 0, maxGapMs: 0 });
   let last = performance.now();
-  let stats = { ticks: 0, longBlocks: 0, blockedMs: 0, maxGapMs: 0 };
+  let stats = empty();
+  let running = true;
   channel.port1.onmessage = () => {
+    if (!running) return;
     const now = performance.now();
     const gap = now - last;
     last = now;
-    stats.ticks += 1;
-    if (gap > stats.maxGapMs) stats.maxGapMs = gap;
-    if (gap >= LONG) { stats.longBlocks += 1; stats.blockedMs += gap; }
-    setTimeout(() => channel.port2.postMessage(0), 0);
+    stats = {
+      ticks: stats.ticks + 1,
+      longBlocks: stats.longBlocks + (gap >= longMs ? 1 : 0),
+      blockedMs: stats.blockedMs + (gap >= longMs ? gap : 0),
+      maxGapMs: Math.max(stats.maxGapMs, gap)
+    };
+    channel.port2.postMessage(0);
   };
   channel.port2.postMessage(0);
-  Object.defineProperty(window, '__wkHeartbeat', {
+  Object.defineProperty(host, '__wkHeartbeat', {
     value: {
-      rearm() { last = performance.now(); stats = { ticks: 0, longBlocks: 0, blockedMs: 0, maxGapMs: 0 }; },
+      rearm() {
+        last = performance.now();
+        stats = empty();
+      },
       read() {
         // The gap still open counts too, so a block that has not ended yet is not missed.
         const open = performance.now() - last;
-        const s = { ...stats };
-        if (open > s.maxGapMs) s.maxGapMs = open;
-        if (open >= LONG) { s.longBlocks += 1; s.blockedMs += open; }
-        return s;
+        return {
+          ticks: stats.ticks,
+          longBlocks: stats.longBlocks + (open >= longMs ? 1 : 0),
+          blockedMs: stats.blockedMs + (open >= longMs ? open : 0),
+          maxGapMs: Math.max(stats.maxGapMs, open)
+        };
+      },
+      stop() {
+        running = false;
+        channel.port1.close();
+        channel.port2.close();
       }
-    }
+    } satisfies HeartbeatControl
   });
+}
+
+/**
+ * Init script for http(s) pages: installs the heartbeat at document start. `__wkHeartbeat.rearm()` starts a new
+ * window; the bench reads only the front tab.
+ */
+export const HEARTBEAT_INIT_SCRIPT = `(() => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  (${installHeartbeat.toString()})(window, ${LONG_BLOCK_MS});
 })();`;
 
 /**
