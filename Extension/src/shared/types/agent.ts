@@ -143,7 +143,14 @@ export interface AgentRunSummary {
 export type YourStepKind = 'password' | 'code' | 'payment' | 'permission' | 'prompt' | 'private' | 'handover';
 export const YOUR_STEP_KINDS: readonly YourStepKind[] = ['password', 'code', 'payment', 'permission', 'prompt', 'private', 'handover'];
 
-export type ConfirmationKind = 'write' | 'cookie_cross_site' | 'cookies_get' | 'page_tool' | 'notify' | `your_step_${YourStepKind}`;
+export type ConfirmationKind =
+  | 'write'
+  | 'send_cross_site'
+  | 'cookie_cross_site'
+  | 'cookies_get'
+  | 'page_tool'
+  | 'notify'
+  | `your_step_${YourStepKind}`;
 
 /** What an Ask card says in plain words: the tool's verb, the element's role and short name, and the text or option. */
 export interface ConfirmationAction {

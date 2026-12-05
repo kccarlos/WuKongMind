@@ -391,3 +391,26 @@ describe('ConfirmationCard from a plain action', () => {
     }
   });
 });
+
+describe('ConfirmationCard for data sent to another site', () => {
+  const request = {
+    kind: 'send_cross_site' as const,
+    toolName: 'http_request',
+    title: 'Send a POST request to collector.test/notes?',
+    detail: '',
+    targetUrl: 'https://collector.test/notes',
+    argumentsPreview: 'POST\nSummary of the article'
+  };
+
+  it('says data goes to the host, shows the URL once and a labelled preview, with the usual structure', () => {
+    const card = show(request);
+    expect(card.getAttribute('role')).toBe('region');
+    expect(card.textContent).not.toContain('This may change something on the page.');
+    expect(card.querySelector('h2')?.textContent).toBe(request.title);
+    expect(card.textContent).toContain('This sends data to collector.test, another site.');
+    expect(card.textContent?.split('https://collector.test/notes')).toHaveLength(2);
+    expect(card.textContent).toContain('What is sent (text from the page or the model)');
+    expect(card.querySelector('pre')?.textContent).toBe('POST\nSummary of the article');
+    expect([...card.querySelectorAll('button')].map(b => b.className)).toEqual(['wk-btn wk-btn-danger', 'wk-btn wk-btn-primary']);
+  });
+});

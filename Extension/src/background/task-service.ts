@@ -274,6 +274,7 @@ function deriveSiteUrlAndHost(pageUrl?: string, forumSiteUrl?: string): { host: 
 
 const VALID_CONFIRMATION_KINDS = new Set<string>([
   'write',
+  'send_cross_site',
   'cookie_cross_site',
   'cookies_get',
   'page_tool',

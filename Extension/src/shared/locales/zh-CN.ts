@@ -284,6 +284,8 @@ export const zhCN = {
   'confirm.targetUrl': '目标网址',
   'confirm.arguments': '详情',
   'confirm.kind.write': '这可能会改变页面上的内容。',
+  'confirm.kind.send_cross_site': '这会向其他网站 {host} 发送数据。',
+  'confirm.sendPreview': '发送的内容(来自页面或模型的文字)',
   'confirm.do.click': '点击{target}',
   'confirm.do.type': '在{target}中输入“{value}”',
   'confirm.do.select_option': '在{target}中选择“{value}”',

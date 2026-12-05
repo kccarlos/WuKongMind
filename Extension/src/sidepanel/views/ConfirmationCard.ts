@@ -40,6 +40,18 @@ function setActionHeading(heading: HTMLElement, action: ConfirmationAction, doc:
   );
 }
 
+// The kind line names the other site: its host comes from the address the card shows.
+const hostOf = (url: string | undefined): string => {
+  try {
+    return url ? new URL(url).host : '';
+  } catch {
+    return '';
+  }
+};
+const kindLineOf = (request: ConfirmationRequest): string => t(`confirm.kind.${request.kind}`, { host: hostOf(request.targetUrl) });
+const argsLabelOf = (request: ConfirmationRequest): string =>
+  t(request.kind === 'send_cross_site' ? 'confirm.sendPreview' : 'confirm.arguments');
+
 const cardTitle = (request: ConfirmationRequest | null): string => t(isYourStep(request) ? 'confirm.yourStep' : 'confirm.title');
 
 export function mountConfirmationCard(container: HTMLElement, callbacks: ConfirmationCardCallbacks): ConfirmationCardView {
@@ -79,13 +91,13 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
       warningEl.textContent = t('confirm.handoverWarning');
     }
     if (kindLineEl) {
-      kindLineEl.textContent = t(`confirm.kind.${currentRequest.kind}`);
+      kindLineEl.textContent = kindLineOf(currentRequest);
     }
     if (urlLabelEl) {
       urlLabelEl.textContent = t('confirm.targetUrl');
     }
     if (argsLabelEl) {
-      argsLabelEl.textContent = t('confirm.arguments');
+      argsLabelEl.textContent = argsLabelOf(currentRequest);
     }
     if (declineBtnEl) {
       declineBtnEl.textContent = normalizeAsciiApostrophe(t('confirm.decline'));
@@ -182,7 +194,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     headingEl = heading;
     frag.appendChild(heading);
 
-    const kindText = t(`confirm.kind.${request.kind}`);
+    const kindText = kindLineOf(request);
     const kindLine = doc.createElement('p');
     kindLine.className = 'wk-type-footnote wk-muted';
     kindLine.textContent = kindText;
@@ -212,7 +224,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     if (request.argumentsPreview) {
       const argsLabel = doc.createElement('p');
       argsLabel.className = 'wk-type-caption wk-muted';
-      argsLabel.textContent = t('confirm.arguments');
+      argsLabel.textContent = argsLabelOf(request);
       argsLabelEl = argsLabel;
       frag.appendChild(argsLabel);
 
