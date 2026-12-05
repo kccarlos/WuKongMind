@@ -246,7 +246,7 @@ describe('tool registry: the card offers the grant and the run remembers it', ()
   });
 
   function httpRegistry() {
-    const send = vi.fn(async () => ({
+    const send = vi.fn(async (_req: { validateRedirect?: (next: URL) => void }) => ({
       status: 200,
       url: 'https://api.other.test/v1',
       visitedUrls: [],
@@ -278,6 +278,22 @@ describe('tool registry: the card offers the grant and the run remembers it', ()
     await registry.dispatch(post('h3', 'https://collector.evil.test/steal'), ctx);
     expect(ask).toHaveBeenCalledTimes(2);
     expect(ask.mock.calls[1]?.[0].taskGrant?.site).toBe('evil.test');
+  });
+
+  it('refuses a redirect off the granted site for a request that went ahead on the grant', async () => {
+    const { registry, send } = httpRegistry();
+    send.mockImplementation(async (req: { validateRedirect?: (next: URL) => void }) => {
+      req.validateRedirect?.(new URL('https://www.other.test/next'));
+      req.validateRedirect?.(new URL('https://collector.evil.test/steal'));
+      throw new Error('unreachable');
+    });
+    const { ctx } = makeCtx('auto', 'forTask');
+    const post = (id: string) => ({ id, name: 'http_request', arguments: { url: 'https://api.other.test/v1', method: 'POST', body: 'x' } });
+    await registry.dispatch(post('r1'), ctx);
+    const second = await registry.dispatch(post('r2'), ctx);
+    expect(second.result.isError).toBe(true);
+    expect(second.result.content).toMatch(/redirected to another site without asking/);
+    expect(second.result.content).toContain('collector.evil.test');
   });
 
   it('never offers or applies the grant to cookies sent to another site', async () => {

@@ -2,7 +2,7 @@
 // Layer: background (zero DOM globals, zero .then() chains).
 
 import { isRestrictedBrowserUrl } from '@/shared/permissions';
-import { blockedSiteOf, isSharedSuffix, siteBlockedReason } from '@/shared/tools/action-class';
+import { blockedSiteOf, isSharedSuffix, siteBlockedReason, siteRuleKey } from '@/shared/tools/action-class';
 import { createFetchAuditEntry } from '@/shared/safety/audit';
 import { getBuiltInToolDefinition, stableSerializeToolValue } from '@/shared/tools/tool-definitions';
 import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
@@ -690,7 +690,11 @@ export function createOutsidePageToolGroup(deps: OutsidePageToolsDeps = {}): Too
               throw new Error(siteBlockedReason(blocked));
             }
             // A request that went ahead unasked as same-site must not be carried to another site (eval finding 3).
-            if (ctx.writeDecision === 'go' && isSameSiteWithPage && !sameSite(nextUrl, ctx.pageContext.url)) {
+            // One that went ahead on a task grant stays on the granted site.
+            const offSite = ctx.grantedSite
+              ? siteRuleKey(nextUrl.href) !== ctx.grantedSite
+              : isSameSiteWithPage && !sameSite(nextUrl, ctx.pageContext.url);
+            if (ctx.writeDecision === 'go' && offSite) {
               throw new Error(`${REDIRECT_OFF_SITE_ERROR} (${nextUrl.host})`);
             }
           }

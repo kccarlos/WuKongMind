@@ -213,6 +213,8 @@ export interface ToolExecutionContext {
    * 'go' means ask first, so a handler reached without the registry fails closed.
    */
   readonly writeDecision?: ToolWriteDecision;
+  /** Set when the call goes ahead only on a run's "Allow for this task" grant: the call must stay on this site. */
+  readonly grantedSite?: string;
   /** Set by `ToolRegistry.dispatch` from `describeTarget`: the element the permission check judged. */
   readonly actionTarget?: string;
 }
@@ -836,6 +838,7 @@ export class ToolRegistry {
     const siteContext: ToolSiteContext = { ...site, leavesPageSite, grantSite };
     const grants = { runId: ctx.taskId, keys: ctx.budget.taskGrants ?? new Set<string>() };
     const decision = decideToolAction(call.name, actionClass, ctx.limits, siteContext, grants);
+    const granted = decision === 'go' && decideToolAction(call.name, actionClass, ctx.limits, siteContext) === 'ask';
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
     }
@@ -937,7 +940,13 @@ export class ToolRegistry {
 
     let handlerOutput: ToolHandlerOutput;
     try {
-      handlerOutput = await handler.execute(validation.value, { ...ctx, writeDecision, askConfirmation, actionTarget: target });
+      handlerOutput = await handler.execute(validation.value, {
+        ...ctx,
+        writeDecision,
+        askConfirmation,
+        actionTarget: target,
+        ...(granted ? { grantedSite: grantSite } : {})
+      });
     } catch (error: unknown) {
       if (isAbortError(error, ctx.signal)) {
         throw error;
