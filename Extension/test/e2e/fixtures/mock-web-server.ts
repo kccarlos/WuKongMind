@@ -958,6 +958,43 @@ function buildSelectLabHtml(): string {
 // read_page labels and options (model eval finding 7): a checkbox named only by its wrapping label, a select whose option
 // values differ from their text, a long select, an ARIA listbox named by aria-labelledby, and private fields (a filled
 // password, a split one-time code, a hidden token) whose values must never reach the model.
+// Honest receipts (f60): a checkbox and a plain select whose changes are properties, not DOM mutations, and a combobox
+// whose suggestion options answer only keys on its input (ArrowDown, Enter), as some airport pickers do.
+function buildReceiptsLabHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Receipts Lab</title><style>body { font: 16px sans-serif; } select, input, [role=listbox] { display: block; margin: 8px; } [role=option] { padding: 4px; }</style></head>
+<body>
+  <h1>Receipts Lab</h1>
+  <form onsubmit="return false">
+    <label><input id="tax" type="checkbox" name="tax" /> Show prices with tax</label>
+    <label id="ship-label" for="ship" style="cursor: pointer">Free shipping only</label><input id="ship" type="checkbox" name="ship" />
+    <div id="stock-row" onclick="if (event.target.id !== 'stock') { const b = document.getElementById('stock'); b.checked = !b.checked; }" style="cursor: pointer"><input id="stock" type="checkbox" name="stock" /> <span>In stock only</span></div>
+    <label for="conn">Connection</label>
+    <select id="conn" name="conn"><option value="">Choose…</option><option value="wifi">Wi-Fi</option><option value="cable">Cable</option></select>
+    <label for="airport">Airport</label>
+    <input id="airport" role="combobox" aria-controls="airports" aria-expanded="true" aria-autocomplete="list" />
+    <div id="airports" role="listbox" aria-label="Airports">
+      <div id="zrh" role="option" aria-selected="false">Zurich Airport</div>
+      <div id="gva" role="option" aria-selected="false">Geneva Airport</div>
+    </div>
+  </form>
+  <script>
+    const input = document.getElementById('airport');
+    const options = [...document.querySelectorAll('[role=option]')];
+    let active = -1;
+    input.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown') active = Math.min(active + 1, options.length - 1);
+      if (event.key === 'Enter' && active >= 0) {
+        options.forEach((o, i) => o.setAttribute('aria-selected', String(i === active)));
+        input.value = options[active].textContent;
+      }
+    });
+  </script>
+</body>
+</html>`;
+}
+
 function buildLabelsLabHtml(): string {
   const many = Array.from({ length: 20 }, (_, i) => `<option value="c${i}">City ${i}</option>`).join('');
   const boxes = [7, 3, 9, 1, 5, 8].map((d, i) => `<input id="otp${i}" maxlength="1" inputmode="numeric" value="${d}" />`).join('');
@@ -1392,6 +1429,11 @@ export async function startMockWebServer(): Promise<MockWebServer> {
 
     if (pathname === '/select-lab') {
       sendResponse(res, 200, 'text/html; charset=utf-8', buildSelectLabHtml());
+      return;
+    }
+
+    if (pathname === '/receipts-lab') {
+      sendResponse(res, 200, 'text/html; charset=utf-8', buildReceiptsLabHtml());
       return;
     }
 

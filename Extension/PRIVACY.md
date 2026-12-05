@@ -72,6 +72,7 @@ Data leaves your device ONLY to the services you explicitly enable or interact w
 
 - **Export & Import**: Export or import your settings, scripts, and data as JSON or `.user.js` files. Exports never silently include API keys.
 - **Per-Site Controls**: View and revoke granted host permissions, disable individual userscripts, or activate the global userscript kill-switch at any time in Settings.
+- **History cleanup**: Conversations are kept forever unless you choose a limit (7, 30 or 90 days) in Settings → Sync & Backup. The choice applies to that device only; it is not synced or included in backups. With a limit, conversations not updated for that long are deleted automatically; conversations you Keep are never deleted automatically.
 - **Audit Log & Deletion**: Inspect or clear the local audit log, delete saved conversations/answers, remove API keys in Settings, or uninstall the extension to remove all local storage and IndexedDB data.
 
 ## 7. Changes and Contact
