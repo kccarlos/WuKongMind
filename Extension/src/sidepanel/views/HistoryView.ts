@@ -49,6 +49,19 @@ export interface HistoryViewHandle {
   dispose(): void;
 }
 
+/** The note after a Keep toggle in History: only when un-keeping a conversation older than this device's limit. */
+export function unkeptNote(
+  conversation: Pick<ConversationRecord, 'id' | 'updatedAt'>,
+  change: { kept: boolean; retentionDays: number; now: number; activeConversationId?: string }
+): string {
+  const { kept, retentionDays, now } = change;
+  if (kept || retentionDays <= 0 || conversation.updatedAt > now - retentionDays * 24 * 60 * 60 * 1000) {
+    return '';
+  }
+  const key = conversation.id === change.activeConversationId ? 'sidepanel.history.unkeptExpiredOpen' : 'sidepanel.history.unkeptExpired';
+  return t(key, { days: String(retentionDays) });
+}
+
 export function mountHistoryView(container: HTMLElement, callbacks: HistoryViewCallbacks): HistoryViewHandle {
   const doc = container.ownerDocument ?? document;
 

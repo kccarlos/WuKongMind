@@ -90,7 +90,7 @@ import {
 import { mountConfirmationCard } from './views/ConfirmationCard';
 import { getProviderDisplayName, mountConsentDialog } from './views/ConsentDialog';
 import { mountDeveloperWireModal, mountSiteInspectorView, mountTaskExportDialog, mountToolTrialDialog } from './views/DeveloperViews';
-import { mountHistoryView } from './views/HistoryView';
+import { mountHistoryView, unkeptNote } from './views/HistoryView';
 import { changeView } from './view-motion';
 import { mountReportDialog } from './views/ReportDialog';
 import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
@@ -1256,8 +1256,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       void setConversationKept(convo.id, kept);
       paintKeepButtons(convo.id);
       historyView.updateData({ savedAnswers: savedAnswersCache, conversations: conversationsCache, watched: watchedCache });
-      const expired = historyRetentionDays > 0 && convo.updatedAt <= Date.now() - historyRetentionDays * 24 * 60 * 60 * 1000;
-      historyView.announce(!kept && expired ? t('sidepanel.history.unkeptExpired', { days: String(historyRetentionDays) }) : '');
+      historyView.announce(unkeptNote(convo, { kept, retentionDays: historyRetentionDays, now: Date.now(), activeConversationId }));
       // The list re-renders; keep focus on this row's Keep button.
       historyDrawerEl.querySelector<HTMLElement>(`[data-conversation-id="${CSS.escape(convo.id)}"] [data-testid="activity-keep"]`)?.focus();
     },

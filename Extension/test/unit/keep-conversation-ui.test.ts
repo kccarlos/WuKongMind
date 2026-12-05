@@ -4,7 +4,7 @@ import { setLocale } from '@/shared/locales/i18n';
 import type { ConversationRecord } from '@/shared/types/agent';
 import type { OutputReportTarget } from '@/shared/types/safety';
 import { createAnswerCardElement, paintAnswerKeepButtons } from '@/sidepanel/components/ResultCards';
-import { mountHistoryView } from '@/sidepanel/views/HistoryView';
+import { mountHistoryView, unkeptNote } from '@/sidepanel/views/HistoryView';
 
 const target: OutputReportTarget = { feature: 'agent_answer', siteUrl: 'https://example.com', pageTitle: 'Example', model: 'm', text: 'x' };
 
@@ -162,5 +162,26 @@ describe('History status note', () => {
     history.open(data, 'conversations');
     expect(root.querySelector('[data-testid="history-status"]')?.textContent).toBe('');
     history.dispose();
+  });
+});
+
+describe('Un-keep note', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = Date.UTC(2026, 11, 5);
+  const old = { ...convo('a'), updatedAt: now - 40 * DAY };
+
+  it('says cleanup will remove an old conversation, or after you close it when it is open', () => {
+    expect(unkeptNote(old, { kept: false, retentionDays: 30, now, activeConversationId: 'b' })).toBe(
+      'No longer kept. It is older than 30 days, so History cleanup will remove it.'
+    );
+    expect(unkeptNote(old, { kept: false, retentionDays: 30, now, activeConversationId: 'a' })).toBe(
+      'No longer kept. It is older than 30 days, so History cleanup will remove it after you close it.'
+    );
+  });
+
+  it('says nothing when keeping, at Forever, or for a recent conversation', () => {
+    expect(unkeptNote(old, { kept: true, retentionDays: 30, now })).toBe('');
+    expect(unkeptNote(old, { kept: false, retentionDays: 0, now })).toBe('');
+    expect(unkeptNote({ ...old, updatedAt: now - DAY }, { kept: false, retentionDays: 30, now })).toBe('');
   });
 });
