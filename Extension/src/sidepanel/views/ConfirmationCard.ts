@@ -17,6 +17,7 @@ export interface ConfirmationCardView {
   show(request: ConfirmationRequest, options?: { readonly restored?: boolean }): void;
   hide(): void;
   getCurrentRequestId(): string | null;
+  getCurrentTaskId(): string | null;
   updateLabels(): void;
 }
 
@@ -254,6 +255,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
     show,
     hide,
     getCurrentRequestId: () => currentRequest?.requestId ?? null,
+    getCurrentTaskId: () => currentRequest?.taskId ?? null,
     updateLabels
   };
 }

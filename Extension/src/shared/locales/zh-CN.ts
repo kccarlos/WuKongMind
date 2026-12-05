@@ -56,6 +56,7 @@ export const zhCN = {
   'sidepanel.status.done': '已完成。',
   'sidepanel.status.failed': '因问题已停止。',
   'sidepanel.status.stopped': '已停止。',
+  'sidepanel.status.stoppedNothingDone': '已停止，未执行任何操作。',
   'sidepanel.status.savedFaster': '已保存，下次更快。',
   'sidepanel.status.stepsElapsed': '已完成 · {steps} · {seconds} 秒',
   'sidepanel.thisPage': '此页面',

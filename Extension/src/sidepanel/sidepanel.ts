@@ -1067,6 +1067,21 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   });
 
+  // A card whose run has stopped or ended must not linger: remove it (its buttons go with it) and hand focus to the composer.
+  const dismissPendingCard = (taskId?: string): boolean => {
+    const cardTaskId = confirmationCard.getCurrentTaskId();
+    if (!confirmationCard.getCurrentRequestId() || (taskId && cardTaskId && cardTaskId !== taskId)) {
+      return false;
+    }
+    const hadFocus = confirmationCardEl.contains(doc.activeElement);
+    confirmationCard.hide();
+    hasPendingGate = false;
+    if (hadFocus) {
+      composer.input.focus();
+    }
+    return true;
+  };
+
   // ConsentDialog
   const consentDialog = mountConsentDialog(consentDialogEl, {
     onResolve: async (request, decision) => {
@@ -1638,9 +1653,13 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         latestCompletedTask = runningTurn.task;
       }
 
+      const clearedCard = dismissPendingCard();
       composer.setWorking(false);
       syncRingAndComposer();
-      setStatusText(t('sidepanel.status.stopped'));
+      setStatusText(t(clearedCard ? 'sidepanel.status.stoppedNothingDone' : 'sidepanel.status.stopped'));
+      if (clearedCard) {
+        composer.input.focus();
+      }
       if (stopId) {
         await sendSidePanelMessage('stopTask', { taskId: stopId, reason: 'user_stop' }, chromeApi);
       }
@@ -2269,7 +2288,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
     if (pendingConfRes.success && Array.isArray(pendingConfRes.data?.confirmations)) {
       const pending = pendingConfRes.data.confirmations[0];
-      if (pending) {
+      const pendingTask = tasksRes.success ? tasksRes.data?.tasks?.find(tk => tk.id === pending?.taskId) : undefined;
+      const runEnded = pendingTask !== undefined && !['running', 'queued', 'waiting_user_action'].includes(pendingTask.status);
+      if (pending && !runEnded) {
         hasPendingGate = true;
         if (pending.entryType === 'consent' && pending.providerId) {
           consentDialog.show({
@@ -2373,6 +2394,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const taskId = summary.taskId;
         if (stoppedTaskIds.has(taskId)) {
           return undefined;
+        }
+        if (['completed', 'failed', 'cancelled', 'stopped'].includes(summary.status)) {
+          dismissPendingCard(taskId);
         }
         void (async () => {
           const fullRes = await sendSidePanelMessage<{ task: StoredTaskRecord | null }>('getTask', { taskId }, chromeApi);

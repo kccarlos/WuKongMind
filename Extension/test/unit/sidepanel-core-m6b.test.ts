@@ -2656,3 +2656,145 @@ describe('Motion: agent steps and cards enter once, restored ones do not', () =>
     void win.close();
   });
 });
+
+describe('Stop clears a pending Ask card', () => {
+  const task = (status: 'running' | 'completed' | 'cancelled' | 'failed'): StoredTaskRecord =>
+    ({
+      id: 'task-s',
+      conversationId: 'conv-s',
+      resourceKey: 'tab:77',
+      tabId: 77,
+      status,
+      phase: status === 'running' ? 'tool' : 'done',
+      statusText: status,
+      summary: {
+        id: 'task-s',
+        taskId: 'task-s',
+        tabId: 77,
+        prompt: 'Click it',
+        status,
+        origin: 'typed',
+        pageUrl: 'https://example.com/page',
+        pageTitle: 'Example Page',
+        stepCount: 0,
+        usage: { inputTokens: 1, outputTokens: 1 },
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z'
+      },
+      steps: [],
+      cookiesScrubbed: true,
+      touchedHosts: ['example.com'],
+      createdAt: 1,
+      updatedAt: 2,
+      startedAt: 1
+    }) as unknown as StoredTaskRecord;
+
+  async function boot(initial: StoredTaskRecord, pendingTaskId = 'task-s') {
+    const { win, doc } = createDoc();
+    let current = initial;
+    const listeners: Array<(m: unknown, sender: unknown, send: (r?: unknown) => void) => unknown> = [];
+    const sent: string[] = [];
+    const chromeMock: SidePanelChromeApiLike = {
+      runtime: {
+        id: 'ext-stop-card',
+        sendMessage: vi.fn(async (msg: unknown) => {
+          const action = (msg as { action: string }).action;
+          sent.push(action);
+          switch (action) {
+            case 'getConfig':
+              return { success: true, data: makeConfig() };
+            case 'getPageContext':
+              return {
+                success: true,
+                data: {
+                  tabId: 77,
+                  url: 'https://example.com/page',
+                  title: 'Example Page',
+                  host: 'example.com',
+                  kind: 'ordinaryPage',
+                  adapter: null
+                }
+              };
+            case 'listScripts':
+              return { success: true, data: { scripts: [] } };
+            case 'listMenuCommands':
+              return { success: true, data: { commands: [] } };
+            case 'checkUserScripts':
+              return { success: true, data: { available: true } };
+            case 'listTasks':
+              return { success: true, data: { tasks: [current] } };
+            case 'getTask':
+              return { success: true, data: { task: current } };
+            case 'listPendingConfirmations':
+              return {
+                success: true,
+                data: {
+                  confirmations: [
+                    { requestId: 'req-1', taskId: pendingTaskId, kind: 'write', toolName: 'page_click', title: 'Ask', createdAt: 1 }
+                  ]
+                }
+              };
+            default:
+              return { success: true, data: {} };
+          }
+        }),
+        onMessage: { addListener: vi.fn((l: (typeof listeners)[number]) => void listeners.push(l)), removeListener: vi.fn() }
+      }
+    };
+    const handle = initSidePanel({ doc, search: '?tabId=77', chrome: chromeMock, hasHostPermissionFn: async () => true });
+    await handle.ready;
+    const card = doc.getElementById('confirmation-card') as HTMLElement;
+    const emit = (m: unknown): void => {
+      for (const l of listeners) {
+        l(m, {}, () => {});
+      }
+    };
+    return {
+      win,
+      doc,
+      handle,
+      card,
+      sent,
+      emit,
+      setTask: (t: StoredTaskRecord) => {
+        current = t;
+      }
+    };
+  }
+
+  it('hides the card, disarms its buttons and focuses the composer when Stop is pressed', async () => {
+    const { win, doc, handle, card, sent } = await boot(task('running'));
+    expect(card.hidden).toBe(false);
+    const allow = card.querySelector<HTMLButtonElement>('.wk-btn-primary') as HTMLButtonElement;
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-stop"]')?.click();
+    await vi.waitFor(() => expect(card.hidden).toBe(true));
+    expect(card.querySelector('button')).toBeNull();
+    expect(doc.activeElement).toBe(doc.querySelector('[data-testid="composer-input"], textarea'));
+    expect(doc.getElementById('status')?.textContent).toBe('Stopped. Nothing was done.');
+    allow.click();
+    expect(sent).not.toContain('resolveConfirmation');
+    handle.dispose();
+    void win.close();
+  });
+
+  it('hides the card when its task ends or fails while the card is pending', async () => {
+    const { win, handle, card, emit, setTask, sent } = await boot(task('running'));
+    expect(card.hidden).toBe(false);
+    const failed = task('failed');
+    setTask(failed);
+    emit({ action: 'taskUpdated', task: failed.summary });
+    await vi.waitFor(() => expect(card.hidden).toBe(true));
+    expect(sent).not.toContain('resolveConfirmation');
+    handle.dispose();
+    void win.close();
+  });
+
+  it('does not show a restored card for a run that has already stopped', async () => {
+    const { win, handle, card, sent } = await boot(task('cancelled'));
+    expect(card.hidden).toBe(true);
+    expect(card.querySelector('button')).toBeNull();
+    expect(sent).not.toContain('resolveConfirmation');
+    handle.dispose();
+    void win.close();
+  });
+});
