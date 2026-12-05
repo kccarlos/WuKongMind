@@ -641,7 +641,8 @@ export function callLeavesPageSite(
 /**
  * The one registrable domain a "Allow for this task" grant for this call is keyed by: every target and every URL its
  * element leads to share it. '' when the call cannot be granted: no site or two sites, script saves (they outlive the
- * run), and run_js that may send off the page or runs after the task read another site or tab (its card always asks).
+ * run), run_js that may send off the page, and every call once the task has read another site or tab (what was read
+ * there could leave with it, so each such call asks).
  */
 export function grantSiteOfCall(
   toolName: string,
@@ -649,7 +650,7 @@ export function grantSiteOfCall(
   targets: readonly string[],
   context: ToolActionContext
 ): string {
-  if (toolName.startsWith('script_') || (toolName === 'run_js' && (context.readBeyondPage || runJsMaySendOffPage(args)))) {
+  if (context.readBeyondPage || toolName.startsWith('script_') || (toolName === 'run_js' && runJsMaySendOffPage(args))) {
     return '';
   }
   const sites = new Set(

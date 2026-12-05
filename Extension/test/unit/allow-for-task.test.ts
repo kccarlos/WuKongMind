@@ -79,6 +79,13 @@ describe('grantSiteOfCall: the one site a call can be granted for', () => {
     expect(grantSiteOfCall('click', {}, [PAGE_URL], { ...ctx, target: sameSiteForm })).toBe('example.com');
   });
 
+  it('names no site for any call once the task has read another site or tab (rule (b): data read elsewhere)', () => {
+    const beyond = { ...ctx, readBeyondPage: true };
+    expect(grantSiteOfCall('click', {}, [PAGE_URL], beyond)).toBe('');
+    expect(grantSiteOfCall('http_request', { url: 'https://api.other.test/v1' }, ['https://api.other.test/v1'], beyond)).toBe('');
+    expect(grantSiteOfCall('navigate', { url: 'https://shop.example.com/?q=1' }, ['https://shop.example.com/?q=1'], beyond)).toBe('');
+  });
+
   it('never grants script saves, run_js that may send off the page, or run_js after a read beyond the page', () => {
     expect(grantSiteOfCall('script_update', {}, [PAGE_URL], ctx)).toBe('');
     expect(
@@ -308,6 +315,19 @@ describe('tool registry: the card offers the grant and the run remembers it', ()
     await registry.dispatch(call('k2'), ctx);
     expect(ask.mock.calls.map(c => c[0].kind)).toEqual(['cookie_cross_site', 'cookie_cross_site']);
     expect(ask.mock.calls.every(c => c[0].taskGrant === undefined)).toBe(true);
+  });
+
+  it('stops applying an earlier grant once the task reads another site or tab', async () => {
+    let readBeyond = false;
+    const registry = new ToolRegistry({ tabUrls: tabUrlsOf(PAGE_URL) });
+    const { handler } = fakeHandler('click_ref');
+    registry.register(handler);
+    const { ctx, ask } = makeCtx('ask', 'forTask', { hasReadContentBeyond: () => readBeyond } as Partial<ToolExecutionContext>);
+    await registry.dispatch({ id: 'b1', name: 'click_ref', arguments: {} }, ctx);
+    readBeyond = true;
+    await registry.dispatch({ id: 'b2', name: 'click_ref', arguments: {} }, ctx);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1]?.[0].taskGrant).toBeUndefined();
   });
 
   it('never offers the grant on run_js after a read beyond the page', async () => {
