@@ -321,6 +321,9 @@ function assertProviderId(raw: unknown): ProviderId {
   return raw as ProviderId;
 }
 
+/** How long redaction outside tasks waits for the known secrets before failing closed. */
+const SECRETS_READY_TIMEOUT_MS = 5_000;
+
 function extractSecretStrings(secrets: LocalSecretsLike): string[] {
   if (!isPlainRecord(secrets)) {
     return [];
@@ -379,16 +382,60 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   const checkUserScriptsFn = deps.checkUserScripts ?? (() => isUserScriptsAvailable(api));
   const listAuditLogFn = deps.listAuditLog ?? (limit => listAuditEntries(limit, db));
 
+  // Known secrets for redaction outside tasks (GM_* calls, script repair, tool trials; tasks load their own).
+  // `secretsReady` is the latest load: every wake and every secrets change starts one, and a cold wake's first event
+  // runs before it settles, so async redaction awaits `waitForKnownSecrets`. Fail closed: a failed load is retried
+  // once, then SECRETS_UNAVAILABLE is thrown so callers withhold the data instead of redacting with a stale list.
   let cachedKnownSecrets: string[] = [];
+  let secretsReady: Promise<void> | undefined;
+  let secretsGeneration = 0;
+  const startSecretsLoad = (): Promise<void> => {
+    const generation = ++secretsGeneration;
+    secretsReady = (async () => {
+      const loaded = extractSecretStrings(await loadSecretsFn());
+      if (generation === secretsGeneration) cachedKnownSecrets = loaded;
+    })();
+    secretsReady.catch(() => undefined);
+    return secretsReady;
+  };
   const refreshCachedSecrets = async (): Promise<void> => {
     try {
-      const loaded = await loadSecretsFn();
-      cachedKnownSecrets = extractSecretStrings(loaded);
+      await startSecretsLoad();
     } catch {
-      // Keep previously cached secrets on transient storage read failures.
+      // The synchronous cache keeps the last good list; waitForKnownSecrets fails closed.
     }
   };
   const collectKnownSecrets = deps.collectKnownSecrets ?? (() => cachedKnownSecrets);
+  const waitForKnownSecrets = async (): Promise<readonly string[]> => {
+    if (deps.collectKnownSecrets) return deps.collectKnownSecrets();
+    const unavailable = () => createCodedError('SECRETS_UNAVAILABLE', 'Saved secrets could not be read, so the result is withheld.');
+    // A storage read that never settles fails closed too.
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(unavailable());
+      }, SECRETS_READY_TIMEOUT_MS);
+    });
+    deadline.catch(() => undefined);
+    try {
+      for (let failures = 0; ; ) {
+        const ready = secretsReady ?? startSecretsLoad();
+        try {
+          await Promise.race([ready, deadline]);
+          if (ready === secretsReady) return cachedKnownSecrets;
+        } catch {
+          if (expired) throw unavailable();
+          if (ready !== secretsReady) continue;
+          if (++failures > 1) throw unavailable();
+          startSecretsLoad();
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   const recordAudit = async (entry: AuditLogEntry): Promise<void> => {
     if (!canUseIdb) {
@@ -566,6 +613,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     broadcast: broadcastFn,
     recordAudit,
     collectKnownSecrets,
+    waitForKnownSecrets,
     collectKnownCookies,
     captureSnapshot: tabId => captureTabSnapshot(tabId, api as ChromeToolsApi | undefined),
     getRepairTarget: ctx => repairTargetsByTaskId.get(ctx.taskId) ?? null,

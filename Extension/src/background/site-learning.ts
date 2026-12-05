@@ -4267,6 +4267,8 @@ export interface SiteLearningServiceDeps {
   readonly fetchImpl?: typeof fetch;
   readonly recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
   readonly collectKnownSecrets?: () => readonly string[];
+  /** Known secrets once the background's load settles; throws when they cannot be read (fail closed). */
+  readonly waitForKnownSecrets?: () => Promise<readonly string[]>;
   readonly collectKnownCookies?: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
   readonly now?: () => number;
 }
@@ -4280,6 +4282,7 @@ export class SiteLearningService implements LearnedSlotDelegate {
   private readonly fetchImpl: typeof fetch;
   private readonly recordAudit?: (entry: AuditLogEntry) => Promise<void> | void;
   private readonly collectKnownSecrets: () => readonly string[];
+  private readonly waitForKnownSecrets?: () => Promise<readonly string[]>;
   private readonly collectKnownCookies?: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
   private readonly now: () => number;
 
@@ -4300,6 +4303,7 @@ export class SiteLearningService implements LearnedSlotDelegate {
     this.fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.recordAudit = deps.recordAudit;
     this.collectKnownSecrets = deps.collectKnownSecrets ?? (() => []);
+    this.waitForKnownSecrets = deps.waitForKnownSecrets;
     this.collectKnownCookies = deps.collectKnownCookies;
     this.now = deps.now ?? (() => Date.now());
   }
@@ -6424,7 +6428,7 @@ export class SiteLearningService implements LearnedSlotDelegate {
     const candidateCookieHosts = Array.from(
       new Set([normalizedRequestHost, normalizedPageHost, normalizedTabHost].filter((h): h is string => Boolean(h)))
     );
-    const secrets = this.collectKnownSecrets();
+    const secrets = this.waitForKnownSecrets ? await this.waitForKnownSecrets() : this.collectKnownSecrets();
     const cookies = this.collectKnownCookies && candidateCookieHosts.length > 0 ? await this.collectKnownCookies(candidateCookieHosts) : [];
     const safePageUrl = rawPageUrl ? redactUrlQuerySecrets(rawPageUrl, secrets, cookies) : undefined;
 
