@@ -4,9 +4,10 @@
 
 import { getCuratedModels, pickDefaultModel } from '@/services/ai/model-catalog';
 import { t } from '@/shared/locales/i18n';
-import type { FavoriteModel, ModelSelection, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
+import type { FavoriteModel, ModelRole, ModelSelection, ProviderId, PublicConfigSnapshot, SyncRolesConfig } from '@/shared/types';
 import { PROVIDER_DEFAULTS, PROVIDER_IDS } from '@/shared/types';
 import type { SettingsContext, SettingsSectionHandle } from '../types';
+import { mountRoleInstructionsField, type RoleInstructionsField } from './role-instructions-field';
 
 export interface ModelsSectionHandle extends SettingsSectionHandle {
   readRolesPatch(): SyncRolesConfig;
@@ -51,6 +52,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
   const rolesGrid = doc.createElement('div');
   rolesGrid.className = 'wk-field-grid';
 
+  const instructionFields: RoleInstructionsField[] = [];
   // Helper to create a labeled provider select + labeled model text input with datalist
   const buildRoleRow = (opts: { role: string; providerIdAttr: string; modelIdAttr: string; datalistId: string; allowEmpty: boolean }) => {
     const providerField = doc.createElement('div');
@@ -98,6 +100,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
 
     modelField.append(modelLabel, modelInput, datalist);
     rolesGrid.append(providerField, modelField);
+    instructionFields.push(mountRoleInstructionsField(ctx, rolesGrid, opts.role as ModelRole));
 
     return { providerLabel, providerSelect, emptyOption, modelLabel, modelInput, datalist, notice };
   };
@@ -493,6 +496,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
 
     renderFavorites();
     renderCustomModels();
+    for (const field of instructionFields) field.updateLabels();
   };
 
   const hydrate = (config: PublicConfigSnapshot): void => {
@@ -518,6 +522,7 @@ export function createModelsSection(ctx: SettingsContext): ModelsSectionHandle {
     refreshDatalists();
     renderFavorites();
     renderCustomModels();
+    for (const field of instructionFields) field.hydrate(config);
   };
 
   updateLabels();

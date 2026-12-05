@@ -129,7 +129,11 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
   promptTextarea.name = 'systemPrompt';
   promptTextarea.className = 'wk-textarea';
   promptTextarea.maxLength = 1200;
-  promptField.append(promptLabel, promptTextarea);
+  const promptHint = doc.createElement('p');
+  promptHint.id = 'wk-appearance-system-prompt-hint';
+  promptHint.className = 'wk-field-hint';
+  promptTextarea.setAttribute('aria-describedby', promptHint.id);
+  promptField.append(promptLabel, promptTextarea, promptHint);
   section.appendChild(promptField);
 
   // Keyboard shortcut: Chrome owns the key binding, so this only points there.
@@ -207,6 +211,7 @@ export function createAppearanceSection(ctx: SettingsContext): AppearanceSection
     readingLabel.textContent = t('settings.appearance.readingLanguage');
     edgeLabel.textContent = t('settings.appearance.goldEdge');
     promptLabel.textContent = t('settings.appearance.systemPrompt');
+    promptHint.textContent = t('settings.appearance.systemPromptHint');
     shortcutHint.textContent = t('entry.shortcutHint');
     shortcutBtn.textContent = t('entry.shortcutAction');
   };

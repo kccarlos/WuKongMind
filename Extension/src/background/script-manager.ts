@@ -6,6 +6,7 @@ import type { ProviderRegistry } from '@/services/ai/provider-registry';
 import { type ConfigStore, sha256Hex, utf8ByteLength } from '@/services/storage/config-store';
 import { gmStorageCompositeKey, type StoreRecordMap, type WukongDatabase } from '@/services/storage/db';
 import { buildExtensionsSettingsUrl, isUserScriptsAvailable } from '@/shared/permissions';
+import { roleInstructionsFor, withScriptsInstructions } from '@/shared/role-instructions';
 import { evaluateProviderConsent, permitsProviderRequests } from '@/shared/safety/ai-consent';
 import { createConfirmAuditEntry, createScriptAIAuditEntry, createScriptRequestAuditEntry } from '@/shared/safety/audit';
 import {
@@ -3331,6 +3332,7 @@ ${freshBundle}
     providerId: NonNullable<ExtensionConfig['roles']['summary']>['providerId'];
     modelId: string;
     modelCacheKey: string;
+    systemPrompt: string;
   }> {
     if (!config.safety.browserScriptsEnabled || !config.safety.browserScriptsAIEnabled) {
       throw new GMAiError('off', 'AI in scripts is turned off.');
@@ -3353,10 +3355,14 @@ ${freshBundle}
       throw new GMAiError('provider', `Provider "${resolved.selection.providerId}" does not have data consent for background scripts.`);
     }
 
+    // The instructions shape the answer, so they are part of the cache key; none keeps the key unchanged.
+    const instructions = roleInstructionsFor(config.roles, 'scripts');
+    const modelCacheKey = `${resolved.selection.providerId}:${resolved.selection.modelId}`;
     return {
       providerId: resolved.selection.providerId,
       modelId: resolved.selection.modelId,
-      modelCacheKey: `${resolved.selection.providerId}:${resolved.selection.modelId}`
+      modelCacheKey: instructions ? `${modelCacheKey}:${instructions}` : modelCacheKey,
+      systemPrompt: withScriptsInstructions(GM_AI_SYSTEM_PROMPT, instructions)
     };
   }
 
@@ -3576,10 +3582,10 @@ ${freshBundle}
 
       const systemPrompt =
         format.kind === 'text'
-          ? GM_AI_SYSTEM_PROMPT
+          ? model.systemPrompt
           : format.kind === 'json'
-            ? `${GM_AI_SYSTEM_PROMPT} Reply with JSON only, matching: any valid JSON value.`
-            : `${GM_AI_SYSTEM_PROMPT} Reply with JSON only, matching: ${canonicalizeJson(format.schema)}.`;
+            ? `${model.systemPrompt} Reply with JSON only, matching: any valid JSON value.`
+            : `${model.systemPrompt} Reply with JSON only, matching: ${canonicalizeJson(format.schema)}.`;
 
       const pageKey = `${tabId ?? 'global'}:${pageUrl}`;
       hadCall = true;
@@ -3799,7 +3805,7 @@ ${freshBundle}
 
       const itemSchema = format.kind === 'text' ? { type: 'string' } : format.kind === 'json' ? {} : format.schema;
       const batchSchema = { additionalProperties: itemSchema, type: 'object' };
-      const systemPrompt = `${GM_AI_SYSTEM_PROMPT} Reply with JSON only, matching: ${canonicalizeJson(batchSchema)}.`;
+      const systemPrompt = `${model.systemPrompt} Reply with JSON only, matching: ${canonicalizeJson(batchSchema)}.`;
       const pageKey = `${tabId ?? 'global'}:${pageUrl}`;
 
       for (const batch of batches) {
