@@ -19,6 +19,10 @@ import {
 import {
   blockedSiteOf,
   callLeavesPageSite,
+  grantIsPlaintext,
+  grantSiteOfCall,
+  type TaskGrantKind,
+  taskGrantKeyKind,
   classifyToolAction,
   codeMaySendOffPage,
   EVERY_SITE,
@@ -155,6 +159,8 @@ export interface ToolConfirmationInput {
   readonly targetUrl?: string;
   readonly argumentsPreview?: string;
   readonly action?: ConfirmationAction;
+  /** Set by the registry on write cards it may grant: the card offers "Allow for this task on <site>", which calls grant. */
+  readonly taskGrant?: { readonly site: string; readonly kind: TaskGrantKind; readonly grant: () => void };
 }
 
 export interface ToolExecutionBudget {
@@ -162,6 +168,8 @@ export interface ToolExecutionBudget {
   readonly maxTopicReads: number;
   /** ask_user_step cards shown in this run (at most MAX_HAND_OVERS_PER_RUN). */
   handOversUsed?: number;
+  /** "Allow for this task" grants (`taskGrantKey`), in memory for this run only: never stored, gone when the run ends. */
+  taskGrants?: Set<string>;
 }
 
 export interface ToolExecutionContext {
@@ -210,6 +218,10 @@ export interface ToolExecutionContext {
    * 'go' means ask first, so a handler reached without the registry fails closed.
    */
   readonly writeDecision?: ToolWriteDecision;
+  /** Set when the call goes ahead only on a run's "Allow for this task" grant: the call must stay on this site. */
+  readonly grantedSite?: string;
+  /** With `grantedSite`: false when the grant was made over https, so the call must not go on over plain http. */
+  readonly grantedPlaintext?: boolean;
   /** Set by `ToolRegistry.dispatch` from `describeTarget`: the element the permission check judged. */
   readonly actionTarget?: string;
 }
@@ -223,6 +235,37 @@ export interface ToolSiteContext {
   readonly staysOnPage: boolean;
   /** From `callLeavesPageSite`: the call could send data to another site, so it asks in both modes. Unset counts as staying. */
   readonly leavesPageSite?: boolean;
+  /** From `grantSiteOfCall`: the one site a task grant for this call is keyed by; '' or unset means none applies. */
+  readonly grantSite?: string;
+  /** From `grantIsPlaintext`: the call may travel over plain http, so only a grant made over http covers it. */
+  readonly grantPlaintext?: boolean;
+}
+
+/** The run's "Allow for this task" grants, as `decideToolAction` looks them up. */
+export interface TaskGrants {
+  readonly runId: string;
+  readonly keys: ReadonlySet<string>;
+}
+
+/**
+ * A grant's key: one run, one action class, one kind (page actions, requests, or one other tool), one site, and whether
+ * it was made on a call that may travel over plain http (`grantIsPlaintext`).
+ */
+export function taskGrantKey(runId: string, toolName: string, actionClass: ToolActionClass, site: string, plaintext = false): string {
+  const kind = taskGrantKeyKind(toolName);
+  return JSON.stringify([runId, actionClass, kind === 'other' ? `tool:${toolName}` : kind, site, plaintext ? 'http' : 'https']);
+}
+
+// One way, as TaskContentSources judges owners: a grant made over http covers the same site over https too, while one
+// made over https never covers a call that may travel over plain http.
+function grantCovers(
+  grants: TaskGrants,
+  toolName: string,
+  actionClass: ToolActionClass,
+  site: ToolSiteContext & { readonly grantSite: string }
+): boolean {
+  const key = (plaintext: boolean) => taskGrantKey(grants.runId, toolName, actionClass, site.grantSite, plaintext);
+  return grants.keys.has(key(true)) || (site.grantPlaintext !== true && grants.keys.has(key(false)));
 }
 
 /**
@@ -232,12 +275,36 @@ export interface ToolSiteContext {
  * or tab, so data never goes to a different site unasked. Your step is handed over in both modes, whatever the rule.
  * Auto acts on its own only while the call stays on the page's site: a call that could send data to another site
  * (`leavesPageSite`) asks in both modes, a navigation the agent built itself included.
+ * A run's "Allow for this task" grant turns 'ask' into 'go' only for the same run, action class and `grantSite`, never
+ * under a site Ask rule and never for script saves (`grantSite` is '' for them).
  */
 export function decideToolAction(
   toolName: string,
   actionClass: ToolActionClass,
   limits: Pick<TaskLimitsSnapshot, 'agentMode' | 'agentSaveScriptsWithoutAsking'>,
-  site: ToolSiteContext = { staysOnPage: false }
+  site: ToolSiteContext = { staysOnPage: false },
+  grants?: TaskGrants
+): ToolDecision {
+  const decision = decideWithoutGrant(toolName, actionClass, limits, site);
+  return decision === 'ask'
+    && !toolName.startsWith('script_')
+    && isTaskGrantable(site)
+    && grants !== undefined
+    && grantCovers(grants, toolName, actionClass, site)
+    ? 'go'
+    : decision;
+}
+
+/** True when a card for this call may offer, and a grant may cover, "Allow for this task" on `site.grantSite`. */
+function isTaskGrantable(site: ToolSiteContext): site is ToolSiteContext & { readonly grantSite: string } {
+  return Boolean(site.grantSite) && site.rule !== 'ask' && site.rule !== 'block';
+}
+
+function decideWithoutGrant(
+  toolName: string,
+  actionClass: ToolActionClass,
+  limits: Pick<TaskLimitsSnapshot, 'agentMode' | 'agentSaveScriptsWithoutAsking'>,
+  site: ToolSiteContext
 ): ToolDecision {
   if (site.rule === 'block') {
     return 'block';
@@ -794,7 +861,12 @@ export class ToolRegistry {
     const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target, offeredUrl, offeredText };
     const actionClass = classifyToolAction(call.name, validation.value, actionContext);
     const leavesPageSite = callLeavesPageSite(call.name, validation.value, site.targets, actionContext);
-    const decision = decideToolAction(call.name, actionClass, ctx.limits, { ...site, leavesPageSite });
+    const grantSite = grantSiteOfCall(call.name, validation.value, site.targets, actionContext, leavesPageSite);
+    const grantPlaintext = grantIsPlaintext(call.name, validation.value, site.targets, actionContext);
+    const siteContext: ToolSiteContext = { ...site, leavesPageSite, grantSite, grantPlaintext };
+    const grants = { runId: ctx.taskId, keys: ctx.budget.taskGrants ?? new Set<string>() };
+    const decision = decideToolAction(call.name, actionClass, ctx.limits, siteContext, grants);
+    const granted = decision === 'go' && decideToolAction(call.name, actionClass, ctx.limits, siteContext) === 'ask';
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
     }
@@ -832,8 +904,23 @@ export class ToolRegistry {
     const writeDecision: ToolWriteDecision = decision;
     // The page can change while a card is open: check the site again once the user allows, for every card.
     let blockedAfterAsk: string | undefined;
+    // Only this call's write card may offer the grant, keyed by this run, class and site; cookie, page-tool and Your
+    // step cards never carry it, and a decision that is already 'go' (Auto, Allow or granted) offers nothing.
+    const taskGrant =
+      writeDecision === 'ask' && isTaskGrantable(siteContext) && actionClass !== 'yourStep'
+        ? {
+            site: siteContext.grantSite,
+            kind: taskGrantKeyKind(call.name),
+            grant: () => {
+              ctx.budget.taskGrants ??= new Set();
+              ctx.budget.taskGrants.add(taskGrantKey(ctx.taskId, call.name, actionClass, siteContext.grantSite, grantPlaintext));
+            }
+          }
+        : undefined;
     const askConfirmation: ToolExecutionContext['askConfirmation'] = async input => {
-      if (!(await ctx.askConfirmation(input))) {
+      const { taskGrant: _ignored, ...card } = input;
+      const offered = input.kind === 'write' && taskGrant ? { ...card, taskGrant } : card;
+      if (!(await ctx.askConfirmation(offered))) {
         return false;
       }
       blockedAfterAsk = (await this.siteContextFor(call, validation.value, ctx, readBeyond)).blockedSite;
@@ -882,7 +969,13 @@ export class ToolRegistry {
 
     let handlerOutput: ToolHandlerOutput;
     try {
-      handlerOutput = await handler.execute(validation.value, { ...ctx, writeDecision, askConfirmation, actionTarget: target });
+      handlerOutput = await handler.execute(validation.value, {
+        ...ctx,
+        writeDecision,
+        askConfirmation,
+        actionTarget: target,
+        ...(granted ? { grantedSite: grantSite, grantedPlaintext: grantPlaintext } : {})
+      });
     } catch (error: unknown) {
       if (isAbortError(error, ctx.signal)) {
         throw error;

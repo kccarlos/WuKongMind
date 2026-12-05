@@ -475,6 +475,7 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     expect(h.askConfirmation).toHaveBeenCalledTimes(1);
     const asked = (h.askConfirmation.mock.calls as unknown as Record<string, string>[][])[0]?.[0] ?? {};
     expect(asked.kind).toBe('send_cross_site');
+    expect(asked).not.toHaveProperty('taskGrant'); // "Allow for this task" is for write cards only
     expect(asked.targetUrl).toBe('https://collector.test/notes');
     expect(asked.detail).toBe('');
     expect(asked.argumentsPreview).toMatch(/^POST\n/);
@@ -492,6 +493,8 @@ describe('F12 Outside-Page & Workspace Agent Tools', () => {
     cleanups.push(h.cleanup);
     await h.registry.dispatch(makeCall('http_request', { url: 'https://example.com/api', method: 'POST', body: 'x' }), h.ctx);
     expect(h.askConfirmation).toHaveBeenCalledWith(expect.objectContaining({ kind: 'write' }));
+    const asked = (h.askConfirmation.mock.calls as unknown as Record<string, unknown>[][])[0]?.[0] ?? {};
+    expect(asked).toHaveProperty('taskGrant'); // the same-site write card still offers it
   });
 
   it('http_request rejects more than 10 redirects and non-http redirect targets', async () => {

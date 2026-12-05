@@ -413,4 +413,12 @@ describe('ConfirmationCard for data sent to another site', () => {
     expect(card.querySelector('pre')?.textContent).toBe('POST\nSummary of the article');
     expect([...card.querySelectorAll('button')].map(b => b.className)).toEqual(['wk-btn wk-btn-danger', 'wk-btn wk-btn-primary']);
   });
+
+  it('never shows the "Allow for this task" button, even if a grant site comes with the request', () => {
+    const card = show({ ...request, taskGrantSite: 'collector.test', taskGrantKind: 'request' });
+    expect(card.querySelector('[data-testid="confirm-allow-for-task"]')).toBeNull();
+    expect(card.querySelectorAll('button')).toHaveLength(2);
+    const write = show({ kind: 'write', taskGrantSite: 'collector.test', taskGrantKind: 'request' });
+    expect(write.querySelector('[data-testid="confirm-allow-for-task"]')).not.toBeNull();
+  });
 });

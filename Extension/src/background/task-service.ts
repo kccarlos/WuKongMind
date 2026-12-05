@@ -143,6 +143,8 @@ interface ActiveConfirmationWaiter {
   readonly deferred: PromiseWithResolvers<boolean>;
   readonly resumeTask: () => Promise<void>;
   readonly rejectOnDetach: () => void;
+  /** The run's "Allow for this task" callback; in memory only, so a parked card after a restart never grants. */
+  readonly grant?: () => void;
   claimedByResolve: boolean;
   detachedByStop: boolean;
 }
@@ -762,6 +764,7 @@ export class InteractionGate {
       ...(safeTargetUrl ? { targetUrl: safeTargetUrl } : {}),
       ...(safeArgumentsPreview ? { argumentsPreview: safeArgumentsPreview } : {}),
       ...(safeAction ? { action: safeAction } : {}),
+      ...(input.taskGrant ? { taskGrantSite: input.taskGrant.site, taskGrantKind: input.taskGrant.kind } : {}),
       createdAt
     };
 
@@ -801,6 +804,7 @@ export class InteractionGate {
       deferred,
       resumeTask: options.resumeTask,
       rejectOnDetach,
+      ...(input.taskGrant ? { grant: input.taskGrant.grant } : {}),
       claimedByResolve: false,
       detachedByStop: false
     };
@@ -890,7 +894,8 @@ export class InteractionGate {
   private async resolveLiveConfirmation(
     requestId: string,
     active: ActiveConfirmationWaiter,
-    allow: boolean
+    allow: boolean,
+    forTask: boolean
   ): Promise<{ handledInMemory: boolean; taskId?: string }> {
     const knownSecrets = mergeSecrets(active.promptSecrets, this.getTaskKnownSecrets(active.request.taskId));
     const freshSecrets = await this.loadConfiguredSecrets();
@@ -914,6 +919,9 @@ export class InteractionGate {
     } catch {
       // Task may already have been cancelled while audit/session cleanup was in flight.
     }
+    if (allow && forTask) {
+      active.grant?.();
+    }
     active.deferred.resolve(allow);
     return { handledInMemory: true, taskId: active.request.taskId };
   }
@@ -922,6 +930,8 @@ export class InteractionGate {
     requestId: string,
     allow: boolean,
     options?: {
+      /** The user chose "Allow for this task": the live run records the grant before it resumes. */
+      forTask?: boolean;
       canResolveParked?: (parked: PendingConfirmationState) => boolean;
       commitParked?: (parked: PendingConfirmationState) => Promise<boolean>;
     }
@@ -930,7 +940,7 @@ export class InteractionGate {
     if (active) {
       this.pendingConfirmations.delete(requestId);
       active.claimedByResolve = true;
-      return this.resolveLiveConfirmation(requestId, active, allow);
+      return this.resolveLiveConfirmation(requestId, active, allow, options?.forTask === true);
     }
 
     if (!this.hydratedFromSession) {
@@ -939,7 +949,7 @@ export class InteractionGate {
       if (activeAfterHydrate) {
         this.pendingConfirmations.delete(requestId);
         activeAfterHydrate.claimedByResolve = true;
-        return this.resolveLiveConfirmation(requestId, activeAfterHydrate, allow);
+        return this.resolveLiveConfirmation(requestId, activeAfterHydrate, allow, options?.forTask === true);
       }
     }
 
@@ -2194,7 +2204,7 @@ export class TaskService {
     return count;
   }
 
-  async resolveConfirmation(requestId: string, allow: boolean): Promise<{ ok: boolean; taskId?: string }> {
+  async resolveConfirmation(requestId: string, allow: boolean, forTask = false): Promise<{ ok: boolean; taskId?: string }> {
     await this.initialize();
     const canResolveParked = (parked: PendingConfirmationState): boolean => {
       const candidate = this.queue.get(parked.taskId);
@@ -2207,6 +2217,7 @@ export class TaskService {
     };
 
     const outcome = await this.interactionGate.resolveConfirmation(requestId, allow, {
+      forTask,
       canResolveParked,
       commitParked: async parked => {
         const task = this.queue.get(parked.taskId);
