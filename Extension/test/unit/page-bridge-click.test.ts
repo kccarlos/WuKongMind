@@ -316,6 +316,40 @@ describe('click on a ref', () => {
       expect((res as { data: Record<string, unknown> }).data.changed).toEqual([{ name: 'checked', now: 'yes', was: 'no' }]);
     });
 
+    it('judges the label with the box it changes: its name reaches the gate text, the card and the receipt', async () => {
+      document.body.innerHTML =
+        '<input type="checkbox" id="c" name="authorize_recurring_charge" style="display:none"><label id="l" for="c" style="cursor:pointer">Continue</label>';
+      const prepared = await prepare('Continue');
+      expect(prepared.target).toContain('authorize_recurring_charge');
+      const label = await handlePageBridgeMessage(
+        { action: 'pageBridge.labelRef', payload: { ref: prepared.ref, scope: prepared.scope } },
+        document
+      );
+      expect(label).toMatchObject({ success: true, data: { role: 'checkbox', name: 'Continue' } });
+      const res = await clickLabel('l');
+      expect(res).toMatchObject({
+        success: true,
+        data: {
+          changed: [{ name: 'checked', now: 'yes', was: 'no' }],
+          control: { type: 'checkbox', label: 'Continue', name: 'authorize_recurring_charge' }
+        }
+      });
+    });
+
+    it('refuses with TARGET_CHANGED when the label points at another box by the time the click goes out', async () => {
+      document.body.innerHTML =
+        '<label id="l" style="cursor:pointer"><input type="checkbox" name="wrap" style="display:none">Gift wrap</label>';
+      const label = document.getElementById('l') as HTMLLabelElement;
+      const first = label.control as HTMLInputElement;
+      // A page handler swaps in a look-alike box on press: same description, another control.
+      const twin = first.cloneNode() as HTMLInputElement;
+      label.addEventListener('pointerdown', () => first.replaceWith(twin));
+      const res = await clickLabel('l');
+      expect(res).toMatchObject({ success: false, code: 'TARGET_CHANGED' });
+      expect(first.checked).toBe(false);
+      expect(twin.checked).toBe(false);
+    });
+
     it('clicks the label when something else is on top of the control (a styled box over it)', async () => {
       document.body.innerHTML =
         '<label id="l" style="cursor:pointer"><input type="checkbox" id="c"><span id="skin"></span>Gift wrap</label>';

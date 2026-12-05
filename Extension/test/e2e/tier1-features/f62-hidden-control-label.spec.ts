@@ -50,8 +50,10 @@ test.describe('F62 — Labels of hidden checkboxes and radios', () => {
       suite.ai.enqueueTurn({ textChunks: ['Ticked what could be ticked.'] });
       await askAndWaitForDone(sp, 'Add gift wrap, express, newsletter and gold support', 40_000);
       const result = (id: string): string => getToolMessageByCallId(suite.ai.requests[3]?.json, id) ?? '';
-      expect(result('tc-wrap')).toContain('checked: yes (was no)');
+      // The receipt names the box the label changed.
+      expect(result('tc-wrap')).toContain('control: checkbox "Gift wrap", name "wrap" (clicked through its label)\nchecked: yes (was no)');
       expect(result('tc-wrap')).not.toContain('NOT_TARGET');
+      expect(result('tc-express')).toContain('control: radio "Express delivery", name "speed"');
       expect(result('tc-express')).toContain('checked: yes (was no)');
       // A visible box is clicked by its own ref: the label is refused and nothing changes.
       expect(result('tc-news')).toContain('NOT_TARGET');

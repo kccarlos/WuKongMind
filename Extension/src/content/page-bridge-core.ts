@@ -1766,7 +1766,9 @@ export function describeClickTarget(el: Element): string {
     resolved(form?.getAttribute('action') ?? null),
     ...['type', 'name', 'id', 'autocomplete', 'role', 'value', 'placeholder', 'title'].map(attr)
   ];
-  return judgedText(parts.join(' '));
+  // A label's checkbox or radio is what a click on it may change (unclickableLabelControl): judged with it.
+  const control = el.tagName === 'LABEL' ? checkOrRadio((el as HTMLLabelElement).control) : null;
+  return judgedText([...parts, control ? describeClickTarget(control) : ''].join(' '));
 }
 
 // What the user sees on an Ask card: the element's role and short accessible name. The classifier string (describeClickTarget
@@ -1790,7 +1792,7 @@ function labelRole(el: Element): string {
   if (tag === 'select') return 'combobox';
   if (tag === 'textarea') return 'textbox';
   if (tag === 'input') return INPUT_ROLES[(el as HTMLInputElement).type] ?? 'textbox';
-  return 'element';
+  return (tag === 'label' && checkOrRadio((el as HTMLLabelElement).control)?.type.toLowerCase()) || 'element';
 }
 
 export function describeLabel(el: Element): { role: string; name?: string; alias?: string; unseen?: true; secret?: true } {
@@ -1921,14 +1923,20 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
 /** Clicks a ref once all checks pass. Retries checks only before anything is sent; never clicks twice. */
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-  refuseOtherReceiver(el, CLICK_WORDS, await unclickableLabelControl(el, doc));
+  const control = await unclickableLabelControl(el, doc);
+  refuseOtherReceiver(el, CLICK_WORDS, control);
   const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
+  // The label must still forward to the box judged: page code may swap it for a look-alike between the checks.
+  const sameControl = (): boolean => !control || (el as HTMLLabelElement).control === control;
+  if (!sameControl()) {
+    throw targetChanged(request.ref, CLICK_WORDS);
+  }
   let changedDuringClick = true;
   const receipt = await watchReaction(el, doc, request.expect, () => {
     outlineTarget(el, doc);
     let focused: Element | null;
     try {
-      focused = dispatchPointerSequence(el, checked, String(request.target));
+      focused = dispatchPointerSequence(el, checked, String(request.target), sameControl);
     } catch (error) {
       removeTargetOutline?.();
       throw error;
@@ -1941,7 +1949,8 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
     }
     return focused;
   });
-  return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}) };
+  const via = control && { type: control.type.toLowerCase(), label: describeLabel(control).name ?? '', name: cutValue(control.name, 100) };
+  return { ...receipt, ...(changedDuringClick ? { changedDuringClick } : {}), ...(via ? { control: via } : {}) };
 }
 
 const ARIA_STATES = ['aria-checked', 'aria-selected', 'aria-expanded'] as const;
