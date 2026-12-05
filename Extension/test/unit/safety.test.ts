@@ -379,6 +379,13 @@ describe('redactEmbeddedUrls: every URL in a tool result', () => {
     );
   });
 
+  it('keeps a closing bracket that belongs to the URL, so an already-redacted last value is not doubled', () => {
+    const line = '{"url":"https://a.example/x?refresh_token=[REDACTED]","n":1} https://a.example/y#access_token=[REDACTED]';
+    expect(redactEmbeddedUrls(line)).toBe(line);
+    expect(redactEmbeddedUrls('[https://a.example/u?password=[REDACTED]]')).toBe('[https://a.example/u?password=[REDACTED]]');
+    expect(redactEmbeddedUrls('(https://a.example/u?q=[1])')).toBe('(https://a.example/u?q=[1])');
+  });
+
   it('redacts passwords and codes in URL headers, receipt lines and JSON fields, keeping other query values', () => {
     const text = [
       'URL: https://bank.example/otp?user=dana&pw=S3cret-Hunter2%21&lang=en',

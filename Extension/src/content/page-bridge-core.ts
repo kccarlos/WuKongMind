@@ -309,6 +309,7 @@ function* visibleTextSteps(root: Node, win: Window | null, limit: number): Walk<
   let size = 0;
   let visits = 0;
   const live = root.isConnected;
+  const seen = new WeakSet<Node>();
 
   function* walk(node: Node): Walk {
     visits += 1;
@@ -318,9 +319,10 @@ function* visibleTextSteps(root: Node, win: Window | null, limit: number): Walk<
     if (node.nodeType === 1) {
       yield;
     }
-    if (live && !node.isConnected) {
+    if ((live && !node.isConnected) || seen.has(node)) {
       return;
     }
+    seen.add(node);
     if (node.nodeType === 3) {
       const val = node.nodeValue ?? '';
       if (val) {
@@ -779,11 +781,12 @@ function withCodeBoxVerdicts<T>(read: () => T): T {
   }
 }
 
-// A page walk that pauses (yields) before each element it visits. runWalk finishes it in the current task;
-// runWalkInBatches gives the page its main thread back every READ_BATCH_ELEMENTS elements or READ_BATCH_MS.
+// A page walk that pauses (yields) before each element it visits; a step is one element visit (text nodes are handled
+// within their parent's step). runWalk finishes it in the current task; runWalkInBatches gives the page its main
+// thread back every READ_BATCH_STEPS steps or READ_BATCH_MS.
 type Walk<T = void> = Generator<void, T, void>;
 
-const READ_BATCH_ELEMENTS = 2_000;
+const READ_BATCH_STEPS = 2_000;
 const READ_BATCH_MS = 20;
 
 function runWalk<T>(walk: Walk<T>): T {
@@ -821,11 +824,11 @@ async function runWalkInBatches<T>(walk: Walk<T>, doc: Document): Promise<T> {
       const started = performance.now();
       let step: IteratorResult<void, T>;
       try {
-        let count = 0;
+        let steps = 0;
         do {
           step = walk.next();
-          count += 1;
-        } while (!step.done && count < READ_BATCH_ELEMENTS && (count % 64 !== 0 || performance.now() - started < READ_BATCH_MS));
+          steps += 1;
+        } while (!step.done && steps < READ_BATCH_STEPS && (steps % 64 !== 0 || performance.now() - started < READ_BATCH_MS));
       } finally {
         codeBoxVerdicts = outer;
       }
@@ -989,15 +992,17 @@ function* structureSteps(
 
   const startEl = root === doc.documentElement && doc.body ? doc.body : root;
   const live = startEl.isConnected;
+  const seen = new WeakSet<Element>();
 
   function* walkElement(el: Element, depth: number): Walk {
     if (depth > 25) {
       return;
     }
     yield;
-    if (live && !el.isConnected) {
+    if ((live && !el.isConnected) || seen.has(el)) {
       return;
     }
+    seen.add(el);
     const tag = el.tagName;
     if (IGNORED_CONTENT_TAGS.has(tag) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {
       return;
@@ -1261,6 +1266,8 @@ const pendingReads = new WeakMap<Document, Promise<unknown>>();
 /**
  * readPage, with the walk split into batches so a big page stays responsive. Output is identical for an unchanged
  * DOM. Reads of one document run one at a time, so interactive refs and "new since last read" marks stay consistent.
+ * html mode still runs in one task: its live-to-clone masking pairs elements by position and must not see mutations.
+ * A read the background stops waiting for (the 15 s bridge timeout) keeps running, and delays the next queued read.
  */
 export function readPageInBatches(request: ReadPageRequest = {}, doc: Document = document): Promise<ReadPageResult> {
   const previous = pendingReads.get(doc) ?? Promise.resolve();
@@ -1663,13 +1670,15 @@ function* interactiveSteps(
   let hidden = 0;
   const start = root === doc.documentElement && doc.body ? doc.body : root;
   const live = start.isConnected;
+  const seen = new WeakSet<Element>();
 
   function* walk(el: Element, depth: number): Walk {
     yield;
-    // An element the page removed while the read was paused gets no line and no ref.
-    if (live && !el.isConnected) {
+    // An element the page removed while the read was paused gets no line and no ref; one it moved is walked once.
+    if ((live && !el.isConnected) || seen.has(el)) {
       return;
     }
+    seen.add(el);
     if (full) {
       hidden += el.matches(INTERACTIVE_SELECTOR) ? 1 : 0;
     } else if (IGNORED_CONTENT_TAGS.has(el.tagName) || isHiddenBySelf(el, win) || isInsideClosedDetails(el)) {

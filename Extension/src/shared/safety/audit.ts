@@ -205,9 +205,19 @@ export function redactUrlQuerySecrets(rawUrl: string, secrets?: readonly string[
  * sent with GET, a magic link or an OAuth return puts them there. Page text outside URLs is left alone.
  */
 export function redactEmbeddedUrls(text: string, secrets?: readonly string[], cookies?: readonly KnownCookie[]): string {
-  // Sentence and bracket punctuation after a URL is not part of it: `(https://a/t?code=1).` keeps its `).`.
+  // Sentence and bracket punctuation after a URL is not part of it: `(https://a/t?code=1).` keeps its `).`. A closing
+  // bracket stays in the URL when it pairs with one inside it (`?token=[REDACTED]`), so it is not added a second time.
+  const count = (text: string, ch: string): number => text.split(ch).length - 1;
   return text.replace(EMBEDDED_URL_PATTERN, match => {
-    const url = match.replace(/[.,;:!?)\]]+$/, '');
+    let url = match;
+    for (;;) {
+      const last = url.at(-1) ?? '';
+      const open = last === ')' ? '(' : last === ']' ? '[' : '';
+      if (!/[.,;:!?]/.test(last) && !(open && count(url, last) > count(url, open))) {
+        break;
+      }
+      url = url.slice(0, -1);
+    }
     return `${redactUrlQuerySecrets(url, secrets, cookies)}${match.slice(url.length)}`;
   });
 }

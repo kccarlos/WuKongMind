@@ -2,7 +2,7 @@
   {
     "kind": "xhr",
     "method": "POST",
-    "url": "<origin>/f67/xhr-json?refresh_token=[REDACTED]]",
+    "url": "<origin>/f67/xhr-json?refresh_token=[REDACTED]",
     "status": 200,
     "ok": true,
     "contentType": "application/json",
@@ -12,7 +12,7 @@
   {
     "kind": "xhr",
     "method": "POST",
-    "url": "<origin>/f67/xhr-text?client_secret=[REDACTED]]",
+    "url": "<origin>/f67/xhr-text?client_secret=[REDACTED]",
     "status": 200,
     "ok": true,
     "contentType": "text/plain",
@@ -22,17 +22,17 @@
   {
     "kind": "fetch",
     "method": "GET",
-    "url": "https://[REDACTED]@127.0.0.1:1/f67/creds?password=[REDACTED]]",
+    "url": "https://[REDACTED]@127.0.0.1:1/f67/creds?password=[REDACTED]",
     "status": 0,
     "ok": false,
     "contentType": "",
     "sizeBytes": 0,
-    "error": "TypeError: Failed to execute 'fetch' on 'Window': Request cannot be constructed from a URL that includes credentials: https://[REDACTED]@127.0.0.1:1/f67/creds?password=[REDACTED]]"
+    "error": "TypeError: Failed to execute 'fetch' on 'Window': Request cannot be constructed from a URL that includes credentials: https://[REDACTED]@127.0.0.1:1/f67/creds?password=[REDACTED]"
   },
   {
     "kind": "fetch",
     "method": "GET",
-    "url": "<origin>/f67/fetch-text?api_key=[REDACTED]#access_token=[REDACTED]]",
+    "url": "<origin>/f67/fetch-text?api_key=[REDACTED]#access_token=[REDACTED]",
     "status": 200,
     "ok": true,
     "contentType": "text/plain",
