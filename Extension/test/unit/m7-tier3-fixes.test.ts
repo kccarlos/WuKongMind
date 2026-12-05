@@ -1413,6 +1413,94 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
         kind: 'ordinaryPage'
       });
     });
+
+    it('refreshes pageContext after a page action moves the tab to another site (finding 3, review 5)', async () => {
+      async function runClickThenRead(clickUrls: string[], resolvedUrl: () => string) {
+        const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+        await db.open();
+        const configStore = makeConfigStore();
+        cleanups.push(async () => {
+          configStore.dispose();
+          await db.close();
+        });
+        const seen: string[] = [];
+        const toolRegistry = new ToolRegistry();
+        toolRegistry.registerGroup({
+          id: 'in_page',
+          handlers: [
+            {
+              name: 'click',
+              group: 'in_page',
+              surface: 'text',
+              definition: requireToolDef('click'),
+              async execute() {
+                return { content: `dispatched: yes\nurl: ${clickUrls.at(-1)}`, summary: 'Clicked', touchedUrls: clickUrls };
+              }
+            },
+            {
+              name: 'read_page',
+              group: 'in_page',
+              surface: 'text',
+              definition: requireToolDef('read_page'),
+              async execute(_args, ctx) {
+                seen.push(ctx.pageContext.url);
+                return { content: 'page', summary: 'Read' };
+              }
+            }
+          ]
+        });
+        let turn = 0;
+        const providers = new ProviderRegistry({ configStore });
+        vi.spyOn(providers, 'streamChat').mockImplementation(async function* (): AsyncGenerator<AIStreamEvent> {
+          turn += 1;
+          if (turn === 1) {
+            yield { type: 'tool_call', call: { id: 'c1', name: 'click', arguments: { ref: 1 } } };
+            yield { type: 'tool_call', call: { id: 'c2', name: 'read_page', arguments: {} } };
+            yield { type: 'done', stopReason: 'tool_use' };
+            return;
+          }
+          yield { type: 'text_delta', text: 'Done.' };
+          yield { type: 'done', stopReason: 'end_turn' };
+        });
+        const forum = { tabId: 11, url: 'https://forum.example/t/1', title: 'Forum', host: 'forum.example', kind: 'ordinaryPage' as const };
+        await runAgentLoop({
+          taskId: 'task-click-refresh',
+          prompt: 'Click the link and read the page',
+          origin: 'typed',
+          tabId: 11,
+          providerId: 'openai',
+          modelId: 'gpt-4o-mini',
+          supportsImageInput: false,
+          config: makeDefaultConfig(),
+          limits: { ...makeTestLimits(), agentMode: 'auto' },
+          pageContext: forum,
+          signal: new AbortController().signal,
+          db,
+          configStore,
+          workspace: new WorkspaceStore({ db }),
+          providers,
+          sites: createSiteRegistry(),
+          toolRegistry,
+          resolvePageContext: async tabId => ({ ...forum, tabId, url: resolvedUrl(), host: new URL(resolvedUrl()).hostname }),
+          askConfirmation: async () => true,
+          recordAudit: async () => {},
+          broadcast: async () => {},
+          collectKnownSecrets: () => [],
+          collectKnownCookies: async () => []
+        });
+        return seen;
+      }
+      // The click committed a navigation to the bank: the tab is read as the bank's page.
+      expect(await runClickThenRead(['https://bank.example/otp'], () => 'https://bank.example/otp')).toEqual(['https://bank.example/otp']);
+      // Still pending when the tab is asked: the destination the receipt reported wins over the stale committed page.
+      expect(await runClickThenRead(['https://forum.example/t/1', 'https://bank.example/otp'], () => 'https://forum.example/t/1')).toEqual([
+        'https://bank.example/otp'
+      ]);
+      // A click that stays on the page leaves the context as it was.
+      expect(await runClickThenRead(['https://forum.example/t/1'], () => 'https://forum.example/t/1')).toEqual([
+        'https://forum.example/t/1'
+      ]);
+    });
   });
 
   // -------------------------------------------------------------------------

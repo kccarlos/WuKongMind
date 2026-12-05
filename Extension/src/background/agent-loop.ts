@@ -1180,6 +1180,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     }
   };
 
+  const PAGE_ACTION_TOOLS = new Set(['click', 'press_key', 'select_option', 'type']);
   const refreshPageContextAfterTool = async (call: ToolCall, toolResult: ToolResult): Promise<void> => {
     if (toolResult.isError) {
       return;
@@ -1196,6 +1197,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     let shouldRefresh = false;
     let fallbackUrl: string | undefined;
 
+    let pendingNavigation = false;
     if (call.name === 'navigate' || call.name === 'reload_page') {
       shouldRefresh = true;
       fallbackUrl = toolResult.touchedUrls?.[0] ?? (typeof call.arguments.url === 'string' ? call.arguments.url : undefined);
@@ -1216,13 +1218,24 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           fallbackUrl = toolResult.touchedUrls?.[0] ?? (typeof call.arguments.url === 'string' ? call.arguments.url : undefined);
         }
       }
+    } else if (PAGE_ACTION_TOOLS.has(call.name)) {
+      // A click, key, choice or submit can move the tab to another page or site; its receipt reports where it is now
+      // (and, last, a navigation still pending). Every gate reads the page context, so it must follow (finding 3).
+      const reported = toolResult.touchedUrls ?? [];
+      const last = reported.at(-1);
+      if (last && last !== currentPageContext.url) {
+        shouldRefresh = true;
+        fallbackUrl = last;
+        pendingNavigation = reported.length > 1;
+      }
     }
 
     if (!shouldRefresh) {
       return;
     }
 
-    if (options.resolvePageContext) {
+    // With a navigation still pending, the tab still reports the page it is leaving: use the destination.
+    if (options.resolvePageContext && !pendingNavigation) {
       try {
         const refreshed = await options.resolvePageContext(currentTabId);
         if (refreshed?.url) {

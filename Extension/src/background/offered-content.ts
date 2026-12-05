@@ -32,8 +32,9 @@ export class OfferedContent {
   }
 
   /**
-   * Records a tool result. `pageUrl` is the page the call ran on; a navigation's text belongs to where it went, and a
-   * forum read with a url to the site of that url.
+   * Records a tool result. Its text belongs to the first URL the result reports (the page read_page actually read, where
+   * a navigation ended, the forum a forum tool read), else to the call's url, else to `pageUrl`, the page context when
+   * the call started, which a click or page script may have left stale.
    */
   record(call: OfferedCall, result: OfferedResult, pageUrl: string): void {
     if (result.isError) {
@@ -44,7 +45,7 @@ export class OfferedContent {
     }
     if (TEXT_SOURCES.has(call.name)) {
       const url = typeof call.arguments.url === 'string' ? call.arguments.url : '';
-      const source = call.name === 'navigate' ? (result.touchedUrls?.[0] ?? url) : url || pageUrl;
+      const source = result.touchedUrls?.[0] || url || pageUrl;
       const site = siteRuleKey(source);
       if (site) {
         this.texts.push({ site, text: result.content });
