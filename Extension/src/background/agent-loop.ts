@@ -1181,6 +1181,27 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
   };
 
   const PAGE_ACTION_TOOLS = new Set(['click', 'press_key', 'select_option', 'type']);
+  // Set while a page action reported a URL the page context has not reached yet (a navigation that may commit later).
+  let pendingDestination: string | undefined;
+  const refreshStalePageContext = async (): Promise<void> => {
+    if (pendingDestination === undefined || !options.resolvePageContext) {
+      return;
+    }
+    try {
+      const refreshed = await options.resolvePageContext(currentTabId);
+      if (refreshed?.url) {
+        currentPageContext = refreshed;
+        if (refreshed.host) {
+          touchedHosts.add(refreshed.host.toLowerCase());
+        }
+        if (refreshed.url === pendingDestination) {
+          pendingDestination = undefined;
+        }
+      }
+    } catch {
+      // Keep the committed context; try again before the next call.
+    }
+  };
   const refreshPageContextAfterTool = async (call: ToolCall, toolResult: ToolResult): Promise<void> => {
     if (toolResult.isError) {
       return;
@@ -1197,7 +1218,6 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     let shouldRefresh = false;
     let fallbackUrl: string | undefined;
 
-    let pendingNavigation = false;
     if (call.name === 'navigate' || call.name === 'reload_page') {
       shouldRefresh = true;
       fallbackUrl = toolResult.touchedUrls?.[0] ?? (typeof call.arguments.url === 'string' ? call.arguments.url : undefined);
@@ -1219,23 +1239,24 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         }
       }
     } else if (PAGE_ACTION_TOOLS.has(call.name)) {
-      // A click, key, choice or submit can move the tab to another page or site; its receipt reports where it is now
-      // (and, last, a navigation still pending). Every gate reads the page context, so it must follow (finding 3).
+      // A click, key, choice or submit can move the tab to another page or site; its receipt reports where it is (and,
+      // last, a navigation still pending). Every gate reads the page context, so it follows the tab's committed URL:
+      // never a pending one, which the page may cancel (finding 3). Until the reported destination commits, the
+      // context is re-read before each call.
       const reported = toolResult.touchedUrls ?? [];
-      const last = reported.at(-1);
-      if (last && last !== currentPageContext.url) {
-        shouldRefresh = true;
-        fallbackUrl = last;
-        pendingNavigation = reported.length > 1;
+      if (reported.some(url => url !== currentPageContext.url)) {
+        pendingDestination = reported.at(-1);
+        await refreshStalePageContext();
       }
+      return;
     }
 
     if (!shouldRefresh) {
       return;
     }
+    pendingDestination = undefined;
 
-    // With a navigation still pending, the tab still reports the page it is leaving: use the destination.
-    if (options.resolvePageContext && !pendingNavigation) {
+    if (options.resolvePageContext) {
       try {
         const refreshed = await options.resolvePageContext(currentTabId);
         if (refreshed?.url) {
@@ -1512,6 +1533,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               return options.askConfirmation(confirmInput);
             };
             try {
+              await refreshStalePageContext();
               const resumeCtx = createToolContext(resumeStepNumber, preApprovedAsk);
               const dispatched = await options.toolRegistry.dispatch(pendingCall, resumeCtx);
               const toolResult = dispatched.result;
@@ -1929,6 +1951,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
         stepCount += 1;
         const stepStartedAt = now();
         let waitedForUser = false;
+        await refreshStalePageContext();
         const baseToolCtx = createToolContext(stepCount, input => {
           waitedForUser = true;
           return options.askConfirmation(input);
