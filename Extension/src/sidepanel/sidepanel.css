@@ -367,8 +367,21 @@
     gap: var(--space-3);
   }
 
+  /* Long conversations: turns out of view skip layout and paint, while find-in-page, selection, anchors and screen
+     readers still reach them; `auto` remembers each turn's real height once it has been on screen. */
   .wk-messages-slot > * {
     scroll-margin-bottom: var(--composer-height, 0px);
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 320px;
+  }
+
+  .wk-messages-slot > :is(.wk-user-bubble, .wk-banner) {
+    contain-intrinsic-block-size: auto 48px;
+  }
+
+  /* The latest turns always lay out for real, so following the bottom and scrolling to it land exactly. */
+  .wk-messages-slot > :nth-last-child(-n + 6) {
+    content-visibility: visible;
   }
 
   /* User message bubble (surface-raised, bottom-trailing tighter radius) */
