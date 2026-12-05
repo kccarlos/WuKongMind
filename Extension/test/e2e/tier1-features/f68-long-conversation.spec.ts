@@ -6,7 +6,7 @@ import { type ExtensionHarness, launchExtensionContext } from '../helpers/extens
 import { askAndWaitForDone, assertNoHarnessErrors, putIdbRecord, readIdbStore, seedConfiguredAgent } from '../helpers/scenario-helpers';
 import { sidepanelLocators } from '../helpers/selectors';
 
-// F67: a long conversation (150 runs = 300 turns, each with tool rows, a markdown answer and sources) stays fast to
+// F68: a long conversation (150 runs = 300 turns, each with tool rows, a markdown answer and sources) stays fast to
 // build, update, stream into and scroll, and the confirmation card and latest messages are always there.
 // Set LONG_CONVO_SHOT=before|after to also save a 2x screenshot to docs/wukongmind/screenshots/long-conversation/.
 
@@ -144,8 +144,8 @@ const takeLongTasks = (sp: Page): Promise<{ longTasks: number; longTaskMs: numbe
     };
   });
 
-test.describe('F67 — A long conversation stays fast', () => {
-  test('T1-F67-01: 300 turns: build-up, step updates, streaming, scrolling and DOM size; the Ask card and latest turns stay', async () => {
+test.describe('F68 — A long conversation stays fast', () => {
+  test('T1-F68-01: 300 turns: build-up, step updates, streaming, scrolling and DOM size; the Ask card and latest turns stay', async () => {
     test.setTimeout(240_000);
     const harness = await launchExtensionContext({ dismissOnboarding: true, ...(SHOT ? { deviceScaleFactor: 2 } : {}) });
     try {
@@ -153,7 +153,7 @@ test.describe('F67 — A long conversation stays fast', () => {
       const articleUrl = suite.web.url('/article');
       const tab = await harness.openTargetTab(articleUrl, { waitUntil: 'load' });
       const sp = await harness.openSidePanel(tab.tabId, { viewport: { width: 420, height: 780 } });
-      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f67-read', name: 'read_page', arguments: { mode: 'text' } }] });
+      suite.ai.enqueueTurn({ toolCalls: [{ id: 'tc-f68-read', name: 'read_page', arguments: { mode: 'text' } }] });
       suite.ai.enqueueTurn({ textChunks: [`According to [the article](${articleUrl}), it is a sample [1].`] });
       await askAndWaitForDone(sp, 'What is this page about?');
       const [template] = await readIdbStore<StoredTask>(sp, 'tasks');
@@ -311,10 +311,10 @@ test.describe('F67 — A long conversation stays fast', () => {
         domNodes,
         scroll: { ...scroll, longTasks: scrollLong }
       };
-      console.log(`F67 long conversation: ${JSON.stringify(result)}`);
+      console.log(`F68 long conversation: ${JSON.stringify(result)}`);
       mkdirSync(resolve(import.meta.dirname, '../../../test-results'), { recursive: true });
       writeFileSync(
-        resolve(import.meta.dirname, '../../../test-results/f67-long-conversation.json'),
+        resolve(import.meta.dirname, '../../../test-results/f68-long-conversation.json'),
         `${JSON.stringify(result, null, 2)}\n`
       );
 
@@ -340,7 +340,7 @@ test.describe('F67 — A long conversation stays fast', () => {
     }
   });
 
-  test('T1-F67-02: a 300-message conversation opens from History with the latest messages in view', async () => {
+  test('T1-F68-02: a 300-message conversation opens from History with the latest messages in view', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true });
     try {
       await seedConfiguredAgent(harness, suite);
@@ -371,7 +371,7 @@ test.describe('F67 — A long conversation stays fast', () => {
         await expect(slot.locator('[data-voice-transcript="assistant"]').last()).toContainText('Finding 149');
       });
       const domNodes = await sp.evaluate(() => document.getElementsByTagName('*').length);
-      console.log(`F67 history open: ${JSON.stringify({ ...open, domNodes })}`);
+      console.log(`F68 history open: ${JSON.stringify({ ...open, domNodes })}`);
       await expect(slot.locator('[data-voice-transcript="assistant"]').first()).toContainText('Finding 0');
       expect(open.scriptMs).toBeLessThan(2_000);
       assertNoHarnessErrors(harness);
