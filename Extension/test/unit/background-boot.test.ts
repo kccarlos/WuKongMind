@@ -366,4 +366,74 @@ describe('MV3 Background Service Worker Boot', () => {
     woken.dispose();
     await db.close();
   });
+
+  it('keeps the History cleanup alarm only while this device has a limit', async () => {
+    const env = createFakeChrome({ extensionId: 'retention-id' });
+    const alarms = new Map<string, chrome.alarms.AlarmCreateInfo>();
+    const fakeChrome = env.fakeChrome as BackgroundChromeLike;
+    fakeChrome.alarms = {
+      create: vi.fn(async (name: string, info: chrome.alarms.AlarmCreateInfo) => void alarms.set(name, info)),
+      clear: vi.fn(async (name: string) => alarms.delete(name)),
+      get: vi.fn(async (name: string) =>
+        alarms.has(name) ? ({ name, scheduledTime: 0, ...alarms.get(name) } as chrome.alarms.Alarm) : undefined
+      ),
+      onAlarm: { addListener: vi.fn() }
+    } as unknown as BackgroundChromeLike['alarms'];
+    const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    const controller = initBackground({ chrome: fakeChrome, db, loadSecrets: async () => ({}) });
+    const invoke = (req: unknown) =>
+      new Promise<MessageResponse>(resolve => {
+        controller.router(req, EXTENSION_PAGE_SENDER, resolve);
+      });
+
+    // Default (Forever): startup registers no cleanup alarm.
+    await controller.handleStartup();
+    expect(alarms.has('wk-history-cleanup')).toBe(false);
+
+    // A limit adds the daily alarm; Forever removes it again.
+    expect((await invoke({ action: 'setHistoryRetention', payload: { days: 30 } })).success).toBe(true);
+    expect(alarms.get('wk-history-cleanup')).toEqual(expect.objectContaining({ periodInMinutes: 1440 }));
+    expect((await invoke({ action: 'setHistoryRetention', payload: { days: 0 } })).success).toBe(true);
+    expect(alarms.has('wk-history-cleanup')).toBe(false);
+
+    // A limit already saved on this device: startup (re)creates the alarm when it is missing.
+    await env.storage.local.set({ wk_local_history_retention: 7 });
+    await controller.handleStartup();
+    expect(alarms.has('wk-history-cleanup')).toBe(true);
+    await env.storage.local.set({ wk_local_history_retention: 0 });
+    await controller.handleStartup();
+    expect(alarms.has('wk-history-cleanup')).toBe(false);
+
+    controller.dispose();
+    await db.close();
+  });
+
+  it('a failed read of the History limit never stops the other startup registrations', async () => {
+    const env = createFakeChrome({ extensionId: 'retention-fail-id' });
+    const alarmsCreate = vi.fn(async () => undefined);
+    const fakeChrome = env.fakeChrome as BackgroundChromeLike;
+    fakeChrome.alarms = {
+      create: alarmsCreate,
+      clear: vi.fn(async () => true),
+      get: vi.fn(async () => undefined),
+      onAlarm: { addListener: vi.fn() }
+    } as unknown as BackgroundChromeLike['alarms'];
+    const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    const controller = initBackground({ chrome: fakeChrome, db, loadSecrets: async () => ({}) });
+    await env.storage.session.remove(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+    const realGet = env.storage.local.get.bind(env.storage.local);
+    env.storage.local.get = async keys => {
+      if (keys === 'wk_local_history_retention') throw new Error('storage unavailable');
+      return realGet(keys);
+    };
+
+    await controller.handleStartup();
+    // The registrations after the cleanup alarm still ran: the userScripts availability write landed.
+    const stored = await env.storage.session.get(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+    expect(stored).toHaveProperty(USER_SCRIPTS_AVAILABILITY_SESSION_KEY);
+    expect(alarmsCreate).not.toHaveBeenCalledWith('wk-history-cleanup', expect.anything());
+
+    controller.dispose();
+    await db.close();
+  });
 });

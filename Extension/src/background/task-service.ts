@@ -11,6 +11,7 @@ import type { BuildTaskExportOptions, TaskExportAppInfo, TaskExportArtifact, Tas
 import { buildTaskExport, TaskExportError } from '@/services/export/task-export';
 import type { SiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
+import { countExpiredConversations, pruneConversations, putConversationKeepingFlag } from '@/services/storage/conversation-retention';
 import { getDefaultDatabase, type WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
 import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
@@ -123,6 +124,8 @@ export interface TaskServiceOptions {
   readonly alarmsApi?: AlarmsApiLike;
   readonly collectKnownCookies?: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
   readonly resolvePageContext?: (tabId?: number) => Promise<PageContext>;
+  /** Whether Chrome's user scripts are on; when it says no, `run_js` is not offered to the model. */
+  readonly checkUserScripts?: () => Promise<boolean>;
   readonly concurrency?: number;
   readonly maxQueued?: number;
   readonly appInfo?: TaskExportAppInfo;
@@ -1729,6 +1732,7 @@ export class TaskService {
   private readonly broadcastFn: (event: BroadcastEvent) => Promise<void>;
   private readonly collectKnownCookiesFn: (hosts: readonly string[]) => Promise<readonly KnownCookie[]>;
   private readonly resolvePageContextFn?: (tabId?: number) => Promise<PageContext>;
+  private readonly checkUserScripts?: () => Promise<boolean>;
   private readonly appInfo: TaskExportAppInfo;
   private readonly now: () => number;
 
@@ -1755,6 +1759,7 @@ export class TaskService {
     this.broadcastFn = options.broadcast ?? (event => defaultBroadcast(event));
     this.collectKnownCookiesFn = options.collectKnownCookies ?? (async () => []);
     this.resolvePageContextFn = options.resolvePageContext;
+    this.checkUserScripts = options.checkUserScripts;
     this.appInfo = options.appInfo ?? { version: '0.1.0', platform: 'chrome-extension' };
     this.now = options.now ?? (() => Date.now());
 
@@ -2412,6 +2417,28 @@ export class TaskService {
     await this.db.deleteRecord('conversations', conversationId);
   }
 
+  /** History retention: drops old conversations, never kept ones, `openIds`, or those with work queued or running. */
+  async pruneConversations(retentionDays: number, openIds: readonly string[] = []): Promise<string[]> {
+    await this.initialize();
+    return pruneConversations(this.db, { retentionDays, now: this.now(), protectedIds: this.protectedConversationIds(openIds) });
+  }
+
+  /** How many conversations `pruneConversations` would delete now. */
+  async countExpiredConversations(retentionDays: number, openIds: readonly string[] = []): Promise<number> {
+    await this.initialize();
+    return countExpiredConversations(this.db, { retentionDays, now: this.now(), protectedIds: this.protectedConversationIds(openIds) });
+  }
+
+  private protectedConversationIds(openIds: readonly string[]): Set<string> {
+    const protectedIds = new Set(openIds);
+    for (const task of this.queue.listAll()) {
+      if (task.conversationId && !isTerminalStatus(task.status)) {
+        protectedIds.add(task.conversationId);
+      }
+    }
+    return protectedIds;
+  }
+
   async listSavedAnswers(limit = MAX_SAVED_ANSWERS): Promise<SavedAnswerRecord[]> {
     await this.initialize();
     const all = (await this.db.getAllRecords('savedAnswers')) as SavedAnswerRecord[];
@@ -2556,6 +2583,7 @@ export class TaskService {
         await setGoldEdge(task.tabId, true);
       }
       const result = await runAgentLoop({
+        userScriptsAvailable: await this.checkUserScripts?.().catch(() => undefined),
         taskId: task.id,
         conversationId: task.conversationId,
         prompt: task.summary.prompt,
@@ -2704,7 +2732,8 @@ export class TaskService {
           createdAt: existingConversation?.createdAt ?? task.createdAt,
           updatedAt: finishedMs
         };
-        await this.db.putRecord('conversations', conversationRecord);
+        // One transaction: a Keep pressed while this run was going stays.
+        await putConversationKeepingFlag(this.db, conversationRecord);
 
         // Saved Answers auto-save: ONLY on completed runs with >=1 cited MD link OR >=200 trimmed chars!
         if (result.status === 'completed') {

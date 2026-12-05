@@ -285,6 +285,8 @@ export interface ConversationRecord {
   lastContextUrl?: string;
   messages: AIMessage[];
   lastTaskId?: string;
+  /** Kept by the user: History retention never deletes it. Absent on records from before the flag. */
+  kept?: boolean;
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;

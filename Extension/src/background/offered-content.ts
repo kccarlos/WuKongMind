@@ -22,6 +22,10 @@ const TEXT_SOURCES = new Set(['read_page', 'navigate', 'search_forum', 'search_c
 const PROMPT = '*';
 const MIN_TOKEN_LENGTH = 3;
 
+function withoutScheme(url: string): string {
+  return url.replace(/^https?:\/\//i, '//');
+}
+
 export class OfferedContent {
   private readonly urls = new Set<string>();
   private readonly texts: Array<{ readonly site: string; readonly text: string }> = [];
@@ -32,8 +36,9 @@ export class OfferedContent {
   }
 
   /**
-   * Records a tool result. `pageUrl` is the page the call ran on; a navigation's text belongs to where it went, and a
-   * forum read with a url to the site of that url.
+   * Records a tool result. Its text belongs to the first URL the result reports (the page read_page actually read, where
+   * a navigation ended, the forum a forum tool read), else to the call's url, else to `pageUrl`, the page context when
+   * the call started, which a click or page script may have left stale.
    */
   record(call: OfferedCall, result: OfferedResult, pageUrl: string): void {
     if (result.isError) {
@@ -44,7 +49,7 @@ export class OfferedContent {
     }
     if (TEXT_SOURCES.has(call.name)) {
       const url = typeof call.arguments.url === 'string' ? call.arguments.url : '';
-      const source = call.name === 'navigate' ? (result.touchedUrls?.[0] ?? url) : url || pageUrl;
+      const source = result.touchedUrls?.[0] || url || pageUrl;
       const site = siteRuleKey(source);
       if (site) {
         this.texts.push({ site, text: result.content });
@@ -52,10 +57,13 @@ export class OfferedContent {
     }
   }
 
-  /** Exact URL, or the same origin and path when the agent's URL adds no query or fragment. */
+  /**
+   * Exact URL, or the same origin and path when the agent's URL adds no query or fragment. http and https count as one
+   * (Chrome upgrades HSTS sites such as reddit.com while the agent may name the http URL); nothing else may differ.
+   */
   isOfferedUrl(raw: string): boolean {
     try {
-      return this.urls.has(new URL(raw).href);
+      return this.urls.has(withoutScheme(new URL(raw).href));
     } catch {
       return false;
     }
@@ -75,8 +83,8 @@ export class OfferedContent {
   private offerUrls(texts: readonly string[]): void {
     for (const url of texts.flatMap(extractUrls)) {
       if (url) {
-        this.urls.add(url);
-        this.urls.add(url.replace(/[?#].*$/, ''));
+        this.urls.add(withoutScheme(url));
+        this.urls.add(withoutScheme(url.replace(/[?#].*$/, '')));
       }
     }
   }

@@ -48,6 +48,10 @@ export type MessageAction =
   | 'listConversations'
   | 'getConversation'
   | 'deleteConversation'
+  | 'markConversationOpen'
+  | 'getHistoryRetention'
+  | 'previewHistoryRetention'
+  | 'setHistoryRetention'
   | 'listSavedAnswers'
   | 'deleteSavedAnswer'
   | 'exportTask'
@@ -168,8 +172,23 @@ export type ClickRequest = { ref?: unknown; scope?: string; target?: string; exp
 
 export type PageReaction = 'navigation' | 'dom' | 'focus' | 'none';
 
-/** What the page did after an action. reached, reachedBefore (it already held before) and missing only with expect. */
-export type ReactionReceipt = { reacted: PageReaction; reached?: boolean; reachedBefore?: boolean; missing?: string[] };
+/** A control state an action can change without a DOM mutation (checked and a select's value are properties). */
+export type ControlStateName = 'checked' | 'value' | 'aria-checked' | 'aria-selected' | 'aria-expanded';
+
+/** One state that differs after the action: checked as yes/no, the others as the page holds them (page text). */
+export type ControlStateChange = { name: ControlStateName; now: string; was: string };
+
+/**
+ * What the page did after an action. reached, reachedBefore (it already held before) and missing only with expect.
+ * changed: the target control's states that differ after the action, when any do.
+ */
+export type ReactionReceipt = {
+  reacted: PageReaction;
+  reached?: boolean;
+  reachedBefore?: boolean;
+  missing?: string[];
+  changed?: ControlStateChange[];
+};
 
 /** A result means the events were sent; `url` is the page URL after them. */
 export type PageActionResult = { url: string };
@@ -212,6 +231,9 @@ export interface SelectOptionResult extends PageActionResult {
   matches: boolean;
   /** What the select shows instead, when it does not match. */
   now?: string;
+  /** A listbox that a combobox controls (or holds): keys on its input are the fallback when a click does not stick. */
+  combobox?: true;
+  changed?: ControlStateChange[];
 }
 
 /** press_key: without a ref, the focused element. */

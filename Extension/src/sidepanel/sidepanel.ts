@@ -371,6 +371,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   let liveStartMicPermissionShown = false;
   let savedAnswersCache: SavedAnswerRecord[] = [];
   let conversationsCache: ConversationRecord[] = [];
+  // The conversation shown here: History cleanup skips it.
+  const noteOpenConversation = (conversationId: string): void => {
+    void sendSidePanelMessage('markConversationOpen', { conversationId }, chromeApi);
+  };
   let watchedCache: WatchedTopic[] = [];
   const turns: TranscriptTurn[] = [];
   const stoppedTaskIds = new Set<string>();
@@ -1139,6 +1143,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     onOpenConversation: convo => {
       restoreConversationList();
       activeConversationId = convo.id;
+      noteOpenConversation(convo.id);
       stoppedExplicitly = false;
       turns.length = 0;
       for (let i = 0; i < convo.messages.length; i += 1) {
@@ -1381,7 +1386,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       stoppedExplicitly = false;
       activeTaskId = res.data.taskId;
-      activeConversationId = res.data.task.conversationId || activeConversationId;
+      const startedConversationId = res.data.task.conversationId;
+      if (startedConversationId) {
+        noteOpenConversation(startedConversationId);
+      }
+      activeConversationId = startedConversationId || activeConversationId;
 
       const existingTurn = turns.find(item => item.kind === 'task' && item.id === res.data.taskId);
       if (existingTurn) {
@@ -2276,6 +2285,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       if (matchingTask) {
         activeConversationId = matchingTask.conversationId;
+        if (activeConversationId) {
+          noteOpenConversation(activeConversationId);
+        }
         turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: showEntryQuotes(matchingTask.summary.prompt) });
         turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
         markTurnsRestored();

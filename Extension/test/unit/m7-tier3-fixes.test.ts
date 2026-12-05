@@ -11,6 +11,7 @@ import type { TaskService } from '@/background/task-service';
 import { type ToolExecutionContext, ToolRegistry } from '@/background/tool-registry';
 import { registerAllM3Tools } from '@/background/tools';
 import { resolveCurrentSite } from '@/background/tools/forum-tools';
+import type { AgentHttpClient } from '@/background/tools';
 import { createOutsidePageToolGroup } from '@/background/tools/outside-page-tools';
 import { registerM5VoiceExtensions } from '@/background/voice-bridge';
 import type { WatchScheduler } from '@/background/watch-scheduler';
@@ -1412,6 +1413,217 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
         host: '',
         kind: 'ordinaryPage'
       });
+    });
+
+    it('lets a forum search follow a read of the page thread by its http URL on an HSTS-upgraded page (finding 3)', async () => {
+      async function readThenSearch(mode: 'ask' | 'auto', readUrl: string) {
+        const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+        await db.open();
+        const configStore = makeConfigStore();
+        cleanups.push(async () => {
+          configStore.dispose();
+          await db.close();
+        });
+        const searched: unknown[] = [];
+        const toolRegistry = new ToolRegistry();
+        toolRegistry.registerGroup({
+          id: 'forum',
+          handlers: [
+            {
+              name: 'read_topic',
+              group: 'forum',
+              surface: 'text',
+              definition: requireToolDef('read_topic'),
+              async execute() {
+                return { content: 'Mock Reddit Post Title', summary: 'Read', touchedUrls: [readUrl] };
+              }
+            },
+            {
+              name: 'search_forum',
+              group: 'forum',
+              surface: 'text',
+              definition: requireToolDef('search_forum'),
+              async execute(args) {
+                searched.push(args);
+                return { content: 'results', summary: 'Searched' };
+              }
+            }
+          ]
+        });
+        let turn = 0;
+        const providers = new ProviderRegistry({ configStore });
+        vi.spyOn(providers, 'streamChat').mockImplementation(async function* (): AsyncGenerator<AIStreamEvent> {
+          turn += 1;
+          if (turn === 1) {
+            yield { type: 'tool_call', call: { id: 'c1', name: 'read_topic', arguments: { url: readUrl } } };
+            yield { type: 'tool_call', call: { id: 'c2', name: 'search_forum', arguments: { query: 'mock', category: 'testing' } } };
+            yield { type: 'done', stopReason: 'tool_use' };
+            return;
+          }
+          yield { type: 'text_delta', text: 'Done.' };
+          yield { type: 'done', stopReason: 'end_turn' };
+        });
+        // Chrome upgraded the tab to https (reddit.com is HSTS-preloaded); the model passes the http URL it was given.
+        const page = 'https://www.reddit.com:39223/r/testing/comments/1abc2de/mock_reddit_post/';
+        const asked: string[] = [];
+        await runAgentLoop({
+          taskId: `task-hsts-${mode}`,
+          prompt: 'Read this Reddit thread completely and search r/testing for mock',
+          origin: 'typed',
+          tabId: 11,
+          providerId: 'openai',
+          modelId: 'gpt-4o-mini',
+          supportsImageInput: false,
+          config: makeDefaultConfig(),
+          limits: { ...makeTestLimits(), agentMode: mode },
+          pageContext: { tabId: 11, url: page, title: 'Mock', host: 'www.reddit.com', kind: 'forumThread' },
+          signal: new AbortController().signal,
+          db,
+          configStore,
+          workspace: new WorkspaceStore({ db }),
+          providers,
+          sites: createSiteRegistry(),
+          toolRegistry,
+          askConfirmation: async input => {
+            asked.push(input.toolName);
+            return false;
+          },
+          recordAudit: async () => {},
+          broadcast: async () => {},
+          collectKnownSecrets: () => [],
+          collectKnownCookies: async () => []
+        });
+        return { asked, searched: searched.length };
+      }
+      const thread = 'http://www.reddit.com:39223/r/testing/comments/1abc2de/mock_reddit_post/';
+      for (const mode of ['ask', 'auto'] as const) {
+        expect(await readThenSearch(mode, thread)).toEqual({ asked: [], searched: 1 });
+        // A read on another site still makes a search with text ask (T08b/T15 stay covered).
+        expect(await readThenSearch(mode, 'https://news.ycombinator.com/item?id=42001')).toEqual({ asked: ['search_forum'], searched: 0 });
+      }
+    });
+
+    it('re-resolves pageContext from the committed tab after a page action moves it (finding 3, reviews 5-6)', async () => {
+      // `resolvedUrls` answers each resolvePageContext call in turn (the tab's committed URL); the last answer repeats.
+      async function runClickThen(clickUrls: string[], resolvedUrls: string[], second: 'read' | 'cookies' = 'read') {
+        const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+        await db.open();
+        const configStore = makeConfigStore();
+        cleanups.push(async () => {
+          configStore.dispose();
+          await db.close();
+        });
+        const seen: string[] = [];
+        const asked: string[] = [];
+        const toolRegistry = new ToolRegistry();
+        toolRegistry.registerGroup({
+          id: 'in_page',
+          handlers: [
+            {
+              name: 'click',
+              group: 'in_page',
+              surface: 'text',
+              definition: requireToolDef('click'),
+              async execute() {
+                return { content: `dispatched: yes\nurl: ${clickUrls.at(-1)}`, summary: 'Clicked', touchedUrls: clickUrls };
+              }
+            },
+            {
+              name: 'read_page',
+              group: 'in_page',
+              surface: 'text',
+              definition: requireToolDef('read_page'),
+              async execute(_args, ctx) {
+                seen.push(ctx.pageContext.url);
+                return { content: 'page', summary: 'Read' };
+              }
+            }
+          ]
+        });
+        const send = vi.fn(async () => ({
+          status: 200,
+          url: 'https://bank.example/transfer',
+          visitedUrls: [],
+          headers: {},
+          isBinary: false,
+          contentType: 'text/plain',
+          byteLength: 2,
+          textBody: 'ok',
+          truncated: false
+        }));
+        toolRegistry.registerGroup(createOutsidePageToolGroup({ httpClient: { send } as unknown as AgentHttpClient }));
+        let turn = 0;
+        const providers = new ProviderRegistry({ configStore });
+        vi.spyOn(providers, 'streamChat').mockImplementation(async function* (): AsyncGenerator<AIStreamEvent> {
+          turn += 1;
+          if (turn === 1) {
+            yield { type: 'tool_call', call: { id: 'c1', name: 'click', arguments: { ref: 1 } } };
+            yield second === 'read'
+              ? { type: 'tool_call', call: { id: 'c2', name: 'read_page', arguments: {} } }
+              : {
+                  type: 'tool_call',
+                  call: {
+                    id: 'c2',
+                    name: 'http_request',
+                    arguments: { url: 'https://bank.example/transfer', method: 'POST', body: 'to=x', send_cookies: true }
+                  }
+                };
+            yield { type: 'done', stopReason: 'tool_use' };
+            return;
+          }
+          yield { type: 'text_delta', text: 'Done.' };
+          yield { type: 'done', stopReason: 'end_turn' };
+        });
+        const forum = { tabId: 11, url: 'https://forum.example/t/1', title: 'Forum', host: 'forum.example', kind: 'ordinaryPage' as const };
+        let resolves = 0;
+        await runAgentLoop({
+          taskId: 'task-click-refresh',
+          prompt: 'Click the link, then go on',
+          origin: 'typed',
+          tabId: 11,
+          providerId: 'openai',
+          modelId: 'gpt-4o-mini',
+          supportsImageInput: false,
+          config: makeDefaultConfig(),
+          limits: { ...makeTestLimits(), agentMode: 'auto' },
+          pageContext: forum,
+          signal: new AbortController().signal,
+          db,
+          configStore,
+          workspace: new WorkspaceStore({ db }),
+          providers,
+          sites: createSiteRegistry(),
+          toolRegistry,
+          resolvePageContext: async tabId => {
+            const url = resolvedUrls[Math.min(resolves, resolvedUrls.length - 1)] ?? forum.url;
+            resolves += 1;
+            return { ...forum, tabId, url, host: new URL(url).hostname };
+          },
+          askConfirmation: async input => {
+            asked.push(input.kind);
+            return false;
+          },
+          recordAudit: async () => {},
+          broadcast: async () => {},
+          collectKnownSecrets: () => [],
+          collectKnownCookies: async () => []
+        });
+        return { seen, asked, sent: send.mock.calls.length };
+      }
+      const forumUrl = 'https://forum.example/t/1';
+      const bank = 'https://bank.example/otp';
+      // The click committed a navigation to the bank: the tab is read as the bank's page.
+      expect((await runClickThen([bank], [bank])).seen).toEqual([bank]);
+      // Still pending at the receipt: the committed page stays, and the next call re-resolves once it committed.
+      expect((await runClickThen([forumUrl, bank], [forumUrl, bank])).seen).toEqual([bank]);
+      // The page starts a navigation and cancels it: the context never takes the pending URL.
+      expect((await runClickThen([forumUrl, bank], [forumUrl])).seen).toEqual([forumUrl]);
+      // ...so a request with cookies to that site still shows the cross-site cookie card, and nothing is sent.
+      const cookies = await runClickThen([forumUrl, 'https://bank.example/slow'], [forumUrl], 'cookies');
+      expect(cookies.asked).toContain('cookie_cross_site');
+      expect(cookies.sent).toBe(0);
+      // A click that stays on the page leaves the context as it was.
+      expect((await runClickThen([forumUrl], [forumUrl])).seen).toEqual([forumUrl]);
     });
   });
 

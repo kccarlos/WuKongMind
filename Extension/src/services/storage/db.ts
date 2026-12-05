@@ -108,7 +108,7 @@ export interface WorkspaceFileRecord {
 }
 
 export interface StoreRecordMap {
-  conversations: { id: string; updatedAt: number; [key: string]: unknown };
+  conversations: { id: string; updatedAt: number; kept?: boolean; [key: string]: unknown };
   savedAnswers: { id: string; createdAt: number; host: string; [key: string]: unknown };
   tasks: { id: string; status: string; updatedAt: number; [key: string]: unknown };
   scripts: { id: string; enabled: boolean | 0 | 1; installUrl?: string; updatedAt: number; [key: string]: unknown };

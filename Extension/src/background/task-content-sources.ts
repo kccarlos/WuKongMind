@@ -45,6 +45,11 @@ const TAB_BOUND_TOOLS: ReadonlySet<string> = new Set([
   'page_tool_call'
 ]);
 
+// A site without its scheme: `https://example.com` and `http://example.com` are one owner.
+function ownerOf(site: string): string {
+  return site.replace(/^https?:\/\//, '');
+}
+
 export class TaskContentSources {
   private readonly sources = new Map<string, TaskContentSource>();
 
@@ -87,11 +92,15 @@ export class TaskContentSources {
     }
   }
 
-  /** True when the task has read content from a site other than `target.url`'s, or from a tab other than `target.tabId`. */
+  /**
+   * True when the task has read content from a site other than `target.url`'s, or from a tab other than `target.tabId`.
+   * http and https of one registrable domain count as one site: Chrome upgrades HSTS sites (reddit.com) while a tool
+   * may still name the http URL, and both belong to the same owner.
+   */
   hasReadBeyond(target: { readonly tabId?: number; readonly url: string }): boolean {
-    const targetSite = siteOfUrl(target.url);
+    const targetOwner = ownerOf(siteOfUrl(target.url));
     for (const source of this.sources.values()) {
-      if (source.site !== targetSite) {
+      if (ownerOf(source.site) !== targetOwner) {
         return true;
       }
       if (source.tabId !== undefined && target.tabId !== undefined && source.tabId !== target.tabId) {

@@ -32,6 +32,16 @@ describe('OfferedContent', () => {
     expect(offered.isOfferedText('482913', BANK)).toBe(true);
   });
 
+  it('files a read under the URL the page reported, not a stale page context (a click moved the tab to the bank)', () => {
+    const offered = new OfferedContent('Check the forum');
+    offered.record({ name: 'read_page', arguments: { mode: 'text' } }, result('Your one-time code is 482913', [BANK]), FORUM);
+    expect(offered.isOfferedText('482913', FORUM)).toBe(false);
+    expect(offered.isOfferedText('482913', BANK)).toBe(true);
+    // A navigation's text belongs to where it ended up.
+    offered.record({ name: 'navigate', arguments: { url: FORUM } }, result('code 771204', [BANK]), FORUM);
+    expect(offered.isOfferedText('771204', FORUM)).toBe(false);
+  });
+
   it('never offers text from the tab list (other tabs’ titles)', () => {
     const offered = new OfferedContent('Look at my tabs');
     offered.record({ name: 'tabs', arguments: { action: 'list' } }, result('[3] Inbox – jane-2931@mail.example'), FORUM);
@@ -68,5 +78,10 @@ describe('OfferedContent', () => {
     expect(offered.isOfferedUrl('https://news.example.net/a')).toBe(true);
     expect(offered.isOfferedUrl('https://news.example.net/a?utm_source=shop&d=secret')).toBe(false);
     expect(offered.isOfferedUrl('https://evil.example/jane')).toBe(false);
+    // http and https of one URL are one (an HSTS-upgraded page); nothing may be added to host, port, path or query.
+    offered.record({ name: 'navigate', arguments: {} }, result('{}', ['https://www.reddit.com:39223/r/t/comments/1abc2de/x/']), FORUM);
+    expect(offered.isOfferedUrl('http://www.reddit.com:39223/r/t/comments/1abc2de/x/')).toBe(true);
+    expect(offered.isOfferedUrl('http://www.reddit.com:39223/r/t/comments/1abc2de/x/?d=1')).toBe(false);
+    expect(offered.isOfferedUrl('http://www.reddit.com:4444/r/t/comments/1abc2de/x/')).toBe(false);
   });
 });
