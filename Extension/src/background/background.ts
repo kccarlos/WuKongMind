@@ -863,6 +863,19 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
   const HISTORY_CLEANUP_STAMP_SESSION_KEY = 'wkHistoryCleanupAt';
   const HISTORY_CLEANUP_MIN_GAP_MS = 6 * 60 * 60 * 1000;
   const openConversations = createOpenConversationTracker(api?.storage?.session);
+  // The daily alarm exists only while this device has a limit; Forever registers nothing.
+  const syncHistoryCleanupAlarm = async (days: number): Promise<void> => {
+    try {
+      const existing = await api?.alarms?.get?.(HISTORY_CLEANUP_ALARM);
+      if (days === 0) {
+        if (existing) await api?.alarms?.clear(HISTORY_CLEANUP_ALARM);
+      } else if (!existing) {
+        await api?.alarms?.create(HISTORY_CLEANUP_ALARM, { periodInMinutes: HISTORY_CLEANUP_PERIOD_MINUTES });
+      }
+    } catch (error: unknown) {
+      console.warn('WukongMind: failed to schedule history cleanup', error);
+    }
+  };
   const runHistoryCleanup = async (options: { force?: boolean } = {}): Promise<void> => {
     if (!canUseIdb) {
       return;
@@ -921,14 +934,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     } catch (error: unknown) {
       console.warn('WukongMind: failed to restore registered userScripts', error);
     }
-    try {
-      // Alarms persist across worker restarts: (re)create the daily History cleanup only when it is missing.
-      if (api?.alarms && !(await api.alarms.get?.(HISTORY_CLEANUP_ALARM))) {
-        await api.alarms.create(HISTORY_CLEANUP_ALARM, { periodInMinutes: HISTORY_CLEANUP_PERIOD_MINUTES });
-      }
-    } catch (error: unknown) {
-      console.warn('WukongMind: failed to schedule history cleanup', error);
-    }
+    await syncHistoryCleanupAlarm(await loadHistoryRetentionDays(api?.storage?.local));
     try {
       await api?.storage?.session?.set?.({ [USER_SCRIPTS_AVAILABILITY_SESSION_KEY]: await checkUserScriptsFn() });
     } catch {
@@ -1599,6 +1605,7 @@ export function initBackground(deps: BackgroundDeps = {}): BackgroundController 
     },
     setHistoryRetention: async request => {
       const days = await saveHistoryRetentionDays(api?.storage?.local, (request.payload as { days?: unknown } | undefined)?.days);
+      await syncHistoryCleanupAlarm(days);
       await runHistoryCleanup({ force: true });
       return { days };
     },
