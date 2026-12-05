@@ -90,6 +90,12 @@ export const YOUR_STEP_DONE_MESSAGE =
   'The user pressed Continue after being asked to do this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see whether the step is done.';
 
 /** The hand-over tool: only a model call by this name opens a hand-over card (pages register no handlers). */
+// The argument that may hold the user's private input, by tool (type's text): history keeps only its length, as
+// `[withheld: N chars]`, and that placeholder is never typed or chosen.
+export const PRIVATE_ARGUMENTS: Readonly<Record<string, string>> = { type: 'text', select_option: 'option' };
+export const WITHHELD_VALUE = /^\[withheld(?:: \d+ chars)?\]$/;
+export const WITHHELD_PLACEHOLDER_MESSAGE =
+  'Error: That is a placeholder from the history: the earlier text is not available to you. Ask the user for it, or read it from the page.';
 export const ASK_USER_STEP_TOOL = 'ask_user_step';
 /** What the model sees after the user did a step it handed over with `ask_user_step` and pressed Continue. */
 export const ASK_USER_STEP_DONE_MESSAGE =
@@ -848,6 +854,11 @@ export class ToolRegistry {
         scrubPatterns: true
       });
       return errorResult(errorText, `Invalid arguments for ${call.name}`);
+    }
+    const privateKey = Object.hasOwn(PRIVATE_ARGUMENTS, call.name) ? PRIVATE_ARGUMENTS[call.name] : undefined;
+    const privateValue = privateKey === undefined ? undefined : (validation.value as Record<string, unknown>)[privateKey];
+    if (typeof privateValue === 'string' && WITHHELD_VALUE.test(privateValue.trim())) {
+      return errorResult(WITHHELD_PLACEHOLDER_MESSAGE, 'Withheld text not typed');
     }
 
     const readBeyond = ctx.hasReadContentBeyond?.({ tabId: ctx.tabId, url: ctx.pageContext.url }) === true;

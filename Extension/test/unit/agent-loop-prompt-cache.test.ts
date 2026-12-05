@@ -1,6 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { pruneAgentHistory, redactMessagesForPersistence, runAgentLoop } from '@/background/agent-loop';
+import {
+  buildAgentSystemPrompt,
+  prunedCount,
+  pruneAgentHistory,
+  redactMessagesForPersistence,
+  runAgentLoop
+} from '@/background/agent-loop';
 import { ToolRegistry } from '@/background/tool-registry';
 import { buildAnthropicRequestBody } from '@/services/ai/anthropic';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
@@ -93,6 +99,9 @@ describe('agent loop prompt-cache prefix stability', () => {
     initialHistory?: AIMessage[];
     secrets?: string[];
     prompt?: string;
+    cookies?: { name: string; value: string }[];
+    shareCookies?: boolean;
+    usage?: Record<string, number>;
   }) {
     const storage = createFakeStorageHarness();
     const configStore = new ConfigStore({
@@ -117,7 +126,7 @@ describe('agent loop prompt-cache prefix stability', () => {
       modelId: 'claude-sonnet-4-5',
       supportsImageInput: true,
       config,
-      limits: limits(),
+      limits: limits({ agentShareCookieValues: options.shareCookies ?? false }),
       pageContext: { url: 'https://docs.example.com/', title: 'Docs', host: 'docs.example.com', kind: 'ordinaryPage' },
       ...(options.initialHistory ? { initialHistory: options.initialHistory } : {}),
       signal: new AbortController().signal,
@@ -141,7 +150,7 @@ describe('agent loop prompt-cache prefix stability', () => {
               yield { type: 'tool_call' as const, call };
             }
           }
-          yield { type: 'done' as const, usage: { inputTokens: 10, outputTokens: 5 } };
+          yield { type: 'done' as const, usage: options.usage ?? { inputTokens: 10, outputTokens: 5 } };
         }
       } as unknown as ProviderRegistry,
       sites: createSiteRegistry(),
@@ -150,7 +159,7 @@ describe('agent loop prompt-cache prefix stability', () => {
       recordAudit: async () => {},
       broadcast: async () => {},
       collectKnownSecrets: () => options.secrets ?? [],
-      collectKnownCookies: async () => []
+      collectKnownCookies: async () => options.cookies ?? []
     });
     return { result, serialized, requests };
   }
@@ -204,6 +213,7 @@ describe('agent loop prompt-cache prefix stability', () => {
     expect(last).not.toContain('IMG3');
   });
 
+  const typedTexts: unknown[] = [];
   function typeRegistry(): ToolRegistry {
     const registry = new ToolRegistry();
     registry.register({
@@ -215,8 +225,24 @@ describe('agent loop prompt-cache prefix stability', () => {
         description: 'Types',
         parameters: [{ name: 'text', type: 'string', description: 'Text' }]
       }),
-      execute: async args =>
-        args.text === 'hunter2' ? { content: 'Your turn.', summary: 'You did this step' } : { content: 'ok', summary: 'Typed' }
+      execute: async args => {
+        typedTexts.push(args.text);
+        return args.text === 'hunter2' ? { content: 'Your turn.', summary: 'You did this step' } : { content: 'ok', summary: 'Typed' };
+      }
+    });
+    registry.register({
+      name: 'select_option',
+      group: 'in_page',
+      surface: 'text',
+      definition: buildToolDefinition({
+        name: 'select_option',
+        description: 'Selects',
+        parameters: [{ name: 'option', type: 'string', description: 'Option' }]
+      }),
+      execute: async args => {
+        typedTexts.push(args.option);
+        return { content: 'ok', summary: 'Selected' };
+      }
     });
     return registry;
   }
@@ -271,6 +297,57 @@ describe('agent loop prompt-cache prefix stability', () => {
     });
     const lastOfFirst = first.serialized.at(-1);
     expect(second.serialized[0]?.full.startsWith(lastOfFirst?.prefix ?? '\u0000')).toBe(true);
+  });
+
+  it('sends the user’s own prompt unchanged: a link with a token in it still works', async () => {
+    const prompt = 'Open https://app.example.com/join?token=abc123def456 and accept';
+    const { requests } = await run({ turns: [{ answer: 'Done.' }], registry: typeRegistry(), prompt });
+    expect(requests[0]).toContain('https://app.example.com/join?token=abc123def456');
+  });
+
+  it('refuses to type or select a withheld placeholder copied from history, with a way forward', async () => {
+    typedTexts.length = 0;
+    const { requests } = await run({
+      turns: [
+        { calls: [type('t1', 'teapots')] },
+        {
+          calls: [
+            type('t2', '[withheld: 7 chars]'),
+            { id: 'o1', name: 'select_option', arguments: { option: '[withheld]' }, rawArgumentsJson: '{"option":"[withheld]"}' }
+          ]
+        },
+        { answer: 'Done.' }
+      ],
+      registry: typeRegistry()
+    });
+    expect(typedTexts).toEqual(['teapots']);
+    const last = requests[2] ?? '';
+    expect(last).toContain('earlier text is not available to you');
+    expect(last.match(/earlier text is not available to you/g)).toHaveLength(2);
+  });
+
+  it('tells the model in the system prompt that text it typed earlier shows as withheld', () => {
+    expect(buildAgentSystemPrompt({ registeredToolNames: ['read_page', 'type'] })).toContain('[withheld: N chars]');
+    expect(buildAgentSystemPrompt({ registeredToolNames: ['read_page'] })).not.toContain('[withheld');
+  });
+
+  it('keeps shared cookie values in the model’s own messages when the user shares them, and scrubs them otherwise', async () => {
+    const cookies = [{ name: 'sid', value: 'cookievalue-9f8e7d6c5b4a' }];
+    const turns: Turn[] = [{ calls: [type('t1', 'x')], text: 'The sid value is cookievalue-9f8e7d6c5b4a' }, { answer: 'Done.' }];
+    const shared = await run({ turns, registry: typeRegistry(), cookies, shareCookies: true });
+    expect(shared.requests[1]).toContain('cookievalue-9f8e7d6c5b4a');
+    const scrubbed = await run({ turns, registry: typeRegistry(), cookies, shareCookies: false });
+    expect(scrubbed.requests[1]).not.toContain('cookievalue-9f8e7d6c5b4a');
+  });
+
+  it('records cache write tokens in the run usage and the per-turn export', async () => {
+    const { result } = await run({
+      turns: [{ calls: [type('t1', 'x')] }, { answer: 'Done.' }],
+      registry: typeRegistry(),
+      usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: 60, cacheWriteTokens: 30 }
+    });
+    expect(result.usage).toMatchObject({ cacheReadTokens: 120, cacheWriteTokens: 60 });
+    expect(result.exportTrace.turns[0]?.response?.usage).toMatchObject({ cacheWriteTokens: 30 });
   });
 
   it('persistence redaction is idempotent, hand-overs and withheld arguments included', () => {
@@ -337,6 +414,10 @@ describe('pruneAgentHistory batches (high/low water marks)', () => {
       shots: results.filter(p => (p.images?.length ?? 0) > 0).length
     };
   }
+
+  it('pins the pruned count for high 5, low 2', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => prunedCount(n, { high: 5, low: 2 }))).toEqual([0, 0, 0, 0, 0, 4, 4, 4, 4, 8]);
+  });
 
   it('keeps everything up to the high-water mark, then drops to the low-water mark and refills', () => {
     // File reads: high 5, low 2.  Screenshots: high 3, low 1.

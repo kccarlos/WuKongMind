@@ -65,11 +65,13 @@ import {
   ASK_USER_STEP_TOOL,
   chromeTabUrls,
   handOverInstruction,
+  PRIVATE_ARGUMENTS,
   TOOL_DECLINED_MESSAGE,
   type ToolConfirmationInput,
   type ToolExecutionBudget,
   type ToolExecutionContext,
-  type ToolRegistry
+  type ToolRegistry,
+  WITHHELD_VALUE
 } from './tool-registry';
 
 export const AGENT_LOOP_LIMITS = Object.freeze({
@@ -77,8 +79,9 @@ export const AGENT_LOOP_LIMITS = Object.freeze({
   minMaxSteps: 1,
   maxMaxSteps: 200,
   maxTokensPerTurn: 4_096,
-  // Old file reads and screenshots are pruned in batches (see pruneAgentHistory): up to `high` stay whole, then the
-  // oldest are dropped until `low` remain, so the cached history prefix is rewritten once per batch, not per result.
+  // Old file reads and screenshots are pruned in batches (see pruneAgentHistory): up to `high` stay whole; past it the
+  // oldest are dropped until `low` remain, and from then on between `low` and `high` stay whole until the next batch. The
+  // cached history prefix is rewritten once per batch, not per result.
   keptFileReads: Object.freeze({ high: 5, low: 2 }),
   keptImageResults: Object.freeze({ high: 3, low: 1 }),
   maxVoiceContextChars: 4_000,
@@ -387,6 +390,10 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
   const runJsFallback = names.has('run_js')
     ? ' Use `run_js` only for what no action tool can do, such as reading computed data, bulk extraction or calling a page API.'
     : '';
+  const withheldNote =
+    names.has('type') || names.has('select_option')
+      ? ' Text you typed or chose earlier shows as `[withheld: N chars]` in this conversation; if you need it again, ask the user or read it from the page.'
+      : '';
   const scrollRule = names.has('scroll')
     ? ' To see more of the page or of a scrolling container (lazy-loading lists load more as you go), use `scroll` and repeat it until its receipt says the end was reached and no new content appeared; keys do not scroll and `run_js` is not needed for it.'
     : '';
@@ -396,7 +403,7 @@ export function buildAgentSystemPrompt(options: BuildSystemPromptOptions): strin
     '',
     'Operating rules:',
     actionTools.length > 0
-      ? `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`) before modifying DOM, styles, or state. To act on an element, take its ref from \`read_page\` mode 'interactive' and use ${actionToolList}: each checks the element first and its receipt says what happened.${runJsFallback}${scrollRule}`
+      ? `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`) before modifying DOM, styles, or state. To act on an element, take its ref from \`read_page\` mode 'interactive' and use ${actionToolList}: each checks the element first and its receipt says what happened.${withheldNote}${runJsFallback}${scrollRule}`
       : `1. Look before acting: inspect the page with \`read_page\` (prefer \`mode='structure'\`)${names.has('run_js') ? ' or `run_js`' : ''} before modifying DOM, styles, or state.${scrollRule}`,
     actionTools.length > 0
       ? '2. Verify after changing: after injecting CSS or mutating the page, check the result with `read_page` or `wait_for`.'
@@ -566,9 +573,9 @@ export function prunedCount(total: number, marks: PruneWaterMarks): number {
 /**
  * Deterministic, non-mutating history pruner (`AgentHistoryPruner`), batched so the prompt cache survives:
  * - non-error `file_read` results: past `keptFileReads.high` (5), the oldest become a re-read notice until
- *   `keptFileReads.low` (2) remain whole;
+ *   `keptFileReads.low` (2) remain whole; then 2 to 5 stay whole until the next batch;
  * - image-bearing tool results: past `keptImageResults.high` (3), the oldest lose their images (with
- *   `[screenshot omitted, taken at step N]`) until `keptImageResults.low` (1) keep them.
+ *   `[screenshot omitted, taken at step N]`) until `keptImageResults.low` (1) keep them; then 1 to 3 keep them.
  * Pruning one old result per new one would rewrite the cached history from that result on every request.
  */
 export function pruneAgentHistory(
@@ -780,9 +787,6 @@ function redactUnknownValueForPersistence(value: unknown, secrets: readonly stri
   return value;
 }
 
-// The argument that may hold the user's private input, by tool (type's text): kept only as its length.
-const PRIVATE_ARGUMENTS: Readonly<Record<string, string>> = { type: 'text', select_option: 'option' };
-
 function withheldArguments(name: string, args: Record<string, unknown>): Record<string, unknown> {
   // A hand-over is saved as the card showed it: the cleaned instruction.
   if (name === ASK_USER_STEP_TOOL && typeof args.instruction === 'string') {
@@ -799,8 +803,6 @@ function withheldArguments(name: string, args: Record<string, unknown>): Record<
   }
   return { ...args, [key]: typeof value === 'string' ? `[withheld: ${value.length} chars]` : '[withheld]' };
 }
-
-const WITHHELD_VALUE = /^\[withheld(?:: \d+ chars)?\]$/;
 
 export function redactMessagesForPersistence(
   messages: readonly AIMessage[],
@@ -1479,14 +1481,12 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     return mergeKnownCookies(auditPageCookies, observedCookies, dispatchedCookies ?? []);
   };
   const modelPageCookies: readonly KnownCookie[] = options.limits.agentShareCookieValues ? [] : auditPageCookies;
-  // Each message enters the history in the form it will be persisted in (type text withheld, secrets and cookie values
-  // scrubbed), so later requests resend the bytes the prompt cache holds and a follow-up turn over the persisted history
-  // matches them too. The model's own output is new to the next request, so it is scrubbed fully; what the model reads
-  // (user turn, tool results) keeps cookie values only when the user chose to share them.
+  // The model's messages and tool results enter the history in the form they will be persisted in (type text withheld,
+  // secrets and cookie values scrubbed), so later requests resend the bytes the prompt cache holds and a follow-up turn
+  // over the persisted history matches them too. Cookie values stay only when the user chose to share them with the model.
   const persistedForm = (message: AIMessage, cookies: readonly KnownCookie[]): AIMessage =>
     redactMessagesForPersistence([message], secrets, cookies)[0] ?? message;
-  const allCookies = () => mergeKnownCookies(auditPageCookies, observedCookies);
-  const modelReadCookies = () => (options.limits.agentShareCookieValues ? [] : allCookies());
+  const modelReadCookies = () => (options.limits.agentShareCookieValues ? [] : mergeKnownCookies(auditPageCookies, observedCookies));
   const safePageUrl = options.pageContext.url ? redactUrlQuerySecrets(options.pageContext.url, secrets, auditPageCookies) : '';
 
   // Audit: task start & initial page state digest.
@@ -1726,7 +1726,9 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
       secrets,
       cookies: modelPageCookies
     });
-    messages.push(persistedForm({ role: 'user', content: composedUserText }, modelReadCookies()));
+    // The user's own words stay as composed (a link with a token in it must still work); the saved copy is scrubbed, so a
+    // follow-up turn may rewrite the cache from this message when the prompt held something the persistence scrub removes.
+    messages.push({ role: 'user', content: composedUserText });
   }
 
   const startHistorySnapshot: AIMessage[] = redactMessagesForPersistence(
@@ -1853,7 +1855,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
               role: 'assistant',
               content: assistantParts.length === 1 && assistantParts[0]?.type === 'text' ? assistantParts[0].text : assistantParts
             },
-            allCookies()
+            modelReadCookies()
           )
         );
       }
@@ -1912,7 +1914,7 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
           acceptSuggestions(call);
         }
         if (turnToolCalls.length > 0) {
-          messages[messages.length - 1] = persistedForm({ role: 'assistant', content: turnText }, allCookies());
+          messages[messages.length - 1] = persistedForm({ role: 'assistant', content: turnText }, modelReadCookies());
         }
         finalAnswer = turnText;
         finalStatus = 'completed';
