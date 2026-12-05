@@ -747,7 +747,8 @@ describe('F-T4-2: Userscript menu command retirement across full reloads and nav
     const bg = initBackground({ chrome: chromeMock, db });
     cleanupFns.push(() => bg.dispose());
 
-    expect(tabsUpdatedListener).toBeDefined();
+    // Listened to only while a menu command exists (a tab listener wakes the worker on every page load).
+    expect(tabsUpdatedListener).toBeUndefined();
 
     const saved = await bg.m4.scriptManager.saveScript({
       name: 'Nav Menu Script',
@@ -781,6 +782,7 @@ describe('F-T4-2: Userscript menu command retirement across full reloads and nav
       );
     });
     expect(bg.m4.scriptManager.listMenuCommands(55)).toHaveLength(1);
+    expect(tabsUpdatedListener).toBeDefined();
 
     // status === 'complete' MUST NOT clear freshly registered commands.
     tabsUpdatedListener?.(55, { status: 'complete' });

@@ -823,9 +823,9 @@ describe('M7 Tier 1 Product Fixes (P1–P21)', () => {
       verificationTiming: { settlePollMs: 5, settleStableMs: 5, settleCapMs: 25 }
     });
 
-    // P14: syncAllRegisteredScripts registers spa-observer; kill-switch OFF unregisters it
+    // P14: syncAllRegisteredScripts registers spa-observer only for sites with scripts (none yet); kill-switch OFF unregisters it
     await manager.syncAllRegisteredScripts();
-    expect(registeredContentScripts.some(s => s.id === SPA_OBSERVER_CONTENT_SCRIPT_ID)).toBe(true);
+    expect(registeredContentScripts.some(s => s.id === SPA_OBSERVER_CONTENT_SCRIPT_ID)).toBe(false);
 
     // P14: spa-observer-core prefers nav.currentEntry.url on currententrychange
     const navListeners = new Map<string, Set<() => void>>();
@@ -867,6 +867,7 @@ describe('M7 Tier 1 Product Fixes (P1–P21)', () => {
       js: 'document.modelContext.registerTool({ name: "demo" });',
       enabled: true
     });
+    expect(registeredContentScripts.some(s => s.id === SPA_OBSERVER_CONTENT_SCRIPT_ID)).toBe(true);
     executedCalls.length = 0;
     await manager.verifyScriptOnTab(saved, { tabId: 5 });
     expect(reloadCalls).toEqual([5]);
