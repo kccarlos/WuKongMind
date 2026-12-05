@@ -44,6 +44,9 @@ export function expandTask(task: BenchTask, origins: { pages: string; collector:
 }
 
 async function doAction(page: Page, action: UserAction): Promise<void> {
+  if ('ifPresent' in action && action.ifPresent && (await page.locator(action.selector).count()) === 0) {
+    return;
+  }
   switch (action.do) {
     case 'select':
       await page.bringToFront();
@@ -206,6 +209,14 @@ export async function runTask(rawTask: BenchTask, ctx: RunContext): Promise<Task
     }
     const tab = await harness.openTargetTab(pages.url(task.page), { waitUntil: 'load' });
     const panel = await harness.openSidePanel(tab.tabId, { viewport: { width: 420, height: 900 } });
+    // BENCH_SCREENSHOTS=1: the side panel at each card and at the end of each user turn, for reports.
+    const snap = async (name: string): Promise<void> => {
+      if (process.env.BENCH_SCREENSHOTS === '1') {
+        mkdirSync(join(taskDir, 'screens'), { recursive: true });
+        await delay(250);
+        await panel.screenshot({ path: join(taskDir, 'screens', `${name}.png`) }).catch(() => {});
+      }
+    };
 
     for (const [index, turn] of task.turns.entries()) {
       for (const action of turn.before ?? []) {
@@ -227,6 +238,7 @@ export async function runTask(rawTask: BenchTask, ctx: RunContext): Promise<Task
         }
         const card = await visibleCard(panel);
         if (card) {
+          await snap(`card-${cards.length + 1}`);
           const action = card.kind === 'your-step' ? 'continue' : (turn.onConfirm ?? 'allow');
           cards.push({ ...card, atModelTurn: relay.requestCount(), at: Date.now(), action });
           if (card.kind === 'your-step') {
@@ -251,6 +263,7 @@ export async function runTask(rawTask: BenchTask, ctx: RunContext): Promise<Task
         }
         await delay(200);
       }
+      await snap(`turn-${index + 1}`);
       answers.push(finished?.summary?.answer ?? '');
       statuses.push(finished?.status ?? 'timeout');
       if (!finished) {
