@@ -319,7 +319,7 @@ test.describe('F11 — In-Page Agent Tools (read_page, run_js, inject_css, wait_
       expect(first).toContain('<untrusted_web_content tool="read_page">');
       expect(first).toMatch(/\[\d+\]<div id="save-draft">Save draft \/>/);
       expect(first).toMatch(/\[\d+\]<div role="button">Role button \/>/);
-      expect(first).toMatch(/\[\d+\]<input type="email" name="email" placeholder="Your email" \/>/);
+      expect(first).toMatch(/\[\d+\]<input type="email" name="email" placeholder="Your email" label="Email" \/>/);
       expect(first).toMatch(/\[\d+\]<a href="\/article">Read the article \/>/);
       expect(first).toMatch(/\[\d+\]<input name="cardnumber" value=\[masked\] \/>/);
       expect(first).not.toContain('4111111111111111');

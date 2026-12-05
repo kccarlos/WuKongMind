@@ -56,6 +56,7 @@ export const zhTW = {
   'sidepanel.status.done': '已完成。',
   'sidepanel.status.failed': '因問題已停止。',
   'sidepanel.status.stopped': '已停止。',
+  'sidepanel.status.stoppedNothingDone': '已停止。等待你確認的那一步沒有執行。',
   'sidepanel.status.savedFaster': '已儲存，下次更快。',
   'sidepanel.status.stepsElapsed': '已完成 · {steps} · {seconds} 秒',
   'sidepanel.thisPage': '此頁面',
