@@ -46,7 +46,7 @@ async function openOnSiteA(harness: ExtensionHarness): Promise<Page> {
 async function allowForTask(sp: Page, site: string): Promise<void> {
   const card = sidepanelLocators(sp).confirmationCard;
   await expect(card).toBeVisible({ timeout: 15_000 });
-  const button = card.getByRole('button', { name: `Allow for this task on ${site}` });
+  const button = card.getByRole('button', { name: `Allow requests to ${site} for this task` });
   await expect(button).toBeVisible();
   // Keyboard reachable: focus it and press Enter.
   await button.focus();
@@ -86,7 +86,7 @@ test.describe('F58 — Allow for this task on a site', () => {
       await askInSidePanel(sp, 'Send a note here and one to the other site');
 
       await allowForTask(sp, 'site-a.test');
-      await expect(ui.confirmationCard.getByRole('button', { name: 'Allow for this task on site-b.test' })).toBeVisible({
+      await expect(ui.confirmationCard.getByRole('button', { name: 'Allow requests to site-b.test for this task' })).toBeVisible({
         timeout: 15_000
       });
       await ui.confirmationCard.getByRole('button', { name: /don't allow/i }).click();
@@ -134,7 +134,7 @@ test.describe('F58 — Allow for this task on a site', () => {
       await askInSidePanel(sp, 'Send notes to both sites');
       await allowForTask(sp, 'site-a.test');
       // The run waits on the other site's card; Stop ends the run and its grant with it.
-      await expect(ui.confirmationCard.getByRole('button', { name: 'Allow for this task on site-b.test' })).toBeVisible({
+      await expect(ui.confirmationCard.getByRole('button', { name: 'Allow requests to site-b.test for this task' })).toBeVisible({
         timeout: 15_000
       });
       await ui.composerStop.click();
@@ -143,7 +143,7 @@ test.describe('F58 — Allow for this task on a site', () => {
       suite.ai.enqueueTurn({ toolCalls: [post('tc-f58-s3', 'a', '/spa')] });
       suite.ai.enqueueTurn({ textChunks: ['Declined, nothing sent.'] });
       await askInSidePanel(sp, 'Send one more note to this site');
-      await expect(ui.confirmationCard.getByRole('button', { name: 'Allow for this task on site-a.test' })).toBeVisible({
+      await expect(ui.confirmationCard.getByRole('button', { name: 'Allow requests to site-a.test for this task' })).toBeVisible({
         timeout: 15_000
       });
       await ui.confirmationCard.getByRole('button', { name: /don't allow/i }).click();

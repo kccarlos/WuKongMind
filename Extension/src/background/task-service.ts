@@ -755,7 +755,7 @@ export class InteractionGate {
       ...(safeTargetUrl ? { targetUrl: safeTargetUrl } : {}),
       ...(safeArgumentsPreview ? { argumentsPreview: safeArgumentsPreview } : {}),
       ...(safeAction ? { action: safeAction } : {}),
-      ...(input.taskGrant ? { taskGrantSite: input.taskGrant.site } : {}),
+      ...(input.taskGrant ? { taskGrantSite: input.taskGrant.site, taskGrantKind: input.taskGrant.kind } : {}),
       createdAt
     };
 

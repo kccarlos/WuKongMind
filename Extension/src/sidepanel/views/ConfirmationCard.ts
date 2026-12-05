@@ -25,6 +25,8 @@ function normalizeAsciiApostrophe(value: string): string {
   return value.replace(/\u2019/g, "'");
 }
 
+const allowForTaskLabel = (request: ConfirmationRequest): string =>
+  t(`confirm.allowForTask.${request.taskGrantKind ?? 'other'}`, { site: request.taskGrantSite ?? '' });
 const isYourStep = (request: ConfirmationRequest | null): boolean => request?.kind.startsWith('your_step_') === true;
 // Writes the action's words into the heading: page- and model-supplied text sits in <bdi>, so it cannot reorder the rest.
 function setActionHeading(heading: HTMLElement, action: ConfirmationAction, doc: Document): void {
@@ -95,7 +97,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
       allowBtnEl.textContent = normalizeAsciiApostrophe(t('confirm.allow'));
     }
     if (allowForTaskBtnEl) {
-      allowForTaskBtnEl.textContent = t('confirm.allowForTask', { site: currentRequest.taskGrantSite ?? '' });
+      allowForTaskBtnEl.textContent = allowForTaskLabel(currentRequest);
     }
   };
 
@@ -254,7 +256,7 @@ export function mountConfirmationCard(container: HTMLElement, callbacks: Confirm
       allowForTaskBtn.type = 'button';
       allowForTaskBtn.className = 'wk-btn wk-btn-secondary';
       allowForTaskBtn.setAttribute('data-testid', 'confirm-allow-for-task');
-      allowForTaskBtn.textContent = t('confirm.allowForTask', { site: request.taskGrantSite });
+      allowForTaskBtn.textContent = allowForTaskLabel(request);
       allowForTaskBtn.addEventListener('click', () => resolveDecision(true, true));
       allowForTaskBtnEl = allowForTaskBtn;
       actions.appendChild(allowForTaskBtn);

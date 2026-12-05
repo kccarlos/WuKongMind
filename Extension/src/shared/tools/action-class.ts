@@ -638,26 +638,40 @@ export function callLeavesPageSite(
   return !(toolName === 'click' && LINK_ELEMENT.test(target)) && (target.match(TARGET_URL) ?? []).some(goesThere);
 }
 
+/** What an "Allow for this task" grant covers: page actions together, requests apart, any other tool on its own. */
+export type TaskGrantKind = 'page' | 'request' | 'other';
+const PAGE_ACTION_TOOLS = new Set(['click', 'type', 'select_option', 'press_key']);
+
+export function taskGrantKeyKind(toolName: string): TaskGrantKind {
+  return PAGE_ACTION_TOOLS.has(toolName) ? 'page' : toolName === 'http_request' ? 'request' : 'other';
+}
+
 /**
- * The one registrable domain a "Allow for this task" grant for this call is keyed by: every target and every URL its
- * element leads to share it. '' when the call cannot be granted: no site or two sites, script saves (they outlive the
- * run), run_js that may send off the page, and every call once the task has read another site or tab (what was read
- * there could leave with it, so each such call asks).
+ * The one registrable domain a "Allow for this task" grant for this call is keyed by: every target, every URL its
+ * element leads to and every site named in the query or fragment of its URL or element URLs (an open redirect) share
+ * it. '' when the call cannot be granted: no site or two sites; a call that leaves the page (`leavesPageSite`) while its
+ * only visible site is the page's own, since it then goes somewhere unseen (a path or bare-host redirect); script saves
+ * (they outlive the run); run_js that may send off the page; and every call once the task has read another site or tab
+ * (what was read there could leave with it, so each such call asks).
  */
 export function grantSiteOfCall(
   toolName: string,
   args: Record<string, unknown>,
   targets: readonly string[],
-  context: ToolActionContext
+  context: ToolActionContext,
+  leavesPageSite: boolean
 ): string {
   if (context.readBeyondPage || toolName.startsWith('script_') || (toolName === 'run_js' && runJsMaySendOffPage(args))) {
     return '';
   }
-  const sites = new Set(
-    [...targets, ...(context.target?.match(TARGET_URL) ?? [])].map(url => (url === EVERY_SITE ? '' : siteRuleKey(url)))
-  );
+  const leadsTo = [...(typeof args.url === 'string' ? [args.url] : []), ...(context.target?.match(TARGET_URL) ?? [])];
+  const urls = [...targets, ...leadsTo, ...leadsTo.flatMap(namedInQuery)];
+  const sites = new Set(urls.map(url => (url === EVERY_SITE ? '' : siteRuleKey(url))));
   const [site = ''] = sites;
-  return sites.size === 1 && !isSharedSuffix(site) ? site : '';
+  if (sites.size !== 1 || isSharedSuffix(site)) {
+    return '';
+  }
+  return leavesPageSite && site === siteRuleKey(context.pageUrl) ? '' : site;
 }
 
 // Tools that never read or act on the current page: the sites they touch come from their arguments only.

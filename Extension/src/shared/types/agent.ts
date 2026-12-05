@@ -170,6 +170,8 @@ export interface ConfirmationRequest {
   action?: ConfirmationAction;
   /** The live card offers "Allow for this task on <site>" (registrable domain); never persisted. */
   taskGrantSite?: string;
+  /** What the grant covers, for the button's words: page actions, requests, or this one kind of action. */
+  taskGrantKind?: 'page' | 'request' | 'other';
   createdAt: string;
 }
 

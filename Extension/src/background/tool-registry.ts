@@ -20,6 +20,8 @@ import {
   blockedSiteOf,
   callLeavesPageSite,
   grantSiteOfCall,
+  type TaskGrantKind,
+  taskGrantKeyKind,
   classifyToolAction,
   codeMaySendOffPage,
   EVERY_SITE,
@@ -157,7 +159,7 @@ export interface ToolConfirmationInput {
   readonly argumentsPreview?: string;
   readonly action?: ConfirmationAction;
   /** Set by the registry on write cards it may grant: the card offers "Allow for this task on <site>", which calls grant. */
-  readonly taskGrant?: { readonly site: string; readonly grant: () => void };
+  readonly taskGrant?: { readonly site: string; readonly kind: TaskGrantKind; readonly grant: () => void };
 }
 
 export interface ToolExecutionBudget {
@@ -238,9 +240,10 @@ export interface TaskGrants {
   readonly keys: ReadonlySet<string>;
 }
 
-/** A grant's key: one run, one action class, one registrable domain. */
-export function taskGrantKey(runId: string, actionClass: ToolActionClass, site: string): string {
-  return JSON.stringify([runId, actionClass, site]);
+/** A grant's key: one run, one action class, one kind (page actions, requests, or one other tool), one site. */
+export function taskGrantKey(runId: string, toolName: string, actionClass: ToolActionClass, site: string): string {
+  const kind = taskGrantKeyKind(toolName);
+  return JSON.stringify([runId, actionClass, kind === 'other' ? `tool:${toolName}` : kind, site]);
 }
 
 /**
@@ -264,7 +267,7 @@ export function decideToolAction(
   return decision === 'ask'
     && !toolName.startsWith('script_')
     && isTaskGrantable(site)
-    && grants?.keys.has(taskGrantKey(grants.runId, actionClass, site.grantSite))
+    && grants?.keys.has(taskGrantKey(grants.runId, toolName, actionClass, site.grantSite))
     ? 'go'
     : decision;
 }
@@ -834,7 +837,7 @@ export class ToolRegistry {
     const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target, offeredUrl };
     const actionClass = classifyToolAction(call.name, validation.value, actionContext);
     const leavesPageSite = callLeavesPageSite(call.name, validation.value, site.targets, actionContext);
-    const grantSite = grantSiteOfCall(call.name, validation.value, site.targets, actionContext);
+    const grantSite = grantSiteOfCall(call.name, validation.value, site.targets, actionContext, leavesPageSite);
     const siteContext: ToolSiteContext = { ...site, leavesPageSite, grantSite };
     const grants = { runId: ctx.taskId, keys: ctx.budget.taskGrants ?? new Set<string>() };
     const decision = decideToolAction(call.name, actionClass, ctx.limits, siteContext, grants);
@@ -882,9 +885,10 @@ export class ToolRegistry {
       writeDecision === 'ask' && isTaskGrantable(siteContext) && actionClass !== 'yourStep'
         ? {
             site: siteContext.grantSite,
+            kind: taskGrantKeyKind(call.name),
             grant: () => {
               ctx.budget.taskGrants ??= new Set();
-              ctx.budget.taskGrants.add(taskGrantKey(ctx.taskId, actionClass, siteContext.grantSite));
+              ctx.budget.taskGrants.add(taskGrantKey(ctx.taskId, call.name, actionClass, siteContext.grantSite));
             }
           }
         : undefined;
