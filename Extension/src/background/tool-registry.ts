@@ -19,6 +19,7 @@ import {
 import {
   blockedSiteOf,
   callLeavesPageSite,
+  grantIsPlaintext,
   grantSiteOfCall,
   type TaskGrantKind,
   taskGrantKeyKind,
@@ -219,6 +220,8 @@ export interface ToolExecutionContext {
   readonly writeDecision?: ToolWriteDecision;
   /** Set when the call goes ahead only on a run's "Allow for this task" grant: the call must stay on this site. */
   readonly grantedSite?: string;
+  /** With `grantedSite`: false when the grant was made over https, so the call must not go on over plain http. */
+  readonly grantedPlaintext?: boolean;
   /** Set by `ToolRegistry.dispatch` from `describeTarget`: the element the permission check judged. */
   readonly actionTarget?: string;
 }
@@ -234,6 +237,8 @@ export interface ToolSiteContext {
   readonly leavesPageSite?: boolean;
   /** From `grantSiteOfCall`: the one site a task grant for this call is keyed by; '' or unset means none applies. */
   readonly grantSite?: string;
+  /** From `grantIsPlaintext`: the call may travel over plain http, so only a grant made over http covers it. */
+  readonly grantPlaintext?: boolean;
 }
 
 /** The run's "Allow for this task" grants, as `decideToolAction` looks them up. */
@@ -242,10 +247,25 @@ export interface TaskGrants {
   readonly keys: ReadonlySet<string>;
 }
 
-/** A grant's key: one run, one action class, one kind (page actions, requests, or one other tool), one site. */
-export function taskGrantKey(runId: string, toolName: string, actionClass: ToolActionClass, site: string): string {
+/**
+ * A grant's key: one run, one action class, one kind (page actions, requests, or one other tool), one site, and whether
+ * it was made on a call that may travel over plain http (`grantIsPlaintext`).
+ */
+export function taskGrantKey(runId: string, toolName: string, actionClass: ToolActionClass, site: string, plaintext = false): string {
   const kind = taskGrantKeyKind(toolName);
-  return JSON.stringify([runId, actionClass, kind === 'other' ? `tool:${toolName}` : kind, site]);
+  return JSON.stringify([runId, actionClass, kind === 'other' ? `tool:${toolName}` : kind, site, plaintext ? 'http' : 'https']);
+}
+
+// One way, as TaskContentSources judges owners: a grant made over http covers the same site over https too, while one
+// made over https never covers a call that may travel over plain http.
+function grantCovers(
+  grants: TaskGrants,
+  toolName: string,
+  actionClass: ToolActionClass,
+  site: ToolSiteContext & { readonly grantSite: string }
+): boolean {
+  const key = (plaintext: boolean) => taskGrantKey(grants.runId, toolName, actionClass, site.grantSite, plaintext);
+  return grants.keys.has(key(true)) || (site.grantPlaintext !== true && grants.keys.has(key(false)));
 }
 
 /**
@@ -269,7 +289,8 @@ export function decideToolAction(
   return decision === 'ask'
     && !toolName.startsWith('script_')
     && isTaskGrantable(site)
-    && grants?.keys.has(taskGrantKey(grants.runId, toolName, actionClass, site.grantSite))
+    && grants !== undefined
+    && grantCovers(grants, toolName, actionClass, site)
     ? 'go'
     : decision;
 }
@@ -841,7 +862,8 @@ export class ToolRegistry {
     const actionClass = classifyToolAction(call.name, validation.value, actionContext);
     const leavesPageSite = callLeavesPageSite(call.name, validation.value, site.targets, actionContext);
     const grantSite = grantSiteOfCall(call.name, validation.value, site.targets, actionContext, leavesPageSite);
-    const siteContext: ToolSiteContext = { ...site, leavesPageSite, grantSite };
+    const grantPlaintext = grantIsPlaintext(call.name, validation.value, site.targets, actionContext);
+    const siteContext: ToolSiteContext = { ...site, leavesPageSite, grantSite, grantPlaintext };
     const grants = { runId: ctx.taskId, keys: ctx.budget.taskGrants ?? new Set<string>() };
     const decision = decideToolAction(call.name, actionClass, ctx.limits, siteContext, grants);
     const granted = decision === 'go' && decideToolAction(call.name, actionClass, ctx.limits, siteContext) === 'ask';
@@ -891,7 +913,7 @@ export class ToolRegistry {
             kind: taskGrantKeyKind(call.name),
             grant: () => {
               ctx.budget.taskGrants ??= new Set();
-              ctx.budget.taskGrants.add(taskGrantKey(ctx.taskId, call.name, actionClass, siteContext.grantSite));
+              ctx.budget.taskGrants.add(taskGrantKey(ctx.taskId, call.name, actionClass, siteContext.grantSite, grantPlaintext));
             }
           }
         : undefined;
@@ -952,7 +974,7 @@ export class ToolRegistry {
         writeDecision,
         askConfirmation,
         actionTarget: target,
-        ...(granted ? { grantedSite: grantSite } : {})
+        ...(granted ? { grantedSite: grantSite, grantedPlaintext: grantPlaintext } : {})
       });
     } catch (error: unknown) {
       if (isAbortError(error, ctx.signal)) {

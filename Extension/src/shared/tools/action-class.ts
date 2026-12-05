@@ -554,14 +554,11 @@ const BARE_HOST_VALUE = /=((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[/&#]|$)/gi;
 // Not .md, .zip or .mov: those are real top-level domains.
 const FILE_EXTENSION = /\.(html?|php|aspx?|jsp|pdf|txt|csv|json|xml|js|css|png|jpe?g|gif|svg|webp|docx?|xlsx?|mp[34])$/i;
 
-// The URLs and hosts named in a URL's path, query and fragment (an open redirect's target), decoded up to three
-// times, as URLs with the outer scheme.
-function namedInQuery(url: string): string[] {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return [];
+// The path, query and fragment of `url`, percent-decoded up to three times; '' for a URL that does not parse.
+function decodedPathAndQuery(url: string): string {
+  const parsed = parsedUrl(url);
+  if (!parsed) {
+    return '';
   }
   let text = `${parsed.pathname} ${parsed.search}${parsed.hash}`;
   for (let round = 0; round < 3 && /%[0-9a-f]{2}/i.test(text); round += 1) {
@@ -571,6 +568,25 @@ function namedInQuery(url: string): string[] {
       break;
     }
   }
+  return text;
+}
+
+function parsedUrl(url: string): URL | undefined {
+  try {
+    return new URL(url);
+  } catch {
+    return undefined;
+  }
+}
+
+// The URLs and hosts named in a URL's path, query and fragment (an open redirect's target), decoded up to three
+// times, as URLs with the outer scheme.
+function namedInQuery(url: string): string[] {
+  const parsed = parsedUrl(url);
+  if (!parsed) {
+    return [];
+  }
+  const text = decodedPathAndQuery(url);
   const hosts = [...text.matchAll(NAMED_HOST)].map(([match, host]) => host ?? match);
   const bare = [...text.matchAll(BARE_HOST_VALUE)].map(([, host]) => host ?? '').filter(host => !FILE_EXTENSION.test(host));
   return [...hosts, ...bare].map(host => `${parsed.protocol}//${host}/`);
@@ -688,14 +704,43 @@ export function grantSiteOfCall(
   if (context.readBeyondPage || toolName.startsWith('script_') || (toolName === 'run_js' && runJsMaySendOffPage(args))) {
     return '';
   }
-  const leadsTo = [...(typeof args.url === 'string' ? [args.url] : []), ...(context.target?.match(TARGET_URL) ?? [])];
-  const urls = [...targets, ...leadsTo, ...leadsTo.flatMap(namedInQuery)];
-  const sites = new Set(urls.map(url => (url === EVERY_SITE ? '' : siteRuleKey(url))));
+  const sites = new Set(grantUrlsOfCall(args, targets, context).map(url => (url === EVERY_SITE ? '' : siteRuleKey(url))));
   const [site = ''] = sites;
   if (sites.size !== 1 || isSharedSuffix(site)) {
     return '';
   }
   return leavesPageSite && site === siteRuleKey(context.pageUrl) ? '' : site;
+}
+
+/**
+ * True when the call may travel over plain http: a target or element URL is http (or ws), or one names an http URL in
+ * its query or fragment (an open redirect). A grant is keyed by it one way, as `TaskContentSources` judges owners: one
+ * made over https covers only calls that stay on https, so data on a TLS page never goes out over plain http unasked;
+ * one made over http also covers the same site upgraded to https.
+ */
+export function grantIsPlaintext(
+  _toolName: string,
+  args: Record<string, unknown>,
+  targets: readonly string[],
+  context: ToolActionContext
+): boolean {
+  const leadsTo = leadsToOfCall(args, context);
+  return [...targets, ...leadsTo].some(url => /^(http|ws):/i.test(url.trim())) || leadsTo.some(namesPlainUrlInQuery);
+}
+
+// The URL the call names and every URL its element leads to.
+function leadsToOfCall(args: Record<string, unknown>, context: ToolActionContext): string[] {
+  return [...(typeof args.url === 'string' ? [args.url] : []), ...(context.target?.match(TARGET_URL) ?? [])];
+}
+
+// Every target, every URL the call's element leads to and every host named in their query or fragment.
+function grantUrlsOfCall(args: Record<string, unknown>, targets: readonly string[], context: ToolActionContext): string[] {
+  const leadsTo = leadsToOfCall(args, context);
+  return [...targets, ...leadsTo, ...leadsTo.flatMap(namedInQuery)];
+}
+
+function namesPlainUrlInQuery(url: string): boolean {
+  return /(?:^|[^a-z0-9+.-])(?:http|ws):\/\//i.test(decodedPathAndQuery(url));
 }
 
 // Tools that never read or act on the current page: the sites they touch come from their arguments only.

@@ -28,7 +28,7 @@ import { ConfigStore } from '@/services/storage/config-store';
 import { en } from '@/shared/locales/en';
 import { zhCN } from '@/shared/locales/zh-CN';
 import { zhTW } from '@/shared/locales/zh-TW';
-import { grantSiteOfCall, taskGrantKeyKind } from '@/shared/tools/action-class';
+import { grantIsPlaintext, grantSiteOfCall, taskGrantKeyKind } from '@/shared/tools/action-class';
 import type { AgentMode, TaskLimitsSnapshot } from '@/shared/types';
 import type { ConfirmationRequest } from '@/shared/types/agent';
 import { mountConfirmationCard } from '@/sidepanel/views/ConfirmationCard';
@@ -120,6 +120,20 @@ describe('grantSiteOfCall: the one site a call can be granted for', () => {
   });
 });
 
+describe('grantIsPlaintext: whether a call may travel over plain http', () => {
+  const plain = (tool: string, args: Record<string, unknown>, targets: string[], context: object = {}) =>
+    grantIsPlaintext(tool, args, targets, { pageUrl: PAGE_URL, ...context });
+
+  it('is false only when every target, element URL and named redirect target is https', () => {
+    expect(plain('click', {}, [PAGE_URL, 'https://www.example.com/x'])).toBe(false);
+    expect(plain('click', {}, ['http://shop.example.com/cart'], { pageUrl: 'http://shop.example.com/cart' })).toBe(true);
+    expect(plain('navigate', { url: 'http://www.example.com/' }, [PAGE_URL, 'http://www.example.com/'])).toBe(true);
+    expect(plain('click', {}, [PAGE_URL], { target: 'button "Send" form action=http://shop.example.com/contact' })).toBe(true);
+    const redirect = 'https://www.example.com/go?to=http%3A%2F%2Fshop.example.com%2F';
+    expect(plain('navigate', { url: redirect }, [redirect])).toBe(true);
+  });
+});
+
 describe('taskGrantKey: grants are kept apart by kind', () => {
   it('lets page actions share one grant, keeps requests and other tools apart', () => {
     expect(taskGrantKey('r', 'click', 'write', 'a.test')).toBe(taskGrantKey('r', 'type', 'write', 'a.test'));
@@ -150,6 +164,15 @@ describe('decideToolAction with a task grant (pure lookup)', () => {
     expect(decideToolAction('navigate', 'read', auto, { ...onShop, leavesPageSite: true }, grants)).toBe('ask');
     const otherRun: TaskGrants = { runId: 'run-2', keys: grants.keys };
     expect(decideToolAction('click', 'write', ask, onShop, otherRun)).toBe('ask');
+  });
+
+  it('a grant made over https never covers the same site over plain http; one made over http covers its https upgrade', () => {
+    const overTls = grantsFor('run-1', ['click', 'write', 'example.com']);
+    expect(decideToolAction('click', 'write', ask, { ...onShop, grantPlaintext: true }, overTls)).toBe('ask');
+    expect(decideToolAction('click', 'write', ask, { ...onShop, grantPlaintext: false }, overTls)).toBe('go');
+    const overHttp: TaskGrants = { runId: 'run-1', keys: new Set([taskGrantKey('run-1', 'click', 'write', 'example.com', true)]) };
+    expect(decideToolAction('click', 'write', ask, { ...onShop, grantPlaintext: true }, overHttp)).toBe('go');
+    expect(decideToolAction('click', 'write', ask, onShop, overHttp)).toBe('go');
   });
 
   it('keeps a page-action grant from covering requests to the same site', () => {
@@ -306,6 +329,39 @@ describe('tool registry: the card offers the grant and the run remembers it', ()
     expect(ask.mock.calls[2]?.[0].taskGrant?.site).toBe('other.test');
   });
 
+  it('a grant made on the https page never covers the same site once the tab is on plain http', async () => {
+    const plainUrl = 'http://shop.example.com/cart';
+    let tabUrl = PAGE_URL;
+    const registry = new ToolRegistry({ tabUrls: async () => [tabUrl] });
+    const { handler, execute } = fakeHandler('click');
+    registry.register(handler);
+    const { ctx, ask } = makeCtx('ask', 'forTask');
+    await registry.dispatch({ id: 's1', name: 'click', arguments: {} }, ctx);
+
+    tabUrl = plainUrl;
+    const onHttp = { ...ctx, pageContext: { ...ctx.pageContext, url: plainUrl } };
+    await registry.dispatch({ id: 's2', name: 'click', arguments: {} }, onHttp);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1]?.[0].taskGrant?.site).toBe('example.com');
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('a grant made on the http page covers the same site after the upgrade to https', async () => {
+    const plainUrl = 'http://shop.example.com/cart';
+    let tabUrl = plainUrl;
+    const registry = new ToolRegistry({ tabUrls: async () => [tabUrl] });
+    const { handler, execute } = fakeHandler('click');
+    registry.register(handler);
+    const { ctx, ask } = makeCtx('ask', 'forTask', { pageUrl: plainUrl });
+    await registry.dispatch({ id: 'u1', name: 'click', arguments: {} }, ctx);
+
+    tabUrl = PAGE_URL;
+    const onHttps = { ...ctx, pageContext: { ...ctx.pageContext, url: PAGE_URL } };
+    await registry.dispatch({ id: 'u2', name: 'click', arguments: {} }, onHttps);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it('never offers the grant on a site with an Ask rule', async () => {
     const registry = new ToolRegistry({ tabUrls: tabUrlsOf(PAGE_URL) });
     const { handler } = fakeHandler('click_ref');
@@ -368,6 +424,21 @@ describe('tool registry: the card offers the grant and the run remembers it', ()
     expect(second.result.isError).toBe(true);
     expect(second.result.content).toMatch(/redirected to another site without asking/);
     expect(second.result.content).toContain('collector.evil.test');
+  });
+
+  it('refuses a downgrade to plain http for a request that went ahead on a grant made over https', async () => {
+    const { registry, send } = httpRegistry();
+    send.mockImplementation(async (req: { validateRedirect?: (next: URL) => void }) => {
+      req.validateRedirect?.(new URL('http://www.other.test/next'));
+      throw new Error('unreachable');
+    });
+    const { ctx } = makeCtx('auto', 'forTask');
+    const post = (id: string) => ({ id, name: 'http_request', arguments: { url: 'https://api.other.test/v1', method: 'POST', body: 'x' } });
+    await registry.dispatch(post('d1'), ctx);
+    const second = await registry.dispatch(post('d2'), ctx);
+    expect(second.result.isError).toBe(true);
+    expect(second.result.content).toMatch(/redirected to another site without asking/);
+    expect(second.result.content).toContain('www.other.test');
   });
 
   it('never offers or applies the grant to cookies sent to another site', async () => {
