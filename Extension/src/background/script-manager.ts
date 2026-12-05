@@ -563,6 +563,11 @@ function toStoredScriptRecord(record: UserScriptRecord, rpcNonce: string, nowMs:
   return row;
 }
 
+/** What the SPA observer's matches depend on for one script. */
+function spaObserverInput(record: UserScriptRecord): string {
+  return `${record.enabled ? 1 : 0}\n${record.matchRules.join('\n')}`;
+}
+
 function fromStoredScriptRecord(raw: StoreRecordMap['scripts']): { record: UserScriptRecord; rpcNonce: string } {
   const row = raw as unknown as Record<string, unknown>;
   const rawUpdated = row.updatedAt;
@@ -783,6 +788,20 @@ export class ScriptManager {
   // Menu commands per tabId -> Map<commandId, ScriptMenuCommand>
   private readonly menuCommandsByTab = new Map<number, Map<string, ScriptMenuCommand>>();
   private readonly retiredDocTokens = new Set<string>();
+  private menuPresenceListener: ((hasCommands: boolean) => void) | null = null;
+
+  // spaNavigated runs on every in-page route change, so it reads scripts and the kill switch from memory. Every write
+  // to the scripts store goes through putScriptRecord / deleteScriptRecord, which drop the list; config writes move
+  // the config store's epoch.
+  private scriptEntriesCache: Array<{ record: UserScriptRecord; rpcNonce: string }> | null = null;
+  private scriptEntriesGeneration = 0;
+  private scriptsEnabledCache: { epoch: number; enabled: boolean } | null = null;
+  private spaObserverMatchesKey: string | null = null;
+  // Each script's enabled flag and rules as of the last observer sync: writes that change neither (errors, counters,
+  // code) skip the sync. Null until a sync has read the store.
+  private spaObserverInputs: Map<string, string> | null = null;
+  private spaObserverSyncTail: Promise<void> = Promise.resolve();
+  private hadMenuCommands = false;
 
   // Pending script approval requests
   private readonly pendingApprovals = new Map<string, PendingApprovalEntry>();
@@ -1092,7 +1111,7 @@ export class ScriptManager {
       errors: []
     };
 
-    await this.db.putRecord('scripts', toStoredScriptRecord(record, rpcNonce, nowMs));
+    await this.putScriptRecord(toStoredScriptRecord(record, rpcNonce, nowMs));
     await this.syncSingleScriptInChrome(record, rpcNonce);
     await this.emitBroadcast({ action: 'userScriptsUpdated' });
     return record;
@@ -1384,7 +1403,7 @@ export class ScriptManager {
         updatedAt: nowIso
       };
 
-      await this.db.putRecord('scripts', toStoredScriptRecord(nextRecord, rpcNonce, nowMs));
+      await this.putScriptRecord(toStoredScriptRecord(nextRecord, rpcNonce, nowMs));
       if (!nextRecord.enabled) {
         this.clearMenuCommandsForScript(scriptId);
       }
@@ -1469,7 +1488,7 @@ export class ScriptManager {
         }
       };
 
-      await this.db.putRecord('scripts', toStoredScriptRecord(nextRecord, rpcNonce, nowMs));
+      await this.putScriptRecord(toStoredScriptRecord(nextRecord, rpcNonce, nowMs));
       await this.syncSingleScriptInChrome(nextRecord, rpcNonce);
       return nextRecord;
     });
@@ -1503,7 +1522,7 @@ export class ScriptManager {
         deletedAt: this.now()
       });
 
-      await this.db.deleteRecord('scripts', scriptId);
+      await this.deleteScriptRecord(scriptId);
       for (const v of versions) {
         await this.db.deleteRecord('scriptVersions', v.id);
       }
@@ -1545,7 +1564,7 @@ export class ScriptManager {
     }
     this.deleteUndoMap.delete(undoToken);
     await this.withScriptLock(snap.record.id, async () => {
-      await this.db.putRecord('scripts', toStoredScriptRecord(snap.record, snap.rpcNonce, this.now()));
+      await this.putScriptRecord(toStoredScriptRecord(snap.record, snap.rpcNonce, this.now()));
       if (snap.versions.length > 0) {
         await this.db.putRecords('scriptVersions', snap.versions);
       }
@@ -1573,7 +1592,7 @@ export class ScriptManager {
         errors: [],
         consecutiveLoadErrors: 0
       };
-      await this.db.putRecord('scripts', toStoredScriptRecord(updated, loaded.rpcNonce, this.now()));
+      await this.putScriptRecord(toStoredScriptRecord(updated, loaded.rpcNonce, this.now()));
       await this.emitBroadcast({ action: 'userScriptsUpdated' });
       return updated;
     });
@@ -1717,7 +1736,7 @@ export class ScriptManager {
         enabled: false,
         disabledReason: built.disabledReason
       };
-      await this.db.putRecord('scripts', toStoredScriptRecord(disabled, rpcNonce, this.now()));
+      await this.putScriptRecord(toStoredScriptRecord(disabled, rpcNonce, this.now()));
       await this.unregisterScriptInChrome(record.id);
       await this.emitBroadcast({ action: 'userScriptsUpdated' });
       return false;
@@ -1771,33 +1790,123 @@ export class ScriptManager {
     }
   }
 
-  private async syncSpaObserverContentScript(enabled: boolean): Promise<void> {
-    const scripting = this.getChromeApi()?.scripting;
-    if (!scripting?.getRegisteredContentScripts || !scripting.registerContentScripts || !scripting.unregisterContentScripts) {
+  private async putScriptRecord(record: StoreRecordMap['scripts']): Promise<void> {
+    await this.db.putRecord('scripts', record);
+    const { record: written } = fromStoredScriptRecord(record);
+    if (this.spaObserverInputs?.get(written.id) === spaObserverInput(written)) {
+      this.invalidateScriptCache();
       return;
     }
-    try {
-      const existing = await scripting.getRegisteredContentScripts({ ids: [SPA_OBSERVER_CONTENT_SCRIPT_ID] });
-      const hasObserver = existing.some(item => item.id === SPA_OBSERVER_CONTENT_SCRIPT_ID);
-      if (!enabled) {
-        if (hasObserver) {
+    await this.handleScriptsChanged();
+  }
+
+  private async deleteScriptRecord(scriptId: string): Promise<void> {
+    await this.db.deleteRecord('scripts', scriptId);
+    await this.handleScriptsChanged();
+  }
+
+  private async handleScriptsChanged(): Promise<void> {
+    this.invalidateScriptCache();
+    await this.syncSpaObserverContentScript();
+  }
+
+  /** Drops the in-memory script list; call before writing the scripts store outside this manager (backup import). */
+  invalidateScriptCache(): void {
+    this.scriptEntriesCache = null;
+    this.scriptEntriesGeneration += 1;
+  }
+
+  private async loadScriptEntries(): Promise<Array<{ record: UserScriptRecord; rpcNonce: string }>> {
+    if (this.scriptEntriesCache) {
+      return this.scriptEntriesCache;
+    }
+    const generation = this.scriptEntriesGeneration;
+    const entries = (await this.db.getAllRecords('scripts')).map(fromStoredScriptRecord);
+    if (generation === this.scriptEntriesGeneration) {
+      this.scriptEntriesCache = entries;
+    }
+    return entries;
+  }
+
+  private async loadBrowserScriptsEnabled(): Promise<boolean> {
+    const epoch = this.configStore.syncEpoch;
+    if (this.scriptsEnabledCache && this.scriptsEnabledCache.epoch === epoch) {
+      return this.scriptsEnabledCache.enabled;
+    }
+    const enabled = (await this.configStore.loadConfig()).safety.browserScriptsEnabled;
+    if (typeof epoch === 'number' && this.configStore.syncEpoch === epoch) {
+      this.scriptsEnabledCache = { epoch, enabled };
+    }
+    return enabled;
+  }
+
+  /**
+   * The SPA route observer messages the worker on every pushState / replaceState, so it runs only on the sites of
+   * enabled scripts. Origin-wide (`scheme://host/*`): a route change can reach a script's path from any page of the site.
+   */
+  private syncSpaObserverContentScript(enabledOverride?: boolean): Promise<void> {
+    const run = async (): Promise<void> => {
+      const scripting = this.getChromeApi()?.scripting;
+      if (!scripting?.getRegisteredContentScripts || !scripting.registerContentScripts || !scripting.unregisterContentScripts) {
+        return;
+      }
+      try {
+        const enabled = enabledOverride ?? (await this.loadBrowserScriptsEnabled());
+        const origins = new Set<string>();
+        let everySite = false;
+        let inputs: Map<string, string> | null = null;
+        if (enabled) {
+          inputs = new Map();
+          for (const { record } of await this.loadScriptEntries()) {
+            inputs.set(record.id, spaObserverInput(record));
+            if (!record.enabled) {
+              continue;
+            }
+            for (const rule of record.matchRules) {
+              const compiled = toChromeMatchPatterns([rule]).matches;
+              // A legacy @include glob or regex has no Chrome pattern, yet matchesUrlRules still runs it on route changes.
+              everySite ||= compiled.length === 0;
+              for (const pattern of compiled) {
+                const origin = /^(\*|https?):\/\/[^/]+/.exec(pattern)?.[0];
+                if (origin) {
+                  origins.add(`${origin}/*`);
+                }
+              }
+            }
+          }
+        }
+        this.spaObserverInputs = inputs;
+        const matches = everySite ? ['http://*/*', 'https://*/*'] : [...origins].sort();
+        const key = matches.join(' ');
+        if (key === this.spaObserverMatchesKey) {
+          return;
+        }
+        const existing = await scripting.getRegisteredContentScripts({ ids: [SPA_OBSERVER_CONTENT_SCRIPT_ID] });
+        if (existing.some(item => item.id === SPA_OBSERVER_CONTENT_SCRIPT_ID)) {
           await scripting.unregisterContentScripts({ ids: [SPA_OBSERVER_CONTENT_SCRIPT_ID] });
         }
-      } else if (!hasObserver) {
-        await scripting.registerContentScripts([
-          {
-            id: SPA_OBSERVER_CONTENT_SCRIPT_ID,
-            matches: ['http://*/*', 'https://*/*'],
-            js: [SPA_OBSERVER_SCRIPT_FILE],
-            runAt: 'document_start',
-            world: 'ISOLATED',
-            persistAcrossSessions: true
-          }
-        ]);
+        if (matches.length > 0) {
+          await scripting.registerContentScripts([
+            {
+              id: SPA_OBSERVER_CONTENT_SCRIPT_ID,
+              matches,
+              js: [SPA_OBSERVER_SCRIPT_FILE],
+              runAt: 'document_start',
+              world: 'ISOLATED',
+              persistAcrossSessions: true
+            }
+          ]);
+        }
+        this.spaObserverMatchesKey = key;
+      } catch {
+        // Missing host permissions or a duplicate-registration race: forget what is registered so the next sync
+        // (any script write, restore or kill-switch change) compares against nothing and registers again.
+        this.spaObserverMatchesKey = null;
+        this.spaObserverInputs = null;
       }
-    } catch {
-      // Ignore missing host permissions or duplicate registration races.
-    }
+    };
+    this.spaObserverSyncTail = this.spaObserverSyncTail.then(run, run);
+    return this.spaObserverSyncTail;
   }
 
   private async cleanupScriptInOpenTabs(record: UserScriptRecord): Promise<void> {
@@ -1837,6 +1946,9 @@ export class ScriptManager {
 
   async syncAllRegisteredScripts(): Promise<{ restored: number; available: boolean }> {
     const config = await this.configStore.loadConfig();
+    // Restores and imports may have changed the store behind this manager, and Chrome may have lost the observer.
+    this.invalidateScriptCache();
+    this.spaObserverMatchesKey = null;
     await this.syncSpaObserverContentScript(config.safety.browserScriptsEnabled);
 
     const userScripts = await this.getUserScriptsApiOrNull();
@@ -1919,10 +2031,12 @@ export class ScriptManager {
   }
 
   async syncKillSwitch(enabled: boolean): Promise<void> {
+    this.scriptsEnabledCache = null;
     await this.syncSpaObserverContentScript(enabled);
     const userScripts = await this.getUserScriptsApiOrNull();
     if (!enabled) {
       this.menuCommandsByTab.clear();
+      this.notifyMenuPresence();
       const allRaw = await this.db.getAllRecords('scripts');
       for (const { record } of allRaw.map(fromStoredScriptRecord)) {
         if (record.enabled) {
@@ -1944,8 +2058,7 @@ export class ScriptManager {
 
   async handleSpaNavigation(tabId: number, event: SpaNavigationEvent): Promise<{ executedScriptIds: string[] }> {
     this.retireTabMenuCommands(tabId);
-    const config = await this.configStore.loadConfig();
-    if (!config.safety.browserScriptsEnabled) {
+    if (!(await this.loadBrowserScriptsEnabled())) {
       return { executedScriptIds: [] };
     }
     const userScripts = await this.getUserScriptsApiOrNull();
@@ -1953,10 +2066,9 @@ export class ScriptManager {
       return { executedScriptIds: [] };
     }
 
-    const allRaw = await this.db.getAllRecords('scripts');
-    const matching = allRaw
-      .map(fromStoredScriptRecord)
-      .filter(({ record }) => record.enabled && matchesUrlRules(event.toUrl, record.matchRules, record.metadata.excludePatterns));
+    const matching = (await this.loadScriptEntries()).filter(
+      ({ record }) => record.enabled && matchesUrlRules(event.toUrl, record.matchRules, record.metadata.excludePatterns)
+    );
 
     const executedScriptIds: string[] = [];
     for (const { record, rpcNonce } of matching) {
@@ -2317,6 +2429,7 @@ ${freshBundle}
               registeredAt: this.now()
             });
             this.menuCommandsByTab.set(tabId, tabMap);
+            this.notifyMenuPresence();
             await this.emitBroadcast({ action: 'userScriptsUpdated' });
           }
           break;
@@ -2325,6 +2438,10 @@ ${freshBundle}
           const commandId = typeof payload.commandId === 'string' ? payload.commandId : '';
           if (commandId && tabId !== undefined && !verificationSession) {
             if (this.menuCommandsByTab.get(tabId)?.delete(commandId)) {
+              if (this.menuCommandsByTab.get(tabId)?.size === 0) {
+                this.menuCommandsByTab.delete(tabId);
+              }
+              this.notifyMenuPresence();
               await this.emitBroadcast({ action: 'userScriptsUpdated' });
             }
           }
@@ -2578,6 +2695,7 @@ ${freshBundle}
     if (tabMap.size === 0) {
       this.menuCommandsByTab.delete(tabId);
     }
+    this.notifyMenuPresence();
     return pruned;
   }
 
@@ -2592,6 +2710,25 @@ ${freshBundle}
       }
     }
     this.menuCommandsByTab.delete(tabId);
+    this.notifyMenuPresence();
+  }
+
+  /**
+   * Menu commands live only in memory, so tab events matter only while one exists: the background listens to
+   * tab updates and closes (each of which wakes the service worker) only between the first command and the last.
+   */
+  setMenuPresenceListener(listener: ((hasCommands: boolean) => void) | null): void {
+    this.menuPresenceListener = listener;
+    this.hadMenuCommands = false;
+    this.notifyMenuPresence();
+  }
+
+  private notifyMenuPresence(): void {
+    const has = this.menuCommandsByTab.size > 0;
+    if (has !== this.hadMenuCommands) {
+      this.hadMenuCommands = has;
+      this.menuPresenceListener?.(has);
+    }
   }
 
   private clearMenuCommandsForScript(scriptId: string): void {
@@ -2608,6 +2745,7 @@ ${freshBundle}
         this.menuCommandsByTab.delete(tabId);
       }
     }
+    this.notifyMenuPresence();
   }
 
   async invokeMenuCommand(tabId: number, scriptId: string, commandId: string): Promise<boolean> {
@@ -3872,7 +4010,7 @@ ${freshBundle}
           ...record,
           errors
         };
-        await this.db.putRecord('scripts', toStoredScriptRecord(updated, rpcNonce, this.now()));
+        await this.putScriptRecord(toStoredScriptRecord(updated, rpcNonce, this.now()));
         await this.emitBroadcast({ action: 'userScriptsUpdated' });
         return { autoDisabled: false, record: updated };
       }
@@ -3912,7 +4050,7 @@ ${freshBundle}
         errors
       };
 
-      await this.db.putRecord('scripts', toStoredScriptRecord(updated, rpcNonce, this.now()));
+      await this.putScriptRecord(toStoredScriptRecord(updated, rpcNonce, this.now()));
       if (autoDisabled) {
         this.clearMenuCommandsForScript(record.id);
         await this.unregisterScriptInChrome(record.id);
@@ -3943,7 +4081,7 @@ ${freshBundle}
         ...loaded.record,
         consecutiveLoadErrors: 0
       };
-      await this.db.putRecord('scripts', toStoredScriptRecord(updated, loaded.rpcNonce, this.now()));
+      await this.putScriptRecord(toStoredScriptRecord(updated, loaded.rpcNonce, this.now()));
     });
   }
 
@@ -4372,7 +4510,7 @@ ${freshBundle}
           updateAvailable: false,
           latestVersion: undefined
         };
-        await this.db.putRecord('scripts', toStoredScriptRecord(nextRecord, rpcNonce, nowMs));
+        await this.putScriptRecord(toStoredScriptRecord(nextRecord, rpcNonce, nowMs));
         await this.syncSingleScriptInChrome(nextRecord, rpcNonce);
         return nextRecord;
       });
@@ -4476,7 +4614,7 @@ ${freshBundle}
               updateAvailable: true,
               ...(remoteVersion ? { latestVersion: remoteVersion } : {})
             };
-            await this.db.putRecord('scripts', toStoredScriptRecord(flagged, loaded.rpcNonce, this.now()));
+            await this.putScriptRecord(toStoredScriptRecord(flagged, loaded.rpcNonce, this.now()));
           }
         });
 
