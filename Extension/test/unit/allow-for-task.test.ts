@@ -92,11 +92,19 @@ describe('grantSiteOfCall: the one site a call can be granted for', () => {
     }
   });
 
-  it('names no site when the call leaves the page but its only visible site is the page itself (path or bare-host redirect)', () => {
-    for (const url of ['https://shop.example.com/redirect/evil.example/d=1', 'https://shop.example.com/out?to=evil.example']) {
+  it('names no site for a path or bare-host redirect, whether or not the call is judged as leaving', () => {
+    for (const url of [
+      'https://shop.example.com/redirect/https%3A%2F%2Fevil.example%2Fd%3D1',
+      'https://shop.example.com/out?to=evil.example/x'
+    ]) {
       expect(site('navigate', { url }, [url], ctx, true), url).toBe('');
-      expect(site('navigate', { url }, [url], ctx, false), url).toBe('example.com');
+      expect(site('navigate', { url }, [url], ctx, false), url).toBe('');
     }
+  });
+
+  it('names no site when the call leaves the page but its only visible site is the page itself', () => {
+    expect(site('click', {}, [PAGE_URL], ctx, true)).toBe('');
+    expect(site('click', {}, [PAGE_URL], ctx, false)).toBe('example.com');
   });
 
   it('names no site for any call once the task has read another site or tab (rule (b): data read elsewhere)', () => {
