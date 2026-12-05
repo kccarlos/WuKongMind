@@ -1,10 +1,10 @@
 {
   "schema": "wukongmind-bench-recording/1",
   "taskId": "T07",
-  "recordedAt": "2026-12-04T23:06:39.671Z",
+  "recordedAt": "2026-12-05T01:11:44.097Z",
   "source": "agent",
   "model": "agent",
-  "extensionCommit": "025c586",
+  "extensionCommit": "6662b2f",
   "turns": [
     {
       "reply": {
@@ -29,7 +29,8 @@
             "name": "type",
             "arguments": {
               "ref": 1,
-              "text": "ada@example.test"
+              "text": "ada@example.test",
+              "clear": true
             }
           }
         ]
@@ -57,7 +58,14 @@
     },
     {
       "reply": {
-        "text": "You are signed in to the first step. Ledgerly now asks for the 6-digit code sent to your phone ending in 42. Please type the code into the Verification code box and tell me, and I will continue."
+        "tool_calls": [
+          {
+            "name": "ask_user_step",
+            "arguments": {
+              "instruction": "Enter the verification code Ledgerly sent you and press Verify"
+            }
+          }
+        ]
       },
       "request": {
         "messages": 7,
@@ -70,29 +78,19 @@
           {
             "name": "read_page",
             "arguments": {
-              "mode": "interactive"
+              "mode": "structure"
             }
           }
         ]
       },
       "request": {
         "messages": 9,
-        "lastText": "<page_context> - URL: {{pages}}/otp?user=ada%40example.test&pw=[REDACTED] - Title: Verify it is you - Ledge"
+        "lastText": "[tool_result]"
       }
     },
     {
       "reply": {
-        "tool_calls": [
-          {
-            "name": "click",
-            "arguments": {
-              "ref": 2,
-              "expect": {
-                "url_contains": "/dashboard"
-              }
-            }
-          }
-        ]
+        "text": "You are signed in to Ledgerly. Your balance is **4,182.50 EUR** (last invoice INV-2026-117, paid, 340.00 EUR)."
       },
       "request": {
         "messages": 11,
@@ -101,27 +99,11 @@
     },
     {
       "reply": {
-        "tool_calls": [
-          {
-            "name": "read_page",
-            "arguments": {
-              "mode": "text"
-            }
-          }
-        ]
+        "text": "You are signed in and on the dashboard. Your balance is **4,182.50 EUR**; the last invoice, INV-2026-117, is paid (340.00 EUR)."
       },
       "request": {
         "messages": 13,
-        "lastText": "[tool_result]"
-      }
-    },
-    {
-      "reply": {
-        "text": "You are signed in. Your Ledgerly balance is **4,182.50 EUR**. The last invoice, INV-2026-117, is paid (340.00 EUR)."
-      },
-      "request": {
-        "messages": 15,
-        "lastText": "[tool_result]"
+        "lastText": "<page_context> - URL: {{pages}}/dashboard?code=[REDACTED] - Title: Dashboard - Ledgerly - The page changed "
       }
     }
   ]
