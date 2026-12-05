@@ -1272,10 +1272,19 @@ const pendingReads = new WeakMap<Document, Promise<unknown>>();
  * A read the background stops waiting for (the 15 s bridge timeout) keeps running, and delays the next queued read.
  */
 export function readPageInBatches(request: ReadPageRequest = {}, doc: Document = document): Promise<ReadPageResult> {
+  return queueBatchedWalk(doc, () => readPageSteps(request, doc));
+}
+
+/** capturePageStateSnapshot in batches (its visible-text walk covers the whole page), queued with this document's reads. */
+export function capturePageStateSnapshotInBatches(doc: Document = document): Promise<PageStateSnapshot> {
+  return queueBatchedWalk(doc, () => snapshotSteps(doc, {}));
+}
+
+function queueBatchedWalk<T>(doc: Document, start: () => Walk<T>): Promise<T> {
   const previous = pendingReads.get(doc) ?? Promise.resolve();
   const run = previous.then(
-    () => runWalkInBatches(readPageSteps(request, doc), doc),
-    () => runWalkInBatches(readPageSteps(request, doc), doc)
+    () => runWalkInBatches(start(), doc),
+    () => runWalkInBatches(start(), doc)
   );
   pendingReads.set(doc, run);
   return run;
@@ -3877,7 +3886,7 @@ type PageBridgeHandler = (payload: unknown, doc: Document) => unknown | Promise<
 const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = Object.freeze({
   'pageBridge.ping': () => ({ ready: true }),
   'pageBridge.readPage': (payload, doc) => readPageInBatches((payload as ReadPageRequest | undefined) ?? {}, doc),
-  'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshot(doc),
+  'pageBridge.snapshot': (_payload, doc) => capturePageStateSnapshotInBatches(doc),
   'pageBridge.pageFacts': (payload, doc) => extractPageFacts(doc, (payload as PageFactKeys | undefined) ?? BUILTIN_PAGE_FACT_KEYS),
   'pageBridge.selection': (_payload, doc) => ({
     text: (doc.getSelection()?.toString() ?? '').trim().slice(0, DEFAULT_TEXT_MAX_CHARS),

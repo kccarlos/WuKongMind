@@ -187,4 +187,35 @@ describe('read_page in batches', () => {
     const slices = yieldsAt.map((at, i) => at - (yieldsAt[i - 1] ?? 0));
     expect(Math.max(...slices)).toBeLessThanOrEqual(25);
   }, 60_000);
+
+  it('runs the pageBridge.snapshot handler in batches, with the same snapshot, after reads already queued', async () => {
+    resetDom();
+    const expected = bridge.capturePageStateSnapshot(document);
+    let ticks = 0;
+    let running = true;
+    const tick = (): void => {
+      if (running) {
+        ticks += 1;
+        setTimeout(tick, 0);
+      }
+    };
+    setTimeout(tick, 0);
+    const response = await bridge.handlePageBridgeMessage({ action: 'pageBridge.snapshot' }, document);
+    running = false;
+    expect(response).toEqual({ success: true, data: expected });
+    expect(ticks).toBeGreaterThan(0);
+
+    // A snapshot asked for while a read of the same document runs waits for that read.
+    let readDone = false;
+    const read = batchedReader()({ mode: 'interactive', maxChars: 5_000_000 }).then(result => {
+      readDone = true;
+      return result;
+    });
+    const snapshot = bridge.handlePageBridgeMessage({ action: 'pageBridge.snapshot' }, document).then(result => {
+      expect(readDone).toBe(true);
+      return result;
+    });
+    await Promise.all([read, snapshot]);
+    expect(await snapshot).toEqual({ success: true, data: expected });
+  }, 60_000);
 });
