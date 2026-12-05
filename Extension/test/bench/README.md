@@ -8,6 +8,9 @@ time and across models.
 Run it **after changing the system prompt, tool descriptions or tools, safety rules (confirmation, Your step, site
 rules, redaction) or the side panel's cards**. `pnpm bench:replay` takes about a minute and needs no key.
 
+For what the extension costs ordinary browsing (worker wakes, messages, page main-thread blocks), see the
+[perf bench](#perf-bench-what-the-extension-costs-ordinary-browsing) below.
+
 It grew out of the [December 2026 model-driven eval](../../../docs/wukongmind/extension-model-eval-2026-12.md); the
 committed baseline is in [docs/wukongmind/bench/](../../../docs/wukongmind/bench/README.md).
 
@@ -162,6 +165,84 @@ To add a task: add `tasks/tNN-name.ts`, list it in `tasks/index.ts`, add fixture
 (obvious fakes only: `@example.test` addresses, made-up names), then record it with `--tasks TNN --record` in agent or
 live mode and commit the recording.
 
+## Perf bench: what the extension costs ordinary browsing
+
+A second, model-free bench in `perf/` measures how much the installed extension costs a user who is just browsing, so
+regressions in service-worker wakes, message traffic and page main-thread time show up. Run it **after changing the
+background's listeners or boot work, content scripts (SPA observer, page bridge, network hook), `read_page`, or the
+side panel's refresh on tab switches**.
+
+```sh
+cd Extension
+export CHROMIUM_PATH=/opt/pw-browsers/chromium   # only where Playwright's own Chromium is missing
+pnpm bench:perf -- --out /tmp/perf.json          # builds, then 3 runs of each configuration (about 4 minutes)
+pnpm bench:perf:compare ../docs/wukongmind/bench/baseline-perf.json /tmp/perf.json --fail-on-regression
+```
+
+Flags (after `--`): `--runs N` (default 3; every value is the median of the runs), `--configs none,default,developer`
+(a subset), `--out file.json` (default `test-results/bench/perf-<time>/result.json`; a Markdown table is written next
+to it). `bench:perf:compare --fail-on-regression` exits 1 when a metric regressed beyond its tolerance; without the flag
+it only prints. `bench:perf` exits 3 when the run did not finish (no build, no browser).
+
+### What it runs
+
+Each run starts a fresh Chromium profile on the e2e mock web server (`test/e2e/fixtures`) in one of three
+configurations: `none` (no extension: the baseline for page timings), `default` (the extension as installed, with a
+mock model and Auto mode) and `developer` (the same with Developer Mode on, so the MAIN-world network hook is
+registered on every page). Runs alternate between configurations. The scenario (`perf/scenario.ts`):
+
+| Phase | What happens |
+|---|---|
+| browse | One tab loads six pages, the last a heavy one (`/bench/heavy`: a 2,500-row table of links, buttons and inputs, served by the bench through Playwright routing) |
+| fetch | On the heavy page, 40 `fetch` calls with 60 KB JSON replies (the network hook clones and redacts these) |
+| spa | `/spa` changes route eight times (six `pushState`, two `replaceState`) |
+| tabs | Three tabs; six tab switches with no side panel |
+| panel | The side panel opens unbound (it follows the active tab, as the real panel does), then six more switches |
+| agent | On the heavy page, one prompt; the mock model calls `read_page` (interactive) once, then answers |
+| cold | The panel closes. Seven ordinary steps (navigate, reload, pushState, replaceState, tab switch, new tab, close tab); before each, the bench stops the service worker the way Chrome's idle timeout does |
+
+### How it measures
+
+- **Worker events and messages**: the bench runs a copy of `dist/` whose `background.js` has a small prelude
+  (`perf/instrument.ts`; `src/` is untouched). It wraps `addListener` on every `chrome.*` event, counting each call of an
+  extension listener by event name, and adds a first `runtime.onMessage` listener that counts each message by sender
+  (content script, side panel, other extension page) and `action`. Every listener call is work a sleeping worker would
+  be woken for.
+- **Wakes and boot cost**: Chromium starts with `--remote-debugging-port=0`, and `perf/cdp.ts` talks to the browser
+  target directly (Playwright gives no CDP session for a worker). In the cold phase it stops the worker
+  (`Target.closeTarget`), does the step, and counts a wake when the worker script starts again. For each wake:
+  `scriptStartMs` (from the worker's start to the first line of `background.js`: starting, fetching and compiling the
+  1.2 MB file) and `topLevelEvalMs` (the bundle's synchronous top level). Async boot work after that is not timed.
+- **Worker memory**: `Runtime.getHeapUsage` after `HeapProfiler.collectGarbage`, after the warm phases and 1 s after
+  each wake.
+- **Page main-thread blocks**: an init script in every http(s) page runs a heartbeat, a `MessageChannel` task paced by
+  `setTimeout(0)`. A gap of 50 ms or more between beats is a long block. Content scripts share the page's main thread,
+  so their long tasks show up here, while the page's own `longtask` observer does not report them. Only the front tab
+  is measured (background tabs throttle timers). Compare an extension configuration with `none` for the same phase: the
+  heavy page's own load and the fetch burst block for a few hundred ms without any extension.
+
+### Reading the result
+
+Metric names are `<configuration>.<phase>.<metric>`, lower is better for all of them. `details` in the JSON holds the
+first run's breakdowns per configuration: listener calls by event, messages by action, the registered content scripts,
+whether the network hook installed, and for each cold step whether it woke the worker and which events it got. Use
+them to see what a count is made of (for example `tabs.onUpdated` calls per navigation, or the five side-panel
+requests per tab switch).
+
+Tolerances (`perf/metrics.ts`) are per metric kind; a value regresses when it is above
+`baseline × (1 + ratio) + abs`, and the baseline's tolerance decides:
+
+| Kind | ratio | abs | Used for |
+|---|---:|---:|---|
+| count | 0.1 | 1 | listener calls, messages, wakes |
+| blocks | 1 | 3 | heartbeat gaps ≥ 50 ms |
+| ms | 1 | 50 (`topLevelEvalMs` 25, `maxGapMs` 100, `blockedMs` 150) | timings |
+| bytes | 0.25 | 256 KB | heap, `background.js` size |
+
+Counts are deterministic for a given build; timings are generous so a busy CI machine does not flag them. When a
+change is meant to move the numbers, write a new baseline with
+`pnpm bench:perf -- --out ../docs/wukongmind/bench/baseline-perf.json` and commit it with the change.
+
 ## Files
 
 | File | Role |
@@ -173,5 +254,6 @@ live mode and commit the recording.
 | `checks.ts`, `scoring.ts`, `compare.ts`, `types.ts` | Pure checks, verdicts, totals, Markdown, comparison (unit-tested in `test/unit/bench-*.test.ts`). |
 | `harness/` | Relay, fixture pages and collector, and the original free-form eval driver. |
 | `agent.sh` | The evaluator's helper in agent mode. |
+| `perf/` | The perf bench: `cli.ts` (`bench:perf`, `bench:perf:compare`), `perf.bench.ts` and `playwright.perf.config.ts`, `scenario.ts`, `specs.ts` and `metrics.ts` (metric list, medians, comparison; unit-tested in `test/unit/bench-perf.test.ts`), `instrument.ts`, `cdp.ts`, `pages.ts`. |
 
 Nothing under `test/` is imported by `src/`, so none of this is in `dist/` (checked when the bench was added).
