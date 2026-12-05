@@ -1,7 +1,7 @@
 import { expect, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
-import { askInSidePanel, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
+import { approveConfirmationCard, askInSidePanel, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
 import { goldRingLocator } from '../helpers/selectors';
 
 let suite: MockSuite;
@@ -33,6 +33,8 @@ test.describe('F41 — The run card names its tabs', () => {
       });
       suite.ai.enqueueTurn({ textChunks: Array.from({ length: 8 }, (_, i) => `part ${i} `), chunkDelayMs: 400 });
       await askInSidePanel(sp, 'Open the CSP page and the SPA');
+      // The first open reads another tab, so the second, a URL the agent wrote itself, asks first (finding 3, rule b).
+      await approveConfirmationCard(sp);
 
       const seals = sp.getByTestId('run-tab-seal').and(sp.locator(':not([hidden])'));
       await expect(goldRingLocator(sp, 'working')).toBeVisible();

@@ -18,6 +18,7 @@ import {
 } from '@/shared/tools/page-feedback';
 import {
   blockedSiteOf,
+  callLeavesPageSite,
   classifyToolAction,
   codeMaySendOffPage,
   EVERY_SITE,
@@ -200,6 +201,10 @@ export interface ToolExecutionContext {
    * carry data out of a page (run_js) ask first in that case, in both modes.
    */
   hasReadContentBeyond?(target: { readonly tabId?: number; readonly url: string }): boolean;
+  /** True for a URL offered to the agent as is (a page it read, its tab list, the user's prompt); see callLeavesPageSite. */
+  isOfferedUrl?(url: string): boolean;
+  /** True for a token (a topic id) that appeared in the prompt or in a page or forum result the agent read. */
+  isOfferedText?(text: string): boolean;
   /**
    * Set by `ToolRegistry.dispatch` from `decideToolAction`, for handlers with `ownsWriteConfirmation`. Anything but
    * 'go' means ask first, so a handler reached without the registry fails closed.
@@ -216,6 +221,8 @@ export type ToolDecision = ToolWriteDecision | 'block' | 'yourStep';
 export interface ToolSiteContext {
   readonly rule?: SiteRule;
   readonly staysOnPage: boolean;
+  /** From `callLeavesPageSite`: the call could send data to another site, so it asks in both modes. Unset counts as staying. */
+  readonly leavesPageSite?: boolean;
 }
 
 /**
@@ -223,6 +230,8 @@ export interface ToolSiteContext {
  * snapshot and the sites the call touches, never page text. Block refuses reads too. Allow skips the card only when
  * every site the call touches is Allowed, it stays on the page's site and the task has read nothing from another site
  * or tab, so data never goes to a different site unasked. Your step is handed over in both modes, whatever the rule.
+ * Auto acts on its own only while the call stays on the page's site: a call that could send data to another site
+ * (`leavesPageSite`) asks in both modes, a navigation the agent built itself included.
  */
 export function decideToolAction(
   toolName: string,
@@ -237,7 +246,7 @@ export function decideToolAction(
     return 'yourStep';
   }
   if (actionClass === 'read') {
-    return 'go';
+    return site.leavesPageSite ? 'ask' : 'go';
   }
   if (site.rule === 'ask') {
     return 'ask';
@@ -248,7 +257,7 @@ export function decideToolAction(
   if (toolName === 'script_save' || toolName === 'script_update') {
     return limits.agentSaveScriptsWithoutAsking ? 'go' : 'ask';
   }
-  return limits.agentMode === 'auto' ? 'go' : 'ask';
+  return limits.agentMode === 'auto' && !site.leavesPageSite ? 'go' : 'ask';
 }
 
 /** The plain-language refusal the model sees for a call that touches a blocked site. */
@@ -553,16 +562,16 @@ export class ToolRegistry {
     args: Record<string, unknown>,
     ctx: ToolExecutionContext,
     readBeyond: boolean
-  ): Promise<ToolSiteContext & { readonly blockedSite?: string }> {
+  ): Promise<ToolSiteContext & { readonly blockedSite?: string; readonly targets: readonly string[] }> {
     const rules = ctx.limits.siteRules ?? {};
-    if (Object.keys(rules).length === 0) {
-      return { staysOnPage: false };
-    }
     const pageUrls = [ctx.pageContext.url, ...(ctx.tabId === undefined ? [] : await this.tabUrls(ctx.tabId))];
     const targets = siteTargetsOfToolCall(call.name, args, pageUrls);
     const namedTab = call.name === 'tabs' && typeof args.tab_id === 'string' ? Number(args.tab_id) : Number.NaN;
     if (Number.isSafeInteger(namedTab)) {
       targets.push(...(await this.tabUrls(namedTab)));
+    }
+    if (Object.keys(rules).length === 0) {
+      return { staysOnPage: false, targets };
     }
     const sites = targets.includes(EVERY_SITE)
       ? [...Object.keys(rules), EVERY_SITE]
@@ -577,7 +586,8 @@ export class ToolRegistry {
     return {
       rule: strictestSiteRule(sites, rules),
       staysOnPage,
-      blockedSite: sites.find(site => Object.hasOwn(rules, site) && rules[site] === 'block')
+      blockedSite: sites.find(site => Object.hasOwn(rules, site) && rules[site] === 'block'),
+      targets
     };
   }
 
@@ -779,8 +789,12 @@ export class ToolRegistry {
     const liveUrls = ctx.tabId === undefined ? [] : await this.tabUrls(ctx.tabId);
     // Block refuses reads too, so a blocked page is never asked to describe its element.
     const target = site.rule === 'block' ? undefined : await handler.describeTarget?.(validation.value, ctx);
-    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target };
-    const decision = decideToolAction(call.name, classifyToolAction(call.name, validation.value, actionContext), ctx.limits, site);
+    const offeredUrl = (url: string): boolean => ctx.isOfferedUrl?.(url) === true;
+    const offeredText = (text: string): boolean => ctx.isOfferedText?.(text) === true;
+    const actionContext = { pageUrl: ctx.pageContext.url, readBeyondPage: readBeyond, liveUrls, target, offeredUrl, offeredText };
+    const actionClass = classifyToolAction(call.name, validation.value, actionContext);
+    const leavesPageSite = callLeavesPageSite(call.name, validation.value, site.targets, actionContext);
+    const decision = decideToolAction(call.name, actionClass, ctx.limits, { ...site, leavesPageSite });
     if (decision === 'block') {
       return errorResult(siteBlockedMessage(site.blockedSite ?? ''), `Blocked on ${site.blockedSite ?? ''}`);
     }

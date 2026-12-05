@@ -255,13 +255,31 @@ const RECEIPT_LOST = /message channel closed|back\/forward cache|receiving end d
 
 const REACTIONS = ['navigation', 'dom', 'focus'];
 
-// The reacted and reached lines of any action that reports a ReactionReceipt, e.g. ['clicking', 'click'].
-function reactionLines(r: ReactionReceipt, [doing, noun]: [string, string]): string[] {
+const STATE_NAMES = ['checked', 'value', 'aria-checked', 'aria-selected', 'aria-expanded'];
+
+// The control's states the action changed, one line each: `checked: yes (was no)`, `value: "wifi" (was "")`. Page text
+// is quoted; an unknown name is dropped.
+function stateLines(r: ReactionReceipt): string[] {
+  const changes = (Array.isArray(r.changed) ? r.changed : []).filter(c => STATE_NAMES.includes(c?.name));
+  return changes.map(({ name, now, was }) =>
+    name === 'checked'
+      ? `checked: ${now === 'yes' ? 'yes' : 'no'} (was ${was === 'yes' ? 'yes' : 'no'})`
+      : `${name}: ${JSON.stringify(String(now))} (was ${JSON.stringify(String(was))})`
+  );
+}
+
+// The state, reacted and reached lines of any action that reports a ReactionReceipt, e.g. ['clicking', 'click']. A
+// changed state is a visible reaction; the advice to read before acting again only when nothing changed and `advise`.
+function reactionLines(r: ReactionReceipt, [doing, noun]: [string, string], advise = true): string[] {
+  const states = stateLines(r);
+  const quiet = advise ? ` (it may still be loading; read the page before ${doing} again)` : '';
   const reacted = REACTIONS.includes(r.reacted)
     ? `yes (${r.reacted})`
-    : `no change seen within 0.5 s (it may still be loading; read the page before ${doing} again)`;
+    : states.length
+      ? 'yes (state changed)'
+      : `no change seen within 0.5 s${quiet}`;
   const reached = r.reached ? (r.reachedBefore ? `yes (already true before the ${noun})` : 'yes') : `no (${(r.missing ?? []).join(', ')})`;
-  return [`reacted: ${reacted}`, ...(r.reached === undefined ? [] : [`reached: ${reached}`])];
+  return [...states, `reacted: ${reacted}`, ...(r.reached === undefined ? [] : [`reached: ${reached}`])];
 }
 
 function formatClickReceipt(r: ClickResult): string {
@@ -290,11 +308,23 @@ function formatTypeReceipt(r: TypeResult, submit: boolean): string {
   ].join('\n');
 }
 
-// Option text is page text: quoted, so it cannot add receipt lines.
+const NOT_KEPT_NEXT = {
+  combobox:
+    'next: this list belongs to a combobox, whose options often answer keys, not clicks: focus its input (click it), then press_key ArrowDown until the option is highlighted and Enter; or type the text and pick it from the suggestions',
+  listbox: 'next: focus the list and use press_key ArrowDown and Enter, or read the page to see what it expects',
+  native: 'next: the page changed it back; read the page to see why (another field or a rule may refuse this choice)'
+};
+
+// Option text is page text: quoted, so it cannot add receipt lines. A choice the page did not keep is never `selected:`.
 function formatSelectReceipt(r: SelectOptionResult): string {
-  const kept = r.matches ? 'yes' : `no; the page now shows ${r.now === undefined ? 'no chosen option' : JSON.stringify(r.now)}`;
   const selected = r.byValue ? `matched by value; visible text ${JSON.stringify(r.selected)}` : JSON.stringify(r.selected);
-  return [`selected: ${selected}`, `kept: ${kept}`, ...reactionLines(r, ['choosing', 'choice']), `url: ${r.url}`].join('\n');
+  if (!r.matches) {
+    const shows = r.now === undefined ? 'no chosen option' : JSON.stringify(r.now);
+    const next = r.combobox ? NOT_KEPT_NEXT.combobox : r.now === undefined ? NOT_KEPT_NEXT.listbox : NOT_KEPT_NEXT.native;
+    const chosen = `chosen: no; the page did not keep ${selected}; it now shows ${shows}`;
+    return [chosen, next, ...reactionLines(r, ['choosing', 'choice'], false), `url: ${r.url}`].join('\n');
+  }
+  return [`selected: ${selected}`, 'kept: yes', ...reactionLines(r, ['choosing', 'choice'], false), `url: ${r.url}`].join('\n');
 }
 
 function formatKeyReceipt(r: PressKeyResult): string {
@@ -497,7 +527,10 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
       const content = `${format(result)}${next ? `\nnavigating to: ${next}` : ''}`;
       const reacted = (result as Partial<ReactionReceipt>).reacted;
       // The step row shows how the page reacted; with no visible reaction just the verb ("Typed (none)" read as nothing typed).
-      const summary = reacted && REACTIONS.includes(reacted) ? `${verb} (${reacted})` : verb;
+      const state = stateLines(result as unknown as ReactionReceipt).length > 0;
+      const shown = reacted && REACTIONS.includes(reacted) ? reacted : state ? 'state' : '';
+      const notKept = (result as Partial<SelectOptionResult>).matches === false && 'selected' in result;
+      const summary = notKept ? 'Not chosen' : shown ? `${verb} (${shown})` : verb;
       return { content, summary, touchedUrls: [result.url, ...(next ? [next] : [])] };
     } catch (error: unknown) {
       if (isAbortLikeError(error, ctx.signal)) {
@@ -722,7 +755,8 @@ export function createInPageToolGroup(deps: InPageToolsDeps = {}): ToolGroupRegi
           tabId: ctx.tabId,
           taskId: ctx.taskId,
           pageUrl: tabUrl,
-          confirmBeforeWrites: ctx.limits.agentMode !== 'auto',
+          // In Auto, wukong.fetch reaches another site only after the user allowed this run_js (eval finding 3).
+          confirmBeforeWrites: ctx.limits.agentMode !== 'auto' || ctx.writeDecision === 'go',
           siteRules: ctx.limits.siteRules,
           shareCookieValues: ctx.limits.agentShareCookieValues,
           workspace: ctx.workspace,

@@ -371,6 +371,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
   let liveStartMicPermissionShown = false;
   let savedAnswersCache: SavedAnswerRecord[] = [];
   let conversationsCache: ConversationRecord[] = [];
+  // The conversation shown here: History cleanup skips it.
+  const noteOpenConversation = (conversationId: string): void => {
+    void sendSidePanelMessage('markConversationOpen', { conversationId }, chromeApi);
+  };
   let watchedCache: WatchedTopic[] = [];
   const turns: TranscriptTurn[] = [];
   const stoppedTaskIds = new Set<string>();
@@ -1067,6 +1071,21 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   });
 
+  // A card whose run has stopped or ended must not linger: remove it (its buttons go with it) and hand focus to the composer.
+  const dismissPendingCard = (taskId?: string): boolean => {
+    const cardTaskId = confirmationCard.getCurrentTaskId();
+    if (!confirmationCard.getCurrentRequestId() || (taskId && cardTaskId !== taskId)) {
+      return false;
+    }
+    const hadFocus = confirmationCardEl.contains(doc.activeElement);
+    confirmationCard.hide();
+    hasPendingGate = false;
+    if (hadFocus) {
+      composer.input.focus();
+    }
+    return true;
+  };
+
   // ConsentDialog
   const consentDialog = mountConsentDialog(consentDialogEl, {
     onResolve: async (request, decision) => {
@@ -1124,6 +1143,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     onOpenConversation: convo => {
       restoreConversationList();
       activeConversationId = convo.id;
+      noteOpenConversation(convo.id);
       stoppedExplicitly = false;
       turns.length = 0;
       for (let i = 0; i < convo.messages.length; i += 1) {
@@ -1366,7 +1386,11 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       stoppedExplicitly = false;
       activeTaskId = res.data.taskId;
-      activeConversationId = res.data.task.conversationId || activeConversationId;
+      const startedConversationId = res.data.task.conversationId;
+      if (startedConversationId) {
+        noteOpenConversation(startedConversationId);
+      }
+      activeConversationId = startedConversationId || activeConversationId;
 
       const existingTurn = turns.find(item => item.kind === 'task' && item.id === res.data.taskId);
       if (existingTurn) {
@@ -1638,11 +1662,20 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         latestCompletedTask = runningTurn.task;
       }
 
+      // Stop only touches this run's card; with no active run (restored panel) it stops the run the card belongs to.
+      const stopTarget = stopId ?? confirmationCard.getCurrentTaskId();
+      if (stopTarget) {
+        stoppedTaskIds.add(stopTarget);
+      }
+      const clearedCard = stopTarget ? dismissPendingCard(stopTarget) : false;
       composer.setWorking(false);
       syncRingAndComposer();
-      setStatusText(t('sidepanel.status.stopped'));
-      if (stopId) {
-        await sendSidePanelMessage('stopTask', { taskId: stopId, reason: 'user_stop' }, chromeApi);
+      setStatusText(t(clearedCard ? 'sidepanel.status.stoppedNothingDone' : 'sidepanel.status.stopped'));
+      if (clearedCard) {
+        composer.input.focus();
+      }
+      if (stopTarget) {
+        await sendSidePanelMessage('stopTask', { taskId: stopTarget, reason: 'user_stop' }, chromeApi);
       }
     },
     onMicClick: async () => {
@@ -2252,6 +2285,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
       if (matchingTask) {
         activeConversationId = matchingTask.conversationId;
+        if (activeConversationId) {
+          noteOpenConversation(activeConversationId);
+        }
         turns.push({ kind: 'user', id: `hydrated-u-${matchingTask.id}`, text: showEntryQuotes(matchingTask.summary.prompt) });
         turns.push({ kind: 'task', id: matchingTask.id, task: matchingTask });
         markTurnsRestored();
@@ -2269,7 +2305,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
 
     if (pendingConfRes.success && Array.isArray(pendingConfRes.data?.confirmations)) {
       const pending = pendingConfRes.data.confirmations[0];
-      if (pending) {
+      const pendingTask = tasksRes.success ? tasksRes.data?.tasks?.find(tk => tk.id === pending?.taskId) : undefined;
+      const runEnded = pendingTask !== undefined && !['running', 'queued', 'waiting_user_action'].includes(pendingTask.status);
+      if (pending && !runEnded) {
         hasPendingGate = true;
         if (pending.entryType === 'consent' && pending.providerId) {
           consentDialog.show({
@@ -2373,6 +2411,9 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         const taskId = summary.taskId;
         if (stoppedTaskIds.has(taskId)) {
           return undefined;
+        }
+        if (['completed', 'failed', 'cancelled', 'stopped'].includes(summary.status)) {
+          dismissPendingCard(taskId);
         }
         void (async () => {
           const fullRes = await sendSidePanelMessage<{ task: StoredTaskRecord | null }>('getTask', { taskId }, chromeApi);

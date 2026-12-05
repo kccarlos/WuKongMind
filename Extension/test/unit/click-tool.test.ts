@@ -157,6 +157,21 @@ describe('click tool', () => {
     expect(res.result.content).not.toContain('bogus');
   });
 
+  it('reports a checkbox or ARIA state change as a visible reaction, never advising a repeat click', async () => {
+    const changed = [
+      { name: 'checked', now: 'yes', was: 'no' },
+      { name: 'aria-expanded', now: 'true', was: 'false' },
+      { name: 'bogus\nreacted', now: 'x', was: 'y' }
+    ];
+    const t = setup({ clickResult: { reacted: 'none', changed, url: PAGE_URL } });
+    await t.readInteractive();
+    const res = await t.clickRef();
+    expect(res.result.content).toContain('checked: yes (was no)\naria-expanded: "true" (was "false")\nreacted: yes (state changed)');
+    expect(res.result.content).not.toContain('again');
+    expect(res.result.content).not.toContain('bogus');
+    expect(res.result.summary).toBe('Clicked (state)');
+  });
+
   it('validates expect: typed properties only, nothing else', async () => {
     const t = setup();
     await t.readInteractive();

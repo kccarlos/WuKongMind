@@ -332,7 +332,7 @@ describe('F11 In-Page Agent Tools', () => {
       );
       expect(crossSite.ok).toBe(false);
       if (!crossSite.ok) {
-        expect(crossSite.error).toContain('asks before changes');
+        expect(crossSite.error).toContain('without asking the user first');
       }
 
       // 4. Same-site wukong.fetch succeeds and emits a fetch audit entry.
