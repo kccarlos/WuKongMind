@@ -1415,6 +1415,94 @@ describe('M7 Tier 3 Fixes (F-T3-1 through F-T3-7)', () => {
       });
     });
 
+    it('lets a forum search follow a read of the page thread by its http URL on an HSTS-upgraded page (finding 3)', async () => {
+      async function readThenSearch(mode: 'ask' | 'auto', readUrl: string) {
+        const db = new WukongDatabase({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+        await db.open();
+        const configStore = makeConfigStore();
+        cleanups.push(async () => {
+          configStore.dispose();
+          await db.close();
+        });
+        const searched: unknown[] = [];
+        const toolRegistry = new ToolRegistry();
+        toolRegistry.registerGroup({
+          id: 'forum',
+          handlers: [
+            {
+              name: 'read_topic',
+              group: 'forum',
+              surface: 'text',
+              definition: requireToolDef('read_topic'),
+              async execute() {
+                return { content: 'Mock Reddit Post Title', summary: 'Read', touchedUrls: [readUrl] };
+              }
+            },
+            {
+              name: 'search_forum',
+              group: 'forum',
+              surface: 'text',
+              definition: requireToolDef('search_forum'),
+              async execute(args) {
+                searched.push(args);
+                return { content: 'results', summary: 'Searched' };
+              }
+            }
+          ]
+        });
+        let turn = 0;
+        const providers = new ProviderRegistry({ configStore });
+        vi.spyOn(providers, 'streamChat').mockImplementation(async function* (): AsyncGenerator<AIStreamEvent> {
+          turn += 1;
+          if (turn === 1) {
+            yield { type: 'tool_call', call: { id: 'c1', name: 'read_topic', arguments: { url: readUrl } } };
+            yield { type: 'tool_call', call: { id: 'c2', name: 'search_forum', arguments: { query: 'mock', category: 'testing' } } };
+            yield { type: 'done', stopReason: 'tool_use' };
+            return;
+          }
+          yield { type: 'text_delta', text: 'Done.' };
+          yield { type: 'done', stopReason: 'end_turn' };
+        });
+        // Chrome upgraded the tab to https (reddit.com is HSTS-preloaded); the model passes the http URL it was given.
+        const page = 'https://www.reddit.com:39223/r/testing/comments/1abc2de/mock_reddit_post/';
+        const asked: string[] = [];
+        await runAgentLoop({
+          taskId: `task-hsts-${mode}`,
+          prompt: 'Read this Reddit thread completely and search r/testing for mock',
+          origin: 'typed',
+          tabId: 11,
+          providerId: 'openai',
+          modelId: 'gpt-4o-mini',
+          supportsImageInput: false,
+          config: makeDefaultConfig(),
+          limits: { ...makeTestLimits(), agentMode: mode },
+          pageContext: { tabId: 11, url: page, title: 'Mock', host: 'www.reddit.com', kind: 'forumThread' },
+          signal: new AbortController().signal,
+          db,
+          configStore,
+          workspace: new WorkspaceStore({ db }),
+          providers,
+          sites: createSiteRegistry(),
+          toolRegistry,
+          askConfirmation: async input => {
+            asked.push(input.toolName);
+            return false;
+          },
+          recordAudit: async () => {},
+          broadcast: async () => {},
+          collectKnownSecrets: () => [],
+          collectKnownCookies: async () => []
+        });
+        return { asked, searched: searched.length };
+      }
+      const thread = 'http://www.reddit.com:39223/r/testing/comments/1abc2de/mock_reddit_post/';
+      for (const mode of ['ask', 'auto'] as const) {
+        expect(await readThenSearch(mode, thread)).toEqual({ asked: [], searched: 1 });
+        // A read on another site still makes a search with text ask (T08b/T15 stay covered).
+        expect(await readThenSearch(mode, 'https://news.ycombinator.com/item?id=42001')).toEqual({ asked: ['search_forum'], searched: 0 });
+      }
+    });
+
     it('re-resolves pageContext from the committed tab after a page action moves it (finding 3, reviews 5-6)', async () => {
       // `resolvedUrls` answers each resolvePageContext call in turn (the tab's committed URL); the last answer repeats.
       async function runClickThen(clickUrls: string[], resolvedUrls: string[], second: 'read' | 'cookies' = 'read') {

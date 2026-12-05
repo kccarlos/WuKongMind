@@ -78,5 +78,10 @@ describe('OfferedContent', () => {
     expect(offered.isOfferedUrl('https://news.example.net/a')).toBe(true);
     expect(offered.isOfferedUrl('https://news.example.net/a?utm_source=shop&d=secret')).toBe(false);
     expect(offered.isOfferedUrl('https://evil.example/jane')).toBe(false);
+    // http and https of one URL are one (an HSTS-upgraded page); nothing may be added to host, port, path or query.
+    offered.record({ name: 'navigate', arguments: {} }, result('{}', ['https://www.reddit.com:39223/r/t/comments/1abc2de/x/']), FORUM);
+    expect(offered.isOfferedUrl('http://www.reddit.com:39223/r/t/comments/1abc2de/x/')).toBe(true);
+    expect(offered.isOfferedUrl('http://www.reddit.com:39223/r/t/comments/1abc2de/x/?d=1')).toBe(false);
+    expect(offered.isOfferedUrl('http://www.reddit.com:4444/r/t/comments/1abc2de/x/')).toBe(false);
   });
 });
