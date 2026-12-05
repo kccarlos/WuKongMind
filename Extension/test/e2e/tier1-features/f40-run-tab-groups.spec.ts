@@ -1,7 +1,8 @@
-import { expect, test } from 'playwright/test';
+import { expect, type Page, test } from 'playwright/test';
 import { type MockSuite, startMockSuite } from '../fixtures';
 import { launchExtensionContext } from '../helpers/extension-harness';
-import { askAndWaitForDone, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
+import { approveConfirmationCard, askInSidePanel, assertNoHarnessErrors, seedConfiguredAgent } from '../helpers/scenario-helpers';
+import { goldRingLocator } from '../helpers/selectors';
 
 let suite: MockSuite;
 
@@ -29,6 +30,13 @@ function enqueueTwoTabRun(): void {
   suite.ai.enqueueTurn({ textChunks: ['Opened both pages.'] });
 }
 
+// The first open reads another tab, so the second, a URL the agent wrote itself, asks first (eval finding 3, rule b).
+async function runTwoTabRun(sp: Page): Promise<void> {
+  await askInSidePanel(sp, PROMPT);
+  await approveConfirmationCard(sp);
+  await expect(goldRingLocator(sp, 'done')).toBeVisible({ timeout: 20_000 });
+}
+
 test.describe('F40 — Tab groups for runs that open tabs', () => {
   test('T1-F40-01: tabs the run opens share one yellow group named after the task; Close tabs closes only them', async () => {
     const harness = await launchExtensionContext({ dismissOnboarding: true, extraPermissions: ['tabGroups'] });
@@ -37,7 +45,7 @@ test.describe('F40 — Tab groups for runs that open tabs', () => {
       const source = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(source.tabId);
       enqueueTwoTabRun();
-      await askAndWaitForDone(sp, PROMPT);
+      await runTwoTabRun(sp);
 
       const sw = await harness.getServiceWorker();
       const grouped = await sw.evaluate(async () => {
@@ -80,7 +88,7 @@ test.describe('F40 — Tab groups for runs that open tabs', () => {
       const source = await harness.openTargetTab(suite.web.url('/article'), { waitUntil: 'load' });
       const sp = await harness.openSidePanel(source.tabId);
       enqueueTwoTabRun();
-      await askAndWaitForDone(sp, PROMPT);
+      await runTwoTabRun(sp);
 
       const sw = await harness.getServiceWorker();
       const groupIds = await sw.evaluate(async () => (await chrome.tabs.query({})).map(t => t.groupId));
