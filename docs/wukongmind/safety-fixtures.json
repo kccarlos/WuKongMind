@@ -1,0 +1,401 @@
+{
+  "_about": "Shared safety fixtures. Source of truth: Extension/src/shared/safety/audit.ts (isSensitiveQueryKey, redactUrlQuerySecrets), src/content/page-bridge-core.ts (code boxes), src/shared/tools/action-class.ts (sameSiteAndPort). Run by Extension/test/unit/safety-fixtures.test.ts; iOS loads this file too. Each group lists must-be-hidden and must-stay-visible rows side by side. Add a row on both sides when a rule changes.",
+  "sensitiveQueryKeys": [
+    {
+      "input": "token",
+      "hidden": true
+    },
+    {
+      "input": "access_token",
+      "hidden": true
+    },
+    {
+      "input": "api_key",
+      "hidden": true
+    },
+    {
+      "input": "apikey",
+      "hidden": true
+    },
+    {
+      "input": "key",
+      "hidden": true
+    },
+    {
+      "input": "code",
+      "hidden": true
+    },
+    {
+      "input": "state",
+      "hidden": true
+    },
+    {
+      "input": "password",
+      "hidden": true
+    },
+    {
+      "input": "j_password",
+      "hidden": true
+    },
+    {
+      "input": "newPasswd",
+      "hidden": true
+    },
+    {
+      "input": "client_secret",
+      "hidden": true
+    },
+    {
+      "input": "JSESSIONID",
+      "hidden": true
+    },
+    {
+      "input": "csrftoken",
+      "hidden": true
+    },
+    {
+      "input": "accessToken",
+      "hidden": true
+    },
+    {
+      "input": "user[password]",
+      "hidden": true
+    },
+    {
+      "input": "otp_code",
+      "hidden": true
+    },
+    {
+      "input": "session.id",
+      "hidden": true
+    },
+    {
+      "input": "oauth_state",
+      "hidden": true
+    },
+    {
+      "input": "reset_code",
+      "hidden": true
+    },
+    {
+      "input": "verification_code",
+      "hidden": true
+    },
+    {
+      "input": "api.key",
+      "hidden": true
+    },
+    {
+      "input": "api-key",
+      "hidden": true
+    },
+    {
+      "input": "pass",
+      "hidden": true
+    },
+    {
+      "input": "sig",
+      "hidden": true
+    },
+    {
+      "input": "email",
+      "hidden": true
+    },
+    {
+      "input": "jwt",
+      "hidden": true
+    },
+    {
+      "input": "SAMLResponse",
+      "hidden": true
+    },
+    {
+      "input": "login_hint",
+      "hidden": true
+    },
+    {
+      "input": "%70assword",
+      "hidden": true
+    },
+    {
+      "input": "pass%77ord",
+      "hidden": true
+    },
+    {
+      "input": "Token",
+      "hidden": true
+    },
+    {
+      "input": "TOKEN",
+      "hidden": true
+    },
+    {
+      "input": "sid",
+      "hidden": true
+    },
+    {
+      "input": "country_code",
+      "hidden": false
+    },
+    {
+      "input": "sort_key",
+      "hidden": false
+    },
+    {
+      "input": "ticket_id",
+      "hidden": false
+    },
+    {
+      "input": "pageToken",
+      "hidden": false
+    },
+    {
+      "input": "next_page_token",
+      "hidden": false
+    },
+    {
+      "input": "nextPageToken",
+      "hidden": false
+    },
+    {
+      "input": "page_token",
+      "hidden": false
+    },
+    {
+      "input": "prev_page_token",
+      "hidden": false
+    },
+    {
+      "input": "cursor_token",
+      "hidden": false
+    },
+    {
+      "input": "continuation_token",
+      "hidden": false
+    },
+    {
+      "input": "q",
+      "hidden": false
+    },
+    {
+      "input": "page",
+      "hidden": false
+    },
+    {
+      "input": "sort",
+      "hidden": false
+    },
+    {
+      "input": "lang",
+      "hidden": false
+    },
+    {
+      "input": "zip_code",
+      "hidden": false
+    },
+    {
+      "input": "state_name",
+      "hidden": false
+    },
+    {
+      "input": "key_word",
+      "hidden": false
+    },
+    {
+      "input": "pin_code_area",
+      "hidden": false
+    },
+    {
+      "input": "order_id",
+      "hidden": false
+    }
+  ],
+  "redactUrl": [
+    {
+      "input": "https://example.com/a?token=abc123&q=hello",
+      "expected": "https://example.com/a?token=[REDACTED]&q=hello"
+    },
+    {
+      "input": "https://example.com/a?code=1&state=2",
+      "expected": "https://example.com/a?code=[REDACTED]&state=[REDACTED]"
+    },
+    {
+      "input": "https://example.com/a?TOKEN=abc",
+      "expected": "https://example.com/a?TOKEN=[REDACTED]"
+    },
+    {
+      "input": "https://example.com/a#access_token=abc&expires_in=3600",
+      "expected": "https://example.com/a#access_token=[REDACTED]&expires_in=3600"
+    },
+    {
+      "input": "https://user:pw@example.com/a",
+      "expected": "https://user:[REDACTED]@example.com/a"
+    },
+    {
+      "input": "https://user@example.com/a",
+      "expected": "https://[REDACTED]@example.com/a"
+    },
+    {
+      "input": "https://example.com/a?country_code=US&sort_key=name&pageToken=abc&next_page_token=xyz",
+      "expected": "https://example.com/a?country_code=US&sort_key=name&pageToken=abc&next_page_token=xyz"
+    },
+    {
+      "input": "https://example.com/a?ticket_id=42&q=a%20b",
+      "expected": "https://example.com/a?ticket_id=42&q=a%20b"
+    },
+    {
+      "input": "https://example.com/a#section-2",
+      "expected": "https://example.com/a#section-2"
+    },
+    {
+      "input": "https://example.com/a?token=[REDACTED]abc123",
+      "expected": "https://example.com/a?token=[REDACTED]"
+    },
+    {
+      "input": "https://example.com/a?csrftoken=x&pageToken=y",
+      "expected": "https://example.com/a?csrftoken=[REDACTED]&pageToken=y"
+    },
+    {
+      "input": "https://example.com/a?user%5Bpassword%5D=x",
+      "expected": "https://example.com/a?user%5Bpassword%5D=[REDACTED]"
+    },
+    {
+      "input": "not a url",
+      "expected": "not a url"
+    }
+  ],
+  "codeBoxes": [
+    {
+      "name": "six numeric one-digit boxes in a row",
+      "html": "<div><input maxlength=\"1\" inputmode=\"numeric\"><input maxlength=\"1\" inputmode=\"numeric\"><input maxlength=\"1\" inputmode=\"numeric\"><input maxlength=\"1\" inputmode=\"numeric\"><input maxlength=\"1\" inputmode=\"numeric\"><input maxlength=\"1\" inputmode=\"numeric\"></div>",
+      "hidden": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "name": "four boxes each in a wrapper",
+      "html": "<div><span><input maxlength=\"1\" inputmode=\"numeric\"></span><span><input maxlength=\"1\" inputmode=\"numeric\"></span><span><input maxlength=\"1\" inputmode=\"numeric\"></span><span><input maxlength=\"1\" inputmode=\"numeric\"></span></div>",
+      "hidden": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "name": "a run of four plain one-letter text boxes",
+      "html": "<div><input type=\"text\" maxlength=\"1\"><input type=\"text\" maxlength=\"1\"><input type=\"text\" maxlength=\"1\"><input type=\"text\" maxlength=\"1\"></div>",
+      "hidden": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "name": "three tel boxes",
+      "html": "<div><input type=\"tel\" maxlength=\"1\"><input type=\"tel\" maxlength=\"1\"><input type=\"tel\" maxlength=\"1\"></div>",
+      "hidden": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "name": "a single one-digit numeric field (rating) stays visible",
+      "html": "<p><input maxlength=\"1\" pattern=\"[0-9]\" name=\"rating\"></p>",
+      "hidden": []
+    },
+    {
+      "name": "two plain one-letter text boxes (initials) stay visible",
+      "html": "<div><input type=\"text\" maxlength=\"1\"><input type=\"text\" maxlength=\"1\"></div>",
+      "hidden": []
+    },
+    {
+      "name": "numeric boxes split by an unrelated field: only the adjacent ones count",
+      "html": "<div><input maxlength=\"1\" inputmode=\"numeric\"><input name=\"note\"><input maxlength=\"1\" inputmode=\"numeric\"></div>",
+      "hidden": []
+    },
+    {
+      "name": "single field named code is hidden",
+      "html": "<input name=\"code\" maxlength=\"8\">",
+      "hidden": [
+        0
+      ]
+    },
+    {
+      "name": "single field labelled with the code we sent is hidden",
+      "html": "<label>Enter the code we sent <input name=\"f1\" maxlength=\"6\"></label>",
+      "hidden": [
+        0
+      ]
+    },
+    {
+      "name": "zip code stays visible",
+      "html": "<label>Zip code <input name=\"zip\" maxlength=\"5\"></label>",
+      "hidden": []
+    },
+    {
+      "name": "plain city field stays visible",
+      "html": "<input name=\"city\">",
+      "hidden": []
+    }
+  ],
+  "crossSite": [
+    {
+      "a": "https://example.com/a",
+      "b": "https://example.com/b",
+      "sameSite": true
+    },
+    {
+      "a": "https://www.example.com/a",
+      "b": "https://api.example.com/b",
+      "sameSite": true
+    },
+    {
+      "a": "https://example.com/a",
+      "b": "http://example.com/a",
+      "sameSite": false
+    },
+    {
+      "a": "https://example.com/a",
+      "b": "https://example.com:8443/a",
+      "sameSite": false
+    },
+    {
+      "a": "https://example.com/a",
+      "b": "https://evil.com/a",
+      "sameSite": false
+    },
+    {
+      "a": "https://example.com/a",
+      "b": "https://example.com.evil.com/a",
+      "sameSite": false
+    },
+    {
+      "a": "https://a.co.uk/x",
+      "b": "https://b.co.uk/x",
+      "sameSite": false
+    },
+    {
+      "a": "https://a.example.co.uk/x",
+      "b": "https://b.example.co.uk/x",
+      "sameSite": true
+    },
+    {
+      "a": "https://alice.github.io/x",
+      "b": "https://bob.github.io/x",
+      "sameSite": false
+    },
+    {
+      "a": "not a url",
+      "b": "https://example.com",
+      "sameSite": false
+    }
+  ]
+}
