@@ -125,21 +125,12 @@ final class BrowsingPerfUITests: DCUITestCase {
             let tabs = app.buttons["browserTabsButton"].firstMatch
             XCTAssertTrue(tabs.waitForExistence(timeout: 10), "Tabs button missing")
             let card = any(app, "tabOverviewCard-\(id)")
-            // A tap lost on a busy machine is tapped again.
-            for _ in 0..<3 where !card.exists {
-                tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                _ = card.waitForExistence(timeout: 8)
-            }
-            XCTAssertTrue(card.exists, "Card \(id) missing")
+            tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(card.waitForExistence(timeout: 20), "Card \(id) missing")
             RunLoop.current.run(until: Date().addingTimeInterval(4))
             n = timeline(app).n
-            // A tap lost to the overview's own animation on a busy machine is tapped again.
-            var window: [String: String]?
-            for _ in 0..<3 where window == nil {
-                card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                window = nextWindow(app, after: n, has: "f:tab.switch", timeout: 8)
-                if window == nil, !any(app, "tabOverview").exists { break }
-            }
+            card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let window = nextWindow(app, after: n, has: "f:tab.switch", timeout: 25)
             XCTAssertNotNil(window, "No tab.switch window for card \(id)")
             record("tabSwitch.firstFrameMs", ms(window ?? [:], "f:tab.switch"))
             XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 15), "Overview did not close")
