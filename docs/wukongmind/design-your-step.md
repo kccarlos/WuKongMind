@@ -30,11 +30,11 @@ In short, the tool call **never runs** and a card appears when the Agent would:
 - enter or submit a password, a code or a card number, including a sign-in form or page;
 - answer a page prompt (`prompt()`).
 
-The page's or the target's own URL counts too (a link or form that leads to checkout, consent or sign-in). Reading a cart or a docs page is not paying: read tools and tab tools are never handed over. When unsure the answer is "write" (the normal Ask card or Auto), never a silent pass. The model can also hand a step over itself with `ask_user_step` (kind `handover`).
+The page's or the target's own URL counts too (a link or form that leads to checkout, consent or sign-in). Reading a cart or a docs page is not paying: read tools (except `hover` on a checkout, consent or sign-in page) and tab tools are never handed over. When unsure the answer is "write" (the normal Ask card or Auto), never a silent pass. The model can also hand a step over itself with `ask_user_step` (kind `handover`).
 
-Examples: `type` into a field labelled "Card number" → Your step (payment); `click` "Place order" → payment; `click` "Agree and continue" → permission; `type` into a "Verification code" field → code; `read_page` on a checkout page → not a Your step.
+Examples: `type` into a field with autocomplete `cc-number` (labelled "Card number") → Your step (payment); the same label with no such hint is still handed over, as a private field; `click` "Place order" → payment; `click` "Agree and continue" → permission; `type` into a "Verification code" field → code; `read_page` on a checkout page → not a Your step.
 
-**Limits.** At most 3 `ask_user_step` hand-overs per run (automatic hand-overs have no cap; a fourth returns "you have already handed 3 steps"); `ask_user_step` needs a plain instruction of at most 160 characters.
+**Limits.** At most 3 `ask_user_step` hand-overs per run (automatic hand-overs have no cap; a fourth returns "you have already handed 3 steps"); `ask_user_step` needs a plain instruction, cut to 160 characters.
 
 ## Wording: the field's own words
 
