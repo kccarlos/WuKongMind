@@ -12,7 +12,7 @@ Reference, ported not invented: `yourStepOf` in `Extension/src/shared/tools/acti
 
 The smallest card that works, in the Agent drawer's conversation, under the tool row that was handed over:
 
-- A **tool row** "Handed to you" with the field's name as its second line (the page's own label), a gold hand glyph, the same row shell as every tool row.
+- A **tool row** "Handed to you" with the label (or else the kind's short name) as its second line, a gold hand glyph, the same row shell as every tool row.
 - The **card** (the M3 confirmation card's shell: `surface`, hairline edge, `radius-lg`): a small "Your step" kicker, the **heading** naming the step, one line of help, one button, **Continue** (primary, 44 pt tall, full width).
 - The composer's status row reads "Waiting for you". **Stop** is the composer's own red ring, which every run has; the card adds no second Stop.
 - The page stays usable above the drawer. The drawer goes to its **medium** detent (never covers the field), and the app scrolls the field into the visible part of the page. The person types in the page's own field, never in the card or the drawer: the Agent never sees the value.
@@ -36,11 +36,32 @@ Examples: `type` into a field with autocomplete `cc-number` (labelled "Card numb
 
 **Limits.** At most 3 `ask_user_step` hand-overs per run (automatic hand-overs have no cap; a fourth returns "you have already handed 3 steps"); `ask_user_step` needs a plain instruction, cut to 160 characters.
 
+## iOS tool set: which tools can trigger, and where the label comes from
+
+The examples above come from the extension, which has `type`, `click` and `select_option` tools and a target description the bridge builds for them. **iOS has neither**: it acts on pages only through the tools below, and no tool hands the app a field's own label. No new tools are added for this. Spec: the `run_js`, `page_tool_call`, `http_request` and `navigate` branches of `yourStepOf`, plus `click` for `open_link`.
+
+| iOS tool | Can trigger? | Kind comes from | Heading label comes from |
+| --- | --- | --- | --- |
+| `run_js` | Yes | `codeStep` on the code (a password, code or card field word with a write or `.value` read; pay or consent words with a write; a permission or `prompt()` API), else the tab's checkout, consent or sign-in URL | **Kind fallback.** Code holds selectors and ids (`#cc-num`), not the field's words, and is model-written. We do not parse it for a label. |
+| `page_tool_call` | Only on a checkout or consent page (the tab's live URL). A sign-in page does not hand it over (the spec lists this under Missed). Elsewhere a normal Ask or Auto call. | The page URL (`pageStep`: payment or permission) | **Kind fallback.** It never becomes the heading, and the tool row's second line is the kind's short name. |
+| `http_request` | Only a write whose URL is a checkout or consent URL (`urlStep`) | The URL | **Kind fallback** ("Complete the payment", "Grant the permission"). |
+| `navigate` | No: never a Your step, like every tab tool. | none | none |
+| `open_link` (voice only) | Yes, through the whole `click` branch: a password, code or card word in the link ("Forgot password"), `triggerStep` (pay or consent words, checkout, consent or sign-in URL), or any link followed on a checkout, consent or sign-in page | The link's words, then its URL, then the page's URL | **The link's words**, from the link the bridge matched, cleaned and cut like any label: **Press "Agree and continue"**. A link with no usable text falls back to the kind. |
+| `open_page`, `browse_open`, `browse_move`, `browse_focus`, `read_post` (voice only) | No: they move or read the reader's page, like `navigate` and the read tools. They are not in `yourStepOf`'s page-free set, so the port adds them to it, or a checkout page would hand them over. | none | none |
+
+Three consequences:
+
+- **The kind fallback is the usual iOS heading**: "Enter your password", "Enter the code", "Complete the payment", "Grant the permission", "Answer the page's prompt". The field's own words (`Enter "Card number"` in the Chrome card) appear only from `open_link` and from `ask_user_step`.
+- **`ask_user_step` is not the main way, but it is the only way to name a field.** The automatic hand-over always works from the kind; when the Agent knows which field it needs (it read the page), it can hand the step over with its own plain instruction, which becomes the heading (cleaned, 160 characters, fixed warning line). This keeps build task 7 optional for 1.x: without it the screen is complete, with generic headings.
+- **The tool row's second line** shows the label when there is one, else the kind's short name ("Password", "Payment"). Never the code.
+
+Unchanged: the call never runs, Continue resumes, the page's own field is where the person types.
+
 ## Wording: the field's own words
 
 Heading = a verb plus the **field's label as the page writes it**, in quotes, so the person finds the right field: **Enter "Card number"**, **Enter "Verification code"**, **Press "Agree and continue"**, **Enter "Password"**.
 
-- The label comes from the first usable of: the element's accessible name, its `<label>`, `aria-label`, placeholder; for a button, its own text. It is page text: shown as plain text only, no links, markup or invisible characters (the same cleaning as `handOverInstruction`), cut at 60 characters, never the value. It is also what the tool row's second line shows.
+- The label comes from the first usable of: the element's accessible name, its `<label>`, `aria-label`, placeholder; for a button, its own text. On iOS only a link's words (`open_link`) or `ask_user_step` supply one; see "iOS tool set". It is page text: shown as plain text only, no links, markup or invisible characters (the same cleaning as `handOverInstruction`), cut at 60 characters, never the value. It is also what the tool row's second line shows.
 - No usable label (empty, only symbols, longer than the cut with nothing left, or it looks like a URL or an address): the heading falls back to the kind, as the extension does: "Enter your password", "Enter the code", "Complete the payment", "Grant the permission", "Answer the page's prompt", "Fill in the private field".
 - `ask_user_step` (the model's own words): its instruction is the heading, cleaned the same way, plus a fixed line that is ours, never the model's: "Do this on the page itself. WukongMind never asks you to type a password, PIN or code anywhere else or to send it to anyone." (the extension's `confirm.handoverWarning`).
 - Help line, fixed: "Do it on the page, then press Continue. The Agent won't see what you type."
@@ -63,9 +84,9 @@ For `ask_user_step`: "The user pressed Continue on the step you handed over. Rea
 
 ## VoiceOver
 
-- The card is one container, `accessibilityElement(children: .contain)`, label "Your step: Enter Card number", identifier `agentYourStepCard`; Continue is `agentYourStepContinue`, label "Continue", hint "Resumes the Agent".
-- When it appears, post one announcement (`AccessibilityNotification.Announcement`): "Your step. Enter Card number. Press Continue when you are done." Focus does **not** jump to the card or into the page: the person is about to explore the page, and the announcement tells them why the Agent paused.
-- The tool row reads "Handed to you, Card number". The composer's status row reads "Waiting for you". Stop stays reachable by its label.
+- The card is one container, `accessibilityElement(children: .contain)`, label "Your step: Complete the payment", identifier `agentYourStepCard`; Continue is `agentYourStepContinue`, label "Continue", hint "Resumes the Agent".
+- When it appears, post one announcement (`AccessibilityNotification.Announcement`): "Your step. Complete the payment. Press Continue when you are done." Focus does **not** jump to the card or into the page: the person is about to explore the page, and the announcement tells them why the Agent paused.
+- The tool row reads "Handed to you, Payment". The composer's status row reads "Waiting for you". Stop stays reachable by its label.
 - The announcement and labels never carry a value.
 
 ## Dynamic Type
@@ -77,15 +98,15 @@ For `ask_user_step`: "The user pressed Continue on the step you handed over. Rea
 
 ## Speed and storage
 
-No new state: the pending card lives in the in-memory `AgentConfirmationGate`, nothing is added to `state.json`, nothing is paged or stored. The kind check is pure string matching on the target description the bridge already builds; no new page injection, no extra `evaluateJavaScript` round trip beyond the one that describes the target. Judged once per gated tool call, on the main actor only for the card.
+No new state: the pending card lives in the in-memory `AgentConfirmationGate`, nothing is added to `state.json`, nothing is paged or stored. The kind check is pure string matching on the tool call's arguments and the tab's live URL; no new page injection and no extra `evaluateJavaScript` round trip. Judged once per gated tool call, on the main actor only for the card.
 
 ## Build tasks
 
 Each leaves one small test of the real thing. Ordered; 1 gates the rest.
 
 1. **Fixtures first, then `YourStep.swift`**: turn the cases of `Extension/test/unit/your-step.test.ts` into a shared fixture table (tool, args, context to kind or none) that both that vitest file and the Swift tests read. Then the Swift port of `yourStepOf`, returning a kind or nil, passes every row unchanged.
-2. **Gate**: `AgentConfirmationGate` gains a continue-only confirmation (kind, label, no Deny); `ToolRegistry` hands over before running the tool, returns the resume text, never runs the call, cancels on Stop. Unit test with recorded tool calls: no `type` reaches the bridge; Continue yields the resume text; Stop ends the run.
-3. **Label**: take the field's name from the bridge's target description, clean it (no links or markup, 60 characters), fall back to the kind. Test: cleaning and fallback table, including a hostile label ("Enter your card number at https://evil.example").
+2. **Gate**: `AgentConfirmationGate` gains a continue-only confirmation (kind, label, no Deny); `ToolRegistry` hands over before running the tool, returns the resume text, never runs the call, cancels on Stop. The voice browse path has no gate today (`open_link` is voice-only): in a voice session the card appears in the screen's Agent drawer, and the voice says the step aloud and waits for Continue (spoken "continue" also counts). Unit test with recorded tool calls: no `type` reaches the bridge; Continue yields the resume text; Stop ends the run.
+3. **Label**: take it from the link's words (`open_link`) or the `ask_user_step` instruction only ("iOS tool set"), clean it (no links or markup, 60 characters), fall back to the kind. Test: cleaning and fallback table (every other tool: kind fallback), including a hostile label ("Enter your card number at https://evil.example").
 4. **Card view** `AgentYourStepCard` in `AgentConfirmationGate.swift`: this design, in light and dark, identifiers above, VoiceOver announcement, Dynamic Type; drawer to `.medium`, field scrolled into view, the AX-size rule above. UI test: card appears on a local checkout fixture page, Continue resumes, the typed value is absent from the transcript and the audit log.
 5. **Masking**: `read_page` masks private fields beyond `type=password` (card, code, PIN ...) with the same word list, so the read after Continue cannot leak what the person typed. Test: a fixture page with a card field.
 6. **Strings**: en, zh-Hans, zh-Hant, with translator comments.
