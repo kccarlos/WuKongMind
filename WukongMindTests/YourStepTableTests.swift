@@ -91,7 +91,8 @@ final class YourStepTableTests: XCTestCase {
             "return (document.title).length",
             "return document.body.innerText.includes('Total')",
             "return 'a' === 'b'",
-            "return document.title != null"
+            "return document.title != null",
+            "const rows = [...document.querySelectorAll('.item')]; return rows.length"
         ]
         let handedOver = [
             "return document.cookie",
@@ -100,6 +101,12 @@ final class YourStepTableTests: XCTestCase {
             "const a = document; return a\u{FEFF}['title']",
             "document.title = 'x'",
             "return `a`",
+            "return document.querySelector('#card-number')?.['value']",
+            "const f = document.querySelector('#x'); return f?.['value']",
+            "const x = [...completeCheckout()]; return x",
+            "return {...localStorage}",
+            "return \u{652F}\u{4ED8}()",
+            "return f\u{000B}['value']",
             "return [1,2][0]",
             "return [document.title].map(String)",
             "return JSON.stringify({a: 1})",

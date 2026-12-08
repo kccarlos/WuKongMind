@@ -119,7 +119,7 @@ enum YourStep {
     /// (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`). Field
     /// values are never plain reads: on these pages they may hold a password, a card number or a code.
     private static func isPlainRead(_ code: String) -> Bool {
-        let text = commentsAndStrings.replace(in: code, with: " ")
+        let text = spread.replace(in: commentsAndStrings.replace(in: code, with: " "), with: " ")
         if unsafeSyntax.test(declaration.replace(in: text, with: "")) || computedAccess.test(text) { return false }
         let known = readNames.union(declaredNames.captures(in: text, group: 1))
         var params = Set<String>()
@@ -317,7 +317,9 @@ enum YourStep {
     private static let functionBefore = Pattern.exact(#"function\b[^(]*$"#)
     private static let arrow = Pattern.exact(#"^\s*=>"#)
 
-    // The plain-read allowlist. JavaScript's `\s` also counts U+FEFF, and a line comment ends at \r, U+2028 and U+2029.
+    // The plain-read allowlist. A line comment ends at \r, U+2028 and U+2029. Non-ASCII and control characters are refused
+    // (a name or a space the patterns cannot see), so ICU's `\s` and JavaScript's agree.
+    private static let spread = Pattern.exact(#"\.\.\."#)
     private static let readProps: Set<String> = Set(
         ("querySelector querySelectorAll getElementById closest textContent innerText getAttribute checked length map filter find some "
             + "every trim join slice includes toLowerCase title body href stringify parse from").split(separator: " ").map(String.init))
@@ -328,14 +330,14 @@ enum YourStep {
         #"(?:^|[^A-Za-z0-9_$])(click|press|tap|submit|confirm|choose|select|buy|pay|purchase|checkout|order|authori[sz]e|grant|allow)\w*\s*\("#)
     private static let commentsAndStrings = Pattern.exact(
         #"//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1"#)
-    private static let declaration = Pattern.exact(#"\b(const|let)[\s\uFEFF]+[\w$]+[\s\uFEFF]*="#)
-    private static let unsafeSyntax = Pattern.exact(#"[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])"#)
-    private static let computedAccess = Pattern.exact(#"[A-Za-z0-9_)\]][\s\uFEFF]*\[(?![0-9]+\])"#)
-    private static let propertyNames = Pattern.exact(#"(?<!\.)\.[\s\uFEFF]*([A-Za-z_$][A-Za-z0-9_$]*)"#)
-    private static let declaredNames = Pattern.exact(#"\b(?:const|let)[\s\uFEFF]+([\w$]+)"#)
-    private static let arrowParams = Pattern.exact(#"([\w$]+)[\s\uFEFF]*=>|\(([A-Za-z0-9_$\s\uFEFF,]*)\)[\s\uFEFF]*=>"#)
-    private static let arrowHead = Pattern.exact(#"[\w$]+[\s\uFEFF]*=>|\([A-Za-z0-9_$\s\uFEFF,]*\)[\s\uFEFF]*=>"#)
-    private static let nameUses = Pattern.exact(#"(?<![.A-Za-z0-9_$])([A-Za-z_$][A-Za-z0-9_$]*)(?=([\s\uFEFF]*\??\.)?)"#)
+    private static let declaration = Pattern.exact(#"\b(const|let)\s+[\w$]+\s*="#)
+    private static let unsafeSyntax = Pattern.exact(#"[`\\/]|\+\+|--|\.\.|[^\t\n\r\x20-\x7E]|(?<![=!<>])=(?![=>])"#)
+    private static let computedAccess = Pattern.exact(#"[A-Za-z0-9_)\]]\s*(?:\?\.\s*)?\[(?![0-9]+\])"#)
+    private static let propertyNames = Pattern.exact(#"(?<!\.)\.\s*([A-Za-z_$][A-Za-z0-9_$]*)"#)
+    private static let declaredNames = Pattern.exact(#"\b(?:const|let)\s+([\w$]+)"#)
+    private static let arrowParams = Pattern.exact(#"([\w$]+)\s*=>|\(([A-Za-z0-9_$\s,]*)\)\s*=>"#)
+    private static let arrowHead = Pattern.exact(#"[\w$]+\s*=>|\([A-Za-z0-9_$\s,]*\)\s*=>"#)
+    private static let nameUses = Pattern.exact(#"(?<![.A-Za-z0-9_$])([A-Za-z_$][A-Za-z0-9_$]*)(?=(\s*\??\.)?)"#)
 
     /// Page APIs that send data away from the page: forms, network calls, navigation and new requests.
     private static let sendAPIs: [Pattern] = [

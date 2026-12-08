@@ -497,11 +497,12 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
 // A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
 // read and every other name a known global or a const or let. Arrow parameters may only start a member chain
 // (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`).
-// Field values are never plain reads: on these pages they may hold a password, a card number or a code.
+// Field values are never plain reads: on these pages they may hold a password, a card number or a code. Non-ASCII and control characters are refused (a
+// name or space the patterns cannot see); `...` is blanked first so a spread cannot hide a name.
 function isPlainRead(code: string): boolean {
-  const text = code.replace(/\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ');
-  const unsafe = /[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
-  if (unsafe || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
+  const text = code.replace(/\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ').replace(/\.\.\./g, ' ');
+  const unsafe = /[`\\/]|\+\+|--|\.\.|[^\t\n\r\x20-\x7e]|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
+  if (unsafe || /[\w)\]]\s*(?:\?\.\s*)?\[(?!\d+\])/.test(text)) {
     return false;
   }
   const props = [...text.matchAll(/(?<!\.)\.\s*([A-Za-z_$][\w$]*)/g)].map(match => match[1] ?? '');
