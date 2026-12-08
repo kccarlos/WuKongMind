@@ -181,7 +181,7 @@ const READ_PROPS = new Set(
     ' '
   )
 );
-const READ_NAMES = 'document JSON Array String Number Boolean return if typeof const let true false null undefined'.split(' ');
+const READ_NAMES = new Set('document JSON Array String Number Boolean undefined'.split(' '));
 
 // Page APIs that send data away from the page: forms, network calls, navigation and new requests (images, links,
 // windows, markup, CSS, workers, imported code).
@@ -494,29 +494,124 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   return plainRead ? undefined : (pageStep ?? 'password');
 }
 
-// A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
-// read and every other name a known global or a const or let. Arrow parameters may only start a member chain
-// (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`).
+// A token accept list: the code is split into strings, comments, numbers, names and punctuators, and anything outside
+// the closed sets below is not a read. No assignment except `const|let NAME =` at the start or right after a `;`
+// (so a declaration after a newline without a `;` is handed over), no computed access but `[n]`, no templates,
+// escapes, regex literals, braces or `++`. Every property is a known read and every name a known global, a declared
+// name or an arrow parameter that starts a member chain and ends with its arrow (`r.textContent`; `[s].map(alert)`
+// is refused). Comments are only whitespace here: no rule reads a line break, so ASI cannot reorder what is checked.
 // Field values are never plain reads: on these pages they may hold a password, a card number or a code.
+const PLAIN_PUNCTUATORS = new Set('. ?. ( ) , ; => ! && || ?? ? : === !== == != < > <= >= + - * [ ] ...'.split(' '));
+const PLAIN_KEYWORDS = new Set('return if typeof true false null'.split(' '));
+const TOKEN =
+  /\s+|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n\r])*\1|\d+(?:\.\d+)?(?![\w$.])|[A-Za-z_$][\w$]*|>>>=|\.\.\.|\?\.(?!\d)|[!=]==|<<=|>>=|>>>|=>|[=!<>]=|&&|\|\||\?\?|\+\+|--|[-+*/%&|^]=|<<|>>|\*\*|[-+*%&|^~<>=!?:;,.()[\]{}]/y;
+
 function isPlainRead(code: string): boolean {
-  const text = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ');
-  const unsafe = /[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
-  if (unsafe || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
-    return false;
+  const tokens: string[] = [];
+  for (let at = 0; at < code.length; ) {
+    TOKEN.lastIndex = at;
+    const token = TOKEN.exec(code)?.[0];
+    if (token === undefined) {
+      return false;
+    }
+    at += token.length;
+    if (!/^(\s|\/[/*])/.test(token)) {
+      tokens.push(token);
+    }
   }
-  const props = [...text.matchAll(/(?<!\.)\.\s*([A-Za-z_$][\w$]*)/g)].map(match => match[1] ?? '');
-  const known = new Set([...READ_NAMES, ...[...text.matchAll(/\b(?:const|let)\s+([\w$]+)/g)].map(match => match[1] ?? '')]);
-  const params = new Set(
-    [...text.matchAll(/([\w$]+)\s*=>|\(([\w$\s,]*)\)\s*=>/g)].flatMap(match =>
-      (match[1] ?? match[2] ?? '').split(',').map(name => name.trim())
-    )
-  );
-  const body = text.replace(/[\w$]+\s*=>|\([\w$\s,]*\)\s*=>/g, '=>');
-  const names = [...body.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)(?=(\s*\??\.)?)/g)];
-  return (
-    props.every(prop => READ_PROPS.has(prop))
-    && names.every(match => known.has(match[1] ?? '') || (params.has(match[1] ?? '') && match[2] !== undefined))
-  );
+  const isId = (token?: string): token is string => token !== undefined && /^[A-Za-z_$]/.test(token);
+  const isName = (token?: string): token is string => isId(token) && !PLAIN_KEYWORDS.has(token) && token !== 'const' && token !== 'let';
+  // The parameters of each arrow, by the index of its `=>`, and where they are declared.
+  const arrows = new Map<number, string[]>();
+  const declaredAt = new Set<number>();
+  for (const [i, token] of tokens.entries()) {
+    if (token !== '=>') {
+      continue;
+    }
+    const names: string[] = [];
+    let j = i - 1;
+    const list = tokens[j] === ')';
+    for (j -= list ? 1 : 0; isName(tokens[j]) || (list && tokens[j] === ','); j -= list ? 1 : 0) {
+      if (tokens[j] !== ',') {
+        names.push(tokens[j] as string);
+        declaredAt.add(j);
+      }
+      if (!list) {
+        break;
+      }
+    }
+    if (list ? tokens[j] !== '(' : names.length === 0) {
+      return false;
+    }
+    arrows.set(i, names);
+  }
+  const declared = new Set<string>();
+  const scopes: { names: string[]; depth: number }[] = [];
+  const endScopes = (depth: number): void => {
+    while ((scopes.at(-1)?.depth ?? -1) >= depth) {
+      scopes.pop();
+    }
+  };
+  let depth = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i] as string;
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (/^["'\d]/.test(token) || declaredAt.has(i)) {
+      continue;
+    }
+    if (!isId(token)) {
+      if (!PLAIN_PUNCTUATORS.has(token)) {
+        return false;
+      }
+      if (token === '.' || token === '?.') {
+        if (!READ_PROPS.has(next ?? '')) {
+          return false;
+        }
+        i++;
+      } else if (token === '[') {
+        // After a value it is member access, only `[n]`; elsewhere an array literal.
+        const member =
+          prev !== undefined && (/^["'\d]/.test(prev) || prev === ')' || prev === ']' || (isId(prev) && !PLAIN_KEYWORDS.has(prev)));
+        if (member && !(/^\d+$/.test(next ?? '') && tokens[i + 2] === ']')) {
+          return false;
+        }
+        depth++;
+      } else if (token === '(') {
+        depth++;
+      } else if (token === ')' || token === ']') {
+        depth--;
+        endScopes(depth + 1);
+      } else if (token === ',' || token === ';') {
+        endScopes(depth);
+      } else if (token === '=>') {
+        scopes.push({ names: arrows.get(i) ?? [], depth });
+      } else if (token === '...' && !isName(next)) {
+        return false;
+      }
+      continue;
+    }
+    if (token === 'const' || token === 'let') {
+      if (depth !== 0 || (i > 0 && prev !== ';') || !isName(next) || tokens[i + 2] !== '=') {
+        return false;
+      }
+      declared.add(next);
+      i += 2;
+      continue;
+    }
+    const chain = next === '.' || next === '?.';
+    if (
+      !(
+        PLAIN_KEYWORDS.has(token)
+        || READ_NAMES.has(token)
+        || declared.has(token)
+        || (chain && scopes.some(scope => scope.names.includes(token)))
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function codeWrites(code: string): boolean {

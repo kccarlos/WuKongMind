@@ -33,7 +33,9 @@ interface YourStepCase {
   kind: string | null;
   action?: string;
 }
-const cases: { ordinary: YourStepCase[]; onPage: YourStepCase[] } = fixture;
+// pendingSwiftPort: rows the extension passes that the Swift port does not yet (its task moves them into onPage).
+const cases: { ordinary: YourStepCase[]; onPage: YourStepCase[]; pendingSwiftPort: YourStepCase[] } = fixture;
+const onPageRows = [...cases.onPage, ...cases.pendingSwiftPort];
 
 const PAGE = { pageUrl: 'https://shop.example.com/cart' };
 
@@ -70,13 +72,13 @@ function limits(agentMode: AgentMode): TaskLimitsSnapshot {
 }
 
 describe('Your step from the page the call acts on', () => {
-  const steps = cases.onPage.filter(c => c.kind).map(c => [c.label, c.tool, c.args, c.context, c.kind] as const);
+  const steps = onPageRows.filter(c => c.kind).map(c => [c.label, c.tool, c.args, c.context, c.kind] as const);
   it.each(steps)('%s', (_label, tool, args, context, step) => {
     expect(yourStepOf(tool, args, context)).toBe(step);
     expect(classifyToolAction(tool, args, context)).toBe('yourStep');
   });
 
-  const others = cases.onPage.filter(c => !c.kind).map(c => [c.label, c.tool, c.args, c.context, c.action] as const);
+  const others = onPageRows.filter(c => !c.kind).map(c => [c.label, c.tool, c.args, c.context, c.action] as const);
   it.each(others)('%s', (_label, tool, args, context, expected) => {
     expect(yourStepOf(tool, args, context)).toBeUndefined();
     expect(classifyToolAction(tool, args, context)).toBe(expected);
