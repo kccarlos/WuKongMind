@@ -1416,6 +1416,7 @@ final class AppModel: ObservableObject {
         withAnimation(TabOverviewTransitionMetrics.animation(reduceMotion: resolvedReduceMotion)) {
             router.isTabOverviewPresented = false
         }
+        PerfProbe.mark("tab.switch")
     }
 
     @discardableResult
