@@ -55,3 +55,25 @@ pnpm bench:perf:compare ../docs/wukongmind/bench/baseline-perf.json /tmp/perf.js
 
 Refresh it with `pnpm bench:perf -- --out ../docs/wukongmind/bench/baseline-perf.json` when a change is meant to move
 the numbers (for example the wake and page-thread fixes), and commit it with that change.
+
+## iOS browsing perf baselines
+
+`BrowsingPerfUITests` writes the same `wukongmind-perf/1` JSON for the iOS app: cold launch, link open, tab switch,
+keystroke and scroll hitches (medians of 3).
+
+- [baseline-ios-perf-sim.json](baseline-ios-perf-sim.json): iPhone 18 Pro simulator (iOS 27.2), the day-to-day
+  regression baseline, captured December 2026.
+- [baseline-ios-perf-iphone13.json](baseline-ios-perf-iphone13.json): the felt numbers on the iPhone 13 in the
+  optimized build of [DEVELOPMENT.md](../../DEVELOPMENT.md#performance-measurements). Device numbers are not
+  comparable with the simulator's.
+
+Compare a fresh simulator run with the baseline (one command; runs local `xcodebuild`, takes about 4 minutes, exits
+non-zero on regression):
+
+```sh
+scripts/ios-perf.sh --compare docs/wukongmind/bench/baseline-ios-perf-sim.json   # add --out result.json to keep the run
+```
+
+Refresh the simulator baseline with `scripts/ios-perf.sh --out docs/wukongmind/bench/baseline-ios-perf-sim.json`. Refresh
+the iPhone 13 one with `scripts/device-check.sh test -only-testing:WukongMindUITests/BrowsingPerfUITests/testBrowsingPerfJSON`
+(optimized build as in DEVELOPMENT.md) and copy the `BROWSING-PERF-JSON |` line from `<out>/test.log` to the file.
