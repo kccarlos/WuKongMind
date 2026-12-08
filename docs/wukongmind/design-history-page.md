@@ -25,13 +25,13 @@ Built from the storage, not from the old segment list: every `AppSnapshot` field
 | Saved answer (Agent, old Research) | `AgentRun` in `state.json` (`agentRuns`); newest 50 (`AppModel.agentRunLimit`) | **History**, AI | AI row, "Answer" |
 | Failed or cancelled work | `WorkRecord` in `state.json` (`activities`); newest 100, of which completed ones are not listed | **History**, AI | AI row, "Failed", error in the caption |
 | Page visits | not stored today; `history.sqlite` `page` and `visit` (PH2 and PH4) | **History**, pages | Page row, "Page" |
-| Browser-agent conversation in the drawer | `TabConversations/<conversationID>.json` (`TabStateStore`), one per tab; removed when the tab closes (`handleTabClosed`) or the conversation is reset (`handleTabConversationReset`); voice turns live inside it | **Tab state, not history.** It is gone with the tab. Its result is already a row: at the end of a turn the Agent saves an `AgentRun` with `loop == .agent` (the saved answer above) | none |
+| Browser-agent conversation in the drawer | `TabConversations/<conversationID>.json` (`TabStateStore`), one per tab; removed when the tab closes (`handleTabClosed`) or the conversation is reset (`handleTabConversationReset`); voice turns live inside it | **Tab state, not history.** It is gone with the tab. Its answer is already a row when it is saved: `saveAgentAnswer` (`AppModel.swift` 2343) writes an `AgentRun` with `loop == .agent` only if the answer has a cited source or is long enough (`shouldSaveAnswer`, `savedAnswerMinimumLength`); a short unsourced answer is not history | none |
 | Opened topics without a summary | `TopicSession`, newest 60 (`visitLimit`) | A cache for Continue reading and Spotlight | none; page visits cover "what I opened" |
 | Agent-read fetched pages | `rawPages` of a session, dropped after 24 h (`agentPagesLifetime`) | A cache | none |
-| Home's Sites | `SiteVisitStore`, `UserDefaults wk.siteVisits`, 200 rows | A shortcut list, not history; it also feeds the site filter's "Your sites" (section 4) | none |
+| Home's Sites | `SiteVisitStore`, `UserDefaults wk.siteVisits`, 200 rows | A shortcut list, not history; it also feeds the site filter's "Your sites" (section 3) | none |
 | Following | `WatchedTopic` in `state.json` | **Live feature** (unfollow, Check now) | an entry at the top of the page, not rows |
 | Running work | `WorkRecord` queued or running | **Live feature** | the Running card at the top, not rows |
-| Agent audit log | `AuditLog/` folder | A safety log for Settings › Agent | none |
+| Agent audit log, task records | `AuditLog/`, `Tasks/` (`TaskRecordStore`: tool logs and results of agent work) | Logs and working files, not history | none |
 | Closed-tab undo, tab snapshots | `TabSnapshots/`, `browserTabs` | Tab state | none |
 | Scripts and site tools | `Scripts/`, `SiteTools/` | Settings, not history | none |
 | Downloads (B5, later) | not built | History when built | a third source (section 4): one more `kind` in the AI index table and a "Downloads" chip; no schema change |
@@ -79,27 +79,27 @@ CREATE TABLE item (
   body     TEXT NOT NULL DEFAULT '',  -- searchable: first 4,000 characters of the summary or answer; the error of a failed record
   ref      TEXT NOT NULL DEFAULT '',  -- what a tap opens: topic key, run uuid, or the page URL of a failed record
   kept     INTEGER NOT NULL DEFAULT 0,
-  archived INTEGER NOT NULL DEFAULT 0 -- 1: the full content is in an archive file (section 5), not in state.json
+  archived INTEGER NOT NULL DEFAULT 0 -- 1: no live record backs this row (summary and answer: the content is in an archive file, section 5; failed: the row is the item)
 );
 CREATE INDEX item_at      ON item(at DESC, id DESC);
 CREATE INDEX item_host_at ON item(host, at DESC, id DESC);
 CREATE VIRTUAL TABLE item_fts USING fts5(title, body, host, content='item', content_rowid='id', tokenize='trigram');
 ```
-Changes to PH2's schema (it is not built yet, so they cost nothing now): **`visit` gets a `host TEXT NOT NULL` column and the index `visit_host_at(host, at DESC, id DESC)`**, because "pages of host X by time" cannot use `visit_at` alone (`visit` has no host); and **both FTS tables use the `trigram` tokenizer** instead of `unicode61` (section 4, search). PH4 writes the host.
+Change to PH2's schema (not built yet, so it costs nothing now): **`visit` gets a `host TEXT NOT NULL` column and the index `visit_host_at(host, at DESC, id DESC)`**, because "pages of host X by time" cannot use `visit_at` alone (`visit` has no host); and PH4 writes the host. `page_fts` stays as T15 approved it (`unicode61`, prefix), because PH5's address-bar suggestions use its prefix match; only `item_fts` is trigram (section 4, search).
 
 The index is **derived**: the sources of truth stay `sessions`, `agentRuns`, `activities` (and the archive files of section 5). A row is a projection (key, date, host, title, an excerpt) and can always be rebuilt.
 
 ### One write funnel
-One actor method, `HistoryIndex.apply(_ changes:)`, is the only writer of `item`. `AppModel` calls it from **one place: the existing debounced `save()`**, which diffs the live records against an in-memory fingerprint dictionary (key to date, Kept flag, status; at most about 190 live records) and sends only upserts and deletes, off the main thread. That one diff covers every way a record changes, so no mutation site needs its own call:
+One actor method, `HistoryIndex.apply(_ changes:)`, is the only writer of `item`. `AppModel` calls it from **one place: the existing debounced `save()`**, (not debounced: it runs at every data change, about 40 call sites, and only the file write is coalesced; `saveSettings()` touches settings, no records, and sends nothing). `save()` builds value fingerprints of the live records (key, date, Kept flag, status; at most about 190, well under 0.1 ms) and enqueues them; the actor compares them with the stored rows where `archived = 0` and applies only the upserts and deletes, off the main thread. The diff touches **only `archived = 0` rows**, so an evicted item is never deleted by it. That one diff covers every way a record changes, so no mutation site needs its own call:
 
 | Event | How the index follows |
 |---|---|
 | Create, update (a summary written, a chat turn, an answer, a follow-up) | the next `save()` diff upserts the row |
-| Delete (swipe, Clear, retention, forum removal, `clearAllSavedData`) | the record is gone from memory, so the diff deletes the row; for archived items the shared delete planner also calls `HistoryArchive.delete` (section 5); `forgetSite` (PH6) and `clearAllSavedData` also run `DELETE FROM item WHERE host = ?` or `deleteAll` and empty the archive folder |
-| Cap eviction (`pruneSessions`, the run cap) | the item is written to the archive first (section 5); its row stays and gets `archived = 1` |
-| Cloud-sync apply (`AppModel+CloudSync.swift:111` replaces sessions, runs and watched topics) | it changes memory and saves, so the diff follows; no sync code changes |
-| Existing installs (no index yet) | **No launch work.** The fingerprint dictionary starts empty, so the first `save()` after launch upserts every live record in one transaction (about 190 rows, a few ms). Opening History before any save runs the same call once and waits for it. Nothing is read or written at launch |
-| `history.sqlite` corruption (PH2 moves the file aside and starts empty) | live records come back with the same first-save upsert; archived items are rebuilt by one background pass over the archive folder (each file carries its row fields); until it ends they are missing from the list, never wrong |
+| Delete (swipe, Clear, retention, forum removal, `clearAllSavedData`) | the record is gone from memory, so the diff deletes its `archived = 0` row; for archived items the shared delete planner also calls `HistoryArchive.delete` (section 5); `forgetSite` (PH6) and `clearAllSavedData` also run `DELETE FROM item WHERE host = ?` or `deleteAll` and empty the archive folder |
+| Cap eviction (`pruneSessions`, the run cap) | the item is written to the archive first (section 5); its row stays and gets `archived = 1` (a failed record just leaves `activities` past `prefix(100)`: same flag, no file); the diff then ignores it |
+| Cloud-sync apply (`replaceSyncedData` replaces sessions, runs and watched topics, then saves) | the diff follows; no sync code changes. If an archived item comes back live (sync, or a fresh summary of the same topic), the live record wins: its archive file is deleted and the row goes to `archived = 0` |
+| Existing installs (no index yet) | **No launch work of its own.** The first diff after launch compares the live records with the stored `archived = 0` rows and fixes the difference (also repairs a kill between `save()` and the index write); about 190 rows, one transaction, off the main thread, and only if something differs. Opening History before any diff has run runs it once and waits. If launch itself calls `save()`, the cost on the launch path is the enqueue, which the launch gate of section 9 measures |
+| `history.sqlite` corruption (PH2 moves the file aside and starts empty) | live records come back with the first diff; archived items are rebuilt by one background pass over the archive folder (each file carries its row fields); until it ends they are missing from the list, never wrong |
 
 ### Reads: keyset, one cursor, three sources
 The cursor is **(at, src, id)**: `src` is 0 for a visit and 1 for an item (ids of two tables collide, so `src` breaks ties). A page of 50 is a `UNION ALL` of the newest 50 of each source after the cursor, ordered by (at, src, id) descending, limit 50; each branch is a single index range scan, so page 40 costs the same as page 1.
@@ -114,9 +114,9 @@ The cursor is **(at, src, id)**: `src` is 0 for a visit and 1 for an item (ids o
 Day headers are made by the view from the loaded rows (a pure function, never in `body`).
 
 ### Search is answered by storage
-- Typed text goes to FTS: each word is escaped and quoted, so input cannot be read as FTS syntax. `page_fts` and `item_fts` are queried, joined back to their rows, with the same type and site filters, in 200 ms debounced, cancelled-and-restarted tasks off the main actor. Results are **newest first with the same (at, src, id) cursor and the same 50-at-a-time paging**. T15 ranked by FTS rank; a day-grouped list needs time order, and keyset paging over rank is not stable. In search a page appears once (its `last_at`), not once per visit.
-- **This replaces the substring match of today.** Both FTS tables use `trigram`: a word matches anywhere inside, case-insensitive, and unspaced text (Chinese titles and summaries, now indexed) matches for 3 or more characters. T15 shipped `unicode61` with trigram as a later migration; PH2 is unbuilt, so it starts on trigram. Diacritic folding needs a recent SQLite (PH2 checks `sqlite_version()` and says so in its report).
-- **One or two characters** search AI titles by a scan of `item.title` (thousands of rows, a few ms) and page hosts by prefix; page titles need 3 characters. A one-character Chinese query is a title scan only.
+- Typed text goes to FTS: each word is escaped and quoted, so input cannot be read as FTS syntax. `page_fts` and `item_fts` are queried, joined back to their rows, with the same type and site filters, in 200 ms debounced, cancelled-and-restarted tasks off the main actor. Matched words are bold in the row title. Results are **newest first with the same (at, src, id) cursor and the same 50-at-a-time paging**. T15 ranked by FTS rank; a day-grouped list needs time order, and keyset paging over rank is not stable. In search a page appears once (its `last_at`), not once per visit.
+- **This replaces the substring match of today, differently for the two sources.** `item_fts` (AI items) uses `trigram`: a word matches anywhere inside, case-insensitive, and unspaced Chinese text in summaries and answers matches for 3 or more characters. `page_fts` stays word-prefix (`unicode61`), as PH5's suggestions need; a Chinese page title matches from the start of its run (T15 open question 4; a later migration to trigram would also change PH5). Diacritic folding in trigram needs a recent SQLite (HP2 checks `sqlite_version()`).
+- **One or two characters** search AI titles by a scan of `item.title` (thousands of rows, a few ms); pages match the same way FTS prefix does for two characters, and a one-character query searches AI titles only.
 - The excerpt is capped at 4,000 characters per item, so the index stays small; chat turns are not searched in v1 (the old search did not either).
 
 ## 5. Caps under Forever: archive, do not delete
@@ -124,7 +124,7 @@ Day headers are made by the view from the loaded rows (a pure function, never in
 Today the caps delete: 40 summaries (`pruneSessions`), 50 runs (`agentRunLimit`), 100 work records. They exist because the content is in `state.json` (not on disk elsewhere until the `Threads/` move of [design-performance-2.md](design-performance-2.md) lands). Under Forever that would drop history the person never asked to drop, and the list would stop growing at about 190 AI items.
 
 **Decision: the caps keep bounding `state.json` and memory, but eviction archives instead of deleting.**
-- **Where evicted content lives:** one file per item in `HistoryArchive/<key>.json` next to `state.json` (not in it): for a summary the title, URL, summary and chat (not `rawPages` or `source`); for an answer the goal, answer, follow-ups and sources. Written once, at eviction, by the same prune that evicts; the record leaves memory only after the file is written (if the write fails it stays and retries at the next prune). The index row stays with `archived = 1`.
+- **Where evicted content lives:** one file per item in `HistoryArchive/<hash of key>.json` (keys contain slashes) next to `state.json` (not in it): for a summary the title, URL, summary and chat (not `rawPages` or `source`); for an answer the goal, answer, follow-ups and sources. Written once, at eviction, by the same prune that evicts; the record leaves memory only after the file is written (if the write fails it stays and retries at the next prune). The index row stays with `archived = 1`.
 - **What a tap opens:** one read-only reader, the body of `SavedAnswerView` fed from the file, with **Open page** (a tab), **Keep** and **Delete**. An archived summary does not open in the drawer and cannot "Check for new replies"; Open page then Summarize again makes a fresh live one. A failed row needs no file: its index row is the item (title, error, page URL).
 - **What sync sees:** exactly what it sees today. Eviction still calls `cloudSync.notePruned` (another device keeps its copy; nothing tells it to delete), the archive is per device and never synced, like page visits.
 - **Every delete path reaches it:** the shared delete planner (section 7) deletes by index query, so archived items are found without being in memory; swipe, Clear, retention, `forgetSite` and `clearAllSavedData` all remove the file and the row.
@@ -138,7 +138,7 @@ One setting rules the whole timeline.
 - **Where:** Settings › Data &amp; privacy › **Keep history**: **Forever** (default), **7 days**, **30 days**, **90 days** (the extension's four values). Frame 3.
 - **Per device.** `UserDefaults wk.historyRetentionDays` (0 = Forever), never in `state.json`, never synced.
 - **Forever does no work.** No pass at launch, none after a job, no timer. The two 24-hour passes at load and the sync-side 24-hour chat rule are deleted (section 11, HP1).
-- **With a limit:** one pass at launch and once right after a confirmed change, **off the main thread, in 1,000-row chunks**: `delete(from: .distantPast, to: now − limit)` for visits (PH3) and the item planner for AI items. No daily timer.
+- **With a limit:** one pass the first time the store is opened after launch (its first write or History open, never at launch itself) and at most once a day, plus once right after a confirmed change, **off the main thread, in 1,000-row chunks**, as T15 §8 does: `delete(from: .distantPast, to: now − limit)` for visits (PH3) and the item planner for AI items. No daily timer.
 - **What it deletes:** page visits and AI items (summary with its chat, answer, failed record, archive files) older than the limit by their date. **What it never deletes:** a Kept item; the open topic; a topic with queued or running work; a watched topic; anything running (the existing `SessionRetention` protections, reused). It prunes, not deletes, for sync (`notePruned`), as today.
 - **Choosing a shorter limit asks first, with a count** (frame 3): "Delete 2,310 items now?" / "This deletes 2,296 page visits and 14 AI items older than 30 days. Kept items stay. It can't be undone." with **Delete now** and **Cancel**. Cancel leaves the setting. Count 0: no alert. Count failed: the count-free text. Forever or a longer limit deletes nothing and asks nothing. The count is the planner of section 7, run on the tap, never at launch.
 - **Un-keeping an item older than the limit** shows a note until History closes: "No longer kept. It is older than 30 days, so cleanup will remove it." Nothing is deleted at that moment.
@@ -164,7 +164,7 @@ One setting rules the whole timeline.
 
 | Where | Cost | Gate |
 |---|---|---|
-| Launch | Forever: two 24 h passes **deleted**. With a limit: one chunked background pass. Index writes, the first-save upsert and any backfill run in the actor, never at launch, never on the main thread. | Cold-launch median and p95, 10 runs, before and after, on a seeded state with 40 summaries, 50 runs, 100 records and a generated 100k-page history; not slower at Forever, within noise with a limit |
+| Launch | Forever: two 24 h passes **deleted**. With a limit: one chunked background pass on the store's first open, not at launch. Index writes, the first-save upsert and any backfill run in the actor, never at launch, never on the main thread. | Cold-launch median and p95, 10 runs, before and after, on a seeded state with 40 summaries, 50 runs, 100 records and a generated 100k-page history; not slower at Forever, within noise with a limit |
 | Drawer open | None: History is not part of the drawer. | `DrawerPerformanceTests` and `LongThreadDrawerPerfUITests` numbers unchanged |
 | History open, first 50 rows | One `UNION ALL` read, off the main thread | first frame with rows under 100 ms on the iPhone at 100k visits and 5k items |
 | Page 40 of the timeline | Same query, keyset | within noise of page 1, under 30 ms |
@@ -200,34 +200,35 @@ Ripple (handled by the tasks below):
 
 ## 11. Build tasks (150 to 300 lines each) and what changes in the other tasks
 
-This doc's tasks are **HP1 to HP7**. The old doc's H1 to H7 map as: H1 is HP1, H2 is HP2, H3 is split into HP3 and HP4, H4 is HP6, H5 is HP5, H6 is HP7, H7 is folded into HP3 and HP4 (page rows are now part of the list, not a later add-on). Each carries the launch and History-open gates of section 9 (a task that cannot touch launch says so).
+This doc's tasks are **HP1 to HP7** (HP2b is the archive half of HP2). The old doc's H1 to H7 map as: H1 is HP1; H2 (Keep history row) and H4 (Clear) are HP6; H3 (the list) is HP4; H5 is HP5; H6 is HP7; H7 (page rows) is folded into HP3 and HP4. HP2, HP2b and HP3 are new. Each carries the launch and History-open gates of section 9 (a task that cannot touch launch says so).
 
 | # | Task | Size | Depends on |
 |---|---|---|---|
 | HP1 | **Retention core.** `HistoryRetention` setting (UserDefaults, four options); delete the two 24 h passes and the 24 h chat rule in `CloudSyncEngine.units(session:)` with its test; the planner shell with the `SessionRetention` protections. Tests with a fake clock: protections, boundaries, Forever does nothing. | about 180 + tests | none |
-| HP2 | **AI index and archive.** `item` table, trigram FTS, `HistoryIndex.apply` and the diff in `save()`, the first-save backfill, `HistoryArchive` (write at eviction in `pruneSessions` and the run cap, read, delete), the rebuild pass. Tests: create, update, delete and eviction keep the index equal to memory plus archive; sync apply; a deleted-archive item; corruption rebuild. | about 300 + tests | PH2 |
+| HP2 | **AI index.** `item` table, trigram `item_fts`, `HistoryIndex.apply`, the fingerprint diff in `save()`, the `archived = 0` compare, `archived = 1` for failed records leaving `activities`. Tests: create, update, delete and sync apply keep the index equal to memory; a kill between save and index repairs; corruption rebuild of live rows. | about 250 + tests | PH2 |
+| HP2b | **Archive.** `HistoryArchive` (write at eviction in `pruneSessions` and the run cap, read, delete, return-to-live), the rebuild pass over the folder. Dropped entirely if open question 1 goes the other way. | about 200 + tests | HP2 |
 | HP3 | **Timeline reads.** `HistoryStore.timeline(type:host:after:limit:)` and `search(...)` (the `UNION ALL`, the cursor, the type and site filters, short-query fallback), `sites(prefix:)`. Tests on a seeded store: page stability across inserts, cursor ties, each filter row of section 4, search finds Chinese text, escaping. | about 250 + tests | HP2, PH2, PH4 |
 | HP4 | **The list.** The view rewrite: search, type control, site chip and sheet, Running and Following rules, paging near the end, day groups (`HistoryDayGroups`), rows for pages and AI, swipe and long-press, un-keep note, the deletions of section 10, tests and UI tests rewritten. | about 300 net | HP3 |
-| HP5 | **Keep on answers and the archived reader.** `AgentRun.kept`, the cap exemption, `.run` sync round trip; the read-only reader for archived items. | about 200 | HP2 |
+| HP5 | **Keep on answers and the archived reader.** `AgentRun.kept`, the cap exemption, `.run` sync round trip; the read-only reader for archived items. | about 200 | HP2b |
 | HP6 | **Keep history row, Clear and the confirm alerts.** Settings row, the retention pass (chunked, off main), `HistoryClearPlan` shared by Clear and the retention count, the alerts and their count-free fallback. Tests: count equals deletion on a seeded store, Kept and protected records survive, Following untouched. | about 250 + tests | HP1, HP3, PH3 |
 | HP7 | **Docs and cleanup.** `DEVELOPMENT.md`, `ARCHITECTURE.md`, `design-unified.md`, String Catalog keys, the debug launch argument. | about 80 | HP4 |
 
-Order: HP1 now (no dependency); HP2 once PH2 has landed; HP3 after PH4; HP4, HP5, HP6 after HP3; HP7 last.
+Order: HP1 now (no dependency); HP2 once PH2 has landed, then HP2b; HP3 after PH4; HP4, HP5, HP6 after HP3; HP7 last.
 
 **Changes to the page-history tasks (PH = factory H1 to H6, mapped from their titles in the factory; confirm against the task briefs):**
-- **PH1 (seeded 100k fixture):** the generator also writes `item` rows (5,000 AI items with excerpts) and sets `visit.host`.
-- **PH2 (HistoryStore actor):** add `visit.host` and the index `visit_host_at`; create both FTS tables on `trigram`. HP2 owns the `item` table and `item_fts` (PH2 only reserves the next `user_version`); `timeline` and `search` are HP3's, PH2 keeps its pages-only `visits(after:)`.
+- **PH1 (seeded 100k fixture):** the generator also sets `visit.host`; HP2 adds a generator for 5,000 `item` rows.
+- **PH2 (HistoryStore actor):** add `visit.host` and the index `visit_host_at`; its FTS stays as approved. HP2 owns the `item` table and `item_fts` (PH2 only reserves the next `user_version`); `timeline` and `search` are HP3's, PH2 keeps its pages-only `visits(after:)`.
 - **PH3 (deletes):** add `delete(visitID:)` (one visit, recomputing the page row) for the row swipe, and `count(from:to:)` for Clear and the retention count.
 - **PH4 (record visits):** write `visit.host` with the same `HistoryHost.of` as PH6.
-- **PH5 (page-history rows in suggestions):** unchanged.
+- **PH5 (page-history rows in suggestions):** unchanged, because `page_fts` is unchanged.
 - **PH6 (forget site and clear):** `forgetSite` also deletes the host's AI items and archive files; `clearAllSavedData` also empties `item` and the archive folder. T15's own "task 6: history page" is replaced by HP3 and HP4.
 
 ## 12. Open questions (with a recommended answer)
 
 1. **Caps under Forever: archive evicted items to files (recommended) or keep deleting beyond 40 summaries and 50 answers?** Archive keeps the owner's "Forever" true and leaves `state.json` bounded; the cost is a file per evicted item and a read-only reader for archived summaries. If the owner prefers the smaller version: keep the caps as deletes, the index covers only what exists (about 190 AI items), and HP2's archive part and HP5's reader are dropped.
-2. **Trigram for both FTS tables, one- and two-character queries by scan.** Recommended: yes (unspaced Chinese matters now that summaries are indexed). Cost: a larger index and no diacritic folding on old SQLite.
+2. **Trigram for `item_fts` only; `page_fts` stays word-prefix.** Recommended: yes (unspaced Chinese matters for summaries; PH5 needs the prefix match). Revisit page search if Chinese titles match poorly.
 3. **Search shows a page once, not once per visit; the timeline shows one row per visit.** Recommended: yes (matches Chrome and keeps results short).
-4. **Run the age pass only at launch (and after confirming a change)?** Recommended: yes; iOS has no reliable daily timer.
+4. **Run the age pass at the store's first open after launch, at most daily (and after confirming a change)?** Recommended: yes; iOS has no reliable daily timer and the store is never opened at launch.
 5. **Keep on answers and the cap.** Recommended: `AgentRun.kept` now (HP5), exempt from age and from the 50-run cap, no ceiling.
 6. **Clear All never deletes Kept items.** Recommended: yes, as the extension; the menu's footnote says so.
 7. **Limits delete the whole item (summary with chat), not only the chat.** Recommended: yes, one rule the person can predict.
