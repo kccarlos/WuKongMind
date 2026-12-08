@@ -1575,17 +1575,19 @@ extension AgentBridge {
       return true;
     };
 
+    \(AgentBridge.sensitiveFieldScript)
+
     const describeControl = (el) => {
       const tag = el.tagName.toLowerCase();
       const sel = stableSelector(el);
       const role = el.getAttribute("role");
       const type = (el.getAttribute("type") || "").toLowerCase();
+      const sensitive = isSensitiveField(el);
       const label = collapse(
         el.getAttribute("aria-label")
           || (el.labels && el.labels.length ? Array.from(el.labels).map((l) => l.textContent).join(" ") : "")
           || el.getAttribute("placeholder")
-          || el.innerText
-          || el.textContent
+          || (sensitive ? "" : el.innerText || el.textContent)
           || "",
         120
       );
@@ -1597,11 +1599,8 @@ extension AgentBridge {
       if (el.required) flags.push("required");
 
       if (tag === "input" || tag === "textarea" || tag === "select") {
-        if (type === "password") {
-          const masked = el.value ? "[masked]" : "";
-          if (masked) flags.push(`value=${masked}`);
-        } else if (typeof el.value === "string" && el.value.length > 0) {
-          flags.push(`value="${collapse(el.value, 80)}"`);
+        if (typeof el.value === "string" && el.value.length > 0) {
+          flags.push(sensitive ? "value=[masked]" : `value="${collapse(el.value, 80)}"`);
         }
       }
       const meta = flags.length ? ` (${flags.join(", ")})` : "";
@@ -1636,7 +1635,7 @@ extension AgentBridge {
         || tag === "SELECT"
         || tag === "SUMMARY"
         || INTERACTIVE_ROLES.has(role)
-        || el.getAttribute("contenteditable") === "true"
+        || (el.getAttribute("contenteditable") !== null && el.getAttribute("contenteditable") !== "false")
       ) {
         emit(depth, describeControl(el));
         return;
