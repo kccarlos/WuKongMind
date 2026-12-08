@@ -11,6 +11,11 @@ import XCTest
 /// `AIService.makeToolRequest`, compared with its golden in `Fixtures/AgentPromptPrefix`, and
 /// request N is checked against request N+1: the cache reads request N's prefix only while it
 /// is still a prefix of request N+1 (ignoring the moving `cache_control` breakpoint).
+///
+/// Finding: system and tools never change, and requests 1-6 are exact prefixes. From request 7 on
+/// every turn rewrites an older tool result (the pruner's marker replaces it), so the cached
+/// prefix ends at that message. History is stored whole; only the request carries the markers,
+/// and the Anthropic encoding merges same-role turns and moves `cache_control` to the newest block.
 @MainActor
 final class AgentPromptPrefixTests: XCTestCase {
     private static let configuration = ProviderConfiguration(
