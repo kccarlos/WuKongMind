@@ -79,6 +79,15 @@ final class ToolResultScrubPropertyTests: XCTestCase {
         XCTAssertEqual(scrub("a https://a.example/s?country_code=US&token=tok3nValue"), "a https://a.example/s?country_code=US&token=[REDACTED]")
     }
 
+    func testCookieWithURLSpecialCharactersInARewrittenURL() {
+        let cookies = [KnownCookie(name: "_sess", value: "Zm9v/YmFyYmF6=="), KnownCookie(name: "sessionid", value: "user42:1ab2C:sig9XYZ")]
+        for url in ["https://a.example/x?v=Zm9v/YmFyYmF6==&token=1", "https://a.example/cb?next=user42:1ab2C:sig9XYZ&code=1"] {
+            let once = UntrustedWebContent.scrubToolText(url, secrets: [], cookies: cookies)
+            for value in ["Zm9v", "YmFyYmF6", "user42", "sig9XYZ", "%2F", "%3A"] { XCTAssertFalse(once.contains(value), once) }
+            XCTAssertEqual(UntrustedWebContent.scrubToolText(once, secrets: [], cookies: cookies), once)
+        }
+    }
+
     func testBypassAttempts() {
         let attempts = [
             "https://a.example/cb?%74oken=tok3nValue", "https://a.example/cb?TOKEN=tok3nValue", "HTTPS://a.example/cb?Token=tok3nValue",

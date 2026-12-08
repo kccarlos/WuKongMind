@@ -241,7 +241,8 @@ extension ToolRegistry {
     ) async throws -> ToolExecutionOutput {
         let defaultSummary = countLabel(postCount, singular: "post", plural: "posts")
         if !hasPage && !hasQuery {
-            let compact = RawTopicFormat.postBlocks(rawSource).joined(separator: RawTopicFormat.blockSeparator)
+            let rawCompact = RawTopicFormat.postBlocks(rawSource).joined(separator: RawTopicFormat.blockSeparator)
+            let compact = UntrustedWebContent.scrubToolText(rawCompact, secrets: callContext.redactedSecrets, cookies: [])
             let limit = max(1, callContext.truncationLimit)
             if compact.count > limit {
                 let boundedLimit = max(1, min(readLimit, limit))
@@ -249,7 +250,7 @@ extension ToolRegistry {
                 if let workspace = callContext.workspace, let taskID = callContext.taskID,
                    let saved = try? await saveOutput(
                        compact, to: resultPath(taskID: taskID, step: callContext.step, toolName: ForumToolName.readTopic),
-                       workspace: workspace, secrets: callContext.redactedSecrets, previewLength: 0
+                       workspace: workspace, previewLength: 0
                    ) {
                     try Task.checkCancellation()
                     let notice = "Full thread: \(grouped(postCount)) \(postCount == 1 ? "post" : "posts"), \(grouped(compact.count)) characters, saved to \(saved.path)"

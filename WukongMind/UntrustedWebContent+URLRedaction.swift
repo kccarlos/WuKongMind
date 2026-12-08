@@ -185,7 +185,10 @@ extension UntrustedWebContent {
     /// then known cookie values. Idempotent: each marker it writes is left alone on a second pass.
     static func scrubToolText(_ text: String, secrets: [String], cookies: [KnownCookie]) -> String {
         guard !text.isEmpty else { return text }
-        return redactCookieValues(in: redactEmbeddedURLs(in: redactSecrets(in: text, secrets: secrets), secrets: secrets), cookies: cookies)
+        // Cookies first too: the URL pass percent-encodes query values of a rewritten URL, which would hide a cookie
+        // value holding / = : from the second pass.
+        let known = redactCookieValues(in: redactSecrets(in: text, secrets: secrets), cookies: cookies)
+        return redactCookieValues(in: redactEmbeddedURLs(in: known, secrets: secrets), cookies: cookies)
     }
 
     /// Redacts sensitive query and fragment values in every URL in a tool result (read_page's URL header, receipts,

@@ -1227,7 +1227,9 @@ extension ToolRegistry {
                 )
                 let summary = "\(content.count) chars (\(mode.rawValue))"
                 if let workspace, let target = args["save_to"]?.stringValue {
-                    let saved = try await saveOutput(content, to: target, workspace: workspace, secrets: secrets)
+                    let saved = try await saveOutput(
+                        UntrustedWebContent.scrubToolText(content, secrets: secrets, cookies: []), to: target, workspace: workspace
+                    )
                     return ToolExecutionOutput(content: saved.notice, summary: "\(summary) · \(saved.path)", savedPath: saved.path)
                 }
                 return ToolExecutionOutput(content: content, summary: summary, isError: false)
@@ -1345,8 +1347,8 @@ extension ToolRegistry {
                         .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8), options: .fragmentsAllowed) as? String }
                         ?? valueDisplay
                     let cookiesToRedact = await cookieRedactionSource?() ?? []
-                    let text = UntrustedWebContent.redactCookieValues(in: rawText, cookies: cookiesToRedact)
-                    let saved = try await saveOutput(text, to: target, workspace: workspace, secrets: secrets)
+                    let text = UntrustedWebContent.scrubToolText(rawText, secrets: secrets, cookies: cookiesToRedact)
+                    let saved = try await saveOutput(text, to: target, workspace: workspace)
                     var sections = [saved.notice]
                     if !result.consoleOutput.isEmpty {
                         sections.append("Console:\n" + result.consoleOutput.joined(separator: "\n"))

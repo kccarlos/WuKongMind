@@ -1204,7 +1204,9 @@ struct AgentLoop: Sendable {
                         }
                         break
                     } else {
-                        let message = error.localizedDescription
+                        let message = UntrustedWebContent.scrubToolText(
+                            error.localizedDescription, secrets: registry.redactedSecrets, cookies: []
+                        )
                         row.isRunning = false
                         row.isError = true
                         row.resultSummary = "Error: \(ToolExecutionOutput.defaultSummary(for: message, maxChars: 80))"
@@ -1217,11 +1219,7 @@ struct AgentLoop: Sendable {
                             AgentModelToolResult(
                                 toolCallID: call.id,
                                 toolName: call.name,
-                                content: UntrustedWebContent.wrap(
-                                    "Error: \(message)",
-                                    toolName: call.name,
-                                    secrets: registry.redactedSecrets
-                                ),
+                                content: UntrustedWebContent.wrap("Error: \(message)", toolName: call.name),
                                 isError: true
                             )
                         )
