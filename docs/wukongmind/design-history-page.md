@@ -53,6 +53,7 @@ Nothing is drawn for them. When the page-visit store exists, a page visit is one
 | Limit today | Where | Fate |
 |---|---|---|
 | Chat history of an unkept session wiped after 24 h | `AppModel.swift` at load (around 914 to 921) | **Removed.** Replaced by Keep history (section 5), which deletes whole items, not just their chat. |
+| Unkept chat idle 24 h counts as cleared on every device | `CloudSyncEngine.swift` `units(session:now:)` (around 582) | **Removed** (with its test), so sync no longer sends or applies a cleared chat at Forever; with a limit, the planner's rule governs and sync only sees the result (prune, section 5). |
 | Finished work records dropped after 24 h | `AppModel.swift` at load (around 922 to 928) and in `runPull` completion (around 3540) | **Removed.** Completed records are not listed; failed and cancelled ones are governed by Keep history. The 100-record cap (`prefix(100)`) stays. |
 | `SessionRetention.summaryLimit` 40 newest summaries; Kept sessions exempt | `SessionRetention.swift` | **Kept.** It bounds `state.json`: the `Threads/<topic key>.json` move from [design-performance-2.md](design-performance-2.md) has not landed (`Persistence.swift` has no `Threads`), so lifting it would break "never added to `state.json`". Stated plainly under the setting (frame 3). |
 | `visitLimit` 60 opened topics without a summary | same | **Kept.** Not shown in History; a cache. |
@@ -67,7 +68,7 @@ So "Forever" means: no *age* limit and no age work. The caps above remain as sto
 
 - **Where:** Settings › Data & privacy › **Keep history**, one row with a menu: **Forever** (default), **7 days**, **30 days**, **90 days**. The same four values as the extension's "Keep conversations".
 - **Per device.** Stored in `UserDefaults` (`wk.historyRetentionDays`, 0 = Forever), read when it is needed, never in `state.json` and never synced, because Keep flags and the open topic are local too.
-- **Forever does no work.** No pass at launch, none after a job, no timer. The two 24-hour passes at load (section 4) are deleted, so a default install does less at launch than today.
+- **Forever does no work.** No pass at launch, none after a job, no timer. The two 24-hour passes at load and the sync-side 24-hour chat rule (section 4) are deleted, so a default install does less at launch than today.
 - **With a limit:** one pass over the in-memory records at launch (a plain loop over at most a few hundred values, no I/O of its own) and once right after the person confirms the change. No daily timer: iOS gives no reliable one, and launch is when the app next has work to do anyway. Open question 2.
 - **What the pass deletes:** an item (a summary with its chat, an answer, a failed record) whose date (section 3) is older than the limit. **What it never deletes:** a Kept item; the open topic; a topic with queued or running work; a watched topic; anything running. The rules are the existing `SessionRetention` protections, reused, not written again.
 - **It prunes, not deletes, for sync:** like `pruneSessions` today it uses `cloudSync.notePruned`, so another device keeps its copy (a per-device limit must not delete other devices' data). The explicit Clear actions use the delete path of the swipe.
@@ -128,8 +129,9 @@ Line numbers are the current file; the target is about 550 to 600 lines in `Hist
 Kept and reused: `taskRow` (Running and failed), `savedRow`, `agentRunRow`, `watchedRow` (now on the Following page), `typeIcon`, `statusIcon`, the details and excerpt helpers, the saved-answer reader hand-off, the delete-summary dialog.
 
 Ripple, each handled in the tasks below:
+- `WukongMindTests/AgentAnswerHistoryTests.swift` (322, 364, 368) builds `HistoryFeed(forum:activities:sessions:runs:watched:)` directly: move to `HistoryDayGroups` in H3.
 - `WukongMindTests/HistoryTests.swift`: delete the segment tests (line 70), the grouped-by-forum test (115), the capped Recent test (98) and the kept-first sort test (103: Kept now only shows a pin); rewrite the forum-filter and duplicate tests (49, 83, 93) for the new feed; keep the AgentRun origin test (125).
-- `WukongMindUITests/HistoryUITests.swift`: all three tests use `historySegment-*`; rewrite to open from Home and the drawer menu and assert the list, search, Clear and a day header; delete the accessibility-size menu test.
+- `WukongMindUITests`: every test that waits for `historySegment-*` moves to one stable `historyList` identifier on the list (H3): `HistoryUITests.swift` (all three tests), `IPadLayoutUITests.swift` (360, 362, the ⇧⌘Y check), `OneLoopLiveAcceptanceUITests.swift` (67, `historySegment-asks`), `PhysicalDeviceSmokeTests.swift` (122, 172, 174; the live smoke test CLAUDE.md names). `HistoryUITests`: rewrite to open from Home and the drawer menu and assert the list, search, Clear and a day header; delete the accessibility-size menu test.
 - `WukongMindTests/DesignTokenTests.swift` (310 to 362): the selected-chip gold bitmap test goes with the chip.
 - `-dc-history-segment` in `AppModel+Assistant.swift` (311) and the row in `docs/DEVELOPMENT.md` (529): delete.
 - `docs/ARCHITECTURE.md` "History limits" paragraph (around 856): rewrite to the table in section 4.
@@ -143,7 +145,7 @@ Each carries the launch and History-open measurements of section 9 as its gate (
 
 | # | Task | Size | Depends on |
 |---|---|---|---|
-| H1 | **Retention core.** `HistoryRetention` (the setting in `UserDefaults`, the four options), the pure planner (what goes, with the `SessionRetention` protections) and its count; delete the two 24 h passes; with a limit, one launch pass using `notePruned`. Tests with a fake clock: protections, boundaries, Forever does nothing, count equals deletion. | about 200 lines + tests | none |
+| H1 | **Retention core.** `HistoryRetention` (the setting in `UserDefaults`, the four options), the pure planner (what goes, with the `SessionRetention` protections) and its count; delete the two 24 h passes and the 24 h chat canonicalisation in `CloudSyncEngine.units(session:)` with its test; with a limit, one launch pass using `notePruned`. Tests with a fake clock: protections, boundaries, Forever does nothing, count equals deletion. | about 200 lines + tests | none |
 | H2 | **Keep history row and confirm.** Settings › Data & privacy row and menu, the count alert and its count-free fallback, the change applies the pass once. | about 120 | H1 |
 | H3 | **The list.** `HistoryDayGroups`, the view rewrite (search, days, Running, Following page, failed rows, funnel filter, swipe and long-press), the deletions of section 10, tests and UI tests rewritten, un-keep note. | about 350 net (more is deleted than added) | none (H1 for the note) |
 | H4 | **Clear.** The menu, ranges, count alert, one planner shared with H1. Tests: counts equal deletions, Kept and running survive, Following untouched. | about 120 | H3 |
