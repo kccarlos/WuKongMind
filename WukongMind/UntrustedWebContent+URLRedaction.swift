@@ -26,7 +26,7 @@ extension UntrustedWebContent {
     /// A secret key's value in a URL or text. A value is skipped only when it is a whole marker, so
     /// `token=[REDACTED]abc123` still loses `abc123`.
     private static let urlSecretParam = regex(
-        "([?&#](?:\(sensitiveQueryKeyList.joined(separator: "|")))=)(?!(?:\(wholeMarker))+(?![^&#\\s\"'<>]|\(wholeMarker)))([^&#\\s\"'<>]+)",
+        "((?:[?&#]|&amp;|&#38;)(?:\(sensitiveQueryKeyList.joined(separator: "|")))=)(?!(?:\(wholeMarker))+(?![^&#\\s\"'<>]|\(wholeMarker)))([^&#\\s\"'<>]+)",
         caseInsensitive: true)
     private static let urlUserinfo = regex(
         "((?:https?|wss?)://)(?:([^/\\s:@]*):(?!\(wholeMarker)@)([^/\\s@]+)|(?!\(wholeMarker)@)([^/\\s:@]+))@",
@@ -164,13 +164,15 @@ extension UntrustedWebContent {
                 name = segment
                 value = ""
             }
-            let key = decodeKey(String(name))
+            // A separator written as an HTML entity (outerHTML turns & into &amp;) leaves "amp;" or "#38;" on the key.
+            let entity = ["amp;", "#38;"].first { name.hasPrefix($0) && pairs.count > 0 } ?? ""
+            let key = decodeKey(String(name.dropFirst(entity.count)))
             if isSensitiveQueryKey(key) {
                 mutated = true
-                pairs.append("\(encodeURIComponent(key))=[REDACTED]")
+                pairs.append("\(entity)\(encodeURIComponent(key))=[REDACTED]")
             } else {
                 let decodedValue = decodeKey(String(value))
-                pairs.append("\(encodeURIComponent(key))=\(encodeURIComponent(decodedValue))")
+                pairs.append("\(entity)\(encodeURIComponent(key))=\(encodeURIComponent(decodedValue))")
             }
         }
 

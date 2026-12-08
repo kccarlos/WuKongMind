@@ -21,7 +21,8 @@ final class ToolResultScrubPropertyTests: XCTestCase {
     private let urlSecrets = ["hunter2pw", "tok3nValue", "481516", "s3cr3tPart"]
     /// Hidden by the URL rules: each carries a secret value.
     private func hiddenURLs() -> [String] {
-        ["https://a.example/cb?token=tok3nValue&q=shoes", "https://a.example/f?user%5Bpassword%5D=hunter2pw",
+        ["https://a.example/cb?x=1&amp;code=481516&amp;state=s3cr3tPart", "<a href=\"https://a.example/l?next=1&amp;session=s3cr3tPart&amp;pw=hunter2pw\">",
+         "https://a.example/cb?x=1&#38;key=tok3nValue", "https://a.example/cb?token=tok3nValue&q=shoes", "https://a.example/f?user%5Bpassword%5D=hunter2pw",
          "https://a.example/x#access_token=tok3nValue&view=1", "https://u:hunter2pw@a.example/p?code=481516",
          "http://a.example/s?oauth_state=s3cr3tPart&page=2", "wss://a.example/ws?api_key=tok3nValue",
          "https://a.example/s?q=1&sid=s3cr3tPart"]
@@ -29,7 +30,8 @@ final class ToolResultScrubPropertyTests: XCTestCase {
     /// Stay visible: ordinary values the rules must not eat (the must-stay-visible list).
     private let visible = [
         "https://a.example/s?country_code=US", "https://a.example/s?pageToken=abc123xyz&q=1", "https://a.example/s?sort_key=price",
-        "https://a.example/s?q=shoes&page=2", "https://a.example/s?spinner=on&compass=1", "https://a.example/s?previous_page_token=zz9"
+        "https://a.example/s?q=shoes&page=2", "https://a.example/s?spinner=on&compass=1", "https://a.example/s?previous_page_token=zz9",
+        "https://a.example/s?q=1&amp;country_code=US&amp;sort_key=price"
     ]
     private func scrub(_ text: String) -> String {
         UntrustedWebContent.scrubToolText(text, secrets: [apiKey], cookies: [cookie])
@@ -77,6 +79,8 @@ final class ToolResultScrubPropertyTests: XCTestCase {
             XCTAssertTrue(out.hasPrefix("open ") && out.hasSuffix(" now"), out)
         }
         XCTAssertEqual(scrub("a https://a.example/s?country_code=US&token=tok3nValue"), "a https://a.example/s?country_code=US&token=[REDACTED]")
+        XCTAssertEqual(scrub("https://a.example/s?country_code=US&amp;token=tok3nValue&amp;q=1"),
+                       "https://a.example/s?country_code=US&amp;token=[REDACTED]&amp;q=1")
     }
 
     func testCookieWithURLSpecialCharactersInARewrittenURL() {
