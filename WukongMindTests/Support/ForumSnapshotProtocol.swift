@@ -344,11 +344,6 @@ final class ForumSnapshotProtocol: URLProtocol {
     private static let registryLock = NSLock()
     nonisolated(unsafe) private static var snapshots: [String: WeakSnapshot] = [:]
     private var loadingTask: Task<Void, Never>?
-    // DIAGNOSTIC (F2, not for merge): requests started and not yet finished.
-    private static let diagLock = NSLock()
-    nonisolated(unsafe) static var diagInFlight: [ObjectIdentifier: (url: String, since: Date)] = [:]
-    static func diagSnapshot() -> [String] { diagLock.withLock { diagInFlight.values.map { "\($0.url) \(Int(Date().timeIntervalSince($0.since)))s" } } }
-    private func diagSet(_ on: Bool) { Self.diagLock.withLock { if on { Self.diagInFlight[ObjectIdentifier(self)] = (request.url?.absoluteString ?? "?", Date()) } else { Self.diagInFlight[ObjectIdentifier(self)] = nil } } }
 
     private struct WeakSnapshot { weak var value: ForumSnapshot? }
     static func register(_ snapshot: ForumSnapshot) { registryLock.withLock { snapshots[snapshot.id] = WeakSnapshot(value: snapshot) } }
@@ -360,8 +355,6 @@ final class ForumSnapshotProtocol: URLProtocol {
     override func startLoading() {
         let req = request
         let client = self.client
-        diagSet(true)
-        print("REPLAYDIAG proto start \(req.url?.lastPathComponent.prefix(40) ?? "") \(Date().timeIntervalSince1970)")
         let snapshotID = req.value(forHTTPHeaderField: Self.snapshotHeader)
         guard let snapshot = Self.registryLock.withLock({ snapshotID.flatMap { Self.snapshots[$0]?.value } }) else {
             client?.urlProtocol(self, didFailWithError: ForumSnapshotError.unconfiguredSession(req.url ?? URL(string: "about:blank")!))
@@ -370,22 +363,18 @@ final class ForumSnapshotProtocol: URLProtocol {
         loadingTask = Task {
             do {
                 let (response, data) = try await snapshot.resolve(request: req)
-                print("REPLAYDIAG proto resolved \(req.url?.lastPathComponent.prefix(40) ?? "") \(Date().timeIntervalSince1970)")
                 guard !Task.isCancelled else { return }
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data)
                 client?.urlProtocolDidFinishLoading(self)
-                diagSet(false)
             } catch {
                 guard !Task.isCancelled else { return }
                 client?.urlProtocol(self, didFailWithError: error)
-                diagSet(false)
             }
         }
     }
 
     override func stopLoading() {
-        diagSet(false)
         loadingTask?.cancel()
         loadingTask = nil
     }

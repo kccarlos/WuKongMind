@@ -592,9 +592,7 @@ enum NewSideRun {
         )
         box.session = session
         let started = Date()
-        ReplayDiag.begin(question.id, session: session, app: app, snapshot: snapshot, client: modelClient as? RecordedModelClient)
         await session.sendAndWait(question.prompt)
-        ReplayDiag.end()
         let seconds = Date().timeIntervalSince(started)
         let taskID = try XCTUnwrap(session.currentTaskID)
         let secrets = [models.agent.apiKey, models.summary.apiKey]
@@ -619,67 +617,6 @@ enum NewSideRun {
             document: document,
             summaries: ai.recordedSummaries
         )
-    }
-}
-
-// MARK: - DIAGNOSTIC (F2, not for merge)
-
-@MainActor
-enum ReplayDiag {
-    private static var watchdog: Task<Void, Never>?
-    private static var started = Date()
-    // probes print as REPLAYDIAG probe
-
-    static func begin(_ id: String, session: BrowserAgentSession, app: AppModel, snapshot: ForumSnapshot, client: RecordedModelClient?) {
-        started = Date()
-        print("REPLAYDIAG start \(id) \(ISO8601DateFormatter().string(from: started))")
-        watchdog?.cancel()
-        watchdog = Task { @MainActor [weak session, weak app, weak snapshot, weak client] in
-            var round = 0
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(10))
-                if Task.isCancelled { return }
-                round += 1
-                let host = app?.currentSiteURL.flatMap { URL(string: $0)?.host } ?? "news.ycombinator.com"
-                let r = round
-                Task.detached {
-                    let t0 = Date()
-                    await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in DispatchQueue.global().async { c.resume() } }
-                    print("REPLAYDIAG probe \(id) r\(r) global-dispatch+resume \(String(format: "%.2f", Date().timeIntervalSince(t0)))s")
-                }
-                DispatchQueue.global().async {
-                    let t0 = Date()
-                    var res: UnsafeMutablePointer<addrinfo>?
-                    let rc = getaddrinfo(host, "443", nil, &res)
-                    if let res { freeaddrinfo(res) }
-                    print("REPLAYDIAG probe \(id) r\(r) getaddrinfo(\(host)) rc=\(rc) \(String(format: "%.2f", Date().timeIntervalSince(t0)))s")
-                }
-                Task { @MainActor in
-                    let t0 = Date()
-                    await MainActor.run {}
-                    print("REPLAYDIAG probe \(id) r\(r) main-hop \(String(format: "%.3f", Date().timeIntervalSince(t0)))s")
-                }
-                var lines = ["REPLAYDIAG STUCK \(id) after \(Int(Date().timeIntervalSince(started)))s round \(round)"]
-                lines.append("running=\(session?.isRunning ?? false) modelRequests=\(client?.recordedRequests.count ?? -1)")
-                lines.append("toolCalls=" + (session?.toolCalls.map { "\($0.toolName)\($0.isError ? "!" : "") \($0.argumentSummary.prefix(60)) -> \($0.resultSummary.prefix(40))" }.joined(separator: " | ") ?? "-"))
-                lines.append("snapshotInFlight=\(ForumSnapshotProtocol.diagSnapshot()) unmatched=\(snapshot?.unmatchedURLs.map(\.absoluteString) ?? [])")
-                if let app, let site = app.currentSiteURL, let url = URL(string: site) {
-                    lines.append("pacerInFlight(\(url.host ?? ""))=\(await app.forumService.pacer.inFlight(for: url))")
-                }
-                if let app {
-                    lines.append("activities=" + app.activities.map { "\($0.type)/\($0.topicID)/\($0.status)/\($0.statusText)" }.joined(separator: " | "))
-                    let state = await app.limiter.state()
-                    lines.append("limiter active=\(state.activeTopics.sorted()) waiting=\(state.waitingTopics)")
-                }
-                lines.append("mainStack=" + Thread.callStackSymbols.prefix(12).joined(separator: " / "))
-                print(lines.joined(separator: "\n"))
-            }
-        }
-    }
-
-    static func end() {
-        watchdog?.cancel()
-        print("REPLAYDIAG done \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
     }
 }
 

@@ -333,7 +333,7 @@ final class AppModel: ObservableObject {
     let aiService: AIService
     let notifier: WatchNotifier
     private var localeChangeCancellable: AnyCancellable?
-    let limiter = TaskLimiter(limit: 2) // DIAGNOSTIC (F2): was private
+    private let limiter = TaskLimiter(limit: 2)
     /// The task of each job launched (waiting for a worker or running). The
     /// token tells a job that was paused and launched again from the old
     /// task still unwinding.
@@ -372,7 +372,8 @@ final class AppModel: ObservableObject {
     static let agentTopicPrefix = "agent:"
     /// Runs started from code that wait for their outcome (in memory only).
     /// When true, agent tools and watch checks call the forum through
-    /// ForumService's URLSession instead of the embedded web view (tests).
+    /// ForumService's URLSession instead of the embedded web view (tests),
+    /// and send and redact no web view cookies.
     var usesDirectForumRequests = false
     /// Topic overviews (title, slug, facts) by topic key, fetched once per
     /// topic for navigation (AppModel+Navigation.swift).
@@ -471,8 +472,11 @@ final class AppModel: ObservableObject {
             pacer: forumService.pacer,
             scriptLimiter: scriptStore.valuesStore.requestLimiter,
             environment: AgentNetworkEnvironment(
-                cookies: { [weak tabBrowser] in
+                cookies: { [weak tabBrowser, weak appBox] in
                     guard let tabBrowser else { return [] }
+                    // Direct requests send no cookies: nothing to redact, and no
+                    // round trip to WebKit's network process after every tool call.
+                    if await appBox?.value?.usesDirectForumRequests == true { return [] }
                     return await tabBrowser.configuredWebsiteDataStore.httpCookieStore.allCookies()
                 },
                 currentPageURL: { [weak tabBrowser] in
