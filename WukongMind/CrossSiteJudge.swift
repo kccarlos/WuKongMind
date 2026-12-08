@@ -104,7 +104,7 @@ enum CrossSiteJudge {
     static func grantSite(tool: String, args: [String: JSONValue], targets: [String], context: Context, leavesPageSite: Bool) -> String {
         if context.readBeyondPage || tool.hasPrefix("script_") || tool == "run_js" { return "" }
         let sites = Set(grantURLs(args, targets).map { $0 == everySite ? "" : siteRuleKey($0) })
-        guard sites.count == 1, let site = sites.first, !site.isEmpty, !isSharedSuffix(site) else { return "" }
+        guard sites.count == 1, let site = sites.first, !site.isEmpty, !AgentSite.isSharedSuffix(site) else { return "" }
         return leavesPageSite && site == siteRuleKey(context.pageURL) ? "" : site
     }
 
@@ -129,8 +129,6 @@ enum CrossSiteJudge {
               let site = AgentSite.registrableDomain(of: host), matches(#"^[a-z0-9.:-]+$"#, site) else { return "" }
         return site
     }
-
-    static func isSharedSuffix(_ host: String) -> Bool { host.contains(".") && AgentSite.isSharedSuffix(host) }
 
     // MARK: Names in a query (an open redirect)
 
