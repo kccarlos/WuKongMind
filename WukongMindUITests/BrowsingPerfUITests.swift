@@ -8,7 +8,7 @@ import XCTest
 /// - linkOpen.firstPaintMs: touch down on a link to the first display frame after didFinish.
 /// - tabSwitch.firstFrameMs: touch down on an overview card to the first frame after the switch is applied.
 /// - keystroke.busyMsPerKey: main-thread busy time per typed key in the address bar (as AddressBarPerfUITests).
-/// - scroll.hitchMs: display-link gap time over 34 ms (a hitch) in a swipe's window on a long local page.
+/// - scroll.hitchMs: total duration of display-link gaps longer than 34 ms (hitches) in a swipe's window on a long local page.
 /// Times from touches come from PerfTimeline (touch event down to a `PerfProbe.mark`'s next frame).
 /// Prints the JSON as one `BROWSING-PERF-JSON |` line and attaches it as browsing-perf.json.
 final class BrowsingPerfUITests: DCUITestCase {
@@ -28,7 +28,13 @@ final class BrowsingPerfUITests: DCUITestCase {
         var fields: [String: String] = [:]
         for token in element.label.split(separator: " ") {
             let parts = token.split(separator: "=", maxSplits: 1)
-            if parts.count == 2 { fields[String(parts[0])] = String(parts[1]) }
+            if parts.count == 2 {
+                fields[String(parts[0])] = String(parts[1])
+            } else if token.hasPrefix("g:") {
+                // A display-link gap is "g:<at>+<duration>" (no "="): keyed by its start.
+                let gap = token.dropFirst(2).split(separator: "+", maxSplits: 1)
+                if gap.count == 2 { fields["g:" + gap[0]] = String(gap[1]) }
+            }
         }
         return (Int(fields["n"] ?? "") ?? 0, fields)
     }
@@ -142,7 +148,7 @@ final class BrowsingPerfUITests: DCUITestCase {
             if round % 2 == 0 { web.swipeUp(velocity: .fast) } else { web.swipeDown(velocity: .fast) }
             let window = requireWindow(app, after: n, has: "busy_ms")
             let hitch = window.filter { $0.key.hasPrefix("g:") }
-                .reduce(0.0) { $0 + (Double($1.value.split(separator: "+").last ?? "") ?? 0) }
+                .reduce(0.0) { $0 + (Double($1.value) ?? 0) }
             record("scroll.hitchMs", hitch)
         }
         app.terminate()
@@ -158,7 +164,7 @@ final class BrowsingPerfUITests: DCUITestCase {
             ("linkOpen.firstPaintMs", "ms", "Touch down on a link to the first frame after didFinish, local page", 1, 100),
             ("tabSwitch.firstFrameMs", "ms", "Touch down on a tab overview card to the first frame after the switch", 1, 100),
             ("keystroke.busyMsPerKey", "ms", "Main-thread busy time per address-bar keystroke", 1, 20),
-            ("scroll.hitchMs", "ms", "Display-link gap time over 34 ms in a swipe on a long local page", 1, 100)
+            ("scroll.hitchMs", "ms", "Total duration of display-link gaps longer than 34 ms in a swipe on a long local page", 1, 100)
         ]
         var metrics: [String: Any] = [:]
         for spec in specs {
