@@ -7,7 +7,7 @@ import XCTest
 
 /// The shared Your step table (Extension/test/fixtures/your-step-cases.json, the file the extension's vitest reads too)
 /// run through the Swift port: the http_request, navigate, page_tool_call, link (open_link) and page-free rows, and the
-/// run_js rows that do not depend on the code check (that comes with codeStep and the plain-read allowlist).
+/// run_js rows that do not depend on the plain-read allowlist (that comes with its own task).
 @MainActor
 final class YourStepTableTests: XCTestCase {
     #if canImport(WukongMind)
@@ -53,8 +53,8 @@ final class YourStepTableTests: XCTestCase {
         )
     }
 
-    /// The run_js rows that wait for the code check (every "ordinary" run_js row) and for the plain-read allowlist
-    /// (these four reads on a checkout page: until it lands, run_js on such a page is handed over).
+    /// The run_js rows that wait for the plain-read allowlist (these four reads on a checkout page: until it lands,
+    /// run_js on such a page is handed over).
     private static let waitForPlainReadAllowlist: Set<String> = [
         "read a checkout page", "read the total on a checkout page", "read item names on a checkout page", "a commented read on a checkout page"
     ]
@@ -63,8 +63,8 @@ final class YourStepTableTests: XCTestCase {
         let table = try loadTable()
         var ran: [String: Int] = [:]
         var skipped = 0
-        for (row, isOrdinary) in table.ordinary.map({ ($0, true) }) + table.onPage.map({ ($0, false) }) {
-            if row.tool == "run_js", isOrdinary || Self.waitForPlainReadAllowlist.contains(row.label) {
+        for row in table.ordinary + table.onPage {
+            if row.tool == "run_js", Self.waitForPlainReadAllowlist.contains(row.label) {
                 skipped += 1
                 continue
             }
@@ -76,7 +76,8 @@ final class YourStepTableTests: XCTestCase {
             XCTAssertGreaterThan(ran[name] ?? 0, 0, "no \(name) rows ran")
         }
         XCTAssertGreaterThan(ran[BrowseToolName.openLink] ?? 0, 40)
-        XCTAssertEqual(skipped, table.ordinary.filter { $0.tool == "run_js" }.count + Self.waitForPlainReadAllowlist.count)
+        XCTAssertEqual(skipped, Self.waitForPlainReadAllowlist.count)
+        XCTAssertGreaterThan(ran["run_js"] ?? 0, 70)
     }
 
     func testALinkIsJudgedByItsWordsAndItsAddress() {
