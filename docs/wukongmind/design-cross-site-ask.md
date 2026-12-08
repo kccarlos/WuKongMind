@@ -1,0 +1,110 @@
+# Ask before page data goes to another site
+
+Status: **design for review, nothing built on iOS yet** (task A5d, the A5 design). One screen, the smallest version: the board "CrossSiteAsk" of the unified design canvas (`design/unified-canvas/CrossSiteAsk.dc.html` and `CrossSiteAskDark.dc.html`, a new section at the bottom of `canvas.json`, see [design/README.md](design/README.md)). PNG exports follow once the owner approves the boards.
+
+Owner (plan): "Ask before data leaves the site. In Auto, a send of page data to another site asks first; 'Allow for this task on this site'. Uses the P0-2 cross-site cases." Owner 2026-12-08: "yes" to drafting this design now.
+
+Reference, ported not invented: `callLeavesPageSite`, `grantSiteOfCall`, `grantIsPlaintext`, `taskGrantKey` and `sameSiteAndPort` in `Extension/src/shared/tools/action-class.ts` and `tool-registry.ts` (#319 Auto asks before sending data to another site; #329 Allow for this task on one site; #331 the cross-site `http_request` card says what goes where); the redirect guard in `Extension/src/background/tools/outside-page-tools.ts`, `http-client.ts` and `dnr-redirect-guard.ts`; the Chrome card in `Extension/src/sidepanel/views/ConfirmationCard.ts`. Where this doc and that code differ, the code is right.
+
+## Today on iOS
+
+- One global switch, **Confirm before writes** (`agentConfirmBeforeWrites`, off by default). Off: `http_request` to any site, with no cookies, runs unasked. On: every write asks, same site or not.
+- Only one cross-site case always asks: `http_request` with the person's cookies to another site ("Send a request to X using your login there?").
+- `wukong.fetch` inside `run_js` refuses another site when the switch is on; with it off, it may reach any site. `navigate` never asks.
+- iOS has no Auto/Ask mode and no per-site rules. So "in Auto" becomes: **in every mode**, as in the extension where the cross-site ask applies in both Auto and Ask.
+
+## What counts as page data leaving the site
+
+The rule is the extension's, unchanged: a call **leaves the page's site** when it could send something to a site that is not the page's own, or once the run has read beyond the page. "Same site" is `sameSiteAndPort`: same scheme, same port, same registrable domain. Reading the page stays free; only a send is judged.
+
+| iOS tool | Asks when | Notes |
+| --- | --- | --- |
+| `http_request` | The URL is not same-site-and-port with the tab's page, **or** it is same-site but a query or fragment names another site (an open redirect), **or** the run has read beyond the page. | A same-site GET stays free; a same-site write (POST, a body, a Cookie header) is the ordinary write card, not this one. With cookies to another site, the existing login card keeps its own wording and is never grantable. |
+| `run_js` | The code may send off the page (the extension's `codeMaySendOffPage` / `runJsMaySendOffPage`: network APIs, forms, navigation, any `wukong` call except its files API), **or** the run has read beyond the page. | A script that only reads the DOM never asks. The send is judged on the code text before it runs; no page injection. |
+| `navigate` | The URL is http(s), not same-site-and-port, and was **not offered** to the Agent (not in the person's prompt, a page it read or the tab list); after a read beyond the page, any URL not offered. | A link the person or the page gave is not a send. A URL the model built itself can carry data in its path or query. |
+| `page_tool_call` | Never as a cross-site send. | The tool belongs to the page the person is on and runs there; it has no URL argument. It keeps today's rule (an ordinary write card under Confirm before writes, or a Your step on a checkout or consent page); the extension's judge has no target for it either. |
+| `open_link` (voice) | Never alone: the link is the page's own `href`. After a read beyond the page it asks, with the link's host as the receiver. | Same as the extension's click: a link click follows the page's own href. |
+| `open_page`, `browse_open`, `browse_move`, `browse_focus`, `read_post` (voice) | Like `navigate`: asks only for a URL that was not offered, or after a read beyond the page. | They take ids or URLs from lists the Agent was offered, so they usually pass. |
+| Read tools (`read_page`, `tabs` list, forum reads) | Only after a read beyond the page **and** only when they send free text (a search query) or a URL/id not offered. | Same as `readSendsSomething`. |
+
+**Read beyond the page.** The run flag `readBeyondPage` is set when a tool result brought in content from another site or another tab than the one the run started on. It makes every later send ask, wherever it goes, and makes the call **ungrantable** (what was read there could leave with it).
+
+**Redirects.** A request that went ahead unasked as same-site must not be carried to another site: a hop to another site fails with the extension's "redirect left the site" error. A request that went ahead on a grant stays on the granted site, and on https if the grant was made over https.
+
+### Rows: reuse and extra
+
+The shared table [safety-fixtures.json](safety-fixtures.json), group `crossSite`, covers only the same-site judgement (10 rows: subdomain, scheme, port, lookalike domain, `co.uk`, `github.io`, a non-URL). iOS loads it unchanged for `AgentSite.sameSite` plus a port check. **Gap found:** `AgentSite.sameSite` ignores scheme and port today; the port is the first fix (build task 1). The audit code has no cross-site logic.
+
+The build adds a second group `leavesSite` to the same file (tool, args, `pageUrl`, `readBeyondPage`, offered URLs, expected true or false). Its expected values are **produced by running the extension's `callLeavesPageSite`**, not written by hand, and `safety-fixtures.test.ts` runs them there too, so the two platforms cannot drift. Rows needed, one per line:
+
+1. `http_request` GET, same site and port → stays.
+2. `http_request` GET, another site → leaves.
+3. `http_request` POST to the page's own site → stays (a same-site write is the ordinary write card).
+4. `http_request` POST to another site → leaves.
+5. `http_request` GET same site, query `?next=https://evil.example` → leaves (open redirect).
+6. `http_request` GET same host, other port → leaves.
+7. `http_request` GET same host, `http` against an `https` page → leaves.
+8. `http_request` GET, `www` against `api` subdomain of the same site → stays.
+9. `http_request` GET same site with `readBeyondPage` → leaves.
+10. `navigate` to another site, URL offered in the prompt → stays; not offered → leaves; `about:blank` → stays.
+11. `navigate` same site, after `readBeyondPage`, URL not offered → leaves.
+12. `run_js` with `fetch("https://other.example")` → leaves; with a DOM read only → stays; with `wukong.fetch` to the page's site → judged as the extension does.
+13. A read tool carrying a search query, before and after `readBeyondPage`.
+14. `page_tool_call` → stays (no URL).
+15. Grant key rows (separate group `grantKey`): https grant does not cover an http call; http grant covers https; two sites in one call → no grant; `readBeyondPage` → no grant; same-site-only send that leaves → no grant.
+
+## The ask card
+
+The board shows the smallest version, in the Agent drawer's conversation under the tool row "Asking first":
+
+- **Tool row** "Asking first" with the receiving host as its second line (never the body).
+- **Card** (the M3 confirmation card's shell, `surface`, hairline edge, `radius-lg`): kicker "Another site"; heading **This sends data to tripnotes.example**; one line "You are on news.example. tripnotes.example is a different site and will receive:"; a **preview** box with the method and URL once and a cleaned, cut preview of what is sent.
+- Three buttons, each at least 44 pt: **Allow once** (primary), **Allow for this task on tripnotes.example** (secondary), **Don't allow** (quiet). The composer shows "Waiting for your answer"; **Stop** is the composer's ring and cancels the card.
+
+**Who receives what.** The receiver is the destination's host (for `run_js`, every host the code names; more than one shows "several sites" and offers no grant). What is the preview, built like the extension's `sendPreview`: the method and URL, then the body cleaned (no markup, no invisible characters), query secrets redacted with the same rows as `safety-fixtures.json` `sensitiveQueryKeys` and `redactUrl`, cut at 200 characters. A cookie or Authorization header is named ("with your login there"), never its value. For `run_js` the preview shows the first lines of the code, cut, as plain text. Page text in the preview is data, never a link.
+
+**What the Agent sees.** Allow (once or for the task): the call runs. Don't allow: the extension's declined result, `isError`, marked declined, so it does not retry the same send.
+
+## The grant: "Allow for this task on this site"
+
+Ported from #329, one run, nothing stored.
+
+- **Key:** run id, kind (a request, a script, another tool on its own), the **destination's registrable domain**, and whether the call may travel over plain http. One way: a grant made over http also covers https; one made over https never covers http.
+- **Scope:** only calls with that kind to that site in this run. Redirects stay on that site (and on https). It covers the cross-site card and, for the same site, the ordinary write card, so one answer settles it.
+- **Ends:** when the run ends, Stop, a new run, or the app is closed. In memory only: never in `state.json`, never in the audit log as a setting; the audit log records "allowed for this task" with the host.
+- **Never grantable** (the extension's list): a call after a read beyond the page; `run_js` that may send off the page (the destinations are unseen); a call with two sites or none; a grant on a call that leaves while its only visible site is the page's own (it goes somewhere unseen); script saves; Your step; the cookie ("using your login") card. These cards show **Allow once** and **Don't allow** only.
+- **Shared suffixes** (`github.io`, `co.uk`) are never a grant site: one grant must not cover every subdomain owner.
+
+## One card per call: Confirm before writes and Your step
+
+The order is fixed, and the first that applies is the only card:
+
+1. **Your step** (design-your-step.md): payments, consent, passwords, codes. The call never runs. No cross-site card, no grant.
+2. **Cookie to another site** ("using your login there"): its own card, no grant.
+3. **Cross-site send** (this design). A granted site goes ahead.
+4. **Confirm before writes** (the existing write card), for same-site writes only. With the switch on, a cross-site send shows the cross-site card **instead of** the write card, never both. With it off, same-site writes stay free and a cross-site send still asks.
+
+Unchanged: the Your step card, the write card text, the setting's name and default.
+
+## Speed
+
+The judgement runs **only when the tool call arrives**, on the call's arguments, the tab's live URL and two in-memory sets (offered URLs, the run flag). It is URL parsing and string tests: no page injection, no extra `evaluateJavaScript`, no content blocker, nothing at page load, tab switch or scroll. `readBeyondPage` and the offered-URL set are updated from tool results already in hand, with a cap on the set (the 500 most recent URLs). The card is made on the main actor, like every confirmation.
+
+## Wording, VoiceOver, Dynamic Type
+
+All fixed strings in English, 简体中文 and 繁體中文, with translator comments; hosts and previews are never translated. The card is one container, label "Asking first: this sends data to tripnotes.example", identifiers `agentCrossSiteCard`, `agentCrossSiteOnce`, `agentCrossSiteTask`, `agentCrossSiteDeny`. One announcement when it appears ("This sends data to tripnotes.example, another site. Allow once, allow for this task, or don't allow."); focus stays. Text styles only (headline, footnote, body semibold, preview in caption monospaced); the preview wraps, buttons wrap to two lines at accessibility sizes, 44 pt minimum. Reduce Motion: nothing animates.
+
+## Build tasks
+
+Four tasks of 150 to 300 lines each, in the plan's agent-core order **after A2 (T7 to T10)**; each leaves one small test of the real thing. Safety changes need two-sided review.
+
+- **T7 Judge and fixtures** (~250 lines): `sameSiteAndPort` for iOS (`AgentSite` gets scheme and port), the `leavesSite` and `grantKey` groups in `safety-fixtures.json` generated from the extension and run by its vitest, and the Swift `CrossSiteJudge` (the iOS tools' branches of `callLeavesPageSite`, `grantSiteOfCall`, `grantIsPlaintext`). Test: every fixture row passes unchanged on both sides.
+- **T8 Run state** (~200 lines): `readBeyondPage`, the offered-URL set and the run's in-memory grant set, set from tool results and cleared when the run ends. Test: a recorded run that reads another tab turns later same-site sends into asks, and the grant set is empty after Stop.
+- **T9 Gate and wiring** (~300 lines): `AgentConfirmationGate` gets the three-answer cross-site confirmation; `ToolRegistry` asks before `http_request`, `run_js` and `navigate` in the order above (one card per call), the redirect refusal for granted and unasked same-site requests, the redirect hop check in `AgentHTTPClient`, the voice browse tools. Test with recorded tool calls: no request reaches the network before an answer; Allow once runs; Allow for the task runs the second call to the same site without a card; Don't allow returns the declined result; a Your step call shows only its own card.
+- **T10 Card, strings, UI test** (~200 lines): the `AgentCrossSiteCard` view in light and dark, preview builder with redaction, VoiceOver, Dynamic Type, en/zh-Hans/zh-Hant strings. UI test: a local fixture page whose script posts to a second local host: the card appears, the preview has no secret, Allow for this task skips the second card.
+
+Device check via `scripts/device-check.sh` only, after T10.
+
+## Not in this design
+
+Code, a per-site rules screen, a stored allow-list, a change to the Your step card, a new Settings switch (the extension's Auto/Ask split does not exist on iOS), and notifications.
