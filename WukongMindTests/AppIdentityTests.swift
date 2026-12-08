@@ -19,10 +19,10 @@ final class AppIdentityTests: XCTestCase {
         XCTAssertEqual(WatchBackgroundRefresh.identifier, "\(AppIdentity.identifierPrefix).watchRefresh")
     }
 
-    func testOnlyTheWukongMindURLSchemeIsRegistered() {
+    func testTheWukongMindAndWebURLSchemesAreRegistered() {
         let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
         let schemes = types?.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
-        XCTAssertEqual(schemes, [IncomingLink.scheme])
+        XCTAssertEqual(schemes, [IncomingLink.scheme, "http", "https"])
         XCTAssertEqual(IncomingLink.scheme, "wukongmind")
     }
 

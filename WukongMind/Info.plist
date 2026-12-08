@@ -30,6 +30,8 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>wukongmind</string>
+				<string>http</string>
+				<string>https</string>
 			</array>
 		</dict>
 	</array>

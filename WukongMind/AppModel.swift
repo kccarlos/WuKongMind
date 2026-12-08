@@ -350,6 +350,9 @@ final class AppModel: ObservableObject {
     private var watchTimer: Task<Void, Never>?
     private var openURLObserver: NSObjectProtocol?
     private var pendingShare: PendingShare?
+    /// A web link that arrived while the walkthrough was still up; its last
+    /// step opens it instead of the suggested site.
+    private var linkBeforeOnboarding: URL?
     private var handledShareIDs: Set<UUID> = []
     private let keyStore: ProviderKeyStore
     /// API keys as last written to the key store; only changed ones are rewritten.
@@ -1126,14 +1129,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// `wukongmind://open?url=…&action=open|summary|chat|agent`.
+    /// `wukongmind://open?url=…&action=open|summary|chat|agent`, or an
+    /// http(s) link the system hands over (the app declares both schemes): the
+    /// page opens and nothing else starts.
     ///
     /// Any app or web page can open such a link, so a link only starts AI
     /// work (which spends the user's credits) when the share extension queued
     /// the same request in the App Group inbox. Otherwise it opens the page
     /// and the Assistant in the requested mode, and the user starts it.
     func handleDeepLink(_ deepLink: URL) {
-        guard let request = IncomingLink.parse(deepLink) else { return }
+        guard let request = IncomingLink.request(for: deepLink) else { return }
         guard !handledShareIDs.contains(request.id) else { return }
         // The share extension also queued this request in the inbox.
         let fromShareExtension = SharedInbox.remove(id: request.id)
@@ -1148,7 +1153,19 @@ final class AppModel: ObservableObject {
     func handle(_ request: IncomingLinkRequest, autoRun: Bool = true) {
         guard handledShareIDs.insert(request.id).inserted else { return }
         noteExternalEntry()
+        if request.action == .open, !settings.hasCompletedOnboarding {
+            linkBeforeOnboarding = request.url
+        }
         openShared(url: request.url, action: request.action.rawValue, autoRun: autoRun && acceptsSystemWork)
+    }
+
+    /// The walkthrough's last step: opens the link that arrived during it.
+    /// False when there was none.
+    func openLinkReceivedBeforeOnboarding() -> Bool {
+        guard let url = linkBeforeOnboarding else { return false }
+        linkBeforeOnboarding = nil
+        browser.load(url)
+        return true
     }
 
     /// Delivers the newest request the share extension queued in the App Group

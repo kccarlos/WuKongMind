@@ -87,6 +87,22 @@ final class IncomingLinkTests: XCTestCase {
         }
     }
 
+    func testWebLinkOpensThatPageAndNothingElse() throws {
+        let page = try XCTUnwrap(URL(string: "https://forum.example.com/t/topic/42?x=1#post_3"))
+        let request = try XCTUnwrap(IncomingLink.request(for: page))
+        XCTAssertEqual(request.url, page)
+        XCTAssertEqual(request.action, .open)
+        XCTAssertNotNil(IncomingLink.request(for: try XCTUnwrap(URL(string: "HTTP://Example.com"))))
+    }
+
+    func testRequestKeepsDeepLinkActionsAndRejectsEverythingElse() throws {
+        let deepLink = IncomingLink.url(for: IncomingLinkRequest(url: topicURL, action: .chat))
+        XCTAssertEqual(IncomingLink.request(for: deepLink)?.action, .chat)
+        for string in ["ftp://example.com/a", "file:///etc/passwd", "javascript:alert(1)", "https://", "otherapp://open?url=https%3A%2F%2Fa.example"] {
+            XCTAssertNil(IncomingLink.request(for: try XCTUnwrap(URL(string: string), string)), string)
+        }
+    }
+
     func testParseNormalizesTitleAndIgnoresBadID() throws {
         let link = try XCTUnwrap(
             URL(string: "wukongmind://open?url=https://a.example/t/1&title=%20%20Hello%0A%20world%20&id=nope")
@@ -324,6 +340,21 @@ final class IncomingLinkTests: XCTestCase {
             app.activities.contains { $0.type == .summary && $0.topicKey == "blog.example.com/t/1002" },
             "WordPress slug link drop never started the summary."
         )
+    }
+
+    @MainActor
+    func testWebLinkBeforeOnboardingIsKeptForTheWalkthroughsLastStep() throws {
+        let app = makeReadyApp()
+        app.settings.hasCompletedOnboarding = false
+        XCTAssertFalse(app.openLinkReceivedBeforeOnboarding())
+
+        app.handleDeepLink(topicURL)
+        XCTAssertTrue(app.openLinkReceivedBeforeOnboarding())
+        XCTAssertFalse(app.openLinkReceivedBeforeOnboarding(), "The link is opened once.")
+
+        let onboarded = makeReadyApp()
+        onboarded.handleDeepLink(topicURL)
+        XCTAssertFalse(onboarded.openLinkReceivedBeforeOnboarding(), "Nothing is kept once onboarding is done.")
     }
 
     private let topicURL = URL(string: "https://forum.example.com/t/topic/42")!
