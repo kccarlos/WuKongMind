@@ -1,167 +1,235 @@
-# History page: design (the simpler page)
+# History page: design (v2, a paged timeline)
 
-Status: proposal (T17, B4a). Design only; no app code. Nothing here is built until the owner approves the screen. The screen is the board `PhoneHistory` (and `PhoneHistoryDark`) in the unified design canvas, exported to [design/unified-canvas/PhoneHistory.dc.html](design/unified-canvas/PhoneHistory.dc.html); the PNG render is a separate task. It supersedes "History segments become All, Conversations, Following" in [design-unified.md](design-unified.md) (see section 10). The page-visit store it leaves room for is [design-page-history.md](design-page-history.md) (T15).
+Status: proposal (T18, revision 2 of T17; B4a). Design only; no app code. Nothing here is built until the owner approves the screens. The screens are the boards `PhoneHistory` and `PhoneHistoryFilters` (each with a `Dark` twin) in the unified design canvas, exported to [design/unified-canvas](design/unified-canvas/PhoneHistory.dc.html); the PNG render is a separate task. It supersedes "History segments become All, Conversations, Following" in [design-unified.md](design-unified.md) (section 10). The page-visit store it builds on is [design-page-history.md](design-page-history.md) (T15; built as the factory tasks H1 to H6, called PH1 to PH6 below). **Website data and the Clear browsing data sheet are T19, not here** (cookies, per-site storage, clearing them; no doc yet): History only deletes history.
+
+What the owner said (2026-12-07, on the first version): keep the existing site filter; the list cannot cope with history that grows forever; "Summaries & chats, Asks, Following" may not be every kind of history; time order plus search is good but not enough; think about how an ordinary browser does it (a plain browsing history, plus a data layer for cookies and site data); agreed to three layers: **browsing history, AI content, website data (T19)**; and a paged timeline with a type filter and a site filter.
 
 ## 1. Problem and rules
 
-Today `HistoryView.swift` is 921 lines with four segments (All, Summaries & chats, Asks, Following), sections grouped by forum, a Recent section capped at 30, an Open and More button row on every item, and deletion one swipe at a time. Chats and finished activity are wiped after a day (`AppModel.swift` at load, around lines 914 to 928), with no way to change it.
+Today `HistoryView.swift` is 921 lines: four segments, sections grouped by forum, a Recent section capped at 30, an Open and More button row on every item, one swipe per delete, and a list built from everything in memory. Chats and finished activity are wiped after a day (`AppModel.swift` at load, around lines 914 to 928). Nothing lists the pages the person visited.
 
 Owner rules this design follows:
-- Simplify the page. Add search, grouping by day, bulk clear (last hour, today, all), a retention setting and Keep, following the extension's rules (#321: **Forever by default, no background work at Forever, a shorter limit asks first with a count before it deletes**; #322: **Keep** is never deleted by cleanup).
-- **Speed is a hard gate** (P0-1): nothing here runs at launch or when the drawer opens, and Forever removes work that runs at launch today. Storage is paged, never loaded whole, and never added to `state.json`.
+- Simple page, search, grouping by day, bulk clear (last hour, today, all), a retention setting and Keep, following the extension's rules (#321: **Forever by default, no background work at Forever, a shorter limit asks first with a count before it deletes**; #322: **Keep** is never deleted by cleanup).
+- **Speed is a hard gate** (P0-1): nothing here runs at launch or when the drawer opens. Storage is paged, never loaded whole, and never added to `state.json`.
 - Design first for anything the person sees: one screen of the smallest version, approved before building.
 
-Non-goals: the page-visit store (T15) and anything that depends on it; syncing the retention choice; changing the saved-answer reader (`SavedAnswerView`).
+Non-goals: website data and clearing it (T19); syncing history or the retention choice; the saved-answer reader's look (`SavedAnswerView`); private browsing.
 
-## 2. The screen
+## 2. Inventory: every kind of history, checked in code
 
-Board `PhoneHistory`, three frames: the list (the screen), the Clear menu, and Settings › Data & privacy › Keep history with its confirmation.
+Built from the storage, not from the old segment list: every `AppSnapshot` field (`Persistence.swift:46`), every folder next to `state.json`, and the `UserDefaults` keys.
+
+| Kind | Where it lives today | Is it history? | In the timeline |
+|---|---|---|---|
+| Summary and its chat | `TopicSession` in `state.json` (`sessions`); newest 40 summaries (`SessionRetention.summaryLimit`); Kept exempt | **History**, AI | AI row, "Summary" or "Summary and chat" |
+| Saved answer (Agent, old Research) | `AgentRun` in `state.json` (`agentRuns`); newest 50 (`AppModel.agentRunLimit`) | **History**, AI | AI row, "Answer" |
+| Failed or cancelled work | `WorkRecord` in `state.json` (`activities`); newest 100, of which completed ones are not listed | **History**, AI | AI row, "Failed", error in the caption |
+| Page visits | not stored today; `history.sqlite` `page` and `visit` (PH2 and PH4) | **History**, pages | Page row, "Page" |
+| Browser-agent conversation in the drawer | `TabConversations/<conversationID>.json` (`TabStateStore`), one per tab; removed when the tab closes (`handleTabClosed`) or the conversation is reset (`handleTabConversationReset`); voice turns live inside it | **Tab state, not history.** It is gone with the tab. Its result is already a row: at the end of a turn the Agent saves an `AgentRun` with `loop == .agent` (the saved answer above) | none |
+| Opened topics without a summary | `TopicSession`, newest 60 (`visitLimit`) | A cache for Continue reading and Spotlight | none; page visits cover "what I opened" |
+| Agent-read fetched pages | `rawPages` of a session, dropped after 24 h (`agentPagesLifetime`) | A cache | none |
+| Home's Sites | `SiteVisitStore`, `UserDefaults wk.siteVisits`, 200 rows | A shortcut list, not history; it also feeds the site filter's "Your sites" (section 4) | none |
+| Following | `WatchedTopic` in `state.json` | **Live feature** (unfollow, Check now) | an entry at the top of the page, not rows |
+| Running work | `WorkRecord` queued or running | **Live feature** | the Running card at the top, not rows |
+| Agent audit log | `AuditLog/` folder | A safety log for Settings › Agent | none |
+| Closed-tab undo, tab snapshots | `TabSnapshots/`, `browserTabs` | Tab state | none |
+| Scripts and site tools | `Scripts/`, `SiteTools/` | Settings, not history | none |
+| Downloads (B5, later) | not built | History when built | a third source (section 4): one more `kind` in the AI index table and a "Downloads" chip; no schema change |
+
+So the old three groups were not all of history: they missed page visits (which do not exist yet), and they counted two live features as list rows. **History is exactly three things: page visits, AI items (summaries and chats, answers, failed work), and later downloads.** Following and Running stay as entries at the top.
+
+## 3. The screens
+
+Board `PhoneHistory` (three frames): the list, the Clear menu, Settings › Data &amp; privacy › Keep history with its confirmation. Board `PhoneHistoryFilters` (three frames): AI type with a site filter on; the site sheet; a search.
 
 The list, top to bottom:
-1. **Title "History"** and one text button, **Clear** (a menu: Last hour, Today, All; section 6).
-2. **Search field** and the existing **site filter** (the funnel menu: All sites, then each forum; unchanged from today's `forumMenu`). The filter narrows both search and the day list.
-3. **Running**, only while something is queued or running: one card with the existing progress row and **Cancel**. Today this is the "In progress" section; it keeps its job and loses its empty state ("No work is currently running.").
-4. **Following**, only when at least one topic is followed: one row, "Following · 3 topics", that pushes the existing watched-topic rows and **Check now** onto a page of their own. Following is a live feature (unfollow, Check now), not history, so it moves out of the list instead of disappearing with its segment.
-5. **Day groups**, newest first: Today, Yesterday, then "Friday 4 December" (the year is added for another year). One flat list inside each day; no forum headers. Each row: type icon, title (two lines at most), caption "site · kind · time", and the pin mark when Kept. A **failed or cancelled** work record is a row in its day with the error in the caption in the danger colour (the only finished work records that are listed; section 3).
+1. **Title "History"** and one text button, **Clear** (a menu: Last hour, Today, All; section 7).
+2. **Search field** and, beside it, the **site filter** (the funnel; it turns gold while a site is chosen).
+3. **Type filter**: a three-part control, **All / Pages / AI**. At accessibility text sizes it becomes a menu button. It is a filter on one list, not three lists.
+4. **Site chip**, only while a site is chosen: "Home Lab Talk ✕".
+5. **Running**, only while something is queued or running: one card with the progress row and **Cancel**.
+6. **Following**, only when a topic is followed: one row, "Following · 3 topics", pushing the existing watched-topic rows and **Check now**. **Running and Following show only when the search is empty, no site is chosen and the type is not Pages**: they are live features, so a filtered list never shows them, and the frame says so.
+7. **Day groups**, newest first: Today, Yesterday, then "Friday 4 December" (the year is added for another year). One flat list per day, **page visits and AI items mixed by time**. Each row: type icon (globe for a page, the existing icons for AI), title (two lines at most), caption "site · kind · time", and the pin mark when Kept. Failed work has its error in the caption in the danger colour.
+8. **Paging.** The first 50 rows load when the page opens; the next 50 load when the person scrolls within 10 rows of the end. The page holds only the rows it has loaded.
 
-Row behaviour: tap opens the item (summary or chat in the drawer, an answer in `SavedAnswerView`), exactly as the Open button does now. Swipe from the left deletes (a summary asks first, as today); swipe from the right toggles Keep; long-press offers the same two. The Open and More button rows go: they were the reason every row was tall.
+Row behaviour: tap opens the item (a page opens in a tab; a summary or chat opens in the drawer; an answer in `SavedAnswerView`; a failed row opens its page). **Swipe from the left deletes** that row (a page visit deletes that one visit; a summary asks first, as today). **Swipe from the right toggles Keep, on AI rows only** (a page visit cannot be Kept: section 8). Long-press offers the same. The Open and More button rows go.
 
-Empty states: no items, "Summaries, answers and chats you make appear here."; no search match, "No matches."; with a site filter on and nothing in it, the same lines. **Clear** is disabled when nothing can be cleared.
+Empty states: no history, "Pages you visit and summaries, answers and chats you make appear here."; no match, "No matches."; a filter with nothing in it, the same lines. **Clear** is disabled when nothing can be cleared. Accessibility: Clear is a text button; each row is one element with title, site, kind, time and "Kept"; day headers are headers; at accessibility sizes rows wrap (captions to two lines). Light and dark use the existing tokens; no new colour (the site chip uses the existing gold wash).
 
-Accessibility: Clear is a text button (not an icon); each row reads as one element with title, site, kind, time and "Kept"; day headers are headers; at accessibility text sizes rows wrap (captions to two lines) and nothing collapses into a menu (today's `segmentMenu` goes with the segments). Light and dark use the existing tokens; no new colour.
+### The site filter, widened from forums to any host, and bounded
+The funnel opens a sheet (board `PhoneHistoryFilters`, frame 2): **All sites** (checked), a search field, and **Your sites**. A menu of every host would itself grow forever, so the sheet never lists all hosts:
+- With an empty field it lists **Your sites**: the sites in Home's `SiteVisitStore` (at most 200 rows, already in memory) plus the forums, most recent first, at most 20 shown. No new storage and no query.
+- With text it runs a bounded prefix query: `SELECT DISTINCT host FROM page WHERE host >= ? AND host < ? LIMIT 20` (index `page_host`), plus the AI items' hosts the same way (`item_host_at`). The person types a few letters; nothing lists 50,000 hosts.
+- A site is its **host** (lowercase, no `www.`, the `HistoryHost.of` of PH6), so "Home Lab Talk" and a forum on a base path match every page of that host. Today's filter was by forum (site URL with base path); two forums sharing one host with different base paths are one site here. Accepted for v1.
+- The chosen site narrows the timeline and the search, never Clear (Clear is about time; section 7).
 
-### Where page visits go (T15), without depending on it
-Nothing is drawn for them. When the page-visit store exists, a page visit is one more row type in the same day groups (globe icon, page title, "host · time"; tap opens it in a tab), found by the same search field, counted by the same Clear menu and ruled by the same Keep history setting (section 8). The history-page tasks below build and ship without `HistoryStore`: the list's data comes from one pure function over value snapshots, and a second source is added to that function later, not a second screen.
+## 4. One timeline: how it pages and searches
 
-## 3. What the list holds, dates, search
+All three sources are read by **storage, not by an in-memory scan**. Page visits are PH2's `page` and `visit` tables. **AI items get an index in the same file, `history.sqlite`**, so one file answers every question and nothing is added to `state.json`.
 
-| Item | Source (all in memory today) | Date used for its day, the range of Clear and the age limit | Searched fields |
-|---|---|---|---|
-| Saved summary and its chat | `TopicSession` with a summary | later of `updatedAt` and `chatUpdatedAt` | title, summary text, site name |
-| Saved answer (Agent, old Research) | `AgentRun` | `updatedAt` | goal, answer, site name |
-| Failed or cancelled work | `WorkRecord`, terminal and not completed | `completedAt` or `updatedAt` | title, error, site name |
-| Running work | `WorkRecord`, not terminal | not dated; shown in Running | none (not searched) |
-| Followed topic | `WatchedTopic` | not dated; shown on the Following page | none |
+### The AI index (a derived table)
+```sql
+CREATE TABLE item (
+  id       INTEGER PRIMARY KEY,
+  key      TEXT NOT NULL UNIQUE,   -- 's:<topic key>' | 'a:<run uuid>' | 'f:<work uuid>'  (later 'd:<download id>')
+  kind     INTEGER NOT NULL,       -- 0 summary, 1 answer, 2 failed  (3 download, later)
+  at       REAL NOT NULL,          -- summary: later of updatedAt and chatUpdatedAt; answer: updatedAt; failed: completedAt or updatedAt
+  host     TEXT NOT NULL,          -- HistoryHost.of(siteURL)
+  title    TEXT NOT NULL,
+  body     TEXT NOT NULL DEFAULT '',  -- searchable: first 4,000 characters of the summary or answer; the error of a failed record
+  ref      TEXT NOT NULL DEFAULT '',  -- what a tap opens: topic key, run uuid, or the page URL of a failed record
+  kept     INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0 -- 1: the full content is in an archive file (section 5), not in state.json
+);
+CREATE INDEX item_at      ON item(at DESC, id DESC);
+CREATE INDEX item_host_at ON item(host, at DESC, id DESC);
+CREATE VIRTUAL TABLE item_fts USING fts5(title, body, host, content='item', content_rowid='id', tokenize='trigram');
+```
+Changes to PH2's schema (it is not built yet, so they cost nothing now): **`visit` gets a `host TEXT NOT NULL` column and the index `visit_host_at(host, at DESC, id DESC)`**, because "pages of host X by time" cannot use `visit_at` alone (`visit` has no host); and **both FTS tables use the `trigram` tokenizer** instead of `unicode61` (section 4, search). PH4 writes the host.
 
-- **Completed work records are not listed.** Today they appear in "Recent" next to the saved summary they produced (a duplicate), and they were what the one-day wipe was mostly removing. They stay in `activities` under the existing 100-record cap; they no longer show anywhere, so nothing needs to age them out.
-- **Search** is case- and diacritic-insensitive substring match over the fields above (`localizedStandardContains`). It works on a value snapshot built once when History opens (id, date, searchable text), in a cancelled-and-restarted task off the main actor, 200 ms after the last keystroke; results are ids. The main thread does no per-keystroke work beyond updating the text.
-- **Day groups** come from one pure function `HistoryDayGroups.make(items, calendar, now)`, called when History is visible and its data changes, cached in state, never in `body`. Nothing is computed until History opens.
-- The list holds only what it shows today (about 150 records at most, bounded by the caps in section 4). Page visits, when they arrive, are paged 50 at a time by T15's keyset reads and merged by time.
+The index is **derived**: the sources of truth stay `sessions`, `agentRuns`, `activities` (and the archive files of section 5). A row is a projection (key, date, host, title, an excerpt) and can always be rebuilt.
 
-## 4. Every existing limit, and what happens to it
+### One write funnel
+One actor method, `HistoryIndex.apply(_ changes:)`, is the only writer of `item`. `AppModel` calls it from **one place: the existing debounced `save()`**, which diffs the live records against an in-memory fingerprint dictionary (key to date, Kept flag, status; at most about 190 live records) and sends only upserts and deletes, off the main thread. That one diff covers every way a record changes, so no mutation site needs its own call:
 
-| Limit today | Where | Fate |
+| Event | How the index follows |
+|---|---|
+| Create, update (a summary written, a chat turn, an answer, a follow-up) | the next `save()` diff upserts the row |
+| Delete (swipe, Clear, retention, forum removal, `clearAllSavedData`) | the record is gone from memory, so the diff deletes the row; for archived items the shared delete planner also calls `HistoryArchive.delete` (section 5); `forgetSite` (PH6) and `clearAllSavedData` also run `DELETE FROM item WHERE host = ?` or `deleteAll` and empty the archive folder |
+| Cap eviction (`pruneSessions`, the run cap) | the item is written to the archive first (section 5); its row stays and gets `archived = 1` |
+| Cloud-sync apply (`AppModel+CloudSync.swift:111` replaces sessions, runs and watched topics) | it changes memory and saves, so the diff follows; no sync code changes |
+| Existing installs (no index yet) | **No launch work.** The fingerprint dictionary starts empty, so the first `save()` after launch upserts every live record in one transaction (about 190 rows, a few ms). Opening History before any save runs the same call once and waits for it. Nothing is read or written at launch |
+| `history.sqlite` corruption (PH2 moves the file aside and starts empty) | live records come back with the same first-save upsert; archived items are rebuilt by one background pass over the archive folder (each file carries its row fields); until it ends they are missing from the list, never wrong |
+
+### Reads: keyset, one cursor, three sources
+The cursor is **(at, src, id)**: `src` is 0 for a visit and 1 for an item (ids of two tables collide, so `src` breaks ties). A page of 50 is a `UNION ALL` of the newest 50 of each source after the cursor, ordered by (at, src, id) descending, limit 50; each branch is a single index range scan, so page 40 costs the same as page 1.
+
+| Filter | Branches | Index used |
 |---|---|---|
-| Chat history of an unkept session wiped after 24 h | `AppModel.swift` at load (around 914 to 921) | **Removed.** Replaced by Keep history (section 5), which deletes whole items, not just their chat. |
-| Unkept chat idle 24 h counts as cleared on every device | `CloudSyncEngine.swift` `units(session:now:)` (around 582) | **Removed** (with its test), so sync no longer sends or applies a cleared chat at Forever; with a limit, the planner's rule governs and sync only sees the result (prune, section 5). |
-| Finished work records dropped after 24 h | `AppModel.swift` at load (around 922 to 928) and in `runPull` completion (around 3540) | **Removed.** Completed records are not listed; failed and cancelled ones are governed by Keep history. The 100-record cap (`prefix(100)`) stays. |
-| `SessionRetention.summaryLimit` 40 newest summaries; Kept sessions exempt | `SessionRetention.swift` | **Kept.** It bounds `state.json`: the `Threads/<topic key>.json` move from [design-performance-2.md](design-performance-2.md) has not landed (`Persistence.swift` has no `Threads`), so lifting it would break "never added to `state.json`". Stated plainly under the setting (frame 3). |
-| `visitLimit` 60 opened topics without a summary | same | **Kept.** Not shown in History; a cache. |
-| `agentPagesLifetime` 24 h for agent-read fetched pages | same | **Kept.** Fetched text of a cited topic, not history. |
-| `agentRunLimit` 50 saved runs | `AppModel.swift` (around 2320) | **Kept**, except Kept answers (section 7) do not count toward it. |
-| Recent section capped at 30 (`recentLimit`) | `HistoryFeed` | **Removed** with the section. |
-| Home's Recent (newest 3 History items) | `HomeSites` | Unchanged. |
+| All, no site | visit and item | `visit_at`, `item_at` |
+| Pages | visit only | `visit_at` |
+| AI | item only | `item_at` |
+| A site (any type) | the branches of that type with `host = ?` | `visit_host_at`, `item_host_at` |
 
-So "Forever" means: no *age* limit and no age work. The caps above remain as storage bounds and are written next to the setting. Open question 1.
+Day headers are made by the view from the loaded rows (a pure function, never in `body`).
 
-## 5. Keep history (the retention setting)
+### Search is answered by storage
+- Typed text goes to FTS: each word is escaped and quoted, so input cannot be read as FTS syntax. `page_fts` and `item_fts` are queried, joined back to their rows, with the same type and site filters, in 200 ms debounced, cancelled-and-restarted tasks off the main actor. Results are **newest first with the same (at, src, id) cursor and the same 50-at-a-time paging**. T15 ranked by FTS rank; a day-grouped list needs time order, and keyset paging over rank is not stable. In search a page appears once (its `last_at`), not once per visit.
+- **This replaces the substring match of today.** Both FTS tables use `trigram`: a word matches anywhere inside, case-insensitive, and unspaced text (Chinese titles and summaries, now indexed) matches for 3 or more characters. T15 shipped `unicode61` with trigram as a later migration; PH2 is unbuilt, so it starts on trigram. Diacritic folding needs a recent SQLite (PH2 checks `sqlite_version()` and says so in its report).
+- **One or two characters** search AI titles by a scan of `item.title` (thousands of rows, a few ms) and page hosts by prefix; page titles need 3 characters. A one-character Chinese query is a title scan only.
+- The excerpt is capped at 4,000 characters per item, so the index stays small; chat turns are not searched in v1 (the old search did not either).
 
-- **Where:** Settings › Data & privacy › **Keep history**, one row with a menu: **Forever** (default), **7 days**, **30 days**, **90 days**. The same four values as the extension's "Keep conversations".
-- **Per device.** Stored in `UserDefaults` (`wk.historyRetentionDays`, 0 = Forever), read when it is needed, never in `state.json` and never synced, because Keep flags and the open topic are local too.
-- **Forever does no work.** No pass at launch, none after a job, no timer. The two 24-hour passes at load and the sync-side 24-hour chat rule (section 4) are deleted, so a default install does less at launch than today.
-- **With a limit:** one pass over the in-memory records at launch (a plain loop over at most a few hundred values, no I/O of its own) and once right after the person confirms the change. No daily timer: iOS gives no reliable one, and launch is when the app next has work to do anyway. Open question 2.
-- **What the pass deletes:** an item (a summary with its chat, an answer, a failed record) whose date (section 3) is older than the limit. **What it never deletes:** a Kept item; the open topic; a topic with queued or running work; a watched topic; anything running. The rules are the existing `SessionRetention` protections, reused, not written again.
-- **It prunes, not deletes, for sync:** like `pruneSessions` today it uses `cloudSync.notePruned`, so another device keeps its copy (a per-device limit must not delete other devices' data). The explicit Clear actions use the delete path of the swipe.
-- **Choosing a shorter limit asks first, with a count.** The alert (frame 3): "Delete 14 items now?" / "This deletes 14 items older than 30 days. Kept items stay. It can't be undone." with **Delete now** and **Cancel**. Cancel leaves the setting as it was. If the count is 0 the setting changes with no alert. If the count cannot be computed (the case that will exist once page visits are counted by a store query), the count-free text: "Items older than 30 days will be deleted now. Kept items stay." Choosing Forever or a longer limit deletes nothing and asks nothing.
-- **The count** is a pure function over the in-memory records (the same planner that does the deletion), run on the tap, never at launch.
-- **Un-keeping an item older than the limit** shows a note until History closes, as the extension does: "No longer kept. It is older than 30 days, so cleanup will remove it." (for the open topic: "…after you close it."). Nothing is deleted at that moment.
+## 5. Caps under Forever: archive, do not delete
 
-## 6. Clear (bulk delete)
+Today the caps delete: 40 summaries (`pruneSessions`), 50 runs (`agentRunLimit`), 100 work records. They exist because the content is in `state.json` (not on disk elsewhere until the `Threads/` move of [design-performance-2.md](design-performance-2.md) lands). Under Forever that would drop history the person never asked to drop, and the list would stop growing at about 190 AI items.
 
-**Clear** (top right) opens a menu: **Last hour**, **Today**, **All**, each with its count (frame 2). A choice asks first: "Delete 3 items from today?" / "Kept items stay. Following and running work are not touched. It can't be undone." with a danger **Delete 3 items** and **Cancel**. A range with 0 items is disabled.
+**Decision: the caps keep bounding `state.json` and memory, but eviction archives instead of deleting.**
+- **Where evicted content lives:** one file per item in `HistoryArchive/<key>.json` next to `state.json` (not in it): for a summary the title, URL, summary and chat (not `rawPages` or `source`); for an answer the goal, answer, follow-ups and sources. Written once, at eviction, by the same prune that evicts; the record leaves memory only after the file is written (if the write fails it stays and retries at the next prune). The index row stays with `archived = 1`.
+- **What a tap opens:** one read-only reader, the body of `SavedAnswerView` fed from the file, with **Open page** (a tab), **Keep** and **Delete**. An archived summary does not open in the drawer and cannot "Check for new replies"; Open page then Summarize again makes a fresh live one. A failed row needs no file: its index row is the item (title, error, page URL).
+- **What sync sees:** exactly what it sees today. Eviction still calls `cloudSync.notePruned` (another device keeps its copy; nothing tells it to delete), the archive is per device and never synced, like page visits.
+- **Every delete path reaches it:** the shared delete planner (section 7) deletes by index query, so archived items are found without being in memory; swipe, Clear, retention, `forgetSite` and `clearAllSavedData` all remove the file and the row.
+- **Failed work and the 100-record cap:** the cap would let completed records push failed ones out of `activities`. The failed row lives in the index, not in `activities`, so the cap no longer loses it.
+- **Kept** items are never evicted (they stay live, as today). Kept answers do not count toward the 50 (HP5).
+- **Not changed:** `visitLimit` 60 and `agentPagesLifetime` are caches, not history; `state.json` still holds at most 40 summaries, 50 answers and 100 records, so launch and save cost do not grow with history. Disk grows with the archive (a summary with a chat is about 10 to 50 KB; ten a day is under 20 MB a year) and is bounded only by the person's Keep history setting. Open question 1.
 
-- **What it deletes:** saved summaries with their chats, saved answers, and failed or cancelled records whose date (section 3) is in the range: last hour is the last 60 minutes, today is since local midnight, all is every date. Any site filter is ignored: Clear is about time, and the count says what it will do.
-- **What it never touches:** Kept items (also under All, as cleanup never deletes them; to remove one, un-keep it first), the open topic, running work, followed topics (it never unfollows), and Home's Sites, cookies and website data (browser data is Settings' own step).
-- **Paths:** the same delete calls the swipe uses (`deleteSession`, the run and activity removal), called once per item with one `save()` at the end. The count and the deletion come from one planner, so the number in the alert is the number deleted (a test asserts it).
-- **Page visits later (T15 §8):** Last hour is `delete(from: now − 1 h, to: now)`, Today is `delete(from: startOfDay, to: now)`, All is `deleteAll()` (T15 then also runs `VACUUM` and a WAL checkpoint). The count adds the store's count; if that query fails, the count-free text of section 5.
+## 6. Keep history (the retention setting)
 
-## 7. Keep
+One setting rules the whole timeline.
+- **Where:** Settings › Data &amp; privacy › **Keep history**: **Forever** (default), **7 days**, **30 days**, **90 days** (the extension's four values). Frame 3.
+- **Per device.** `UserDefaults wk.historyRetentionDays` (0 = Forever), never in `state.json`, never synced.
+- **Forever does no work.** No pass at launch, none after a job, no timer. The two 24-hour passes at load and the sync-side 24-hour chat rule are deleted (section 11, HP1).
+- **With a limit:** one pass at launch and once right after a confirmed change, **off the main thread, in 1,000-row chunks**: `delete(from: .distantPast, to: now − limit)` for visits (PH3) and the item planner for AI items. No daily timer.
+- **What it deletes:** page visits and AI items (summary with its chat, answer, failed record, archive files) older than the limit by their date. **What it never deletes:** a Kept item; the open topic; a topic with queued or running work; a watched topic; anything running (the existing `SessionRetention` protections, reused). It prunes, not deletes, for sync (`notePruned`), as today.
+- **Choosing a shorter limit asks first, with a count** (frame 3): "Delete 2,310 items now?" / "This deletes 2,296 page visits and 14 AI items older than 30 days. Kept items stay. It can't be undone." with **Delete now** and **Cancel**. Cancel leaves the setting. Count 0: no alert. Count failed: the count-free text. Forever or a longer limit deletes nothing and asks nothing. The count is the planner of section 7, run on the tap, never at launch.
+- **Un-keeping an item older than the limit** shows a note until History closes: "No longer kept. It is older than 30 days, so cleanup will remove it." Nothing is deleted at that moment.
+- **The 90 days and 50,000 pages of PH2/T15 versus Forever:** Forever means no *age* pruning of visits (T15's daily prune does not run); a limit is the pass above. The 50,000-page cap stays as a storage bound, written next to the setting like the caps of section 5. The 90-day default is dropped.
 
-- `TopicSession.kept` exists and keeps its meaning (the pin mark, swipe from the right, long-press). Today's per-row "More" menu goes; its two actions are the swipe and long-press actions.
-- **Saved answers get Keep too**, so the swipe is the same on every row. `AgentRun` has no kept flag today: add `kept: Bool` decoded with a default of false (`decodeIfPresent`, as `TopicSession.kept` does), carried by the existing `.run` sync kind (an older build ignores the extra key). Kept runs are exempt from age cleanup and do not count toward the 50-run cap. They are never auto-deleted and are added by hand, so the growth is the person's choice; revisit when the `Threads` move lands. Open question 3.
-- Failed records and running work cannot be kept.
+## 7. Clear (bulk delete) and what an item is
 
-## 8. Page visits: answers to T15's open hooks
+**One item is one row of the timeline**: a page visit, a summary (with its chat), an answer or a failed record. Counts, Clear and retention all count items.
 
-- **90 days and 50,000 pages versus Forever.** One setting rules everything in History. When T15's store lands, Forever means no *age* pruning of `visit` rows (the daily prune of T15 §8 does not run) and a limit means `delete(from: .distantPast, to: now − limit)`, run once at launch off the main thread, in T15's 1,000-row chunks. T15's 50,000-page cap stays as a storage bound, written next to the setting like the caps in section 4. The 90-day default is dropped.
-- **"History off".** Not part of this page. Forever, a limit and Clear are what the owner asked for; an off switch can be added later at no cost to this design (it is a no-op write path).
-- **Ranges:** section 6.
-- **Size of T15's task 6 (the history page):** with this design it is only the page-visit row type, one more source in `HistoryDayGroups`, merged paging and the search call: about 200 lines plus tests, because tasks H1 to H4 below build the screen first.
-- **Merge order while paging:** saved items are all in memory; page rows come 50 at a time. Items older than the oldest loaded page row wait until the next page loads or the visits end, so a day never shows a gap in the middle.
+**Clear** opens a menu: **Last hour**, **Today**, **All**, each with its count (frame 2). A choice asks first: "Delete 4 items from the last hour?" / "Kept items stay. Following and running work are not touched. It can't be undone." with a danger **Delete 4 items** and **Cancel**. A range with 0 items is disabled.
+- **What it deletes:** page visits in the range, and summaries with chats, answers and failed records whose date is in the range (last hour is 60 minutes, today since local midnight, all everything). Any type or site filter is ignored: Clear is about time, and the count says what it will do.
+- **What it never touches:** Kept items (also under All: un-keep first), the open topic, running work, followed topics, and website data (T19).
+- **One planner, two stores.** `HistoryClearPlan(range)` asks `HistoryStore` for the visit count (`COUNT(*) FROM visit WHERE at BETWEEN ? AND ?`) and for the AI item keys (`SELECT key FROM item WHERE at BETWEEN ? AND ? AND kept = 0`), then removes the keys of protected live records in memory (open topic, running, watched). The alert shows visits + remaining keys; deletion uses the same visit predicate (PH3's `delete(from:to:)`, one transaction per chunk) and the same key list (live ones through the swipe's delete calls, once each, one `save()` at the end; archived ones by file and row). **The number in the alert is the number deleted**, and a test asserts it on a seeded store. `All` also runs PH3's `VACUUM` and WAL checkpoint, so the file keeps no deleted text.
+- If a count query fails, the count-free text of section 6.
+
+## 8. Keep
+
+- `TopicSession.kept` keeps its meaning: pin mark, swipe from the right, long-press. The index mirrors it (`item.kept`), set by the same diff.
+- **Saved answers get Keep too** (HP5): `AgentRun.kept` decoded with a default of false (`decodeIfPresent`), carried by the existing `.run` sync kind. Kept runs are exempt from the age pass and the 50-run cap.
+- **Page visits cannot be Kept**: Home's pinned sites are that feature. Failed and running work cannot be kept.
 
 ## 9. Speed
 
 | Where | Cost | Gate |
 |---|---|---|
-| Launch | Forever (default): the two 24 h passes are **deleted**, so less work. With a limit: one loop over in-memory records. | Cold-launch median and p95 over 10 runs, before and after, on a seeded state with 40 summaries, 50 runs and 100 records; not slower at Forever, within noise with a limit. |
-| Drawer open | None: History is not part of the drawer. | `DrawerPerformanceTests` and `LongThreadDrawerPerfUITests` numbers unchanged. |
-| History open | Build the value snapshot and day groups once (one pass over the records), then render lazily. Replaces `feed` being rebuilt in `body` today. | `PerfProbe.time("History.open")`, first frame under 100 ms on the iPhone with the seeded state. |
-| Typing in search | Cancelled task off the main actor. | No main-thread work per keystroke beyond text state. |
-| Clear and Keep history confirm | Count on tap. | Not on any launch path. |
+| Launch | Forever: two 24 h passes **deleted**. With a limit: one chunked background pass. Index writes, the first-save upsert and any backfill run in the actor, never at launch, never on the main thread. | Cold-launch median and p95, 10 runs, before and after, on a seeded state with 40 summaries, 50 runs, 100 records and a generated 100k-page history; not slower at Forever, within noise with a limit |
+| Drawer open | None: History is not part of the drawer. | `DrawerPerformanceTests` and `LongThreadDrawerPerfUITests` numbers unchanged |
+| History open, first 50 rows | One `UNION ALL` read, off the main thread | first frame with rows under 100 ms on the iPhone at 100k visits and 5k items |
+| Page 40 of the timeline | Same query, keyset | within noise of page 1, under 30 ms |
+| Search | FTS on the actor, debounced, cancelled | p95 under 50 ms for a 3-letter query at 100k pages and 5k items; no main-thread work per keystroke beyond the text |
+| Site sheet typing | bounded prefix query, `LIMIT 20` | under 10 ms p95 |
+| `save()` diff | at most about 190 fingerprints, one transaction | under 15 ms off the main thread; main-thread cost is an enqueue under 0.1 ms |
+| Clear and Keep history confirm | counts on tap | not on any launch path |
 
-Measure with `-dc-perf-probe` spans and the existing tests; real-device runs only through `scripts/device-check.sh`. T15's task 1 plans `scripts/ios-perf.sh`; if it has landed, use it, otherwise the existing probes above.
+Measure with `-dc-perf-probe` spans and PH1's seeded 100k generator (extended with items); real-device runs only through `scripts/device-check.sh`.
 
 ## 10. What is deleted from HistoryView.swift (921 lines)
 
-Line numbers are the current file; the target is about 550 to 600 lines in `HistoryView.swift` plus about 100 in a new `HistoryDayGroups.swift` (pure logic, unit-tested), measured when built.
+The target is about 550 to 600 lines in `HistoryView.swift`, plus `HistoryDayGroups.swift` (pure day grouping, about 100) and the model that talks to the store. Line numbers are the current file.
 
 | Delete | Lines (approx.) |
 |---|---|
-| `HistoryFeed.Segment` (title, icon) and `@State segment`, the `Segment` typealias | 7 to 28, 100, 107 |
-| `inProgress(in:)`, `count(_:)`, the `recent` list and `recentLimit`, `grouped` | 35 to 91 (the inits shrink) |
+| `HistoryFeed.Segment` (title, icon), `@State segment`, the `Segment` typealias | 7 to 28, 100, 107 |
+| `inProgress(in:)`, `count(_:)`, the `recent` list and `recentLimit`, `grouped` (the in-memory feed: the list now comes from the store) | 35 to 91 |
 | The segment switch in `listBody` | 167 to 190 |
 | The DEBUG `-dc-history-segment` hook | 196 to 204 |
-| `filterBar`, `segmentChipsRow`, `segmentMenu`, `segmentChip`, `selectedChipForeground` (kept: `forumMenu`, which becomes the funnel beside search) | 229 to 327 |
-| `savedSection`, `asksSection`, `recentSection`, the In progress empty row, `sectionHeader` counts | 382 to 466 |
-| `forumGrouped`, `otherSitesHeaderRow`, `forumHeaderRow`, `showsForumHeaders` (no forum headers: days instead) | 118 to 125, 490 to 559 |
-| `rowButtons` and every row's Open / More button row | 571 to 582, and inside 583 to 770, 775 to 870 |
+| `filterBar`, `segmentChipsRow`, `segmentMenu`, `segmentChip`, `selectedChipForeground` (kept: `forumMenu`'s job moves to the site sheet) | 229 to 327 |
+| `savedSection`, `asksSection`, `recentSection`, the In progress empty row, section header counts | 382 to 466 |
+| `forumGrouped`, `otherSitesHeaderRow`, `forumHeaderRow`, `showsForumHeaders` | 118 to 125, 490 to 559 |
+| `rowButtons` and every row's Open / More button row | 571 to 582, inside 583 to 870 |
 
-Kept and reused: `taskRow` (Running and failed), `savedRow`, `agentRunRow`, `watchedRow` (now on the Following page), `typeIcon`, `statusIcon`, the details and excerpt helpers, the saved-answer reader hand-off, the delete-summary dialog.
+Kept and reused: `taskRow` (Running and failed), `savedRow`, `agentRunRow`, `watchedRow` (on the Following page), `typeIcon`, `statusIcon`, the excerpt helpers, the saved-answer hand-off, the delete-summary dialog.
 
-Ripple, each handled in the tasks below:
-- `WukongMindTests/DesignTokenTests.swift` (473 to 487) renders `HistoryView` through `ExpandedPanel(route: .history)` for a scroll-width check: it should survive; H3 re-runs it.
-- `WukongMindTests/AgentAnswerHistoryTests.swift` (322, 364, 368) builds `HistoryFeed(forum:activities:sessions:runs:watched:)` directly: move to `HistoryDayGroups` in H3.
-- `WukongMindTests/HistoryTests.swift`: delete the segment tests (line 70), the grouped-by-forum test (115), the capped Recent test (98) and the kept-first sort test (103: Kept now only shows a pin); rewrite the forum-filter and duplicate tests (49, 83, 93) for the new feed; keep the AgentRun origin test (125).
-- `WukongMindUITests`: every test that waits for `historySegment-*` waits for the list's existing `historyView` identifier instead (kept, not renamed; `HistoryUITests.swift:86` and `PhysicalDeviceSmokeTests.swift:184,327` already use it): `HistoryUITests.swift` (all three tests: rewrite for list, search, Clear and a day header; delete the accessibility-size menu test), `IPadLayoutUITests.swift` (360, 362, the ⇧⌘Y check), `OneLoopLiveAcceptanceUITests.swift` (67, `historySegment-asks`), and in `PhysicalDeviceSmokeTests.swift` `testExpandedWorkspacesRenderMarkdownAndKeepChatComposerVisible` (122) and `testAgentModeAndWatchedTopics` (172, 174; also line 167 asserts "In progress" with nothing running, and 168 to 169 expect `watchedTopicRow-999999` in the list: assert a day header instead and open the Following page before checking the watched row). `testManageRowsUseMailStyleSwipeActions` (293; seed `-ui-test-manage-swipe`, `AppModel.swift` 1065 and 3252 to 3270) asserts the "In progress" header (312), the "Recent activity" section (313) and swipes a completed record (315 to 322): seed a failed record instead of a completed one and assert its day header. The live smoke test CLAUDE.md names (`testLiveBrowserAgentDarkAndHideSidebar`) does not use the identifiers. All of this is part of H3.
-- `WukongMindTests/DesignTokenTests.swift` (310 to 362): the selected-chip gold bitmap test goes with the chip.
-- `-dc-history-segment` in `AppModel+Assistant.swift` (311) and the row in `docs/DEVELOPMENT.md` (529): delete.
-- `docs/ARCHITECTURE.md` "History limits" paragraph (around 856): rewrite to the table in section 4.
-- [design-unified.md](design-unified.md) lines 103 and 340 ("History segments become All, Conversations, Following") and the IA board's History stub: updated to this design.
-- String Catalog: remove keys that lose their last use (the segment titles, "Recent", the section headers and empty lines); the catalog completeness test lists any left over.
-- `SummaryPanel.swift` (1095, 2359) only presents `HistoryView`; `ScriptViews.swift` and `AssistantStates.swift` only mention it in names and comments: no change.
+Ripple (handled by the tasks below):
+- `WukongMindTests/DesignTokenTests.swift` (473 to 487) renders `HistoryView` for a scroll-width check; (310 to 362) the selected-chip gold bitmap test goes with the chip.
+- `AgentAnswerHistoryTests.swift` (322, 364, 368) builds `HistoryFeed(...)`: move to the day-group and store-backed tests. `HistoryTests.swift`: delete the segment (70), grouped-by-forum (115), capped Recent (98) and kept-first sort (103) tests; rewrite 49, 83, 93; keep the `AgentRun` origin test (125).
+- `WukongMindUITests`: every wait for `historySegment-*` waits for the list's existing `historyView` identifier: `HistoryUITests.swift` (all three tests; delete the accessibility-size menu test), `IPadLayoutUITests.swift` (360, 362, the ⇧⌘Y check), `OneLoopLiveAcceptanceUITests.swift` (67), `PhysicalDeviceSmokeTests.swift` (122, 167 to 174: assert a day header instead of "In progress"; open Following before the watched row) and `testManageRowsUseMailStyleSwipeActions` (293; seed `-ui-test-manage-swipe` at `AppModel.swift` 1065 and 3252 to 3270: seed a failed record instead of a completed one).
+- `-dc-history-segment` in `AppModel+Assistant.swift` (311) and `docs/DEVELOPMENT.md` (529); `docs/ARCHITECTURE.md` "History limits" (around 856); [design-unified.md](design-unified.md) lines 103 and 340 and the IA board's History stub; String Catalog keys that lose their last use. `SummaryPanel.swift` (1095, 2359) only presents `HistoryView`: no change.
 
-## 11. Build tasks
+## 11. Build tasks (150 to 300 lines each) and what changes in the other tasks
 
-Each carries the launch and History-open measurements of section 9 as its gate (a task that cannot affect launch says so in its report).
+This doc's tasks are **HP1 to HP7**. The old doc's H1 to H7 map as: H1 is HP1, H2 is HP2, H3 is split into HP3 and HP4, H4 is HP6, H5 is HP5, H6 is HP7, H7 is folded into HP3 and HP4 (page rows are now part of the list, not a later add-on). Each carries the launch and History-open gates of section 9 (a task that cannot touch launch says so).
 
 | # | Task | Size | Depends on |
 |---|---|---|---|
-| H1 | **Retention core.** `HistoryRetention` (the setting in `UserDefaults`, the four options), the pure planner (what goes, with the `SessionRetention` protections) and its count; delete the two 24 h passes and the 24 h chat canonicalisation in `CloudSyncEngine.units(session:)` with its test; with a limit, one launch pass using `notePruned`. Tests with a fake clock: protections, boundaries, Forever does nothing, count equals deletion. | about 200 lines + tests | none |
-| H2 | **Keep history row and confirm.** Settings › Data & privacy row and menu, the count alert and its count-free fallback, the change applies the pass once. | about 120 | H1 |
-| H3 | **The list.** `HistoryDayGroups`, the view rewrite (search, days, Running, Following page, failed rows, funnel filter, swipe and long-press), the deletions of section 10, tests and UI tests rewritten, un-keep note. | about 350 net (more is deleted than added) | none (H1 for the note) |
-| H4 | **Clear.** The menu, ranges, count alert, one planner shared with H1. Tests: counts equal deletions, Kept and running survive, Following untouched. | about 120 | H3 |
-| H5 | **Keep on answers.** `AgentRun.kept`, the cap rule, `.run` sync round trip test. | about 100 | H3 |
-| H6 | **Docs and cleanup.** DEVELOPMENT.md, ARCHITECTURE.md, design-unified.md, String Catalog keys, the debug launch argument. | about 80 | H3 |
-| H7 | **Page-visit rows** (T15 task 6). One more source in `HistoryDayGroups`, merged paging, search and Clear ranges as in section 8. | about 200 | H3, H4, T15 tasks 2 and 3 |
+| HP1 | **Retention core.** `HistoryRetention` setting (UserDefaults, four options); delete the two 24 h passes and the 24 h chat rule in `CloudSyncEngine.units(session:)` with its test; the planner shell with the `SessionRetention` protections. Tests with a fake clock: protections, boundaries, Forever does nothing. | about 180 + tests | none |
+| HP2 | **AI index and archive.** `item` table, trigram FTS, `HistoryIndex.apply` and the diff in `save()`, the first-save backfill, `HistoryArchive` (write at eviction in `pruneSessions` and the run cap, read, delete), the rebuild pass. Tests: create, update, delete and eviction keep the index equal to memory plus archive; sync apply; a deleted-archive item; corruption rebuild. | about 300 + tests | PH2 |
+| HP3 | **Timeline reads.** `HistoryStore.timeline(type:host:after:limit:)` and `search(...)` (the `UNION ALL`, the cursor, the type and site filters, short-query fallback), `sites(prefix:)`. Tests on a seeded store: page stability across inserts, cursor ties, each filter row of section 4, search finds Chinese text, escaping. | about 250 + tests | HP2, PH2, PH4 |
+| HP4 | **The list.** The view rewrite: search, type control, site chip and sheet, Running and Following rules, paging near the end, day groups (`HistoryDayGroups`), rows for pages and AI, swipe and long-press, un-keep note, the deletions of section 10, tests and UI tests rewritten. | about 300 net | HP3 |
+| HP5 | **Keep on answers and the archived reader.** `AgentRun.kept`, the cap exemption, `.run` sync round trip; the read-only reader for archived items. | about 200 | HP2 |
+| HP6 | **Keep history row, Clear and the confirm alerts.** Settings row, the retention pass (chunked, off main), `HistoryClearPlan` shared by Clear and the retention count, the alerts and their count-free fallback. Tests: count equals deletion on a seeded store, Kept and protected records survive, Following untouched. | about 250 + tests | HP1, HP3, PH3 |
+| HP7 | **Docs and cleanup.** `DEVELOPMENT.md`, `ARCHITECTURE.md`, `design-unified.md`, String Catalog keys, the debug launch argument. | about 80 | HP4 |
 
-Order: H1, H3 in parallel; then H2, H4, H5; H6 last; H7 after the store.
+Order: HP1 now (no dependency); HP2 once PH2 has landed; HP3 after PH4; HP4, HP5, HP6 after HP3; HP7 last.
+
+**Changes to the page-history tasks (PH = factory H1 to H6, mapped from their titles in the factory; confirm against the task briefs):**
+- **PH1 (seeded 100k fixture):** the generator also writes `item` rows (5,000 AI items with excerpts) and sets `visit.host`.
+- **PH2 (HistoryStore actor):** add `visit.host` and the index `visit_host_at`; create both FTS tables on `trigram`. HP2 owns the `item` table and `item_fts` (PH2 only reserves the next `user_version`); `timeline` and `search` are HP3's, PH2 keeps its pages-only `visits(after:)`.
+- **PH3 (deletes):** add `delete(visitID:)` (one visit, recomputing the page row) for the row swipe, and `count(from:to:)` for Clear and the retention count.
+- **PH4 (record visits):** write `visit.host` with the same `HistoryHost.of` as PH6.
+- **PH5 (page-history rows in suggestions):** unchanged.
+- **PH6 (forget site and clear):** `forgetSite` also deletes the host's AI items and archive files; `clearAllSavedData` also empties `item` and the archive folder. T15's own "task 6: history page" is replaced by HP3 and HP4.
 
 ## 12. Open questions (with a recommended answer)
 
-1. **Do the count caps (40 summaries, 60 visits, 50 runs, 100 records) stay under Forever?** Recommended: yes in v1, written next to the setting, because sessions and runs still live in `state.json`; lift them when the `Threads` files land.
-2. **Run the age pass only at launch (and after confirming a change)?** Recommended: yes. iOS has no reliable daily timer, and an item is invisible-by-age only until the next launch.
-3. **Keep on answers and the cap.** Recommended: add `AgentRun.kept` now (H5), exempt Kept answers from age and from the 50-run cap, no ceiling.
-4. **Does Clear All delete Kept items?** Recommended: no, as the extension never does; the footnote says so.
-5. **Do limits delete the whole item (summary with chat) instead of only the chat, as the 24 h wipe did?** Recommended: yes, one rule the person can predict; Keep protects what they want.
-6. **Completed work records no longer listed.** Recommended: yes; the item they produced is the history.
-7. **Following moves to its own page.** Recommended: yes (live feature, not history).
+1. **Caps under Forever: archive evicted items to files (recommended) or keep deleting beyond 40 summaries and 50 answers?** Archive keeps the owner's "Forever" true and leaves `state.json` bounded; the cost is a file per evicted item and a read-only reader for archived summaries. If the owner prefers the smaller version: keep the caps as deletes, the index covers only what exists (about 190 AI items), and HP2's archive part and HP5's reader are dropped.
+2. **Trigram for both FTS tables, one- and two-character queries by scan.** Recommended: yes (unspaced Chinese matters now that summaries are indexed). Cost: a larger index and no diacritic folding on old SQLite.
+3. **Search shows a page once, not once per visit; the timeline shows one row per visit.** Recommended: yes (matches Chrome and keeps results short).
+4. **Run the age pass only at launch (and after confirming a change)?** Recommended: yes; iOS has no reliable daily timer.
+5. **Keep on answers and the cap.** Recommended: `AgentRun.kept` now (HP5), exempt from age and from the 50-run cap, no ceiling.
+6. **Clear All never deletes Kept items.** Recommended: yes, as the extension; the menu's footnote says so.
+7. **Limits delete the whole item (summary with chat), not only the chat.** Recommended: yes, one rule the person can predict.
+8. **Completed work records are not listed; Following moves to its own page; a page visit cannot be Kept.** Recommended: yes to all three.
+9. **A site is a host.** Two forums with different base paths on one host are one site in the filter. Recommended: accept for v1.

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>History, simpler page</title>
+<title>History, paged timeline</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -63,50 +63,65 @@ body{margin:0}
 .sr .v svg{width:14px;height:14px}
 .sn{font-size:12px;line-height:16px;color:var(--sec);padding:6px 4px 0}
 .opts .sr .ck{margin-left:auto;color:var(--blue)}
+.sg{padding:0 16px 8px}
+.seg{display:flex;background:var(--raised);border-radius:9px;padding:2px;min-height:36px;box-sizing:border-box}
+.seg span{flex:1;display:flex;align-items:center;justify-content:center;font-size:15px;border-radius:7px;color:var(--label)}
+.seg span.on{background:var(--surface);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.hq .ic.on{color:var(--blue)}
+.cr{padding:0 16px 8px;display:flex}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 6px 0 12px;border-radius:999px;background:var(--goldwash);color:var(--badgetx);font-size:15px}
+.chip .x{display:flex}.chip .x svg{width:14px;height:14px}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:150px;background:var(--pop);border-radius:20px 20px 0 0;border:1px solid var(--border);overflow:hidden;display:flex;flex-direction:column}
+.sheet .gr{width:36px;height:5px;border-radius:3px;background:var(--strong);margin:8px auto 4px}
+.sheet .sr .ck svg{width:18px;height:18px}
+.hl .hg{flex-shrink:0}
+.nm{font-size:12px;line-height:16px;color:var(--sec);text-align:center;padding:14px 8px}
 </style>
 </helmet>
 <div class="hs {{theme}}" style="width:1250px;display:flex;gap:40px;align-items:flex-start;background:var(--canvas);padding:0"><div class="hf"><div style="height:54px;flex-shrink:0"></div><div class="hn"><h1>History</h1><button class="hb">Clear</button></div>
 <div class="hq"><div class="f"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search history</div><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></span></div>
+<div class="sg"><div class="seg"><span class="on">All</span><span class="">Pages</span><span class="">AI</span></div></div>
 <div class="hl">
-<div class="hg" style="margin-top:2px"><div class="hr"><span class="gi run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Summarizing: Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Running · 40%</span></span><span class="act">Cancel</span></div></div>
-<div class="hg" style="margin-top:12px"><div class="hr"><span class="gi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="m"><span class="tt" style="font-weight:500">Following</span></span><span style="color:var(--sec);font-size:15px;align-self:center">3 topics</span><span class="ch" style="align-self:center;margin-top:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
+<div class="hg" style="margin-top:2px"><div class="hr"><span class="gi run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Summarizing: Which fanless boxes do people regret?</span><span class="cp">Home Lab Talk · Running · 40%</span></span><span class="act">Cancel</span></div></div>
+<div class="hg" style="margin-top:8px"><div class="hr"><span class="gi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="m"><span class="tt" style="font-weight:500">Following</span></span><span style="color:var(--sec);font-size:15px;align-self:center">3 topics</span><span class="ch" style="align-self:center;margin-top:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
 <div class="hd">Today</div>
 <div class="hg">
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Fanless N100 mini PC: 12 months later</span><span class="cp ">homelab.example · Page · 14:32</span></span></div>
 <div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Answer · 14:20</span></span></div>
-<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">N100 boards with M.2: the short list</span><span class="cp ">Home Lab Talk · Summary and chat · 11:05</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Router firmware 4.2 release notes</span><span class="cp ">vendor.example · Page · 10:05</span></span></div>
 <div class="hr"><span class="gi err"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="m"><span class="tt">Couldn’t summarize: Router firmware 4.2 thread</span><span class="cp err">Home Lab Talk · Failed · 09:40 · The model didn’t answer</span></span></div>
 </div>
 <div class="hd">Yesterday</div>
 <div class="hg">
 <div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Which home server for a quiet closet?</span><span class="cp ">Home Lab Talk · Summary · 18:12</span></span><span class="kp" aria-label="Kept"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></span></div>
-<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Is the new Discourse composer worth it?</span><span class="cp ">Meta · Answer · 08:30</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Quiet closet cooling: a field guide</span><span class="cp ">blog.example · Page · 17:48</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Is the new Discourse composer worth it?</span><span class="cp ">meta.example · Page · 08:30</span></span></div>
 </div>
-<div class="hd">Friday 4 December</div>
-<div class="hg"><div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4z"/></svg></span><span class="m"><span class="tt">Backup tools that survive a disk swap</span><span class="cp ">Home Lab Talk · Summary and chat · 21:47</span></span></div></div>
 </div></div><div class="hf"><div style="height:54px;flex-shrink:0"></div><div class="hn"><h1>History</h1><button class="hb">Clear</button></div>
 <div class="hq"><div class="f"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search history</div><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></span></div>
+<div class="sg"><div class="seg"><span class="on">All</span><span class="">Pages</span><span class="">AI</span></div></div>
 <div class="hl">
-<div class="hg" style="margin-top:2px"><div class="hr"><span class="gi run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Summarizing: Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Running · 40%</span></span><span class="act">Cancel</span></div></div>
-<div class="hg" style="margin-top:12px"><div class="hr"><span class="gi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="m"><span class="tt" style="font-weight:500">Following</span></span><span style="color:var(--sec);font-size:15px;align-self:center">3 topics</span><span class="ch" style="align-self:center;margin-top:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
+<div class="hg" style="margin-top:2px"><div class="hr"><span class="gi run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Summarizing: Which fanless boxes do people regret?</span><span class="cp">Home Lab Talk · Running · 40%</span></span><span class="act">Cancel</span></div></div>
+<div class="hg" style="margin-top:8px"><div class="hr"><span class="gi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="m"><span class="tt" style="font-weight:500">Following</span></span><span style="color:var(--sec);font-size:15px;align-self:center">3 topics</span><span class="ch" style="align-self:center;margin-top:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
 <div class="hd">Today</div>
 <div class="hg">
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Fanless N100 mini PC: 12 months later</span><span class="cp ">homelab.example · Page · 14:32</span></span></div>
 <div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Answer · 14:20</span></span></div>
-<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">N100 boards with M.2: the short list</span><span class="cp ">Home Lab Talk · Summary and chat · 11:05</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Router firmware 4.2 release notes</span><span class="cp ">vendor.example · Page · 10:05</span></span></div>
 <div class="hr"><span class="gi err"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="m"><span class="tt">Couldn’t summarize: Router firmware 4.2 thread</span><span class="cp err">Home Lab Talk · Failed · 09:40 · The model didn’t answer</span></span></div>
 </div>
 <div class="hd">Yesterday</div>
 <div class="hg">
 <div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Which home server for a quiet closet?</span><span class="cp ">Home Lab Talk · Summary · 18:12</span></span><span class="kp" aria-label="Kept"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></span></div>
-<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Is the new Discourse composer worth it?</span><span class="cp ">Meta · Answer · 08:30</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Quiet closet cooling: a field guide</span><span class="cp ">blog.example · Page · 17:48</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><span class="m"><span class="tt">Is the new Discourse composer worth it?</span><span class="cp ">meta.example · Page · 08:30</span></span></div>
 </div>
-<div class="hd">Friday 4 December</div>
-<div class="hg"><div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4z"/></svg></span><span class="m"><span class="tt">Backup tools that survive a disk swap</span><span class="cp ">Home Lab Talk · Summary and chat · 21:47</span></span></div></div>
 </div><div class="dim"></div>
-<div class="menu"><div class="mi"><span>Last hour</span><span>1 item</span></div><div class="mi"><span>Today</span><span>3 items</span></div><div class="mi dn"><span>All</span><span>5 items</span></div><div class="ft">Kept items stay. Following and running work are not touched. Each choice asks first, with the count.</div></div></div><div class="hf"><div style="height:54px;flex-shrink:0"></div><div class="hn" style="padding-left:2px"><button class="hb" style="padding-left:4px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button></div><div class="hn" style="min-height:48px"><h1 style="font-size:28px;line-height:34px">Data &amp; privacy</h1></div>
+<div class="menu"><div class="mi"><span>Last hour</span><span>4 items</span></div><div class="mi"><span>Today</span><span>9 items</span></div><div class="mi dn"><span>All</span><span>1,284 items</span></div><div class="ft">Page visits and AI items count. Kept items stay. Following and running work are not touched. Each choice asks first, with the count.</div></div></div><div class="hf"><div style="height:54px;flex-shrink:0"></div><div class="hn" style="padding-left:2px"><button class="hb" style="padding-left:4px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button></div><div class="hn" style="min-height:48px"><h1 style="font-size:28px;line-height:34px">Data &amp; privacy</h1></div>
 <div class="sg2"><div class="sh">History</div><div class="hg"><div class="sr"><span>Keep history</span><span class="v">Forever<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
-<div class="sn">Kept items are never deleted. Storage limits still apply: History holds your newest 40 summaries and 50 answers.</div></div>
+<div class="sn">Applies to page visits and AI items. Kept items are never deleted. Your newest 40 summaries and 50 answers stay in full; older ones are archived on this device, not deleted.</div></div>
 <div class="dim"></div>
-<div class="al"><div class="bd"><h3>Delete 14 items now?</h3><p>This deletes 14 items older than 30 days. Kept items stay. It can’t be undone.</p></div><div class="bt dn">Delete now</div><div class="bt">Cancel</div></div></div></div>
+<div class="al"><div class="bd"><h3>Delete 2,310 items now?</h3><p>This deletes 2,296 page visits and 14 AI items older than 30 days. Kept items stay. It can’t be undone.</p></div><div class="bt dn">Delete now</div><div class="bt">Cancel</div></div></div></div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["lt","dk"],"default":"lt"},"$preview":{"width":1250,"height":844}}'>
 class Component extends DCLogic {
