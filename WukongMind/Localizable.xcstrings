@@ -1401,7 +1401,7 @@
       }
     },
     "%lld sites" : {
-      "comment" : "Settings root, Sites row: number of saved sites",
+      "comment" : "Website data: how many sites are listed",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -4632,6 +4632,22 @@
         }
       }
     },
+    "Browsing data" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "浏览数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瀏覽資料"
+          }
+        }
+      }
+    },
     "Build" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4764,6 +4780,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "CSS 程式碼"
+          }
+        }
+      }
+    },
+    "Cache" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快取"
           }
         }
       }
@@ -6091,6 +6123,23 @@
         }
       }
     },
+    "Cookies" : {
+      "comment" : "Website data: what a site stored; cookies sign you in",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cookie"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cookie"
+          }
+        }
+      }
+    },
     "Copied" : {
       "comment" : "Feedback label after copying code to clipboard",
       "localizations" : {
@@ -6398,6 +6447,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法載入模型"
+          }
+        }
+      }
+    },
+    "Couldn’t load website data." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载网站数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入網站資料。"
           }
         }
       }
@@ -10552,6 +10617,22 @@
         }
       }
     },
+    "Loading…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入…"
+          }
+        }
+      }
+    },
     "Local" : {
       "comment" : "Settings › Models, provider row: a model server on the user's own computer",
       "localizations" : {
@@ -11797,6 +11878,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無網站"
+          }
+        }
+      }
+    },
+    "No sites have stored data." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有网站存储过数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有網站儲存過資料。"
           }
         }
       }
@@ -15530,6 +15627,22 @@
         }
       }
     },
+    "Remove all website data…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所有网站数据…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除所有網站資料…"
+          }
+        }
+      }
+    },
     "Remove and Delete Its Data" : {
       "localizations" : {
         "zh-Hans" : {
@@ -15607,6 +15720,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要移除網站嗎？"
+          }
+        }
+      }
+    },
+    "Remove website data for %@?" : {
+      "comment" : "Confirmation title; the argument is a site name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移除 %@ 的网站数据吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要移除 %@ 的網站資料嗎？"
+          }
+        }
+      }
+    },
+    "Remove website data for %lld sites?" : {
+      "comment" : "Confirmation title; the argument is a count",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove website data for %lld site?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove website data for %lld sites?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要移除 %lld 个网站的网站数据吗？"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要移除 %lld 個網站的網站資料嗎？"
+                }
+              }
+            }
           }
         }
       }
@@ -16531,6 +16708,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在執行腳本"
+          }
+        }
+      }
+    },
+    "Running work may stop." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在运行的任务可能会停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行中的工作可能會停止。"
           }
         }
       }
@@ -17481,6 +17674,22 @@
         }
       }
     },
+    "Search sites" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋網站"
+          }
+        }
+      }
+    },
     "Search this site…" : {
       "comment" : "Suggestion above the Agent composer on a site: fills the box to finish the search",
       "localizations" : {
@@ -18394,6 +18603,22 @@
         }
       }
     },
+    "Shows which sites stored data on this iPhone. iOS does not report sizes or counts, and lists sites, not subdomains, plus services that pages loaded. It is separate from Safari. Swipe a site to remove its data and sign out of it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示哪些网站在此 iPhone 上存储了数据。iOS 不提供大小或数量，且按网站而非子域名列出，另含页面加载的服务。它与 Safari 无关。滑动某个网站即可移除其数据并退出登录。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示哪些網站在此 iPhone 上儲存了資料。iOS 不提供大小或數量，且依網站而非子網域列出，另含頁面載入的服務。它與 Safari 無關。滑動某個網站即可移除其資料並登出。"
+          }
+        }
+      }
+    },
     "Sign in" : {
       "comment" : "Forum menu, in the account submenu: opens the forum sign-in page",
       "localizations" : {
@@ -18651,6 +18876,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網站設定"
+          }
+        }
+      }
+    },
+    "Site storage" : {
+      "comment" : "Website data: data a site keeps on this device",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站存储"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網站儲存空間"
           }
         }
       }
@@ -23919,6 +24161,38 @@
         }
       }
     },
+    "Website data" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網站資料"
+          }
+        }
+      }
+    },
+    "Website data is what sites stored in WukongMind on this iPhone: sign-ins, preferences, saved copies of pages." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站数据是网站在此 iPhone 上的 WukongMind 中存储的内容：登录状态、偏好设置、页面的已保存副本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網站資料是網站在此 iPhone 上的 WukongMind 中儲存的內容：登入狀態、偏好設定、頁面的已儲存副本。"
+          }
+        }
+      }
+    },
     "What WukongMind sends" : {
       "comment" : "AI data consent: heading above the list of what is sent",
       "localizations" : {
@@ -24486,6 +24760,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你說：%@"
+          }
+        }
+      }
+    },
+    "You will be signed out of %@ and sites that use it. It can’t be undone." : {
+      "comment" : "The argument is a site name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你将退出 %@ 以及使用它的网站。此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你將登出 %@ 以及使用它的網站。此操作無法復原。"
+          }
+        }
+      }
+    },
+    "You will be signed out of every site. Your history and saved AI data stay. It can’t be undone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你将退出所有网站。历史记录和已保存的 AI 数据会保留。此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你將登出所有網站。歷史記錄和已儲存的 AI 資料會保留。此操作無法復原。"
           }
         }
       }

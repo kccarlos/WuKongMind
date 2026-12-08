@@ -30,63 +30,63 @@ final class WebsiteDataClientTests: XCTestCase {
 
     // MARK: Real store
 
-    func testSubdomainsShareOneRecordAndThirdPartyGetsItsOwn() async {
+    func testSubdomainsShareOneRecordAndThirdPartyGetsItsOwn() async throws {
         await seedThreeHosts()
-        let sites = await client.records()
+        let sites = try await client.records()
         XCTAssertEqual(sites.map(\.name), ["example.com", "tracker.test"])
         XCTAssertEqual(sites.map(\.kinds), [[.cookies], [.cookies]])
     }
 
-    func testEmptyStoreHasNoRecords() async {
-        let sites = await client.records()
+    func testEmptyStoreHasNoRecords() async throws {
+        let sites = try await client.records()
         XCTAssertEqual(sites, [])
     }
 
-    func testRemoveOneRecordKeepsTheOther() async {
+    func testRemoveOneRecordKeepsTheOther() async throws {
         await seedThreeHosts()
-        let sites = await client.records()
+        let sites = try await client.records()
         await client.remove(records: [sites[0]], kinds: [.cookies, .siteStorage, .cache])
-        let left = await client.records()
+        let left = try await client.records()
         XCTAssertEqual(left.map(\.name), ["tracker.test"])
     }
 
-    func testRemovingOnlyCacheKeepsCookies() async {
+    func testRemovingOnlyCacheKeepsCookies() async throws {
         await seedThreeHosts()
         await client.remove(kinds: [.cache], since: .distantPast)
-        let sites = await client.records()
+        let sites = try await client.records()
         XCTAssertEqual(sites.count, 2)
         await client.remove(records: sites, kinds: [.cache])
-        let left = await client.records()
+        let left = try await client.records()
         XCTAssertEqual(left.count, 2)
         XCTAssertEqual(left.map(\.kinds), [[.cookies], [.cookies]])
     }
 
-    func testRemoveWithNoKindsOrRecordsDoesNothing() async {
+    func testRemoveWithNoKindsOrRecordsDoesNothing() async throws {
         await seedThreeHosts()
-        let sites = await client.records()
+        let sites = try await client.records()
         await client.remove(records: sites, kinds: [])
         await client.remove(records: [], kinds: [.cookies])
         await client.remove(kinds: [], since: .distantPast)
-        let left = await client.records()
+        let left = try await client.records()
         XCTAssertEqual(left.count, 2)
     }
 
     /// What "modified since" removes: a cookie counts as modified when it was set, so a date after it removes
     /// nothing and a date before it removes it. WebKit decides this per type; this pins it for cookies.
-    func testRemoveSinceDateRemovesOnlyDataModifiedAfterIt() async {
+    func testRemoveSinceDateRemovesOnlyDataModifiedAfterIt() async throws {
         await seedThreeHosts()
         await client.remove(kinds: [.cookies], since: Date().addingTimeInterval(3600))
-        let kept = await client.records()
+        let kept = try await client.records()
         XCTAssertEqual(kept.count, 2)
         await client.remove(kinds: [.cookies], since: Date().addingTimeInterval(-3600))
-        let gone = await client.records()
+        let gone = try await client.records()
         XCTAssertEqual(gone, [])
     }
 
-    func testAllTimeRemovesEveryKind() async {
+    func testAllTimeRemovesEveryKind() async throws {
         await seedThreeHosts()
         await client.remove(kinds: Set(WebsiteDataKind.allCases), since: .distantPast)
-        let gone = await client.records()
+        let gone = try await client.records()
         XCTAssertEqual(gone, [])
     }
 
