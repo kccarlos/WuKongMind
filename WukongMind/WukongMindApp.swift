@@ -7,6 +7,7 @@
 import CoreSpotlight
 import SwiftUI
 import UserNotifications
+import WebKit
 
 /// Registers the watched-topic background refresh and receives notification
 /// taps; both must be wired before launch finishes. In CloudKit builds it
@@ -67,12 +68,29 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 @MainActor
 private final class LiveAppHolder: ObservableObject {
     lazy var model: AppModel = {
-        let model = AppModel()
         #if DEBUG
+        let model = AppModel(websiteDataStore: Self.uiTestWebsiteDataStore())
         model.applyOnboardingDebugArguments()
+        #else
+        let model = AppModel()
         #endif
         return model
     }()
+
+    #if DEBUG
+    /// `-ui-test-website-data`: a non-persistent store holding one cookie for seeded.example.
+    private static func uiTestWebsiteDataStore() -> WKWebsiteDataStore? {
+        guard ProcessInfo.processInfo.arguments.contains("-ui-test-website-data") else { return nil }
+        let store = WKWebsiteDataStore.nonPersistent()
+        if let cookie = HTTPCookie(properties: [
+            .domain: "seeded.example", .path: "/", .name: "sid", .value: "1",
+            .expires: Date().addingTimeInterval(3600),
+        ]) {
+            store.httpCookieStore.setCookie(cookie)
+        }
+        return store
+    }
+    #endif
 }
 
 @main

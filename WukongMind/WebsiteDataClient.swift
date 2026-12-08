@@ -45,7 +45,7 @@ struct WebsiteDataSite: Identifiable, Equatable {
 @MainActor
 protocol WebsiteDataClient {
     /// Every site that holds data of some kind, sorted A to Z.
-    func records() async -> [WebsiteDataSite]
+    func records() async throws -> [WebsiteDataSite]
     /// Removes the given kinds for these sites.
     func remove(records: [WebsiteDataSite], kinds: Set<WebsiteDataKind>) async
     /// Removes the given kinds for every site, for data modified since the date.
@@ -56,7 +56,7 @@ protocol WebsiteDataClient {
 struct LiveWebsiteDataClient: WebsiteDataClient {
     let store: WKWebsiteDataStore
 
-    func records() async -> [WebsiteDataSite] {
+    func records() async throws -> [WebsiteDataSite] {
         let records = await store.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
         return records
             .map { WebsiteDataSite(name: $0.displayName, webKitTypes: $0.dataTypes) }
