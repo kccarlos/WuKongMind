@@ -1714,6 +1714,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             updateNavigationState()
             return
         }
+        PerfProbe.mark("nav.finish")
         activeNavigation = nil
         activeNavigationStarted = false
         holdsHomeOverLoad = false
