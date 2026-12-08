@@ -28,5 +28,12 @@ final class WebsiteDataUITests: DCUITestCase {
 
         XCTAssertTrue(waitForGone(site, timeout: 15), "The row stayed after removing the site.")
         XCTAssertTrue(app.staticTexts["No sites have stored data."].waitForExistence(timeout: 5), "The empty state is missing.")
+
+        // The data is gone from the store, not only from the list: reopening the page reads the store again.
+        app.navigationBars["Website data"].buttons.firstMatch.tap()
+        XCTAssertTrue(reveal(pageRow, in: app, swipes: 4), "Did not return to Data & privacy.")
+        pageRow.tap()
+        XCTAssertTrue(app.staticTexts["No sites have stored data."].waitForExistence(timeout: 15), "The store still holds data for the site.")
+        XCTAssertFalse(any(app, "websiteDataSite-seeded.example").exists)
     }
 }

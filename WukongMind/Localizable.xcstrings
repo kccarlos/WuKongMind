@@ -1401,7 +1401,7 @@
       }
     },
     "%lld sites" : {
-      "comment" : "Website data: how many sites are listed",
+      "comment" : "Settings root, Sites row: number of saved sites\nWebsite data: how many sites are listed",
       "localizations" : {
         "en" : {
           "variations" : {

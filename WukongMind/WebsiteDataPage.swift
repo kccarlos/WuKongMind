@@ -169,13 +169,18 @@ struct WebsiteDataPage: View {
         .accessibilityLabel(site.name)
         .accessibilityValue(site.kindsCaption)
         .accessibilityIdentifier("websiteDataSite-\(site.id)")
-        .accessibilityAction(named: Text("Remove")) { removingSite = site }
+        .accessibilityAction(named: Text("Remove")) { askToRemove(site) }
         .swipeActions(edge: .trailing) {
-            Button("Remove", role: .destructive) { removingSite = site }
+            Button("Remove", role: .destructive) { askToRemove(site) }
         }
         .contextMenu {
-            Button("Remove", role: .destructive) { removingSite = site }
+            Button("Remove", role: .destructive) { askToRemove(site) }
         }
+    }
+
+    /// A site whose removal is already running is not asked about again.
+    private func askToRemove(_ site: WebsiteDataSite) {
+        if !model.removing.contains(site.id) { removingSite = site }
     }
 
     /// Adds the running-work warning to a removal message when a tab has work running.
