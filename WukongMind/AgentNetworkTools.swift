@@ -16,6 +16,22 @@ enum AgentSite {
         "co", "com", "org", "net", "gov", "edu", "ac", "or", "ne", "go", "gob", "nom", "mil"
     ]
 
+    /// Hosting suffixes under which every subdomain belongs to someone else (the public suffix list's private section,
+    /// the common ones). `alice.github.io` and `bob.github.io` are different sites.
+    private static let sharedSuffixes: Set<String> = [
+        "github.io", "gitlab.io", "bitbucket.io", "pages.dev", "workers.dev", "netlify.app", "vercel.app", "herokuapp.com",
+        "blogspot.com", "web.app", "firebaseapp.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "onrender.com",
+        "fly.dev", "glitch.me", "repl.co", "myshopify.com", "wixsite.com", "weebly.com", "readthedocs.io", "notion.site",
+        "surge.sh", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "s3.amazonaws.com", "githubusercontent.com"
+    ]
+
+    /// True for a multi-label public suffix (`co.uk`, `github.io`): it names no one site.
+    static func isSharedSuffix(_ host: String) -> Bool {
+        if sharedSuffixes.contains(host) { return true }
+        let labels = host.split(separator: ".")
+        return labels.count == 2 && labels[1].count == 2 && secondLevelLabels.contains(String(labels[0]))
+    }
+
     /// The registrable domain of `host`, or nil for an empty host.
     static func registrableDomain(of host: String) -> String? {
         let host = ConnectHostPolicy.normalizeHost(host)
@@ -25,6 +41,9 @@ enum AgentSite {
         }
         if let ipv6 = ConnectHostPolicy.parseIPv6(host) {
             return ipv6.bytes.map { String(format: "%02x", $0) }.joined() + (ipv6.zone.map { "%\($0)" } ?? "")
+        }
+        if let suffix = sharedSuffixes.first(where: { host.hasSuffix(".\($0)") }) {
+            return (host.dropLast(suffix.count + 1).split(separator: ".").last.map { "\($0)." } ?? "") + suffix
         }
         let labels = host.split(separator: ".").map(String.init)
         guard labels.count > 2 else { return host }
@@ -42,6 +61,18 @@ enum AgentSite {
     static func sameSite(_ a: URL?, _ b: URL?) -> Bool {
         guard let first = site(of: a), let second = site(of: b) else { return false }
         return first == second
+    }
+
+    /// The extension's `sameSiteAndPort`: same scheme, same port (a default port is none) and same registrable domain.
+    /// What a send must satisfy to count as staying on the page's site.
+    static func sameSiteAndPort(_ a: String, _ b: String) -> Bool {
+        guard let first = URL(string: a), let second = URL(string: b), sameSite(first, second) else { return false }
+        return first.scheme?.lowercased() == second.scheme?.lowercased() && effectivePort(first) == effectivePort(second)
+    }
+
+    private static func effectivePort(_ url: URL) -> Int? {
+        let defaults = ["http": 80, "ws": 80, "https": 443, "wss": 443]
+        return url.port == defaults[url.scheme?.lowercased() ?? ""] ? nil : url.port
     }
 }
 
