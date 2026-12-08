@@ -17,7 +17,8 @@
       "!coverage",
       "!public",
       "!playwright-report",
-      "!test-results"
+      "!test-results",
+      "!test/fixtures/your-step-cases.json"
     ]
   },
   "assist": {
