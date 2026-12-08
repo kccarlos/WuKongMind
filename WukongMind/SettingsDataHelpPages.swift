@@ -46,6 +46,19 @@ struct SettingsDataPage: View {
             }
 
             Section {
+                NavigationLink {
+                    WebsiteDataPage(app: app)
+                } label: {
+                    Text("Website data")
+                }
+                .accessibilityIdentifier("websiteDataRow")
+            } header: {
+                Text("Browsing data")
+            } footer: {
+                Text("Website data is what sites stored in WukongMind on this iPhone: sign-ins, preferences, saved copies of pages.")
+            }
+
+            Section {
                 if forumsWithData.isEmpty {
                     Text("Nothing saved yet. Summaries, chats, and answers appear here by site.")
                         .foregroundStyle(.secondary)

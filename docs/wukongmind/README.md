@@ -18,6 +18,7 @@ WukongMind is a fork of Forumind into an open-source iOS/iPadOS browser (self-us
 - Store positioning: the owner's decision to go to the App Store with both apps, how WukongMind is kept apart from Forumind (every Forumind-derived feature: keep, generalise or remove), the listings, the review note on the relationship, and the name candidates checked against the store and USPTO: [store-positioning.md](store-positioning.md) (WUKO-169).
 - Chrome extension handoff: workflow, cloud-container quirks, known test failures and the code that is easy to get wrong are in [extension-agent-handoff.md](extension-agent-handoff.md). Read it before working on `Extension/`.
 - Chrome extension agent bench: the [December 2026 model-driven eval](extension-model-eval-2026-12.md) became a reusable benchmark in `Extension/test/bench/` (replay, live and agent modes, JSON results, a compare command). Run `pnpm bench:replay` in `Extension/` after changing the extension's prompts, tools, safety rules or side-panel cards, and compare with the baseline in [bench/](bench/README.md); see [its README](../../Extension/test/bench/README.md).
+- Next-phase browser plan (December 2026): [next-phase-browser.md](next-phase-browser.md).
 - TestFlight feedback: where task exports saved for feedback land on the Mac, their names and how to match them to a feedback item are in [feedback.md](feedback.md).
 - English first: code, docs, commits and pull requests are in English.
 - This repo started as a copy of Forumind `main` (e046b43). The `forumind` remote is fetch-only; never push to it.
