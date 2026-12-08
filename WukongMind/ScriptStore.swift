@@ -3704,7 +3704,6 @@ final class ScriptWebController: ScriptLiveApplying {
 
     private var managedUserScripts: [ObjectIdentifier: WKUserScript] = [:]
     var managedUserScriptCount: Int { managedUserScripts.count }
-    private var hasOnlyPageBootstrapInstalled = false
     private(set) var pageErrorTokenToScriptID: [String: String] = [:]
     private(set) var pageCleanTokenToScriptID: [String: String] = [:]
     private var activeScriptWorlds: [String: WKContentWorld] = [:]
@@ -3782,7 +3781,7 @@ final class ScriptWebController: ScriptLiveApplying {
 
         let controller = webView.configuration.userContentController
         gmBridge.ensurePageHandlerRegistered(on: controller)
-        installBasePageBootstrapOnly(on: controller)
+        removeManagedUserScripts(on: controller)
 
         let notifyNavigationChange: @Sendable () -> Void = { [weak self] in
             if Thread.isMainThread {
@@ -3820,7 +3819,6 @@ final class ScriptWebController: ScriptLiveApplying {
         gmBridge.clearAllMenuCommands()
         gmBridge.removeAllHandlers(from: webView?.configuration.userContentController)
         removeAllManagedUserScripts()
-        hasOnlyPageBootstrapInstalled = false
         pageErrorTokenToScriptID.removeAll()
         pageCleanTokenToScriptID.removeAll()
         activeScriptWorlds.removeAll()
@@ -3943,7 +3941,7 @@ final class ScriptWebController: ScriptLiveApplying {
         guard let currentURL = webView.url, let targetKey = Self.domainMatchKey(for: currentURL) else {
             let controller = webView.configuration.userContentController
             gmBridge.syncHandlers(for: [], on: controller)
-            installBasePageBootstrapOnly(on: controller)
+            removeManagedUserScripts(on: controller)
             syncedDomainKey = nil
             hasSyncedForCurrentTarget = false
             isUserScriptListStale = true
@@ -3952,24 +3950,16 @@ final class ScriptWebController: ScriptLiveApplying {
         rebuildUserScripts(forDomainKey: targetKey)
     }
 
-    private func installBasePageBootstrapOnly(on controller: WKUserContentController) {
-        guard !hasOnlyPageBootstrapInstalled else { return }
+    /// With no script to run, the page gets nothing: drops the managed scripts and keeps the built-in ones.
+    /// Turning a script on rebuilds the full set and installs the bootstraps on the open page.
+    private func removeManagedUserScripts(on controller: WKUserContentController) {
+        guard !managedUserScripts.isEmpty else { return }
         let preserved = controller.userScripts.filter { managedUserScripts[ObjectIdentifier($0)] == nil }
         controller.removeAllUserScripts()
         managedUserScripts.removeAll()
         for existing in preserved {
             controller.addUserScript(existing)
         }
-        addManagedUserScript(
-            WKUserScript(
-                source: Self.pageBootstrapSource(),
-                injectionTime: .atDocumentStart,
-                forMainFrameOnly: true,
-                in: .page
-            ),
-            to: controller
-        )
-        hasOnlyPageBootstrapInstalled = true
     }
 
     private func retainedScriptWorld(for scriptID: String) -> WKContentWorld {
@@ -4031,17 +4021,15 @@ final class ScriptWebController: ScriptLiveApplying {
         pageErrorTokenToScriptID.removeAll()
         pageCleanTokenToScriptID.removeAll()
 
-        if hasOnlyPageBootstrapInstalled, enabledScripts.isEmpty {
+        if managedUserScripts.isEmpty, enabledScripts.isEmpty {
             return
         }
 
         userScriptRebuildCount += 1
         guard !enabledScripts.isEmpty else {
-            hasOnlyPageBootstrapInstalled = false
-            installBasePageBootstrapOnly(on: controller)
+            removeManagedUserScripts(on: controller)
             return
         }
-        hasOnlyPageBootstrapInstalled = false
         let preserved = controller.userScripts.filter { managedUserScripts[ObjectIdentifier($0)] == nil }
         controller.removeAllUserScripts()
         managedUserScripts.removeAll()
