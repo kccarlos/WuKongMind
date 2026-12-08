@@ -114,7 +114,7 @@ enum YourStep {
         codeWrites(code) || ((payWords.test(code) || consentWords.test(code)) && actingCall.test(decodeEscapes(code)))
     }
 
-    /// A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
+    /// A strict allowlist: no assignment, braces (a block scopes a declaration away from a later use), computed access, templates, escapes or regex literals; every property is a known
     /// read and every other name a known global or a const or let. Arrow parameters may only start a member chain
     /// (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`). Field
     /// values are never plain reads: on these pages they may hold a password, a card number or a code.
@@ -331,7 +331,7 @@ enum YourStep {
     private static let commentsAndStrings = Pattern.exact(
         #"//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1"#)
     private static let declaration = Pattern.exact(#"\b(const|let)\s+[\w$]+\s*="#)
-    private static let unsafeSyntax = Pattern.exact(#"[`\\/]|\+\+|--|\.\.|[^\t\n\r\x20-\x7E]|(?<![=!<>])=(?![=>])"#)
+    private static let unsafeSyntax = Pattern.exact(#"[`\\/{}]|\+\+|--|\.\.|[^\t\n\r\x20-\x7E]|(?<![=!<>])=(?![=>])"#)
     private static let computedAccess = Pattern.exact(#"[A-Za-z0-9_)\]]\s*(?:\?\.\s*)?\[(?![0-9]+\])"#)
     private static let propertyNames = Pattern.exact(#"(?<!\.)\.\s*([A-Za-z_$][A-Za-z0-9_$]*)"#)
     private static let declaredNames = Pattern.exact(#"\b(?:const|let)\s+([\w$]+)"#)

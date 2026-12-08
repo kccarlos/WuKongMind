@@ -494,14 +494,14 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
   return plainRead ? undefined : (pageStep ?? 'password');
 }
 
-// A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
+// A strict allowlist: no assignment, braces (a block can scope a declaration away from a later use), computed access, templates, escapes or regex literals; every property is a known
 // read and every other name a known global or a const or let. Arrow parameters may only start a member chain
 // (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`).
 // Field values are never plain reads: on these pages they may hold a password, a card number or a code. Non-ASCII and control characters are refused (a
 // name or space the patterns cannot see); `...` is blanked first so a spread cannot hide a name.
 function isPlainRead(code: string): boolean {
   const text = code.replace(/\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ').replace(/\.\.\./g, ' ');
-  const unsafe = /[`\\/]|\+\+|--|\.\.|[^\t\n\r\x20-\x7e]|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
+  const unsafe = /[`\\/{}]|\+\+|--|\.\.|[^\t\n\r\x20-\x7e]|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
   if (unsafe || /[\w)\]]\s*(?:\?\.\s*)?\[(?!\d+\])/.test(text)) {
     return false;
   }
