@@ -44,7 +44,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
             guard !row.isError, !Self.nonReading.contains(call.name) else { return }
             let url = call.arguments["url"]?.stringValue
             if call.name == "tabs" {
-                if ["list", "read", "open"].contains(call.arguments["action"]?.stringValue) { sources.insert(Self.everyTab) }
+                sources.insert(Self.everyTab) // every iOS tabs action returns the tab list or another tab's page
             } else if !CrossSiteJudge.pageFreeTools.contains(call.name) {
                 sources.formUnion([before, pageURL].map(Self.site).filter { !$0.isEmpty })
             }
