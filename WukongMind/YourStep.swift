@@ -6,8 +6,8 @@ import Foundation
 ///
 /// iOS acts on pages only through `run_js`, `page_tool_call`, `http_request`, `navigate` and the voice
 /// `open_link` (a click on a link), so only those branches are ported. The page-typing tools (`type`, `select_option`,
-/// `press_key`, `hover`) do not exist on iOS. `run_js`'s plain-read allowlist comes later: until then every
-/// `run_js` on a checkout, consent or sign-in page that `codeStep` does not name is handed over (the safe side).
+/// `press_key`, `hover`) do not exist on iOS. `run_js` on a checkout, consent or sign-in
+/// page is handed over unless it is a plain read.
 enum YourStepKind: String, CaseIterable, Sendable {
     case password, code, payment, permission, prompt, `private`, handover
 }
@@ -41,7 +41,12 @@ enum YourStep {
             return field ?? triggerStep(target) ?? pageStep ?? (onSignIn ? .password : nil)
         }
         if tool == "run_js" {
-            return args["code"]?.stringValue.flatMap(codeStep) ?? pageStep ?? (onSignIn ? .password : nil)
+            let code = args["code"]?.stringValue
+            if let step = code.flatMap(codeStep) { return step }
+            // A write is always handed over here; the read allowlist can only hand over more, never let a write through.
+            if pageStep == nil, !onSignIn { return nil }
+            if let code, !actsOnPage(code), isPlainRead(code) { return nil }
+            return pageStep ?? .password
         }
         return pageStep
     }
@@ -103,6 +108,36 @@ enum YourStep {
     }
 
     // MARK: What run_js code does
+
+    /// A write, or a page helper named for acting on a payment or consent word (`clickByText('Pay')`).
+    private static func actsOnPage(_ code: String) -> Bool {
+        codeWrites(code) || ((payWords.test(code) || consentWords.test(code)) && actingCall.test(decodeEscapes(code)))
+    }
+
+    /// A strict allowlist: no assignment, computed access, templates, escapes or regex literals; every property is a known
+    /// read and every other name a known global or a const or let. Arrow parameters may only start a member chain
+    /// (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`). Field
+    /// values are never plain reads: on these pages they may hold a password, a card number or a code.
+    private static func isPlainRead(_ code: String) -> Bool {
+        let text = commentsAndStrings.replace(in: code, with: " ")
+        if unsafeSyntax.test(declaration.replace(in: text, with: "")) || computedAccess.test(text) { return false }
+        let known = readNames.union(declaredNames.captures(in: text, group: 1))
+        var params = Set<String>()
+        for match in arrowParams.matches(in: text) {
+            let ns = text as NSString
+            for group in 1...2 where match.range(at: group).location != NSNotFound {
+                params.formUnion(ns.substring(with: match.range(at: group)).split(separator: ",", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+            }
+        }
+        let body = arrowHead.replace(in: text, with: "=>")
+        let ns = body as NSString
+        return propertyNames.captures(in: text, group: 1).isSubset(of: readProps)
+            && nameUses.matches(in: body).allSatisfy { match in
+                let name = ns.substring(with: match.range(at: 1))
+                return known.contains(name) || (params.contains(name) && match.range(at: 2).location != NSNotFound)
+            }
+    }
 
     private static func codeWrites(_ code: String) -> Bool {
         writeWordsEN.test(code) || writeWordsZH.test(code) || matchesAny(code, writeAPIs)
@@ -282,6 +317,26 @@ enum YourStep {
     private static let functionBefore = Pattern.exact(#"function\b[^(]*$"#)
     private static let arrow = Pattern.exact(#"^\s*=>"#)
 
+    // The plain-read allowlist. JavaScript's `\s` also counts U+FEFF, and a line comment ends at \r, U+2028 and U+2029.
+    private static let readProps: Set<String> = Set(
+        ("querySelector querySelectorAll getElementById closest textContent innerText getAttribute checked length map filter find some "
+            + "every trim join slice includes toLowerCase title body href stringify parse from").split(separator: " ").map(String.init))
+    private static let readNames: Set<String> = [
+        "document", "JSON", "Array", "String", "Number", "Boolean", "return", "if", "typeof", "const", "let", "true", "false", "null", "undefined"
+    ]
+    private static let actingCall = Pattern(
+        #"(?:^|[^A-Za-z0-9_$])(click|press|tap|submit|confirm|choose|select|buy|pay|purchase|checkout|order|authori[sz]e|grant|allow)\w*\s*\("#)
+    private static let commentsAndStrings = Pattern.exact(
+        #"//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1"#)
+    private static let declaration = Pattern.exact(#"\b(const|let)[\s\uFEFF]+[\w$]+[\s\uFEFF]*="#)
+    private static let unsafeSyntax = Pattern.exact(#"[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])"#)
+    private static let computedAccess = Pattern.exact(#"[A-Za-z0-9_)\]][\s\uFEFF]*\[(?![0-9]+\])"#)
+    private static let propertyNames = Pattern.exact(#"(?<!\.)\.[\s\uFEFF]*([A-Za-z_$][A-Za-z0-9_$]*)"#)
+    private static let declaredNames = Pattern.exact(#"\b(?:const|let)[\s\uFEFF]+([\w$]+)"#)
+    private static let arrowParams = Pattern.exact(#"([\w$]+)[\s\uFEFF]*=>|\(([A-Za-z0-9_$\s\uFEFF,]*)\)[\s\uFEFF]*=>"#)
+    private static let arrowHead = Pattern.exact(#"[\w$]+[\s\uFEFF]*=>|\([A-Za-z0-9_$\s\uFEFF,]*\)[\s\uFEFF]*=>"#)
+    private static let nameUses = Pattern.exact(#"(?<![.A-Za-z0-9_$])([A-Za-z_$][A-Za-z0-9_$]*)(?=([\s\uFEFF]*\??\.)?)"#)
+
     /// Page APIs that send data away from the page: forms, network calls, navigation and new requests.
     private static let sendAPIs: [Pattern] = [
         #"\.(submit|requestSubmit|click)\b(?!-)"#,
@@ -376,6 +431,12 @@ private struct Pattern {
 
     func matches(in text: String) -> [NSTextCheckingResult] {
         regex.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    /// What capture group `group` matched, for every match that has it.
+    func captures(in text: String, group: Int) -> Set<String> {
+        let ns = text as NSString
+        return Set(matches(in: text).compactMap { $0.range(at: group).location == NSNotFound ? nil : ns.substring(with: $0.range(at: group)) })
     }
 
     func test(_ text: String) -> Bool {

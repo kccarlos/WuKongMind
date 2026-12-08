@@ -7,7 +7,7 @@ import XCTest
 
 /// The shared Your step table (Extension/test/fixtures/your-step-cases.json, the file the extension's vitest reads too)
 /// run through the Swift port: the http_request, navigate, page_tool_call, link (open_link) and page-free rows, and the
-/// run_js rows that do not depend on the plain-read allowlist (that comes with its own task).
+/// run_js rows, among them the plain-read allowlist on checkout, consent and sign-in pages.
 @MainActor
 final class YourStepTableTests: XCTestCase {
     #if canImport(WukongMind)
@@ -53,21 +53,10 @@ final class YourStepTableTests: XCTestCase {
         )
     }
 
-    /// The run_js rows that wait for the plain-read allowlist (these four reads on a checkout page: until it lands,
-    /// run_js on such a page is handed over).
-    private static let waitForPlainReadAllowlist: Set<String> = [
-        "read a checkout page", "read the total on a checkout page", "read item names on a checkout page", "a commented read on a checkout page"
-    ]
-
     func testTheSharedTableRowsPassInSwift() throws {
         let table = try loadTable()
         var ran: [String: Int] = [:]
-        var skipped = 0
         for row in table.ordinary + table.onPage {
-            if row.tool == "run_js", Self.waitForPlainReadAllowlist.contains(row.label) {
-                skipped += 1
-                continue
-            }
             let expected = try row.kind.map { try XCTUnwrap(YourStepKind(rawValue: $0), "\(row.label): unknown kind \($0)") }
             XCTAssertEqual(kind(of: row), expected, "\(row.tool): \(row.label)")
             ran[tool(of: row), default: 0] += 1
@@ -76,8 +65,62 @@ final class YourStepTableTests: XCTestCase {
             XCTAssertGreaterThan(ran[name] ?? 0, 0, "no \(name) rows ran")
         }
         XCTAssertGreaterThan(ran[BrowseToolName.openLink] ?? 0, 40)
-        XCTAssertEqual(skipped, Self.waitForPlainReadAllowlist.count)
         XCTAssertGreaterThan(ran["run_js"] ?? 0, 70)
+    }
+
+    /// The allowlist's edges on a checkout page: what stays unasked (false positives) and what is handed over (bypasses).
+    /// The verdicts are the extension's `isPlainRead` run on the same code; the carriage return and U+2028 rows are the
+    /// two the extension also gets wrong until its line-comment regex stops at them.
+    func testThePlainReadAllowlistOnAStepPage() {
+        let step = { (code: String, url: String) in
+            YourStep.of(tool: "run_js", args: ["code": .string(code)], context: YourStepContext(pageURL: url))
+        }
+        let checkout = "https://shop.example/checkout"
+        let reads = [
+            "return document.title;",
+            "return document.querySelector('#x')?.textContent",
+            "return Array.from(document.querySelectorAll('li')).map(x => x.textContent).join('\\n')",
+            "const f = (a, b) => a.length; return f",
+            "return Array.from(document.querySelectorAll('a')).map(a => a.href)",
+            "if (document.title) return 1; return 0",
+            "return typeof document.body",
+            "return document.getElementById('a').getAttribute('data-x')",
+            "return document.querySelector('input').checked",
+            "let n = 0; return n",
+            "return 1 > 0 && 2 >= 1",
+            "return (document.title).length",
+            "return document.body.innerText.includes('Total')",
+            "return 'a' === 'b'",
+            "return document.title != null"
+        ]
+        let handedOver = [
+            "return document.cookie",
+            "return document.querySelector('#f1').value",
+            "const a = document; return a['title']",
+            "const a = document; return a\u{FEFF}['title']",
+            "document.title = 'x'",
+            "return `a`",
+            "return [1,2][0]",
+            "return [document.title].map(String)",
+            "return JSON.stringify({a: 1})",
+            "return x.textContent",
+            "const q = alert => 0; return [1].map(alert)",
+            "return window",
+            "return document.querySelector( '#a' ) . textContent",
+            "// x\r return document.querySelector('#f').value",
+            "// x\u{2028} return document.querySelector('#f').value",
+            "document.querySelector('a').click()",
+            "clickByText('Place order')"
+        ]
+        for code in reads { XCTAssertNil(step(code, checkout), "a plain read is handed over: \(code)") }
+        for code in handedOver { XCTAssertEqual(step(code, checkout), .payment, "handed over: \(code)") }
+        // The same read is never asked about off a step page, and a sign-in page names the password.
+        XCTAssertNil(step("document.querySelector('#f1').value", "https://shop.example/cart"))
+        XCTAssertEqual(step("return document.cookie", "https://example.com/login"), .password)
+        XCTAssertEqual(step("return document.title;", "https://example.com/login"), nil)
+        // Code that is not text cannot be judged a read.
+        let noCode = YourStep.of(tool: "run_js", args: [:], context: YourStepContext(pageURL: checkout))
+        XCTAssertEqual(noCode, .payment)
     }
 
     func testALinkIsJudgedByItsWordsAndItsAddress() {

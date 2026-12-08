@@ -499,7 +499,7 @@ export function yourStepOf(toolName: string, args: Record<string, unknown>, cont
 // (`r.textContent`), so a parameter named like a global cannot be passed by reference (`[s].map(alert)`).
 // Field values are never plain reads: on these pages they may hold a password, a card number or a code.
 function isPlainRead(code: string): boolean {
-  const text = code.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ');
+  const text = code.replace(/\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1/g, ' ');
   const unsafe = /[`\\/]|\+\+|--|(?<![=!<>])=(?![=>])/.test(text.replace(/\b(const|let)\s+[\w$]+\s*=/g, ''));
   if (unsafe || /[\w)\]]\s*\[(?!\d+\])/.test(text)) {
     return false;
