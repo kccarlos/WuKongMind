@@ -421,7 +421,8 @@ enum ComparisonApp {
         let app = AppModel(
             store: PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
             forumService: snapshot.makeForumService(pacer: snapshot.mode == .replay ? ForumRequestPacer(clock: InstantPacingClock()) : ForumRequestPacer()),
-            aiService: ai, workspaceDirectory: folder.appendingPathComponent("Documents", isDirectory: true)
+            aiService: ai, browser: ForumBrowserModel(startsUnloaded: true),
+            workspaceDirectory: folder.appendingPathComponent("Documents", isDirectory: true)
         )
         app.allowAllAIProviders()
         app.usesDirectForumRequests = true
