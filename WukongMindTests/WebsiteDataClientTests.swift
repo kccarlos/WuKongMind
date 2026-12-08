@@ -3,7 +3,7 @@ import XCTest
 @testable import WukongMind
 
 /// Website data client: a real non-persistent `WKWebsiteDataStore` for what WebKit reports and removes,
-/// and a fake client for the mapping.
+/// and the mapping of WebKit types to kinds.
 @MainActor
 final class WebsiteDataClientTests: XCTestCase {
     private var store: WKWebsiteDataStore!
@@ -98,6 +98,7 @@ final class WebsiteDataClientTests: XCTestCase {
         ])
         XCTAssertEqual(site.kinds, [.cookies, .siteStorage, .cache])
         XCTAssertEqual(WebsiteDataSite(name: "b.com", webKitTypes: [WKWebsiteDataTypeLocalStorage]).kinds, [.siteStorage])
+        XCTAssertEqual(WebsiteDataSite(name: "d.com", webKitTypes: [WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeMediaKeys]).kinds, [.siteStorage])
         XCTAssertEqual(WebsiteDataSite(name: "c.com", webKitTypes: ["unknown"]).kinds, [])
     }
 
@@ -106,30 +107,6 @@ final class WebsiteDataClientTests: XCTestCase {
         XCTAssertEqual(WebsiteDataKind.webKitTypes(for: [.cache]), [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache])
         let all = WebsiteDataKind.allCases.reduce(0) { $0 + $1.webKitTypes.count }
         XCTAssertEqual(WebsiteDataKind.webKitTypes(for: Set(WebsiteDataKind.allCases)).count, all)
+        XCTAssertEqual(WebsiteDataKind.webKitTypes(for: Set(WebsiteDataKind.allCases)), WKWebsiteDataStore.allWebsiteDataTypes())
     }
-
-    func testFakeClientServesTheProtocol() async {
-        let fake = FakeWebsiteDataClient(sites: [WebsiteDataSite(name: "a.com", kinds: [.cookies, .cache])])
-        var client: WebsiteDataClient = fake
-        let before = await client.records()
-        await client.remove(records: before, kinds: [.cookies])
-        client = fake
-        XCTAssertEqual(fake.removed.map(\.0.name), ["a.com"])
-        XCTAssertEqual(fake.removed.map(\.1), [[.cookies]])
-    }
-}
-
-@MainActor
-final class FakeWebsiteDataClient: WebsiteDataClient {
-    var sites: [WebsiteDataSite]
-    var removed: [(WebsiteDataSite, Set<WebsiteDataKind>)] = []
-    var removedSince: [(Set<WebsiteDataKind>, Date)] = []
-
-    init(sites: [WebsiteDataSite]) { self.sites = sites }
-
-    func records() async -> [WebsiteDataSite] { sites }
-    func remove(records: [WebsiteDataSite], kinds: Set<WebsiteDataKind>) async {
-        removed += records.map { ($0, kinds) }
-    }
-    func remove(kinds: Set<WebsiteDataKind>, since date: Date) async { removedSince.append((kinds, date)) }
 }

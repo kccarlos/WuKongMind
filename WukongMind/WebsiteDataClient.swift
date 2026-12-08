@@ -12,9 +12,9 @@ enum WebsiteDataKind: CaseIterable, Hashable {
         case .cookies:
             [WKWebsiteDataTypeCookies]
         case .siteStorage:
-            [WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeSessionStorage, WKWebsiteDataTypeIndexedDBDatabases,
-             WKWebsiteDataTypeWebSQLDatabases, WKWebsiteDataTypeServiceWorkerRegistrations,
-             WKWebsiteDataTypeFileSystem]
+            // Everything WebKit stores that is neither a cookie nor cache, so removing a site leaves nothing behind.
+            WKWebsiteDataStore.allWebsiteDataTypes()
+                .subtracting([WKWebsiteDataTypeCookies, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache])
         case .cache:
             [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
         }
