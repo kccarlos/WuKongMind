@@ -1986,7 +1986,7 @@ final class BrowserAgentSession {
             }
             events.onToolResult = { call, row, executed in
                 let pageURL = await pageDriver.currentPageMetadata().url
-                let output = UntrustedWebContent.redactSecrets(in: row.resultText, secrets: secrets)
+                let output = row.resultText // already scrubbed at dispatch
                 if let taskRecords {
                     await taskRecords.touch(taskID: taskID, url: pageURL)
                     for case .string(let url)? in [call.arguments["url"]] {

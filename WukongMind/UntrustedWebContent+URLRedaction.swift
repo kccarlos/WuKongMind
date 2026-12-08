@@ -2,7 +2,7 @@ import Foundation
 
 /// Swift port of the extension's URL secret rules (Extension/src/shared/safety/audit.ts: isSensitiveQueryKey,
 /// redactUrlQuerySecrets, redactEmbeddedUrls). The shared table docs/wukongmind/safety-fixtures.json pins both ports.
-/// Not wired into tool dispatch yet.
+/// `scrubToolText` is the one scrub every tool result passes at dispatch.
 extension UntrustedWebContent {
     private static let sensitiveQueryKeyList = [
         "key", "api_key", "apikey", "access_token", "id_token", "refresh_token", "token", "auth", "secret",
@@ -179,6 +179,13 @@ extension UntrustedWebContent {
         guard mutated else { return rawURL }
         let search = pairs.isEmpty ? "" : "?" + pairs.joined(separator: "&")
         return scheme + userinfo + authority + path + search + redactedHash
+    }
+
+    /// The one scrub for tool output (the extension's `scrubText`): the user's secrets, then URL secrets in every URL,
+    /// then known cookie values. Idempotent: each marker it writes is left alone on a second pass.
+    static func scrubToolText(_ text: String, secrets: [String], cookies: [KnownCookie]) -> String {
+        guard !text.isEmpty else { return text }
+        return redactCookieValues(in: redactEmbeddedURLs(in: redactSecrets(in: text, secrets: secrets), secrets: secrets), cookies: cookies)
     }
 
     /// Redacts sensitive query and fragment values in every URL in a tool result (read_page's URL header, receipts,

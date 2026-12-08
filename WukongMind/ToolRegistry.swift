@@ -400,8 +400,8 @@ enum UntrustedWebContent {
     /// What the model gets back for one tool call: the app's own notes first, outside the wrapper,
     /// then the tool output wrapped (design-one-loop.md "Tool notes"). The one place every path
     /// (live run, resumed task, export history) builds a tool result's content.
-    static func modelContent(_ output: String, toolName: String, notes: [ToolNote] = [], secrets: [String] = []) -> String {
-        let wrapped = wrap(output, toolName: toolName, secrets: secrets)
+    static func modelContent(_ output: String, toolName: String, notes: [ToolNote] = []) -> String {
+        let wrapped = wrap(output, toolName: toolName)
         guard !notes.isEmpty else { return wrapped }
         return notes.map { "\(ToolNote.label) \($0.text)" }.joined(separator: "\n") + "\n" + wrapped
     }
@@ -1070,14 +1070,10 @@ struct ToolRegistry: Sendable {
         } else {
             []
         }
-        let scrubbedOutput = UntrustedWebContent.redactCookieValues(
-            in: UntrustedWebContent.redactSecrets(in: rawOutput, secrets: redactedSecrets),
-            cookies: cookiesToRedact
-        )
-        let scrubbedSummary = UntrustedWebContent.redactCookieValues(
-            in: UntrustedWebContent.redactSecrets(in: summary, secrets: redactedSecrets),
-            cookies: cookiesToRedact
-        )
+        let secrets = redactedSecrets
+        let scrub = { (text: String) in UntrustedWebContent.scrubToolText(text, secrets: secrets, cookies: cookiesToRedact) }
+        let scrubbedOutput = scrub(rawOutput)
+        let scrubbedSummary = scrub(summary)
         var finalOutput = scrubbedOutput
         var wasTruncated = false
         var totalCount = scrubbedOutput.count
@@ -1106,13 +1102,7 @@ struct ToolRegistry: Sendable {
         if finalSavedPath != nil { notes.append(.readSavedFile) }
         if let pageFeedback {
             notes += ToolNote.pageFeedback(pageFeedback)
-            finalOutput = UntrustedWebContent.redactCookieValues(
-                in: UntrustedWebContent.redactSecrets(
-                    in: pageFeedback.decorate(finalOutput),
-                    secrets: redactedSecrets
-                ),
-                cookies: cookiesToRedact
-            )
+            finalOutput = scrub(pageFeedback.decorate(finalOutput))
         }
         if pageFeedback?.isWarning == true {
             finalSummary = "Page may be broken · \(finalSummary)"
@@ -1120,8 +1110,7 @@ struct ToolRegistry: Sendable {
         let wrapped = UntrustedWebContent.modelContent(
             finalOutput,
             toolName: toolName,
-            notes: notes,
-            secrets: redactedSecrets
+            notes: notes
         )
         return ToolDispatchResult(
             toolName: toolName,
