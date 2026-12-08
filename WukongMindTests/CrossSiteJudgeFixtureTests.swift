@@ -33,7 +33,7 @@ final class CrossSiteJudgeFixtureTests: XCTestCase {
         let grantKey: [CallRow]
     }
 
-    /// Rows for these tools wait for A5b1c, which ports the run_js code check on the Your step classifiers.
+    /// leavesSite rows for these tools wait for A5b1c, which ports the run_js code check on the Your step classifiers.
     private let deferredToA5b1c: Set<String> = ["run_js"]
 
     private func loadTable() throws -> Table {
@@ -71,8 +71,21 @@ final class CrossSiteJudgeFixtureTests: XCTestCase {
         }
     }
 
+    /// Until A5b1c, run_js always asks and is never granted, whatever its code or page: the fixture rows' expected values
+    /// (which judge the code) do not apply yet.
+    func testRunJsFailsClosed() throws {
+        let table = try loadTable()
+        let rows = (table.leavesSite + table.grantKey).filter { deferredToA5b1c.contains($0.tool) }
+        XCTAssertGreaterThan(rows.count, 20)
+        for row in rows {
+            let call = judged(row)
+            XCTAssertTrue(call.leaves, "leavesPageSite: \(row.name)")
+            XCTAssertEqual(CrossSiteJudge.grantSite(tool: row.tool, args: row.args, targets: call.targets, context: call.context, leavesPageSite: call.leaves), "", "grantSite: \(row.name)")
+        }
+    }
+
     func testGrantKeyRows() throws {
-        let rows = try loadTable().grantKey.filter { !deferredToA5b1c.contains($0.tool) }
+        let rows = try loadTable().grantKey
         XCTAssertGreaterThanOrEqual(rows.count, 10)
         XCTAssertTrue(rows.contains { $0.site == "" } && rows.contains { $0.site != "" } && rows.contains { $0.plaintext == true })
         for row in rows {
