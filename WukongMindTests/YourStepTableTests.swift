@@ -7,7 +7,7 @@ import XCTest
 
 /// The shared Your step table (Extension/test/fixtures/your-step-cases.json, the file the extension's vitest reads too)
 /// run through the Swift port: the http_request, navigate, page_tool_call, link (open_link) and page-free rows, and the
-/// run_js rows that do not depend on the plain-read allowlist (that comes with its own task).
+/// run_js rows, including the plain-read check on checkout, consent and sign-in pages.
 @MainActor
 final class YourStepTableTests: XCTestCase {
     #if canImport(WukongMind)
@@ -53,21 +53,10 @@ final class YourStepTableTests: XCTestCase {
         )
     }
 
-    /// The run_js rows that wait for the plain-read allowlist (these four reads on a checkout page: until it lands,
-    /// run_js on such a page is handed over).
-    private static let waitForPlainReadAllowlist: Set<String> = [
-        "read a checkout page", "read the total on a checkout page", "read item names on a checkout page", "a commented read on a checkout page"
-    ]
-
     func testTheSharedTableRowsPassInSwift() throws {
         let table = try loadTable()
         var ran: [String: Int] = [:]
-        var skipped = 0
         for row in table.ordinary + table.onPage {
-            if row.tool == "run_js", Self.waitForPlainReadAllowlist.contains(row.label) {
-                skipped += 1
-                continue
-            }
             let expected = try row.kind.map { try XCTUnwrap(YourStepKind(rawValue: $0), "\(row.label): unknown kind \($0)") }
             XCTAssertEqual(kind(of: row), expected, "\(row.tool): \(row.label)")
             ran[tool(of: row), default: 0] += 1
@@ -76,7 +65,6 @@ final class YourStepTableTests: XCTestCase {
             XCTAssertGreaterThan(ran[name] ?? 0, 0, "no \(name) rows ran")
         }
         XCTAssertGreaterThan(ran[BrowseToolName.openLink] ?? 0, 40)
-        XCTAssertEqual(skipped, Self.waitForPlainReadAllowlist.count)
         XCTAssertGreaterThan(ran["run_js"] ?? 0, 70)
     }
 
