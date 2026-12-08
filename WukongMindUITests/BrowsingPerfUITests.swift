@@ -179,10 +179,15 @@ final class BrowsingPerfUITests: DCUITestCase {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let now = Date()
+        #if targetEnvironment(simulator)
+        let target = "simulator"
+        #else
+        let target = "device"
+        #endif
         let result: [String: Any] = [
             "schema": "wukongmind-perf/1",
             "extensionCommit": "ios",
-            "browserVersion": "iOS \(UIDevice.current.systemVersion) simulator",
+            "browserVersion": "iOS \(UIDevice.current.systemVersion) \(target)",
             "startedAt": formatter.string(from: started),
             "finishedAt": formatter.string(from: now),
             "durationMs": Int(now.timeIntervalSince(started) * 1000),
