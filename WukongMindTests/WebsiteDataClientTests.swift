@@ -109,4 +109,34 @@ final class WebsiteDataClientTests: XCTestCase {
         XCTAssertEqual(WebsiteDataKind.webKitTypes(for: Set(WebsiteDataKind.allCases)).count, all)
         XCTAssertEqual(WebsiteDataKind.webKitTypes(for: Set(WebsiteDataKind.allCases)), WKWebsiteDataStore.allWebsiteDataTypes())
     }
+
+    // MARK: Agent cookie read
+
+    private func makeApp(direct: Bool) async -> AppModel {
+        await setCookie("forum.example.com")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let app = AppModel(
+            store: PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
+            browser: ForumBrowserModel(websiteDataStore: store, startsUnloaded: true),
+            workspaceDirectory: folder.appendingPathComponent("Documents", isDirectory: true)
+        )
+        app.usesDirectForumRequests = direct
+        return app
+    }
+
+    /// Direct requests send no cookies, so the agent's cookie read (after every tool call, to redact them) asks WebKit for none.
+    func testDirectRequestsReadNoCookiesFromTheWebViewStore() async {
+        let app = await makeApp(direct: true)
+        let cookies = await app.agentHTTPClient.environment.cookies()
+        XCTAssertEqual(cookies, [])
+    }
+
+    /// Normal browsing still reads the store, so redaction and `http_request` see the signed-in cookies.
+    func testNormalBrowsingStillReadsTheWebViewStoreCookies() async {
+        let app = await makeApp(direct: false)
+        let cookies = await app.agentHTTPClient.environment.cookies()
+        XCTAssertEqual(cookies.map(\.name), ["sid"])
+    }
 }

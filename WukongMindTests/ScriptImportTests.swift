@@ -130,6 +130,10 @@ final class ScriptImportTests: XCTestCase {
         }
     }
 
+    private final class AddressOnlyWebView: WKWebView {
+        override var url: URL? { URL(string: "https://example.org/") }
+    }
+
     private final class NavigationWaiter: NSObject, WKNavigationDelegate {
         private var continuation: CheckedContinuation<Void, Error>?
 
@@ -820,19 +824,13 @@ final class ScriptImportTests: XCTestCase {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         ForumBrowserModel.disableWebKitScreenTimeForTesting(in: config)
-        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
-        let waiter = NavigationWaiter()
-        webView.navigationDelegate = waiter
+        // A web view that reports the page's address without loading it: syncing user scripts reads the
+        // address and touches only the content controller, and a real load made this test wait on
+        // WebKit's processes, which stalled for minutes on a loaded CI runner.
+        let webView = AddressOnlyWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
         let bridge = AgentBridge(webView: webView)
         let controller = ScriptWebController(webView: webView, store: store, agentBridge: bridge)
-        defer {
-            controller.detach()
-            waiter.cancelPending()
-            webView.navigationDelegate = nil
-        }
-        try await waiter.waitForLoad {
-            _ = webView.loadHTMLString("<!doctype html><html><body>ok</body></html>", baseURL: URL(string: "https://example.org/"))
-        }
+        defer { controller.detach() }
         controller.syncUserScripts()
 
         let afterTamper = try XCTUnwrap(store.script(id: saved.id))
