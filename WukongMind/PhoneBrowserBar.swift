@@ -2149,6 +2149,7 @@ struct ForumMenuButton: View {
     private var headerForum: Forum? {
         ForumMenuHeader.forum(barForum: forum, pageIsForum: browser.pageContext.isForum, showsHome: showsHome)
     }
+    @State private var showsShare = false
     private var showsHome: Bool { browser.showsForumsHome }
     private var pageURL: URL? { showsHome ? nil : browser.currentURL }
     private var topic: ForumTopic? { showsHome ? nil : browser.pageContext.topic }
@@ -2184,7 +2185,7 @@ struct ForumMenuButton: View {
             .menuActionDismissBehavior(.enabled)
             pageSection
             if let pageURL {
-                ShareLink(item: pageURL) {
+                Button { showsShare = true } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("forumMenuShare")
@@ -2201,6 +2202,12 @@ struct ForumMenuButton: View {
             avatar
         }
         .menuOrder(.fixed)
+        .sheet(isPresented: $showsShare) {
+            if let pageURL {
+                PageShareSheet(items: PageShareItems.make(url: pageURL, title: browser.pageTitle, webView: browser.existingWebView))
+                    .presentationDetents([.medium, .large])
+            }
+        }
         .accessibilityLabel(Text("Page menu", comment: "Browser bar button opening the page and site menu"))
         .accessibilityValue(headerForum.map { Text(verbatim: $0.displayName) } ?? Text(verbatim: ""))
         .accessibilityShowsLargeContentViewer {
