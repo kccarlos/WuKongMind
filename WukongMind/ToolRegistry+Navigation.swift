@@ -34,11 +34,18 @@ extension ToolRegistry {
         }
     }
 
+    static func redactedURLRefusal(_ toolName: String) -> String {
+        "Refused: the URL for \(toolName) contains a [REDACTED] marker, which stands for a hidden secret, not part of the real address. Use the original address, without the marker."
+    }
+
     /// The address `navigate` or `tabs` may open, or a refusal.
     static func navigableURL(_ raw: String, toolName: String = "navigate") throws -> URL {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.lowercased() == "about:blank" {
             return URL(string: "about:blank")!
+        }
+        if UntrustedWebContent.containsRedactionMarker(trimmed) {
+            throw ToolValidationError(Self.redactedURLRefusal(toolName))
         }
         guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased() else {
             throw ToolValidationError(

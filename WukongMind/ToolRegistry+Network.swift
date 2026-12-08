@@ -109,6 +109,9 @@ extension ToolRegistry {
     }
 
     static func parseHTTPRequest(_ args: [String: JSONValue]) throws -> AgentHTTPRequest {
+        if let raw = args["url"]?.stringValue, UntrustedWebContent.containsRedactionMarker(raw) {
+            throw AgentHTTPError(message: redactedURLRefusal("http_request"))
+        }
         guard let raw = args["url"]?.stringValue,
               let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil
