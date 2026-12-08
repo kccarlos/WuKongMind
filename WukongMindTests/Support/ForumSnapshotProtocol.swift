@@ -361,6 +361,7 @@ final class ForumSnapshotProtocol: URLProtocol {
         let req = request
         let client = self.client
         diagSet(true)
+        print("REPLAYDIAG proto start \(req.url?.lastPathComponent.prefix(40) ?? "") \(Date().timeIntervalSince1970)")
         let snapshotID = req.value(forHTTPHeaderField: Self.snapshotHeader)
         guard let snapshot = Self.registryLock.withLock({ snapshotID.flatMap { Self.snapshots[$0]?.value } }) else {
             client?.urlProtocol(self, didFailWithError: ForumSnapshotError.unconfiguredSession(req.url ?? URL(string: "about:blank")!))
@@ -369,6 +370,7 @@ final class ForumSnapshotProtocol: URLProtocol {
         loadingTask = Task {
             do {
                 let (response, data) = try await snapshot.resolve(request: req)
+                print("REPLAYDIAG proto resolved \(req.url?.lastPathComponent.prefix(40) ?? "") \(Date().timeIntervalSince1970)")
                 guard !Task.isCancelled else { return }
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: data)

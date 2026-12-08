@@ -100,7 +100,9 @@ final class ForumService: Sendable {
         var transient = 0
         while true {
             try Task.checkCancellation()
+            let diagA = Date()
             let host = try await pacer.acquire(for: url, pace: pace)
+            print("REPLAYDIAG acquire \(String(format: "%.2f", Date().timeIntervalSince(diagA)))s")
             let outcome: Outcome
             do {
                 outcome = try await attemptRequest(url: url, accept: accept, context: context)
@@ -232,10 +234,13 @@ final class ForumService: Sendable {
             (session.delegate == nil && (session.configuration.protocolClasses ?? []).isEmpty)
             ? ForumRedirectGuard.shared
             : nil
+        let diagT0 = Date()
+        print("REPLAYDIAG req begin \(url.lastPathComponent.prefix(40)) \(diagT0.timeIntervalSince1970)")
         let (data, response) = try await session.data(
             for: request,
             delegate: taskDelegate
         )
+        print("REPLAYDIAG req end \(url.lastPathComponent.prefix(40)) \(String(format: "%.2f", Date().timeIntervalSince(diagT0)))s")
         guard let http = response as? HTTPURLResponse else {
             throw AssistantError.invalidResponse
         }
