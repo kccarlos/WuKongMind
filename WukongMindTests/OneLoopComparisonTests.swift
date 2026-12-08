@@ -592,7 +592,9 @@ enum NewSideRun {
         )
         box.session = session
         let started = Date()
+        ReplayDiag.begin(question.id, session: session, app: app, snapshot: snapshot, client: modelClient as? RecordedModelClient)
         await session.sendAndWait(question.prompt)
+        ReplayDiag.end()
         let seconds = Date().timeIntervalSince(started)
         let taskID = try XCTUnwrap(session.currentTaskID)
         let secrets = [models.agent.apiKey, models.summary.apiKey]
@@ -617,6 +619,42 @@ enum NewSideRun {
             document: document,
             summaries: ai.recordedSummaries
         )
+    }
+}
+
+// MARK: - DIAGNOSTIC (F2, not for merge)
+
+@MainActor
+enum ReplayDiag {
+    private static var watchdog: Task<Void, Never>?
+    private static var started = Date()
+
+    static func begin(_ id: String, session: BrowserAgentSession, app: AppModel, snapshot: ForumSnapshot, client: RecordedModelClient?) {
+        started = Date()
+        print("REPLAYDIAG start \(id) \(ISO8601DateFormatter().string(from: started))")
+        watchdog?.cancel()
+        watchdog = Task { @MainActor [weak session, weak app, weak snapshot, weak client] in
+            var round = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                if Task.isCancelled { return }
+                round += 1
+                var lines = ["REPLAYDIAG STUCK \(id) after \(Int(Date().timeIntervalSince(started)))s round \(round)"]
+                lines.append("running=\(session?.isRunning ?? false) modelRequests=\(client?.recordedRequests.count ?? -1)")
+                lines.append("toolCalls=" + (session?.toolCalls.map { "\($0.toolName)\($0.isError ? "!" : "") \($0.argumentSummary.prefix(60)) -> \($0.resultSummary.prefix(40))" }.joined(separator: " | ") ?? "-"))
+                lines.append("snapshotInFlight=\(ForumSnapshotProtocol.diagSnapshot()) unmatched=\(snapshot?.unmatchedURLs.map(\.absoluteString) ?? [])")
+                if let app, let site = app.currentSiteURL, let url = URL(string: site) {
+                    lines.append("pacerInFlight(\(url.host ?? ""))=\(await app.forumService.pacer.inFlight(for: url))")
+                }
+                lines.append("mainStack=" + Thread.callStackSymbols.prefix(12).joined(separator: " / "))
+                print(lines.joined(separator: "\n"))
+            }
+        }
+    }
+
+    static func end() {
+        watchdog?.cancel()
+        print("REPLAYDIAG done \(String(format: "%.1f", Date().timeIntervalSince(started)))s")
     }
 }
 
