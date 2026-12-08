@@ -38,14 +38,14 @@ const cases: { ordinary: YourStepCase[]; onPage: YourStepCase[] } = fixture;
 const PAGE = { pageUrl: 'https://shop.example.com/cart' };
 
 describe('Your step classification', () => {
-  const steps = cases.ordinary.filter((c) => c.kind).map((c) => [c.label, c.tool, c.args, c.kind] as const);
+  const steps = cases.ordinary.filter(c => c.kind).map(c => [c.label, c.tool, c.args, c.kind] as const);
 
   it.each(steps)('%s', (_label, tool, args, step) => {
     expect(yourStepOf(tool, args, PAGE)).toBe(step);
     expect(classifyToolAction(tool, args, PAGE)).toBe('yourStep');
   });
 
-  const others = cases.ordinary.filter((c) => !c.kind).map((c) => [c.label, c.tool, c.args, c.action] as const);
+  const others = cases.ordinary.filter(c => !c.kind).map(c => [c.label, c.tool, c.args, c.action] as const);
 
   it.each(others)('%s', (_label, tool, args, expected) => {
     expect(yourStepOf(tool, args, PAGE)).toBeUndefined();
@@ -70,13 +70,13 @@ function limits(agentMode: AgentMode): TaskLimitsSnapshot {
 }
 
 describe('Your step from the page the call acts on', () => {
-  const steps = cases.onPage.filter((c) => c.kind).map((c) => [c.label, c.tool, c.args, c.context, c.kind] as const);
+  const steps = cases.onPage.filter(c => c.kind).map(c => [c.label, c.tool, c.args, c.context, c.kind] as const);
   it.each(steps)('%s', (_label, tool, args, context, step) => {
     expect(yourStepOf(tool, args, context)).toBe(step);
     expect(classifyToolAction(tool, args, context)).toBe('yourStep');
   });
 
-  const others = cases.onPage.filter((c) => !c.kind).map((c) => [c.label, c.tool, c.args, c.context, c.action] as const);
+  const others = cases.onPage.filter(c => !c.kind).map(c => [c.label, c.tool, c.args, c.context, c.action] as const);
   it.each(others)('%s', (_label, tool, args, context, expected) => {
     expect(yourStepOf(tool, args, context)).toBeUndefined();
     expect(classifyToolAction(tool, args, context)).toBe(expected);
