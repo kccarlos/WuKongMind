@@ -22,7 +22,7 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 WT_NAME="$(basename "$REPO_ROOT" | tr -c 'A-Za-z0-9._-\n' '_')"
 
-LOCK_STALE_SECS="${LOCK_STALE_SECS:-2700}" # 45 minutes
+LOCK_STALE_SECS="${LOCK_STALE_SECS:-900}" # 15 minutes: three missed 300 s heartbeats
 LOCK_POLL_SECS="${LOCK_POLL_SECS:-20}"
 OUT_ROOT="${REMOTE_TEST_OUT_ROOT:-/Volumes/Ext/dev/build/wukongmind-remote-test}"
 
@@ -78,7 +78,7 @@ What it does:
      are held), boots the simulator if needed, runs `xcodebuild
      test-without-building`, and releases the lock (shutting down a simulator
      this script booted). While a lock is held, retries every 20 s and prints
-     the holder. A lock older than 45 minutes is dead and is taken over.
+     the holder. A lock whose heartbeat (every 300 s) stopped 15 minutes ago is dead and is taken over.
   6. Copies results back into --out: exit-status, failing-tests.txt, log-tail.txt,
      run.log, timings.txt and test.xcresult (screenshots and attachments are in it).
   Run one remote-test per worktree at a time (they share the mini's copy of it).
