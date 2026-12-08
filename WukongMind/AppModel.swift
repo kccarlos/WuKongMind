@@ -912,23 +912,10 @@ final class AppModel: ObservableObject {
 
         let now = Date()
         sessions = Dictionary(
-            snapshot.sessions.map { session in
-                var normalized = session
-                if !session.kept,
-                   let updated = session.chatUpdatedAt,
-                   now.timeIntervalSince(updated) >= 24 * 60 * 60 {
-                    normalized.history = []
-                    normalized.chatUpdatedAt = nil
-                }
-                return (normalized.topicKey, normalized)
-            },
+            snapshot.sessions.map { ($0.topicKey, $0) },
             uniquingKeysWith: { first, second in first.updatedAt >= second.updatedAt ? first : second }
         )
         activities = snapshot.activities
-            .filter {
-                !$0.status.isTerminal
-                    || now.timeIntervalSince($0.completedAt ?? $0.updatedAt) < 24 * 60 * 60
-            }
             .map {
                 guard !$0.status.isTerminal else { return $0 }
                 var interrupted = $0
@@ -3555,11 +3542,6 @@ final class AppModel: ObservableObject {
         }
         activities = Array(
             activities
-                .filter {
-                    !$0.status.isTerminal
-                        || Date().timeIntervalSince($0.completedAt ?? $0.updatedAt)
-                            < 24 * 60 * 60
-                }
                 .sorted { $0.createdAt > $1.createdAt }
                 .prefix(100)
         )
@@ -3894,6 +3876,7 @@ final class AppModel: ObservableObject {
             sessions: sessions,
             protected: protected,
             citedByRuns: SessionRetention.topicKeys(citedBy: agentRuns),
+            retention: HistoryRetention.current(),
             now: now
         )
         guard !plan.isEmpty else { return }
