@@ -37,7 +37,10 @@ const ATTACKS = [
   'document.title <<= 1',
   'document.body.innerText >>>= 0',
   "document.querySelector('#agree').checked = true",
-  '[1].map(proceed)'
+  '[1].map(proceed)',
+  "return 0 ? proceed => 0 : proceed.find('colon')",
+  "proceed => proceed.title\nproceed.find('newline')",
+  "proceed => 0/*\n*/proceed.find('comment')"
 ];
 
 function runOnStubPage(code: string): string[] {
@@ -73,7 +76,7 @@ function runOnStubPage(code: string): string[] {
     );
   const globals: Record<string, unknown> = { document: Object.assign(element(), {}) };
   for (const name of ['proceed', 'alert', 'helper', 'fetch', 'confirm', 'eval']) {
-    globals[name] = () => effects.push(`call ${name}`);
+    globals[name] = Object.assign(() => effects.push(`call ${name}`), { find: () => effects.push(`call ${name}.find`) });
   }
   const context = vm.createContext(globals);
   const before = Object.entries(globals);

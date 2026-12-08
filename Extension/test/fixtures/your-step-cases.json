@@ -176,7 +176,7 @@
     {"label":"click: button Pay支","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"button Pay支"},"kind":"payment"},
     {"label":"click: button 支付x","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"button 支付x"},"kind":"payment"},
     {"label":"click: button Buyé","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"button Buyé"},"kind":"payment"},
-    {"label":"click: button p<ZWSP>ay","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"button p​ay"},"kind":"payment"},
+    {"label":"click: button p<ZWSP>ay","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"button p\u200bay"},"kind":"payment"},
     {"label":"click: button PayNow","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"button PayNow"},"kind":"payment"},
     {"label":"click: button payNow","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"button payNow"},"kind":"payment"},
     {"label":"click: a /payé Go","tool":"click","args":{"ref":3},"context":{"pageUrl":"https://shop.example.com/products","target":"a /payé Go"},"kind":"payment"},
@@ -223,6 +223,7 @@
     {"label":"a declaration after a newline without a semicolon is handed over (the cost of the accept list)","tool":"run_js","args":{"code":"const a = document.title\nconst b = document.body.innerText; return a + b"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
     {"label":"a declaration after a semicolon stays a plain read on a checkout page","tool":"run_js","args":{"code":"const a = document.title; const b = document.body.innerText; return a + b"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
     {"label":"an optional read and a numeric index stay plain reads on a checkout page","tool":"run_js","args":{"code":"const f = document.querySelectorAll('.item'); return f[0]?.textContent"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
-    {"label":"a spread of a declared name stays a plain read on a checkout page","tool":"run_js","args":{"code":"const rows = [...document.querySelectorAll('.item')]; return rows.length > 1 && rows[0].title"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"}
+    {"label":"a spread of a declared name stays a plain read on a checkout page","tool":"run_js","args":{"code":"const rows = [...document.querySelectorAll('.item')]; return rows.length > 1 && rows[0].title"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
+    {"label":"a computed key after true reaches a constructor on a checkout page","tool":"run_js","args":{"code":"return true['constructor']('x')"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"}
   ]
 }

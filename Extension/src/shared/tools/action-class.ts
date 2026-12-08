@@ -508,6 +508,8 @@ const TOKEN =
 
 function isPlainRead(code: string): boolean {
   const tokens: string[] = [];
+  const breakBefore = new Set<number>();
+  let lineBreak = false;
   for (let at = 0; at < code.length; ) {
     TOKEN.lastIndex = at;
     const token = TOKEN.exec(code)?.[0];
@@ -515,7 +517,13 @@ function isPlainRead(code: string): boolean {
       return false;
     }
     at += token.length;
-    if (!/^(\s|\/[/*])/.test(token)) {
+    if (/^(\s|\/[/*])/.test(token)) {
+      lineBreak ||= /[\n\r\u2028\u2029]/.test(token);
+    } else {
+      if (lineBreak) {
+        breakBefore.add(tokens.length);
+      }
+      lineBreak = false;
       tokens.push(token);
     }
   }
@@ -557,6 +565,10 @@ function isPlainRead(code: string): boolean {
     const token = tokens[i] as string;
     const prev = tokens[i - 1];
     const next = tokens[i + 1];
+    // An arrow body ends at a line break (ASI) or a ternary colon, unless the break follows the `=>`.
+    if (token === ':' || (breakBefore.has(i) && prev !== '=>')) {
+      endScopes(depth);
+    }
     if (/^["'\d]/.test(token) || declaredAt.has(i)) {
       continue;
     }
@@ -572,7 +584,8 @@ function isPlainRead(code: string): boolean {
       } else if (token === '[') {
         // After a value it is member access, only `[n]`; elsewhere an array literal.
         const member =
-          prev !== undefined && (/^["'\d]/.test(prev) || prev === ')' || prev === ']' || (isId(prev) && !PLAIN_KEYWORDS.has(prev)));
+          prev !== undefined
+          && (/^["'\d]/.test(prev) || prev === ')' || prev === ']' || (isId(prev) && !['return', 'typeof', 'if'].includes(prev)));
         if (member && !(/^\d+$/.test(next ?? '') && tokens[i + 2] === ']')) {
           return false;
         }
