@@ -1399,6 +1399,8 @@ final class BrowserAgentSession {
     @ObservationIgnored var stateDigestProvider: (@MainActor () -> AppStateDigest)?
     /// The task ID of the latest run (the run's UUID string).
     private(set) var currentTaskID: String?
+    /// What the latest run read beyond the page, the URLs it was offered and its grants (in memory only; nothing reads it yet).
+    @ObservationIgnored private(set) var crossSite: AgentRunCrossSiteState?
     private var activeAuditTaskID: String?
     private var activeTaskPageURL = ""
     private var lastRecordedTaskState: AppStateDigest?
@@ -1561,6 +1563,12 @@ final class BrowserAgentSession {
         let wasSessionRunning = isRunning, wasRunRunning = runs[idx].state.isRunning
         Self.finish(run: &runs[idx], as: endState, duration: duration)
         guard wasRunRunning, !runs[idx].state.isRunning else { return }
+        if idx == runs.count - 1 {
+            switch runs[idx].state {
+            case .stepLimitReached, .failed: crossSite?.end(keepingReads: true)
+            default: crossSite?.end(keepingReads: false)
+            }
+        }
         if wasSessionRunning != isRunning { onRunStateChanged?(isRunning) }
         guard idx == runs.count - 1 else { return }
         switch runs[idx].state {
@@ -1723,6 +1731,7 @@ final class BrowserAgentSession {
             stop()
         }
         onWillResetConversation?()
+        crossSite = nil
         messages = []
         runs = []
         history = []
@@ -1873,6 +1882,10 @@ final class BrowserAgentSession {
             guard let self else { return }
             let pageMeta = await self.pageDriver.currentPageMetadata()
             guard self.activeGeneration == generation, !Task.isCancelled else { return }
+            // A continued or retried run keeps what it read: its history still holds it. Any other run starts clean.
+            let crossSite = (appendUserMessage ? nil : self.crossSite)
+                ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url)
+            self.crossSite = crossSite
 
             let matchingScripts = runtime.allScripts.filter {
                 !pageMeta.url.isEmpty && $0.matches(urlString: pageMeta.url)
@@ -1994,6 +2007,7 @@ final class BrowserAgentSession {
             }
             events.onToolResult = { call, row, executed in
                 let pageURL = await pageDriver.currentPageMetadata().url
+                if executed { crossSite.record(call: call, row: row, pageURL: pageURL) }
                 let output = row.resultText // already scrubbed at dispatch
                 if let taskRecords {
                     await taskRecords.touch(taskID: taskID, url: pageURL)

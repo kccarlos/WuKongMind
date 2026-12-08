@@ -33,7 +33,7 @@ enum CrossSiteJudge {
     ]
     private static let urlReadTools: Set<String> = ["read_topic", "summarize_topic", "read_aloud", "watch_topic"]
     /// Tools that never act on the current page: the sites they touch come from their arguments only.
-    private static let pageFreeTools: Set<String> = [
+    static let pageFreeTools: Set<String> = [
         "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update", "script_delete",
         "navigate", "tabs", "http_request", "cookies_get"
     ]
