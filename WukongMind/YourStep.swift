@@ -1,0 +1,417 @@
+import Foundation
+
+/// What the person must do themselves for a tool call: the Swift port of `yourStepOf` in
+/// Extension/src/shared/tools/action-class.ts. The shared table Extension/test/fixtures/your-step-cases.json pins
+/// both ports. Not wired into the gate yet.
+///
+/// iOS acts on pages only through `run_js`, `page_tool_call`, `http_request`, `navigate` and the voice
+/// `open_link` (a click on a link), so only those branches are ported. The page-typing tools (`type`, `select_option`,
+/// `press_key`, `hover`) do not exist on iOS. `run_js`'s plain-read allowlist comes later: until then every
+/// `run_js` on a checkout, consent or sign-in page that `codeStep` does not name is handed over (the safe side).
+enum YourStepKind: String, CaseIterable, Sendable {
+    case password, code, payment, permission, prompt, `private`, handover
+}
+
+struct YourStepContext: Sendable {
+    /// URL of the page the task works on; "" when unknown.
+    var pageURL: String
+    /// The tab's live URLs (current and pending) when known; they are judged before `pageURL`.
+    var liveURLs: [String] = []
+    /// For a link: `YourStep.linkTarget(words:href:)`.
+    var target: String?
+    /// The task has read content from another site than the page: a later GET may carry it out.
+    var readBeyondPage = false
+}
+
+enum YourStep {
+    /// The kind the call hands over, or nil when it is not a Your step call. `open_link` is judged as a click on
+    /// the link in `context.target`. An unknown tool name acts on the page, as in the extension.
+    static func of(tool: String, args: [String: JSONValue], context: YourStepContext) -> YourStepKind? {
+        if tool == "http_request" {
+            return writesOverHTTP(args, context: context) ? urlStep(args["url"]?.stringValue ?? "") : nil
+        }
+        if exempt.contains(tool) { return nil }
+        // On a checkout, consent or sign-in page (judged on the live tab URL) everything but a plain read is the user's step.
+        let pages = context.liveURLs.isEmpty ? [context.pageURL] : context.liveURLs
+        let pageStep = pages.lazy.compactMap(urlStep).first
+        let onSignIn = pages.contains { loginURL.test($0) }
+        if tool == BrowseToolName.openLink {
+            let target = judgedTarget(context.target ?? "")
+            let field = stepFields.first { $0.pattern.test(target) }?.kind
+            return field ?? triggerStep(target) ?? pageStep ?? (onSignIn ? .password : nil)
+        }
+        if tool == "run_js" {
+            return args["code"]?.stringValue.flatMap(codeStep) ?? pageStep ?? (onSignIn ? .password : nil)
+        }
+        return pageStep
+    }
+
+    /// A link as the page bridge describes it to `yourStepOf`: tag, href, words.
+    static func linkTarget(words: String, href: String) -> String { "a \(href) \(words)" }
+
+    /// Tools that never act on a page, or that move or read it like `navigate` and `read_page`: never handed over.
+    /// The extension's page-free and read sets, plus the voice tools that move the reader's page.
+    static let exempt: Set<String> = [
+        "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update",
+        "script_delete", "navigate", "tabs", "cookies_get",
+        "read_page", "screenshot", "network_log", "wait_for", "scroll", "inject_css", "reload_page",
+        "search_forum", "search_comments", "list_latest", "read_topic", "summarize_topic", "read_aloud", "watch_topic",
+        "page_tools_list", "site_learning_report",
+        BrowseToolName.openPage, BrowseToolName.open, BrowseToolName.move, BrowseToolName.focus, BrowseToolName.readPost
+    ]
+
+    // MARK: Rules
+
+    /// Fields count when the code changes the page or reads a value; payment and consent words count only when the code
+    /// writes, so reading a pricing table or a notice stays a read. Calling a permission or prompt API is always acting.
+    static func codeStep(_ code: String) -> YourStepKind? {
+        let text = decodeEscapes(code)
+        let writes = codeWrites(code)
+        if let field = stepFields.first(where: { $0.pattern.test(text) })?.kind, writes || dotValue.test(text) { return field }
+        if writes, payWords.test(text) { return .payment }
+        if permissionAPIs.test(text) || (writes && consentWords.test(text)) { return .permission }
+        return pagePrompt.test(text) ? .prompt : writes ? urlStep(text) : nil
+    }
+
+    private static func urlStep(_ text: String) -> YourStepKind? {
+        paymentURL.test(text) ? .payment : consentURL.test(text) ? .permission : nil
+    }
+
+    /// What a button, link or form in `target` would do: pay, consent, or lead to a checkout, consent or sign-in page.
+    private static func triggerStep(_ target: String) -> YourStepKind? {
+        let consent = consentWords.test(target) || agreeWords.test(target)
+        let button = payWords.test(target) ? YourStepKind.payment : consent ? .permission : urlStep(target)
+        return button ?? (loginURL.test(target) ? .password : nil)
+    }
+
+    /// A request that is not a plain GET or HEAD to the page's own site, or that may carry data out.
+    private static func writesOverHTTP(_ args: [String: JSONValue], context: YourStepContext) -> Bool {
+        let method = (args["method"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+            .flatMap { $0.isEmpty ? nil : $0 } ?? "GET"
+        let headers = (args["headers"]?.objectValue ?? [:]).keys.map { $0.lowercased() }
+        let sendsCookies = args["send_cookies"] == .bool(true) || headers.contains("cookie")
+        let overridesMethod = headers.contains { $0.hasPrefix("x-method") || $0.hasPrefix("x-http-method") }
+        let isRead = (method == "GET" || method == "HEAD") && args["body"] == nil && !sendsCookies && !overridesMethod
+        // A GET can carry data in its URL, so it goes ahead unasked only to the page's own site.
+        let url = args["url"]?.stringValue ?? ""
+        return !(isRead && !context.readBeyondPage && sameSite(url, context.pageURL))
+    }
+
+    private static func sameSite(_ a: String, _ b: String) -> Bool {
+        guard let first = URL(string: a), let second = URL(string: b), first.scheme?.lowercased() == second.scheme?.lowercased() else { return false }
+        return AgentSite.sameSite(first, second)
+    }
+
+    // MARK: What run_js code does
+
+    private static func codeWrites(_ code: String) -> Bool {
+        writeWordsEN.test(code) || writeWordsZH.test(code) || matchesAny(code, writeAPIs)
+    }
+
+    /// The code and its escape-decoded copy, against the patterns, a computed key built with +, or a timer given a string.
+    private static func matchesAny(_ code: String, _ patterns: [Pattern]) -> Bool {
+        [code, decodeEscapes(code)].contains { text in
+            patterns.contains { $0.test(text) } || builtKey.test(quoted.replace(in: text, with: "$1$1")) || hasStringTimer(text)
+        }
+    }
+
+    /// The code with \u, \u{} and \x escapes decoded, so `fe\u0074ch(` reads as `fetch(`.
+    private static func decodeEscapes(_ code: String) -> String {
+        escapes.replace(in: code) { match in
+            let digits = match.dropFirst(2).filter { $0 != "{" && $0 != "}" }
+            guard let point = Int(digits, radix: 16), let scalar = Unicode.Scalar(UInt32(clamping: point)) else { return match }
+            return String(scalar)
+        }
+    }
+
+    /// A timer whose callback is not a function written in the code may run a string: `setTimeout(s, 0)`. Comments,
+    /// strings and templates are blanked first; a name that also appears inside one counts as a string.
+    private static func hasStringTimer(_ text: String) -> Bool {
+        let code = blanked.replace(in: text, with: " ")
+        func count(_ source: String, _ name: String) -> Int { Pattern.identifier(name).matches(in: source).count }
+        func timers(_ source: String) -> Int { count(source, "setTimeout") + count(source, "setInterval") }
+        // A regex literal or a quote inside `${}` can pair quotes wrongly and blank a timer call itself.
+        if timers(text) > timers(code) { return true }
+        let ns = code as NSString
+        return timerCalls.matches(in: code).contains { match in
+            let nameRange = match.range(at: 1)
+            guard nameRange.location != NSNotFound else { return true }
+            let name = ns.substring(with: nameRange)
+            return count(text, name) != count(code, name) || !isFunctionName(code, name, timerAt: match.range.location)
+        }
+    }
+
+    /// A name passed to a timer is a function only when the code binds it exactly once (a function declaration, a const,
+    /// let or var holding a function, or a parameter of an inline `new Promise(...)` executor that encloses the timer),
+    /// and otherwise only calls it or passes it to timers. Any other use (reassigned, shadowed, a property) is a string.
+    private static func isFunctionName(_ code: String, _ name: String, timerAt: Int) -> Bool {
+        let ns = code as NSString
+        var bindings = 0
+        for match in Pattern.identifier(name).matches(in: code) {
+            let end = match.range.location + match.range.length
+            let before = ns.substring(to: match.range.location), after = ns.substring(from: end)
+            let open = (before as NSString).range(of: "(", options: .backwards).location
+            let close = (after as NSString).range(of: ")").location
+            let lastClose = (before as NSString).range(of: ")", options: .backwards).location
+            let inList = open != NSNotFound && (lastClose == NSNotFound || open > lastClose)
+                && close != NSNotFound && !(after as NSString).substring(to: close).contains("(")
+            if timerOpen.test(before) && listEnd.test(after) {
+                continue
+            } else if functionKeyword.test(before) || (bindingKeyword.test(before) && functionValue.test(after)) {
+                bindings += 1
+            } else if !memberDot.test(before) && callParen.test(after) {
+                continue
+            } else if promiseExecutor.test(before) && arrow.test(after) {
+                bindings += enclosesTimer(code, from: end, to: timerAt) ? 1 : 2
+            } else if inList, case let pre = ns.substring(to: open), promiseExecutor.test(pre),
+                      functionBefore.test(pre) || arrow.test((after as NSString).substring(from: close + 1)) {
+                bindings += enclosesTimer(code, from: end + close + 1, to: timerAt) ? 1 : 2
+            } else {
+                return false
+            }
+        }
+        return bindings == 1
+    }
+
+    /// True when the code between a parameter list and the timer stays inside that function's body.
+    private static func enclosesTimer(_ code: String, from: Int, to: Int) -> Bool {
+        guard to > from else { return true }
+        var depth = 0
+        var opened = false
+        for unit in (code as NSString).substring(with: NSRange(location: from, length: to - from)).utf16 {
+            depth += "([{".utf16.contains(unit) ? 1 : ")]}".utf16.contains(unit) ? -1 : 0
+            opened = opened || depth > 0
+            if depth < 0 || (depth == 0 && (opened || unit == 0x2C || unit == 0x3B)) { return false }
+        }
+        return true
+    }
+
+    // MARK: The click target
+
+    /// The target as the extension judges a click: Hangul recomposed, fillers as blanks, invisible characters dropped,
+    /// the raw text plus a copy with look-alike letters folded to Latin, plus a copy with identifiers split into words.
+    static func judgedTarget(_ text: String) -> String {
+        let raw = String(String.UnicodeScalarView(
+            text.precomposedStringWithCompatibilityMapping.unicodeScalars
+                .map { fillers.contains($0.value) ? " " : $0 }
+                .filter { !$0.properties.isDefaultIgnorableCodePoint }
+        ))
+        return withWords("\(raw) \(foldLookalikes(raw))")
+    }
+
+    /// The text plus its split copy when that differs: `confirm_purchase`, `confirmPurchase` and `i-agree` become words.
+    private static func withWords(_ text: String) -> String {
+        let split = splitIdentifiers.replace(in: text) { token in
+            var out = upperRun.replace(in: token, with: "$1 $2")
+            out = lowerThenUpper.replace(in: out, with: "$1 $2")
+            return separators.replace(in: out, with: " ")
+        }
+        return split == text ? text : "\(text) \(split)"
+    }
+
+    /// Letters that look Latin, folded word by word, only in words with a Latin letter or only look-alikes.
+    private static func foldLookalikes(_ text: String) -> String {
+        var out = ""
+        var word = String.UnicodeScalarView()
+        func flush() {
+            let hasLatin = word.contains { ($0.value | 0x20) >= 0x61 && ($0.value | 0x20) <= 0x7a }
+            let onlyLookalikes = word.allSatisfy { !$0.properties.generalCategory.isLetter || lookalikes[$0] != nil }
+            out += String(String.UnicodeScalarView(word.map { hasLatin || onlyLookalikes ? lookalikes[$0] ?? $0 : $0 }))
+            word = String.UnicodeScalarView()
+        }
+        var inSeparator = false
+        for scalar in text.unicodeScalars {
+            let separator = scalar.properties.isWhitespace || scalar.properties.generalCategory.isPunctuation
+            if separator != inSeparator { flush() }
+            inSeparator = separator
+            word.append(scalar)
+        }
+        flush()
+        return out
+    }
+
+    // MARK: Word lists, copied exactly from action-class.ts
+
+    private static let fillers: Set<UInt32> = [0x115F, 0x1160, 0x3164, 0xFFA0]
+    private static let lookalikeFrom = "АВЕКМНОРСТХаеорсухіјѕΑΒΕΖΗΙΚΜΝΟΡΤΥΧαορικντυχεһԁԀսӏӀҮүІЈЅϲϹϳԛԝԜɡɑıȷօհոցՏՕᎪᏴᏟᎬᏀᎻᎫᏦᏞᎷᎮᏚᎢᏙᎳᏔᏃϱϰ"
+    private static let lookalikeTo = "ABEKMHOPCTXaeopcyxijsABEZHIKMNOPTYXaopikvtuxehdDulIYyIJScCjqwWgaijohngSOABCEGHJKLMPSTVWWZpk"
+    private static let lookalikes: [Unicode.Scalar: Unicode.Scalar] = {
+        var map: [Unicode.Scalar: Unicode.Scalar] = [:]
+        for (from, to) in zip(lookalikeFrom.unicodeScalars, lookalikeTo.unicodeScalars) where map[from] == nil { map[from] = to }
+        return map
+    }()
+
+    private static let stepFields: [(kind: YourStepKind, pattern: Pattern)] = [
+        (.password, Pattern(#"pass(word|wd)|\bpwd\b|密码|密碼"#)),
+        (.code, Pattern(#"one-time-code|\botp\b|verification[-_ ]?code|\b(2fa|totp)\b|验证码|驗證碼"#)),
+        (.payment, Pattern(#"\bcc-(number|csc|exp|name|type)|card-?number|\b(cvc|cvv)\b"#))
+    ]
+    private static let payWords = Pattern(
+        #"\b(pay|buy|purchase|check\s*out|place\s+(your\s+)?order|confirm\s+(order|purchase|payment)|subscribe|donate|book\s+now|(complete|submit)\s+order|order\s+now|continue\s+to\s+payment|jetzt\s+kaufen|zahlungspflichtig\s+bestellen|comprar)\b|購入|注文を確定|결제|구매|支付|付款|购买|購買|结账|結帳|下单|下單|提交订单|提交訂單"#)
+    private static let consentWords = Pattern(#"\b(authori[sz]e|grant)\b|allow access|授权|授權"#)
+    private static let agreeWords = Pattern(#"\bagree\b|同意"#)
+    private static let paymentURL = Pattern(
+        #"/(checkout|pay|payment|payments|purchase)\b|\bpaypal\.com|checkout\.stripe\.com|\bpay\.google\.com|\balipay\.com"#)
+    private static let consentURL = Pattern(#"/o/oauth2/|/oauth2?/(authorize|auth)\b|/consent\b"#)
+    private static let loginURL = Pattern(#"/(log-?in|sign-?in|sign_in)\b"#)
+
+    // MARK: Word and API lists, copied exactly from action-class.ts
+
+    // Button and link text that names a change, in the three UI languages (en, zh-CN, zh-TW).
+    private static let writeWordsEN = Pattern(#"\b(submit|send|delete|post|publish|reply|upload|unsubscribe|transfer)\b"#)
+    private static let writeWordsZH = Pattern(#"提交|发送|發送|送出|删除|刪除|发布|發布|發佈|回复|回覆|上传|上傳|转账|轉帳|确认|確認"#)
+    private static let permissionAPIs = Pattern.exact(
+        #"\b(requestPermission|getUserMedia|getDisplayMedia|getCurrentPosition|watchPosition|requestStorageAccess)\s*\(|credentials\s*\.\s*(get|create)\s*\("#)
+    private static let pagePrompt = Pattern.exact(#"\b(window|self|globalThis)\s*\.\s*prompt\b|(?<![./])\bprompt\s*\("#)
+    private static let dotValue = Pattern.exact(#"\.value\b"#)
+    // A computed key built with +, matched on the code with string contents blanked so '[data-id="' + id + '"]' does not count.
+    private static let builtKey = Pattern.exact(#"\[[^\]]*["'`]\s*\+"#)
+    private static let quoted = Pattern.exact(#"(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1"#)
+    private static let blanked = Pattern.exact(#"//[^\n]*|/\*[\s\S]*?\*/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1"#)
+    private static let escapes = Pattern(#"\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})"#)
+    private static let timerCalls = Pattern.exact(
+        #"\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|async\s*(?:\(|[\w$]+\s*=>|function\b)|\([^()]*\)\s*=>|[\w$]+\s*=>)(?:([\w$]+)\s*[,)])?"#)
+    private static let timerOpen = Pattern.exact(#"\bset(?:Timeout|Interval)\s*\(\s*$"#)
+    private static let listEnd = Pattern.exact(#"^\s*[,)]"#)
+    private static let functionKeyword = Pattern.exact(#"\bfunction\s*\*?\s*$"#)
+    private static let bindingKeyword = Pattern.exact(#"\b(const|let|var)\s+$"#)
+    private static let functionValue = Pattern.exact(#"^\s*=\s*(async\s*)?(\([^()]*\)\s*=>|[\w$]+\s*=>|function\b)"#)
+    private static let memberDot = Pattern.exact(#"\.\s*$"#)
+    private static let callParen = Pattern.exact(#"^\s*\("#)
+    private static let promiseExecutor = Pattern.exact(#"\bnew\s+Promise\s*\(\s*(async\s*)?(function\b[^(]*)?$"#)
+    private static let functionBefore = Pattern.exact(#"function\b[^(]*$"#)
+    private static let arrow = Pattern.exact(#"^\s*=>"#)
+
+    /// Page APIs that send data away from the page: forms, network calls, navigation and new requests.
+    private static let sendAPIs: [Pattern] = [
+        #"\.(submit|requestSubmit|click)\b(?!-)"#,
+        #"(?<!wukong\.)\bfetch(Later)?\b"#,
+        // Functions that run code, also when passed by reference (`[s].map(eval)`, `[s, 0].map(setTimeout)`).
+        #"\b(eval|Function)\b|\bset(Timeout|Interval)\b(?!\s*\()"#,
+        #"\b(XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeerConnection|WebTransport|postMessage|serviceWorker)\b"#,
+        #"\blocation\s*=(?!=)"#,
+        #"\blocation\s*\.\s*(\w+\s*=(?!=)|assign\b|replace\b)"#,
+        #"\bopen\s*\("#,
+        #"\b(window|self|globalThis|top|parent|opener)\s*\.\s*open\b"#,
+        #"\.(src|href|action|formAction|srcset|srcdoc|poster|ping|codebase|baseVal)\s*=(?!=)"#,
+        // ICU wants a bounded look-behind: more than 64 blanks between style and .background count as a write.
+        #"(?<!\bstyle\s{0,64})\.background\s*=(?!=)|\.data\s*=\s*["'`]"#,
+        #"setAttribute(NS)?\s*\(\s*[^"'`\s]"#,
+        #"Object\.(assign|defineProperty|defineProperties)\s*\(\s*(?!\{)"#,
+        #"\bnew\s+(Audio|Worker|SharedWorker|CSSStyleSheet)\b"#,
+        #"\bimportScripts\b"#,
+        #"\.(innerHTML|outerHTML)\s*\+?=(?!=)"#,
+        #"\b(insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|parseHTMLUnsafe|execCommand)\b"#,
+        #"\bdocument\s*\.\s*(write|writeln)\b"#,
+        #"createElement(NS)?\s*\(\s*[^"'`\s]"#,
+        #"\burl\s*\("#,
+        #"(?<!new\s{1,64})\bURL\s*\("#,
+        #"\b(cssText|insertRule|replaceSync|adoptedStyleSheets)\b"#,
+        #"\bdispatchEvent\b"#,
+        #"\.on[A-Za-z]+\s*(\(|\.\s*(call|apply|bind)\b)"#,
+        #"^(?=[\s\S]*\bparseFromString\b)(?=[\s\S]*\b(append|prepend|appendChild|insertBefore|replaceChildren|replaceWith|before|after|adoptNode|importNode)\s*\()"#,
+        #"\b(setHTML|parseHTML)\b"#,
+        #"\baddModule\b"#,
+        #"\.(trigger(Handler)?|ajax|getJSON|getScript)\s*\(|(\$|\bjQuery)\s*\.\s*get\s*\(|\.load\s*\(\s*[^)\s]"#,
+        #"\bnavigation\s*\.\s*navigate\b"#,
+        // Obfuscation: code built from strings, imported, or reached by computed names.
+        #"\b(window|self|globalThis|document|location|navigator|top|parent|frames|opener)\s*(\?\.)?\s*\["#,
+        #"\]\s*(\?\.)?\s*\("#,
+        #"\[\s*["'`](fetch|src|href|action|srcset|srcdoc|poster|ping|data|location|open|innerHTML|outerHTML|cookie|submit|click)["'`]\s*\]"#,
+        #"\b(eval|import)\s*\("#,
+        #"\b(Async|AsyncGenerator|Generator)?Function\s*\("#,
+        #"\bconstructor\s*[(\[]|["'`]constructor["'`]"#,
+        #"\bReflect\s*\.\s*(get|set|apply|construct)\b"#,
+        #"\bset(Timeout|Interval|Immediate)\s*\(\s*["'`]"#,
+        #"\bString\s*\.\s*(fromCharCode|fromCodePoint)\b"#,
+        // `with` makes any bare name a property the text does not show; matched only where a statement can start.
+        #"(^|[;\{\}):\n\r\u2028\u2029/]|\belse|\bdo)\s*with(\s|\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*)*\("#
+    ].map(Pattern.exact) + [
+        #"type\s*=\s*["']?submit"#,
+        #"setAttribute(NS)?\s*\(\s*["'`](src|href|action|formaction|srcset|srcdoc|style|poster|data|ping|background|codebase|manifest|xlink:href|on\w+)["'`]"#,
+        #"createElement(NS)?\s*\([^)]*?["'`](script|iframe|frame|object|embed|link|meta|base|portal|image|use)["'`]"#,
+        #"\bimage-set\s*\(|@import\b"#
+    ].map { Pattern($0) }
+
+    /// Page APIs that submit, send data away, upload, or change what the site stores.
+    private static let writeAPIs: [Pattern] = sendAPIs + [
+        #"\bDataTransfer\b"#,
+        #"document\.cookie\s*=(?!=)"#,
+        #"\.setItem\s*\("#,
+        #"\.value\s*=(?!=)"#,
+        #"\.(checked|selected|selectedIndex|default(Value|Checked|Selected))\s*=(?!=)"#,
+        #"\bgetOwnPropertyDescriptor\b|\.set\s*\.\s*call\b"#
+    ].map(Pattern.exact) + [
+        #"^(?=[\s\S]*(textarea|contenteditable))(?=[\s\S]*\.(textContent|innerText)\s*=(?!=))"#,
+        #"setAttribute\s*\(\s*["'`]value"#
+    ].map { Pattern($0) }
+
+    private static let splitIdentifiers = Pattern(#"\S+"#)
+    private static let upperRun = Pattern(#"(\p{Lu}+)(\p{Lu}\p{Ll})"#, caseInsensitive: false)
+    private static let lowerThenUpper = Pattern(#"([\p{Ll}0-9])(\p{Lu})"#, caseInsensitive: false)
+    private static let separators = Pattern(#"[_-]+"#)
+}
+
+/// A pattern compiled once. JavaScript's `\b` and `/i` are the reference: a word boundary here is an ASCII one (ICU's
+/// would not split "Pay" from a following "é" or CJK letter, which the extension does).
+private struct Pattern {
+    private let regex: NSRegularExpression
+
+    /// A case-sensitive pattern, as a JavaScript regex without the i flag.
+    static func exact(_ source: String) -> Pattern { Pattern(source, caseInsensitive: false) }
+
+    /// Every standalone use of a name, `$` included.
+    static func identifier(_ name: String) -> Pattern {
+        exact(#"(?<![\w$])"# + name.replacingOccurrences(of: "$", with: #"\$"#) + #"(?![\w$])"#)
+    }
+
+    init(_ source: String, caseInsensitive: Bool = true) {
+        let word = "A-Za-z0-9_"
+        let boundary = "(?:(?<![\(word)])(?=[\(word)])|(?<=[\(word)])(?![\(word)]))"
+        regex = try! NSRegularExpression(
+            pattern: source.replacingOccurrences(of: #"\b"#, with: boundary)
+                .replacingOccurrences(of: #"[\w$]"#, with: "[\(word)$]").replacingOccurrences(of: #"\w"#, with: "[\(word)]"),
+            options: caseInsensitive ? [.caseInsensitive] : [])
+    }
+
+    func matches(in text: String) -> [NSTextCheckingResult] {
+        regex.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    func test(_ text: String) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+    }
+
+    func replace(in text: String, with template: String) -> String {
+        regex.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: (text as NSString).length), withTemplate: template)
+    }
+
+    func replace(in text: String, with transform: (String) -> String) -> String {
+        let string = text as NSString
+        var out = ""
+        var last = 0
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: string.length)) {
+            out += string.substring(with: NSRange(location: last, length: match.range.location - last))
+            out += transform(string.substring(with: match.range))
+            last = match.range.location + match.range.length
+        }
+        return out + string.substring(from: last)
+    }
+}
+
+private extension Unicode.GeneralCategory {
+    var isLetter: Bool {
+        switch self {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: true
+        default: false
+        }
+    }
+
+    var isPunctuation: Bool {
+        switch self {
+        case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation, .finalPunctuation,
+             .otherPunctuation: true
+        default: false
+        }
+    }
+}

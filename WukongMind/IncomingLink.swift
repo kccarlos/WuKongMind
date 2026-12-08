@@ -93,6 +93,15 @@ enum IncomingLink {
         )
     }
 
+    /// What an incoming URL asks for: a `wukongmind://open` link as parsed, or
+    /// an http(s) link handed over because the app is a registered browser
+    /// (opens that page, nothing else).
+    static func request(for url: URL, now: Date = Date()) -> IncomingLinkRequest? {
+        if let request = parse(url, now: now) { return request }
+        guard isWebURL(url) else { return nil }
+        return IncomingLinkRequest(url: url, action: .open, createdAt: now)
+    }
+
     /// The first http(s) URL in shared text (Chrome shares "Title\nhttps://…").
     static func extractWebURL(from text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

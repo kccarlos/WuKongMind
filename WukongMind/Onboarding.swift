@@ -214,6 +214,7 @@ struct OnboardingFlow: View {
         let suggested = OnboardingSitePage.suggestions.first { $0.siteURL == selectedSiteURL }
             ?? OnboardingSitePage.suggestions.first
         finish {
+            if app.openLinkReceivedBeforeOnboarding() { return }
             if !text.isEmpty {
                 let context = AddressInput.Context(
                     currentSiteURL: nil,

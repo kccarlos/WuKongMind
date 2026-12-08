@@ -155,6 +155,7 @@ extension AppModel {
     /// - `-dc-launch <destination>` applies the launch rule (automatic | home |
     ///                       lastForum) although this is a `-dc-` launch
     /// - `-dc-open <url>`    opens a page on launch
+    /// - `-dc-incoming-link <url>` hands the app that URL as the system does (an http(s) link, or `wukongmind://`) on launch
     /// - `-dc-fixture-model <url>` points the Ollama provider at a local
     ///                       fixture server (`/api/chat`) and selects it, so a UI
     ///                       test runs real jobs without a network model
@@ -210,6 +211,9 @@ extension AppModel {
         if let index = arguments.firstIndex(of: "-dc-open"), index + 1 < arguments.count,
            let url = URL(string: arguments[index + 1]) {
             browser.load(url)
+        } else if let index = arguments.firstIndex(of: "-dc-incoming-link"), index + 1 < arguments.count,
+                  let url = URL(string: arguments[index + 1]) {
+            handleDeepLink(url)
         } else if arguments.contains("-dc-forums-home") {
             // Kept over the restored forum's first load.
             browser.showForumsHome(overPendingLoad: true)

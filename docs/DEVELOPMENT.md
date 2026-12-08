@@ -385,8 +385,8 @@ scripts/remote-test.sh --help
   in parallel across the two iPhones.
 - **Locks:** `mkdir ~/remote-test/locks/build.lock` for builds and
   `mkdir ~/remote-test/locks/<udid>.lock` for simulators on the mini. A waiting
-  caller retries every 20 s and prints the holder; a lock older than 45 minutes
-  is dead and taken over. Each lock is released on exit, failure, Ctrl-C and
+  caller retries every 20 s and prints the holder; a lock not touched for 15 minutes
+  (three missed 300 s heartbeats) is dead and taken over. Each lock is released on exit, failure, Ctrl-C and
   TERM (only a lock this run took), and a run kept alive by a heartbeat is
   never taken for dead.
 - **Disk hygiene:** on each run, the script removes any
