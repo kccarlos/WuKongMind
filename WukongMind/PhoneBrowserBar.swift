@@ -2188,6 +2188,10 @@ struct ForumMenuButton: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("forumMenuShare")
+                Button(action: browser.showFindNavigator) {
+                    Label("Find on Page", systemImage: "doc.text.magnifyingglass")
+                }
+                .accessibilityIdentifier("forumMenuFind")
             }
             Section {
                 Button { actions.openPanel(.history) } label: {

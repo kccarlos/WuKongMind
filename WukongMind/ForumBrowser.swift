@@ -479,6 +479,11 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
 
     var webView: WKWebView { ensureWebView() }
+
+    /// Shows the system find bar over the page (the menu's Find on Page).
+    func showFindNavigator() {
+        existingWebView?.findInteraction?.presentFindNavigator(showingReplace: false)
+    }
     /// Page-tool bridge (`read_page`, `run_js`, `inject_css`, `wait_for`) and
     /// isolated-world reply channel for the browser agent.
     let agentBridge: AgentBridge
@@ -675,6 +680,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         createdWebView.uiDelegate = self
         createdWebView.allowsBackForwardNavigationGestures = true
         createdWebView.allowsLinkPreview = true
+        // The system find bar: nothing runs until the person opens it (menu item or Cmd-F).
+        createdWebView.isFindInteractionEnabled = true
         createdWebView.scrollView.keyboardDismissMode = .interactive
         barMorph.onUserScrollBegan = { [weak self] in
             self?.userInteraction.send()
