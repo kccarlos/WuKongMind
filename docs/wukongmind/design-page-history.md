@@ -25,7 +25,7 @@ Non-goals: tab/back-forward history (WKWebView owns it), a sync protocol, privat
 | **SQLite + FTS5** | Pages by index, searches by prefix, opens lazily, is already on every iOS device, and needs no dependency. Chosen. |
 | GRDB | Nice API but a new dependency for about 300 lines of wrapper. Not needed. |
 
-Settings: `journal_mode=WAL`, `synchronous=NORMAL`, `PRAGMA foreign_keys=ON` on every connection (SQLite leaves it off, and `visit.page_id`'s `ON DELETE CASCADE` relies on it), `PRAGMA user_version` for migrations, file protection `completeUntilFirstUserAuthentication` (background writes while the phone is locked after first unlock), `isExcludedFromBackup = false` (device backup keeps it; it is the person's data). One writer connection and one reader connection, both owned by the actor, never touched from the main thread.
+Settings: `journal_mode=WAL`, `synchronous=NORMAL`, `PRAGMA foreign_keys=ON` on every connection (SQLite leaves it off, and `visit.page_id`'s `ON DELETE CASCADE` relies on it), `PRAGMA user_version` for migrations, file protection `completeUntilFirstUserAuthentication` (background writes while the phone is locked after first unlock), `isExcludedFromBackup = false` (device backup keeps it; it is the person's data). One connection, owned by the actor and never touched from the main thread. The actor runs one call at a time, so a second (reader) connection would add nothing until a read can overlap a write; add it with the first caller that needs that. A file that is corrupt or newer than the app is moved to `history.sqlite.corrupt` (one copy, the previous one replaced); the clear and delete-all paths must remove that file too, since it still holds browsing text.
 
 ## 3. Schema
 
@@ -47,7 +47,7 @@ CREATE TABLE visit (                   -- one row per counted visit; drives "his
   page_id INTEGER NOT NULL REFERENCES page(id) ON DELETE CASCADE,
   at      REAL NOT NULL
 );
-CREATE INDEX visit_at ON visit(at DESC);
+CREATE INDEX visit_at ON visit(at DESC, id DESC);   -- id DESC too: the keyset ORDER BY (at, id) then needs no sorter
 
 CREATE VIRTUAL TABLE page_fts USING fts5(
   title, host, url, content='page', content_rowid='id',

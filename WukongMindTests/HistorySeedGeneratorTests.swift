@@ -61,7 +61,8 @@ final class HistorySeedGeneratorTests: XCTestCase {
         // visit.host is the page's host (design-history-page.md section 11).
         XCTAssertEqual(try scalar(url, "SELECT COUNT(*) FROM visit v JOIN page p ON p.id = v.page_id WHERE v.host != p.host"), 0)
         XCTAssertEqual(try scalar(url, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name IN ('page_last','page_host','visit_at','visit_host_at')"), 4)
-        XCTAssertEqual(try scalar(url, "SELECT COUNT(*) FROM sqlite_master WHERE sql LIKE '%fts5%'"), 0)
+        XCTAssertEqual(try scalar(url, "SELECT COUNT(*) FROM page_fts_docsize"), 100_000)
+        XCTAssertEqual(try scalar(url, "PRAGMA user_version"), 1)
     }
 
     // MARK: - Helpers
