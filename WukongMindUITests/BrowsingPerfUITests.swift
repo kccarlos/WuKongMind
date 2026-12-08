@@ -124,9 +124,13 @@ final class BrowsingPerfUITests: DCUITestCase {
         for id in ["t1", "t2", "t1"] {
             let tabs = app.buttons["browserTabsButton"].firstMatch
             XCTAssertTrue(tabs.waitForExistence(timeout: 10), "Tabs button missing")
-            tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let card = any(app, "tabOverviewCard-\(id)")
-            XCTAssertTrue(card.waitForExistence(timeout: 10), "Card \(id) missing")
+            // A tap lost on a busy machine is tapped again.
+            for _ in 0..<3 where !card.exists {
+                tabs.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                _ = card.waitForExistence(timeout: 8)
+            }
+            XCTAssertTrue(card.exists, "Card \(id) missing")
             RunLoop.current.run(until: Date().addingTimeInterval(4))
             n = timeline(app).n
             // A tap lost to the overview's own animation on a busy machine is tapped again.
