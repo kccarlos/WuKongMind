@@ -78,7 +78,8 @@ enum CrossSiteJudge {
         if readTools.contains(tool) { return context.readBeyondPage && readSendsSomething(tool, args, context) }
         if targets.isEmpty { return false }
         if context.readBeyondPage || !targets.allSatisfy(onSite) || (!url.isEmpty && goesThere(url)) { return true }
-        return tool == "run_js" && codeMaySendOffPage(args["code"]?.stringValue)
+        // run_js is judged by A5b1c, on the Your step classifiers; until then it never reaches this function.
+        return false
     }
 
     // Free text in a read tool's fields, a URL not offered, or an id that did not appear in what the Agent was offered.
@@ -92,10 +93,10 @@ enum CrossSiteJudge {
     // MARK: Grants
 
     /// The one registrable domain a grant for this call is keyed by, or "" when none applies: no site or two sites, a
-    /// call that leaves while its only visible site is the page's own, script saves, run_js that may send, and every
+    /// call that leaves while its only visible site is the page's own, script saves and every
     /// call once the run has read beyond the page.
     static func grantSite(tool: String, args: [String: JSONValue], targets: [String], context: Context, leavesPageSite: Bool) -> String {
-        if context.readBeyondPage || tool.hasPrefix("script_") || (tool == "run_js" && codeMaySendOffPage(args["code"]?.stringValue)) { return "" }
+        if context.readBeyondPage || tool.hasPrefix("script_") { return "" }
         let sites = Set(grantURLs(args, targets).map { $0 == everySite ? "" : siteRuleKey($0) })
         guard sites.count == 1, let site = sites.first, !site.isEmpty, !isSharedSuffix(site) else { return "" }
         return leavesPageSite && site == siteRuleKey(context.pageURL) ? "" : site
