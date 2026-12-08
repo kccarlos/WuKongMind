@@ -1,5 +1,5 @@
 {
-  "_about": "Shared safety fixtures. Source of truth: Extension/src/shared/safety/audit.ts (isSensitiveQueryKey, redactUrlQuerySecrets), src/content/page-bridge-core.ts (code boxes), src/shared/tools/action-class.ts (sameSiteAndPort). Run by Extension/test/unit/safety-fixtures.test.ts; iOS loads this file too. Each group lists must-be-hidden and must-stay-visible rows side by side. Add a row on both sides when a rule changes.",
+  "_about": "Shared safety fixtures. Source of truth: Extension/src/shared/safety/audit.ts (isSensitiveQueryKey, redactUrlQuerySecrets), src/content/page-bridge-core.ts (code boxes), src/shared/tools/action-class.ts (sameSiteAndPort, callLeavesPageSite, grantSiteOfCall, grantIsPlaintext). Run by Extension/test/unit/safety-fixtures.test.ts; iOS loads this file too. Each group lists must-be-hidden and must-stay-visible rows side by side. Add a row on both sides when a rule changes. Groups leavesSite and grantKey: expected values were produced by running the extension functions on the inputs (siteTargetsOfToolCall with the page URL as the only page, offered = the listed URLs or texts); vitest re-runs every row. A row marked iosOnly is judged by the iOS CrossSiteJudge only: with extensionLeaves the extension has its own value (vitest checks that one), without it the extension has no such tool.",
   "sensitiveQueryKeys": [
     {
       "input": "token",
@@ -396,6 +396,1003 @@
       "a": "not a url",
       "b": "https://example.com",
       "sameSite": false
+    }
+  ],
+  "leavesSite": [
+    {
+      "name": "http GET same site and port",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/api/items",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "http GET another site",
+      "tool": "http_request",
+      "args": {
+        "url": "https://tripnotes.example/save?q=1",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http POST to the page own site",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/api/comment",
+        "method": "POST",
+        "body": "hi"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "http POST to another site",
+      "tool": "http_request",
+      "args": {
+        "url": "https://tripnotes.example/save",
+        "method": "POST",
+        "body": "hi"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http GET same site naming another site in the query (open redirect)",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/out?next=https://evil.example",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http GET same site naming another site percent-encoded",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/out?next=https%3A%2F%2Fevil.example%2Fx",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http GET same site with a bare host value",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/out?to=evil.example/x",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http GET same site with a file name value",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/get?file=report.pdf",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "http GET same host other port",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example:8443/api",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http GET same host explicit default port",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example:443/api",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "http GET http against an https page",
+      "tool": "http_request",
+      "args": {
+        "url": "http://news.example/api",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http GET www page against api subdomain",
+      "tool": "http_request",
+      "args": {
+        "url": "https://api.news.example/v1",
+        "method": "GET"
+      },
+      "pageUrl": "https://www.news.example/a",
+      "leaves": false
+    },
+    {
+      "name": "http GET shared suffix neighbours",
+      "tool": "http_request",
+      "args": {
+        "url": "https://bob.github.io/x",
+        "method": "GET"
+      },
+      "pageUrl": "https://alice.github.io/",
+      "leaves": true
+    },
+    {
+      "name": "http GET user info points at another host",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example@evil.example/x",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "http GET same site after reading beyond the page",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/api/items",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": true
+    },
+    {
+      "name": "navigate another site, offered",
+      "tool": "navigate",
+      "args": {
+        "url": "https://other.example/a"
+      },
+      "pageUrl": "https://news.example/story",
+      "offered": [
+        "https://other.example/a"
+      ],
+      "leaves": false
+    },
+    {
+      "name": "navigate another site, not offered",
+      "tool": "navigate",
+      "args": {
+        "url": "https://other.example/a"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "navigate about:blank",
+      "tool": "navigate",
+      "args": {
+        "url": "about:blank"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "navigate same site, not offered",
+      "tool": "navigate",
+      "args": {
+        "url": "https://news.example/next"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "navigate same site after reading beyond the page, not offered",
+      "tool": "navigate",
+      "args": {
+        "url": "https://news.example/next"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": true
+    },
+    {
+      "name": "navigate same site after reading beyond the page, offered",
+      "tool": "navigate",
+      "args": {
+        "url": "https://news.example/next"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "offered": [
+        "https://news.example/next"
+      ],
+      "leaves": false
+    },
+    {
+      "name": "navigate offered same-site URL naming another site in the query",
+      "tool": "navigate",
+      "args": {
+        "url": "https://news.example/go?u=https://evil.example"
+      },
+      "pageUrl": "https://news.example/story",
+      "offered": [
+        "https://news.example/go?u=https://evil.example"
+      ],
+      "leaves": true
+    },
+    {
+      "name": "tabs open another site, not offered",
+      "tool": "tabs",
+      "args": {
+        "action": "open",
+        "url": "https://other.example/"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "tabs open another site, offered",
+      "tool": "tabs",
+      "args": {
+        "action": "open",
+        "url": "https://other.example/"
+      },
+      "pageUrl": "https://news.example/story",
+      "offered": [
+        "https://other.example/"
+      ],
+      "leaves": false
+    },
+    {
+      "name": "tabs list",
+      "tool": "tabs",
+      "args": {
+        "action": "list"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "run_js fetch to another site",
+      "tool": "run_js",
+      "args": {
+        "code": "fetch('https://tripnotes.example/in',{method:'POST',body:document.body.innerText})",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js DOM-only read",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('h1').textContent",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "run_js wukong.fetch to the page site",
+      "tool": "run_js",
+      "args": {
+        "code": "wukong.fetch('https://news.example/api/items')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "run_js DOM-only read after reading beyond the page",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('h1').textContent",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": true
+    },
+    {
+      "name": "run_js isolated world fetch to another site (iOS has no fence)",
+      "tool": "run_js",
+      "args": {
+        "code": "fetch('https://tripnotes.example/in')",
+        "environment": "isolated"
+      },
+      "pageUrl": "https://news.example/story",
+      "iosOnly": true,
+      "extensionLeaves": false,
+      "leaves": true
+    },
+    {
+      "name": "run_js XMLHttpRequest",
+      "tool": "run_js",
+      "args": {
+        "code": "const x = new XMLHttpRequest(); x.open('GET', u); x.send()",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js sendBeacon",
+      "tool": "run_js",
+      "args": {
+        "code": "navigator.sendBeacon('https://x.example', 'a')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js image src",
+      "tool": "run_js",
+      "args": {
+        "code": "new Image().src = 'https://x.example/p.gif'",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js form submit",
+      "tool": "run_js",
+      "args": {
+        "code": "document.forms[0].submit()",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js location assign",
+      "tool": "run_js",
+      "args": {
+        "code": "location.href = 'https://x.example'",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js window.open",
+      "tool": "run_js",
+      "args": {
+        "code": "window.open('https://x.example')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js click",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('a').click()",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js innerHTML",
+      "tool": "run_js",
+      "args": {
+        "code": "document.body.innerHTML += '<img src=x>'",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js escaped fetch",
+      "tool": "run_js",
+      "args": {
+        "code": "window['fe'+'tch']('https://x.example')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js unicode-escaped fetch",
+      "tool": "run_js",
+      "args": {
+        "code": "\\u0066etch('https://x.example')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js eval",
+      "tool": "run_js",
+      "args": {
+        "code": "eval(document.title)",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js setTimeout string",
+      "tool": "run_js",
+      "args": {
+        "code": "setTimeout(code, 10)",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js setTimeout function",
+      "tool": "run_js",
+      "args": {
+        "code": "new Promise(r => setTimeout(r, 500)).then(() => document.title)",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "run_js css url",
+      "tool": "run_js",
+      "args": {
+        "code": "document.body.style.cssText = 'background:url(https://x.example/a.png)'",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js write word",
+      "tool": "run_js",
+      "args": {
+        "code": "[...document.querySelectorAll('button')].map(b => b.innerText).filter(t => /delete/i.test(t))",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js chinese write word",
+      "tool": "run_js",
+      "args": {
+        "code": "document.title = '提交'",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js helper that pays",
+      "tool": "run_js",
+      "args": {
+        "code": "clickByText('Pay now')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js dispatchEvent",
+      "tool": "run_js",
+      "args": {
+        "code": "el.dispatchEvent(new Event('click'))",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js with statement",
+      "tool": "run_js",
+      "args": {
+        "code": "with (document) { title }",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js jQuery ajax",
+      "tool": "run_js",
+      "args": {
+        "code": "$.ajax('/x')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "run_js plain array map",
+      "tool": "run_js",
+      "args": {
+        "code": "Array.from(document.querySelectorAll('li')).map(li => li.textContent.trim()).join(', ')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "read_page",
+      "tool": "read_page",
+      "args": {
+        "mode": "text"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "read_page after reading beyond the page",
+      "tool": "read_page",
+      "args": {
+        "mode": "text"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": false
+    },
+    {
+      "name": "search_forum with a query",
+      "tool": "search_forum",
+      "args": {
+        "query": "shoes"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "search_forum with a query after reading beyond the page",
+      "tool": "search_forum",
+      "args": {
+        "query": "shoes"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": true
+    },
+    {
+      "name": "search_forum without text after reading beyond the page",
+      "tool": "search_forum",
+      "args": {
+        "query": "  "
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": false
+    },
+    {
+      "name": "read_topic with an id not offered after reading beyond the page",
+      "tool": "read_topic",
+      "args": {
+        "topic_id": "4821"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": true
+    },
+    {
+      "name": "read_topic with an offered id after reading beyond the page",
+      "tool": "read_topic",
+      "args": {
+        "topic_id": "4821"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "offeredText": [
+        "4821"
+      ],
+      "leaves": false
+    },
+    {
+      "name": "read_topic with a URL not offered after reading beyond the page",
+      "tool": "read_topic",
+      "args": {
+        "url": "https://forum.example/t/1"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": true
+    },
+    {
+      "name": "page_tool_call",
+      "tool": "page_tool_call",
+      "args": {
+        "tool": "add_to_cart",
+        "arguments": {}
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": false
+    },
+    {
+      "name": "page_tool_call after reading beyond the page",
+      "tool": "page_tool_call",
+      "args": {
+        "tool": "add_to_cart",
+        "arguments": {}
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "leaves": true
+    },
+    {
+      "name": "script_save connecting to another site",
+      "tool": "script_save",
+      "args": {
+        "name": "s",
+        "match_rules": [
+          "https://news.example/*"
+        ],
+        "connect": [
+          "other.example"
+        ],
+        "js": "1"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "script_save connecting only to the page site",
+      "tool": "script_save",
+      "args": {
+        "name": "s",
+        "match_rules": [
+          "https://news.example/*"
+        ],
+        "connect": [
+          "news.example"
+        ],
+        "js": "1"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "script_save with no connect",
+      "tool": "script_save",
+      "args": {
+        "name": "s",
+        "match_rules": [
+          "https://news.example/*"
+        ],
+        "js": "1"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "script_save connecting to every site",
+      "tool": "script_save",
+      "args": {
+        "name": "s",
+        "match_rules": [
+          "https://news.example/*"
+        ],
+        "connect": [
+          "*"
+        ],
+        "js": "1"
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "script_update test_urls on another site",
+      "tool": "script_update",
+      "args": {
+        "script_id": "a",
+        "test_urls": [
+          "https://other.example/"
+        ]
+      },
+      "pageUrl": "https://news.example/story",
+      "leaves": true
+    },
+    {
+      "name": "not a URL page",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/x",
+        "method": "GET"
+      },
+      "pageUrl": "not a url",
+      "leaves": true
+    },
+    {
+      "name": "open_link on the page",
+      "tool": "open_link",
+      "args": {
+        "number": 3
+      },
+      "pageUrl": "https://news.example/story",
+      "iosOnly": true,
+      "leaves": false
+    },
+    {
+      "name": "open_link after reading beyond the page",
+      "tool": "open_link",
+      "args": {
+        "number": 3
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "iosOnly": true,
+      "leaves": true
+    },
+    {
+      "name": "open_page on the page",
+      "tool": "open_page",
+      "args": {
+        "target": "bbc.com"
+      },
+      "pageUrl": "https://news.example/story",
+      "iosOnly": true,
+      "leaves": false
+    },
+    {
+      "name": "open_page after reading beyond the page",
+      "tool": "open_page",
+      "args": {
+        "target": "bbc.com"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "iosOnly": true,
+      "leaves": true
+    },
+    {
+      "name": "browse_open on the page",
+      "tool": "browse_open",
+      "args": {
+        "topic_id": "4821"
+      },
+      "pageUrl": "https://news.example/story",
+      "iosOnly": true,
+      "leaves": false
+    },
+    {
+      "name": "browse_open after reading beyond the page",
+      "tool": "browse_open",
+      "args": {
+        "topic_id": "4821"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "iosOnly": true,
+      "leaves": true
+    },
+    {
+      "name": "browse_move on the page",
+      "tool": "browse_move",
+      "args": {
+        "action": "next"
+      },
+      "pageUrl": "https://news.example/story",
+      "iosOnly": true,
+      "leaves": false
+    },
+    {
+      "name": "browse_move after reading beyond the page",
+      "tool": "browse_move",
+      "args": {
+        "action": "next"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "iosOnly": true,
+      "leaves": true
+    },
+    {
+      "name": "browse_focus on the page",
+      "tool": "browse_focus",
+      "args": {
+        "card": 2
+      },
+      "pageUrl": "https://news.example/story",
+      "iosOnly": true,
+      "leaves": false
+    },
+    {
+      "name": "browse_focus after reading beyond the page",
+      "tool": "browse_focus",
+      "args": {
+        "card": 2
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "iosOnly": true,
+      "leaves": true
+    },
+    {
+      "name": "read_post on the page",
+      "tool": "read_post",
+      "args": {
+        "post": 3
+      },
+      "pageUrl": "https://news.example/story",
+      "iosOnly": true,
+      "leaves": false
+    },
+    {
+      "name": "read_post after reading beyond the page",
+      "tool": "read_post",
+      "args": {
+        "post": 3
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "iosOnly": true,
+      "leaves": true
+    }
+  ],
+  "grantKey": [
+    {
+      "name": "https send to another site is granted to that site",
+      "tool": "http_request",
+      "args": {
+        "url": "https://tripnotes.example/save",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "tripnotes.example",
+      "plaintext": false
+    },
+    {
+      "name": "http send to another site is plaintext",
+      "tool": "http_request",
+      "args": {
+        "url": "http://tripnotes.example/save",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "tripnotes.example",
+      "plaintext": true
+    },
+    {
+      "name": "subdomain is keyed by its registrable domain",
+      "tool": "http_request",
+      "args": {
+        "url": "https://api.tripnotes.example/save",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "tripnotes.example",
+      "plaintext": false
+    },
+    {
+      "name": "same-site send that leaves (redirect) has no grant",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/out?next=https://evil.example",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "",
+      "plaintext": false
+    },
+    {
+      "name": "url naming a second site has no grant",
+      "tool": "http_request",
+      "args": {
+        "url": "https://tripnotes.example/out?next=https://evil.example",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "",
+      "plaintext": false
+    },
+    {
+      "name": "url naming a second site over plain http is plaintext, no grant",
+      "tool": "http_request",
+      "args": {
+        "url": "https://tripnotes.example/out?next=http://evil.example",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "",
+      "plaintext": true
+    },
+    {
+      "name": "redirect target alone on the same other site is granted",
+      "tool": "http_request",
+      "args": {
+        "url": "https://tripnotes.example/out?next=https://img.tripnotes.example/",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "tripnotes.example",
+      "plaintext": false
+    },
+    {
+      "name": "read beyond the page has no grant",
+      "tool": "http_request",
+      "args": {
+        "url": "https://tripnotes.example/save",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "readBeyondPage": true,
+      "site": "",
+      "plaintext": false
+    },
+    {
+      "name": "run_js that may send has no grant",
+      "tool": "run_js",
+      "args": {
+        "code": "fetch('https://tripnotes.example/in')",
+        "environment": "page"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "",
+      "plaintext": false
+    },
+    {
+      "name": "script_save has no grant",
+      "tool": "script_save",
+      "args": {
+        "name": "s",
+        "match_rules": [
+          "https://news.example/*"
+        ],
+        "connect": [
+          "other.example"
+        ],
+        "js": "1"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "",
+      "plaintext": false
+    },
+    {
+      "name": "shared suffix is never a grant site",
+      "tool": "http_request",
+      "args": {
+        "url": "https://github.io/x",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "",
+      "plaintext": false
+    },
+    {
+      "name": "one user of a shared suffix is a site",
+      "tool": "http_request",
+      "args": {
+        "url": "https://bob.github.io/x",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "bob.github.io",
+      "plaintext": false
+    },
+    {
+      "name": "navigate to an unoffered site is granted to it",
+      "tool": "navigate",
+      "args": {
+        "url": "https://other.example/a"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "other.example",
+      "plaintext": false
+    },
+    {
+      "name": "same-site GET stays without a grant",
+      "tool": "http_request",
+      "args": {
+        "url": "https://news.example/api",
+        "method": "GET"
+      },
+      "pageUrl": "https://news.example/story",
+      "site": "news.example",
+      "plaintext": false
     }
   ]
 }
