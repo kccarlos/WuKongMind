@@ -6,16 +6,17 @@ import XCTest
 
 /// Where the request prefix changes across a multi-turn agent run (prompt-cache stability, measure only).
 ///
-/// One scripted Anthropic run long enough to cross `AgentHistoryPruner`'s thresholds (3 file reads,
-/// 2 images): ten tool turns, then an answer. Each turn's request body is built by the real
+/// One scripted Anthropic run long enough to cross `AgentHistoryPruner`'s thresholds (5 file reads,
+/// 3 images): ten tool turns, then an answer. Each turn's request body is built by the real
 /// `AIService.makeToolRequest`, compared with its golden in `Fixtures/AgentPromptPrefix`, and
 /// request N is checked against request N+1: the cache reads request N's prefix only while it
 /// is still a prefix of request N+1 (ignoring the moving `cache_control` breakpoint).
 ///
-/// Finding: system and tools never change, and requests 1-6 are exact prefixes. From request 7 on
-/// every turn rewrites an older tool result (the pruner's marker replaces it), so the cached
-/// prefix ends at that message. History is stored whole; only the request carries the markers,
-/// and the Anthropic encoding merges same-role turns and moves `cache_control` to the newest block.
+/// Finding: system and tools never change, and the pruner works in batches (past 5 file reads or 3
+/// images, the oldest go down to 2 and 1). Request 9 (4th image) and request 11 (6th file read) are the
+/// only turns that rewrite an older tool result; every other request extends the previous one, so the
+/// cached prefix holds. Before batching, requests 7-11 each rewrote one.
+/// History is stored whole; only the request carries the markers, and the Anthropic encoding merges same-role turns and moves `cache_control` to the newest block.
 @MainActor
 final class AgentPromptPrefixTests: XCTestCase {
     private static let configuration = ProviderConfiguration(
@@ -53,14 +54,11 @@ final class AgentPromptPrefixTests: XCTestCase {
                 changes.append("request \(index + 1): message \(at) of \(before.count) changed")
             }
         }
-        // Prints the finding: from request 7 on, every turn rewrites an older tool result.
+        // Prints the finding: the prefix changes only at the two batch turns.
         print("PREFIX CHANGES:\n" + changes.joined(separator: "\n"))
         XCTAssertEqual(changes, [
-            "request 7: message 4 of 11 changed",
-            "request 8: message 2 of 13 changed",
-            "request 9: message 8 of 15 changed",
-            "request 10: message 6 of 17 changed",
-            "request 11: message 10 of 19 changed"
+            "request 9: message 4 of 15 changed",
+            "request 11: message 2 of 19 changed"
         ])
 
         // History is stored whole; the request carries markers instead of old reads and images.
@@ -71,8 +69,8 @@ final class AgentPromptPrefixTests: XCTestCase {
         XCTAssertTrue(stored.allSatisfy { !$0.content.contains("omitted") })
         XCTAssertEqual(stored.filter { !$0.images.isEmpty }.count, 4)
         let lastRequest = run.raw[10]
-        XCTAssertEqual(lastRequest.components(separatedBy: "[file_read omitted").count - 1, 3)
-        XCTAssertEqual(lastRequest.components(separatedBy: "[screenshot omitted").count - 1, 2)
+        XCTAssertEqual(lastRequest.components(separatedBy: "[file_read omitted").count - 1, 4)
+        XCTAssertEqual(lastRequest.components(separatedBy: "[screenshot omitted").count - 1, 3)
     }
 
     func testEachRequestBodyMatchesItsGolden() async throws {
