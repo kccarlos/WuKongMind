@@ -6,8 +6,8 @@ import Foundation
 // session (`AppModel.sessions`), and the snapshot holds them all with their
 // fetched pages. `SessionRetention.plan` decides, on launch and after each
 // job, what goes:
-// - never: kept topics, topics with a chat or their own instructions, watched
-//   topics, the open topic, and topics with work queued or running;
+// - never: kept topics, topics with a chat or their own instructions (until
+//   the archive exists, HP2b), watched topics, the open topic, and topics with work queued or running;
 // - summaries: all but the newest `summaryLimit` (by last change), and any
 //   older than the Keep history limit (`HistoryRetention`, none at Forever);
 // - topics the user opened, without a summary: all but the newest `visitLimit`,
