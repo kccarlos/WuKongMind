@@ -29,6 +29,7 @@
 		05EC30BB7D070A50BFAB630F2433E752 /* HistorySeedGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95CC655E833E384D23E6279CEF955369 /* HistorySeedGenerator.swift */; };
 		05F442D081D5EB477AADF14D878D9CCE /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-d3be0b689efd.json in Resources */ = {isa = PBXBuildFile; fileRef = 459D7298039A6E47BAE54FADF503F1D8 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-d3be0b689efd.json */; };
 		062950B3D6162E9DC0FEDEC96E1CA65A /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-593e80395940.json in Resources */ = {isa = PBXBuildFile; fileRef = 4CA99EEB9C7F9CE68D85BDEC3AA5A06E /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-593e80395940.json */; };
+		06D7570665236751F4B68AECF3E8B16F /* ReadPageMaskingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CF596BD0D92564AB08070ADA878831B /* ReadPageMaskingTests.swift */; };
 		06E57EFE2CB7392423BC292178DCE194 /* PerfProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C76218D3854BDD91D56ECF052F1CB62 /* PerfProbe.swift */; };
 		06EA158EA777010B5C62E0656ECB7C4E /* discourse-meta-appinn-net-raw-88526-8828c614ad81.json in Resources */ = {isa = PBXBuildFile; fileRef = CA618A9FA7061005CE9952FE99C2C3B6 /* discourse-meta-appinn-net-raw-88526-8828c614ad81.json */; };
 		06F3712668034BF66426C561F469DF0A /* LinkPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02A7BC31BF159410EE9863B6EAA47A0F /* LinkPolicyTests.swift */; };
@@ -797,6 +798,7 @@
 		EC789CB341786EA97EE41FD3E895354F /* VoiceProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A30F9D46F1D1DE9CDE69CC3D8270F13 /* VoiceProtocolTests.swift */; };
 		ED1B80E0EF378258E2F0B0C2769F0D26 /* AppleIntelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC712D56C1863EC82177F5BD7BC78812 /* AppleIntelligence.swift */; };
 		ED45B40260E1FCF94FC35E3BA3A8BBDC /* ScriptSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE5D7B8CCFCCA238EFD76C8898D2169C /* ScriptSyncTests.swift */; };
+		ED773C54131D685B210E7712CC9E0B5A /* AgentBridge+SensitiveFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 969BACF9E634DB87F3359D41EBE8AF98 /* AgentBridge+SensitiveFields.swift */; };
 		ED85A5F640B339A0B74EF9DF1F6B77FE /* hackernews-hn-algolia-com-api-v1-search-1a5853dc6640.json in Resources */ = {isa = PBXBuildFile; fileRef = 23EB1B16F9CB0046F381BFC13EFCECF8 /* hackernews-hn-algolia-com-api-v1-search-1a5853dc6640.json */; };
 		EDA4B435880DB6F9BDD275EE4EC6E467 /* VoiceAudioFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45C4BB3AF8DA2076FAB867891CD63987 /* VoiceAudioFormatTests.swift */; };
 		EEA4B7DD1082AF8F2290F1BB0A89C573 /* HTMLText.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4226105A7BB9437B52AEA43F89B7D0F /* HTMLText.swift */; };
@@ -905,6 +907,7 @@
 		0C63F649FF661F8D5C3735A7FE6171DC /* SiteGoldenTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SiteGoldenTests.swift; sourceTree = "<group>"; };
 		0C8200158B6FBD4EDE4A883F946FEBE8 /* BrowseCursor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowseCursor.swift; sourceTree = "<group>"; };
 		0CF3E1C48A4E164951BCD44CC2026B4D /* acceptance-run-A1.summaries.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "acceptance-run-A1.summaries.json"; path = "Fixtures/OneLoopAcceptance/runs/acceptance-run-A1.summaries.json"; sourceTree = "<group>"; };
+		0CF596BD0D92564AB08070ADA878831B /* ReadPageMaskingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReadPageMaskingTests.swift; sourceTree = "<group>"; };
 		0D5B5DB1E25E288FD6967F774FF15716 /* discourse-meta-appinn-net-search-json-764510c031c3.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-764510c031c3.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-764510c031c3.json"; sourceTree = "<group>"; };
 		0E7084DF1C6FFBC976D6885BEDF5DDCB /* ScriptRepair.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScriptRepair.swift; sourceTree = "<group>"; };
 		0E7AB068E2EEBBE37EC35754ED7BB5DB /* HTMLTextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HTMLTextTests.swift; path = Sites/HTMLTextTests.swift; sourceTree = "<group>"; };
@@ -1319,6 +1322,7 @@
 		95A52481633C55E6F306274C26E44FD0 /* PodcastTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PodcastTests.swift; sourceTree = "<group>"; };
 		95CC655E833E384D23E6279CEF955369 /* HistorySeedGenerator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistorySeedGenerator.swift; sourceTree = "<group>"; };
 		96960B6D8832D39BA46AB01D27F9E014 /* request-10.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "request-10.json"; path = "Fixtures/AgentPromptPrefix/request-10.json"; sourceTree = "<group>"; };
+		969BACF9E634DB87F3359D41EBE8AF98 /* AgentBridge+SensitiveFields.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AgentBridge+SensitiveFields.swift"; sourceTree = "<group>"; };
 		972C3F1106786915A3664088B3B894E2 /* ContentView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		97315F661A6A0B3C395CD13EFB43E0EB /* WukongMindUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WukongMindUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		97448C612A021D63853EF309FE756889 /* HackerNewsAPI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HackerNewsAPI.swift; path = Sites/HackerNews/HackerNewsAPI.swift; sourceTree = "<group>"; };
@@ -1797,6 +1801,7 @@
 				FF227D658A4552E42CDAA68A615FE954 /* AIService.swift */,
 				E29726907E2DBA16FF7BCE2744048840 /* AddressInput.swift */,
 				464E52E9A0CBF4B38828C9DC83A93483 /* AddressSuggestions.swift */,
+				969BACF9E634DB87F3359D41EBE8AF98 /* AgentBridge+SensitiveFields.swift */,
 				D58ED00A9469E49753D083C8F8F42346 /* AgentBridge.swift */,
 				C7AC1E93B14F1C11D0B611569E4558DB /* AgentConfirmationGate.swift */,
 				D6AFED5F4B830E86D37F6A8E3A091297 /* AgentNetworkTools.swift */,
@@ -2127,6 +2132,7 @@
 				243484A000BE1D6A052C7247846A6B71 /* PlaybackQueueTests.swift */,
 				95A52481633C55E6F306274C26E44FD0 /* PodcastTests.swift */,
 				876B01E3169FE1ECBD6C8F8F04BCBE29 /* PostLevelTests.swift */,
+				0CF596BD0D92564AB08070ADA878831B /* ReadPageMaskingTests.swift */,
 				596E16C2EF01FF4A0273440ABDAB3C2A /* RedactedURLRefusalTests.swift */,
 				085C4CBC305F0EF95372652BF95AD26F /* SafetyFixtureTableTests.swift */,
 				46134141F43A6A5133A1D0C90243A122 /* ScreenshotRowTests.swift */,
@@ -3275,6 +3281,7 @@
 				3EABE68DA2F6A1A0B1AEB709E8A70A1E /* PlaybackQueueTests.swift in Sources */,
 				BB3E6DEBA308EAAF60970199F62522FA /* PodcastTests.swift in Sources */,
 				F0CE3F649709F8D4311F7FD937E9140B /* PostLevelTests.swift in Sources */,
+				06D7570665236751F4B68AECF3E8B16F /* ReadPageMaskingTests.swift in Sources */,
 				39756385BA9CE657ADCE0F94AC63A787 /* RedactedURLRefusalTests.swift in Sources */,
 				CA4C5FBD4BC6669DCEFC5E4D1DF51D70 /* SafetyFixtureTableTests.swift in Sources */,
 				5E5DCF5402F76AF7DAB872789908FD15 /* ScreenshotRowTests.swift in Sources */,
@@ -3352,6 +3359,7 @@
 				B952A4800AAC95C332D93580B8453429 /* AIService.swift in Sources */,
 				C47FEA81BC1EB40C5FA0928D8719CB5C /* AddressInput.swift in Sources */,
 				4DCAF0EECC939284C0DACFABA898DC97 /* AddressSuggestions.swift in Sources */,
+				ED773C54131D685B210E7712CC9E0B5A /* AgentBridge+SensitiveFields.swift in Sources */,
 				86E372ACD28C197ED44161F614318457 /* AgentBridge.swift in Sources */,
 				52272A4B65D3F24717C36DB8EA24E85A /* AgentConfirmationGate.swift in Sources */,
 				5150348A737851029D12DFE8B63902FA /* AgentNetworkTools.swift in Sources */,

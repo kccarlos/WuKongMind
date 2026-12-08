@@ -4,8 +4,8 @@ import XCTest
 @testable import WukongMind
 #endif
 
-/// The query-key and URL-redaction sections of the shared safety table (docs/wukongmind/safety-fixtures.json),
-/// the file the extension's vitest reads too. The code-box and cross-site sections run in later tasks.
+/// The query-key, URL-redaction and code-box sections of the shared safety table (docs/wukongmind/safety-fixtures.json),
+/// the file the extension's vitest reads too. The cross-site section runs in a later task.
 final class SafetyFixtureTableTests: XCTestCase {
     #if canImport(WukongMind)
     private struct KeyRow: Decodable {
@@ -18,9 +18,16 @@ final class SafetyFixtureTableTests: XCTestCase {
         let expected: String
     }
 
+    private struct CodeBoxRow: Decodable {
+        let name: String
+        let html: String
+        let hidden: [Int]
+    }
+
     private struct Table: Decodable {
         let sensitiveQueryKeys: [KeyRow]
         let redactUrl: [URLRow]
+        let codeBoxes: [CodeBoxRow]
     }
 
     private func loadTable() throws -> Table {
@@ -43,6 +50,22 @@ final class SafetyFixtureTableTests: XCTestCase {
         XCTAssertGreaterThan(rows.count, 10)
         for row in rows {
             XCTAssertEqual(UntrustedWebContent.redactURLQuerySecrets(row.input), row.expected, "redactURLQuerySecrets(\(row.input))")
+        }
+    }
+
+    /// Every input of a row gets a marker value; read_page must show the marker of exactly the inputs not listed in hidden.
+    @MainActor
+    func testCodeBoxRows() async throws {
+        let rows = try loadTable().codeBoxes
+        XCTAssertGreaterThan(rows.count, 10)
+        XCTAssertTrue(rows.contains { !$0.hidden.isEmpty } && rows.contains { $0.hidden.isEmpty })
+        for row in rows {
+            let parts = row.html.components(separatedBy: "<input")
+            let html = parts.enumerated().map { $0.offset == 0 ? $0.element : "<input value=\"ZQ\($0.offset - 1)Z\"" + $0.element }.joined()
+            let out = try await ReadPageHarness.structure(of: html)
+            for index in 0..<(parts.count - 1) {
+                XCTAssertEqual(!out.contains("ZQ\(index)Z"), row.hidden.contains(index), "\(row.name): input \(index)")
+            }
         }
     }
 
