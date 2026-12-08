@@ -144,7 +144,7 @@ Not synced: history stays out of `CloudSyncEngine` and `cloudsync*.json`. It is 
 
 ## 10. Migration
 
-There is nothing to migrate from: no page history exists. The file is created on first write (or first read from the history page). `PRAGMA user_version` is the schema version; each later schema change is one numbered, idempotent step run in a transaction when the actor opens the file. A newer file than the app understands (downgrade) opens read-only is not supported: the file is moved aside and recreated, because history is rebuildable convenience data.
+There is nothing to migrate from: no page history exists. The file is created on first write (or first read from the history page). `PRAGMA user_version` is the schema version; each later schema change is one numbered, idempotent step run in a transaction when the actor opens the file. A file newer than the app understands (a downgrade) is not opened: it is moved aside and recreated, because history is rebuildable convenience data.
 
 `SiteVisitStore` is not migrated and not removed here. Existing tiles keep working untouched.
 
