@@ -95,6 +95,7 @@
 		15CC1B1D2CDE88B0C60E36D437DEC65E /* run-H4.json in Resources */ = {isa = PBXBuildFile; fileRef = D91759869E670740E39D195D584490EE /* run-H4.json */; };
 		15E971198E7288EE6EB5808874D8B061 /* discourse-meta-appinn-net-t-83619-json-4f72ae63797e.json in Resources */ = {isa = PBXBuildFile; fileRef = 7496E2C1BEDE162402392D3F915D54B3 /* discourse-meta-appinn-net-t-83619-json-4f72ae63797e.json */; };
 		15FF9D15D6A62918F6DDBFCE12B4FD07 /* hn-item-2.json in Resources */ = {isa = PBXBuildFile; fileRef = 9AFD9E04A4D5F587109261A35034F9AE /* hn-item-2.json */; };
+		160DDADE5954CBFD8C2BA674ED8A8943 /* UntrustedWebContent+URLRedaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED46D13073B8CAAF34A22A2165545E06 /* UntrustedWebContent+URLRedaction.swift */; };
 		167803BAC37B619E3976EF0C003B758D /* WorkProgressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 580CF74E1CE2A559EF49D8CBA530FDC2 /* WorkProgressTests.swift */; };
 		16BAABE2670C3EB9C6F6952D2FAFA8A4 /* SharedPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = B870A37925CE8404FEEDECD6A666B8A5 /* SharedPage.swift */; };
 		173E02F7EC3B91CA34CFC392EDA55126 /* ToolRegistry+Network.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0935DA99F0BB835E406F25CBEC876C4D /* ToolRegistry+Network.swift */; };
@@ -426,6 +427,7 @@
 		86E372ACD28C197ED44161F614318457 /* AgentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58ED00A9469E49753D083C8F8F42346 /* AgentBridge.swift */; };
 		879780B1B2FF5F30EFDB2192E80E84F7 /* VoiceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21EA39A15597B44D8695693EA0B90EE2 /* VoiceSettings.swift */; };
 		87C6CB99A854CC0F3F9DB12F67F521FA /* discourse-meta-appinn-net-t-18527-json-a8b812d68008.json in Resources */ = {isa = PBXBuildFile; fileRef = C02170EEE210B63AD1D850CF2FB731E9 /* discourse-meta-appinn-net-t-18527-json-a8b812d68008.json */; };
+		87D857D10E7690E7F300B88F682DE40A /* AgentOverloadRetryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A7D9CFC86411E59207727ECA91067F /* AgentOverloadRetryTests.swift */; };
 		87E7F6D3C77752ED753B24CFB6F2BC2D /* discourse-meta-appinn-net-search-json-def70402f7f1.json in Resources */ = {isa = PBXBuildFile; fileRef = C45FE86E90C557B72E1BB2396F5FBF1E /* discourse-meta-appinn-net-search-json-def70402f7f1.json */; };
 		87ED3C3AB9AA42B6D6F7748F2C8D951F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7B2C34B97E75859B9AE9234F606FE327 /* Assets.xcassets */; };
 		8836E5EAF99D388073A45E2294BCCBCE /* page-16.html in Resources */ = {isa = PBXBuildFile; fileRef = BB5E509523E7B1DD5FD94A8842184E43 /* page-16.html */; };
@@ -654,6 +656,7 @@
 		C9D96FF9030E9D782AD80013BFAD1692 /* WordPressToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E89F8793D577530E9D44548AA5801926 /* WordPressToolsTests.swift */; };
 		C9DA105BA202C8B206EFE3F72F0A5B05 /* hackernews-hn-algolia-com-api-v1-search-c4c824231f30.json in Resources */ = {isa = PBXBuildFile; fileRef = F98536AA48461DC7DB04BE52088AB038 /* hackernews-hn-algolia-com-api-v1-search-c4c824231f30.json */; };
 		CA15BC1B34E6D4D13D9809FAA231E6AC /* ForumPacingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26F8030932A238FC9FDF2EC8432BEEA0 /* ForumPacingTests.swift */; };
+		CA4C5FBD4BC6669DCEFC5E4D1DF51D70 /* SafetyFixtureTableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 085C4CBC305F0EF95372652BF95AD26F /* SafetyFixtureTableTests.swift */; };
 		CA603BE596E5316D8D0D3B4B7310C5CE /* gate2-hackernews-hn-algolia-com-api-v1-items-50498316-1a0412698107.json in Resources */ = {isa = PBXBuildFile; fileRef = 7C74AE55D2D5273103740432F0F958B7 /* gate2-hackernews-hn-algolia-com-api-v1-items-50498316-1a0412698107.json */; };
 		CAFD4C5DD8DC46797D14360723990220 /* PageContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8C48FCA743BC8206BC5656C40FA0B35 /* PageContext.swift */; };
 		CB7A36159F6DEA47BED5AFE84863CBFA /* TaskRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E73247D68601ECFA7E10C5D68D750C /* TaskRecord.swift */; };
@@ -872,6 +875,7 @@
 		07C99F76B9B0FB5255C40F4AC9499AD6 /* run-D1.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-D1.json"; path = "Fixtures/Comparison/runs/run-D1.json"; sourceTree = "<group>"; };
 		07D5638246DD53D33EF0957B6DAE4F4E /* request-09.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "request-09.json"; path = "Fixtures/AgentPromptPrefix/request-09.json"; sourceTree = "<group>"; };
 		0852ECF9C34C8B534D73A5C2065A80BC /* HomeState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeState.swift; sourceTree = "<group>"; };
+		085C4CBC305F0EF95372652BF95AD26F /* SafetyFixtureTableTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SafetyFixtureTableTests.swift; sourceTree = "<group>"; };
 		08A9A3ADDC3524DF89476EEB79002A8A /* discourse-meta-appinn-net-raw-87128-def28acdd865.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-raw-87128-def28acdd865.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-raw-87128-def28acdd865.json"; sourceTree = "<group>"; };
 		08DE591CE73851B45E4E6102B95DCB28 /* ScriptImport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScriptImport.swift; sourceTree = "<group>"; };
 		090C4C733E9B1B7265D4755E740E65C9 /* discourse-meta-appinn-net-raw-95798-c81301965b35.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-raw-95798-c81301965b35.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-raw-95798-c81301965b35.json"; sourceTree = "<group>"; };
@@ -1258,6 +1262,7 @@
 		82F80EAB843FF0C9CC6FC5285E87EED9 /* LiveProtocol.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiveProtocol.swift; path = Voice/LiveProtocol.swift; sourceTree = "<group>"; };
 		838175EE9A7BE33A140026AC2EE2465C /* StreamStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StreamStore.swift; sourceTree = "<group>"; };
 		8431F436C4B9B473AC1BE77E26DAAEFE /* wordpress-wordpress-fixture-test-wp-json-wp-v2-6a6dded6e905.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-wordpress-fixture-test-wp-json-wp-v2-6a6dded6e905.json"; path = "Fixtures/Comparison/wordpress/wordpress-wordpress-fixture-test-wp-json-wp-v2-6a6dded6e905.json"; sourceTree = "<group>"; };
+		84A7D9CFC86411E59207727ECA91067F /* AgentOverloadRetryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentOverloadRetryTests.swift; sourceTree = "<group>"; };
 		8554F474FD544292F77B55E0BD2AB2E8 /* BrowseBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowseBridge.swift; sourceTree = "<group>"; };
 		85C9C9EC36859C1AF34EBDD88FFD3E5A /* DrawerHintTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DrawerHintTests.swift; sourceTree = "<group>"; };
 		85FFF9F64FAD0C684BFDF469C67A5354 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-606f07e0f334.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-606f07e0f334.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-606f07e0f334.json"; sourceTree = "<group>"; };
@@ -1579,6 +1584,7 @@
 		EC6141B0F8F6F24609CD0E0D33090ADE /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-a6b8302626cb.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-a6b8302626cb.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-a6b8302626cb.json"; sourceTree = "<group>"; };
 		EC82CADDE415A1F2ABBF6D04FCAB0F73 /* WordPressPagePlan.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WordPressPagePlan.swift; path = Sites/WordPress/WordPressPagePlan.swift; sourceTree = "<group>"; };
 		ED3C8A6867B981F400A615D3E1D18456 /* WebsiteDataModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebsiteDataModelTests.swift; sourceTree = "<group>"; };
+		ED46D13073B8CAAF34A22A2165545E06 /* UntrustedWebContent+URLRedaction.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "UntrustedWebContent+URLRedaction.swift"; sourceTree = "<group>"; };
 		ED58D90CA04439105E0F52D10E777312 /* ReadingLanguage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReadingLanguage.swift; path = Translation/ReadingLanguage.swift; sourceTree = "<group>"; };
 		ED8EAAAF4F7F20AA48A899C470F0AA21 /* AppModel+Navigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AppModel+Navigation.swift"; sourceTree = "<group>"; };
 		ED8F0E730AC87FD8692A055F27F3F08D /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-d7ac5b10a524.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-d7ac5b10a524.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-d7ac5b10a524.json"; sourceTree = "<group>"; };
@@ -1965,6 +1971,7 @@
 				29F58A6930BD4C1142ECF61B0AA3207B /* TranscriptFollow.swift */,
 				ED58D90CA04439105E0F52D10E777312 /* ReadingLanguage.swift */,
 				55548E189723CEBF1031A0F2220CB585 /* TranslationViews.swift */,
+				ED46D13073B8CAAF34A22A2165545E06 /* UntrustedWebContent+URLRedaction.swift */,
 				2BA39DEF6DAE81A7DFDE38841CF5721C /* LiveBudget.swift */,
 				82F80EAB843FF0C9CC6FC5285E87EED9 /* LiveProtocol.swift */,
 				FB31523BD8E718E0F4B5AF6D0746BA63 /* LiveReplay.swift */,
@@ -2038,6 +2045,7 @@
 				24B0C2FB36BA2E98A308AB2C453E19DD /* AgentBridgeTests.swift */,
 				6F0FB74CC34BC8F8DC6C691AD6AB0DB8 /* AgentLoopTests.swift */,
 				E3F24BEE4FE0F3DED2FB06D98AA02C43 /* AgentNetworkToolsTests.swift */,
+				84A7D9CFC86411E59207727ECA91067F /* AgentOverloadRetryTests.swift */,
 				D684E83D5E2AF7774033B51AB099CF73 /* AgentPageCaptureTests.swift */,
 				EA490DA8F5D7183056A1E21253453D12 /* AgentPromptPrefixTests.swift */,
 				68CCEE1E27142B17D239B3C96A1CD1C3 /* AgentRingStateTests.swift */,
@@ -2103,6 +2111,7 @@
 				243484A000BE1D6A052C7247846A6B71 /* PlaybackQueueTests.swift */,
 				95A52481633C55E6F306274C26E44FD0 /* PodcastTests.swift */,
 				876B01E3169FE1ECBD6C8F8F04BCBE29 /* PostLevelTests.swift */,
+				085C4CBC305F0EF95372652BF95AD26F /* SafetyFixtureTableTests.swift */,
 				46134141F43A6A5133A1D0C90243A122 /* ScreenshotRowTests.swift */,
 				26795D054B354B2296258009B1665736 /* ScriptImportTests.swift */,
 				BD34B37FA1A455F120E609BC67380ACC /* ScriptRepairTests.swift */,
@@ -3179,6 +3188,7 @@
 				21EE50F222E8AF5B45D214C675DBC821 /* AgentBridgeTests.swift in Sources */,
 				F14F7F4B68EE109E471A35B1081AC84D /* AgentLoopTests.swift in Sources */,
 				68BC410A2D678FA1966CEDE87162368A /* AgentNetworkToolsTests.swift in Sources */,
+				87D857D10E7690E7F300B88F682DE40A /* AgentOverloadRetryTests.swift in Sources */,
 				D97A7C5D775BC246F0E577E8980342F1 /* AgentPageCaptureTests.swift in Sources */,
 				BD84DA9EB10CD01AFC3BA601281D5CF8 /* AgentPromptPrefixTests.swift in Sources */,
 				0E6D09695E0E23C5538FE010453E8219 /* AgentRingStateTests.swift in Sources */,
@@ -3244,6 +3254,7 @@
 				3EABE68DA2F6A1A0B1AEB709E8A70A1E /* PlaybackQueueTests.swift in Sources */,
 				BB3E6DEBA308EAAF60970199F62522FA /* PodcastTests.swift in Sources */,
 				F0CE3F649709F8D4311F7FD937E9140B /* PostLevelTests.swift in Sources */,
+				CA4C5FBD4BC6669DCEFC5E4D1DF51D70 /* SafetyFixtureTableTests.swift in Sources */,
 				5E5DCF5402F76AF7DAB872789908FD15 /* ScreenshotRowTests.swift in Sources */,
 				0190449BE9B80A2C8062C91D82D295CF /* ScriptImportTests.swift in Sources */,
 				94B43D709CF87FEBBC895DD4B1833BA1 /* ScriptRepairTests.swift in Sources */,
@@ -3504,6 +3515,7 @@
 				44F4B4022D982BD3A6FFB82462AF3A05 /* TranscriptFollow.swift in Sources */,
 				38DD3F514A1623D7A3ABE81EF43095AB /* ReadingLanguage.swift in Sources */,
 				7E59B224E2D1D713604736088013D640 /* TranslationViews.swift in Sources */,
+				160DDADE5954CBFD8C2BA674ED8A8943 /* UntrustedWebContent+URLRedaction.swift in Sources */,
 				FBAEACC57F0722B83A5CB7823C09E1B4 /* LiveBudget.swift in Sources */,
 				371E2DFBED29A91AA1DC7AB603EF8A18 /* LiveProtocol.swift in Sources */,
 				C1B3628C5CA87C957D70382913C7B040 /* LiveReplay.swift in Sources */,

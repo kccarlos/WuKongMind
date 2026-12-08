@@ -38,9 +38,71 @@ final class TokenUsageSink: @unchecked Sendable {
     }
 }
 
+/// An overloaded answer that is still safe to retry, carrying the error to show if retrying ends.
+struct OverloadedResponse: Error {
+    let error: AssistantError
+    /// The server's `Retry-After` in seconds, when it gave one.
+    let retryAfter: TimeInterval?
+
+    /// 529, or 503 whose body says "overloaded" (a plain 503 is not an overload).
+    init?(status: Int, detail: String, retryAfterHeader: String?) {
+        guard status == 529 || (status == 503 && detail.localizedCaseInsensitiveContains("overloaded")) else { return nil }
+        error = .http(status, detail)
+        retryAfter = retryAfterHeader.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }.map { max(0, $0) }
+    }
+
+    /// An error event in the stream, `{"type":"error","error":{"type":"overloaded_error",…}}`.
+    init?(streamLine line: String) {
+        guard line.hasPrefix("data:"),
+              let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces).data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["type"] as? String == "error",
+              let failure = json["error"] as? [String: Any],
+              failure["type"] as? String == "overloaded_error"
+        else { return nil }
+        error = .http(529, (failure["message"] as? String) ?? "Overloaded")
+        retryAfter = nil
+    }
+}
+
 /// Not final so tests can stand in for the provider (streams, gated answers).
 class AIService: @unchecked Sendable {
     private let session: URLSession
+    /// How the overload retry waits; tests pass a recorder. Cancelling the task ends the wait at once.
+    var overloadWait: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+
+    /// Retries `attempt` when it throws `OverloadedResponse`, then rethrows the underlying error.
+    /// Rules:
+    /// 1. Only before anything of the turn has streamed: an attempt throws `OverloadedResponse` for a
+    ///    529/503-overloaded HTTP answer, or an `overloaded_error` stream event before the first delta.
+    /// 2. After any delta it throws a plain error instead, which is never retried; the person's
+    ///    `retryLastTurn()` stays the way to retry.
+    /// 3. At most 3 retries, after 1 s, 2 s, 4 s or the server's `Retry-After`; a wait over 20 s
+    ///    is not taken, and the error ends the turn as before.
+    /// 4. Stop cancels the task, which ends the wait with `CancellationError` (the normal stopped state).
+    /// 5. Nothing is shown while waiting beyond the existing "working" state.
+    private func retryingOverload<T>(_ attempt: () async throws -> T) async throws -> T {
+        let delays: [TimeInterval] = [1, 2, 4]
+        let longestWait: TimeInterval = 20
+        var retries = 0
+        while true {
+            do {
+                return try await attempt()
+            } catch let overloaded as OverloadedResponse {
+                let wait = overloaded.retryAfter ?? (retries < delays.count ? delays[retries] : longestWait + 1)
+                guard retries < delays.count, wait <= longestWait else { throw overloaded.error }
+                try await overloadWait(wait)
+                retries += 1
+            }
+        }
+    }
+
+    private func overloaded(_ error: AssistantError, _ response: URLResponse) -> Error {
+        guard case .http(let status, let detail) = error, let http = response as? HTTPURLResponse,
+              let signal = OverloadedResponse(status: status, detail: detail, retryAfterHeader: http.value(forHTTPHeaderField: "Retry-After"))
+        else { return error }
+        return signal
+    }
     /// The Apple Intelligence provider (FoundationModels); tests pass a fake.
     let appleIntelligence: AppleIntelligenceServing
     /// The AI data consent backstop (`AIDataConsent.swift`), checked before
@@ -507,6 +569,7 @@ class AIService: @unchecked Sendable {
         }
         var budgetIndex = 0
 
+        return try await retryingOverload { () async throws -> String in
         while true {
             let requestedMaxTokens = tokenBudgets[budgetIndex]
             let request = try makeRequest(
@@ -538,7 +601,7 @@ class AIService: @unchecked Sendable {
                     budgetIndex += 1
                     continue
                 }
-                throw AssistantError.http(http.statusCode, detail)
+                throw overloaded(.http(http.statusCode, detail), response)
             }
 
             var result = ""
@@ -546,6 +609,9 @@ class AIService: @unchecked Sendable {
             var usage = AgentTokenUsage.zero
             for try await line in bytes.lines {
                 try Task.checkCancellation()
+                if let signal = OverloadedResponse(streamLine: line) {
+                    throw result.isEmpty ? signal : signal.error
+                }
                 if sink != nil, TokenUsageSink.covers(provider) {
                     Self.parseStreamUsage(line: line, into: &usage)
                 }
@@ -560,6 +626,7 @@ class AIService: @unchecked Sendable {
             }
             sink?.record(TokenUsageSink.covers(provider) ? usage : nil)
             return result
+        }
         }
     }
 
@@ -840,14 +907,19 @@ class AIService: @unchecked Sendable {
             provider: provider,
             maxTokens: maxTokens
         )
-        let (data, response) = try await session.data(for: request)
-        try Task.checkCancellation()
-        if let recorder {
-            await recorder.record(AgentWireExchange(
-                request: request, response: response, data: data, secrets: [configuration.apiKey]
-            ))
+        let data = try await retryingOverload { () async throws -> Data in
+            let (data, response) = try await session.data(for: request)
+            try Task.checkCancellation()
+            if let recorder {
+                await recorder.record(AgentWireExchange(
+                    request: request, response: response, data: data, secrets: [configuration.apiKey]
+                ))
+            }
+            do { try validate(response: response, data: data) } catch let error as AssistantError {
+                throw overloaded(error, response)
+            }
+            return data
         }
-        try validate(response: response, data: data)
 
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AssistantError.invalidResponse
