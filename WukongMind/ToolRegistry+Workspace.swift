@@ -18,16 +18,14 @@ extension ToolRegistry {
         minLength: 1
     )
 
-    /// Saves `text` to `path` in the workspace (replacing the file) and returns
+    /// Saves `text` as given (callers scrub it first) to `path` in the workspace (replacing the file) and returns
     /// the notice the model gets instead: the path, the size and a preview.
     static func saveOutput(
         _ text: String,
         to path: String,
         workspace: AgentWorkspace,
-        secrets: [String] = [],
         previewLength: Int = saveToPreviewLength
     ) async throws -> (path: String, notice: String) {
-        let text = UntrustedWebContent.redactSecrets(in: text, secrets: secrets)
         let written = try await workspace.write(path: path, content: text)
         let preview = String(text.prefix(previewLength))
         var lines = ["Saved to \(written.path) (\(grouped(text.count)) characters)."]

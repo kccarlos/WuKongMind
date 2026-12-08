@@ -531,7 +531,7 @@ actor CloudSyncEngine {
         add(.settings, "settings", try? SyncSchema.settingsUnits(local.settings), time: nil)
         for (key, session) in local.sessions {
             add(
-                .session, key, Self.units(session: session, now: now),
+                .session, key, Self.units(.session, session),
                 time: session.updatedAt, touched: max(session.updatedAt, session.openedByUserAt ?? .distantPast)
             )
         }
@@ -573,17 +573,6 @@ actor CloudSyncEngine {
     static func units<T: Encodable>(_ kind: SyncKind, _ value: T) -> [String: JSONValue]? {
         guard let object = (try? SyncCoding.json(value))?.objectValue else { return nil }
         return SyncSchema.units(kind: kind, object: object)
-    }
-
-    /// A chat that expired (unkept, 24 h idle) counts as cleared on every
-    /// device, whether or not this launch already cleared it.
-    static func units(session: TopicSession, now: Date) -> [String: JSONValue]? {
-        var canonical = session
-        if !session.kept, let updated = session.chatUpdatedAt, now.timeIntervalSince(updated) >= 24 * 60 * 60 {
-            canonical.history = []
-            canonical.chatUpdatedAt = nil
-        }
-        return units(.session, canonical)
     }
 
     private func decode<T: Decodable>(_ type: T.Type, kind: SyncKind, units: [String: JSONValue]) -> T? {
@@ -754,7 +743,7 @@ actor CloudSyncEngine {
                     }
                 case .session:
                     if var value = decode(TopicSession.self, kind: kind, units: fields),
-                       Self.units(session: value, now: now) != item?.units {
+                       Self.units(.session, value) != item?.units {
                         let expected = sessionsByKey[id]
                         value.keepFetchedText(of: expected)
                         value.lastCheckedAt = expected?.lastCheckedAt
