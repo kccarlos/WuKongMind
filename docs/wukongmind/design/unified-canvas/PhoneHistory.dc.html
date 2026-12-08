@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>History, simpler page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.lt{--ground:#f7f3ea;--bg:#fffdf8;--page:#f7f3ea;--surface:#fffdf8;--raised:#efe9dc;--label:#1a1612;--sec:#5f574c;--ter:#756c5f;--border:rgba(26,22,18,.14);--strong:#8c8375;--blue:#8a6200;--purple:#8a6200;--gold:#b07f0c;--ongold:#1a1612;--goldwash:#f6ecd0;--teal:#1f6f66;--jade:#1f6f66;--jadewash:#dcefeb;--danger:#b3321f;--cin:#b3321f;--oncin:#ffffff;--cinwash:#f9e1da;--success:#356f1b;--warning:#a34a08;--fill:#efe9dc;--pop:#fffdf8;--toggleoff:#fffdf8;--bar:#fffdf8;--scrim:rgba(20,17,14,.4);--badgebg:#f6ecd0;--badgetx:#8a6200;--canvas:#e8e1d2;--kb:#d6d0c4;--key:#fffdf8;--web:#FBFAF7;--webtext:#1E1E1E;--websec:#666666;--webline:#DDD6CC;--webimg:#DCD3C4}
+.dk{--ground:#14110e;--bg:#1f1b16;--page:#14110e;--surface:#1f1b16;--raised:#2a251e;--label:#f4eee2;--sec:#b3a998;--ter:#8f8676;--border:rgba(244,238,226,.16);--strong:#7d7567;--blue:#e8bd55;--purple:#e8bd55;--gold:#e0b040;--ongold:#1a1612;--goldwash:#3a2f14;--teal:#6fd0c2;--jade:#6fd0c2;--jadewash:#12302c;--danger:#ff7a5c;--cin:#ff7a5c;--oncin:#1a1612;--cinwash:#3d1a12;--success:#8fd66b;--warning:#ffb070;--fill:#2a251e;--pop:#1f1b16;--toggleoff:#1f1b16;--bar:#1f1b16;--scrim:rgba(0,0,0,.5);--badgebg:#3a2f14;--badgetx:#e8bd55;--canvas:#0c0a08;--kb:#2a251e;--key:#4a433a;--web:#121212;--webtext:#E8E6E1;--websec:#A3A09A;--webline:#2E2B27;--webimg:#2E2A24}
+.sf{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Helvetica Neue",sans-serif;color:var(--label);-webkit-font-smoothing:antialiased}
+
+.hs{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Helvetica Neue",sans-serif;color:var(--label);-webkit-font-smoothing:antialiased}
+.hs svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.hf{width:390px;height:844px;position:relative;overflow:hidden;background:var(--page);display:flex;flex-direction:column;border-radius:44px;flex-shrink:0}
+.hn{display:flex;align-items:center;min-height:44px;padding:0 8px 0 20px}
+.hn h1{margin:0;font-size:34px;line-height:41px;font-weight:700;flex:1}
+.hb{min-height:44px;padding:0 12px;border:0;background:none;color:var(--blue);font-family:inherit;font-size:17px;display:inline-flex;align-items:center;gap:4px}
+.hq{display:flex;gap:8px;padding:6px 16px 10px;align-items:center}
+.hq .f{flex:1;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border-radius:10px;background:var(--raised);color:var(--ter);font-size:17px;box-sizing:border-box}
+.hq .f svg{width:18px;height:18px}
+.hq .ic{width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--sec)}
+.hl{flex:1;overflow:hidden;padding:0 16px;display:flex;flex-direction:column}
+.hd{font-size:13px;font-weight:600;color:var(--sec);padding:14px 4px 6px}
+.hg{background:var(--surface);border-radius:14px;overflow:hidden;border:1px solid var(--border)}
+.hr{display:flex;gap:12px;align-items:flex-start;padding:11px 12px;border-top:1px solid var(--border);min-height:44px;box-sizing:border-box}
+.hr:first-child{border-top:0}
+.hr .gi{width:28px;height:28px;border-radius:999px;background:var(--raised);color:var(--sec);display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}
+.hr .gi svg{width:15px;height:15px}
+.hr .gi.err{background:var(--cinwash);color:var(--danger)}
+.hr .gi.run{background:none;border:2px solid var(--gold);border-right-color:var(--border);box-sizing:border-box}
+.hr .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.hr .tt{font-size:15px;line-height:20px;font-weight:600;color:var(--label);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.hr .cp{font-size:12px;color:var(--sec);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr .cp.err{color:var(--danger)}
+.hr .kp{color:var(--warning);margin-top:3px}
+.hr .kp svg{width:14px;height:14px;fill:currentColor}
+.hr .ch{color:var(--ter);margin-top:5px}
+.hr .ch svg{width:14px;height:14px}
+.hr .act{font-size:15px;font-weight:600;color:var(--danger);align-self:center}
+.dim{position:absolute;inset:0;background:var(--scrim)}
+.menu{position:absolute;right:12px;top:100px;width:250px;background:var(--pop);border-radius:14px;border:1px solid var(--border);box-shadow:0 8px 30px rgba(0,0,0,.25);overflow:hidden}
+.menu .mi{display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:0 16px;font-size:17px;border-top:1px solid var(--border);color:var(--label)}
+.menu .mi:first-child{border-top:0}
+.menu .mi span:last-child{color:var(--sec);font-size:15px;font-variant-numeric:tabular-nums}
+.menu .mi.dn{color:var(--danger)}
+.menu .ft{padding:8px 16px 10px;font-size:12px;line-height:16px;color:var(--sec);border-top:1px solid var(--border)}
+.al{position:absolute;left:35px;right:35px;top:300px;background:var(--pop);border-radius:16px;border:1px solid var(--border);overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.25);text-align:center}
+.al .bd{padding:18px 16px 14px}
+.al h3{margin:0 0 6px;font-size:17px;line-height:22px;font-weight:600}
+.al p{margin:0;font-size:13px;line-height:18px;color:var(--sec)}
+.al .bt{min-height:44px;display:flex;align-items:center;justify-content:center;border-top:1px solid var(--border);font-size:17px;color:var(--blue)}
+.al .bt.dn{color:var(--danger);font-weight:600}
+.sg2{padding:0 16px;display:flex;flex-direction:column;gap:6px}
+.sh{font-size:13px;color:var(--sec);padding:18px 4px 6px;text-transform:uppercase;letter-spacing:.02em}
+.sr{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-top:1px solid var(--border);font-size:17px}
+.sr:first-child{border-top:0}
+.sr .v{margin-left:auto;color:var(--sec);display:flex;align-items:center;gap:4px}
+.sr .v svg{width:14px;height:14px}
+.sn{font-size:12px;line-height:16px;color:var(--sec);padding:6px 4px 0}
+.opts .sr .ck{margin-left:auto;color:var(--blue)}
+</style>
+</helmet>
+<div class="hs {{theme}}" style="width:1250px;display:flex;gap:40px;align-items:flex-start;background:var(--canvas);padding:0"><div class="hf"><div style="height:54px;flex-shrink:0"></div><div class="hn"><h1>History</h1><button class="hb">Clear</button></div>
+<div class="hq"><div class="f"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search history</div><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></span></div>
+<div class="hl">
+<div class="hg" style="margin-top:2px"><div class="hr"><span class="gi run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Summarizing: Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Running · 40%</span></span><span class="act">Cancel</span></div></div>
+<div class="hg" style="margin-top:12px"><div class="hr"><span class="gi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="m"><span class="tt" style="font-weight:500">Following</span></span><span style="color:var(--sec);font-size:15px;align-self:center">3 topics</span><span class="ch" style="align-self:center;margin-top:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
+<div class="hd">Today</div>
+<div class="hg">
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Answer · 14:20</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">N100 boards with M.2: the short list</span><span class="cp ">Home Lab Talk · Summary and chat · 11:05</span></span></div>
+<div class="hr"><span class="gi err"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="m"><span class="tt">Couldn’t summarize: Router firmware 4.2 thread</span><span class="cp err">Home Lab Talk · Failed · 09:40 · The model didn’t answer</span></span></div>
+</div>
+<div class="hd">Yesterday</div>
+<div class="hg">
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Which home server for a quiet closet?</span><span class="cp ">Home Lab Talk · Summary · 18:12</span></span><span class="kp" aria-label="Kept"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Is the new Discourse composer worth it?</span><span class="cp ">Meta · Answer · 08:30</span></span></div>
+</div>
+<div class="hd">Friday 4 December</div>
+<div class="hg"><div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4z"/></svg></span><span class="m"><span class="tt">Backup tools that survive a disk swap</span><span class="cp ">Home Lab Talk · Summary and chat · 21:47</span></span></div></div>
+</div></div><div class="hf"><div style="height:54px;flex-shrink:0"></div><div class="hn"><h1>History</h1><button class="hb">Clear</button></div>
+<div class="hq"><div class="f"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>Search history</div><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></span></div>
+<div class="hl">
+<div class="hg" style="margin-top:2px"><div class="hr"><span class="gi run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Summarizing: Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Running · 40%</span></span><span class="act">Cancel</span></div></div>
+<div class="hg" style="margin-top:12px"><div class="hr"><span class="gi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="m"><span class="tt" style="font-weight:500">Following</span></span><span style="color:var(--sec);font-size:15px;align-self:center">3 topics</span><span class="ch" style="align-self:center;margin-top:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
+<div class="hd">Today</div>
+<div class="hg">
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Which fanless boxes do people regret?</span><span class="cp ">Home Lab Talk · Answer · 14:20</span></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">N100 boards with M.2: the short list</span><span class="cp ">Home Lab Talk · Summary and chat · 11:05</span></span></div>
+<div class="hr"><span class="gi err"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg></span><span class="m"><span class="tt">Couldn’t summarize: Router firmware 4.2 thread</span><span class="cp err">Home Lab Talk · Failed · 09:40 · The model didn’t answer</span></span></div>
+</div>
+<div class="hd">Yesterday</div>
+<div class="hg">
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"/></svg></span><span class="m"><span class="tt">Which home server for a quiet closet?</span><span class="cp ">Home Lab Talk · Summary · 18:12</span></span><span class="kp" aria-label="Kept"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></span></div>
+<div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><span class="m"><span class="tt">Is the new Discourse composer worth it?</span><span class="cp ">Meta · Answer · 08:30</span></span></div>
+</div>
+<div class="hd">Friday 4 December</div>
+<div class="hg"><div class="hr"><span class="gi "><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4z"/></svg></span><span class="m"><span class="tt">Backup tools that survive a disk swap</span><span class="cp ">Home Lab Talk · Summary and chat · 21:47</span></span></div></div>
+</div><div class="dim"></div>
+<div class="menu"><div class="mi"><span>Last hour</span><span>1 item</span></div><div class="mi"><span>Today</span><span>3 items</span></div><div class="mi dn"><span>All</span><span>5 items</span></div><div class="ft">Kept items stay. Following and running work are not touched. Each choice asks first, with the count.</div></div></div><div class="hf"><div style="height:54px;flex-shrink:0"></div><div class="hn" style="padding-left:2px"><button class="hb" style="padding-left:4px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button></div><div class="hn" style="min-height:48px"><h1 style="font-size:28px;line-height:34px">Data &amp; privacy</h1></div>
+<div class="sg2"><div class="sh">History</div><div class="hg"><div class="sr"><span>Keep history</span><span class="v">Forever<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span></div></div>
+<div class="sn">Kept items are never deleted. Storage limits still apply: History holds your newest 40 summaries and 50 answers.</div></div>
+<div class="dim"></div>
+<div class="al"><div class="bd"><h3>Delete 14 items now?</h3><p>This deletes 14 items older than 30 days. Kept items stay. It can’t be undone.</p></div><div class="bt dn">Delete now</div><div class="bt">Cancel</div></div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["lt","dk"],"default":"lt"},"$preview":{"width":1250,"height":844}}'>
+class Component extends DCLogic {
+renderVals() { return { theme: this.props.theme ?? 'lt' }; }
+}
+</script>
+</body>
+</html>
