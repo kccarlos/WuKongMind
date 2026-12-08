@@ -400,8 +400,8 @@ enum UntrustedWebContent {
     /// What the model gets back for one tool call: the app's own notes first, outside the wrapper,
     /// then the tool output wrapped (design-one-loop.md "Tool notes"). The one place every path
     /// (live run, resumed task, export history) builds a tool result's content.
-    static func modelContent(_ output: String, toolName: String, notes: [ToolNote] = [], secrets: [String] = []) -> String {
-        let wrapped = wrap(output, toolName: toolName, secrets: secrets)
+    static func modelContent(_ output: String, toolName: String, notes: [ToolNote] = []) -> String {
+        let wrapped = wrap(output, toolName: toolName)
         guard !notes.isEmpty else { return wrapped }
         return notes.map { "\(ToolNote.label) \($0.text)" }.joined(separator: "\n") + "\n" + wrapped
     }
@@ -1070,14 +1070,10 @@ struct ToolRegistry: Sendable {
         } else {
             []
         }
-        let scrubbedOutput = UntrustedWebContent.redactCookieValues(
-            in: UntrustedWebContent.redactSecrets(in: rawOutput, secrets: redactedSecrets),
-            cookies: cookiesToRedact
-        )
-        let scrubbedSummary = UntrustedWebContent.redactCookieValues(
-            in: UntrustedWebContent.redactSecrets(in: summary, secrets: redactedSecrets),
-            cookies: cookiesToRedact
-        )
+        let secrets = redactedSecrets
+        let scrub = { (text: String) in UntrustedWebContent.scrubToolText(text, secrets: secrets, cookies: cookiesToRedact) }
+        let scrubbedOutput = scrub(rawOutput)
+        let scrubbedSummary = scrub(summary)
         var finalOutput = scrubbedOutput
         var wasTruncated = false
         var totalCount = scrubbedOutput.count
@@ -1106,13 +1102,7 @@ struct ToolRegistry: Sendable {
         if finalSavedPath != nil { notes.append(.readSavedFile) }
         if let pageFeedback {
             notes += ToolNote.pageFeedback(pageFeedback)
-            finalOutput = UntrustedWebContent.redactCookieValues(
-                in: UntrustedWebContent.redactSecrets(
-                    in: pageFeedback.decorate(finalOutput),
-                    secrets: redactedSecrets
-                ),
-                cookies: cookiesToRedact
-            )
+            finalOutput = scrub(pageFeedback.decorate(finalOutput))
         }
         if pageFeedback?.isWarning == true {
             finalSummary = "Page may be broken · \(finalSummary)"
@@ -1120,8 +1110,7 @@ struct ToolRegistry: Sendable {
         let wrapped = UntrustedWebContent.modelContent(
             finalOutput,
             toolName: toolName,
-            notes: notes,
-            secrets: redactedSecrets
+            notes: notes
         )
         return ToolDispatchResult(
             toolName: toolName,
@@ -1238,7 +1227,9 @@ extension ToolRegistry {
                 )
                 let summary = "\(content.count) chars (\(mode.rawValue))"
                 if let workspace, let target = args["save_to"]?.stringValue {
-                    let saved = try await saveOutput(content, to: target, workspace: workspace, secrets: secrets)
+                    let saved = try await saveOutput(
+                        UntrustedWebContent.scrubToolText(content, secrets: secrets, cookies: []), to: target, workspace: workspace
+                    )
                     return ToolExecutionOutput(content: saved.notice, summary: "\(summary) · \(saved.path)", savedPath: saved.path)
                 }
                 return ToolExecutionOutput(content: content, summary: summary, isError: false)
@@ -1356,8 +1347,8 @@ extension ToolRegistry {
                         .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8), options: .fragmentsAllowed) as? String }
                         ?? valueDisplay
                     let cookiesToRedact = await cookieRedactionSource?() ?? []
-                    let text = UntrustedWebContent.redactCookieValues(in: rawText, cookies: cookiesToRedact)
-                    let saved = try await saveOutput(text, to: target, workspace: workspace, secrets: secrets)
+                    let text = UntrustedWebContent.scrubToolText(rawText, secrets: secrets, cookies: cookiesToRedact)
+                    let saved = try await saveOutput(text, to: target, workspace: workspace)
                     var sections = [saved.notice]
                     if !result.consoleOutput.isEmpty {
                         sections.append("Console:\n" + result.consoleOutput.joined(separator: "\n"))
