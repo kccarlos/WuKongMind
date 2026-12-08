@@ -156,7 +156,9 @@ extension ToolRegistry {
             return ToolExecutionOutput(content: encode(head), summary: summary)
         }
         if let workspace, let target = saveTo {
-            let saved = try await saveOutput(text, to: target, workspace: workspace, secrets: secrets)
+            let saved = try await saveOutput(
+                UntrustedWebContent.scrubToolText(text, secrets: secrets, cookies: []), to: target, workspace: workspace
+            )
             head["body_saved_to"] = saved.path
             return ToolExecutionOutput(
                 content: encode(head) + "\n" + saved.notice,

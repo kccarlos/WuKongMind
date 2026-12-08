@@ -1214,7 +1214,9 @@ struct AgentLoop: Sendable {
                         }
                         break
                     } else {
-                        let message = error.localizedDescription
+                        let message = UntrustedWebContent.scrubToolText(
+                            error.localizedDescription, secrets: registry.redactedSecrets, cookies: []
+                        )
                         row.isRunning = false
                         row.isError = true
                         row.resultSummary = "Error: \(ToolExecutionOutput.defaultSummary(for: message, maxChars: 80))"
@@ -1227,11 +1229,7 @@ struct AgentLoop: Sendable {
                             AgentModelToolResult(
                                 toolCallID: call.id,
                                 toolName: call.name,
-                                content: UntrustedWebContent.wrap(
-                                    "Error: \(message)",
-                                    toolName: call.name,
-                                    secrets: registry.redactedSecrets
-                                ),
+                                content: UntrustedWebContent.wrap("Error: \(message)", toolName: call.name),
                                 isError: true
                             )
                         )
@@ -1996,7 +1994,7 @@ final class BrowserAgentSession {
             }
             events.onToolResult = { call, row, executed in
                 let pageURL = await pageDriver.currentPageMetadata().url
-                let output = UntrustedWebContent.redactSecrets(in: row.resultText, secrets: secrets)
+                let output = row.resultText // already scrubbed at dispatch
                 if let taskRecords {
                     await taskRecords.touch(taskID: taskID, url: pageURL)
                     for case .string(let url)? in [call.arguments["url"]] {
