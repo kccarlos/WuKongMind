@@ -646,6 +646,11 @@ enum ReplayDiag {
                 if let app, let site = app.currentSiteURL, let url = URL(string: site) {
                     lines.append("pacerInFlight(\(url.host ?? ""))=\(await app.forumService.pacer.inFlight(for: url))")
                 }
+                if let app {
+                    lines.append("activities=" + app.activities.map { "\($0.type)/\($0.topicID)/\($0.status)/\($0.statusText)" }.joined(separator: " | "))
+                    let state = await app.limiter.state()
+                    lines.append("limiter active=\(state.activeTopics.sorted()) waiting=\(state.waitingTopics)")
+                }
                 lines.append("mainStack=" + Thread.callStackSymbols.prefix(12).joined(separator: " / "))
                 print(lines.joined(separator: "\n"))
             }

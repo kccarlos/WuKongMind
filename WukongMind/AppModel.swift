@@ -333,7 +333,7 @@ final class AppModel: ObservableObject {
     let aiService: AIService
     let notifier: WatchNotifier
     private var localeChangeCancellable: AnyCancellable?
-    private let limiter = TaskLimiter(limit: 2)
+    let limiter = TaskLimiter(limit: 2) // DIAGNOSTIC (F2): was private
     /// The task of each job launched (waiting for a worker or running). The
     /// token tells a job that was paused and launched again from the old
     /// task still unwinding.
