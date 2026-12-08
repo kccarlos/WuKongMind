@@ -27,7 +27,9 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     private var texts: [(site: String, text: String)] = []
     private var grants: Set<String> = []
 
-    init(prompt: String, pageURL: String) {
+    /// `readEverything`: a continued run whose state was lost (an app restart) cannot know what its history holds, so it asks.
+    init(prompt: String, pageURL: String, readEverything: Bool = false) {
+        if readEverything { sources.insert(Self.everyTab) }
         self.prompt = prompt
         self.lastPageURL = pageURL
         offer(prompt)
@@ -41,16 +43,19 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
         lock.withLock {
             let before = lastPageURL
             lastPageURL = pageURL
-            guard !row.isError, !Self.nonReading.contains(call.name) else { return }
+            guard !row.isError else { return }
             let url = call.arguments["url"]?.stringValue
-            if call.name == "tabs" {
-                sources.insert(Self.everyTab) // every iOS tabs action returns the tab list or another tab's page
-            } else if !CrossSiteJudge.pageFreeTools.contains(call.name) {
-                sources.formUnion([before, pageURL].map(Self.site).filter { !$0.isEmpty })
+            // What the Agent was offered counts for every result; what it read only for tools that bring content back.
+            if !Self.nonReading.contains(call.name) {
+                if call.name == "tabs" {
+                    sources.insert(Self.everyTab) // every iOS tabs action returns the tab list or another tab's page
+                } else if !CrossSiteJudge.pageFreeTools.contains(call.name) {
+                    sources.formUnion([before, pageURL].map(Self.site).filter { !$0.isEmpty })
+                }
+                let touched = row.touchedURLs + [url].compactMap { $0 }
+                    + (call.name == "cookies_get" ? [call.arguments["domain"]?.stringValue].compactMap { $0 }.map { "https://" + $0 } : [])
+                sources.formUnion(touched.map(Self.site).filter { !$0.isEmpty })
             }
-            let touched = row.touchedURLs + [url].compactMap { $0 }
-                + (call.name == "cookies_get" ? [call.arguments["domain"]?.stringValue].compactMap { $0 }.map { "https://" + $0 } : [])
-            sources.formUnion(touched.map(Self.site).filter { !$0.isEmpty })
             if Self.urlSources.contains(call.name) { offer(([row.resultText] + row.touchedURLs).joined(separator: " ")) }
             if Self.textSources.contains(call.name) {
                 texts.append((CrossSiteJudge.siteRuleKey(row.touchedURLs.first ?? url ?? pageURL), row.resultText))

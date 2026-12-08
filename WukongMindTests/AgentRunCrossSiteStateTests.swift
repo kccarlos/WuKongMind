@@ -191,6 +191,17 @@ final class AgentRunCrossSiteStateTests: XCTestCase {
         XCTAssertFalse(after.offeredURL("https://from-a-file.example.com/"))
     }
 
+    func testANavigateResultOffersItsFinalAddressWithoutReadingBeyond() {
+        let state = AgentRunCrossSiteState(prompt: "go", pageURL: Self.page)
+        record(state, "navigate", ["url": .string("https://short.example.com/x")], touched: ["https://final.example.com/x"], content: "Opened https://final.example.com/x")
+        XCTAssertTrue(state.context(pageURL: Self.page).offeredURL("https://final.example.com/x"))
+        XCTAssertFalse(state.readBeyondPage(pageURL: Self.page))
+    }
+
+    func testAContinuedRunWithoutItsStateAsksForEverything() {
+        XCTAssertTrue(AgentRunCrossSiteState(prompt: "go", pageURL: Self.page, readEverything: true).readBeyondPage(pageURL: Self.page))
+    }
+
     func testOfferedURLsKeepTheFiveHundredMostRecent() {
         let state = AgentRunCrossSiteState(prompt: "go", pageURL: Self.page)
         record(state, "read_page", content: (0..<600).map { "https://site\($0).example.com/" }.joined(separator: " "))

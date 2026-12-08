@@ -1633,6 +1633,7 @@ final class BrowserAgentSession {
         if isRunning {
             stop()
         }
+        crossSite = nil
         var normalizedRuns = saved.runs
         for runIdx in normalizedRuns.indices {
             let target: BrowserAgentRunState = if case .running(let step, _) = normalizedRuns[runIdx].state {
@@ -1884,7 +1885,7 @@ final class BrowserAgentSession {
             guard self.activeGeneration == generation, !Task.isCancelled else { return }
             // A continued or retried run keeps what it read: its history still holds it. Any other run starts clean.
             let crossSite = (appendUserMessage ? nil : self.crossSite)
-                ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url)
+                ?? AgentRunCrossSiteState(prompt: question, pageURL: pageMeta.url, readEverything: !appendUserMessage)
             self.crossSite = crossSite
 
             let matchingScripts = runtime.allScripts.filter {
