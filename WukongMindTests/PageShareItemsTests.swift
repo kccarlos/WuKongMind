@@ -20,6 +20,11 @@ final class PageShareItemsTests: XCTestCase {
         XCTAssertEqual(link.activityViewControllerLinkMetadata(controller)?.title, "Example")
     }
 
+    func testAppNamePlaceholderTitleIsDropped() {
+        let items = PageShareItems.make(url: url, title: ForumBrowserModel.defaultPageTitle, webView: nil)
+        XCTAssertNil((items[0] as? PageShareLink)?.title)
+    }
+
     func testNoWebViewAndBlankTitle() throws {
         let items = PageShareItems.make(url: url, title: "   ", webView: nil)
         XCTAssertEqual(items.count, 1)

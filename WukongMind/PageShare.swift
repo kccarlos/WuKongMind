@@ -8,7 +8,7 @@ import WebKit
 enum PageShareItems {
     static func make(url: URL, title: String?, webView: WKWebView?) -> [Any] {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        var items: [Any] = [PageShareLink(url: url, title: trimmed?.isEmpty == false ? trimmed : nil)]
+        var items: [Any] = [PageShareLink(url: url, title: trimmed?.isEmpty == false && trimmed != ForumBrowserModel.defaultPageTitle ? trimmed : nil)]
         if let webView { items.append(webView) }
         return items
     }
