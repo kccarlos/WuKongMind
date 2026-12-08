@@ -35,6 +35,17 @@ extension UntrustedWebContent {
     private static let httpScheme = regex(#"^(https?|wss?)://"#, caseInsensitive: true)
     private static let hashParam = regex(#"(^|[&?])([^&=?]+)=([^&]*)"#)
 
+    private static let anyMarker = regex(wholeMarker)
+
+    /// True when a URL the model sends carries a redaction marker (also percent-encoded): the model echoed a
+    /// scrubbed URL, and sending it would hit the site with the literal marker.
+    static func containsRedactionMarker(_ url: String) -> Bool {
+        for text in [url, url.removingPercentEncoding ?? url] {
+            if anyMarker.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil { return true }
+        }
+        return false
+    }
+
     private static func regex(_ pattern: String, caseInsensitive: Bool = false) -> NSRegularExpression {
         // The patterns are constants; a typo is a programmer error found by the first test run.
         try! NSRegularExpression(pattern: pattern, options: caseInsensitive ? [.caseInsensitive] : [])
