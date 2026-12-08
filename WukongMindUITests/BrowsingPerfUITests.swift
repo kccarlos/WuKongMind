@@ -34,16 +34,21 @@ final class BrowsingPerfUITests: DCUITestCase {
     }
 
     /// Waits for the next window after `previous` that has `key` (it closes 3 s after the touch up).
-    private func nextWindow(_ app: XCUIApplication, after previous: Int, has key: String) -> [String: String] {
-        var found: [String: String] = [:]
-        let ok = wait(timeout: 12) {
+    private func nextWindow(_ app: XCUIApplication, after previous: Int, has key: String, timeout: TimeInterval = 12) -> [String: String]? {
+        var found: [String: String]?
+        _ = wait(timeout: timeout) {
             let window = timeline(app)
             guard window.n > previous, window.fields[key] != nil else { return false }
             found = window.fields
             return true
         }
-        XCTAssertTrue(ok, "No perfTimeline window with \(key) after n=\(previous)")
         return found
+    }
+
+    private func requireWindow(_ app: XCUIApplication, after previous: Int, has key: String) -> [String: String] {
+        let window = nextWindow(app, after: previous, has: key)
+        XCTAssertNotNil(window, "No perfTimeline window with \(key) after n=\(previous)")
+        return window ?? [:]
     }
 
     private func ms(_ fields: [String: String], _ key: String) -> Double {
@@ -100,7 +105,7 @@ final class BrowsingPerfUITests: DCUITestCase {
             let link = app.webViews.links["Next Perf Page"].firstMatch
             XCTAssertTrue(waitForHittable(link, timeout: 15), "Next link is not hittable on page \(page - 1)")
             link.tap()
-            let window = nextWindow(app, after: n, has: "f:nav.finish")
+            let window = requireWindow(app, after: n, has: "f:nav.finish")
             n = Int(window["n"] ?? "") ?? n + 1
             record("linkOpen.firstPaintMs", ms(window, "f:nav.finish"))
             XCTAssertTrue(app.webViews.staticTexts["Perf Page \(page)"].waitForExistence(timeout: 10), "Page \(page) did not show")
@@ -118,9 +123,15 @@ final class BrowsingPerfUITests: DCUITestCase {
             XCTAssertTrue(card.waitForExistence(timeout: 10), "Card \(id) missing")
             RunLoop.current.run(until: Date().addingTimeInterval(4))
             n = timeline(app).n
-            card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            let window = nextWindow(app, after: n, has: "f:tab.switch")
-            record("tabSwitch.firstFrameMs", ms(window, "f:tab.switch"))
+            // A tap lost to the overview's own animation on a busy machine is tapped again.
+            var window: [String: String]?
+            for _ in 0..<3 where window == nil {
+                card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                window = nextWindow(app, after: n, has: "f:tab.switch", timeout: 8)
+                if window == nil, !any(app, "tabOverview").exists { break }
+            }
+            XCTAssertNotNil(window, "No tab.switch window for card \(id)")
+            record("tabSwitch.firstFrameMs", ms(window ?? [:], "f:tab.switch"))
             XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 5), "Overview did not close")
         }
 
@@ -129,7 +140,7 @@ final class BrowsingPerfUITests: DCUITestCase {
         for round in 0..<runs {
             n = timeline(app).n
             if round % 2 == 0 { web.swipeUp(velocity: .fast) } else { web.swipeDown(velocity: .fast) }
-            let window = nextWindow(app, after: n, has: "busy_ms")
+            let window = requireWindow(app, after: n, has: "busy_ms")
             let hitch = window.filter { $0.key.hasPrefix("g:") }
                 .reduce(0.0) { $0 + (Double($1.value.split(separator: "+").last ?? "") ?? 0) }
             record("scroll.hitchMs", hitch)
