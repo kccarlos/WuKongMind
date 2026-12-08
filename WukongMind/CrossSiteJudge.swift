@@ -17,8 +17,10 @@ enum CrossSiteJudge {
         var offeredText: (String) -> Bool = { _ in false }
     }
 
-    /// Voice tools that open or move by id, words or number: no URL of the Agent's own, so only a read beyond the page asks.
+    /// Voice tools that open or move by id or name; `open_page` takes words or an address (`target`). Like navigate, they ask
+    /// for text that was not offered, and after a read beyond the page. `open_link` follows the page's own href.
     private static let voiceTools: Set<String> = ["open_link", "open_page", "browse_open", "browse_move", "browse_focus", "read_post"]
+    private static let voiceTextFields = ["target", "topic_id", "user"]
     private static let readTools: Set<String> = [
         "read_page", "screenshot", "network_log", "wait_for", "inject_css", "reload_page", "cookies_get", "file_read", "file_write",
         "file_list", "search_forum", "search_comments", "list_latest", "read_topic", "summarize_topic", "read_aloud", "watch_topic",
@@ -74,11 +76,15 @@ enum CrossSiteJudge {
             if context.readBeyondPage { return !context.offeredURL(url) }
             return onSite(url) ? goesThere(url) : !context.offeredURL(url)
         }
-        if voiceTools.contains(tool) { return context.readBeyondPage }
+        if voiceTools.contains(tool) {
+            let named = voiceTextFields.compactMap { args[$0]?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            return context.readBeyondPage || named.contains { !context.offeredText($0) && !context.offeredURL($0) }
+        }
+        // run_js is judged by A5b1c, on the Your step classifiers. Until then it fails closed: it asks.
+        if tool == "run_js" { return true }
         if readTools.contains(tool) { return context.readBeyondPage && readSendsSomething(tool, args, context) }
         if targets.isEmpty { return false }
         if context.readBeyondPage || !targets.allSatisfy(onSite) || (!url.isEmpty && goesThere(url)) { return true }
-        // run_js is judged by A5b1c, on the Your step classifiers; until then it never reaches this function.
         return false
     }
 
@@ -96,7 +102,7 @@ enum CrossSiteJudge {
     /// call that leaves while its only visible site is the page's own, script saves and every
     /// call once the run has read beyond the page.
     static func grantSite(tool: String, args: [String: JSONValue], targets: [String], context: Context, leavesPageSite: Bool) -> String {
-        if context.readBeyondPage || tool.hasPrefix("script_") { return "" }
+        if context.readBeyondPage || tool.hasPrefix("script_") || tool == "run_js" { return "" }
         let sites = Set(grantURLs(args, targets).map { $0 == everySite ? "" : siteRuleKey($0) })
         guard sites.count == 1, let site = sites.first, !site.isEmpty, !isSharedSuffix(site) else { return "" }
         return leavesPageSite && site == siteRuleKey(context.pageURL) ? "" : site
