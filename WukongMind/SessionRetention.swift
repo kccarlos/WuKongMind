@@ -6,10 +6,12 @@ import Foundation
 // session (`AppModel.sessions`), and the snapshot holds them all with their
 // fetched pages. `SessionRetention.plan` decides, on launch and after each
 // job, what goes:
-// - never: kept topics, topics with a chat or their own instructions, watched
-//   topics, the open topic, and topics with work queued or running;
-// - summaries: all but the newest `summaryLimit` (by last change);
-// - topics the user opened, without a summary: all but the newest `visitLimit`;
+// - never: kept topics, topics with a chat or their own instructions (until
+//   the archive exists, HP2b), watched topics, the open topic, and topics with work queued or running;
+// - summaries: all but the newest `summaryLimit` (by last change), and any
+//   older than the Keep history limit (`HistoryRetention`, none at Forever);
+// - topics the user opened, without a summary: all but the newest `visitLimit`,
+//   and any older than the Keep history limit;
 // - topics only the agent read: removed once no agent run cites them; while
 //   one does (its steps and sources show the title), their fetched pages are
 //   dropped after `agentPagesLifetime`.
@@ -34,9 +36,11 @@ enum SessionRetention {
         sessions: [String: TopicSession],
         protected: Set<String>,
         citedByRuns: Set<String>,
+        retention: HistoryRetention = .forever,
         now: Date = Date()
     ) -> Plan {
         var plan = Plan()
+        let cutoff = retention.cutoff(now: now)
         var summaries: [TopicSession] = []
         var visits: [TopicSession] = []
         for session in sessions.values {
@@ -45,9 +49,9 @@ enum SessionRetention {
                 continue
             }
             if session.hasSummary {
-                summaries.append(session)
+                if let cutoff, session.updatedAt < cutoff { plan.remove.append(key) } else { summaries.append(session) }
             } else if session.openedByUserAt != nil {
-                visits.append(session)
+                if let cutoff, session.lastSeenAt < cutoff { plan.remove.append(key) } else { visits.append(session) }
             } else if !citedByRuns.contains(key) {
                 plan.remove.append(key)
             } else if !session.rawPages.isEmpty || !session.source.isEmpty,
