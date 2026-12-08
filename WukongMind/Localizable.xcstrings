@@ -5086,19 +5086,19 @@
         }
       }
     },
-    "Chats expire after a day unless you keep the topic. Swipe to keep or delete." : {
+    "Swipe to keep or delete." : {
       "comment" : "History footnote under Summaries & chats",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "除非保留话题,否则聊天一天后过期。滑动即可保留或删除。"
+            "value" : "滑动即可保留或删除。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "除非保留主題,否則聊天一天後過期。滑動即可保留或刪除。"
+            "value" : "滑動即可保留或刪除。"
           }
         }
       }

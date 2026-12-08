@@ -446,7 +446,7 @@ struct HistoryView: View {
         } header: {
             sectionHeader("Summaries & chats", count: items.count)
         } footer: {
-            Text("Chats expire after a day unless you keep the topic. Swipe to keep or delete.")
+            Text("Swipe to keep or delete.")
         }
     }
 

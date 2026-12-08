@@ -83,7 +83,7 @@ final class RawTopicFormatTests: XCTestCase {
             url: URL(string: "https://example.com/t/1")!, title: "T"
         )
         session.rawPages = [RawForumPage(page: 1, content: "text", blocks: [block(1, "alice")])]
-        let units = try XCTUnwrap(CloudSyncEngine.units(session: session, now: Date()))
+        let units = try XCTUnwrap(CloudSyncEngine.units(.session, session))
         let encoded = String(data: try JSONEncoder().encode(units), encoding: .utf8) ?? ""
         XCTAssertFalse(encoded.contains("blocks"))
         XCTAssertFalse(encoded.contains("rawPages"))
