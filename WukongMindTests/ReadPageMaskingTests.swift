@@ -129,6 +129,11 @@ final class ReadPageMaskingTests: XCTestCase {
         #"aria-label="Area code" maxlength="4""#,
         #"name="page_token""#,
         #"name="monkey""#,
+        #"name="pagetoken""#,
+        #"name="nextpagetoken""#,
+        #"name="tokenizer""#,
+        #"name="secretary""#,
+        #"name="laptop""#,
         #"name="next_page_token""#,
         #"name="ticket_id""#,
         #"name="city""#,
@@ -145,6 +150,16 @@ final class ReadPageMaskingTests: XCTestCase {
         #"name="rating" maxlength="1" pattern="[0-9]""#,
     ]
 
+    /// Each high-signal stem alone, joined to another word in every common way, and plural: one rule must catch them all.
+    private var generatedMustHide: [String] {
+        let stems = ["token", "secret", "otp", "cvv", "cvc", "ssn"]
+        return stems.flatMap { stem -> [String] in
+            var names = [stem, "zz_\(stem)", "zz\(stem)", "zz\(stem.prefix(1).uppercased() + stem.dropFirst())", "\(stem)_zz"]
+            if stem == "token" || stem == "secret" { names += ["\(stem)s", "zz_\(stem)s"] }
+            return names.map { #"name="\#($0)""# }
+        }
+    }
+
     private func input(_ attrs: String, _ index: Int) -> String {
         attrs.contains(" value=") ? "<input \(attrs)>" : "<input \(attrs) value=\"V\(index)X\">"
     }
@@ -157,16 +172,17 @@ final class ReadPageMaskingTests: XCTestCase {
 
     @MainActor
     func testSensitiveFieldsAreMaskedAndOrdinaryOnesStayVisible() async throws {
-        let all = mustHide + mustStayVisible
+        let hide = mustHide + generatedMustHide
+        let all = hide + mustStayVisible
         let out = try await ReadPageHarness.structure(of: all.enumerated().map { "<p>" + input($0.element, $0.offset) + "</p>" }.joined())
         for (index, attrs) in all.enumerated() {
-            if index < mustHide.count {
+            if index < hide.count {
                 XCTAssertFalse(out.contains(marker(attrs, index)), "must be hidden: \(attrs)")
             } else {
                 XCTAssertTrue(out.contains(marker(attrs, index)), "must stay visible: \(attrs)")
             }
         }
-        XCTAssertGreaterThanOrEqual(out.components(separatedBy: "[masked]").count - 1, mustHide.count)
+        XCTAssertGreaterThanOrEqual(out.components(separatedBy: "[masked]").count - 1, hide.count)
     }
 
     @MainActor
