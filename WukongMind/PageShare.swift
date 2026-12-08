@@ -1,0 +1,51 @@
+import LinkPresentation
+import SwiftUI
+import WebKit
+
+/// What the page menu's Share hands to the system share sheet: the URL with the page title,
+/// and the `WKWebView` itself, which is what makes "Add to Home Screen" appear (once the
+/// entitlement is granted).
+enum PageShareItems {
+    static func make(url: URL, title: String?, webView: WKWebView?) -> [Any] {
+        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var items: [Any] = [PageShareLink(url: url, title: trimmed?.isEmpty == false && trimmed != ForumBrowserModel.defaultPageTitle ? trimmed : nil)]
+        if let webView { items.append(webView) }
+        return items
+    }
+}
+
+/// The URL as a share item that also carries the page title (subject and link preview).
+final class PageShareLink: NSObject, UIActivityItemSource {
+    let url: URL
+    let title: String?
+
+    init(url: URL, title: String?) {
+        self.url = url
+        self.title = title
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { url }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? { url }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, subjectForActivityType activityType: UIActivity.ActivityType?) -> String { title ?? "" }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.originalURL = url
+        metadata.url = url
+        metadata.title = title
+        return metadata
+    }
+}
+
+/// The system share sheet, shown as a sheet so iPhone and iPad take the same path.
+struct PageShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
