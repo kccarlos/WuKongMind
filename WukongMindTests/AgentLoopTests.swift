@@ -1098,7 +1098,7 @@ extension AgentLoopTests {
         XCTAssertEqual(ollamaMsgs[4]["images"] as? [String], [fakeImage.data])
     }
 
-    func testHistoryPrunerKeepsTwoNewestImageResultsWhileSessionHistoryKeepsAll() async throws {
+    func testHistoryPrunerPrunesImageResultsInBatchesWhileSessionHistoryKeepsAll() async throws {
         // Legacy history without "images" key still decodes cleanly.
         let legacyJSON = #"{"toolCallID":"c1","toolName":"read_page","content":"ok","isError":false}"#
         let legacyDecoded = try JSONDecoder().decode(AgentModelToolResult.self, from: Data(legacyJSON.utf8))
@@ -1132,7 +1132,8 @@ extension AgentLoopTests {
             provider: .anthropic
         )
 
-        // Final model request (turn 5) sees steps 1 & 2 pruned and steps 3 & 4 intact.
+        // Final model request (turn 5): four image results pass the high mark (3), so steps 1-3 are pruned
+        // in one batch and step 4 stays intact.
         let finalRequestTurns = try XCTUnwrap(client.recordedRequests.last?.messages)
         let requestResults: [AgentModelToolResult] = finalRequestTurns.compactMap {
             if case .toolResults(let items) = $0 { return items.first }
@@ -1147,7 +1148,8 @@ extension AgentLoopTests {
                 "[screenshot omitted, taken at step 2]\n[screenshot omitted, taken at step 2]"
             )
         )
-        XCTAssertEqual(requestResults[2].images, [AgentImage(data: "img-3")])
+        XCTAssertTrue(requestResults[2].images.isEmpty)
+        XCTAssertTrue(requestResults[2].content.hasSuffix("[screenshot omitted, taken at step 3]"))
         XCTAssertEqual(requestResults[3].images, [AgentImage(data: "img-4")])
 
         // Stored history keeps all images across all 4 steps.

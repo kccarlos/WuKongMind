@@ -184,7 +184,7 @@ final class AgentWorkspaceTests: XCTestCase {
         }
     }
 
-    func testRequestsCarryOnlyTheNewestThreeFileReadsWhileHistoryKeepsAll() async throws {
+    func testRequestsPruneFileReadsInBatchesWhileHistoryKeepsAll() async throws {
         let workspace = AgentWorkspace(root: root)
         try await workspace.write(path: "crawls/f/t/thread.md", content: String(repeating: "abcdefghij", count: 10))
         let scripts = ScriptStore(directoryURL: sandbox.appendingPathComponent("Scripts", isDirectory: true))
@@ -194,7 +194,7 @@ final class AgentWorkspaceTests: XCTestCase {
             scriptStore: scripts,
             settings: AgentToolSettings(truncationLimit: 20)
         )
-        let offsets = [0, 20, 40, 60, 80]
+        let offsets = [0, 20, 40, 60, 70, 80]
         let reads = offsets.enumerated().map { index, offset in
             AgentModelTurnResponse(text: "Notes on part \(index + 1).", toolCalls: [
                 AgentModelToolCall(id: "read-\(index)", name: "file_read", arguments: [
@@ -212,26 +212,30 @@ final class AgentWorkspaceTests: XCTestCase {
         )
 
         let stored = Self.fileReadContents(result.history)
-        XCTAssertEqual(stored.count, 5)
+        XCTAssertEqual(stored.count, 6)
         for (content, offset) in zip(stored, offsets) {
             XCTAssertTrue(content.contains("characters \(offset)–\(offset + 20) of 100"), content)
         }
 
         let lastRequest = try XCTUnwrap(client.requests.last)
         let sent = Self.fileReadContents(lastRequest)
-        XCTAssertEqual(sent.count, 5)
+        // Six reads pass the high mark (5): the four oldest go in one batch, the newest two stay.
+        XCTAssertEqual(sent.count, 6)
         XCTAssertEqual(sent[0], "[file_read omitted, re-read by path and offset: crawls/f/t/thread.md, offset 0]")
         XCTAssertEqual(sent[1], "[file_read omitted, re-read by path and offset: crawls/f/t/thread.md, offset 20]")
-        XCTAssertEqual(Array(sent[2...]), Array(stored[2...]))
+        XCTAssertEqual(sent[2], "[file_read omitted, re-read by path and offset: crawls/f/t/thread.md, offset 40]")
+        XCTAssertEqual(sent[3], "[file_read omitted, re-read by path and offset: crawls/f/t/thread.md, offset 60]")
+        XCTAssertEqual(Array(sent[4...]), Array(stored[4...]))
         // The reply text written alongside each read stays.
         XCTAssertTrue(lastRequest.contains(.assistant(text: "Notes on part 1.", toolCalls: [
             AgentModelToolCall(id: "read-0", name: "file_read", arguments: [
                 "path": .string("crawls/f/t/thread.md"), "offset": .int(0)
             ])
         ])))
-        // Pruning is deterministic and leaves short histories alone.
+        // Pruning is deterministic and leaves short histories alone, also five reads (the high mark).
         XCTAssertEqual(Array(AgentHistoryPruner.prune(result.history).prefix(lastRequest.count)), lastRequest)
         XCTAssertEqual(AgentHistoryPruner.prune(Array(result.history.prefix(4))), Array(result.history.prefix(4)))
+        XCTAssertEqual(AgentHistoryPruner.prune(Array(result.history.prefix(11))), Array(result.history.prefix(11)))
     }
 
     private struct NoPageDriver: AgentPageDriving {
