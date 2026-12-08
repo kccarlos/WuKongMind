@@ -43,10 +43,10 @@ The examples above come from the extension, which has `type`, `click` and `selec
 | iOS tool | Can trigger? | Kind comes from | Heading label comes from |
 | --- | --- | --- | --- |
 | `run_js` | Yes | `codeStep` on the code (a password, code or card field word with a write or `.value` read; pay or consent words with a write; a permission or `prompt()` API), else the tab's checkout, consent or sign-in URL | **Kind fallback.** Code holds selectors and ids (`#cc-num`), not the field's words, and is model-written. We do not parse it for a label. |
-| `page_tool_call` | Only on a checkout, consent or sign-in page (the tab's live URL). Elsewhere a normal Ask or Auto call. | The page URL (`pageStep`, sign-in = password) | **Kind fallback.** The tool row's second line may show the page tool's own title, cleaned like any page text; it never becomes the heading. |
+| `page_tool_call` | Only on a checkout or consent page (the tab's live URL). A sign-in page does not hand it over (the spec lists this under Missed). Elsewhere a normal Ask or Auto call. | The page URL (`pageStep`: payment or permission) | **Kind fallback.** The tool row's second line may show the page tool's own title, cleaned like any page text; it never becomes the heading. |
 | `http_request` | Only a write whose URL is a checkout or consent URL (`urlStep`) | The URL | **Kind fallback** ("Complete the payment", "Grant the permission"). |
 | `navigate` | No: never a Your step, like every tab tool. | none | none |
-| `open_link` (voice only) | Yes, as a click on a link (`triggerStep`: pay or consent words, checkout or consent URL, sign-in URL) | The link's words, then its URL | **The link's words**, from the link the bridge matched, cleaned and cut like any label: **Press "Agree and continue"**. A link with no usable text falls back to the kind. |
+| `open_link` (voice only) | Yes, through the whole `click` branch: a password, code or card word in the link ("Forgot password"), `triggerStep` (pay or consent words, checkout, consent or sign-in URL), or any link followed on a checkout, consent or sign-in page | The link's words, then its URL, then the page's URL | **The link's words**, from the link the bridge matched, cleaned and cut like any label: **Press "Agree and continue"**. A link with no usable text falls back to the kind. |
 | `open_page`, `browse_open`, `browse_move`, `browse_focus`, `read_post` (voice only) | No: they move or read the reader's page, like `navigate` and the read tools. | none | none |
 
 Three consequences:
