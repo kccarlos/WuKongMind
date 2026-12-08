@@ -366,6 +366,7 @@
 		713DFBE085A873383361B6FAB2759894 /* PresentationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCBFCC0E2BF6B1315F382EC616FB0DFB /* PresentationRouter.swift */; };
 		71C075C8C06B55700A49C244D15620E6 /* hackernews-hn-algolia-com-api-v1-search-19256493e15f.json in Resources */ = {isa = PBXBuildFile; fileRef = E470AB2EE099691029D79635A9C8E248 /* hackernews-hn-algolia-com-api-v1-search-19256493e15f.json */; };
 		71E9682CA8BC445EE429C2CD7FE8B6FA /* discourse-meta-appinn-net-search-json-7af636e2f15f.json in Resources */ = {isa = PBXBuildFile; fileRef = 74DB71B7CCBD73EC0BD437C36BA6794F /* discourse-meta-appinn-net-search-json-7af636e2f15f.json */; };
+		72792B5E805A530C8B2C8BC34EF6BD2C /* IncomingWebLinkUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2D3F2BB4A4D9480CF572AC14859B4C /* IncomingWebLinkUITests.swift */; };
 		7290824C5261CFF07814C470B2A506F7 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 2E9D563BC78104258FA06957ECB02A71 /* InfoPlist.xcstrings */; };
 		72AF0CAA71A70C3953FA89E4B4F330EE /* GMBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F45F3B23879F1FE8E64A13E4A97966FF /* GMBridge.swift */; };
 		73184FC264271939AC55F8CFF40AB8FA /* ConversationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6692BE82964817D280FDFAF63D29DB3E /* ConversationViews.swift */; };
@@ -1355,6 +1356,7 @@
 		AE6E4D8DB3FEBE4EFD9E8C4EE3CC3F53 /* gate2-run-H4.summaries.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-run-H4.summaries.json"; path = "Fixtures/Comparison/gate2/runs/gate2-run-H4.summaries.json"; sourceTree = "<group>"; };
 		AE6EAF3560FE703DE5311479D5049E5D /* acceptance-discourse-meta-appinn-net-t-18527-json-a8b812d68008.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "acceptance-discourse-meta-appinn-net-t-18527-json-a8b812d68008.json"; path = "Fixtures/OneLoopAcceptance/discourse/acceptance-discourse-meta-appinn-net-t-18527-json-a8b812d68008.json"; sourceTree = "<group>"; };
 		AEAE2FC55A78267EC9E009AADC24230F /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
+		AF2D3F2BB4A4D9480CF572AC14859B4C /* IncomingWebLinkUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IncomingWebLinkUITests.swift; sourceTree = "<group>"; };
 		AFF843AECB3DFE74608E16CC89C9846A /* VoiceInstructions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = VoiceInstructions.swift; path = Voice/VoiceInstructions.swift; sourceTree = "<group>"; };
 		B0209AB6849E1D136C58C46571BA5641 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-f387f9c1fa28.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-f387f9c1fa28.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-f387f9c1fa28.json"; sourceTree = "<group>"; };
 		B081A2AC288D9C743A1B522B55E19691 /* PagedTopicFetch.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PagedTopicFetch.swift; path = Sites/Shared/PagedTopicFetch.swift; sourceTree = "<group>"; };
@@ -1734,6 +1736,7 @@
 				DAF3AE5C6FB321E40E4D9DCC691837FE /* HistoryUITests.swift */,
 				C7D800716807CECAC51BCF32D045EF0D /* HomeUITests.swift */,
 				EF40ADF0AF8AFD61BA28EEE78E6E54DA /* IPadLayoutUITests.swift */,
+				AF2D3F2BB4A4D9480CF572AC14859B4C /* IncomingWebLinkUITests.swift */,
 				FD2605CB00F15E3D80DB009A324F8726 /* LaunchPerfUITests.swift */,
 				3B414BC040D54331DEE20135B1D04356 /* LearnOnAskRowsUITests.swift */,
 				74D31C19C981C1492CE49B18143C4DDA /* LongThreadDrawerPerfUITests.swift */,
@@ -3538,6 +3541,7 @@
 				C93C24E2DD2F5366F00FC3722E557948 /* HistoryUITests.swift in Sources */,
 				A03B070C1279C334246D3493C38F6AAB /* HomeUITests.swift in Sources */,
 				0D0FD1A5631857AE79D4C809F0C496CF /* IPadLayoutUITests.swift in Sources */,
+				72792B5E805A530C8B2C8BC34EF6BD2C /* IncomingWebLinkUITests.swift in Sources */,
 				D48E34D17209F3F745AD181D9CFB0D16 /* LaunchPerfUITests.swift in Sources */,
 				5EDE1CAB80A71C9E529AB088C394FD4C /* LearnOnAskRowsUITests.swift in Sources */,
 				D314701853EC75CF31E29B4A0B8E83AB /* LongThreadDrawerPerfUITests.swift in Sources */,

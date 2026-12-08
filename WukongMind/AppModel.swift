@@ -1135,14 +1135,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// `wukongmind://open?url=…&action=open|summary|chat|agent`.
+    /// `wukongmind://open?url=…&action=open|summary|chat|agent`, or an
+    /// http(s) link the system hands over (the app declares both schemes): the
+    /// page opens and nothing else starts.
     ///
     /// Any app or web page can open such a link, so a link only starts AI
     /// work (which spends the user's credits) when the share extension queued
     /// the same request in the App Group inbox. Otherwise it opens the page
     /// and the Assistant in the requested mode, and the user starts it.
     func handleDeepLink(_ deepLink: URL) {
-        guard let request = IncomingLink.parse(deepLink) else { return }
+        guard let request = IncomingLink.request(for: deepLink) else { return }
         guard !handledShareIDs.contains(request.id) else { return }
         // The share extension also queued this request in the inbox.
         let fromShareExtension = SharedInbox.remove(id: request.id)
