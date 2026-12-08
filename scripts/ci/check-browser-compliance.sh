@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Browser-app compliance for App Store review: fails when Info.plist or the
 # entitlements carry a key Apple bans for browsers, when Swift sources use
-# UIWebView, or when http/https are not claimed as URL schemes.
+# UIWebView, a web-browser entitlement, or when http/https are not claimed as URL schemes.
 #   check-browser-compliance.sh [--plist FILE]
 # --plist checks only that Info.plist (the self-test with a bad fixture).
 set -euo pipefail
@@ -20,7 +20,8 @@ fail=0
 bad() { echo "FAIL: $*" >&2; fail=1; }
 
 banned_keys='NSPhotoLibraryUsageDescription NSLocationAlwaysUsageDescription NSLocationAlwaysAndWhenInUseUsageDescription NSHomeKitUsageDescription NSBluetoothAlwaysUsageDescription NSHealthShareUsageDescription NSHealthUpdateUsageDescription'
-banned_entitlements='com.apple.developer.associated-domains com.apple.developer.healthkit com.apple.developer.homekit'
+# web-browser: Apple has not granted it; claiming it would break signing. A later one-line task adds it after the grant.
+banned_entitlements='com.apple.developer.web-browser com.apple.developer.associated-domains com.apple.developer.healthkit com.apple.developer.homekit'
 
 [ -f "$plist" ] || { echo "FAIL: $plist not found" >&2; exit 1; }
 
