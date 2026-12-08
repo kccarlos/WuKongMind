@@ -257,6 +257,7 @@
 		4CD5A3A98403E8A0647E0E903EFB59BF /* hackernews-hn-algolia-com-api-v1-items-41389931-e8cc3118534f.json in Resources */ = {isa = PBXBuildFile; fileRef = E2C3E34687355B0A85F48E1B17AF18D1 /* hackernews-hn-algolia-com-api-v1-items-41389931-e8cc3118534f.json */; };
 		4D1579E4A00EE5FB9BF7543970FABB8A /* WorkProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FC0EA634048D8134D691BEEB5622EAC /* WorkProgress.swift */; };
 		4D4BC511947EC9CF5407DC716C63B07F /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-ab2d426689fa.json in Resources */ = {isa = PBXBuildFile; fileRef = 29D1475D8DE7FEF539674BFF82F94B2A /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-ab2d426689fa.json */; };
+		4D4CB198F0CA555E23FB056ECAC5AF68 /* HistoryStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B774A97690AE615231A6446E84F7F18F /* HistoryStoreTests.swift */; };
 		4DCAF0EECC939284C0DACFABA898DC97 /* AddressSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 464E52E9A0CBF4B38828C9DC83A93483 /* AddressSuggestions.swift */; };
 		4E396B46B6E5BBFE3D8950A27D199F59 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70BB50B909F0F2CD9DA4DDD20BA889C7 /* HistoryView.swift */; };
 		4E3DC8B6E2A0BB54F7AB72A0C1702667 /* PageFactsProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802D39790336D353506CDBCD08EA9D26 /* PageFactsProbe.swift */; };
@@ -460,6 +461,7 @@
 		8F7ED99D311908C6709AA8945D817AD3 /* run-W2.json in Resources */ = {isa = PBXBuildFile; fileRef = 0B6BDC10BB3272934AAA849E945E6260 /* run-W2.json */; };
 		8F86D88D3E2B92FEB804F5A71EDFC84F /* SiteGoldenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C63F649FF661F8D5C3735A7FE6171DC /* SiteGoldenTests.swift */; };
 		8FA03A951974C5F3E11B33F04CA8DFF0 /* FeedbackViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C356C76BCA7547771762949FC02144F6 /* FeedbackViews.swift */; };
+		8FD920D5C2E3AA205EAF477D5DD98B17 /* HistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CFAA46E64F0631A6F51B6205CC7DCA8 /* HistoryStore.swift */; };
 		90568EF748F21F1146EDB69A9DA37CD5 /* hackernews-hn-algolia-com-api-v1-items-45581761-668cddac2e4c.json in Resources */ = {isa = PBXBuildFile; fileRef = 35C701E102957D8C8746C6919E657C8F /* hackernews-hn-algolia-com-api-v1-items-45581761-668cddac2e4c.json */; };
 		9072AE5F66BE894B192531852B900887 /* ResultCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D46EE34621EEEC1B1FA5A3556CA80D /* ResultCards.swift */; };
 		908DCF41EF6B241B8CA77C951DA9FDF4 /* discourse-meta-appinn-net-search-json-d196176119da.json in Resources */ = {isa = PBXBuildFile; fileRef = 38471CAF8605B085817892C9D12C6604 /* discourse-meta-appinn-net-search-json-d196176119da.json */; };
@@ -917,6 +919,7 @@
 		0C8200158B6FBD4EDE4A883F946FEBE8 /* BrowseCursor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowseCursor.swift; sourceTree = "<group>"; };
 		0CF3E1C48A4E164951BCD44CC2026B4D /* acceptance-run-A1.summaries.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "acceptance-run-A1.summaries.json"; path = "Fixtures/OneLoopAcceptance/runs/acceptance-run-A1.summaries.json"; sourceTree = "<group>"; };
 		0CF596BD0D92564AB08070ADA878831B /* ReadPageMaskingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReadPageMaskingTests.swift; sourceTree = "<group>"; };
+		0CFAA46E64F0631A6F51B6205CC7DCA8 /* HistoryStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryStore.swift; sourceTree = "<group>"; };
 		0D5B5DB1E25E288FD6967F774FF15716 /* discourse-meta-appinn-net-search-json-764510c031c3.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-764510c031c3.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-764510c031c3.json"; sourceTree = "<group>"; };
 		0E7084DF1C6FFBC976D6885BEDF5DDCB /* ScriptRepair.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScriptRepair.swift; sourceTree = "<group>"; };
 		0E7AB068E2EEBBE37EC35754ED7BB5DB /* HTMLTextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HTMLTextTests.swift; path = Sites/HTMLTextTests.swift; sourceTree = "<group>"; };
@@ -1420,6 +1423,7 @@
 		B5C16B3C7B7469567A03EF81EE7E2353 /* ContentBlocker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentBlocker.swift; sourceTree = "<group>"; };
 		B669A24599994785F11BAD8A743C78A8 /* Models.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		B6B05C88CAA99A0CE043E38011C26A88 /* SiteCapabilities.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SiteCapabilities.swift; path = Sites/SiteCapabilities.swift; sourceTree = "<group>"; };
+		B774A97690AE615231A6446E84F7F18F /* HistoryStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryStoreTests.swift; sourceTree = "<group>"; };
 		B77701EEA51A573ECF1E102D0C715453 /* read-headline.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "read-headline.json"; path = "Fixtures/TaskExports/read-headline.json"; sourceTree = "<group>"; };
 		B7D858C05961889E900E81D2577209B6 /* RawTopicFormat.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RawTopicFormat.swift; path = Sites/Shared/RawTopicFormat.swift; sourceTree = "<group>"; };
 		B83AD77A06BC411B33E6E64AAC30538C /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-89de362d7f95.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-89de362d7f95.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-89de362d7f95.json"; sourceTree = "<group>"; };
@@ -1889,6 +1893,7 @@
 				86A64019724FDE4AD06FDCEDC8A7BC82 /* GMAi.swift */,
 				F45F3B23879F1FE8E64A13E4A97966FF /* GMBridge.swift */,
 				F268ECEB1F616001564A6FD7BC12112E /* HistoryRetention.swift */,
+				0CFAA46E64F0631A6F51B6205CC7DCA8 /* HistoryStore.swift */,
 				70BB50B909F0F2CD9DA4DDD20BA889C7 /* HistoryView.swift */,
 				810FA0FC3DA41956AC1B5F0108F8B0AB /* HomeSites.swift */,
 				0852ECF9C34C8B534D73A5C2065A80BC /* HomeState.swift */,
@@ -2131,6 +2136,7 @@
 				351CA25E8039D84054D6D620097914B0 /* HistoryRetentionTests.swift */,
 				95CC655E833E384D23E6279CEF955369 /* HistorySeedGenerator.swift */,
 				99AE5EF49A73BA0B8FFDB6D662993782 /* HistorySeedGeneratorTests.swift */,
+				B774A97690AE615231A6446E84F7F18F /* HistoryStoreTests.swift */,
 				86CCFF833B924FC450400E3FD57BF0E3 /* HistoryTests.swift */,
 				E7DA7F02CEF4E15B83224E12636BCF7C /* HomeTests.swift */,
 				4BDA17EE0B24B071D63CA3AA13B40C08 /* IPadLayoutTests.swift */,
@@ -3283,6 +3289,7 @@
 				1586C51BA93E4F51DF6EB69C5C3615BC /* HistoryRetentionTests.swift in Sources */,
 				05EC30BB7D070A50BFAB630F2433E752 /* HistorySeedGenerator.swift in Sources */,
 				C122D1185A5AC415803D9CF236C41142 /* HistorySeedGeneratorTests.swift in Sources */,
+				4D4CB198F0CA555E23FB056ECAC5AF68 /* HistoryStoreTests.swift in Sources */,
 				222A063D31DF1B858C5A61F881D5C47F /* HistoryTests.swift in Sources */,
 				227792419E8FEFA4323650A6D570D08E /* HomeTests.swift in Sources */,
 				FF675C257CFBE930D866393A83D509CB /* IPadLayoutTests.swift in Sources */,
@@ -3456,6 +3463,7 @@
 				21F08BC6D85C37E7786F65FF0248474B /* GMAi.swift in Sources */,
 				72AF0CAA71A70C3953FA89E4B4F330EE /* GMBridge.swift in Sources */,
 				9EC8C8AD1E13829181C7516CE74BCFAA /* HistoryRetention.swift in Sources */,
+				8FD920D5C2E3AA205EAF477D5DD98B17 /* HistoryStore.swift in Sources */,
 				4E396B46B6E5BBFE3D8950A27D199F59 /* HistoryView.swift in Sources */,
 				9FA96A5BBACE3969CE7C8720ACDBD642 /* HomeSites.swift in Sources */,
 				4E902771C16B570D0F7BD5F67D443326 /* HomeState.swift in Sources */,
