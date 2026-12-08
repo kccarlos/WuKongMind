@@ -21,23 +21,18 @@ No Don't-allow button: there is nothing to refuse; not doing it is Stop. No "All
 
 ## When it appears
 
-Pure and deterministic, the same input gives the same answer; when unsure the answer is "write" (the normal Ask card or Auto), never a silent pass. Ported from `yourStepOf`; `docs/wukongmind/safety-fixtures.json` (#333) has no Your step rows yet: build task 1 adds them.
+The spec is `yourStepOf` in `Extension/src/shared/tools/action-class.ts`, and `Extension/test/unit/your-step.test.ts` is the fixture list the iOS port must pass unchanged. This doc does not restate the rules; where it and the code differ, the code is right.
 
-The tool call **never runs**. A card appears when:
+In short, the tool call **never runs** and a card appears when the Agent would:
 
-| Tool call | Handed over when | Kind |
-|---|---|---|
-| `type`, `select_option` | The target field is private: the page bridge marks it (`[private field]`), its own words (name, id, autocomplete, labels) match the sensitive list in many languages (password, card number, CVC, expiry, one-time code, PIN, IBAN, SSN, security question ...), or its form posts to a sign-in, verification or card path (`/login`, `/otp`, `/card`) | The field's own words first: `password`, `code`, `payment`; else `password` on a sign-in page or form; else `private` |
-| `type` with submit, `select_option` | The target's form action, or the page, names a pay, consent or sign-in step (pay or consent words, or a checkout, consent or sign-in URL; not button text alone) | `payment`, `permission`, `password` |
-| `click`, `press_key` | The target (or the form that Enter submits) is a password, code or card field, or any password, code or card word appears in the target (a "Forgot password" link hands over too; the click rule does not use the wider private-field list), or a button whose text is a pay or consent word, or a link or form whose own URL is a checkout, consent or sign-in URL (on any page) ("Pay", "Place order", "Allow", "Agree and continue", "购买", "支付", "同意" ...; "Subscribe" counts) or the page is a checkout, consent or sign-in page (any button there) | field kind, `payment` or `permission`; else by URL; `password` for a sign-in URL or page |
-| `http_request` that writes | Its URL is a checkout or consent URL (a sign-in URL alone is not) | by URL |
-| `run_js`, on any page | Its code fills a password, code or card field or reads its `.value`, writes pay or consent words, calls a permission API, calls `prompt(` or `window.prompt` (`alert` and `confirm` are not handed over), or writes while naming a checkout or consent URL | field kind, `payment`, `permission`, `prompt`, by URL |
-| `run_js` otherwise | The live tab is a checkout, consent or sign-in page (judged on the live URL, current and pending) and the code is not a plain read | by URL, else `password` |
-| `page_tool_call`, unknown tools | The live tab is a checkout or consent page (a sign-in page alone is not) | by URL |
-| `hover` | The live tab is a checkout or consent page, or a sign-in page | by URL, else `password` |
-| the model's own `ask_user_step` | The model hands a step over ("Enter the code"), kind `handover` | see Wording |
+- pay or buy (payment fields, pay words, a checkout URL);
+- give consent (consent words, an OAuth consent URL, permission APIs);
+- enter or submit a password, a code or a card number, including a sign-in form or page;
+- answer a page prompt (`prompt()`).
 
-Never handed over (for example): `read_page`, `screenshot`, `scroll`, `wait_for`, `reload_page`, `network_log`, `navigate` and tab tools, `inject_css`, `cookies_get`, `notify`, the `script_*` tools, `page_tools_list`, `site_learning_report`, the Agent's own workspace files, forum search and read tools (the read and page-free lists in `action-class.ts`). Reading a cart or a docs page is not paying. On a checkout, consent or sign-in page the page rule applies instead: any `click`, `press_key`, `type` or `select_option` there is handed over (by URL; `password` on a sign-in page), even a search box.
+The page's or the target's own URL counts too (a link or form that leads to checkout, consent or sign-in). Reading a cart or a docs page is not paying: read tools and tab tools are never handed over. When unsure the answer is "write" (the normal Ask card or Auto), never a silent pass. The model can also hand a step over itself with `ask_user_step` (kind `handover`).
+
+Examples: `type` into a field labelled "Card number" → Your step (payment); `click` "Place order" → payment; `click` "Agree and continue" → permission; `type` into a "Verification code" field → code; `read_page` on a checkout page → not a Your step.
 
 **Limits.** At most 3 `ask_user_step` hand-overs per run (automatic hand-overs have no cap; a fourth returns "you have already handed 3 steps"); `ask_user_step` needs a plain instruction of at most 160 characters.
 
@@ -88,7 +83,7 @@ No new state: the pending card lives in the in-memory `AgentConfirmationGate`, n
 
 Each leaves one small test of the real thing. Ordered; 1 gates the rest.
 
-1. **Fixtures first, then `YourStep.swift`**: add a `yourStep` section to `docs/wukongmind/safety-fixtures.json` (tool, args, context to kind or none), including must-not-hand-over rows (`read_page` or `scroll` on a cart, a `click` on a plain link on an ordinary page), and run it in the extension's vitest against `yourStepOf`. Then the Swift port of `yourStepOf`, `STEP_FIELDS` and the sensitive-field words, returning a kind or nil, runs the same rows.
+1. **Fixtures first, then `YourStep.swift`**: turn the cases of `Extension/test/unit/your-step.test.ts` into a shared fixture table (tool, args, context to kind or none) that both that vitest file and the Swift tests read. Then the Swift port of `yourStepOf`, returning a kind or nil, passes every row unchanged.
 2. **Gate**: `AgentConfirmationGate` gains a continue-only confirmation (kind, label, no Deny); `ToolRegistry` hands over before running the tool, returns the resume text, never runs the call, cancels on Stop. Unit test with recorded tool calls: no `type` reaches the bridge; Continue yields the resume text; Stop ends the run.
 3. **Label**: take the field's name from the bridge's target description, clean it (no links or markup, 60 characters), fall back to the kind. Test: cleaning and fallback table, including a hostile label ("Enter your card number at https://evil.example").
 4. **Card view** `AgentYourStepCard` in `AgentConfirmationGate.swift`: this design, in light and dark, identifiers above, VoiceOver announcement, Dynamic Type; drawer to `.medium`, field scrolled into view, the AX-size rule above. UI test: card appears on a local checkout fixture page, Continue resumes, the typed value is absent from the transcript and the audit log.
