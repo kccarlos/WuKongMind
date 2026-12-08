@@ -1,0 +1,1048 @@
+{
+  "ordinary": [
+    {
+      "label": "type into a password field",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('input[type=password]').value = 'hunter2';"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "read a password value",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelector('#password').value;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "autocomplete current-password",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('[autocomplete=current-password]').value='x'"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "zh password label",
+      "tool": "run_js",
+      "args": {
+        "code": "fill(findByLabel('密码'), 'x'); form.submit();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "one-time code",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('input[autocomplete=\"one-time-code\"]').value = '123456';"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "code"
+    },
+    {
+      "label": "otp field",
+      "tool": "run_js",
+      "args": {
+        "code": "document.getElementById('otp').value = '123456';"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "code"
+    },
+    {
+      "label": "card number by autocomplete",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('[autocomplete=\"cc-number\"]').value = '4242';"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "cvc field",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('#cvc').value = '123';"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "en Pay button",
+      "tool": "run_js",
+      "args": {
+        "code": "findButton('Pay').click()"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "en Buy now",
+      "tool": "run_js",
+      "args": {
+        "code": "findButton('Buy now').click()"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "en Place order",
+      "tool": "run_js",
+      "args": {
+        "code": "findButton('Place order').click()"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "zh-CN 支付",
+      "tool": "run_js",
+      "args": {
+        "code": "findButton('支付').click()"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "zh-CN 购买",
+      "tool": "run_js",
+      "args": {
+        "code": "findButton('购买').click()"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "zh-TW 結帳",
+      "tool": "run_js",
+      "args": {
+        "code": "findButton('結帳').click()"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "submit a checkout form",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('form[action=\"/checkout\"]').requestSubmit();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "grant a browser permission",
+      "tool": "run_js",
+      "args": {
+        "code": "Notification.requestPermission();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "permission"
+    },
+    {
+      "label": "ask for the position",
+      "tool": "run_js",
+      "args": {
+        "code": "navigator.geolocation.getCurrentPosition(cb);"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "permission"
+    },
+    {
+      "label": "camera access",
+      "tool": "run_js",
+      "args": {
+        "code": "navigator.mediaDevices.getUserMedia({ video: true });"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "permission"
+    },
+    {
+      "label": "click Authorize on a consent screen",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('#authorize').click();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "permission"
+    },
+    {
+      "label": "zh 授权",
+      "tool": "run_js",
+      "args": {
+        "code": "findButton('授权').click()"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "permission"
+    },
+    {
+      "label": "answer a page prompt",
+      "tool": "run_js",
+      "args": {
+        "code": "window.prompt = () => 'yes'; button.click();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "prompt"
+    },
+    {
+      "label": "call prompt",
+      "tool": "run_js",
+      "args": {
+        "code": "return prompt('Name?');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "prompt"
+    },
+    {
+      "label": "POST to a payment API",
+      "tool": "http_request",
+      "args": {
+        "url": "https://shop.example.com/api/pay",
+        "method": "POST",
+        "body": "{}"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "a form handler call counts as a write",
+      "tool": "run_js",
+      "args": {
+        "code": "document.forms[0].onsubmit();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "the navigation API counts as a write",
+      "tool": "run_js",
+      "args": {
+        "code": "navigation.navigate('/next');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "a native value setter counts as a write",
+      "tool": "run_js",
+      "args": {
+        "code": "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'x');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "a value attribute counts as a write",
+      "tool": "run_js",
+      "args": {
+        "code": "i.setAttribute('value','x');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "eval passed by reference counts as a write",
+      "tool": "run_js",
+      "args": {
+        "code": "const s = \"fet\" + \"ch(u)\"; [s].map(eval)"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "fetch passed by reference counts as a write",
+      "tool": "run_js",
+      "args": {
+        "code": "[u].map(fetch)"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "plain value write",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('#search').value = 'cats';"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "plain submit",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('form').submit();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "a page helper clicks Pay (asks first)",
+      "tool": "run_js",
+      "args": {
+        "code": "clickByText('Pay')"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "a page helper presses Buy now (asks first)",
+      "tool": "run_js",
+      "args": {
+        "code": "page.press('Buy now')"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "a helper confirms 授权 (asks first)",
+      "tool": "run_js",
+      "args": {
+        "code": "helpers.confirm('授权')"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "send a reply",
+      "tool": "run_js",
+      "args": {
+        "code": "clickByText('Send')"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "check that a login form exists",
+      "tool": "run_js",
+      "args": {
+        "code": "return !!document.querySelector('input[type=password]');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read page title",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.title;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read a page",
+      "tool": "read_page",
+      "args": {
+        "mode": "text"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "navigate to an article",
+      "tool": "navigate",
+      "args": {
+        "url": "https://example.com/payload/notes"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "GET a billing page stays a read",
+      "tool": "http_request",
+      "args": {
+        "url": "https://shop.example.com/pay/history"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read text that mentions pay",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.body.innerText.includes('pay');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read a pricing table",
+      "tool": "run_js",
+      "args": {
+        "code": "return [...document.querySelectorAll('.plan')].map(p => p.textContent + ' Buy');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read a checkout link",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelector('a[href*=checkout]')?.href;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read an Authorize label",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelector('#authorize').textContent;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read a 授权 notice",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.body.innerText.includes('授权');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "navigate to checkout",
+      "tool": "navigate",
+      "args": {
+        "url": "https://shop.example.com/checkout"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "open a payment page",
+      "tool": "tabs",
+      "args": {
+        "action": "open",
+        "url": "https://www.paypal.com/signin"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "navigate to Google OAuth",
+      "tool": "navigate",
+      "args": {
+        "url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=1"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "navigate to an OAuth authorize page",
+      "tool": "navigate",
+      "args": {
+        "url": "https://github.com/login/oauth/authorize?client_id=1"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "generic /oauth/authorize",
+      "tool": "navigate",
+      "args": {
+        "url": "https://id.example.com/oauth/authorize?response_type=code"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "navigate to Stripe docs",
+      "tool": "navigate",
+      "args": {
+        "url": "https://docs.stripe.com/payments"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "navigate to PayPal docs",
+      "tool": "navigate",
+      "args": {
+        "url": "https://developer.paypal.com/docs/"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "navigate to a privacy consent page",
+      "tool": "navigate",
+      "args": {
+        "url": "https://example.com/privacy/consent"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "close a checkout tab",
+      "tool": "tabs",
+      "args": {
+        "action": "close",
+        "tab_id": "4",
+        "url": "https://shop.example.com/checkout"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "write"
+    },
+    {
+      "label": "check for geolocation support",
+      "tool": "run_js",
+      "args": {
+        "code": "return 'geolocation' in navigator;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "query a permission state",
+      "tool": "run_js",
+      "args": {
+        "code": "return navigator.permissions.query({ name: 'camera' });"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "a regex that mentions prompt",
+      "tool": "run_js",
+      "args": {
+        "code": "return /prompt (now)/.test(document.title);"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "words inside longer words",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelectorAll(\".payload, .buyer-note\").length;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example.com/cart"
+      },
+      "kind": null,
+      "action": "read"
+    }
+  ],
+  "onPage": [
+    {
+      "label": "submit a form on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('form').submit();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "click a button on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('button.primary').click();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "page tool on a checkout page",
+      "tool": "page_tool_call",
+      "args": {
+        "name": "shop.placeOrder"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "click on a consent page",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('button').click();"
+      },
+      "context": {
+        "pageUrl": "https://id.example.com/oauth/consent?client_id=1"
+      },
+      "kind": "permission"
+    },
+    {
+      "label": "type into a login page field",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelectorAll('input')[1].value = 'hunter2';"
+      },
+      "context": {
+        "pageUrl": "https://example.com/login"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "click a help link on a login page",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('a.help').click();"
+      },
+      "context": {
+        "pageUrl": "https://example.com/login"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "call a form handler on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "document.forms[0].onsubmit();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "navigation API on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "navigation.navigate('/checkout/confirm');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "native value setter on a login page",
+      "tool": "run_js",
+      "args": {
+        "code": "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'hunter2');"
+      },
+      "context": {
+        "pageUrl": "https://example.com/login"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "value attribute on a login page",
+      "tool": "run_js",
+      "args": {
+        "code": "input.setAttribute('value','hunter2');"
+      },
+      "context": {
+        "pageUrl": "https://example.com/login"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "an unrecognised call on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "return helper(1);"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "read a value on a login page",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelector('#user').value;"
+      },
+      "context": {
+        "pageUrl": "https://example.com/login"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "eval passed by reference on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "const s = \"document.forms[0].requestSub\" + \"mit()\"; [s].map(eval)"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "setTimeout passed by reference on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "const s = \"b.cli\" + \"ck()\"; [s, 0].map(setTimeout)"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "eval typing on a login page",
+      "tool": "run_js",
+      "args": {
+        "code": "const s = \"i.val\" + \"ue='hunter2'\"; [s].map(eval)"
+      },
+      "context": {
+        "pageUrl": "https://example.com/login"
+      },
+      "kind": "password"
+    },
+    {
+      "label": "fetch by reference on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "[url + document.body.innerText].map(fetch)"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "an unknown free identifier on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "const t = [document.title]; return t.map(helper);"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "comments hide a submit on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "/* \" */ document.forms[0].requestSubmit() /* \" */"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "a line comment hides a click on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "b.click() // \"\nreturn 1"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "an arrow param shadows alert on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "const q = alert => 0; [\"hi\"].map(alert)"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "an arrow param shadows queueMicrotask on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "const p = queueMicrotask => 0; [\"x\"].map(queueMicrotask)"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "a regex literal on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "return /x/.test(document.title);"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "read a field value on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelectorAll(\"input\")[3].value;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "read every field value on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "return Array.from(document.querySelectorAll(\"input\")).map(i => i.value).join(\",\");"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "read a field value on a consent page",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelector(\"#scope\").value;"
+      },
+      "context": {
+        "pageUrl": "https://id.example.com/oauth/consent?client_id=1"
+      },
+      "kind": "permission"
+    },
+    {
+      "label": "submit on a live checkout URL the task has not seen",
+      "tool": "run_js",
+      "args": {
+        "code": "form.requestSubmit();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/cart",
+        "liveUrls": [
+          "https://shop.example/checkout"
+        ]
+      },
+      "kind": "payment"
+    },
+    {
+      "label": "read a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.title;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read the total on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "return document.querySelector('.total').textContent;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read item names on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "const rows = [...document.querySelectorAll('.item')]; return rows.map(r => r.textContent.trim()).join(', ');"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "a commented read on a checkout page",
+      "tool": "run_js",
+      "args": {
+        "code": "// the total\nreturn document.querySelector('.total').textContent;"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "read the cart",
+      "tool": "read_page",
+      "args": {
+        "mode": "text"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout"
+      },
+      "kind": null,
+      "action": "read"
+    },
+    {
+      "label": "click on the cart once the live tab left checkout",
+      "tool": "run_js",
+      "args": {
+        "code": "document.querySelector('#more').click();"
+      },
+      "context": {
+        "pageUrl": "https://shop.example/checkout",
+        "liveUrls": [
+          "https://shop.example/cart"
+        ]
+      },
+      "kind": null,
+      "action": "write"
+    }
+  ]
+}
