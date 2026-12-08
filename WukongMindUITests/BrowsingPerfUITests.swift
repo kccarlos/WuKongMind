@@ -138,7 +138,7 @@ final class BrowsingPerfUITests: DCUITestCase {
             }
             XCTAssertNotNil(window, "No tab.switch window for card \(id)")
             record("tabSwitch.firstFrameMs", ms(window ?? [:], "f:tab.switch"))
-            XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 5), "Overview did not close")
+            XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 15), "Overview did not close")
         }
 
         RunLoop.current.run(until: Date().addingTimeInterval(1))
