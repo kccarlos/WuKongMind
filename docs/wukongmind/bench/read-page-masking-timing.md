@@ -10,4 +10,4 @@ after  (run 1):                           READ_PAGE_TIMING fields=4500 read_ms m
 after  (run 2, final code):               READ_PAGE_TIMING fields=4500 read_ms median=168 min=20 max=191
 ```
 
-No measurable cost: the per-field check is a few attribute reads and one regex test, and code boxes are only looked at for inputs with maxlength=1.
+read_page runs only on a tool call, never on load, scroll or typing. No measurable cost: the per-field check is a few attribute reads and one regex test, and code boxes are only looked at for inputs with maxlength=1.

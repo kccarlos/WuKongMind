@@ -108,12 +108,23 @@ final class ReadPageMaskingTests: XCTestCase {
         #"name="f1" value="4111 1111 1111 1111""#,
         #"name="f2" value="123-45-6789""#,
         #"name="code" maxlength="8""#,
+        #"name="token""#,
+        #"id="reset_token""#,
+        #"name="id_token""#,
+        #"name="api_key""#,
+        #"name="private_key""#,
+        #"name="passphrase""#,
     ]
 
     private let mustStayVisible: [String] = [
         #"name="country_code""#,
         #"name="pageToken""#,
         #"name="sort_key""#,
+        #"aria-label="Country code" maxlength="4""#,
+        #"name="country-code" maxlength="5""#,
+        #"aria-label="Area code" maxlength="4""#,
+        #"name="page_token""#,
+        #"name="monkey""#,
         #"name="next_page_token""#,
         #"name="ticket_id""#,
         #"name="city""#,
@@ -159,9 +170,12 @@ final class ReadPageMaskingTests: XCTestCase {
         let out = try await ReadPageHarness.structure(of: """
             <textarea name="otp">LEAKTEXTAREA</textarea><textarea name="notes">KEEPTEXTAREA</textarea>
             <div contenteditable="true" id="otp">LEAKEDITABLE</div><div contenteditable="true" id="notes">KEEPEDITABLE</div>
+            <div contenteditable="plaintext-only" id="otp2">LEAKPLAIN</div><div contenteditable="" id="otp3">LEAKEMPTY</div>
             """)
         XCTAssertFalse(out.contains("LEAKTEXTAREA"))
         XCTAssertFalse(out.contains("LEAKEDITABLE"))
+        XCTAssertFalse(out.contains("LEAKPLAIN"))
+        XCTAssertFalse(out.contains("LEAKEMPTY"))
         XCTAssertTrue(out.contains("KEEPTEXTAREA"))
         XCTAssertTrue(out.contains("KEEPEDITABLE"))
     }

@@ -1635,7 +1635,7 @@ extension AgentBridge {
         || tag === "SELECT"
         || tag === "SUMMARY"
         || INTERACTIVE_ROLES.has(role)
-        || el.getAttribute("contenteditable") === "true"
+        || (el.getAttribute("contenteditable") !== null && el.getAttribute("contenteditable") !== "false")
       ) {
         emit(depth, describeControl(el));
         return;

@@ -9,7 +9,7 @@ extension AgentBridge {
     static let sensitiveFieldScript = #"""
     // Words in a field's name, id, autocomplete or labels, normalised (accents dropped, NFKC, camelCase split, lower case,
     // dashes and underscores as one space).
-    const SENSITIVE_FIELD = /\b((card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe|(security|secret|challenge) ?questions?|(access|auth|api|csrf|xsrf|secret|bearer|refresh|session) ?token)\d*\b|\bsin ?#|\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|安全问题|安全問題|カード番号|セキュリティコード|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호/;
+    const SENSITIVE_FIELD = /\b((card|cc) ?(num(ber)?|no)|cc (name|given|additional|family|exp|csc|type)|cvv|cvc|csc|security ?code|expir\w*|exp( ?(date|month|year|mm|yy))?|otp|totp|one ?time|sms ?code|2fa|verification ?code|pin|routing|pass(word|wd|code)?|pwd|pw|ssn|social|sin ?(num(ber)?|no)|iban|account|acct|mot de passe|(security|secret|challenge) ?questions?|(?<!page )token|(api|private|secret|access) ?key|secret|passphrase|recovery ?code)\d*\b|\bsin ?#|\b(cvv|cvc|otp)|password|passwd|passwort|credit ?card|card ?number|contrasena|kartennummer|パスワード|비밀번호|卡号|卡號|安全码|安全碼|验证码|驗證碼|有效期|密码|密碼|账号|帳號|账户|帳戶|身份证|身分證|动态码|動態碼|安全问题|安全問題|カード番号|セキュリティコード|пароль|numero de tarjeta|numero de carte|codigo de (verificacion|seguridad)|暗証番号|認証コード|카드 ?번호|인증 ?번호/;
     const isSensitiveFieldText = (text) => {
       const clean = text.normalize("NFD").replace(/[̀-ͯ]/g, "").normalize("NFKC")
         .replace(/[­​-‏‪-‮⁠-⁩﻿]/g, "");
@@ -75,12 +75,12 @@ extension AgentBridge {
     };
     // A form field or editable host whose value must not reach the model.
     const isSensitiveField = (el) => {
-      const editable = el.getAttribute("contenteditable") === "true";
+      const editable = el.getAttribute("contenteditable") !== null && el.getAttribute("contenteditable") !== "false";
       if (!editable && !["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return false;
       const text = fieldText(el);
       const length = el.maxLength;
       const code = (isNumericField(el) && ([3, 4, 6].includes(length) || el.getAttribute("pattern") === "\\d{6}"))
-        || (length >= 4 && length <= 8 && /\bcode\b/i.test(text) && !/zip|postal|promo|coupon|discount|gift/i.test(text))
+        || (length >= 4 && length <= 8 && /\bcode\b/i.test(text) && !/zip|postal|promo|coupon|discount|gift|country|area|currency|language|region|dial/i.test(text))
         || (length >= 9 && length <= 11 && /\bsin\b/i.test(text));
       const values = el.tagName === "SELECT" ? [] : [el.value || "", el.getAttribute("value") || ""];
       return code || isSensitiveFieldText(text) || values.some((v) => looksLikeSecretValue(v, text)) || (isCodeBox(el) && inCodeBoxRun(el));
