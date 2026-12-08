@@ -522,14 +522,24 @@ enum BrowserAgentPrompt {
 // MARK: - History Trimming
 
 /// Trims what each model request carries, never the stored history
-/// (design-m3.md, "History trimming"): only the newest `keptFileReads`
-/// `file_read` results stay whole, and only the images of the
-/// `keptImageResults` newest image-bearing results stay. Deterministic, so
+/// (design-m3.md, "History trimming"), in batches so the cached prompt prefix
+/// holds between them: nothing is pruned until `file_read` results exceed
+/// `maxFileReads` (image-bearing results, `maxImageResults`); then the oldest are
+/// pruned down to `minFileReads` (`minImageResults`) in one step, and the pruned set
+/// only grows again a full batch later. Deterministic from the stored history, so
 /// replay rebuilds the same request.
 enum AgentHistoryPruner {
-    static let keptFileReads = 3
-    static let keptImageResults = 2
+    static let maxFileReads = 5
+    static let minFileReads = 2
+    static let maxImageResults = 3
+    static let minImageResults = 1
 
+    /// How many of the `count` oldest items are pruned: 0 up to `high`, then a whole
+    /// batch (`high - low + 1`) at a time, always leaving between `low` and `high` whole.
+    private static func prunedCount(of count: Int, high: Int, low: Int) -> Int {
+        let batch = high - low + 1
+        return max(0, (count - low) / batch) * batch
+    }
     static func prune(_ history: [AgentModelTurn]) -> [AgentModelTurn] {
         var callArguments: [String: [String: JSONValue]] = [:]
         var fileReads: [(turn: Int, result: Int)] = []
@@ -553,13 +563,13 @@ enum AgentHistoryPruner {
                 }
             }
         }
-        let needsFilePrune = fileReads.count > keptFileReads
-        let needsImagePrune = imageResults.count > keptImageResults
-        guard needsFilePrune || needsImagePrune else { return history }
+        let filePruneCount = prunedCount(of: fileReads.count, high: maxFileReads, low: minFileReads)
+        let imagePruneCount = prunedCount(of: imageResults.count, high: maxImageResults, low: minImageResults)
+        guard filePruneCount > 0 || imagePruneCount > 0 else { return history }
 
         var pruned = history
-        if needsFilePrune {
-            for (turnIndex, resultIndex) in fileReads.dropLast(keptFileReads) {
+        if filePruneCount > 0 {
+            for (turnIndex, resultIndex) in fileReads.prefix(filePruneCount) {
                 guard case .toolResults(var results) = pruned[turnIndex] else { continue }
                 let arguments = callArguments[results[resultIndex].toolCallID] ?? [:]
                 let path = arguments["path"]?.stringValue ?? "?"
@@ -568,8 +578,8 @@ enum AgentHistoryPruner {
                 pruned[turnIndex] = .toolResults(results)
             }
         }
-        if needsImagePrune {
-            for (turnIndex, resultIndex, stepNumber) in imageResults.dropLast(keptImageResults) {
+        if imagePruneCount > 0 {
+            for (turnIndex, resultIndex, stepNumber) in imageResults.prefix(imagePruneCount) {
                 guard case .toolResults(var results) = pruned[turnIndex] else { continue }
                 let omittedCount = results[resultIndex].images.count
                 results[resultIndex].images = []
