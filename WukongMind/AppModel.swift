@@ -350,6 +350,9 @@ final class AppModel: ObservableObject {
     private var watchTimer: Task<Void, Never>?
     private var openURLObserver: NSObjectProtocol?
     private var pendingShare: PendingShare?
+    /// A web link that arrived while the walkthrough was still up; its last
+    /// step opens it instead of the suggested site.
+    private var linkBeforeOnboarding: URL?
     private var handledShareIDs: Set<UUID> = []
     private let keyStore: ProviderKeyStore
     /// API keys as last written to the key store; only changed ones are rewritten.
@@ -1159,7 +1162,19 @@ final class AppModel: ObservableObject {
     func handle(_ request: IncomingLinkRequest, autoRun: Bool = true) {
         guard handledShareIDs.insert(request.id).inserted else { return }
         noteExternalEntry()
+        if request.action == .open, !settings.hasCompletedOnboarding {
+            linkBeforeOnboarding = request.url
+        }
         openShared(url: request.url, action: request.action.rawValue, autoRun: autoRun && acceptsSystemWork)
+    }
+
+    /// The walkthrough's last step: opens the link that arrived during it.
+    /// False when there was none.
+    func openLinkReceivedBeforeOnboarding() -> Bool {
+        guard let url = linkBeforeOnboarding else { return false }
+        linkBeforeOnboarding = nil
+        browser.load(url)
+        return true
     }
 
     /// Delivers the newest request the share extension queued in the App Group

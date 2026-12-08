@@ -342,6 +342,21 @@ final class IncomingLinkTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testWebLinkBeforeOnboardingIsKeptForTheWalkthroughsLastStep() throws {
+        let app = makeReadyApp()
+        app.settings.hasCompletedOnboarding = false
+        XCTAssertFalse(app.openLinkReceivedBeforeOnboarding())
+
+        app.handleDeepLink(topicURL)
+        XCTAssertTrue(app.openLinkReceivedBeforeOnboarding())
+        XCTAssertFalse(app.openLinkReceivedBeforeOnboarding(), "The link is opened once.")
+
+        let onboarded = makeReadyApp()
+        onboarded.handleDeepLink(topicURL)
+        XCTAssertFalse(onboarded.openLinkReceivedBeforeOnboarding(), "Nothing is kept once onboarding is done.")
+    }
+
     private let topicURL = URL(string: "https://forum.example.com/t/topic/42")!
 
     @MainActor
