@@ -53,6 +53,12 @@ jobs:
         run: scripts/ci/lint-plists.sh
       - name: Check App Store metadata
         run: scripts/ci/check-appstore-metadata.sh
+      - name: Browser compliance (banned keys, UIWebView, associated domains)
+        # The bad fixture must fail, or the check proves nothing. Add
+        # --require-schemes to the first line when B1 claims http/https.
+        run: |
+          scripts/ci/check-browser-compliance.sh
+          ! scripts/ci/check-browser-compliance.sh --plist scripts/ci/fixtures/bad-browser-Info.plist
       - name: ShellCheck CI scripts
         run: shellcheck scripts/audit-release-binary.sh scripts/ci/*.sh scripts/adblock/*.sh
       - name: Fastfile syntax
