@@ -104,7 +104,8 @@ final class BrowsingPerfUITests: DCUITestCase {
         typing.terminate()
 
         // 3. Link open, tab switch and scroll on local long pages.
-        let app = launch(["-dc-perf-probe", "-dc-open", server.url(1)])
+        // -dc-seed-open-tabs: a sample launch, so no tabs are restored from earlier runs (the cards are t1, t2).
+        let app = launch(["-dc-perf-probe", "-dc-seed-open-tabs", "1", "-dc-open", server.url(1)])
         showBrowser(in: app)
         var n = timeline(app).n
         for page in 2...(runs + 1) {
@@ -131,7 +132,7 @@ final class BrowsingPerfUITests: DCUITestCase {
             n = timeline(app).n
             card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let window = nextWindow(app, after: n, has: "f:tab.switch", timeout: 25)
-            XCTAssertNotNil(window, "No tab.switch window for card \(id)")
+            XCTAssertNotNil(window, "No tab.switch window for card \(id); last perfTimeline: \(any(app, "perfTimeline").label) (was n=\(n))")
             record("tabSwitch.firstFrameMs", ms(window ?? [:], "f:tab.switch"))
             XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 15), "Overview did not close")
         }
