@@ -68,10 +68,10 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(try scalar("SELECT CAST(last_at AS INTEGER) FROM page"), 500)
     }
 
-    func testEmptyBatchWritesNothing() async throws {
+    func testEmptyBatchDoesNotOpenTheFile() async throws {
         let store = HistoryStore(url: fileURL)
         await store.recordBatch([])
-        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM page"), 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
     }
 
     func testHostIsLowercasedWithoutWwwOnPageAndVisit() async throws {
