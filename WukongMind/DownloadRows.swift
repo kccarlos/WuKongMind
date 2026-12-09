@@ -109,9 +109,10 @@ extension ForumBrowserModel {
     }
 
     func deleteDownload(_ record: DownloadRecord) async {
-        let newer = await downloadStore.load().contains { $0.state == .finished && $0.name == record.name && $0.date > record.date }
-        if record.state == .finished, !newer, !activeDownloads.values.contains(where: { $0.record.name == record.name }), DownloadFileName.sanitized(record.name) == record.name {
-            try? FileManager.default.removeItem(at: downloadFolder.appendingPathComponent(record.name))
+        let file = downloadFolder.appendingPathComponent(record.name)
+        let now = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.creationDate] as? Date
+        if let made = record.fileCreated, let now, abs(now.timeIntervalSince(made)) < 1, DownloadFileName.sanitized(record.name) == record.name {
+            try? FileManager.default.removeItem(at: file)
         }
         try? await downloadStore.remove([record.id])
         downloadsRevision += 1

@@ -35,14 +35,10 @@ final class DownloadsUITests: DCUITestCase {
         app.descendants(matching: .any).matching(identifier: "downloadRow")
     }
 
-    /// The large detent: drag the sheet's top edge up.
+    /// The large detent: a tap on the sheet's own grabber, wherever the sheet is.
     private func expandSheet(_ app: XCUIApplication) {
-        // From the sheet's grabber (just above Done), in the middle of the window, so the list does not scroll.
-        let window = app.windows.firstMatch
-        Thread.sleep(forTimeInterval: 3)  // the presentation animation at AX5 outlasts the accessibility tree's updates
         let before = settledTop(app)
-        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.midX, dy: before - 8)).press(
-            forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
+        app.buttons["Sheet Grabber"].tap()
         // Done sits in the nav bar: at the large detent it is well above where it was at the medium one.
         XCTAssertLessThan(settledTop(app), before - 50, "The sheet did not reach the large detent.")
     }

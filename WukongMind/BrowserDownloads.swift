@@ -104,8 +104,9 @@ extension ForumBrowserModel: WKDownloadDelegate {
     func downloadDidFinish(_ download: WKDownload) {
         let key = ObjectIdentifier(download)
         if let path = activeDownloads[key]?.destination?.path,
-           let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int64 {
-            activeDownloads[key]?.record.size = size
+           let attributes = try? FileManager.default.attributesOfItem(atPath: path) {
+            activeDownloads[key]?.record.size = attributes[.size] as? Int64
+            activeDownloads[key]?.record.fileCreated = attributes[.creationDate] as? Date
         }
         end(key, as: .finished)
     }
