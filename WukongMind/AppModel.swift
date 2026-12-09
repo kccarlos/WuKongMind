@@ -464,8 +464,14 @@ final class AppModel: ObservableObject {
         }
         let sessionBox = WeakBox<BrowserAgentSession>()
         let confirmations = AgentConfirmationGate()
-        confirmations.onAsk = { [weak appBox, weak tabBrowser] _ in
-            guard let app = appBox?.value, let tabBrowser, app.browser === tabBrowser, !app.isAIViewShown else { return }
+        confirmations.onAsk = { [weak appBox, weak tabBrowser] item in
+            guard let app = appBox?.value, let tabBrowser, app.browser === tabBrowser else { return }
+            if item.kind != nil {
+                // A Your step: the field must stay usable above the drawer, so it drops to its medium detent.
+                app.stepDownDrawerIfShown()
+                Task { await tabBrowser.agentBridge.revealPrivateField() }
+            }
+            guard !app.isAIViewShown else { return }
             tabBrowser.expandChrome(deferIfTracking: true)
         }
         confirmations.onAnswer = { [weak sessionBox] tool, question, answer in
@@ -2848,7 +2854,7 @@ final class AppModel: ObservableObject {
         #endif
     }
 
-    private func stepDownDrawerIfShown() {
+    func stepDownDrawerIfShown() {
         if router.usesDrawer, router.drawerPhase.isPresented, router.drawerDetent == .large {
             router.drawerDetent = .medium
         }

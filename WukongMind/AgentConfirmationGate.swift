@@ -20,16 +20,29 @@ struct AgentConfirmation: Identifiable, Equatable, Sendable {
 }
 
 extension YourStepKind {
-    /// The kind fallback heading (design-your-step.md, "Wording"). Strings and translations come with the card task.
+    /// The kind fallback heading (design-your-step.md, "Wording"): the card's heading, and the audit line's text.
     var heading: String {
         switch self {
-        case .password: "Enter your password"
-        case .code: "Enter the code"
-        case .payment: "Complete the payment"
-        case .permission: "Grant the permission"
-        case .prompt: "Answer the page's prompt"
-        case .private: "Fill in the private field"
-        case .handover: "Do this step"
+        case .password: String(localized: "Enter your password", comment: "Your step card heading: the person types their own password on the page")
+        case .code: String(localized: "Enter the code", comment: "Your step card heading: the person types a verification code on the page")
+        case .payment: String(localized: "Complete the payment", comment: "Your step card heading: the person pays on the page themselves")
+        case .permission: String(localized: "Grant the permission", comment: "Your step card heading: the person gives consent or a permission on the page")
+        case .prompt: String(localized: "Answer the page's prompt", comment: "Your step card heading: the page asked a question in a prompt dialog")
+        case .private: String(localized: "Fill in the private field", comment: "Your step card heading: a private field, such as a card or ID number, is the person's to fill in")
+        case .handover: String(localized: "Do this step", comment: "Your step card heading when the Agent hands over a step without a more specific kind")
+        }
+    }
+
+    /// The tool row's second line while the step waits ("Handed to you" over this).
+    var shortName: String {
+        switch self {
+        case .password: String(localized: "Password", comment: "Tool row second line under Handed to you: a password step")
+        case .code: String(localized: "Verification code", comment: "Tool row second line under Handed to you: a verification code step")
+        case .payment: String(localized: "Payment", comment: "Tool row second line under Handed to you: a payment step")
+        case .permission: String(localized: "Permission", comment: "Tool row second line under Handed to you: a consent or permission step")
+        case .prompt: String(localized: "Page prompt", comment: "Tool row second line under Handed to you: a question the page asked in a prompt dialog")
+        case .private: String(localized: "Private field", comment: "Tool row second line under Handed to you: a private field the person fills in")
+        case .handover: String(localized: "Your step", comment: "Tool row second line under Handed to you: a step the Agent handed over")
         }
     }
 }
@@ -102,7 +115,7 @@ final class AgentConfirmationGate {
     }
 }
 
-/// The confirmation card: the ScriptCard's shell with plain text and two Buttons.
+/// The confirmation card: the ScriptCard's shell with plain text and two Buttons. A Your step has its own card.
 struct AgentConfirmationCard: View {
     let confirmation: AgentConfirmation
     let gate: AgentConfirmationGate
@@ -122,30 +135,20 @@ struct AgentConfirmationCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: DCTheme.spacingS) {
-                if confirmation.kind != nil {
-                    Button {
-                        gate.resolve(confirmation.id, allow: true)
-                    } label: {
-                        Text("Continue", comment: "Your step card button: the person did the step, the Agent resumes")
-                    }
-                    .buttonStyle(DCButtonStyle(role: .primary))
-                    .accessibilityIdentifier("agentYourStepContinue")
-                } else {
-                    Button {
-                        gate.resolve(confirmation.id, allow: true)
-                    } label: {
-                        Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
-                    }
-                    .buttonStyle(DCButtonStyle(role: .primary))
-                    .accessibilityIdentifier("agentConfirmAllow")
-                    Button {
-                        gate.resolve(confirmation.id, allow: false)
-                    } label: {
-                        Text("Don't allow", comment: "Confirmation card button that stops the Agent from going ahead")
-                    }
-                    .buttonStyle(DCButtonStyle(role: .secondary))
-                    .accessibilityIdentifier("agentConfirmDeny")
+                Button {
+                    gate.resolve(confirmation.id, allow: true)
+                } label: {
+                    Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
                 }
+                .buttonStyle(DCButtonStyle(role: .primary))
+                .accessibilityIdentifier("agentConfirmAllow")
+                Button {
+                    gate.resolve(confirmation.id, allow: false)
+                } label: {
+                    Text("Don't allow", comment: "Confirmation card button that stops the Agent from going ahead")
+                }
+                .buttonStyle(DCButtonStyle(role: .secondary))
+                .accessibilityIdentifier("agentConfirmDeny")
             }
         }
         .padding(DCTheme.spacingM)
@@ -160,6 +163,62 @@ struct AgentConfirmationCard: View {
         .onAppear {
             // The run is paused: tell VoiceOver users why.
             AccessibilityNotification.Announcement(confirmation.question).post()
+        }
+    }
+}
+
+/// The Your step card (design-your-step.md, "The screen"; board YourStep.dc.html): a kicker, the heading naming the
+/// step, one line of help and one button. No Don't allow and no grant: not doing it is Stop, the composer's ring.
+/// The person types in the page's own field, never here.
+struct AgentYourStepCard: View {
+    let confirmation: AgentConfirmation
+    let gate: AgentConfirmationGate
+    @ScaledMetric(relativeTo: .caption) private var glyphSize: CGFloat = 14
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DCTheme.spacingS) {
+            Label {
+                Text("Your step", comment: "Your step card kicker above the heading")
+            } icon: {
+                Image(systemName: "hand.raised")
+                    .font(.system(size: glyphSize, weight: .semibold))
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DCTheme.goldInk)
+            .accessibilityHidden(true)
+            Text(confirmation.question)
+                .font(.headline)
+                .foregroundStyle(DCTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Do it on the page, then press Continue. The Agent won't see what you type.", comment: "Your step card help line: the person does the step in the page's own field")
+                .font(.footnote)
+                .foregroundStyle(DCTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                gate.resolve(confirmation.id, allow: true)
+            } label: {
+                Text("Continue", comment: "Your step card button: the person did the step, the Agent resumes")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(DCButtonStyle(role: .primary, fullWidth: true))
+            .accessibilityHint(Text("Resumes the Agent", comment: "VoiceOver hint for the Your step Continue button"))
+            .accessibilityIdentifier("agentYourStepContinue")
+        }
+        .padding(DCTheme.spacingM)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DCTheme.surface, in: RoundedRectangle(cornerRadius: DCTheme.radiusLg, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: DCTheme.radiusLg, style: .continuous)
+                .strokeBorder(DCTheme.hairline, lineWidth: DCTheme.hairlineWidth)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Your step: \(confirmation.question)", comment: "VoiceOver label of the Your step card; the argument is the step's heading"))
+        .accessibilityIdentifier("agentYourStepCard")
+        .onAppear {
+            // The run is paused: say why, without moving focus (the person is about to explore the page).
+            AccessibilityNotification.Announcement(
+                String(localized: "Your step. \(confirmation.question). Press Continue when you are done.", comment: "VoiceOver announcement when a Your step card appears; the argument is the step's heading")
+            ).post()
         }
     }
 }

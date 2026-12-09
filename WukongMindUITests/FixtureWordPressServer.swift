@@ -178,6 +178,8 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return chat(request)
         case (_, "/hello-world/"), (_, "/"):
             return (200, "text/html; charset=utf-8", [:], Data(page.utf8))
+        case (_, "/checkout/"):
+            return (200, "text/html; charset=utf-8", [:], Data(checkoutPage.utf8))
         case (_, "/wp-json/"), (_, "/wp-json"):
             return json([
                 "name": "Fixture Blog",
@@ -198,6 +200,19 @@ final class FixtureWordPressServer: @unchecked Sendable {
         default:
             return json(["code": "rest_no_route"], status: 404)
         }
+    }
+
+    /// A checkout page: the Agent's `run_js` on it is a Your step, and its card field is where the person types.
+    private var checkoutPage: String {
+        """
+        <!doctype html><html><head><meta charset="utf-8"><title>Checkout - Fixture Shop</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body style="font: 17px -apple-system; padding: 16px">
+        <h1>Payment</h1>
+        <p><label for="cc">Card number</label><br>
+        <input id="cc" type="text" autocomplete="cc-number" aria-label="Card number" style="width: 90%; font-size: 17px; height: 36px"></p>
+        </body></html>
+        """
     }
 
     private var page: String {
