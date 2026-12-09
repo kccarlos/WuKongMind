@@ -2983,7 +2983,8 @@ final class AppModel: ObservableObject {
         if let last = lastHistoryRetentionPass, now.timeIntervalSince(last) < 86_400 { return }
         lastHistoryRetentionPass = now
         guard let cutoff = HistoryRetention.current().cutoff(now: now) else { return }
-        Task { [self] in
+        // Background work: on a phone with few cores it must not compete with the main thread.
+        Task(priority: .utility) { [self] in
             if let plan = await historyClearPlan(from: .distantPast, to: cutoff) { await clearHistory(plan, pruning: true) }
         }
     }
