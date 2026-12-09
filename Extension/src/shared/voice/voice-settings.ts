@@ -18,13 +18,10 @@ export const VOICE_USAGE_STORAGE_KEY = 'wk_local_voice_usage';
 export const DEFAULT_VOICE_IDLE_TIMEOUT_SECONDS = 20;
 export const MIN_VOICE_IDLE_TIMEOUT_SECONDS = 15;
 export const MAX_VOICE_IDLE_TIMEOUT_SECONDS = 600;
-export const VOICE_IDLE_TIMEOUT_CHOICES = Object.freeze([20, 30, 60, 120, 300] as const);
 
 export const DEFAULT_VOICE_SESSION_LIMIT_MINUTES = 15;
-export const VOICE_SESSION_LIMIT_CHOICES = Object.freeze([5, 10, 15, 30, 60, 0] as const);
 
 export const DEFAULT_VOICE_DAILY_LIMIT_MINUTES = 30;
-export const VOICE_DAILY_LIMIT_CHOICES = Object.freeze([15, 30, 60, 120, 0] as const);
 
 export const VOICE_USAGE_KEPT_DAYS = 60;
 export const VOICE_RESUMPTION_WINDOW_MS = 5 * 60 * 1_000;
