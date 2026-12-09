@@ -255,6 +255,25 @@ final class HistoryIndexTests: XCTestCase {
         XCTAssertEqual(before.count, 5_000)
     }
 
+    /// The cost the design budgets (section 9: a diff of about 190 rows under 15 ms, off the main thread). The bound is
+    /// loose for a busy simulator; the real numbers are in the test log.
+    func testDiffOfAFullIndexCost() async throws {
+        let body = String(repeating: "A long summary sentence. ", count: 200)
+        var sessions = (0..<40).map { session($0 + 1, summary: body, at: Double($0)) }
+        let runs = (0..<50).map { _ in run(answer: body) }
+        let records = (0..<100).map { record(.failed, error: "boom", at: Double($0)) }
+        let store = HistoryStore(url: fileURL)
+        let clock = ContinuousClock()
+        let build = clock.measure { _ = items(sessions, runs, records) }
+        let first = await clock.measure { await store.apply(items(sessions, runs, records)) }
+        let unchanged = await clock.measure { await store.apply(items(sessions, runs, records)) }
+        sessions[3].summary = "one change"
+        let oneChange = await clock.measure { await store.apply(items(sessions, runs, records)) }
+        print("HistoryIndex 190 rows: project \(build), first write \(first), unchanged diff \(unchanged), one change \(oneChange)")
+        XCTAssertLessThan(unchanged, .milliseconds(250))
+        XCTAssertLessThan(oneChange, .milliseconds(250))
+    }
+
     // MARK: AppModel.save() drives the index
 
     func testSaveKeepsTheIndexEqualToTheAppsRecords() async throws {
