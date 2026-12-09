@@ -2936,13 +2936,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Settings › Keep history, after the person confirmed: stores the choice and deletes what `plan` counted.
-    func setHistoryRetention(_ retention: HistoryRetention, deleting plan: HistoryClearPlan?) async {
-        UserDefaults.standard.set(retention.rawValue, forKey: HistoryRetention.defaultsKey)
-        lastHistoryRetentionPass = Date()
-        if let plan { await clearHistory(plan, pruning: true) }
-    }
-
     /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
     /// queued or running work.
     private func protectedItemKeys() -> Set<String> {

@@ -18,8 +18,6 @@ struct SettingsDataPage: View {
 
     var body: some View {
         Form {
-            KeepHistorySection(app: app)
-
             AIDataFlowSection(app: app, allowing: $allowingConsentProvider)
 
             Section {
