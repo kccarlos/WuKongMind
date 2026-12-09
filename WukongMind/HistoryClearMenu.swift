@@ -109,7 +109,7 @@ struct HistoryClearMenu: ViewModifier {
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(minWidth: 280)
+        .frame(minWidth: 280, idealWidth: 340, maxWidth: 380)
         .fixedSize(horizontal: false, vertical: true)
         .presentationCompactAdaptation(.popover)
     }
