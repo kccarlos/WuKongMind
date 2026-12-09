@@ -38,7 +38,7 @@ Why a menu row for the PDF and none for Print. The share sheet is where people l
 
 ### Print
 
-- The share sheet's own Print action runs the print flow with the item source's `viewPrintFormatter()`; the app creates no `UIPrintInteractionController`. The job name is the system's (the page title).
+- The share sheet's own Print action runs the print flow with the item source's `viewPrintFormatter()`; the app creates no `UIPrintInteractionController`. The job name and output type are the system's defaults; the app sets no `UIPrintInfo` (the board captions for frames 4 and 5 that mention `jobName` and `outputType .general` describe the earlier `PagePrint.swift` design and are stale).
 - On iPad the share sheet is a `.sheet` and the print dialog is the system's form sheet from `present(animated:)`; there is nothing to anchor.
 - The system owns everything after that: printer picker, copies, page range, preview, "Save as PDF" via the share button. The app adds no screen.
 - Pagination, headers and background follow WebKit's print formatter (it uses the page's `@media print` rules). A page that hides content in print CSS prints that way; the doc does not promise "what is on screen".
@@ -63,7 +63,7 @@ There is no new screen of our own. The additions are the system's Print action i
 | Save as PDF, under about a second | Nothing between the tap and the share sheet |
 | Save as PDF, slower than 1 second | A small non-blocking pill over the page, **Making PDF…**, with a spinner; it leaves when the share sheet appears. The pill has a visible **Cancel** button (an `xmark` icon button, string key `Cancel`); tapping it cancels (the task is cancelled, nothing is shared). VoiceOver reads the pill once |
 | Save as PDF fails (WebKit returns an error, the file cannot be written) | System alert, title **Couldn’t make a PDF**, message **This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF.**, button **OK** |
-| Page is itself a PDF (WKWebView's PDF viewer) | Print and Save as PDF both stay. P1 and P2 each test it on a fixture PDF page (open question 4) |
+| Page is itself a PDF (WKWebView's PDF viewer) | Print and Save as PDF both stay. P1 and P2 each test it on a fixture PDF page: P1's UI test shows the print dialog opens; whether the preview is blank is not checked by a test and is a manual check on the simulator and the iPhone 13 (open question 4) |
 | Share sheet after Save as PDF | The system's, with the PDF file as the item and `.print` excluded: Save to Files, AirDrop, Mail, Messages, Books, Copy |
 
 Print is the system's own action, so it has no string of ours. Exact English strings, with curly apostrophes (zh-Hans and zh-Hant follow in the build, with translator comments, in `Localizable.xcstrings`):
@@ -91,7 +91,7 @@ Identifiers for UI tests: `forumMenuSavePDF`, `pdfProgressPill`, `pdfProgressCan
 
 | Where | Cost | Gate |
 |---|---|---|
-| Launch, page load, navigation, scrolling, typing | **None.** One `Button` row is built when the menu opens, as Share is, and the print item is one small object made when the share sheet opens (the formatter is made only when Print is chosen); no observer, no delegate, no script, no `WKWebView` configuration change, nothing stored | Cold launch, scroll and typing numbers from `scripts/ios-perf.sh` before and after (P1 and P2 each), compared with `docs/wukongmind/bench/baseline-ios-perf-sim.json` and the phone baseline (`baseline-ios-perf-iphone13.json`, phone only via `scripts/device-check.sh`): within noise. A change that moves them is a bug in this design |
+| Launch, page load, navigation, scrolling, typing | **None.** One `Button` row is built when the menu opens, as Share is, and the print item is one small object made when the share sheet opens (the print formatter is a lightweight object made by WebKit when the sheet opens for the placeholder, and again when Print is chosen); no observer, no delegate, no script, no `WKWebView` configuration change, nothing stored | Cold launch, scroll and typing numbers from `scripts/ios-perf.sh` before and after (P1 and P2 each), compared with `docs/wukongmind/bench/baseline-ios-perf-sim.json` and the phone baseline (`baseline-ios-perf-iphone13.json`, phone only via `scripts/device-check.sh`): within noise. A change that moves them is a bug in this design |
 | Menu opens | One more row | Menu opens in the same time as before |
 | Print tap | WebKit builds the formatter and iOS builds the preview off our code | Not on any path a person has not asked for |
 | Save as PDF tap | One `pdf(configuration:)` (WebKit renders off the main thread), one file write, one share sheet | **Measured in P2** on three fixtures: a short page, a 5,000-line forum thread and a very tall page (about 50,000 pt). Record time to share sheet and peak memory. Rule: if the tall page takes over 3 s or peaks over 150 MB above idle, P2 stops and asks (open question 3) instead of shipping a cap nobody chose |
@@ -127,7 +127,7 @@ Total about 200 production lines in three builds, none over 300.
 1. **Answered by the design review:** Print is a share item, Save as PDF is the one menu row. Print alone would hide the PDF behind the print preview's share button; Save as PDF is a handful of lines more.
 2. **Answered by the design review:** no ⌘P.
 3. **Very tall pages (infinite scroll) in Save as PDF.** One tall page can be huge. Recommended: measure first (section 6) and cap only if the numbers fail, with the owner choosing the cap and wording; no silent truncation. A page that becomes too big for WebKit to render fails into the alert state above rather than producing a partial file.
-4. **A page that is itself a PDF. Answered by the design review:** keep the work in the web view, no URL request. Print uses the web view's formatter, and Save as PDF renders the web view; no request is made for the original file. P1's fixture PDF page tests that Print opens the dialog.
+4. **A page that is itself a PDF. Answered by the design review:** keep the work in the web view, no URL request. Print uses the web view's formatter, and Save as PDF renders the web view; no request is made for the original file. P1's fixture PDF page test proves the print dialog opens; a blank preview would be seen only by eye (manual check, not yet done).
 5. **Where does Print sit for Reader or the Agent drawer?** Recommended: nowhere in v1. The Agent conversation has its own Share (`AgentPanel.swift:698`).
 6. **Print the page as seen (print CSS ignored) as an option?** Recommended: no. System behaviour, one fewer choice; people who want the screen layout use Save as PDF.
 

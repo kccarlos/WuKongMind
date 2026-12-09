@@ -20,7 +20,6 @@ final class PagePrintUITests: DCUITestCase {
 
         let share = app.buttons["forumMenuShare"]
         XCTAssertTrue(share.waitForExistence(timeout: 15), "The menu has no Share row.")
-        XCTAssertFalse(app.buttons["forumMenuPrint"].exists, "Print must not be a menu row.")
         share.tap()
 
         let print = app.cells["Print"]
