@@ -47,12 +47,11 @@ struct HistoryClearMenu: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear") { openMenu() }
                         .accessibilityIdentifier("historyClear")
-                        .popover(isPresented: $showsMenu) { menu }
+                        .popover(isPresented: $showsMenu) {
+                            // The alert waits for the menu to be gone.
+                            menu.onDisappear { if let choice = chosen { confirming = choice; chosen = nil } }
+                        }
                 }
-            }
-            .onChange(of: showsMenu) { _, shown in
-                // The alert waits for the menu to be gone.
-                if !shown, let choice = chosen { confirming = choice; chosen = nil }
             }
             .alert(alertTitle(confirming), isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { choice in
                 Button(deleteLabel(choice), role: .destructive) { clear(choice) }
