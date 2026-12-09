@@ -119,7 +119,7 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         let history = app.buttons["History"]
         XCTAssertTrue(history.waitForExistence(timeout: 10))
         history.tap()
-        XCTAssertTrue(app.buttons["historySegment-all"].waitForExistence(timeout: 10))
+        XCTAssertTrue(any(app, "historyView").waitForExistence(timeout: 10))
         app.buttons["backToTopic"].tap()
         XCTAssertTrue(any(app, "agentPromptInput").waitForExistence(timeout: 10))
     }
@@ -163,20 +163,17 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
             format: "identifier == 'openHistoryMenu' OR (label == 'History' AND identifier != 'agentHistoryMenu')"
         )).firstMatch.tap()
 
-        // Manage lists the watched topic, grouped by forum.
-        XCTAssertTrue(app.staticTexts["In progress"].waitForExistence(timeout: 10))
+        // History groups by day and lists the followed topic one step down, under Following.
+        XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10), "The list has no Today header.")
+        let following = app.buttons["historyFollowing"]
+        XCTAssertTrue(reveal(following, in: app), "History has no Following row.")
+        following.tap()
         let watchedRow = any(app, "watchedTopicRow-999999")
-        XCTAssertTrue(reveal(watchedRow, in: app), "The watched topic is not listed in Manage.")
+        XCTAssertTrue(watchedRow.waitForExistence(timeout: 5), "The watched topic is not listed under Following.")
         XCTAssertTrue(app.buttons["checkWatchedTopics"].exists)
-        // The Watched filter shows only watched topics; unwatch from the row.
-        let watchedChip = app.buttons["historySegment-watching"]
-        // The chips scroll sideways; the Watched chip may start off screen.
-        for _ in 0..<3 where !watchedChip.isHittable { app.buttons["historySegment-all"].swipeLeft() }
-        XCTAssertTrue(waitForHittable(watchedChip))
-        watchedChip.tap()
-        XCTAssertTrue(watchedRow.waitForExistence(timeout: 5))
-        let unwatch = app.buttons["Unwatch"].firstMatch
-        XCTAssertTrue(reveal(unwatch, in: app))
+        watchedRow.swipeRight()
+        let unwatch = app.buttons["Unwatch topic"].firstMatch
+        XCTAssertTrue(unwatch.waitForExistence(timeout: 2))
         unwatch.tap()
         XCTAssertTrue(waitForGone(watchedRow, timeout: 5))
         for _ in 0..<8 where !app.buttons["backToTopic"].isHittable { app.swipeDown() }
@@ -309,44 +306,41 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
             XCTAssertTrue(openHistory.waitForExistence(timeout: 10))
             openHistory.tap()
         }
-        XCTAssertTrue(app.staticTexts["In progress"].waitForExistence(timeout: 10))
-        XCTAssertTrue(reveal(app.staticTexts["Recent activity"], in: app))
+        XCTAssertTrue(any(app, "historyView").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10), "The list has no Today header.")
 
-        let recentRow = app.staticTexts["Swipe test recent activity"]
-        XCTAssertTrue(reveal(recentRow, in: app))
-        recentRow.swipeRight()
-        let deleteRecent = app.buttons["Delete recent activity"]
-        if deleteRecent.waitForExistence(timeout: 2) {
-            deleteRecent.tap()
-        }
-        XCTAssertTrue(waitForGone(recentRow, timeout: 5))
+        // The failed record is what finished work looks like in History; swipe from the left deletes it.
+        let failedRow = any(app, "activityRow")
+        XCTAssertTrue(reveal(failedRow, in: app))
+        failedRow.swipeRight()
+        let deleteFailed = app.buttons["Delete"]
+        XCTAssertTrue(deleteFailed.waitForExistence(timeout: 2))
+        deleteFailed.tap()
+        XCTAssertTrue(waitForGone(failedRow, timeout: 5))
 
-        // Saved summaries sit above Recent activity; the list recycles
-        // rows scrolled off, so scroll back up to them.
-        let deleteSummaryRow = app.staticTexts["Swipe test delete summary"]
-        let list = app.collectionViews["historyView"]
-        for _ in 0..<6 where !(deleteSummaryRow.exists && deleteSummaryRow.isHittable) { list.swipeDown() }
+        // A summary asks first.
+        let deleteSummaryRow = any(app, "savedSummaryRow-999997")
         XCTAssertTrue(reveal(deleteSummaryRow, in: app))
         deleteSummaryRow.swipeRight()
-        let deleteSummary = app.buttons["Delete saved summary"]
-        if deleteSummary.waitForExistence(timeout: 2) {
-            deleteSummary.tap()
-        }
+        let deleteSummary = app.buttons["Delete"]
+        XCTAssertTrue(deleteSummary.waitForExistence(timeout: 2))
+        deleteSummary.tap()
+        let confirm = app.buttons["Delete summary and chat"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
         XCTAssertTrue(waitForGone(deleteSummaryRow, timeout: 5))
 
-        let keepSummaryRow = app.staticTexts["Swipe test keep summary"]
-        // It may sit above the list's top edge (under the header) by now.
-        for _ in 0..<6 where !(keepSummaryRow.exists && keepSummaryRow.isHittable) { list.swipeDown() }
+        // Swipe from the right toggles Keep.
+        let keepSummaryRow = any(app, "savedSummaryRow-999998")
         XCTAssertTrue(reveal(keepSummaryRow, in: app))
         keepSummaryRow.swipeLeft()
-        let keepSummary = app.buttons["Keep saved summary"]
-        if keepSummary.waitForExistence(timeout: 2) {
-            keepSummary.tap()
-        }
+        let keepSummary = app.buttons["Keep"]
+        XCTAssertTrue(keepSummary.waitForExistence(timeout: 2))
+        keepSummary.tap()
         XCTAssertTrue(keepSummaryRow.waitForExistence(timeout: 5))
 
-        keepSummaryRow.swipeRight()
-        let unkeepSummary = app.buttons["Unkeep saved summary"]
+        keepSummaryRow.swipeLeft()
+        let unkeepSummary = app.buttons["Unkeep"]
         XCTAssertTrue(unkeepSummary.waitForExistence(timeout: 2))
         unkeepSummary.tap()
         XCTAssertTrue(keepSummaryRow.waitForExistence(timeout: 5))

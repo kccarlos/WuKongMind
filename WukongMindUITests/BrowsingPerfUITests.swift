@@ -195,6 +195,34 @@ final class BrowsingPerfUITests: DCUITestCase {
         attachText(json, named: "browsing-perf.json")
     }
 
+    /// History open (design-history-page.md section 9) at 100,000 page visits: what the list adds, from its task starting
+    /// to the first frame after the first 50 rows are published, must stay under 100 ms. The touch-down total (it includes
+    /// the sheet presenting) is printed; the iPhone number for the whole span comes from device-check.sh.
+    func testHistoryOpenFirstRows100k() throws {
+        try skipUnlessPhone("History open perf targets the iPhone.")
+        let historyFile = FileManager.default.temporaryDirectory.appendingPathComponent("perf-history-open-\(UUID().uuidString).sqlite")
+        try HistorySeedGenerator.build(at: historyFile, seed: 42, pages: 100_000)
+        defer { try? FileManager.default.removeItem(at: historyFile) }
+        var samples: [Double] = []
+        for _ in 0..<runs {
+            let app = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums", "-dc-history-file", historyFile.path])
+            let history = app.buttons["homeHistory"]
+            XCTAssertTrue(waitForHittable(history, timeout: 20), "Home has no History button.")
+            let n = timeline(app).n
+            history.tap()
+            let window = requireWindow(app, after: n, has: "f:history.rows")
+            // From the list's task starting (the mark's own time) to the first frame with the first 50 rows: what the
+            // list adds to the sheet's presentation, which the touch-down total below includes.
+            samples.append(ms(window, "f:history.rows") - ms(window, "m:history.start"))
+            print("HISTORY-OPEN-M | \(window.filter { $0.key.hasPrefix("m:history") })")
+            print("HISTORY-OPEN-TOUCH | touchToFirstRowsMs=\(ms(window, "f:history.rows")) listStartMs=\(ms(window, "m:history.start"))")
+            app.terminate()
+        }
+        let median = samples.sorted()[samples.count / 2]
+        print("HISTORY-OPEN-PERF | firstRowsMs=\(samples.map { String(format: "%.0f", $0) }.joined(separator: ",")) median=\(String(format: "%.0f", median))")
+        XCTAssertLessThan(median, 100, "History took \(median) ms from opening to its first rows at 100,000 visits.")
+    }
+
     private func perfJSON(started: Date) throws -> String {
         let specs: [(name: String, kind: String, description: String, ratio: Double, abs: Double)] = [
             ("launch.coldStartMs", "ms", "Cold launch to the address bar hittable", 1, 500),
