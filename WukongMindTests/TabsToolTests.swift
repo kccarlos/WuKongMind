@@ -485,6 +485,8 @@ final class TabsToolTests: XCTestCase {
 
     func testRecordedOpenAtThirtyTabsReturnsLimitErrorAndAgentExplains() async throws {
         let tab1 = app.tabs.currentTab
+        // On the guide's site, the open of /bikes stays on the page's site and needs no cross-site answer.
+        _ = try await tab1.browser.agentBridge.load(server.url("/guide"), wait: true, timeout: 10)
         while app.tabs.tabs.count < BrowserTabs.maxTabs {
             XCTAssertNotNil(app.tabs.openTab(inFront: false))
         }
@@ -662,6 +664,9 @@ final class TabsToolTests: XCTestCase {
         let tab1 = app.tabs.currentTab
         _ = try await tab1.browser.agentLoad(server.url("/guide"), wait: true, timeout: 10)
         let bikesURL = server.url("/bikes")
+        // A script that opens a window asks the person first (cross-site ask); this test answers Once.
+        let gate = tab1.confirmations
+        gate.onAsk = { [weak gate] item in gate?.resolve(item.id, answer: .once) }
 
         let client = RecordedModelClient([
             .success(AgentModelTurnResponse(
