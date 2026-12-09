@@ -1079,7 +1079,7 @@ private struct LinkSettingsSections: View {
                         Button("Reset") {
                             app.settings.resetSiteSettings(forHost: row.host)
                         }
-                        .tint(Color(light: 0xB3321F, dark: 0xB3321F)) // white label: the light cinnabar passes in both appearances
+                        .tint(Color(hex: 0xB3321F)) // white label: the light cinnabar passes in both appearances
                     }
                 }
             } header: {
