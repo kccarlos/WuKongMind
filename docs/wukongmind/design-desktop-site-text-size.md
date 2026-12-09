@@ -199,6 +199,8 @@ Total about 390 lines in four builds; the largest is about 110. Order: DS1, DS2,
 
 ## Not checked
 
+- Desktop mode and layout width (measured in DS3, iOS 27.2 simulator, iPhone): a page's `innerWidth` is the same in mobile and desktop mode (402 with `width=device-width`, 980 without a viewport meta), so the DS3 test proves the mode through `navigator.platform` (it changes) and the User-Agent header, not the width.
+
 - Real device (iPhone 13): not touched; the screenshots are simulator evidence from the G1 run.
 - Dark and iPad captures of the built submenu: the boards draw them; DS3 captures all four.
 - The exact moment `customUserAgent` takes effect inside `decidePolicyFor` (section 5, the first DS2 test) and whether `AppSettings` syncs (question 4): both are answered in the build, not guessed here.
