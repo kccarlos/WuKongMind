@@ -4,10 +4,19 @@ import UniformTypeIdentifiers
 
 // MARK: - State & Pure Metrics
 
+/// The one toast slot (a closed tab's Undo, a saved bookmark): a message and an optional action. The newest toast wins.
 struct TabClosedToastState: Identifiable, Equatable {
+    struct Action {
+        let title: String
+        let run: @MainActor () -> Void
+    }
+
     let id = UUID()
     let message: String
-    let hadConversation: Bool
+    var hadConversation = false
+    var action: Action?
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
 
 enum TabOverviewTransitionMetrics {
@@ -480,13 +489,7 @@ struct TabOverviewView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = app.tabClosedToast {
-                TabClosedUndoToast(
-                    message: toast.message,
-                    onUndo: {
-                        DCHaptics.tap()
-                        _ = app.undoCloseTab()
-                    }
-                )
+                TabClosedUndoToast(message: toast.message, action: toast.action)
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
@@ -506,13 +509,7 @@ struct TabOverviewView: View {
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
                 if let toast = app.tabClosedToast {
-                    TabClosedUndoToast(
-                        message: toast.message,
-                        onUndo: {
-                            DCHaptics.tap()
-                            _ = app.undoCloseTab()
-                        }
-                    )
+                    TabClosedUndoToast(message: toast.message, action: toast.action)
                     .padding(.horizontal, 16)
                     .transition(DCMotion.slide(.bottom, reduceMotion: reduceMotion))
                 } else if !tabs.canOpenTab {
@@ -1244,9 +1241,9 @@ private struct TabMiniWebPlaceholder: View {
 
 struct TabClosedUndoToast: View {
     let message: String
-    let onUndo: () -> Void
+    let action: TabClosedToastState.Action?
 
-    private static let undoGold = Color(light: 0xE8BD55, dark: 0x8A6200)
+    static let undoGold = Color(light: 0xE8BD55, dark: 0x8A6200)
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1257,19 +1254,24 @@ struct TabClosedUndoToast: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("tabClosedToast")
 
-            Button(action: onUndo) {
-                Text("Undo", comment: "Undo button on the toast shown after closing a browser tab")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(Self.undoGold)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: DCTheme.controlHeight)
-                    .contentShape(Rectangle())
+            if let action {
+                Button {
+                    DCHaptics.tap()
+                    action.run()
+                } label: {
+                    Text(verbatim: action.title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Self.undoGold)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: DCTheme.controlHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("tabClosedUndoButton")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("tabClosedUndoButton")
         }
         .padding(.leading, 16)
-        .padding(.trailing, 6)
+        .padding(.trailing, action == nil ? 16 : 6)
         .padding(.vertical, 4)
         .frame(minHeight: 52)
         .background(

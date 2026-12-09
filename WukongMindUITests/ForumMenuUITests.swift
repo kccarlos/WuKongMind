@@ -22,4 +22,26 @@ final class ForumMenuUITests: DCUITestCase {
         XCTAssertFalse(site.label.contains("Not signed in"), "Row: \(site.debugDescription) Menu: \(menu.suffix(2500))")
         XCTAssertFalse(app.buttons["forumMenuAccount"].exists, "A forum row appeared on an ordinary page.")
     }
+
+    func testAddBookmarkShowsTheToastAndASecondTapSaysAlreadySaved() throws {
+        let server = FixtureSpaForumServer()
+        try server.start()
+        defer { server.stop() }
+        let file = NSTemporaryDirectory() + "bookmarks-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.plainURL, "-dc-bookmarks-file", file])
+        openForumMenu(in: app)
+        let add = app.buttons["forumMenuAddBookmark"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15), "The menu has no Add Bookmark row.")
+        add.tap()
+        let toast = app.staticTexts["tabClosedToast"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5))
+        XCTAssertEqual(toast.label, "Bookmark added.")
+        XCTAssertFalse(app.buttons["tabClosedUndoButton"].exists, "A bookmark toast has no Undo.")
+
+        openForumMenu(in: app)
+        XCTAssertTrue(app.buttons["forumMenuAddBookmark"].waitForExistence(timeout: 5))
+        app.buttons["forumMenuAddBookmark"].tap()
+        XCTAssertTrue(app.staticTexts["Already in Bookmarks."].waitForExistence(timeout: 5))
+    }
 }
