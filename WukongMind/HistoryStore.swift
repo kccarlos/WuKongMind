@@ -60,12 +60,15 @@ enum HistoryHost {
 /// and the store starts empty; any other failure drops the work and the app carries on.
 actor HistoryStore: HistorySuggesting {
     private let url: URL
+    /// Where evicted items live (HistoryArchive.swift); nil for a store without one (page visits only).
+    private let archive: HistoryArchive?
     private var db: OpaquePointer?
     private var unavailable = false
     private static let log = Logger(subsystem: AppIdentity.identifierPrefix, category: "history")
 
-    init(url: URL) {
+    init(url: URL, archive: HistoryArchive? = nil) {
         self.url = url
+        self.archive = archive
     }
 
     deinit {
@@ -130,6 +133,15 @@ actor HistoryStore: HistorySuggesting {
             }
             let changed = live.filter { stored.removeValue(forKey: $0.key) != $0 }
             guard !changed.isEmpty || !stored.isEmpty else { return }
+            // A live record of an archived key wins: the file goes and the row follows it below.
+            if let archive {
+                let archived = try Statement(db, "SELECT archived FROM item WHERE key = ?")
+                for item in changed {
+                    archived.bind(1, item.key)
+                    if try archived.step() == SQLITE_ROW, sqlite3_column_int64(archived.handle, 0) != 0 { archive.delete(key: item.key) }
+                    try archived.reset()
+                }
+            }
             try transaction(db) {
                 try upsert(db, changed, archived: false)
                 let delete = try Statement(db, "DELETE FROM item WHERE key = ? AND archived = 0")
@@ -196,6 +208,11 @@ actor HistoryStore: HistorySuggesting {
                     try delete.reset()
                 }
                 if prefix.isEmpty {
+                    if let archive {
+                        let files = try Statement(db, "SELECT key FROM item WHERE host = ? AND archived = 1")
+                        files.bind(1, host)
+                        while try files.step() == SQLITE_ROW { archive.delete(key: files.text(0)) }
+                    }
                     let items = try Statement(db, "DELETE FROM item WHERE host = ?")
                     items.bind(1, host)
                     _ = try items.step()
@@ -213,6 +230,7 @@ actor HistoryStore: HistorySuggesting {
             try transaction(db) { try exec(db, "DELETE FROM visit; DELETE FROM page; DELETE FROM item") }
             try exec(db, "VACUUM")
             try exec(db, "PRAGMA wal_checkpoint(TRUNCATE)")
+            archive?.deleteAll()
         } catch {
             handle(error)
         }
@@ -601,11 +619,19 @@ actor HistoryStore: HistorySuggesting {
                     throw error
                 }
             }
+            if current == 0 { try restoreArchivedRows(db) }
             return db
         } catch {
             sqlite3_close_v2(db)
             throw error
         }
+    }
+
+    /// A new file (first use, or after a damaged one moved aside) gets its archived rows back from the archive
+    /// folder; each file carries its row. Live records come back with the first `apply`.
+    private func restoreArchivedRows(_ db: OpaquePointer) throws {
+        guard let entries = archive?.entries(), !entries.isEmpty else { return }
+        try transaction(db) { try upsert(db, entries.map(\.item), archived: true) }
     }
 
     /// A damaged file costs the history it held: close, move it aside and let the next use start empty.
