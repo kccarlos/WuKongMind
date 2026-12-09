@@ -357,9 +357,9 @@ final class IPadLayoutUITests: DCUITestCase {
         app.typeKey(".", modifierFlags: .command)
         XCTAssertTrue(waitForGone(any(app, "settingsRoot"), timeout: 5))
         app.typeKey("y", modifierFlags: [.command, .shift])
-        XCTAssertTrue(app.buttons["historySegment-all"].waitForExistence(timeout: 5), "⇧⌘Y should open History on Home.")
+        XCTAssertTrue(any(app, "historyView").waitForExistence(timeout: 5), "⇧⌘Y should open History on Home.")
         app.typeKey(".", modifierFlags: .command)
-        XCTAssertTrue(waitForGone(app.buttons["historySegment-all"], timeout: 5))
+        XCTAssertTrue(waitForGone(any(app, "historyView"), timeout: 5))
         app.typeKey("[", modifierFlags: .command)
         XCTAssertTrue(waitForGone(any(app, "home"), timeout: 5), "⌘[ should go back to the page.")
     }
