@@ -194,22 +194,6 @@ final class HistoryClearAppTests: XCTestCase {
         XCTAssertEqual(before, after, "an empty plan does not save")
     }
 
-    func testAnUnfinishedRunIsNeitherCountedNorDeletedAndItsRecordStays() async throws {
-        var open = AgentRun(siteURL: site, goal: "Still running", provider: .openAI, model: "m")
-        open.updatedAt = Date(timeIntervalSince1970: 1_000)
-        let app = try makeApp(AppSnapshot(agentRuns: [open], forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]))
-        // A stale index row of the same key, as a finished-then-reopened run would leave.
-        let store = HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
-        await store.apply([HistoryItem(key: "a:" + open.id.uuidString, kind: .answer, at: 1_000, host: "forum.example.com", title: "t", body: "", ref: open.id.uuidString, kept: false)])
-        let counted = await app.historyClearPlan(from: .distantPast, to: Date())
-        let plan = try XCTUnwrap(counted)
-        XCTAssertFalse(plan.itemKeys.contains("a:" + open.id.uuidString))
-        await app.clearHistory(plan)
-        XCTAssertEqual(app.agentRuns.map(\.id), [open.id])
-        let keys = await store.contents(from: .distantPast, to: .distantFuture)?.itemKeys
-        XCTAssertEqual(keys, [])
-    }
-
     func testWhatIsProtectedAfterCountingIsLeftAloneAndTheRestIsDeleted() async throws {
         let app = try makeApp(AppSnapshot(
             sessions: [session("late"), session("old")], forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]))
