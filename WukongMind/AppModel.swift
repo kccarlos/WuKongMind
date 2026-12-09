@@ -1531,21 +1531,48 @@ final class AppModel: ObservableObject {
                 localized: "Tab closed.",
                 comment: "Toast shown for 5 seconds after closing a tab with no Agent conversation"
             )
-        let toast = TabClosedToastState(message: toastMessage, hadConversation: hadConversation)
+        presentToast(
+            TabClosedToastState(
+                message: toastMessage,
+                hadConversation: hadConversation,
+                action: .init(
+                    title: String(localized: "Undo", comment: "Undo button on the toast shown after closing a browser tab"),
+                    run: { [weak self] in _ = self?.undoCloseTab() }
+                )
+            ),
+            duration: toastDuration
+        )
+        return true
+    }
+
+    /// Shows `toast` in the one toast slot (the newest wins, so a pending Undo it replaces is lost), announces it, and
+    /// ends it after 5 seconds (8 with VoiceOver).
+    private func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
         tabClosedToastDismissTask?.cancel()
         tabClosedToast = toast
-        UIAccessibility.post(notification: .announcement, argument: toastMessage)
+        UIAccessibility.post(notification: .announcement, argument: toast.message)
 
         let toastID = toast.id
-        let effectiveDuration = UIAccessibility.isVoiceOverRunning && toastDuration == .seconds(5)
+        let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration == .seconds(5)
             ? Duration.seconds(8)
-            : toastDuration
+            : duration
         tabClosedToastDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: effectiveDuration)
             guard !Task.isCancelled, let self, self.tabClosedToast?.id == toastID else { return }
             self.tabClosedToast = nil
         }
-        return true
+    }
+
+    /// Saves the page (the page menu's Add Bookmark) and shows what happened (design-bookmarks.md section 4.3).
+    /// `title` is the page's title; empty when it has none.
+    func addBookmark(url: URL, title: String, toastDuration: Duration = .seconds(5)) async {
+        let message: String = switch await bookmarkStore().add(url: url, title: title) {
+        case .added: String(localized: "Bookmark added.", comment: "Toast after Add Bookmark saved the page")
+        case .exists: String(localized: "Already in Bookmarks.", comment: "Toast after Add Bookmark on a page that is already saved")
+        case .full: String(localized: "Bookmarks are full. Delete one to add another.", comment: "Toast after Add Bookmark when 2,000 pages are saved")
+        case .failed: String(localized: "Couldn't save the bookmark.", comment: "Toast after Add Bookmark when the page could not be saved")
+        }
+        presentToast(TabClosedToastState(message: message), duration: toastDuration)
     }
 
     /// Restores the newest closed tab (the toast's Undo).
