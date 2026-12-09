@@ -1060,23 +1060,32 @@ private struct LinkSettingsSections: View {
             Text("Tapped links stay in WukongMind instead of jumping to the site’s app. Pages that ask to open an app show a prompt first.")
         }
 
-        if !app.settings.appLinkSiteOverrides.isEmpty {
+        let siteRows = app.settings.siteSettingRows(isPad: UIDevice.current.userInterfaceIdiom == .pad)
+        if !siteRows.isEmpty {
             Section {
-                ForEach(app.settings.appLinkSiteOverrides.keys.sorted(), id: \.self) { host in
-                    HStack {
-                        Text(host)
-                        Spacer()
-                        Text(app.settings.appLinkSiteOverrides[host] == true ? "Opens apps" : "Stays in WukongMind")
+                ForEach(siteRows, id: \.host) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.host)
+                        Text(row.summary)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                    .accessibilityIdentifier("appLinkSite-\(host)")
-                }
-                .onDelete { offsets in
-                    let hosts = app.settings.appLinkSiteOverrides.keys.sorted()
-                    for index in offsets { app.settings.appLinkSiteOverrides[hosts[index]] = nil }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("appLinkSite-\(row.host)")
+                    .accessibilityAction(named: Text("Reset to defaults")) {
+                        app.settings.resetSiteSettings(forHost: row.host)
+                    }
+                    .swipeActions {
+                        Button("Reset") {
+                            app.settings.resetSiteSettings(forHost: row.host)
+                        }
+                        .tint(Color(hex: 0xB3321F)) // white label: the light cinnabar passes in both appearances
+                    }
                 }
             } header: {
-                Text("Sites with their own setting")
+                Text("Sites with their own setting").textCase(.uppercase)
+            } footer: {
+                Text("Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site.")
             }
         }
     }
