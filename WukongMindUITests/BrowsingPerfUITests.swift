@@ -136,7 +136,8 @@ final class BrowsingPerfUITests: DCUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         for round in 0..<runs {
             let before = historyBusyMs()
-            let word = "swift\(round)"
+            // "host1…" starts the seeded hosts, so every key answers with history rows that publish and clear.
+            let word = "host1\(round)"
             for ch in word { historyField.typeText(String(ch)) }
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))
             record("keystroke.busyMsPerKeyHistory100k", Double(historyBusyMs() - before) / Double(word.count))

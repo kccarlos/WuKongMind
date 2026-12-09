@@ -351,7 +351,7 @@ struct AddressSuggestionsList: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(localized: "Open \(title), \(page.host)", comment: "Address bar suggestion: open a page from history; the page title, then its site"))
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityIdentifier("addressSuggestion-history-\(page.host)")
+            .accessibilityIdentifier("addressSuggestion-history-\(page.url)")
         }
     }
 

@@ -321,11 +321,13 @@ actor HistoryStore: HistorySuggesting {
         _ = connection()
     }
 
-    /// Lowercased, trimmed, without a scheme or leading `www.`.
+    /// Trimmed, host part lowercased, without a scheme or leading `www.`.
     private static func normalizedPrefix(_ text: String) -> String {
-        var typed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        for lead in ["https://", "http://", "www."] where typed.hasPrefix(lead) { typed.removeFirst(lead.count) }
-        return typed
+        var typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for lead in ["https://", "http://", "www."] where typed.lowercased().hasPrefix(lead) { typed.removeFirst(lead.count) }
+        // The host is stored lowercase; a path keeps the case it was typed in, as the URL index compares bytes.
+        guard let slash = typed.firstIndex(of: "/") else { return typed.lowercased() }
+        return typed[..<slash].lowercased() + typed[slash...]
     }
 
     /// Sorts after every string that starts with the typed prefix, so `>= p AND < p + rangeEnd` is a prefix match.

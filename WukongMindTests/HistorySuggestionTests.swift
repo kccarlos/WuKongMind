@@ -51,6 +51,9 @@ final class HistorySuggestionTests: XCTestCase {
         await store.recordBatch([visit("http://localhost:8080/app", "App", at: 1_003)])
         let byPort = await store.suggestions(prefix: "localhost:80", limit: 3, now: now)
         XCTAssertEqual(byPort.map(\.url), ["http://localhost:8080/app"])
+        await store.recordBatch([visit("https://github.com/Apple/swift", "Swift", at: 1_004)])
+        let mixedCase = await store.suggestions(prefix: "GitHub.com/Apple", limit: 3, now: now)
+        XCTAssertEqual(mixedCase.map(\.url), ["https://github.com/Apple/swift"])
         let plainHttp = await store.suggestions(prefix: "oth", limit: 3, now: now)
         XCTAssertEqual(plainHttp.first?.title, "Other")
         XCTAssertEqual(plainHttp.first?.host, "other.net")
@@ -185,9 +188,11 @@ final class HistorySuggestionTests: XCTestCase {
         state.history = { source }
         state.begin(initialText: "")
         state.draft = "a"
+        try? await Task.sleep(for: .milliseconds(50))  // the "a" lookup is in flight before "ab" is typed
         state.draft = "ab"
         await state.settleHistory()
         try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(source.prefixes, ["a", "ab"])
         XCTAssertEqual(state.historyRows.map(\.url), ["https://ab.com/"])
     }
 
