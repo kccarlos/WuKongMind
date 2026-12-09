@@ -84,12 +84,15 @@ final class BrowsingPerfUITests: DCUITestCase {
             let text = "\(word)\(round)"
             for ch in text { field.typeText(String(ch)) }
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-            if expectsBookmarkRow, round == 0 {
-                let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'addressSuggestion-bookmark-'")).firstMatch
-                XCTAssertTrue(row.exists, "No bookmark row shows: the seeded bookmarks did not reach the app")
-            }
             record(metric, Double(probe("busy_ms") - busy) / Double(text.count))
             record(metric + "Bodies", Double(probe("n:AddressSuggestionsList.body") - bodies) / Double(text.count))
+            if expectsBookmarkRow {
+                let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'addressSuggestion-bookmark-'")).firstMatch
+                XCTAssertTrue(row.exists, "No bookmark row after \(text): the timed keys did not show the seeded bookmarks")
+            }
+            // Every round types into an empty field: appended words would match nothing after the first.
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         app.terminate()
     }
