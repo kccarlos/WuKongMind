@@ -178,6 +178,10 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return chat(request)
         case (_, "/hello-world/"), (_, "/"):
             return (200, "text/html; charset=utf-8", [:], Data(page.utf8))
+        case (_, "/zoom"):
+            return (200, "text/html; charset=utf-8", [:], Data(zoomPage.utf8))
+        case (_, "/file"):
+            return (200, "application/octet-stream", [:], Data("bytes".utf8))
         case (_, "/checkout/"):
             return (200, "text/html; charset=utf-8", [:], Data(checkoutPage.utf8))
         case (_, "/wp-json/"), (_, "/wp-json"):
@@ -200,6 +204,19 @@ final class FixtureWordPressServer: @unchecked Sendable {
         default:
             return json(["code": "rest_no_route"], status: 404)
         }
+    }
+
+    /// Reports its layout width (a text size or desktop mode changes it) and links to another host and to a file the web view cannot show.
+    private var zoomPage: String {
+        """
+        <!doctype html><html><head><meta charset="utf-8"><title>Zoom</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body style="font: 17px -apple-system"><p id="w"></p>
+        <script>function report() { document.getElementById('w').textContent = 'width=' + innerWidth }
+        report(); addEventListener('resize', report)</script>
+        <p><a href="http://localhost:\(port)/zoom">otherSite</a></p><p><a href="/file">downloadFile</a></p>
+        </body></html>
+        """
     }
 
     /// A checkout page: the Agent's `run_js` on it is a Your step, and its card field is where the person types.

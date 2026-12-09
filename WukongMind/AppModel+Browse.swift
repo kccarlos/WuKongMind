@@ -155,7 +155,7 @@ extension AppModel {
     /// - `-dc-launch <destination>` applies the launch rule (automatic | home |
     ///                       lastForum) although this is a `-dc-` launch
     /// - `-dc-open <url>`    opens a page on launch
-    /// - `-dc-desktop-site <url>` requests the other layout than the device default for that site (before `-dc-open`)
+    /// - `-dc-site-view <url> <flip 0|1> <percent>` sets that site's layout (1 = the other than the device default) and text size, replacing its entry; nothing is saved (before `-dc-open`)
     /// - `-dc-incoming-link <url>` hands the app that URL as the system does (an http(s) link, or `wukongmind://`) on launch
     /// - `-dc-fixture-model <url>` points the Ollama provider at a local
     ///                       fixture server (`/api/chat`) and selects it, so a UI
@@ -209,8 +209,12 @@ extension AppModel {
             }
             settings = inMemory
         }
-        if let index = arguments.firstIndex(of: "-dc-desktop-site"), index + 1 < arguments.count {
-            setDesktop(true, on: URL(string: arguments[index + 1]))
+        if let index = arguments.firstIndex(of: "-dc-site-view"), index + 3 < arguments.count,
+           let host = URL(string: arguments[index + 1])?.host.flatMap(ContentBlockingRules.normalizedHost),
+           let percent = Int(arguments[index + 3]) {
+            suppressesPersistence = true
+            let view = SiteView(flipsContentMode: arguments[index + 2] == "1", textPercent: percent)
+            settings.siteViewOverrides[host] = view == SiteView() ? nil : view
         }
         if let index = arguments.firstIndex(of: "-dc-open"), index + 1 < arguments.count,
            let url = URL(string: arguments[index + 1]) {
