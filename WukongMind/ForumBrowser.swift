@@ -519,9 +519,16 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     private var activeNavigation: WKNavigation?
     private var activeNavigationStarted = false
     /// The agent's `navigate` or `reload_page` waiting for its load to end.
-    fileprivate var agentNavigationWaiter: AgentNavigationWaiter?
+    var agentNavigationWaiter: AgentNavigationWaiter?
     /// The main document's HTTP status of the latest response.
     fileprivate var mainDocumentStatus: Int?
+    /// Downloads (BrowserDownloads.swift): the running ones, where files and rows go, and whether the Agent's
+    /// current navigation already took its one download.
+    var activeDownloads: [ObjectIdentifier: ActiveDownload] = [:]
+    var downloadFolder = DownloadFileName.folder
+    var downloadStore = DownloadStore()
+    var backgroundObserver: NSObjectProtocol?
+    var agentDownloadClaimed = false
     /// The longest a load waits for rule-list lookups (never for compiling).
     static let ruleLookupWait: Duration = .milliseconds(300)
     /// Called whenever `pageContext` changes, apart from its position fields.
@@ -1625,8 +1632,30 @@ extension ForumBrowserModel: WKNavigationDelegate {
         if navigationResponse.isForMainFrame {
             mainDocumentStatus = (navigationResponse.response as? HTTPURLResponse)?.statusCode
         }
-        // WebKit's own default: show what it can show.
-        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .cancel)
+        let response = navigationResponse.response
+        switch DownloadPolicy.response(
+            canShowMIMEType: navigationResponse.canShowMIMEType,
+            contentDisposition: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition"),
+            isMainFrame: navigationResponse.isForMainFrame
+        ) {
+        case .allow:
+            decisionHandler(.allow)
+        case .cancel:
+            decisionHandler(.cancel)
+        case .download:
+            let claimed = claimAgentDownload(
+                fileName: response.suggestedFilename ?? "a file", url: response.url?.absoluteString ?? ""
+            )
+            decisionHandler(claimed ? .download : .cancel)
+        }
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        adoptDownload(download, suggestedName: navigationResponse.response.suggestedFilename)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        adoptDownload(download, suggestedName: nil)
     }
 
     func webView(
@@ -1645,6 +1674,11 @@ extension ForumBrowserModel: WKNavigationDelegate {
             finishAgentNavigation(.intercepted(ScriptImporter.navigateInterceptMessage, url.absoluteString))
             decisionHandler(.cancel)
             Task { @MainActor in self.onUserScriptNavigation?(url) }
+            return
+        }
+
+        if DownloadPolicy.action(shouldPerformDownload: navigationAction.shouldPerformDownload) == .download {
+            decisionHandler(.download)
             return
         }
 
@@ -1740,6 +1774,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             return
         }
         loadStartedFromForumsHome = false
+        agentDownloadClaimed = false
         suppressLoadError = false
         appOpenPrompt = nil
         if isPageFormInputFocused {
@@ -2276,6 +2311,7 @@ extension ForumBrowserModel: AgentPageNavigating {
         try Task.checkCancellation()
         // A newer agent load supersedes an older one still waiting.
         finishAgentNavigation(.cancelled)
+        agentDownloadClaimed = false
         let waiter = AgentNavigationWaiter()
         agentNavigationWaiter = waiter
         mainDocumentStatus = nil
@@ -2327,7 +2363,7 @@ extension ForumBrowserModel: AgentPageNavigating {
         return outcome
     }
 
-    fileprivate func finishAgentNavigation(_ ending: AgentNavigationEnding) {
+    func finishAgentNavigation(_ ending: AgentNavigationEnding) {
         guard let waiter = agentNavigationWaiter else { return }
         agentNavigationWaiter = nil
         waiter.finish(ending)
