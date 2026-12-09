@@ -1,12 +1,12 @@
 # Request Desktop Site and text size per site: design
 
-Status: **proposal for review, nothing built** (task DS9, B9; gap found by [gaps-b5-b10.md](gaps-b5-b10.md), verdict "missing"). Design only; no app code. The owner approves this page (and the one screen below) before any build task starts. No design canvas board is made for it: the only new screen is two rows in a menu that already exists, drawn in section 3 from the live app's own screenshots.
+Status: **approved design, build in progress** (task DS9, B9; gap found by [gaps-b5-b10.md](gaps-b5-b10.md), verdict "missing"). Boards: `PhoneDesktopSiteTextSize` (light) and `PhoneDesktopSiteTextSizeDark` (dark) in the design canvas https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK. Their eleven frames are listed against the states of section 3.
 
 Reference screenshots (simulator, iPhone, light; **outside the repo**, in `/Volumes/Ext/dev/build/wukongmind-ds9-desktop-site-text-size/`, copied from the G1 run in `/Volumes/Ext/dev/build/wukongmind-gaps-b5-b10/`):
 - `B9-B10-page-menu.png`: the page menu (Home, the host row with a chevron, back/forward/reload/home, Share, Find on Page, History, Settings).
 - `B9-site-submenu.png`: the host row opened: "Block Ads on This Site" and "Open links in apps on this site". **This is the menu the two new rows go into.**
 - `B9-B10-settings-root.png`: Settings root, with nothing for desktop site or text size.
-Dark and iPad are not captured (the menu is the same view; see "Not checked").
+Dark and iPad are drawn on the boards (section 3), not captured from the app.
 
 ## 1. What exists today
 
@@ -25,7 +25,7 @@ API facts, read from the iOS 27.2 SDK headers (deployment target is iOS 17.0): `
 ## 2. Who it is for, and the rules
 
 - A person on **iPhone** who lands on a mobile page that hides what they need (a table, a forum's full toolbar, a desktop-only form): **Request Desktop Site**.
-- A person on **iPad** with the page in a narrow window, or who wants the phone layout: the same switch, reading **Request Mobile Site** (the default there is already the desktop one, so the setting is "the other one").
+- A person on **iPad** with the page in a narrow window, or who wants the phone layout: the same toggle, reading **Request Mobile Site** (the default there is already the desktop one, so the setting is "the other one").
 - A person who finds one site's text too small or too large: **Text Size** for that site only, not a global change and not the system Dynamic Type.
 
 Rules this design follows (owner's, quoted from the plan):
@@ -46,13 +46,13 @@ The page menu does not change. Only the **site submenu** (the host row) grows by
   [shield]  Block Ads on This Site
   [arrow]   Open links in apps on this site
   ----------------------------------
-  [desktop] Request Desktop Site        (a switch; iPad: "Request Mobile Site")
-  [textsize] Text Size            100%  >
+  [desktop] Request Desktop Site        (a checkmark when on; iPad: "Request Mobile Site")
+  [textformat.size] Text Size     100%  >
 ```
 
-**Request Desktop Site** is a `Toggle` like its two neighbours (same shell, same `DCHaptics.tap()`), icon `desktopcomputer` (iPad: `iphone`). Off by default. Turning it on stores the site and **reloads the current page** (a menu choice that did nothing visible would look broken; Safari reloads too). The row shows its state by the switch only; there is no banner, no toast.
+**Request Desktop Site** is a menu `Toggle` like its two neighbours (same shell, same `DCHaptics.tap()`), shown by a checkmark when on, icon `desktopcomputer` (iPad: `iphone`). Off by default. Turning it on stores the site and **reloads the current page** (a menu choice that did nothing visible would look broken; Safari reloads too). The row shows its state by the checkmark only; there is no banner, no toast.
 
-**Text Size** is a submenu with one `Picker` of presets (checkmark on the current one), the same Menu-in-Menu pattern as the host row itself: **50%, 75%, 85%, 100%, 115%, 125%, 150%, 175%, 200%, 300%** (Safari's list). The row's trailing text is the current value ("100%"). Choosing a value applies it at once, **without a reload**: `pageZoom` changes layout in place. Choosing 100% removes the site's text-size entry. Why a picker and not A-/A+ buttons: a menu closes after each tap, so stepping five times would take five menu opens; a picker reaches any size in one. Why a menu and not a sheet: smallest version; it is one choice per site.
+**Text Size** (icon `textformat.size`) is a `Picker(.menu)` of presets with the current value as its subtitle (checkmark on the current one), the same Menu-in-Menu pattern as the host row itself: **50%, 75%, 85%, 100%, 115%, 125%, 150%, 175%, 200%, 300%** (Safari's list). The row's trailing text is the current value ("100%"). Choosing a value applies it at once, **without a reload**: `pageZoom` changes layout in place. Choosing 100% removes the site's text-size entry. Why a picker and not A-/A+ buttons: a menu closes after each tap, so stepping five times would take five menu opens; a picker reaches any size in one. Why a menu and not a sheet: smallest version; it is one choice per site.
 
 **States** (each has a test, section 8):
 | State | What the person sees |
@@ -61,13 +61,30 @@ The page menu does not change. Only the **site submenu** (the host row) grows by
 | No host (blank page, `about:`, Home) | the host row is not shown today (`ForumMenuHeader.plainHost`), so neither are the rows |
 | Forum page (`headerForum != nil`) | the forum's own menu has "Block Ads on This Site" in its account menu (`PhoneBrowserBar.swift:2290-2301`) but not `AppLinkMenuItems`. The two rows go **in the same place for both menus**: a small `SiteViewMenuItems` view next to `AppLinkMenuItems`, used in the ordinary menu and in the forum menu |
 | **Another open tab on the same site** | the change applies to the tab where it was made (reload for desktop, `pageZoom` at once for size). Other tabs of that host keep their layout and zoom **until their next navigation or reload**, then load with the setting. Chosen because re-zooming or reloading a tab the person is not looking at can lose its scroll or a typed form; a test pins it (DS3) |
-| Setting on, page loading | the switch is on at once; the reload starts; the page arrives in the new mode |
-| Page that ignores desktop mode (a responsive site that looks the same) | nothing special: the switch stays on. We do not detect it |
+| Setting on, page loading | the checkmark is on at once; the reload starts; the page arrives in the new mode |
+| Page that ignores desktop mode (a responsive site that looks the same) | nothing special: the checkmark stays.  We do not detect it |
 | Site with a setting, opened later (new tab, relaunch, redirect, back/forward) | loads in its mode from the first request (section 6) |
 | Back or forward to a page of another site | that site's setting applies: the zoom and mode are per navigation, never carried over from the page before |
-| Settings › Sites with their own setting | a row per host with any override, one line of text: "Desktop site · 125%" (section 4) |
+| Settings › Sites with their own setting | a row per host with any override, one line of text: "Desktop site · Text 125%" (section 4) |
 
-**Light and dark, iPhone and iPad.** The submenu is a system `Menu`, so tint, materials and dark mode come from iOS; the new rows add no colour, no custom background and no new asset. On iPad the menu is the same view in a popover; the only difference is the label and icon of the first row. A screenshot of each (light, dark, iPhone, iPad) is part of DS3's proof, not of this design.
+**Board frames** (`PhoneDesktopSiteTextSize` light, `PhoneDesktopSiteTextSizeDark` dark; same eleven frames in each, in the canvas https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK):
+| Frame | State above |
+|---|---|
+| 1 · Site submenu, ordinary https page | Ordinary https or http page |
+| 2 · Switch on, page reloading | Setting on, page loading |
+| 3 · Text Size submenu: the presets | the preset picker (Text Size) |
+| 4 · 125% applied, menu opened again | Site with a setting, opened later (the value as subtitle) |
+| 5 · Another open tab on the same site | Another open tab on the same site |
+| 6 · Forum page: the forum's own menu | Forum page |
+| 7 · No host: Home, blank page, about: | No host |
+| 8 · Settings › Browser › Sites with their own setting | Settings › Sites with their own setting |
+| 9 · Dynamic Type AX5: the submenu | accessibility (section 6) |
+| 10 · Dynamic Type AX5: the Settings row | accessibility (section 6) |
+| 11 · iPad: Request Mobile Site, in a popover | the iPad label and icon |
+
+The two states with no frame need none: "Page that ignores desktop mode" and "Back or forward to a page of another site" change nothing on screen.
+
+**Light and dark, iPhone and iPad.** The submenu is a system `Menu`, so tint, materials and dark mode come from iOS; the new rows add no colour, no custom background and no new asset. On iPad the menu is the same view in a popover; the only difference is the label and icon of the first row. The boards draw each in light and dark; DS3's proof is a screenshot of the built menu in each (light, dark, iPhone, iPad).
 
 ### Exact English strings
 (zh-Hans and zh-Hant follow in the build, in `Localizable.xcstrings`, by the same pass as every other string.)
@@ -82,7 +99,7 @@ The page menu does not change. Only the **site submenu** (the host row) grows by
 | Settings list row, mobile on iPad | `Mobile site` |
 | Settings list row, text | `Text 125%` |
 | Settings list row, both | the two joined by " · ": `Desktop site · Text 125%` |
-| Settings list footer (new, under the section) | `Set from the menu of a page. Swipe to go back to the default for that site.` |
+| Settings list footer (new, under the section) | `Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site.` |
 | VoiceOver label of the Text Size row | `Text Size, 125 percent` |
 | VoiceOver hint of the Request row | the host, like its neighbours (`.accessibilityHint(host)`) |
 | VoiceOver value of the Request row | system: "on" / "off" |
@@ -105,11 +122,11 @@ struct SiteView: Codable, Equatable {
 
 - **Key: the normalized host**, as `appLinkSiteOverrides` (`ContentBlockingRules.normalizedHost`: lowercased, no "www."). **The lookup walks to the parent domain**, as `allowsApps(forHost:)` does, so a setting on `example.com` also covers `m.example.com`. A setting made on a subdomain is stored on that subdomain (like `setOpensApps`).
 - **Stored as "the other one", not as "desktop"**: `flipsContentMode` is relative to the device default (iPhone default mobile, iPad default desktop), so one stored value means "Request Desktop Site" on an iPhone and "Request Mobile Site" on an iPad, and an iCloud-restored or migrated setting never means the opposite on the other device. (Open question 4 asks whether settings should sync at all; today the whole `AppSettings` is one value, so the field follows whatever `AppSettings` does and adds no new storage.)
-- **The entry is removed when both fields are the default**, like `setOpensApps` clears the override: the dictionary only holds sites the person changed. A Settings list swipe resets the whole entry.
+- **The entry is removed when both fields are the default**, like `setOpensApps` clears the override: the dictionary only holds sites the person changed. A Settings list "Reset" swipe action resets the whole entry.
 - **Where it lives**: in `AppSettings` in `state.json` through the existing save path. No new file, no `UserDefaults`, nothing read at launch beyond what `AppSettings` already decodes (one more key, a dictionary that is empty for almost everyone). Old saves decode (`decodeIfPresent`).
 - **A pure resolver**, a small `struct SiteViewPolicy` (or an extension of `LinkSettings`, whichever is smaller in the build): `func view(forHost:) -> (contentMode: WKWebpagePreferences.ContentMode, userAgent: String, pageZoom: CGFloat)`, taking `isPad`. All the decisions are in it; the delegate only reads three values. It is a value type tested without WebKit.
 
-**Settings list.** The existing "Sites with their own setting" section (`SettingsAssistantPages.swift:1069`) shows when `appLinkSiteOverrides` is non-empty and deletes only that. It becomes one list over the union of hosts in `appLinkSiteOverrides` and `siteViewOverrides`: each row is the host and one secondary line made of the parts that site has ("Opens apps", "Desktop site", "Text 125%"; joined by " · "); swipe removes **all** overrides of that host (both dictionaries), as today's swipe removes the one it has. No new Settings page, no new row at the Settings root.
+**Settings list.** The existing "Sites with their own setting" section (`SettingsAssistantPages.swift:1069`) shows when `appLinkSiteOverrides` is non-empty and deletes only that. It becomes one list over the union of hosts in `appLinkSiteOverrides` and `siteViewOverrides`: each row is the host and one secondary line made of the parts that site has ("Opens apps", "Desktop site", "Text 125%"; joined by " · "); a "Reset" swipe action (the footer's wording, and the "Reset to defaults" accessibility action) removes **all** overrides of that host (both dictionaries), as today's swipe-to-delete removes the one it has. No new Settings page, no new row at the Settings root.
 
 ## 5. How it applies on load, without a flash
 
@@ -128,11 +145,11 @@ All of it happens in the one place that already runs before every main-frame nav
 
 ## 6. Accessibility
 
-- **VoiceOver**: both rows are one element each, with the strings of section 3. The switch reads "Request Desktop Site, on". The Text Size picker's options are announced "100 percent, selected". The Settings list row reads "example.com, Desktop site, Text 125 percent". The swipe-to-reset in Settings is also an accessibility action ("Reset to defaults").
+- **VoiceOver**: both rows are one element each, with the strings of section 3. The toggle reads "Request Desktop Site, on". The Text Size picker's options are announced "100 percent, selected". The Settings list row reads "example.com, Desktop site, Text 125 percent". The "Reset" swipe action in Settings is also an accessibility action ("Reset to defaults").
 - **Dynamic Type up to AX5**: the rows are system menu rows (text styles, wrap, no fixed height); the Settings row is a `LabeledContent`-style two-line row whose secondary line wraps instead of truncating. A test at `.accessibility5` asserts the Text Size row is hittable and not clipped (the same pattern as the existing Dynamic Type UI tests).
 - **Page text vs. the system text size**: this setting scales the **page**, not the app. The app's own UI keeps following the system's Dynamic Type. A person who uses a large system text size and finds pages small now has a per-site control; we do **not** read the system size to scale pages on our own (that is a different feature; question 5).
 - **Reduce Motion, Increase Contrast, Bold Text**: nothing animates (a reload is the system's); no custom colours.
-- **Haptics**: `DCHaptics.tap()` on the switch, as its neighbours; none on the picker (system selection).
+- **Haptics**: `DCHaptics.tap()` on the toggle, as its neighbours; none on the picker (system selection).
 
 ## 7. Speed budget
 
@@ -183,5 +200,5 @@ Total about 390 lines in four builds; the largest is about 110. Order: DS1, DS2,
 ## Not checked
 
 - Real device (iPhone 13): not touched; the screenshots are simulator evidence from the G1 run.
-- Dark and iPad captures of the submenu: the menu is the same view; DS3 captures all four.
+- Dark and iPad captures of the built submenu: the boards draw them; DS3 captures all four.
 - The exact moment `customUserAgent` takes effect inside `decidePolicyFor` (section 5, the first DS2 test) and whether `AppSettings` syncs (question 4): both are answered in the build, not guessed here.
