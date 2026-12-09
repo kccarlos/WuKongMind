@@ -37,6 +37,13 @@ actor DownloadStore {
         return rows
     }
 
+    /// Adds or replaces one row (matched by id) and saves; one actor turn, so two downloads ending together both land.
+    func upsert(_ record: DownloadRecord) throws {
+        var rows = load()
+        if let index = rows.firstIndex(where: { $0.id == record.id }) { rows[index] = record } else { rows.append(record) }
+        try save(rows)
+    }
+
     /// Writes at most `maxRows` rows: when there are more, the oldest ones that aren't downloading drop off the list
     /// (not off disk). Finished rows lose their source URL.
     func save(_ records: [DownloadRecord]) throws {
