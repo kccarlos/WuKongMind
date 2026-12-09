@@ -430,6 +430,9 @@ struct ToolNote: Codable, Equatable, Sendable {
         try container.encode(text)
     }
 
+    /// The person did a Your step and pressed Continue: the extension's resume text, on the trusted channel.
+    static let yourStepDone = ToolNote(YourStep.resumeText)
+
     /// `list_latest`: titles only, read before recommending (gate 2, H4). `topic` is the site
     /// adapter's constant noun ("topic", "story", "post").
     static func latestList(topic: String) -> ToolNote {
@@ -682,6 +685,8 @@ struct ToolDispatchResult: Equatable, Sendable {
     var openedTabID: String? = nil
     /// Extra URLs touched during execution for task-record cookie scrubbing.
     var touchedURLs: [String] = []
+    /// The call was handed to the person and never ran: its arguments stay out of the audit log and task records.
+    var handedOver = false
 }
 
 /// Validates tool arguments against JSON Schema, dispatches tool calls, converts
@@ -1008,10 +1013,12 @@ struct ToolRegistry: Sendable {
                     toolName: toolName,
                     argumentSummary: kind.heading,
                     argumentsJSON: "{}",
-                    rawOutput: YourStep.resumeText,
+                    rawOutput: "",
                     summary: "You did this step",
                     isError: false,
-                    duration: Self.secondsElapsed(since: started)
+                    duration: Self.secondsElapsed(since: started),
+                    notes: [.yourStepDone],
+                    handedOver: true
                 )
             }
             let execution: ToolExecutionOutput
@@ -1079,6 +1086,7 @@ struct ToolRegistry: Sendable {
         notes: [ToolNote] = [],
         openedTabID: String? = nil,
         touchedURLs: [String] = [],
+        handedOver: Bool = false,
         step: Int? = nil
     ) async -> ToolDispatchResult {
         let cookiesToRedact: [KnownCookie] = if toolName != "cookies_get", let cookieRedactionSource {
@@ -1145,7 +1153,8 @@ struct ToolRegistry: Sendable {
             shape: shape,
             notes: notes,
             openedTabID: openedTabID,
-            touchedURLs: touchedURLs
+            touchedURLs: touchedURLs,
+            handedOver: handedOver
         )
     }
 

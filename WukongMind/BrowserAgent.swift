@@ -1165,6 +1165,11 @@ struct AgentLoop: Sendable {
                     row.notes = dispatchResult.notes
                     row.openedTabID = dispatchResult.openedTabID
                     row.touchedURLs = dispatchResult.touchedURLs
+                    if dispatchResult.handedOver {
+                        // The call never ran: the audit log and task records get the kind heading, not the code.
+                        row.argumentSummary = dispatchResult.argumentSummary
+                        row.argumentsJSON = dispatchResult.argumentsJSON
+                    }
                     toolRows[rowIndex] = row
                     await events.onStepFinished(row)
                     await events.onToolResult(call, row, true)

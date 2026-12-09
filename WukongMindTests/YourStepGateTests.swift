@@ -52,7 +52,8 @@ final class YourStepGateTests: XCTestCase {
             if let first = gate.pending.first { return first }
             try await Task.sleep(for: .milliseconds(10))
         }
-        throw XCTSkip("no card appeared")
+        XCTFail("no card appeared: the call was not handed over")
+        throw CancellationError()
     }
 
     private static let secretCode = "document.querySelector('#cc-number').value = '4242424242424242'"
@@ -67,8 +68,11 @@ final class YourStepGateTests: XCTestCase {
         XCTAssertEqual(gate.pending.count, 1, "a Your step has no Deny")
         gate.resolve(card.id, allow: true)
         let result = try await task.value
-        XCTAssertEqual(result.output, YourStep.resumeText)
+        // The resume text rides the trusted note channel, ahead of the untrusted wrapper.
+        XCTAssertTrue(result.modelContent.hasPrefix("\(ToolNote.label) \(YourStep.resumeText)\n"), result.modelContent)
+        XCTAssertFalse(result.modelContent.contains(Self.secretCode))
         XCTAssertFalse(result.isError)
+        XCTAssertTrue(result.handedOver)
         XCTAssertEqual(driver.codeRun, [], "Continue does not run the call either")
         XCTAssertEqual(audit(), [Audit(tool: "run_js", question: card.question, answer: "continued")])
         for line in audit() {
@@ -87,6 +91,47 @@ final class YourStepGateTests: XCTestCase {
         } catch is CancellationError {}
         XCTAssertEqual(driver.codeRun, [])
         XCTAssertEqual(audit().map(\.answer), ["stopped"])
+    }
+
+    /// Through the agent loop: the step line the audit log gets holds the heading, never the code or a value.
+    func testTheLoopsAuditStepLineCarriesNoCode() async throws {
+        let (registry, gate, driver, _) = make(url: "https://shop.example/cart")
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(
+                text: "", toolCalls: [AgentModelToolCall(id: "c1", name: "run_js", arguments: ["code": .string(Self.secretCode)])],
+                stopReason: "tool_use", usage: AgentTokenUsage(inputTokens: 1, outputTokens: 1)
+            )),
+            .success(AgentModelTurnResponse(text: "Done.", toolCalls: [], stopReason: "end_turn", usage: AgentTokenUsage(inputTokens: 1, outputTokens: 1)))
+        ])
+        let lines = LineBox()
+        var events = AgentLoopEvents()
+        events.onToolResult = { _, row, executed in
+            if executed { lines.add(AuditLine.step(row: row, taskID: "t", time: Date(), pageURL: nil)) }
+        }
+        let continuer = Task { @MainActor in
+            let card = try await self.waitForCard(gate)
+            gate.resolve(card.id, allow: true)
+        }
+        let result = try await AgentLoop(modelClient: client, registry: registry, maxSteps: 5).run(
+            systemPrompt: "sys", initialHistory: [.user("Pay")],
+            configuration: ProviderConfiguration(model: "claude-haiku-5-5", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake"),
+            provider: .anthropic, events: events
+        )
+        try await continuer.value
+        guard case .completed = result.outcome else { return XCTFail("run should complete after Continue") }
+        XCTAssertEqual(driver.codeRun, [])
+        let step = try XCTUnwrap(lines.all.first)
+        XCTAssertEqual(step.tool, "run_js")
+        for text in [step.arguments, step.resultSummary, result.toolRows.first?.argumentsJSON, result.toolRows.first?.argumentSummary] {
+            XCTAssertFalse((text ?? "").contains("4242") || (text ?? "").contains("cc-number"), text ?? "")
+        }
+    }
+
+    private final class LineBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lines: [AuditLine] = []
+        func add(_ line: AuditLine) { lock.withLock { lines.append(line) } }
+        var all: [AuditLine] { lock.withLock { lines } }
     }
 
     func testAPlainCallOutsideYourStepRunsWithoutACard() async throws {
