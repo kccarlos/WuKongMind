@@ -3,13 +3,16 @@ import SwiftUI
 import WebKit
 
 /// What the page menu's Share hands to the system share sheet: the URL with the page title,
-/// and the `WKWebView` itself, which is what makes "Add to Home Screen" appear (once the
-/// entitlement is granted).
+/// the `WKWebView` itself, which is what makes "Add to Home Screen" appear (once the
+/// entitlement is granted), and a print item that adds Print to the sheet.
 enum PageShareItems {
     static func make(url: URL, title: String?, webView: WKWebView?) -> [Any] {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         var items: [Any] = [PageShareLink(url: url, title: trimmed?.isEmpty == false && trimmed != ForumBrowserModel.defaultPageTitle ? trimmed : nil)]
-        if let webView { items.append(webView) }
+        if let webView {
+            items.append(webView)
+            items.append(PagePrintItem(webView: webView))
+        }
         return items
     }
 }
@@ -36,6 +39,22 @@ final class PageShareLink: NSObject, UIActivityItemSource {
         metadata.url = url
         metadata.title = title
         return metadata
+    }
+}
+
+/// Makes the system's Print action appear for the page: the web view's print formatter goes to
+/// `.print` and nothing goes to any other activity (Copy and Messages still get only the URL).
+final class PagePrintItem: NSObject, UIActivityItemSource {
+    let webView: WKWebView
+
+    init(webView: WKWebView) {
+        self.webView = webView
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { webView.viewPrintFormatter() }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        activityType == .print ? webView.viewPrintFormatter() : nil
     }
 }
 

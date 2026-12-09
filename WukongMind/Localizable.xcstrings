@@ -2153,6 +2153,23 @@
         }
       }
     },
+    "Add Bookmark" : {
+      "comment" : "Page menu row that saves the current page as a bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入書籤"
+          }
+        }
+      }
+    },
     "AI cache cleared" : {
       "comment" : "VoiceOver announcement after clearing a script's AI cache",
       "localizations" : {
@@ -2307,6 +2324,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "AI 生成，可能有誤"
+          }
+        }
+      }
+    },
+    "Already in Bookmarks." : {
+      "comment" : "Toast after Add Bookmark on a page that is already saved",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在书签中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在書籤中。"
           }
         }
       }
@@ -4515,6 +4549,40 @@
         }
       }
     },
+    "Bookmarks are full. Delete one to add another." : {
+      "comment" : "Toast after Add Bookmark when 2,000 pages are saved",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "书签已满。请先删除一个再添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書籤已滿。請先刪除一個再加入。"
+          }
+        }
+      }
+    },
+    "Bookmark added." : {
+      "comment" : "Toast after Add Bookmark saved the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入書籤。"
+          }
+        }
+      }
+    },
     "Both stay on this device. Turning Spotlight off removes WukongMind’s entries from Spotlight." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4776,6 +4844,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除最近關閉"
+          }
+        }
+      }
+    },
+    "Couldn't save the bookmark." : {
+      "comment" : "Toast after Add Bookmark when the page could not be saved",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存書籤。"
           }
         }
       }

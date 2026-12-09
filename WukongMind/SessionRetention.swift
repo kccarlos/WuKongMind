@@ -6,10 +6,9 @@ import Foundation
 // session (`AppModel.sessions`), and the snapshot holds them all with their
 // fetched pages. `SessionRetention.plan` decides, on launch and after each
 // job, what goes:
-// - never: kept topics, topics with a chat or their own instructions (until
-//   the archive exists, HP2b), watched topics, the open topic, and topics with work queued or running;
-// - summaries: all but the newest `summaryLimit` (by last change), and any
-//   older than the Keep history limit (`HistoryRetention`, none at Forever);
+// - never: kept topics, watched topics, the open topic, and topics with work queued or running;
+// - summaries: all but the newest `summaryLimit` (by last change) are archived with their chat and
+//   instructions (HistoryArchive), and any older than the Keep history limit (`HistoryRetention`, none at Forever);
 // - topics the user opened, without a summary: all but the newest `visitLimit`,
 //   and any older than the Keep history limit;
 // - topics only the agent read: removed once no agent run cites them; while
@@ -24,10 +23,12 @@ enum SessionRetention {
     struct Plan: Equatable {
         /// Topic keys whose sessions go.
         var remove: [String] = []
+        /// Topic keys of summaries past `summaryLimit`: written to the archive, then removed.
+        var archive: [String] = []
         /// Topic keys whose fetched pages (raw pages and text) go.
         var dropPages: [String] = []
 
-        var isEmpty: Bool { remove.isEmpty && dropPages.isEmpty }
+        var isEmpty: Bool { remove.isEmpty && archive.isEmpty && dropPages.isEmpty }
     }
 
     /// `protected`: topic keys that must stay (open topic, watched, active
@@ -45,7 +46,7 @@ enum SessionRetention {
         var visits: [TopicSession] = []
         for session in sessions.values {
             let key = session.topicKey
-            if protected.contains(key) || session.kept || !session.history.isEmpty || session.hasInstructions {
+            if protected.contains(key) || session.kept {
                 continue
             }
             if session.hasSummary {
@@ -60,7 +61,7 @@ enum SessionRetention {
             }
         }
         // Newest first; the key breaks ties so the plan is the same every time.
-        plan.remove += summaries
+        plan.archive = summaries
             .sorted { $0.updatedAt == $1.updatedAt ? $0.topicKey < $1.topicKey : $0.updatedAt > $1.updatedAt }
             .dropFirst(summaryLimit)
             .map(\.topicKey)
@@ -69,6 +70,7 @@ enum SessionRetention {
             .dropFirst(visitLimit)
             .map(\.topicKey)
         plan.remove.sort()
+        plan.archive.sort()
         plan.dropPages.sort()
         return plan
     }

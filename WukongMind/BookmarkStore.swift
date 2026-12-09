@@ -8,6 +8,12 @@ struct Bookmark: Sendable, Equatable, Codable, Identifiable {
     let addedAt: Date
     var id: String { url }
     var host: String { HistoryHost.of(url) ?? "" }
+
+    /// Only http(s) pages with a host are saved (not `about:blank`, not the app's Home).
+    static func isSavable(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return (scheme == "http" || scheme == "https") && url.host != nil
+    }
 }
 
 enum BookmarkAddResult: Sendable, Equatable {
@@ -40,8 +46,7 @@ actor BookmarkStore {
     }
 
     func add(url pageURL: URL, title: String, at date: Date = Date()) -> BookmarkAddResult {
-        guard let scheme = pageURL.scheme?.lowercased(), scheme == "http" || scheme == "https", pageURL.host != nil,
-              let current = loadIfNeeded() else { return .failed }
+        guard Bookmark.isSavable(pageURL), let current = loadIfNeeded() else { return .failed }
         let key = HistoryPageKey.of(pageURL, links: nil).absoluteString
         if current.contains(where: { $0.url == key }) { return .exists }
         guard current.count < Self.capacity else { return .full }

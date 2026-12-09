@@ -32,15 +32,11 @@ final class SessionRetentionTests: XCTestCase {
         citedOld.source = "text"
         var citedFresh = session("a-fresh", minutesAgo: 60)
         citedFresh.rawPages = [RawForumPage(page: 1, content: "raw")]
-        // Never: kept, chat, instructions, protected (open, watched, working).
+        // Never: kept, protected (open, watched, working).
         var kept = session("kept", minutesAgo: 9_999)
         kept.kept = true
-        var chat = session("chat", minutesAgo: 9_999)
-        chat.history = [ChatMessage(role: .user, content: "Q")]
-        var instructions = session("instructions", minutesAgo: 9_999)
-        instructions.instructions = "Be brief"
         let open = session("open", minutesAgo: 9_999)
-        sessions += [uncited, citedOld, citedFresh, kept, chat, instructions, open]
+        sessions += [uncited, citedOld, citedFresh, kept, open]
 
         let plan = SessionRetention.plan(
             sessions: Dictionary(uniqueKeysWithValues: sessions.map { ($0.topicKey, $0) }),
@@ -48,8 +44,26 @@ final class SessionRetentionTests: XCTestCase {
             citedByRuns: [key("a-old"), key("a-fresh")],
             now: now
         )
-        XCTAssertEqual(plan.remove, [key("a-uncited"), key("s40"), key("s41"), key("v60"), key("v61")].sorted())
+        XCTAssertEqual(plan.remove, [key("a-uncited"), key("v60"), key("v61")].sorted())
+        XCTAssertEqual(plan.archive, [key("s40"), key("s41")].sorted())
         XCTAssertEqual(plan.dropPages, [key("a-old")])
+    }
+
+    /// A chat or per-topic instructions no longer exempt a summary from the cap: it is archived with them.
+    func testSummariesWithChatsAndInstructionsAreArchivedPastTheCap() {
+        var sessions: [TopicSession] = []
+        for index in 0..<41 {
+            var value = session("s\(index)", minutesAgo: Double(index))
+            value.summary = "Summary"
+            value.history = [ChatMessage(role: .user, content: "Q")]
+            value.instructions = "Be brief"
+            sessions.append(value)
+        }
+        let plan = SessionRetention.plan(
+            sessions: Dictionary(uniqueKeysWithValues: sessions.map { ($0.topicKey, $0) }),
+            protected: [], citedByRuns: [], now: now)
+        XCTAssertEqual(plan.archive, [key("s40")])
+        XCTAssertEqual(plan.remove, [])
     }
 
     func testAgentRunsCiteTheTopicsTheyReadAndTheirSteps() {
