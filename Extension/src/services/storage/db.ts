@@ -377,13 +377,6 @@ export function getDefaultDatabase(): WukongDatabase {
   return defaultDb;
 }
 
-export async function closeDatabase(db: WukongDatabase = getDefaultDatabase()): Promise<void> {
-  await db.close();
-  if (db === defaultDb) {
-    defaultDb = null;
-  }
-}
-
 export async function deleteDatabase(db: WukongDatabase = getDefaultDatabase()): Promise<void> {
   await db.delete();
   if (db === defaultDb) {

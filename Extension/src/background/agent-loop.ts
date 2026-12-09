@@ -98,8 +98,6 @@ export const AGENT_LOOP_LIMITS = Object.freeze({
   longStepWarningMs: 10_000
 } as const);
 
-export const CONTINUE_AFTER_STEP_LIMIT_PROMPT = 'Continue from where you stopped and finish the task.';
-
 // Sent once when a reply hits the output token limit: its tool calls did not run (the last one's input is incomplete).
 // Stands in for a cut-off reply with no text (only thinking, or nothing complete), so turns still alternate.
 export const OUTPUT_LIMIT_PLACEHOLDER = '[Reply cut off at the output limit.]';
