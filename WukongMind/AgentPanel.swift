@@ -502,9 +502,9 @@ private struct YourStepRowReader<Content: View>: View {
     let gate: AgentConfirmationGate
     let tool: String
     let isRunning: Bool
-    @ViewBuilder let content: (YourStepKind?) -> Content
+    @ViewBuilder let content: (AgentConfirmation?) -> Content
     var body: some View {
-        content(isRunning ? gate.pending.last { $0.kind != nil && $0.tool == tool }?.kind : nil)
+        content(isRunning ? gate.pending.last { $0.kind != nil && $0.tool == tool } : nil)
     }
 }
 
@@ -767,7 +767,8 @@ private struct AgentRunSectionView: View, Equatable {
             let showableTabID: String? = row.openedTabID.flatMap { model.showableTabIDs.contains($0) ? $0 : nil }
             VStack(alignment: .leading, spacing: inlineCapabilityCards ? 8 : 0) {
                 let waitingStatus = row.isRunning ? row.statusText : nil
-                YourStepRowReader(gate: app.agentConfirmations, tool: row.toolName, isRunning: row.isRunning) { handedKind in
+                YourStepRowReader(gate: app.agentConfirmations, tool: row.toolName, isRunning: row.isRunning) { handed in
+                    let handedKind = handed?.kind
                     DCToolRow(
                         label: handedKind != nil
                             ? String(localized: "Handed to you", comment: "Tool row title while a step waits for the person (Your step)")
@@ -779,7 +780,7 @@ private struct AgentRunSectionView: View, Equatable {
                             ),
                         codeName: developerMode && waitingStatus == nil && handedKind == nil ? row.toolName : nil,
                         duration: developerMode ? row.duration.map(BrowserAgentPanelView.formatDuration) : nil,
-                        summary: handedKind?.shortName ?? (row.isRunning ? "" : row.resultSummary),
+                        summary: handed?.label ?? handedKind?.shortName ?? (row.isRunning ? "" : row.resultSummary),
                         runningSymbol: handedKind != nil ? "hand.raised" : nil,
                         state: row.isRunning ? .running : (row.isError ? .error : (row.isPageWarning ? .warning : .done)),
                         doneSymbol: row.openedTabID != nil ? "square.on.square" : "checkmark",

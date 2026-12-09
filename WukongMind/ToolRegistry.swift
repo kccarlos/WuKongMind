@@ -432,6 +432,8 @@ struct ToolNote: Codable, Equatable, Sendable {
 
     /// The person did a Your step and pressed Continue: the extension's resume text, on the trusted channel.
     static let yourStepDone = ToolNote(YourStep.resumeText)
+    static let askUserStepDone = ToolNote(YourStep.askResumeText)
+    static let handOverLimit = ToolNote(YourStep.handOverLimitText)
 
     /// `list_latest`: titles only, read before recommending (gate 2, H4). `topic` is the site
     /// adapter's constant noun ("topic", "story", "post").
@@ -1005,6 +1007,9 @@ struct ToolRegistry: Sendable {
 
         do {
             try validateArguments(arguments, for: toolName)
+            if let yourStep, toolName == YourStep.askTool {
+                return try await handOver(yourStep, arguments: arguments, started: started)
+            }
             // Your step: the call never runs. The run waits for Continue (or Stop, which throws) and the model gets the
             // extension's resume text. The gate's audit line carries the kind and the answer only.
             if let yourStep, let kind = await yourStep.kind(tool: toolName, args: arguments) {
@@ -1074,6 +1079,60 @@ struct ToolRegistry: Sendable {
                 duration: Self.secondsElapsed(since: started)
             )
         }
+    }
+
+    /// The model-facing declaration. `dispatch` hands the call over before `execute` could run, so reaching it is a bug.
+    private static func makeAskUserStepTool() -> AgentTool {
+        AgentTool(
+            definition: AgentToolDefinition(
+                name: YourStep.askTool,
+                description: "Hand a step only the user can do on the page (a one-time code, a CAPTCHA, a payment confirmation) to the user. The run waits until they press Continue.",
+                parameters: [
+                    ToolParameterSchema(
+                        name: "instruction",
+                        type: .string,
+                        description: "One short plain sentence, for example \"Enter the 6-digit code sent to your phone\". No links.",
+                        minLength: 1
+                    )
+                ],
+                required: ["instruction"]
+            ),
+            summarizeArguments: { _ in "" },
+            execute: { _ in ToolExecutionOutput(content: "Error: ask_user_step is handled by WukongMind.", summary: "Not handed over", isError: true) }
+        )
+    }
+
+    /// `ask_user_step`: the call is never run. A plain instruction names the step (cleaned like every Your step label, with
+    /// configured secrets scrubbed first); the run waits for Continue. The model's own hand-overs are capped per run, and a
+    /// refused or empty call neither shows a card nor counts. The audit line gets the kind heading, never the instruction.
+    private func handOver(_ yourStep: YourStepHandOver, arguments: [String: JSONValue], started: ContinuousClock.Instant) async throws -> ToolDispatchResult {
+        let scrubbed = UntrustedWebContent.scrubToolText(arguments["instruction"]?.stringValue ?? "", secrets: redactedSecrets, cookies: [])
+        let kind = YourStepKind.handover
+        func result(_ summary: String, error: Bool, output: String = "", note: ToolNote? = nil, handedOver: Bool = false) async -> ToolDispatchResult {
+            await makeResult(
+                toolName: YourStep.askTool,
+                argumentSummary: kind.heading,
+                argumentsJSON: "{}",
+                rawOutput: output,
+                summary: summary,
+                isError: error,
+                duration: Self.secondsElapsed(since: started),
+                notes: note.map { [$0] } ?? [],
+                handedOver: handedOver
+            )
+        }
+        guard let label = YourStepLabel.of(tool: YourStep.askTool, args: ["instruction": .string(scrubbed)], linkWords: nil) else {
+            return await result("No instruction", error: true, output: "Error: give ask_user_step a short plain instruction (no links), such as 'Enter the code'.")
+        }
+        guard yourStep.handOvers.take() else {
+            return await result("Hand-over limit reached", error: true, note: .handOverLimit)
+        }
+        do {
+            try await yourStep.gate.askToContinue(tool: YourStep.askTool, kind: kind, label: label)
+        } catch is CancellationError {
+            throw YourStepStopped(kind: kind)
+        }
+        return await result("You did this step", error: false, note: .askUserStepDone, handedOver: true)
     }
 
     private func makeResult(
@@ -3444,6 +3503,8 @@ extension ToolRegistry {
                 readBeyondPage: context.readBeyondPage
             )
         }
+        // Without a gate there is no card to show, so the tool is not offered.
+        if surface == .text, registry.yourStep != nil { registry.register(makeAskUserStepTool()) }
         if context.forum == nil, let learned = context.learnedSite {
             registry.learnedSite = learned
             let scriptStore = context.scriptStore
