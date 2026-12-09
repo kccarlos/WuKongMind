@@ -147,6 +147,49 @@ final class BookmarkSuggestionTests: XCTestCase {
         XCTAssertLessThan(millis.sorted()[8], 5, "lookup p95 (design-bookmarks.md section 7): \(millis)")
     }
 
+    /// design-bookmarks.md section 7, first history row: one lookup publishes both lists, so history waits for the
+    /// bookmarks. Real stores, 100,000 visits, 2,000 bookmarks none of which match (a full scan for every key).
+    @MainActor
+    func testTheFirstHistoryRowDoesNotWaitNoticeablyForTheBookmarks() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("BookmarkSuggestionTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let historyFile = directory.appendingPathComponent("history.sqlite")
+        try HistorySeedGenerator.build(at: historyFile, seed: 42, pages: 100_000)
+        let file = directory.appendingPathComponent("bookmarks.json")
+        let seeded = (0..<2_000).map { Bookmark(url: "https://saved\($0).example.test/page", title: "Saved page \($0)", addedAt: Date(timeIntervalSinceReferenceDate: Double($0))) }
+        try JSONEncoder().encode(seeded).write(to: file)
+        let history = HistoryStore(url: historyFile)
+        let bookmarks = BookmarkStore(url: file)
+        func state(_ marks: BookmarkStore?) async -> AddressEditState {
+            let state = AddressEditState()
+            state.history = { history }
+            state.bookmarks = { marks }
+            state.begin(initialText: "")
+            await state.settleHistory()
+            return state
+        }
+        let states = [await state(nil), await state(bookmarks)]
+        var millis: [[Double]] = [[], []]
+        for _ in 0..<50 {
+            for prefix in ["h", "ho", "host", "host1"] {
+                for (index, state) in states.enumerated() {
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    state.draft = prefix
+                    await state.settleHistory()
+                    millis[index].append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+                    XCTAssertFalse(state.historyRows.isEmpty, "no history row for \(prefix)")
+                }
+            }
+        }
+        let sorted = millis.map { $0.sorted() }
+        for (name, values) in zip(["history-only", "with-2000-bookmarks"], sorted) {
+            print(String(format: "FIRST-HISTORY-ROW | %@ lookups=%d p50_ms=%.2f p95_ms=%.2f", name, values.count,
+                         values[values.count / 2], values[values.count * 95 / 100]))
+        }
+        XCTAssertLessThan(sorted[1][sorted[1].count / 2] - sorted[0][sorted[0].count / 2], 5)
+    }
+
     // MARK: Commit in both callers
 
     @MainActor
