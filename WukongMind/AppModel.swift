@@ -2463,14 +2463,14 @@ final class AppModel: ObservableObject {
 
     // MARK: Saved answers
 
-    /// The newest records kept in `agentRuns`, Research and Agent together.
+    /// The newest records kept in `agentRuns`, Research and Agent together. Kept answers are exempt and do not count.
     static let agentRunLimit = 50
 
     /// Puts a new record first and applies the shared cap and its sync prune.
     private func insertAgentRun(_ run: AgentRun) {
         agentRuns.insert(run, at: 0)
         // The oldest finished runs go to the archive first; one whose file cannot be written stays until the next cap.
-        let evicted = Array(agentRuns.dropFirst(Self.agentRunLimit))
+        let evicted = Array(agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit))
         let archived = Set(archive(evicted.compactMap(HistoryArchive.Entry.init)).map(\.item.ref))
         let dropped = evicted.filter { !$0.isFinished || archived.contains($0.id.uuidString) }
         agentRuns.removeAll { run in dropped.contains { $0.id == run.id } }
@@ -2560,6 +2560,31 @@ final class AppModel: ObservableObject {
     /// Agent record from an ordinary page must not become a forum.
     func isForumRecord(_ run: AgentRun) -> Bool {
         run.loop == .research || forum(for: run.siteURL) != nil || adapter(for: run.siteURL) != nil
+    }
+
+    func setKept(_ kept: Bool, runID: UUID) {
+        guard let index = agentRuns.firstIndex(where: { $0.id == runID }) else { return }
+        agentRuns[index].kept = kept
+        agentRuns[index].updatedAt = Date()
+        save()
+    }
+
+    /// What the read-only reader shows for an item the caps moved out of memory (nil: the file is gone or unreadable).
+    func archivedEntry(key: String) -> HistoryArchive.Entry? { historyArchive.read(key: key) }
+
+    /// Keep on an archived answer: it comes back live and Kept, so no cap takes it again. The next index diff finds
+    /// the live record, deletes the file and clears the archived flag (HistoryStore.apply).
+    func keepArchived(_ entry: HistoryArchive.Entry) {
+        guard entry.item.kind == .answer, !agentRuns.contains(where: { $0.id.uuidString == entry.item.ref }) else { return }
+        var run = AgentRun(archived: entry)
+        run.kept = true
+        agentRuns.insert(run, at: agentRuns.firstIndex { $0.createdAt < run.createdAt } ?? agentRuns.endIndex)
+        save()
+    }
+
+    func deleteArchived(key: String) {
+        historyArchive.delete(key: key)
+        enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
 
     func deleteAgentRun(id: UUID) {

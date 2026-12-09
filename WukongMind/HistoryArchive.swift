@@ -1,6 +1,24 @@
 import CryptoKit
 import Foundation
 
+extension AgentRun {
+    /// An archived summary or answer as a finished run, for the read-only reader (`SavedAnswerView`) and for a Kept
+    /// answer coming back live. A summary's chat shows as follow-ups.
+    init(archived entry: HistoryArchive.Entry) {
+        self.init(
+            id: UUID(uuidString: entry.item.ref) ?? UUID(), siteURL: entry.url, goal: entry.item.title,
+            provider: entry.provider ?? .openAI, model: entry.model ?? "", origin: .typed)
+        loop = .agent
+        result = .completed
+        answer = entry.text
+        initialAnswer = entry.text
+        followUps = entry.thread
+        sources = entry.sources
+        createdAt = Date(timeIntervalSince1970: entry.item.at)
+        updatedAt = createdAt
+    }
+}
+
 /// The content of items the caps evicted from `state.json` (docs/wukongmind/design-history-page.md section 5):
 /// one file per item in a folder next to `state.json`, written once at eviction. Each file carries its index
 /// row, so the index can be rebuilt from the folder alone. A plain value over a directory; any thread may use it.
@@ -18,6 +36,9 @@ struct HistoryArchive: Sendable {
         var thread: [ChatMessage] = []
         var sources: [SavedSource] = []
         var instructions = ""
+        /// An answer's provider and model, so a kept copy returns as it was.
+        var provider: AIProvider?
+        var model: String?
 
         /// Nil for a topic without a summary and for an unfinished run: neither is history.
         init?(_ session: TopicSession) {
@@ -36,6 +57,8 @@ struct HistoryArchive: Sendable {
             text = run.answer
             thread = run.followUps
             sources = run.sources
+            provider = run.provider
+            model = run.model
         }
     }
 

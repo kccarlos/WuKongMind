@@ -41,7 +41,7 @@ enum HistoryIndex {
             key: "a:" + run.id.uuidString, kind: .answer, at: run.updatedAt.timeIntervalSince1970,
             host: HistoryHost.of(run.siteURL) ?? "", title: run.goal,
             body: String((run.answer.isEmpty ? run.error : run.answer).prefix(HistoryItem.bodyLimit)),
-            ref: run.id.uuidString, kept: false)
+            ref: run.id.uuidString, kept: run.kept)
     }
 
     static func item(_ record: WorkRecord) -> HistoryItem? {
