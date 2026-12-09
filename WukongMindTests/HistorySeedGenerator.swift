@@ -2,8 +2,9 @@ import Foundation
 import SQLite3
 
 /// Builds a deterministic `history.sqlite` fixture for tests: the `page` and `visit` tables of
-/// docs/wukongmind/design-page-history.md section 3 (no FTS), with `visit.host` and its index from
-/// design-history-page.md section 11. Plain SQLite, no app dependency. The same seed and page count
+/// docs/wukongmind/design-page-history.md section 3 (with FTS), with `visit.host` and its index from
+/// design-history-page.md section 11. The file is a complete schema version 1 file, so `HistoryStore`
+/// opens it as is (a test pins that). Plain SQLite, no app dependency. The same seed and page count
 /// always produce the same rows.
 enum HistorySeedGenerator {
     struct SQLiteError: Error { let message: String }
@@ -45,6 +46,8 @@ enum HistorySeedGenerator {
         }
         try exec(db, "COMMIT")
         try exec(db, indexes)
+        try exec(db, "INSERT INTO page_fts(page_fts) VALUES('rebuild')")
+        try exec(db, triggers)
     }
 
     private static let hostCount = 2_000
@@ -68,13 +71,32 @@ enum HistorySeedGenerator {
       at REAL NOT NULL,
       host TEXT NOT NULL
     );
+    CREATE VIRTUAL TABLE page_fts USING fts5(
+      title, host, url, content='page', content_rowid='id',
+      tokenize='unicode61 remove_diacritics 2', prefix='2 3 4'
+    );
+    """
+
+    // After the bulk insert and the FTS rebuild, so the bulk load does not pay for them row by row.
+    private static let triggers = """
+    CREATE TRIGGER page_ai AFTER INSERT ON page BEGIN
+      INSERT INTO page_fts(rowid, title, host, url) VALUES (new.id, new.title, new.host, new.url);
+    END;
+    CREATE TRIGGER page_ad AFTER DELETE ON page BEGIN
+      INSERT INTO page_fts(page_fts, rowid, title, host, url) VALUES ('delete', old.id, old.title, old.host, old.url);
+    END;
+    CREATE TRIGGER page_au AFTER UPDATE ON page WHEN old.title IS NOT new.title BEGIN
+      INSERT INTO page_fts(page_fts, rowid, title, host, url) VALUES ('delete', old.id, old.title, old.host, old.url);
+      INSERT INTO page_fts(rowid, title, host, url) VALUES (new.id, new.title, new.host, new.url);
+    END;
+    PRAGMA user_version = 1;
     """
 
     // Built after the bulk insert, as the store's own bulk paths would.
     private static let indexes = """
     CREATE INDEX page_last ON page(last_at DESC);
     CREATE INDEX page_host ON page(host, last_at DESC);
-    CREATE INDEX visit_at ON visit(at DESC);
+    CREATE INDEX visit_at ON visit(at DESC, id DESC);
     CREATE INDEX visit_host_at ON visit(host, at DESC, id DESC);
     """
 
