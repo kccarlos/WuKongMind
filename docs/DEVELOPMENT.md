@@ -614,7 +614,7 @@ xcrun devicectl device process launch --console --device <device id> \
 
 ## Downloads
 
-Downloaded files land in the app's `Documents/Downloads` (Files > WukongMind > Downloads; on a simulator, `xcrun simctl get_app_container booted io.github.kccarlos.wukongmind data`). Tests: `DownloadWiringTests` (real downloads from a loopback server, policy table, events, progress rate), `DownloadToastTests` (toast slot, throttle, Open, Show in Files), `DownloadStoreTests`, `DownloadsWorkspaceTests`. Run them with `scripts/remote-test.sh -only-testing:WukongMindTests/DownloadWiringTests`. Whether `shareddocuments://` opens Files at the folder is checked on the iPhone only through `scripts/device-check.sh`; the app falls back to the Files picker when the system refuses it.
+Downloaded files land in the app's `Documents/Downloads` (Files > WukongMind > Downloads; on a simulator, `xcrun simctl get_app_container booted io.github.kccarlos.wukongmind data`). Tests: `DownloadWiringTests` (real downloads from a loopback server, policy table, events, progress rate), `DownloadToastTests` (toast slot, throttle, Open, Show in Files), `DownloadStoreTests`, `DownloadsWorkspaceTests`. Run them with `scripts/remote-test.sh -only-testing:WukongMindTests/DownloadWiringTests`. Whether `shareddocuments://` opens Files at the folder is still to be checked on a simulator and, through `scripts/device-check.sh` only, on the iPhone; the app falls back to the Files picker when the system refuses it.
 
 ## Localization
 

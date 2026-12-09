@@ -1572,7 +1572,7 @@ final class AppModel: ObservableObject {
         announce(toast.message)
 
         let toastID = toast.id
-        let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration == .seconds(5)
+        let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration <= .seconds(5)
             ? Duration.seconds(8)
             : duration
         tabClosedToastDismissTask = Task { @MainActor [weak self] in

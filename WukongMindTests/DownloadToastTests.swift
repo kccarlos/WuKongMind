@@ -1,4 +1,5 @@
 import QuickLook
+import SwiftUI
 import XCTest
 @testable import WukongMind
 
@@ -106,6 +107,32 @@ final class DownloadToastTests: XCTestCase {
         let script = directory.appendingPathComponent("run.sh")
         try Data("echo hi".utf8).write(to: script)
         XCTAssertEqual(DownloadOpen.presentation(for: script), .share(script))
+    }
+
+    /// Renders the real toast view (started, done, failed; light and dark) for the boards comparison; the PNGs are
+    /// attached to the test result.
+    func testToastFramesRenderForTheBoards() throws {
+        let states: [(String, TabClosedToastState)] = [
+            ("started", TabClosedToastState(message: "Downloading report.pdf", symbol: "arrow.down.circle")),
+            ("done", TabClosedToastState(message: "Downloaded report.pdf", action: .init(title: "Open", run: {}), symbol: "checkmark.circle")),
+            ("failed", TabClosedToastState(message: "Couldn't download report.pdf", symbol: "exclamationmark.triangle"))
+        ]
+        for scheme in [ColorScheme.light, .dark] {
+            for (name, state) in states {
+                let view = TabClosedUndoToast(message: state.message, action: state.action, symbol: state.symbol)
+                    .frame(width: 358)
+                    .padding(16)
+                    .background(scheme == .dark ? Color.black : Color.white)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 3
+                let png = try XCTUnwrap(renderer.uiImage?.pngData())
+                let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                attachment.name = "toast-\(name)-\(scheme == .dark ? "dark" : "light")"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+        }
     }
 
     func testShowInFilesOpensTheSchemeAndFallsBackToThePicker() throws {
