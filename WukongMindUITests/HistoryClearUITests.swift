@@ -122,8 +122,6 @@ final class HistoryClearUITests: DCUITestCase {
         openHistory(app, rows: nil)
         let all = openClearMenu(app)
         captureBoth("hp6b-\(tag)-2-clear-menu-ax5")
-        // The menu scrolls when it is taller than the popover.
-        for _ in 0..<3 where !all.isHittable { app.popovers.firstMatch.swipeUp() }
         XCTAssertTrue(all.isHittable, "All is not reachable at AX5.")
         all.tap()
         let alert = app.alerts.firstMatch
