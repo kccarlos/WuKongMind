@@ -89,7 +89,8 @@ final class HistoryClearUITests: DCUITestCase {
     }
 
     func testAShorterLimitAsksWithTheCountAndCancelKeepsTheSetting() throws {
-        let app = launch(["-dc-sample", "-dc-panel-settings", "-wk.historyRetentionDays", "0", "-dc-history-file", historyFile.path], orientation: isPhone ? .portrait : .landscapeLeft)
+        // No retention override here: it would hide a stored change from the app.
+        let app = launch(["-dc-sample", "-dc-panel-settings", "-dc-history-file", historyFile.path], orientation: isPhone ? .portrait : .landscapeLeft)
         XCTAssertTrue(any(app, "settingsRoot").waitForExistence(timeout: 20), "Settings did not open.")
         let data = app.buttons["settingsRow-data"]
         XCTAssertTrue(reveal(data, in: app), "No Data & privacy row.")
@@ -109,11 +110,17 @@ final class HistoryClearUITests: DCUITestCase {
         XCTAssertTrue(alert.label.hasPrefix("Delete ") && alert.label.hasSuffix(" items now?"), "Unexpected title: \(alert.label)")
         XCTAssertTrue(alert.buttons["Delete now"].exists)
         captureBoth("hp6b-\(tag)-3-keep-alert")
+        let title = alert.label
         alert.buttons["Cancel"].tap()
         XCTAssertTrue(waitForGone(alert, timeout: 5))
 
         XCTAssertTrue(app.buttons["keepHistory-0"].isSelected, "Cancel changed the setting.")
         XCTAssertFalse(app.buttons["keepHistory-7"].isSelected)
+        // Asking again with the same count: nothing was stored and nothing was deleted.
+        seven.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "Cancel stored the shorter limit.")
+        XCTAssertEqual(alert.label, title, "Cancel deleted something.")
+        alert.buttons["Cancel"].tap()
     }
 
     /// Accessibility size: the menu rows and the alert stay whole and reachable.

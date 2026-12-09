@@ -47,7 +47,7 @@ struct HistoryClearMenu: ViewModifier {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Clear") { openMenu() }
                         .accessibilityIdentifier("historyClear")
-                        .popover(isPresented: $showsMenu) {
+                        .popover(isPresented: $showsMenu, arrowEdge: .top) {
                             // The alert waits for the menu to be gone.
                             menu.onDisappear { if let choice = chosen { confirming = choice; chosen = nil } }
                         }
