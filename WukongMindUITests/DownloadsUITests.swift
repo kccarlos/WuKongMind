@@ -37,14 +37,12 @@ final class DownloadsUITests: DCUITestCase {
 
     /// The large detent: drag the sheet's top edge up.
     private func expandSheet(_ app: XCUIApplication) {
-        // From the sheet's grabber (just under its top edge at the medium detent), so the list does not scroll.
+        // From the nav bar, left of Done (a point relative to the sheet, so it holds on any device), so the list does not scroll.
         let window = app.windows.firstMatch
         let before = settledTop(app)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).press(
+        app.buttons["downloadsDone"].coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5)).press(
             forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
-        // Done sits in the nav bar: at the large detent it is well above where it was at the medium one. An iPad shows a
-        // form sheet, which has no detents.
-        guard isPhone else { return }
+        // Done sits in the nav bar: at the large detent it is well above where it was at the medium one.
         XCTAssertLessThan(settledTop(app), before - 50, "The sheet did not reach the large detent.")
     }
 
