@@ -2657,9 +2657,12 @@ final class AppModel: ObservableObject {
 
     private func recordHistory(_ event: HistoryEvent) {
         guard !Self.loadsOnlySamplePage else { return }
-        let recorder = historyRecorder ?? HistoryRecorder(
-            store: HistoryStore(url: store.directoryURL.appendingPathComponent("history.sqlite"))
-        )
+        var file = store.directoryURL.appendingPathComponent("history.sqlite")
+        #if DEBUG
+        // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
+        if let path = OnboardingDebug.value(after: "-dc-history-file") { file = URL(fileURLWithPath: path) }
+        #endif
+        let recorder = historyRecorder ?? HistoryRecorder(store: HistoryStore(url: file))
         historyRecorder = recorder
         recorder.record(event)
     }
