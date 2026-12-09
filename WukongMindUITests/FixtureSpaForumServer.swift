@@ -172,25 +172,6 @@ final class FixtureSpaForumServer: @unchecked Sendable {
             return Data(headers.utf8)
         }
 
-        if path == "/gaps" {
-            let page = Data("<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Gaps page</title></head><body style=\"font-size:24px\"><p>Gaps page</p><p><a id=\"dl\" href=\"/file.zip\">Download the zip</a></p></body></html>".utf8)
-            let head = [
-                "HTTP/1.1 200 OK", "Content-Type: text/html; charset=utf-8", "Cache-Control: no-store",
-                "Content-Length: \(page.count)", "Connection: close", "", ""
-            ].joined(separator: "\r\n")
-            return Data(head.utf8) + page
-        }
-
-        if path == "/file.zip" {
-            lock.withLock { pathCounts[path, default: 0] += 1 }
-            let body = Data("PK-not-a-real-zip".utf8)
-            let head = [
-                "HTTP/1.1 200 OK", "Content-Type: application/zip", "Content-Disposition: attachment; filename=\"file.zip\"",
-                "Content-Length: \(body.count)", "Connection: close", "", ""
-            ].joined(separator: "\r\n")
-            return Data(head.utf8) + body
-        }
-
         if path == "/plain" {
             let page = Data("<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Plain page</title></head><body><p>Just a page.</p><p><a href=\"twitter://timeline\">Open Twitter app</a></p></body></html>".utf8)
             let head = [
