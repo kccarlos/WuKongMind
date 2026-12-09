@@ -239,7 +239,7 @@ final class HistoryRouteObserverTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(400))
     }
 
-    /// A page WebKit gives no title (here a text file) takes the document-title read at didFinish: still one visit.
+    /// A page WebKit gives no title (here a text file) is still one visit, written untitled, with no extra script read.
     func testUntitledFinishedLoadIsOneUntitledVisit() async throws {
         let base = "http://127.0.0.1:\(server.port)"
         _ = try await browser.agentLoad(URL(string: base + "/notes.txt")!, wait: true, timeout: 20)

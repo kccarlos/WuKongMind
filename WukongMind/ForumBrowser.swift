@@ -1323,24 +1323,6 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
     }
 
-    /// One visit for a finished load, with its title. WebKit can still report no title at `didFinish`; the document
-    /// is asked once then, so the visit is not written untitled and followed by a title update.
-    private func recordFinishedVisit(of url: URL, in webView: WKWebView) {
-        guard onVisit != nil else { return }
-        let key = historyKey(of: url)
-        if !HistoryTracker.clean(webView.title ?? "").isEmpty {
-            onVisit?(historyTracker.finished(key: key, title: webView.title ?? "", at: Date()))
-            return
-        }
-        webView.evaluateJavaScript("document.title") { [weak self, weak webView] title, _ in
-            MainActor.assumeIsolated {
-                guard let self, let webView, let current = webView.url, self.historyKey(of: current) == key,
-                      let onVisit = self.onVisit else { return }
-                onVisit(self.historyTracker.finished(key: key, title: title as? String ?? "", at: Date()))
-            }
-        }
-    }
-
     /// The page a URL is remembered by in history; the collapse by the adapter applies only on the tab's known site.
     private func historyKey(of url: URL) -> URL {
         let links = pageContext.site.flatMap(sites.adapter(for:))?.links
@@ -1832,7 +1814,9 @@ extension ForumBrowserModel: WKNavigationDelegate {
         if showsCrashNotice { showsCrashNotice = false }
         let restoreOffset = pendingScrollRestore
         updateNavigationState()
-        if let url = webView.url, Self.isBrowsableURL(url) { recordFinishedVisit(of: url, in: webView) }
+        if let onVisit, let url = webView.url, Self.isBrowsableURL(url) {
+            onVisit(historyTracker.finished(key: historyKey(of: url), title: webView.title ?? "", at: Date()))
+        }
         finishAgentNavigation(.finished)
         Task { @MainActor in
             guard self.deferredLoad == nil, self.activeNavigation == nil else { return }
