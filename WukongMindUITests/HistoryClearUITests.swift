@@ -89,7 +89,7 @@ final class HistoryClearUITests: DCUITestCase {
     }
 
     func testAShorterLimitAsksWithTheCountAndCancelKeepsTheSetting() throws {
-        let app = launchApp(["-dc-panel-settings"])
+        let app = launch(["-dc-sample", "-dc-panel-settings", "-wk.historyRetentionDays", "0", "-dc-history-file", historyFile.path], orientation: isPhone ? .portrait : .landscapeLeft)
         XCTAssertTrue(any(app, "settingsRoot").waitForExistence(timeout: 20), "Settings did not open.")
         let data = app.buttons["settingsRow-data"]
         XCTAssertTrue(reveal(data, in: app), "No Data & privacy row.")

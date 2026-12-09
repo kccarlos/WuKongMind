@@ -76,7 +76,14 @@ struct HistoryClearMenu: ViewModifier {
         }
     }
 
+    /// Scrolls when the rows are taller than the popover can be (accessibility sizes on a small sheet).
     private var menu: some View {
+        ScrollView { menuRows }
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationCompactAdaptation(.popover)
+    }
+
+    private var menuRows: some View {
         VStack(spacing: 0) {
             ForEach(choices.indices, id: \.self) { index in
                 let choice = choices[index]
@@ -110,8 +117,6 @@ struct HistoryClearMenu: ViewModifier {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minWidth: 280, idealWidth: 340, maxWidth: 380)
-        .fixedSize(horizontal: false, vertical: true)
-        .presentationCompactAdaptation(.popover)
     }
 
     private func alertTitle(_ choice: Choice?) -> String {
