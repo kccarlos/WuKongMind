@@ -30,7 +30,6 @@ struct DownloadRow: Identifiable, Equatable {
     var isError: Bool { [.failed, .stopped, .noSpace].contains(status) }
     var canRetry: Bool { isError && record.sourceURL != nil }
 
-    /// What the row's accessibility actions offer. The long-press menu (Open, Share, Show in Files) is DL4.
     var actions: [Action] {
         switch status {
         case .downloading: [.cancel]
@@ -40,9 +39,8 @@ struct DownloadRow: Identifiable, Equatable {
     }
 
     var glyph: String {
-        guard let type = UTType(filenameExtension: (record.name as NSString).pathExtension) else { return "doc" }
-        if type.conforms(to: .image) { return "photo" }
-        return type.conforms(to: .archive) ? "doc.zipper" : "doc"
+        let type = UTType(filenameExtension: (record.name as NSString).pathExtension)
+        return type?.conforms(to: .image) == true ? "photo" : type?.conforms(to: .archive) == true ? "doc.zipper" : "doc"
     }
 
     var caption: String {
@@ -74,10 +72,9 @@ struct DownloadRow: Identifiable, Equatable {
         case .downloading:
             state = fraction.map { String(localized: "Downloading, \(Int($0 * 100)) percent", comment: "VoiceOver state of a running download; the placeholder is the percentage") }
                 ?? String(localized: "Downloading", comment: "VoiceOver state of a running download of unknown size")
-        case .done: state = caption
+        case .done, .missing: state = caption
         case .failed, .noSpace: state = String(localized: "Failed", comment: "VoiceOver state of a failed download")
         case .stopped: state = String(localized: "Stopped", comment: "VoiceOver state of a stopped download")
-        case .missing: state = caption
         }
         return String(localized: "\(record.name), \(state)", comment: "VoiceOver label of a Downloads row: the file name, then its state or size, host and date")
     }
@@ -99,17 +96,21 @@ extension ForumBrowserModel {
         let live = activeDownloads.values.map {
             DownloadRow(record: $0.record, received: $0.download.progress.completedUnitCount, total: $0.download.progress.totalUnitCount)
         }
-        let running = Set(live.map(\.id))
         let folder = downloadFolder
-        let stored = await downloadStore.load().filter { !running.contains($0.id) }
+        let stored = await downloadStore.load().filter { r in !live.contains { $0.id == r.id } }
         let checked = await Task.detached {
-            stored.map { DownloadRow(record: $0, fileExists: $0.state != .finished || FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.name).path)) }
+            // Two finished rows can share a name (the first file was deleted in Files): only the newest owns the file.
+            var claimed = Set<String>()
+            return stored.sorted { $0.date > $1.date }.map {
+                DownloadRow(record: $0, fileExists: $0.state != .finished || (claimed.insert($0.name).inserted && FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.name).path)))
+            }
         }.value
         return (live + checked).sorted { $0.record.date > $1.record.date }
     }
 
     func deleteDownload(_ record: DownloadRecord) async {
-        if record.state == .finished, DownloadFileName.sanitized(record.name) == record.name {
+        let newer = await downloadStore.load().contains { $0.state == .finished && $0.name == record.name && $0.date > record.date }
+        if record.state == .finished, !newer, DownloadFileName.sanitized(record.name) == record.name {
             try? FileManager.default.removeItem(at: downloadFolder.appendingPathComponent(record.name))
         }
         try? await downloadStore.remove([record.id])
@@ -117,17 +118,15 @@ extension ForumBrowserModel {
     }
 
     func clearFinishedDownloads() async {
-        let finished = await downloadStore.load().filter { $0.state == .finished }
-        try? await downloadStore.remove(Set(finished.map(\.id)))
+        try? await downloadStore.remove(Set(await downloadStore.load().filter { $0.state == .finished }.map(\.id)))
         downloadsRevision += 1
     }
 
     /// Asks the server again for a failed or stopped download's URL, without moving the page.
     func retryDownload(_ record: DownloadRecord) async {
-        guard let url = record.sourceURL, let webView = existingWebView else { return }
+        guard let url = record.sourceURL else { return }
         try? await downloadStore.remove([record.id])
         adoptDownload(await webView.startDownload(using: URLRequest(url: url)), suggestedName: record.name)
-        downloadsRevision += 1
     }
 }
 

@@ -10,9 +10,7 @@ struct DownloadsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if rows.isEmpty, loaded { empty } else { list }
-            }
+            Group { if rows.isEmpty, loaded { empty } else { list } }
             .navigationTitle(Text("Downloads", comment: "Downloads sheet title and page menu row"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -55,7 +53,7 @@ struct DownloadsSheet: View {
             ForEach(rows) { row in
                 rowView(row)
                     .swipeActions(edge: .trailing) {
-                        if row.actions.contains(.delete) { button(.delete, row).tint(.red) }
+                        if row.actions.contains(.delete) { button(.delete, row).tint(DCTheme.danger) }
                     }
             }
         }
@@ -73,13 +71,11 @@ struct DownloadsSheet: View {
                     .font(.body)
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     .truncationMode(.middle)
-                if row.status == .downloading {
-                    if let fraction = row.fraction { ProgressView(value: fraction) } else { ProgressView().progressViewStyle(.linear) }
-                }
                 Text(verbatim: row.caption)
                     .font(.footnote)
-                    .foregroundStyle(row.isError ? Color.red : Color.secondary)
+                    .foregroundStyle(row.isError ? DCTheme.danger : Color.secondary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                if row.status == .downloading { ProgressView(value: row.fraction).progressViewStyle(.linear) }
             }
             Spacer(minLength: 0)
             if row.status == .downloading {
@@ -93,13 +89,8 @@ struct DownloadsSheet: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.accessibilityLabel))
         .accessibilityAddTraits(row.canRetry ? .isButton : [])
-        .accessibilityActions { actionButtons(row) }
+        .accessibilityActions { ForEach(row.actions, id: \.self) { button($0, row) } }
         .accessibilityIdentifier("downloadRow")
-    }
-
-    @ViewBuilder
-    private func actionButtons(_ row: DownloadRow) -> some View {
-        ForEach(row.actions, id: \.self) { button($0, row) }
     }
 
     @ViewBuilder

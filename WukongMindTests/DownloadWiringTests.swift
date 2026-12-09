@@ -196,6 +196,35 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertEqual(try downloadedFiles(), ["a.zip"])
     }
 
+    func testTryAgainWorksInATabWithoutAWebView() async throws {
+        let tab = ForumBrowserModel(contentRules: ContentRuleLibrary(store: nil, directory: nil), websiteDataStore: WKWebsiteDataStore.nonPersistent(), startsUnloaded: true)
+        tab.downloadFolder = browser.downloadFolder
+        tab.downloadStore = browser.downloadStore
+        XCTAssertNil(tab.existingWebView)
+        let failed = DownloadRecord(id: UUID(), name: "a.zip", sourceURL: server.url("/a.zip"), size: nil, date: Date(), state: .failed)
+        try await tab.downloadStore.upsert(failed)
+        await tab.retryDownload(failed)
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done, "Try again did nothing in a tab whose page was never loaded")
+    }
+
+    /// A file deleted in Files and downloaded again keeps its name: only the newer row owns the file.
+    func testDeleteNeverRemovesAnotherDownloadsFile() async throws {
+        try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        let file = downloadsDirectory.appendingPathComponent("report.pdf")
+        try Data("new".utf8).write(to: file)
+        let old = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        let new = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(), state: .finished)
+        try await browser.downloadStore.save([old, new])
+
+        let rows = await browser.downloadRows()
+        XCTAssertEqual(rows.map(\.status), [.done, .missing], "The older row's file is gone: it must not claim the new one")
+        await browser.deleteDownload(old)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "Delete on the old row removed the new download's file")
+        await browser.deleteDownload(new)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     // MARK: - Fixture
 
     private var server: DownloadServer!

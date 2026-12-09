@@ -39,9 +39,12 @@ final class DownloadsUITests: DCUITestCase {
     private func expandSheet(_ app: XCUIApplication) {
         // From the sheet's grabber (just under its top edge at the medium detent), so the list does not scroll.
         let window = app.windows.firstMatch
+        let before = app.buttons["downloadsDone"].frame.minY
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).press(
             forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
         Thread.sleep(forTimeInterval: 1)
+        // Done sits in the nav bar: at the large detent it is well above where it was at the medium one.
+        XCTAssertLessThan(app.buttons["downloadsDone"].frame.minY, before - 50, "The sheet did not reach the large detent.")
     }
 
     private func download(_ link: String, _ path: String, _ app: XCUIApplication, _ server: FixtureWordPressServer) {
