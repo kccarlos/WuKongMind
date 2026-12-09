@@ -40,7 +40,7 @@ final class SiteViewMenuUITests: DCUITestCase {
         preset.tap()
     }
 
-    func testBothRowsOnAnOrdinaryPageAndNoneWithoutAHost() throws {
+    func testBothRowsOnAnOrdinaryPage() throws {
         let server = FixtureWordPressServer()
         try server.start()
         defer { server.stop() }
@@ -79,7 +79,7 @@ final class SiteViewMenuUITests: DCUITestCase {
         defer { server.stop() }
         let page = server.baseURL + "/desk"
         let app = launch(["-dc-site-view", page, "0", "100", "-dc-open", page])
-        let before = try XCTUnwrap(width(in: app), "The page reported no width.")
+        _ = try XCTUnwrap(width(in: app), "The page reported no width.")
         let platform = { app.webViews.firstMatch.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'platform='")).firstMatch.label }
         let platformBefore = platform()
         let loads = server.requests.filter { $0.path == "/desk" }.count
@@ -96,6 +96,19 @@ final class SiteViewMenuUITests: DCUITestCase {
         capture("ds3-frame2-switch-on")
         openSiteMenu(in: app)
         XCTAssertTrue(row("menuToggleDesktopSite", requestTitle, in: app).isSelected, "The checkmark is off after turning it on.")
+    }
+
+    func testASiteWithASettingShowsItInTheMenu() throws {
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let page = server.baseURL + "/zoom"
+        let app = launch(["-dc-site-view", page, "1", "125", "-dc-open", page])
+        openSiteMenu(in: app)
+        XCTAssertTrue(row("menuToggleDesktopSite", requestTitle, in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(row("menuToggleDesktopSite", requestTitle, in: app).isSelected, "The checkmark is off for a site with the setting.")
+        XCTAssertTrue(row("menuTextSize", "Text Size", in: app).label.contains("125%"), "Label: \(row("menuTextSize", "Text Size", in: app).label)")
+        capture("ds3-frame4-125-applied")
     }
 
     func testTextSizeChangesZoomWithoutAReloadAndHundredRemovesIt() throws {
@@ -116,7 +129,6 @@ final class SiteViewMenuUITests: DCUITestCase {
         XCTAssertEqual(server.requests.filter { $0.path == "/zoom" }.count, loads, "Choosing a size reloaded the page.")
         openSiteMenu(in: app)
         XCTAssertTrue(row("menuTextSize", "Text Size", in: app).label.contains("150%"), "Label: \(row("menuTextSize", "Text Size", in: app).label)")
-        capture("ds3-frame4-150-applied")
         chooseTextSize("100%", in: app)
         XCTAssertTrue(wait(timeout: 30) { self.width(in: app) == before }, "100% did not restore the width.")
     }
@@ -138,6 +150,7 @@ final class SiteViewMenuUITests: DCUITestCase {
         // Tabs from earlier launches may be listed: the first tab of this launch is the one opened just before the current one.
         let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tabOverviewCard-'"))
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10), "No tab cards.")
+        capture("ds3-frame5-tab-overview")
         func number(_ card: XCUIElement) -> Int { Int(card.identifier.dropFirst("tabOverviewCard-t".count)) ?? 0 }
         let all = cards.allElementsBoundByIndex.sorted { number($0) < number($1) }
         let current = try XCTUnwrap(all.firstIndex { $0.label.contains("current tab") }, "No current tab card.")
@@ -148,7 +161,6 @@ final class SiteViewMenuUITests: DCUITestCase {
         XCTAssertEqual(shown, before, "The other tab changed its layout at once.")
         app.buttons["browserReload"].tap()
         XCTAssertTrue(wait(timeout: 30) { self.width(in: app).map { $0 < before } ?? false }, "The first tab did not load with the setting after a reload.")
-        capture("ds3-frame5-other-tab")
     }
 
     func testTextSizeRowStaysHittableAtAX5() throws {

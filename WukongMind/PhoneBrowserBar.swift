@@ -1908,7 +1908,7 @@ struct SiteViewMenuItems: View {
                 Menu {
                     Picker("Text Size", selection: Binding(
                         get: { percent },
-                        set: { DCHaptics.tap(); app.setTextPercent($0, on: url); browser.applyPageZoom() }
+                        set: { app.setTextPercent($0, on: url); browser.applyPageZoom() }
                     )) {
                         ForEach(SiteViewPolicy.presets, id: \.self) { Text(Double($0) / 100, format: .percent).tag($0) }
                     }
