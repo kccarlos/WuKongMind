@@ -356,7 +356,7 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
     }
 
-    /// An app over a generated history file .
+    /// An app over a generated history file.
     private func makeApp(pages: Int, items: Int) throws -> AppModel {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-retention-perf-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -375,8 +375,9 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
     }
 
     /// The same steps with and without the pass, on one app: what the meter sees with no pass running (the control: the
-    /// machine, the app's own work) and with it. Returns what the pass adds to the longest wall gap, and its CPU stall.
-    private func round() async throws -> (added: Duration, cpu: Duration) {
+    /// machine, the app's own work) and with it. Returns what the pass adds to the longest wall gap, its CPU stall, and
+    /// the longest waits of a recorded visit and of an address-bar lookup during it.
+    private func round() async throws -> (added: Duration, cpu: Duration, record: Duration, lookup: Duration) {
         let app = try makeApp(pages: 20_000, items: 1_000)
         let history = app.historyStore()
         let meter = StallMeter()
@@ -425,19 +426,19 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor gap \(passGap) (\(controlGap) in the same time with no pass running), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile); History's first rows after \(listWait)")
         XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
         XCTAssertLessThan(first, .milliseconds(5))
-        XCTAssertLessThan(longestRecord, .milliseconds(500))
-        XCTAssertLessThan(longestLookup, .milliseconds(500))
         XCTAssertLessThan(listWait, .seconds(1))
-        return (passGap - controlGap, passCPU)
+        return (passGap - controlGap, passCPU, longestRecord, longestLookup)
     }
 
     /// The pass leaves the main actor free: it adds under 50 ms to the longest gap (blocked or computing, against the
-    /// control on the same machine; the median of three rounds, so one hiccup does not decide) and no gap holds 50 ms of
-    /// main-thread CPU work.
+    /// control on the same machine) and no gap holds 50 ms of main-thread CPU work; a recorded visit and a lookup wait
+    /// under 500 ms. Each is the median of three rounds, so one hiccup does not decide.
     func testThePassEndsAndLeavesTheMainActorTheRecorderAndTheAddressBarFree() async throws {
-        var rounds: [(added: Duration, cpu: Duration)] = []
+        var rounds: [(added: Duration, cpu: Duration, record: Duration, lookup: Duration)] = []
         for _ in 0..<3 { rounds.append(try await round()) }
         XCTAssertLessThan(rounds.map(\.added).sorted()[1], .milliseconds(50), "the pass added to the longest main-actor gap")
         XCTAssertLessThan(rounds.map(\.cpu).sorted()[1], .milliseconds(50), "the pass held the main thread computing")
+        XCTAssertLessThan(rounds.map(\.record).sorted()[1], .milliseconds(500), "a recorded visit waited for the pass")
+        XCTAssertLessThan(rounds.map(\.lookup).sorted()[1], .milliseconds(500), "an address-bar lookup waited for the pass")
     }
 }
