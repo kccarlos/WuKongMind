@@ -37,7 +37,7 @@ final class HistoryIndexTests: XCTestCase {
         return session
     }
 
-    private func run(goal: String = "Which card?", answer: String = "The blue one.", result: AgentRunResult? = .completed, at: TimeInterval = 0, site: String? = nil) -> AgentRun {
+    private func agentRun(goal: String = "Which card?", answer: String = "The blue one.", result: AgentRunResult? = .completed, at: TimeInterval = 0, site: String? = nil) -> AgentRun {
         var run = AgentRun(siteURL: site ?? self.site, goal: goal, provider: .openAI, model: "m")
         run.answer = answer
         run.result = result
@@ -74,7 +74,7 @@ final class HistoryIndexTests: XCTestCase {
     }
 
     func testAnswerAndFailedRowsUseTheirOwnKeysDatesAndRefs() {
-        let answer = run(goal: "Compare", answer: "Long answer", at: 5)
+        let answer = agentRun(goal: "Compare", answer: "Long answer", at: 5)
         let failed = record(.failed, error: "Timed out", at: 7)
         let rows = items([], [answer], [failed])
         XCTAssertEqual(rows.first { $0.kind == .answer }, HistoryItem(
@@ -88,7 +88,7 @@ final class HistoryIndexTests: XCTestCase {
     func testOnlyWhatHistoryListsBecomesARow() {
         let rows = items(
             [session(1, summary: "  \n"), session(2)],
-            [run(result: nil), run()],
+            [agentRun(result: nil), agentRun()],
             [record(.completed), record(.running), record(.queued), record(.failed, type: .agent), record(.cancelled), record(.failed)]
         )
         // A visited topic without a summary, a live run, completed and live work and an agent record are not rows.
@@ -101,7 +101,7 @@ final class HistoryIndexTests: XCTestCase {
     }
 
     func testHostWithoutAURLIsEmptyNotMissing() {
-        XCTAssertEqual(items([], [run(site: "not a url")])[0].host, "")
+        XCTAssertEqual(items([], [agentRun(site: "not a url")])[0].host, "")
     }
 
     // MARK: The index equals memory
@@ -109,7 +109,7 @@ final class HistoryIndexTests: XCTestCase {
     func testCreateUpdateAndDeleteKeepTheIndexEqualToMemory() async throws {
         let store = HistoryStore(url: fileURL)
         var sessions = [session(1, at: 1), session(2, at: 2)]
-        var runs = [run(at: 3)]
+        var runs = [agentRun(at: 3)]
         var records = [record(.failed, error: "x", at: 4)]
         try await assertEqual(store, sessions, runs, records)
 
@@ -132,9 +132,9 @@ final class HistoryIndexTests: XCTestCase {
 
     func testSyncApplyReplacingTheCollectionsKeepsTheIndexEqualToMemory() async throws {
         let store = HistoryStore(url: fileURL)
-        try await assertEqual(store, [session(1), session(2)], [run()], [])
+        try await assertEqual(store, [session(1), session(2)], [agentRun()], [])
         // A merge brings other devices' records, drops one, and changes one.
-        try await assertEqual(store, [session(2, summary: "Edited elsewhere"), session(3), session(4)], [run(), run(goal: "Other")], [])
+        try await assertEqual(store, [session(2, summary: "Edited elsewhere"), session(3), session(4)], [agentRun(), agentRun(goal: "Other")], [])
     }
 
     func testAnUnchangedApplyRewritesNothing() async throws {
@@ -204,7 +204,7 @@ final class HistoryIndexTests: XCTestCase {
         try Data(repeating: 0x41, count: 8192).write(to: fileURL)
         let store = HistoryStore(url: fileURL)
         let memory = [session(1), session(2, kept: true)]
-        let answer = run(), failed = record(.failed, error: "e")
+        let answer = agentRun(), failed = record(.failed, error: "e")
         await store.apply(items(memory, [answer], [failed]))
         XCTAssertEqual(try stored(), items(memory, [answer], [failed]).sorted { $0.key < $1.key })
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0.hasPrefix("history.sqlite.corrupt") }.count, 1)
@@ -237,7 +237,7 @@ final class HistoryIndexTests: XCTestCase {
         XCTAssertEqual(try hits("WIFTU").count, 1)           // inside a word, any case
         XCTAssertEqual(try hits("cafe tres").count, 1)       // diacritics folded
         XCTAssertEqual(try hits("苹果手机电").count, 1)       // unspaced Chinese, 3 or more characters
-        XCTAssertEqual(try hits("苹果手").count, 2)           // title and body of the other row too
+        XCTAssertEqual(try hits("苹果手").count, 1)           // title and body of one row are one hit
         XCTAssertEqual(try hits("nothing").count, 0)
     }
 
@@ -260,7 +260,7 @@ final class HistoryIndexTests: XCTestCase {
     func testDiffOfAFullIndexCost() async throws {
         let body = String(repeating: "A long summary sentence. ", count: 200)
         var sessions = (0..<40).map { session($0 + 1, summary: body, at: Double($0)) }
-        let runs = (0..<50).map { _ in run(answer: body) }
+        let runs = (0..<50).map { _ in agentRun(answer: body) }
         let records = (0..<100).map { record(.failed, error: "boom", at: Double($0)) }
         let store = HistoryStore(url: fileURL)
         let clock = ContinuousClock()
@@ -276,9 +276,9 @@ final class HistoryIndexTests: XCTestCase {
 
     // MARK: AppModel.save() drives the index
 
-    func testSaveKeepsTheIndexEqualToTheAppsRecords() async throws {
+    @MainActor func testSaveKeepsTheIndexEqualToTheAppsRecords() async throws {
         let first = session(1, at: 1)
-        let answer = run(at: 2)
+        let answer = agentRun(at: 2)
         let state = directory.appendingPathComponent("state.json")
         let store = PersistentStore(fileURL: state, keys: InMemoryProviderKeyStore())
         try store.save(AppSnapshot(sessions: [first, session(2, at: 2)], activities: [record(.failed, error: "x")], agentRuns: [answer]))
@@ -295,12 +295,12 @@ final class HistoryIndexTests: XCTestCase {
         app.deleteSession(topicKey: first.topicKey)
         app.deleteAgentRun(id: answer.id)
         try await expectEqual("delete")
-        app.replaceSyncedData(sessions: [session(7, at: 7)], agentRuns: [run(goal: "Synced")], watchedTopics: [], forums: app.forums)
+        app.replaceSyncedData(sessions: [session(7, at: 7).topicKey: session(7, at: 7)], agentRuns: [agentRun(goal: "Synced")], watchedTopics: [], forums: app.forums)
         try await expectEqual("sync apply")
         XCTAssertEqual(try stored().count, 3)
     }
 
-    func testAFailedRecordPushedOutOfActivitiesStaysAsAnArchivedRow() async throws {
+    @MainActor func testAFailedRecordPushedOutOfActivitiesStaysAsAnArchivedRow() async throws {
         let all = (0..<101).map { record(.failed, error: "e\($0)", at: Double($0)) }
         let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         try store.save(AppSnapshot(activities: all))
