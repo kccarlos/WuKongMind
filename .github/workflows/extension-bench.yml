@@ -7,29 +7,22 @@ name: Extension agent bench
 on:
   push:
     branches: [main]
-    paths:
+    paths: &bench-paths
       - 'Extension/src/background/**'
       - 'Extension/src/content/**'
       - 'Extension/src/shared/**'
       - 'Extension/src/sidepanel/**'
       - 'Extension/src/services/ai/**'
+      - 'Extension/src/services/storage/**'
       - 'Extension/test/bench/**'
       - 'Extension/package.json'
       - 'Extension/pnpm-lock.yaml'
       - 'docs/wukongmind/bench/baseline-replay.json'
       - '.github/workflows/extension-bench.yml'
+      - 'Extension/manifest.json'
+      - 'Extension/vite.config.ts'
   pull_request:
-    paths:
-      - 'Extension/src/background/**'
-      - 'Extension/src/content/**'
-      - 'Extension/src/shared/**'
-      - 'Extension/src/sidepanel/**'
-      - 'Extension/src/services/ai/**'
-      - 'Extension/test/bench/**'
-      - 'Extension/package.json'
-      - 'Extension/pnpm-lock.yaml'
-      - 'docs/wukongmind/bench/baseline-replay.json'
-      - '.github/workflows/extension-bench.yml'
+    paths: *bench-paths
   workflow_dispatch:
 
 permissions:
