@@ -313,6 +313,7 @@ final class AppModel: ObservableObject {
     let siteVisits = SiteVisitStore()
     /// Page-visit history (HistoryStore.swift); started with the first visit, so launch does nothing for it.
     private var historyRecorder: HistoryRecorder?
+    private var historyStoreInstance: HistoryStore?
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -654,6 +655,7 @@ final class AppModel: ObservableObject {
         }
 
         tabBrowser.onVisit = { [weak appBox] event in appBox?.value?.recordHistory(event) }
+        tabBrowser.addressEditState.history = { [weak appBox] in appBox?.value?.historySuggestions() }
         tabBrowser.knownForumLookup = { [weak appBox] url in
             guard let forum = appBox?.value?.directory.forum(containing: url), forum.hasReader else { return nil }
             return KnownForumSite(siteURL: forum.siteURL, name: forum.name, iconURL: forum.iconURL, kind: forum.kind)
@@ -2660,14 +2662,28 @@ final class AppModel: ObservableObject {
 
     private func recordHistory(_ event: HistoryEvent) {
         guard !Self.loadsOnlySamplePage else { return }
+        let recorder = historyRecorder ?? HistoryRecorder(store: historyStore())
+        historyRecorder = recorder
+        recorder.record(event)
+    }
+
+    /// The one store of this process (the recorder writes through it, the address bar reads from it); creating it
+    /// opens nothing.
+    private func historyStore() -> HistoryStore {
+        if let historyStoreInstance { return historyStoreInstance }
         var file = store.directoryURL.appendingPathComponent("history.sqlite")
         #if DEBUG
         // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
         if let path = OnboardingDebug.value(after: "-dc-history-file") { file = URL(fileURLWithPath: path) }
         #endif
-        let recorder = historyRecorder ?? HistoryRecorder(store: HistoryStore(url: file))
-        historyRecorder = recorder
-        recorder.record(event)
+        let created = HistoryStore(url: file)
+        historyStoreInstance = created
+        return created
+    }
+
+    /// For the address bar's suggestions; nil when nothing is recorded (sample-page mode).
+    fileprivate func historySuggestions() -> (any HistorySuggesting)? {
+        Self.loadsOnlySamplePage ? nil : historyStore()
     }
 
     /// The last page of a session must reach the disk before the app is suspended.

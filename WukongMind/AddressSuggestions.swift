@@ -9,12 +9,38 @@ import UIKit
 final class AddressEditState: ObservableObject {
     @Published var draft: String = "" {
         didSet {
-            if draft != oldValue, selectedSuggestionIndex != nil {
-                selectedSuggestionIndex = nil
-            }
+            guard draft != oldValue else { return }
+            if selectedSuggestionIndex != nil { selectedSuggestionIndex = nil }
+            lookUpHistory()
         }
     }
+
+    /// Cancel and replace: one task per draft change, published only if the draft is still the one it asked for.
+    private func lookUpHistory() {
+        historyLookup?.cancel()
+        historyLookup = nil
+        if !historyRows.isEmpty { historyRows = [] }
+        guard showsSuggestions, let source = history?() else { return }
+        let asked = draft
+        historyLookup = Task { [weak self] in
+            let rows = await source.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.historyLimit)
+            guard !Task.isCancelled, let self, self.draft == asked else { return }
+            self.historyRows = rows
+        }
+    }
+
+    /// Returns once the lookup for the current draft has finished (tests).
+    func settleHistory() async {
+        await historyLookup?.value
+        await warmUp?.value
+    }
     @Published var selectedSuggestionIndex: Int?
+    /// Rows from page history for the current draft (design-page-history.md section 6). Empty until the lookup
+    /// for this exact draft answers; every draft change drops them, so a row is never for another draft.
+    @Published private(set) var historyRows: [HistorySuggestion] = []
+    /// Where history comes from; nil in tests and in the sample-page mode. Resolved when used, so launch does nothing.
+    var history: (@MainActor () -> (any HistorySuggesting)?)?
+    private var historyLookup: Task<Void, Never>?
     /// The page URL string when editing began (empty on an empty tab).
     /// Suggestions show only once `draft` is non-empty and differs from this.
     var initialText: String = ""
@@ -24,8 +50,11 @@ final class AddressEditState: ObservableObject {
         return !trimmed.isEmpty && draft != initialText
     }
 
+    private var warmUp: Task<Void, Never>?
+
     func begin(initialText: String) {
         self.initialText = initialText
+        if let source = history?() { warmUp = Task { await source.warmUp() } }
         selectedSuggestionIndex = nil
         if draft != initialText {
             draft = initialText
@@ -35,6 +64,9 @@ final class AddressEditState: ObservableObject {
     func end() {
         initialText = ""
         selectedSuggestionIndex = nil
+        historyLookup?.cancel()
+        historyLookup = nil
+        if !historyRows.isEmpty { historyRows = [] }
         if !draft.isEmpty {
             draft = ""
         }
@@ -63,6 +95,7 @@ final class AddressEditState: ObservableObject {
 enum AddressSuggestionRow: Identifiable, Equatable {
     case action(AddressInput.Action)
     case site(HomeSite)
+    case history(HistorySuggestion)
 
     var id: String {
         switch self {
@@ -71,12 +104,28 @@ enum AddressSuggestionRow: Identifiable, Equatable {
         case .action(.forumSearch(let url)): "action-forum-\(url.absoluteString)"
         case .action(.webSearch(let url)): "action-web-\(url.absoluteString)"
         case .site(let site): "site-\(site.id)"
+        case .history(let page): "history-\(page.id)"
         }
     }
 }
 
 enum AddressSuggestionsBuilder {
     static let limit = 6
+    static let historyLimit = 3
+
+    /// The one place history rows join the list (the list view and the iPhone bar's Return both call it, so the
+    /// highlighted index and the committed row are the same). History only fills the slots left under `limit`,
+    /// after every existing row, so nothing already on screen moves; an empty `rows` (nothing typed) stays empty.
+    static func merging(_ rows: [AddressSuggestionRow], history: [HistorySuggestion], limit: Int = limit) -> [AddressSuggestionRow] {
+        guard !rows.isEmpty, !history.isEmpty, rows.count < limit else { return rows }
+        var result = rows
+        var seen = Set(rows.map(\.id))
+        for page in history where result.count < limit {
+            let row = AddressSuggestionRow.history(page)
+            if seen.insert(row.id).inserted { result.append(row) }
+        }
+        return result
+    }
 
     /// Builds at most `limit` local suggestion rows: classified actions first,
     /// followed by matching sites from `HomeSites.matches`. Never hits the network.
@@ -138,10 +187,13 @@ struct AddressSuggestionsList: View {
 
     private var rows: [AddressSuggestionRow] {
         let tiles = HomeSites.tiles(forums: app.forums, visits: siteVisits.shownVisits)
-        return AddressSuggestionsBuilder.rows(
-            for: editState.draft,
-            context: app.addressInputContext(for: browser),
-            tiles: tiles
+        return AddressSuggestionsBuilder.merging(
+            AddressSuggestionsBuilder.rows(
+                for: editState.draft,
+                context: app.addressInputContext(for: browser),
+                tiles: tiles
+            ),
+            history: editState.historyRows
         )
     }
 
@@ -268,6 +320,37 @@ struct AddressSuggestionsList: View {
             .accessibilityLabel(String(localized: "Open \(site.name)", comment: "Address bar suggestion: open a matching site"))
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("addressSuggestion-site-\(site.host)")
+
+        case .history(let page):
+            // The Site row's look exactly: icon, title, host.
+            let title = page.title.isEmpty ? page.host : page.title
+            Button {
+                DCHaptics.tap()
+                app.performSuggestionRow(row, in: browser, actions: actions)
+            } label: {
+                HStack(spacing: DCTheme.spacingM) {
+                    ForumIcon(siteURL: "https://\(page.host)", name: page.host, iconURL: nil, size: 24)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: title)
+                            .font(.body)
+                            .foregroundStyle(DCTheme.ink)
+                            .lineLimit(1)
+                        Text(verbatim: page.host)
+                            .font(.footnote)
+                            .foregroundStyle(DCTheme.inkMuted)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "Open \(title), \(page.host)", comment: "Address bar suggestion: open a page from history; the page title, then its site"))
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("addressSuggestion-history-\(page.host)")
         }
     }
 
@@ -339,6 +422,10 @@ extension AppModel {
         switch row {
         case .action(let action):
             performAddressAction(action, in: browser)
+        case .history(let page):
+            browser.setEditingAddress(false)
+            router.addressEditRevision &+= 1
+            if let url = URL(string: page.url) { browser.load(url) }
         case .site(let site):
             browser.setEditingAddress(false)
             router.addressEditRevision &+= 1

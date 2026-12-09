@@ -25,6 +25,21 @@ struct HistoryVisit: Sendable, Equatable {
     let at: Date
 }
 
+/// One address-bar suggestion from history: a page the person has visited ("" title when it never had one).
+struct HistorySuggestion: Sendable, Equatable, Identifiable {
+    let url: String
+    let title: String
+    let host: String
+    var id: String { url }
+}
+
+/// What the address bar needs from history; `HistoryStore` is the app's one conformer.
+protocol HistorySuggesting: Sendable {
+    func suggestions(prefix: String, limit: Int) async -> [HistorySuggestion]
+    /// Opens the reader so the first lookup after the bar gains focus does not pay for it.
+    func warmUp() async
+}
+
 struct HistoryPage: Sendable, Equatable {
     let rows: [HistoryVisit]
     /// Nil when there is nothing after `rows`.
@@ -43,7 +58,7 @@ enum HistoryHost {
 /// The file is opened on first use, never at launch, and only ever touched from this actor's executor.
 /// History is convenience data: a file that is corrupt or newer than this app understands is moved aside
 /// and the store starts empty; any other failure drops the work and the app carries on.
-actor HistoryStore {
+actor HistoryStore: HistorySuggesting {
     private let url: URL
     private var db: OpaquePointer?
     private var unavailable = false
@@ -266,7 +281,61 @@ actor HistoryStore {
         }
     }
 
+    /// Address-bar lookup (design section 6): pages whose host, or URL without its scheme, starts with `prefix`
+    /// (case-insensitive, `www.` ignored), best "frecency" first: `visit_count` divided by the weeks since the last
+    /// visit. Index ranges only (`page_host`, the `url` unique index); `LIKE` is never used, so `%` and `_` are plain
+    /// characters. Title matching waits for the FTS index (B4a).
+    func suggestions(prefix: String, limit: Int) -> [HistorySuggestion] {
+        suggestions(prefix: prefix, limit: limit, now: Date())
+    }
+
+    func suggestions(prefix: String, limit: Int, now: Date) -> [HistorySuggestion] {
+        let typed = Self.normalizedPrefix(prefix)
+        guard limit > 0, !typed.isEmpty, let db = connection() else { return [] }
+        do {
+            let statement = try Statement(db, Self.suggestionsSQL)
+            statement.bind(1, typed); statement.bind(2, typed + Self.rangeEnd)
+            for (slot, scheme) in ["https://", "http://", "https://www.", "http://www."].enumerated() {
+                statement.bind(Int32(3 + slot * 2), scheme + typed); statement.bind(Int32(4 + slot * 2), scheme + typed + Self.rangeEnd)
+            }
+            statement.bind(11, now.timeIntervalSince1970); statement.bind(12, Int64(limit))
+            var rows: [HistorySuggestion] = []
+            while try statement.step() == SQLITE_ROW {
+                rows.append(HistorySuggestion(url: statement.text(0), title: statement.text(1), host: statement.text(2)))
+            }
+            return rows
+        } catch {
+            handle(error)
+            return []
+        }
+    }
+
+    /// Opens the file if it is not open yet (the address bar calls this when it gains focus).
+    func warmUp() {
+        _ = connection()
+    }
+
+    /// Lowercased, trimmed, without a scheme or leading `www.`.
+    private static func normalizedPrefix(_ text: String) -> String {
+        var typed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for lead in ["https://", "http://", "www."] where typed.hasPrefix(lead) { typed.removeFirst(lead.count) }
+        return typed
+    }
+
+    /// Sorts after every string that starts with the typed prefix, so `>= p AND < p + rangeEnd` is a prefix match.
+    private static let rangeEnd = "\u{10FFFF}"
+
     // MARK: SQL
+
+    private static let suggestionsSQL = """
+        SELECT url, title, host FROM page WHERE id IN (
+          SELECT id FROM page WHERE host >= ?1 AND host < ?2
+          UNION SELECT id FROM page WHERE url >= ?3 AND url < ?4
+          UNION SELECT id FROM page WHERE url >= ?5 AND url < ?6
+          UNION SELECT id FROM page WHERE url >= ?7 AND url < ?8
+          UNION SELECT id FROM page WHERE url >= ?9 AND url < ?10
+        ) ORDER BY visit_count * 1.0 / (1.0 + max(0.0, ?11 - last_at) / 604800.0) DESC, last_at DESC, id DESC LIMIT ?12
+        """
 
     private static let upsertSQL = """
         INSERT INTO page(url, host, title, visit_count, first_at, last_at) VALUES (?1, ?2, ?3, 1, ?4, ?4)
