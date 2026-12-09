@@ -481,10 +481,13 @@ private struct AddressEditBar: View {
     private var currentSuggestionRows: [AddressSuggestionRow] {
         guard editState.showsSuggestions else { return [] }
         let tiles = HomeSites.tiles(forums: app.forums, visits: app.siteVisits.shownVisits)
-        return AddressSuggestionsBuilder.rows(
-            for: editState.draft,
-            context: app.addressInputContext(for: browser),
-            tiles: tiles
+        return AddressSuggestionsBuilder.merging(
+            AddressSuggestionsBuilder.rows(
+                for: editState.draft,
+                context: app.addressInputContext(for: browser),
+                tiles: tiles
+            ),
+            history: editState.historyRows
         )
     }
 

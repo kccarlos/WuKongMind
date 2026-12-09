@@ -843,6 +843,7 @@
 		F510E1BF71E1D2094CD51F0BF61B49DE /* AgentRunCrossSiteStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A814CD287A2DF89533AA5EE4A9677BB /* AgentRunCrossSiteStateTests.swift */; };
 		F59B40DDA13F64B543405596865A03DB /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-be2961f1d5cb.json in Resources */ = {isa = PBXBuildFile; fileRef = 338C26EE01CB533651C5BD70CD3FC30E /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-be2961f1d5cb.json */; };
 		F6047E7900BE0F4B3E9F48F6C1778A85 /* acceptance-discourse-meta-appinn-net-search-json-78ad8248a531.json in Resources */ = {isa = PBXBuildFile; fileRef = 078474865188B0F867B75FA83F80AF89 /* acceptance-discourse-meta-appinn-net-search-json-78ad8248a531.json */; };
+		F6D60B77F3EB647CAF1380D2D3C76A32 /* HistorySuggestionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5805D1AF1EB7FE3CCE6C8772766886 /* HistorySuggestionTests.swift */; };
 		F6F95A2B75793F7205910C954C0666A7 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-fcef7021020c.json in Resources */ = {isa = PBXBuildFile; fileRef = 21FF9D293997706476DDD1B9A1DC57AA /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-fcef7021020c.json */; };
 		F736E541F4B674485FFECD3C8B0452D6 /* KeychainSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3387004FC0363D685551305BDE1D2EA5 /* KeychainSyncTests.swift */; };
 		F77743F849A9C9E486273FB4864B01DB /* discourse-meta-appinn-net-search-json-2244a221d48d.json in Resources */ = {isa = PBXBuildFile; fileRef = BC19C3097917634F2D6903C989DFE34D /* discourse-meta-appinn-net-search-json-2244a221d48d.json */; };
@@ -1289,6 +1290,7 @@
 		7C74AE55D2D5273103740432F0F958B7 /* gate2-hackernews-hn-algolia-com-api-v1-items-50498316-1a0412698107.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "gate2-hackernews-hn-algolia-com-api-v1-items-50498316-1a0412698107.json"; path = "Fixtures/Comparison/gate2/hackernews/gate2-hackernews-hn-algolia-com-api-v1-items-50498316-1a0412698107.json"; sourceTree = "<group>"; };
 		7CA0E74BEEC6949A6CF2E274A0DE8F7D /* ToolRegistry+PageTools.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolRegistry+PageTools.swift"; sourceTree = "<group>"; };
 		7CC0592C769221DC7728295B86EDF24F /* hn-comments.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "hn-comments.json"; path = "Fixtures/HackerNews/hn-comments.json"; sourceTree = "<group>"; };
+		7D5805D1AF1EB7FE3CCE6C8772766886 /* HistorySuggestionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistorySuggestionTests.swift; sourceTree = "<group>"; };
 		7D75D11125CD8CB1A4814BB23FD11498 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-cd165fa5f559.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-cd165fa5f559.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-cd165fa5f559.json"; sourceTree = "<group>"; };
 		7D7FD81A62592C5EB4F62DF62FF73073 /* discourse-meta-appinn-net-raw-18527-c34d07392c90.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-raw-18527-c34d07392c90.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-raw-18527-c34d07392c90.json"; sourceTree = "<group>"; };
 		7DD5868C35B107D9A25E796FF67E0F87 /* PageShareItemsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PageShareItemsTests.swift; sourceTree = "<group>"; };
@@ -2170,6 +2172,7 @@
 				DFFB9DDF765E901A59A28070C0DF3986 /* HistoryStoreDeleteTests.swift */,
 				099455B6A1D0029F5743F3F3A2B8426B /* HistoryStoreRangeDeleteTests.swift */,
 				B774A97690AE615231A6446E84F7F18F /* HistoryStoreTests.swift */,
+				7D5805D1AF1EB7FE3CCE6C8772766886 /* HistorySuggestionTests.swift */,
 				86CCFF833B924FC450400E3FD57BF0E3 /* HistoryTests.swift */,
 				994B46E74F54F14BF72276DCF7F38474 /* HistoryWritePathTests.swift */,
 				E7DA7F02CEF4E15B83224E12636BCF7C /* HomeTests.swift */,
@@ -3329,6 +3332,7 @@
 				38C6B6375603C6AAF7CC755D062EDA70 /* HistoryStoreDeleteTests.swift in Sources */,
 				C79EDE5093E38C377019CBA8EBD9291F /* HistoryStoreRangeDeleteTests.swift in Sources */,
 				4D4CB198F0CA555E23FB056ECAC5AF68 /* HistoryStoreTests.swift in Sources */,
+				F6D60B77F3EB647CAF1380D2D3C76A32 /* HistorySuggestionTests.swift in Sources */,
 				222A063D31DF1B858C5A61F881D5C47F /* HistoryTests.swift in Sources */,
 				C4C828F4DD9E4873F5E92D7B257B2885 /* HistoryWritePathTests.swift in Sources */,
 				227792419E8FEFA4323650A6D570D08E /* HomeTests.swift in Sources */,
