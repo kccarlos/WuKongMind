@@ -102,7 +102,8 @@ struct AuditLine: Codable, Hashable, Sendable, Identifiable {
         )
         if row.toolName == "http_request",
            let data = row.argumentsJSON.data(using: .utf8),
-           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           object["url"] != nil {
             line.url = object["url"] as? String
             line.method = ((object["method"] as? String) ?? "GET").uppercased()
         }

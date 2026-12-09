@@ -954,7 +954,7 @@ struct AgentLoop: Sendable {
     }
 
     static func isCancellation(_ error: Error) -> Bool {
-        if error is CancellationError { return true }
+        if error is CancellationError || error is YourStepStopped { return true }
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
         let nsError = error as NSError
         return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
@@ -1165,6 +1165,11 @@ struct AgentLoop: Sendable {
                     row.notes = dispatchResult.notes
                     row.openedTabID = dispatchResult.openedTabID
                     row.touchedURLs = dispatchResult.touchedURLs
+                    if dispatchResult.handedOver {
+                        // The call never ran: the audit line gets the kind heading, not the code (task records keep the model's own call).
+                        row.argumentSummary = dispatchResult.argumentSummary
+                        row.argumentsJSON = dispatchResult.argumentsJSON
+                    }
                     toolRows[rowIndex] = row
                     await events.onStepFinished(row)
                     await events.onToolResult(call, row, true)
@@ -1185,6 +1190,10 @@ struct AgentLoop: Sendable {
                         row.isError = true
                         row.resultSummary = "Stopped"
                         row.resultText = "Stopped by user."
+                        if let stopped = error as? YourStepStopped {
+                            row.argumentSummary = stopped.kind.heading
+                            row.argumentsJSON = "{}"
+                        }
                         toolRows[rowIndex] = row
                         await events.onStepFinished(row)
                         await events.onToolResult(call, row, true)
