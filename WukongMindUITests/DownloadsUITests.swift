@@ -58,6 +58,7 @@ final class DownloadsUITests: DCUITestCase {
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "Swiping the row shows no Delete.")
         snap(app, "DL3-frame-7-swipe-\(tag)")
+        if !delete.exists { first.swipeLeft() }
         delete.tap()
         XCTAssertTrue(wait(timeout: 10) { self.rows(app).count < before }, "The row is still listed after Delete.")
 
