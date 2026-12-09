@@ -1,5 +1,7 @@
 # Bookmarks: design (B7)
 
+Build status: BM3b built (Bookmarks list, View, Delete All); section 4.5 screenshots are mapped in the PR #426 comment.
+
 Status: proposal (DS7, plan phase B7; follows G1's [gaps page](gaps-b5-b10.md)). Design only; no app code. The screens are described in text below and drawn as the design canvas boards **PhoneBookmarks** and **PhoneBookmarksDark** ([design canvas](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK)); the owner reviewed the design with those boards, and the review fixes below are applied.
 
 What G1 found in the running app (main at `a0d02875`): B7 is **partly there**. Home's Sites grid pins *sites* (origins), but a *page* cannot be saved: the page menu has no Add Bookmark, there is no list, and the address bar never suggests a saved page.
