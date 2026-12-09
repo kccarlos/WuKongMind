@@ -30,6 +30,26 @@ final class SiteSettingsListUITests: DCUITestCase {
 
     func testRowsAndResetSwipeDark() { checkRowsAndSwipe(style: "Dark") }
 
+    /// B9 frame 10: at AX5 the x.com summary wraps instead of truncating, and the footer wraps too.
+    func testRowWrapsAtAX5() {
+        let app = launch([
+            "-dc-sample", "-dc-seed-site-settings", "-dc-show-settings", "sites", "-AppleInterfaceStyle", "Light",
+            "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue
+        ])
+        let both = app.descendants(matching: .any)["appLinkSite-x.com"]
+        XCTAssertTrue(reveal(both, in: app, swipes: 12), "No x.com row.")
+        XCTAssertTrue(both.label.contains("Opens apps") && both.label.contains("Desktop site") && both.label.contains("Text 125%"), both.label)
+        // A host line plus a wrapped summary: well over the two lines of one AX5 row.
+        XCTAssertGreaterThan(both.frame.height, 120, "x.com row did not wrap at AX5 (height \(both.frame.height)).")
+        app.swipeUp() // x.com into the frame, not under the fold
+        XCTAssertTrue(both.exists && both.isHittable, "x.com row left the screen.")
+        capture("sv4-sites-ax5")
+        let footer = app.staticTexts["Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site."]
+        for _ in 0..<8 where !footer.exists || !footer.isHittable { app.swipeUp() }
+        XCTAssertTrue(footer.exists, "No footer.")
+        XCTAssertGreaterThan(footer.frame.height, 100, "Footer did not wrap at AX5 (height \(footer.frame.height)).")
+    }
+
     func testResetClearsEveryOverrideOfTheHost() {
         let app = openSites(style: "Light")
         let both = app.descendants(matching: .any)["appLinkSite-x.com"]
