@@ -86,6 +86,137 @@ actor HistoryStore {
         }
     }
 
+    // MARK: Deletes
+
+    /// Deletes the pages of `host` (as `HistoryHost.of` gives it) and, through the cascade and the FTS triggers,
+    /// their visits and index entries. With `pathPrefix` only pages whose path is that prefix or below it go
+    /// (a forum at `/forum` leaves `/forums` and the rest of the host alone).
+    func delete(host: String, pathPrefix: String? = nil) {
+        guard let db = connection() else { return }
+        do {
+            let prefix = pathPrefix.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 } ?? ""
+            let pages = try Statement(db, "SELECT id, url FROM page WHERE host = ?")
+            pages.bind(1, host)
+            var doomed: [Int64] = []
+            while try pages.step() == SQLITE_ROW {
+                let path = URLComponents(string: pages.text(1))?.path ?? ""
+                if prefix.isEmpty || path == prefix || path.hasPrefix(prefix + "/") { doomed.append(sqlite3_column_int64(pages.handle, 0)) }
+            }
+            try transaction(db) {
+                let delete = try Statement(db, "DELETE FROM page WHERE id = ?")
+                for id in doomed {
+                    delete.bind(1, id)
+                    _ = try delete.step()
+                    try delete.reset()
+                }
+            }
+        } catch {
+            handle(error)
+        }
+    }
+
+    /// Every page and visit, then `VACUUM` and a truncating checkpoint so the file keeps no deleted text.
+    func deleteAll() {
+        guard let db = connection() else { return }
+        do {
+            try transaction(db) { try exec(db, "DELETE FROM visit; DELETE FROM page") }
+            try exec(db, "VACUUM")
+            try exec(db, "PRAGMA wal_checkpoint(TRUNCATE)")
+        } catch {
+            handle(error)
+        }
+    }
+
+    /// One visit; its page loses a visit, or goes when it was the last.
+    func delete(visitID: Int64) {
+        guard let db = connection() else { return }
+        do {
+            try transaction(db) { _ = try removeVisits(db, "id = ?", visitID) }
+        } catch {
+            handle(error)
+        }
+    }
+
+    /// Visits with `from <= at < to`: what a range delete (and `prune`) would remove.
+    func count(from: Date, to: Date) -> Int {
+        guard let db = connection() else { return 0 }
+        do {
+            let statement = try Statement(db, "SELECT COUNT(*) FROM visit WHERE at >= ? AND at < ?")
+            statement.bind(1, from.timeIntervalSince1970); statement.bind(2, to.timeIntervalSince1970)
+            guard try statement.step() == SQLITE_ROW else { return 0 }
+            return Int(sqlite3_column_int64(statement.handle, 0))
+        } catch {
+            handle(error)
+            return 0
+        }
+    }
+
+    /// Keep history: deletes visits older than `retentionDays` days (0 = Forever: nothing runs, the file is not
+    /// opened), 1,000 visits per transaction so the writer is never held long. Returns how many visits went.
+    @discardableResult
+    func prune(retentionDays: Int, now: Date = Date()) -> Int {
+        guard retentionDays > 0, let db = connection() else { return 0 }
+        let cutoff = now.timeIntervalSince1970 - Double(retentionDays) * 86_400
+        var total = 0
+        do {
+            while true {
+                var removed = 0
+                try transaction(db) { removed = try removeVisits(db, "id IN (SELECT id FROM visit WHERE at < ? ORDER BY at LIMIT 1000)", cutoff) }
+                total += removed
+                if removed < 1_000 { break }
+            }
+        } catch {
+            handle(error)
+        }
+        return total
+    }
+
+    /// Deletes the visits matching `condition` (one bound value), then deletes each affected page left with
+    /// no visits and recomputes `visit_count`, `first_at` and `last_at` for the rest. Returns the visits removed.
+    private func removeVisits(_ db: OpaquePointer, _ condition: String, _ value: Int64) throws -> Int {
+        try removeVisits(db, condition) { $0.bind(1, value) }
+    }
+
+    private func removeVisits(_ db: OpaquePointer, _ condition: String, _ value: Double) throws -> Int {
+        try removeVisits(db, condition) { $0.bind(1, value) }
+    }
+
+    private func removeVisits(_ db: OpaquePointer, _ condition: String, bind: (Statement) -> Void) throws -> Int {
+        let pages = try Statement(db, "SELECT DISTINCT page_id FROM visit WHERE \(condition)")
+        bind(pages)
+        var affected: [Int64] = []
+        while try pages.step() == SQLITE_ROW { affected.append(sqlite3_column_int64(pages.handle, 0)) }
+        guard !affected.isEmpty else { return 0 }
+        let delete = try Statement(db, "DELETE FROM visit WHERE \(condition)")
+        bind(delete)
+        _ = try delete.step()
+        let removed = Int(sqlite3_changes(db))
+        let drop = try Statement(db, "DELETE FROM page WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM visit WHERE page_id = ?1)")
+        let recompute = try Statement(db, """
+            UPDATE page SET (visit_count, first_at, last_at) = (SELECT COUNT(*), MIN(at), MAX(at) FROM visit WHERE page_id = ?1)
+            WHERE id = ?1 AND EXISTS (SELECT 1 FROM visit WHERE page_id = ?1)
+            """)
+        for id in affected {
+            for statement in [drop, recompute] {
+                statement.bind(1, id)
+                _ = try statement.step()
+                try statement.reset()
+            }
+        }
+        return removed
+    }
+
+    private func transaction(_ db: OpaquePointer, _ body: () throws -> Void) throws {
+        try exec(db, "BEGIN IMMEDIATE")
+        do {
+            try body()
+            try exec(db, "COMMIT")
+        } catch {
+            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+            throw error
+        }
+    }
+
     // MARK: Reads
 
     /// Newest first. `after` is `next` of the previous page. Keyset paging, so page 40 costs what page 1 does.
