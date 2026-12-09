@@ -30,7 +30,9 @@ struct ClearBrowsingDataSheet: View {
                 } footer: {
                     Text("Followed topics and running work are not touched.")
                 }
+                // The button sits in a footer: a row's corner mask would cut its corners.
                 Section {
+                } footer: {
                     Button {
                         Task { await review() }
                     } label: {
@@ -38,10 +40,8 @@ struct ClearBrowsingDataSheet: View {
                     }
                     .buttonStyle(DCButtonStyle(role: .destructive, fullWidth: true))
                     .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
                     .disabled(boxes.isEmpty || working)
                     .accessibilityIdentifier("clearData")
-                } footer: {
                     if nothingToDelete { Text("Nothing to delete in that range.") }
                     if couldNotRead { Text("Couldn’t read your history. Nothing was deleted.") }
                 }
