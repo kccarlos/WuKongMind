@@ -89,7 +89,7 @@ Owner rule: nothing new on page load, navigation, scrolling, typing or launch un
 | Where | Cost | Gate |
 |---|---|---|
 | Launch | none: the list starts empty and nothing is read from disk | cold-launch median and p95 within noise |
-| Page load, navigation, scrolling, typing | none: no hook on the page, the web view or the address bar | `scripts/ios-perf.sh` before and after: no regression against `docs/wukongmind/bench/baseline-perf.json` |
+| Page load, navigation, scrolling, typing | none: no hook on the page, the web view or the address bar | `scripts/ios-perf.sh` before and after: no regression against `docs/wukongmind/bench/baseline-ios-perf-sim.json` |
 | Closing a tab | one array insert of a value that already exists; at most one removal | the close-to-toast time unchanged within noise |
 | Opening the Tabs menu or the overview | up to 10 `UIAction`s built from the array | menu appears as fast as today with 10 entries (measure once, 10 vs 0) |
 | Reopen | exactly what undo does today | same |
