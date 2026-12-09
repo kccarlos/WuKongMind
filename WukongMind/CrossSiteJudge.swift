@@ -118,7 +118,8 @@ enum CrossSiteJudge {
         let pageSite = siteRuleKey(pageURL)
         func offSite(_ host: String) -> Bool { host == everySite || siteRuleKey(host) != pageSite }
         if tool == "run_js", let code = args["code"]?.stringValue {
-            hosts += allMatches(#"(?:https?|wss?)://([^/\s'"`?#:\\]+)"#, in: code, group: 1, orWhole: false).filter(offSite)
+            // The URL parser decides the host, so userinfo (`page.example@evil.example`) and template holes (`${h}`) are not mistaken for one.
+            hosts += allMatches(#"(?:https?|wss?)://[^/\s'"`?#\\]+"#, in: code, group: 0, orWhole: false).compactMap { URL(string: $0)?.host }.filter(offSite)
         }
         if tool.hasPrefix("script_") {
             hosts += targets.filter { $0 != args["url"]?.stringValue }.filter(offSite)
