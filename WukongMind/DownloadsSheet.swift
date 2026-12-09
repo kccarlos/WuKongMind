@@ -22,6 +22,9 @@ struct DownloadsSheet: View {
             }
         }
         .task(id: browser.downloadsRevision) {
+            #if DEBUG
+            if !loaded, AssistantDebug.has("-dc-seed-downloads") { await browser.seedDownloads() }
+            #endif
             rows = await browser.downloadRows()
             loaded = true
         }
@@ -52,7 +55,8 @@ struct DownloadsSheet: View {
                 rowView(row)
                     .swipeActions(edge: .trailing) {
                         if row.actions.contains(.delete) { button(.delete, row).tint(.red) }
-                    }            }
+                    }
+            }
         }
         .listStyle(.plain)
     }
@@ -60,7 +64,7 @@ struct DownloadsSheet: View {
     private func rowView(_ row: DownloadRow) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: row.glyph)
-                .font(.title2)
+                .font(.system(size: 22))
                 .foregroundStyle(row.status == .missing ? .tertiary : .secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
@@ -114,5 +118,3 @@ struct DownloadsSheet: View {
         }
     }
 }
-
-extension DownloadRow.Action: Hashable {}

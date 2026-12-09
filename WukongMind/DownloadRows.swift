@@ -5,12 +5,12 @@ import UniformTypeIdentifiers
 /// One row of the Downloads sheet (design-downloads.md, 4.2 and 9).
 struct DownloadRow: Identifiable, Equatable {
     enum Status: Equatable { case downloading, done, failed, stopped, missing, noSpace }
-    enum Action: Equatable { case cancel, retry, delete }
+    enum Action: Hashable { case cancel, retry, delete }
 
     let record: DownloadRecord
     let status: Status
-    var received: Int64 = 0
-    var total: Int64 = 0
+    let received: Int64
+    let total: Int64
 
     var id: UUID { record.id }
 
@@ -130,3 +130,24 @@ extension ForumBrowserModel {
         downloadsRevision += 1
     }
 }
+
+#if DEBUG
+extension ForumBrowserModel {
+    /// `-dc-seed-downloads` (screenshots): replaces the list with one row per state.
+    func seedDownloads() async {
+        try? FileManager.default.createDirectory(at: downloadFolder, withIntermediateDirectories: true)
+        let specs: [(String, DownloadRecord.State, Bool, Bool)] = [  // name, state, file on disk, disk full
+            ("rack-photos.zip", .downloading, false, false), ("report 2.pdf", .finished, true, false), ("report.pdf", .finished, true, false),
+            ("power-budget.xlsx", .failed, false, false), ("ups-smt1500-user-manual-rev-b-long-name.pdf", .stopped, false, false),
+            ("debian-13.2-amd64-netinst.iso", .failed, false, true), ("wiring-closet.jpg", .finished, false, false)
+        ]
+        let rows = specs.enumerated().map { index, spec in
+            if spec.2 { try? Data(count: 2_400_000).write(to: downloadFolder.appendingPathComponent(spec.0)) }
+            return DownloadRecord(
+                id: UUID(), name: spec.0, sourceURL: URL(string: "https://homelab.example/f"), size: spec.1 == .finished ? 2_400_000 : nil,
+                date: Date(timeIntervalSinceNow: -Double(index) * 240), state: spec.1, host: "homelab.example", outOfSpace: spec.3 ? true : nil)
+        }
+        try? await downloadStore.save(rows)
+    }
+}
+#endif

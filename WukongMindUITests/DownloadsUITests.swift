@@ -1,7 +1,7 @@
 import XCTest
 
-/// DL3 of design-downloads.md: tap a file link, see the row in Downloads, delete it. The screenshots go to the result
-/// bundle next to the canvas frame numbers (1 page menu, 5 empty sheet, 6 rows, 7 swipe), in light and dark.
+/// DL3 of design-downloads.md: tap file links, see the rows in Downloads, delete them. The screenshots go to the result
+/// bundle next to the canvas frame numbers (1 page menu, 5 empty sheet, 6 every row state, 7 swipe), in light and dark.
 final class DownloadsUITests: DCUITestCase {
     override func tearDown() {
         XCUIDevice.shared.appearance = .light
@@ -22,18 +22,27 @@ final class DownloadsUITests: DCUITestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 15), "The page menu has no Downloads row.")
         if let snapshot { snap(app, snapshot) }
         row.tap()
+        XCTAssertTrue(app.buttons["downloadsDone"].waitForExistence(timeout: 15), "The Downloads sheet did not open.")
     }
 
     private func rows(_ app: XCUIApplication) -> XCUIElementQuery {
         app.descendants(matching: .any).matching(identifier: "downloadRow")
     }
 
-    private func download(_ app: XCUIApplication, _ server: FixtureWordPressServer, count: Int) {
-        let link = app.webViews.firstMatch.links["downloadFile"]
-        XCTAssertTrue(link.waitForExistence(timeout: 30), "The fixture page has no file link.")
-        link.tap()
-        XCTAssertTrue(wait(timeout: 30) { server.requests.filter { $0.path == "/file" }.count >= count }, "The file was never requested.")
+    /// The large detent: drag the sheet's top edge up.
+    private func expandSheet(_ app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(
+            forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
         Thread.sleep(forTimeInterval: 1)
+    }
+
+    private func download(_ link: String, _ path: String, _ app: XCUIApplication, _ server: FixtureWordPressServer) {
+        let element = app.webViews.firstMatch.links[link]
+        XCTAssertTrue(element.waitForExistence(timeout: 30), "The fixture page has no \(link) link.")
+        element.tap()
+        XCTAssertTrue(wait(timeout: 30) { server.requests.contains { $0.path == path } }, "\(path) was never requested.")
+        Thread.sleep(forTimeInterval: 2)
     }
 
     private func downloadThenListThenDelete(dark: Bool) throws {
@@ -43,24 +52,29 @@ final class DownloadsUITests: DCUITestCase {
         try server.start()
         defer { server.stop() }
         let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.baseURL + "/zoom"])
-        download(app, server, count: 1)
-        download(app, server, count: 2)
+
+        // Rows from earlier runs may exist: count them first, then expect exactly this run's two on top.
+        openDownloads(app)
+        Thread.sleep(forTimeInterval: 1)
+        let existing = rows(app).count
+        app.buttons["downloadsDone"].tap()
+        download("downloadFile", "/file", app, server)
+        download("downloadFile2", "/file2", app, server)
 
         openDownloads(app, snapshot: "DL3-frame-1-page-menu-\(tag)")
-        let first = rows(app).firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout: 20), "The download has no row.")
-        XCTAssertTrue(first.label.hasPrefix("file"), "Unexpected row: \(first.label)")
-        let before = rows(app).count
-        XCTAssertGreaterThanOrEqual(before, 2, "Two downloads should list two rows.")
+        XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == existing + 2 }, "Two downloads should add exactly two rows (had \(existing), now \(self.rows(app).count)).")
+        let labels = rows(app).allElementsBoundByIndex.prefix(2).map(\.label)
+        XCTAssertTrue(labels[0].hasPrefix("file2, ") && labels[1].hasPrefix("file, "), "This run's rows are not on top: \(labels)")
         snap(app, "DL3-frame-6-rows-\(tag)")
 
-        first.swipeLeft()
+        rows(app).firstMatch.swipeLeft()
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "Swiping the row shows no Delete.")
         snap(app, "DL3-frame-7-swipe-\(tag)")
-        if !delete.exists { first.swipeLeft() }
+        if !delete.exists { rows(app).firstMatch.swipeLeft() }
+        let before = rows(app).count
         delete.tap()
-        XCTAssertTrue(wait(timeout: 10) { self.rows(app).count < before }, "The row is still listed after Delete.")
+        XCTAssertTrue(wait(timeout: 10) { self.rows(app).count == before - 1 }, "The row is still listed after Delete.")
 
         // Delete what is left (earlier runs may have left rows) to reach the empty state.
         while rows(app).firstMatch.exists {
@@ -77,19 +91,25 @@ final class DownloadsUITests: DCUITestCase {
 
     func testDownloadThenListThenDeleteDark() throws { try downloadThenListThenDelete(dark: true) }
 
-    /// A real download at the largest accessibility text size.
-    func testRowAtAX5() throws {
-        let server = FixtureWordPressServer()
-        try server.start()
-        defer { server.stop() }
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.baseURL + "/zoom", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        download(app, server, count: 1)
+    /// One row per state (downloading, finished, missing file, failed, stopped, disk full) at the large detent.
+    private func everyRowState(dark: Bool, extra: [String] = [], name: String) {
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-seed-downloads"] + extra)
         openDownloads(app)
-        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 20), "The download has no row.")
-        XCTAssertTrue(app.buttons["downloadsDone"].isHittable, "Done is clipped at AX5.")
+        XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == 7 }, "Seven seeded rows expected, saw \(rows(app).count).")
+        expandSheet(app)
+        XCTAssertTrue(app.buttons["downloadsDone"].isHittable, "Done is clipped.")
         for row in rows(app).allElementsBoundByIndex where row.exists {
             XCTAssertLessThanOrEqual(row.frame.maxX, app.windows.firstMatch.frame.maxX + 1, "A row overflows the sheet: \(row.label)")
         }
-        snap(app, "DL3-AX5")
+        snap(app, name)
+    }
+
+    func testEveryRowStateLight() { everyRowState(dark: false, name: "DL3-frame-6-every-state-light") }
+
+    func testEveryRowStateDark() { everyRowState(dark: true, name: "DL3-frame-6-every-state-dark") }
+
+    func testEveryRowStateAtAX5() {
+        everyRowState(dark: false, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], name: "DL3-AX5")
     }
 }
