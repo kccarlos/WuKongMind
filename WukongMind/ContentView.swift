@@ -464,6 +464,11 @@ struct BrowserContent: View {
                     .transition(DCMotion.slide(.top, reduceMotion: reduceMotion))
             }
         }
+        .overlay(alignment: .top) {
+            PagePDFPillHost(export: app.pdfExport)
+                .padding(.top, DCTheme.spacingS + floatingTopBarInset)
+                .padding(.horizontal, DCTheme.spacingM)
+        }
         .overlay(alignment: .bottom) {
             // Cards, then the Dock or a row (Dock.swift); the Dock stays over
             // the Forums home (a session can start there).

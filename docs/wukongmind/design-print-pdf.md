@@ -1,6 +1,6 @@
 # Print and Save as PDF: design
 
-Status: **design for review, nothing built** (task DS10, plan phase B10; follows [gaps-b5-b10.md](gaps-b5-b10.md), which found Print and PDF missing). Design only; no app code. Nothing here is built until the owner approves the screens.
+Status: **Save as PDF (P2) built**, Print (P1) separate; design reviewed on the canvas boards (`PhonePrintPdf`, `PhonePrintPdfDark`): the pill has a visible Cancel button and tapping its body does nothing, the PDF share sheet excludes Print, and there is no Print key or ⌘P in P2. Original status: **design for review, nothing built** (task DS10, plan phase B10; follows [gaps-b5-b10.md](gaps-b5-b10.md), which found Print and PDF missing). Design only; no app code. Nothing here is built until the owner approves the screens.
 
 Owner rules this design follows (plan phase B): design first for anything the person sees, approved before any build. **Speed is a hard gate:** nothing new runs on page load, navigation, scrolling, typing or launch unless a measured number shows it costs nothing a person would feel. **Tests first**, inside each task, never weakening an assertion. **Smallest complete change**; each review asks "which lines can go?". **One App Store build, no flags, nothing hidden.** Proof is the raw output of a named run.
 

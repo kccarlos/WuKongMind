@@ -127,6 +127,10 @@ cancelling a job stops it at once, before its next request and without
 writing anything back. Fetch progress is reported before the first paced page
 and after every page, so the bar and status keep moving during long reads.
 
+### Save as PDF
+
+The page menu's **Save as PDF** row (`forumMenuSavePDF`) calls `PagePDFExport.start` (`PagePDF.swift`): `WKWebView.pdf(configuration:)` makes one tall page, `PagePDFFile` writes it to `<tmp>/PagePDF/<title>.pdf`, and the page menu shows `PageShareSheet` with that file (Print excluded). The folder is emptied before the next save and when the sheet finishes. Work over one second shows a pill with Cancel (`PagePDFPill`); a failure shows an alert. Nothing runs at launch, on page load or on navigation; no state is stored. Design: [design-print-pdf.md](wukongmind/design-print-pdf.md).
+
 ### App state, work queue, and settings
 
 | File | Role |

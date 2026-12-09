@@ -42,9 +42,16 @@ final class PageShareLink: NSObject, UIActivityItemSource {
 /// The system share sheet, shown as a sheet so iPhone and iPad take the same path.
 struct PageShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    var excludedActivityTypes: [UIActivity.ActivityType] = []
+    /// Called when the sheet goes away, whether or not an activity ran.
+    var onFinish: (() -> Void)?
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.excludedActivityTypes = excludedActivityTypes
+        let onFinish = onFinish
+        controller.completionWithItemsHandler = { _, _, _, _ in onFinish?() }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

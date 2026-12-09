@@ -2192,6 +2192,10 @@ struct ForumMenuButton: View {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("forumMenuShare")
+                Button(action: savePDF) {
+                    Label("Save as PDF", systemImage: "doc.richtext")
+                }
+                .accessibilityIdentifier("forumMenuSavePDF")
                 Button(action: browser.showFindNavigator) {
                     Label("Find on Page", systemImage: "doc.text.magnifyingglass")
                 }
@@ -2215,6 +2219,7 @@ struct ForumMenuButton: View {
                     .presentationDetents([.medium, .large])
             }
         }
+        .pagePDFExport(app.pdfExport)
         .accessibilityLabel(Text("Page menu", comment: "Browser bar button opening the page and site menu"))
         .accessibilityValue(headerForum.map { Text(verbatim: $0.displayName) } ?? Text(verbatim: ""))
         .accessibilityShowsLargeContentViewer {
@@ -2225,6 +2230,12 @@ struct ForumMenuButton: View {
             }
         }
         .accessibilityIdentifier("forumSwitcher")
+    }
+
+    private func savePDF() {
+        guard let webView = browser.existingWebView else { return }
+        let title = browser.pageTitle == ForumBrowserModel.defaultPageTitle ? nil : browser.pageTitle
+        app.pdfExport.start(renderer: webView, title: title, host: pageURL?.host())
     }
 
     private var avatar: some View {
