@@ -715,6 +715,8 @@ struct ToolRegistry: Sendable {
     var learnedSite: LearnedSiteContext?
     /// Called once when the run ends (not stopped): counts the runs that ended with a slot still `broken`.
     var learnedRunFinished: (@MainActor @Sendable (String?) -> Void)?
+    /// Hands a page-acting call to the person (payment, consent, password, code) instead of running it.
+    var yourStep: YourStepHandOver?
 
     init(
         tools: [AgentTool] = [],
@@ -998,6 +1000,20 @@ struct ToolRegistry: Sendable {
 
         do {
             try validateArguments(arguments, for: toolName)
+            // Your step: the call never runs. The run waits for Continue (or Stop, which throws) and the model gets the
+            // extension's resume text. The gate's audit line carries the kind and the answer only.
+            if let yourStep, let kind = await yourStep.kind(tool: toolName, args: arguments) {
+                try await yourStep.gate.askToContinue(tool: toolName, kind: kind)
+                return await makeResult(
+                    toolName: toolName,
+                    argumentSummary: kind.heading,
+                    argumentsJSON: "{}",
+                    rawOutput: YourStep.resumeText,
+                    summary: "You did this step",
+                    isError: false,
+                    duration: Self.secondsElapsed(since: started)
+                )
+            }
             let execution: ToolExecutionOutput
             if let executeWithContext = tool.executeWithContext {
                 let callContext = ToolCallContext(
@@ -3291,6 +3307,8 @@ struct AgentToolContext: Sendable {
     var learningRunState: SiteLearningRunState
     /// Open browser tabs and this conversation's bound tab (`tabs` tool).
     var tabs: TabsToolContext?
+    /// Whether the run read content from another site than the page (Your step's cross-site GET rule).
+    var readBeyondPage: (@MainActor @Sendable (String) -> Bool)?
 
     init(
         bridge: AgentPageDriving,
@@ -3311,7 +3329,8 @@ struct AgentToolContext: Sendable {
         pageTools: PageToolContext? = nil,
         siteToolStateStore: SiteToolStateStore? = nil,
         learningRunState: SiteLearningRunState = SiteLearningRunState(),
-        tabs: TabsToolContext? = nil
+        tabs: TabsToolContext? = nil,
+        readBeyondPage: (@MainActor @Sendable (String) -> Bool)? = nil
     ) {
         self.bridge = bridge
         self.workspace = workspace
@@ -3332,6 +3351,7 @@ struct AgentToolContext: Sendable {
         self.siteToolStateStore = siteToolStateStore ?? learnedSite?.stateStore
         self.learningRunState = learningRunState
         self.tabs = tabs
+        self.readBeyondPage = readBeyondPage
     }
 }
 
@@ -3401,6 +3421,14 @@ extension ToolRegistry {
             )
         }
         registry.learningRunState = context.learningRunState
+        registry.yourStep = context.confirmations.map { gate in
+            let bridge = context.bridge
+            return YourStepHandOver(
+                gate: gate,
+                pageURL: { await bridge.currentPageMetadata().url },
+                readBeyondPage: context.readBeyondPage
+            )
+        }
         if context.forum == nil, let learned = context.learnedSite {
             registry.learnedSite = learned
             let scriptStore = context.scriptStore
