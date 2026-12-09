@@ -211,8 +211,9 @@ extension AppModel {
     func siteView(for url: URL?) -> SiteView { siteViewPolicy.entry(forHost: url?.host) }
 
     /// Request the desktop (true) or mobile (false) layout for the site.
-    func setDesktop(_ desktop: Bool, on url: URL?, isPad: Bool = AppModel.deviceIsPad) {
-        updateSiteView(for: url) { $0.flipsContentMode = desktop != isPad }
+    func setDesktop(_ desktop: Bool, on url: URL?, isPad: Bool? = nil) {
+        let pad = isPad ?? Self.deviceIsPad
+        updateSiteView(for: url) { $0.flipsContentMode = desktop != pad }
     }
 
     /// Text size for the site; clamped to the nearest preset.
