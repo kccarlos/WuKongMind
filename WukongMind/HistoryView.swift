@@ -11,6 +11,8 @@ struct HistoryView: View {
     @State private var showsFollowing = false
     @State private var showsSites = false
     @State private var keepNote: String?
+    /// An archived summary or answer open in the read-only reader, with the row it came from.
+    @State private var archived: (row: HistoryRow, entry: HistoryArchive.Entry)?
     @FocusState private var searchFocused: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -40,6 +42,8 @@ struct HistoryView: View {
                     onOpenLink: { url in app.openSavedLink(url) },
                     sessions: app.sessions
                 )
+            } else if let archived {
+                archivedReader(archived.row, archived.entry)
             } else if showsFollowing {
                 followingBody
             } else {
@@ -63,6 +67,40 @@ struct HistoryView: View {
         } message: {
             Text("This removes the locally saved summary and chat history. It cannot be undone.")
         }
+    }
+
+    /// The body of `SavedAnswerView` fed from the archive file, with Open page, Keep (answers) and Delete.
+    private func archivedReader(_ row: HistoryRow, _ entry: HistoryArchive.Entry) -> some View {
+        let run = AgentRun(archived: entry)
+        return VStack(spacing: 0) {
+            SavedAnswerView(
+                run: run,
+                siteName: app.historySiteName(row.host),
+                parse: app.linkParser(for: run),
+                onBack: { archived = nil },
+                onOpenSource: { sources, source in app.openSavedSource(source, of: sources, siteURL: run.siteURL) },
+                onOpenLink: { url in app.openSavedLink(url) }
+            )
+            HStack(spacing: 12) {
+                Button { URL(string: entry.url).map(app.openSavedLink) } label: { Label("Open page", systemImage: "safari") }
+                    .accessibilityIdentifier("archivedOpenPage")
+                if row.kind == .answer {
+                    Button {
+                        app.keepArchived(entry)
+                        list.setKept(true, for: row)
+                        archived = nil
+                    } label: { Label("Keep", systemImage: "pin") }
+                        .accessibilityIdentifier("archivedKeep")
+                }
+                Button(role: .destructive) { delete(row, confirmed: row.kind != .summary) } label: { Label("Delete", systemImage: "trash") }
+                    .accessibilityIdentifier("archivedDelete")
+            }
+            .buttonStyle(.bordered)
+            .frame(minHeight: 44)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .background(DCTheme.pageBackground)
     }
 
     // MARK: List
@@ -378,8 +416,8 @@ struct HistoryView: View {
 
     // MARK: Actions
 
-    /// A summary, answer or failed item still has its record. One archived out of memory is read-only until its
-    /// reader exists (HP5): it can be listed and found, not opened, kept or deleted from here.
+    /// A summary, answer or failed item still has its record. One archived out of memory opens in the read-only
+    /// reader (Keep, Delete there); a swipe or long-press needs the live record.
     private func isLive(_ row: HistoryRow) -> Bool {
         switch row.kind {
         case nil: true
@@ -394,7 +432,7 @@ struct HistoryView: View {
         row.kind == nil ? list.trimmedQuery.isEmpty : live
     }
 
-    private func canKeep(_ row: HistoryRow, live: Bool) -> Bool { row.kind == .summary && live }
+    private func canKeep(_ row: HistoryRow, live: Bool) -> Bool { (row.kind == .summary || row.kind == .answer) && live }
 
     private func deleteButton(_ row: HistoryRow) -> some View {
         Button(role: .destructive) { delete(row, confirmed: false) } label: { Label("Delete", systemImage: "trash") }
@@ -410,8 +448,9 @@ struct HistoryView: View {
     private func open(_ row: HistoryRow) {
         switch row.kind {
         case nil, .failed: URL(string: row.ref).map(app.openSavedLink)
-        case .summary: app.sessions[row.ref].map(app.open(session:))
-        case .answer: UUID(uuidString: row.ref).map(app.openAgentRun(id:))
+        case .summary where isLive(row): app.sessions[row.ref].map(app.open(session:))
+        case .answer where isLive(row): UUID(uuidString: row.ref).map(app.openAgentRun(id:))
+        case .summary, .answer: archived = app.archivedEntry(key: row.key).map { (row, $0) }
         }
     }
 
@@ -422,12 +461,14 @@ struct HistoryView: View {
             return
         case .summary:
             guard confirmed else { pendingDeletion = row; return }
-            app.deleteSession(topicKey: row.ref)
-            if app.sessions[row.ref] == nil { list.remove(row) }
+            if isLive(row) { app.deleteSession(topicKey: row.ref) } else { app.deleteArchived(key: row.key) }
+            if !isLive(row) { list.remove(row) }
+            archived = nil
         case .answer:
             guard let id = UUID(uuidString: row.ref) else { return }
-            app.deleteAgentRun(id: id)
+            if isLive(row) { app.deleteAgentRun(id: id) } else { app.deleteArchived(key: row.key) }
             if !isLive(row) { list.remove(row) }
+            archived = nil
         case .failed:
             guard let id = UUID(uuidString: String(row.key.dropFirst(2))) else { return }
             app.removeActivity(id: id)
@@ -436,7 +477,11 @@ struct HistoryView: View {
     }
 
     private func setKept(_ kept: Bool, _ row: HistoryRow) {
-        app.setKept(kept, topicKey: row.ref)
+        if row.kind == .answer {
+            UUID(uuidString: row.ref).map { app.setKept(kept, runID: $0) }
+        } else {
+            app.setKept(kept, topicKey: row.ref)
+        }
         list.setKept(kept, for: row)
         let retention = HistoryRetention.current()
         let older = retention.cutoff(now: Date()).map { row.at < $0 } ?? false

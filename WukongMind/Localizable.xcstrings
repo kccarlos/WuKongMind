@@ -13811,6 +13811,22 @@
         }
       }
     },
+    "Open page" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟頁面"
+          }
+        }
+      }
+    },
     "Open sign in in Safari" : {
       "localizations" : {
         "zh-Hans" : {

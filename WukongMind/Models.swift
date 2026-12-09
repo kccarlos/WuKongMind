@@ -912,6 +912,8 @@ struct AgentRun: Codable, Identifiable, Equatable {
     var createdAt = Date()
     var updatedAt = Date()
     var completedAt: Date?
+    /// Pinned in History: exempt from the saved-answer cap (`AppModel.agentRunLimit`), like a kept summary.
+    var kept = false
 
     var readTopicCount: Int { topicIDs.count }
 
@@ -938,7 +940,7 @@ struct AgentRun: Codable, Identifiable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, siteURL, goal, result, steps, transcript, answer, initialAnswer, followUps
-        case topicIDs, knownLinks, error, provider, model, origin, loop, sources, createdAt, updatedAt, completedAt
+        case topicIDs, knownLinks, error, provider, model, origin, loop, sources, createdAt, updatedAt, completedAt, kept
     }
 
     init(from decoder: Decoder) throws {
@@ -963,6 +965,7 @@ struct AgentRun: Codable, Identifiable, Equatable {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
+        kept = try container.decodeIfPresent(Bool.self, forKey: .kept) ?? false
     }
 }
 
