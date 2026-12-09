@@ -86,8 +86,11 @@ final class HistoryUITests: DCUITestCase {
         let chip = any(app, "historySiteChip")
         XCTAssertTrue(chip.waitForExistence(timeout: 5), "A chosen site shows no chip.\n\(app.debugDescription.split(separator: "\n").filter { $0.localizedCaseInsensitiveContains("history") }.joined(separator: "\n"))")
         XCTAssertFalse(any(app, "historyFollowing").exists, "Following belongs to the unfiltered list.")
+        XCTAssertTrue(wait(timeout: 10) { self.loadedRows(app) < 50 }, "The site filter did not narrow the list (\(loadedRows(app)) rows).")
+        XCTAssertEqual(pageRows(app).count, 0, "The sample forum's host has no seeded pages.")
         chip.tap()
         XCTAssertTrue(waitForGone(chip, timeout: 5), "The chip did not remove the filter.")
+        XCTAssertTrue(wait(timeout: 10) { self.loadedRows(app) == 50 }, "Removing the chip did not bring the list back.")
     }
 
     func testHistoryOpensFromTheDrawerMenu() throws {

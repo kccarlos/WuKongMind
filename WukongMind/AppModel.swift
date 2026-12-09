@@ -2837,6 +2837,11 @@ final class AppModel: ObservableObject {
         })
     }
 
+    /// A history site by its host: the forum's name, else the host.
+    func historySiteName(_ host: String) -> String {
+        manageForums.first { HistoryHost.of($0.siteURL) == host }?.displayName ?? host
+    }
+
     /// Waits for the index writes queued so far (tests).
     func flushHistoryIndex() async {
         await historyIndexTail?.value

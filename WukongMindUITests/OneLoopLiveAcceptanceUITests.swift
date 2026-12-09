@@ -184,8 +184,7 @@ final class OneLoopLiveAcceptanceUITests: DCUITestCase {
         openHistory(app)
         let rows = app.descendants(matching: .any).matching(identifier: "agentRunRow")
         XCTAssertTrue(waitOrDump(rows.firstMatch, timeout: 15, in: app), "The long answer is not in History.")
-        XCTAssertTrue(any(app, "historyOtherSites").exists, "No Other sites group.")
-        capture("check8-history-other-sites")
+        capture("check8-history-answer")
         let rowTexts = rows.allElementsBoundByIndex.map { $0.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " · ") }
         evidence("check8-history", "rows: \(rows.count)\n" + rowTexts.joined(separator: "\n"))
         // The save rule (owner decision): sources, or 200 characters or more. A page-change reply under

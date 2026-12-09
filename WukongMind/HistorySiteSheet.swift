@@ -18,17 +18,13 @@ struct HistorySiteSheet: View {
         return urls.compactMap(HistoryHost.of).filter { seen.insert($0).inserted }.prefix(Self.limit).map { $0 }
     }
 
-    private func name(_ host: String) -> String {
-        app.manageForums.first { HistoryHost.of($0.siteURL) == host }?.displayName ?? host
-    }
-
     var body: some View {
         NavigationStack {
             List {
                 choice(nil, title: String(localized: "All sites"))
                 Section {
                     ForEach(text.isEmpty ? yourSites : found, id: \.self) { host in
-                        choice(host, title: name(host), detail: name(host) == host ? nil : host)
+                        choice(host, title: app.historySiteName(host), detail: app.historySiteName(host) == host ? nil : host)
                     }
                 } header: {
                     Text(text.isEmpty ? "Your sites" : "Sites")

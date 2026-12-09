@@ -280,9 +280,7 @@ struct HistoryView: View {
 
     // MARK: Rows
 
-    private func siteName(_ host: String) -> String {
-        app.manageForums.first { HistoryHost.of($0.siteURL) == host }?.displayName ?? host
-    }
+    private func siteName(_ host: String) -> String { app.historySiteName(host) }
 
     private func rowTitle(_ text: String) -> some View {
         Text(text).font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
