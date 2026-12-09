@@ -166,19 +166,19 @@ private struct PagePDFExportModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            #if DEBUG
-            .overlay(alignment: .bottom) {
-                // `-dc-pdf-debug`: what the share sheet carries, for the UI test (the sheet itself is another process).
-                if AssistantDebug.has("-dc-pdf-debug"), let url = export.shareURL {
-                    Text(verbatim: "\(url.lastPathComponent) \(String(decoding: ((try? Data(contentsOf: url)) ?? Data()).prefix(4), as: UTF8.self))")
-                        .font(.caption2).opacity(0.01)
-                        .accessibilityIdentifier("pdfShareItem")
-                }
-            }
-            #endif
             .sheet(isPresented: Binding(get: { export.shareURL != nil }, set: { if !$0 { export.finishSharing() } })) {
                 if let url = export.shareURL {
                     PageShareSheet(items: [url], excludedActivityTypes: [.print], onFinish: export.finishSharing)
+                        #if DEBUG
+                        .overlay(alignment: .top) {
+                            // `-dc-pdf-debug`: what the sheet carries, for the UI test (the sheet's own list is another process).
+                            if AssistantDebug.has("-dc-pdf-debug") {
+                                Text(verbatim: "\(url.lastPathComponent) \(String(decoding: ((try? Data(contentsOf: url)) ?? Data()).prefix(4), as: UTF8.self))")
+                                    .font(.caption2)
+                                    .accessibilityIdentifier("pdfShareItem")
+                            }
+                        }
+                        #endif
                         .presentationDetents([.medium, .large])
                 }
             }

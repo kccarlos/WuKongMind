@@ -23,7 +23,7 @@ final class SavePDFUITests: DCUITestCase {
     func testNoSaveAsPDFRowOnHome() throws {
         let app = launch(["-dc-seed-forums", "-dc-no-forum-icons"])
         openForumMenu(in: app)
-        XCTAssertTrue(app.buttons["switcherAllForums"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["forumMenuSavePDF"].exists, "Home has no page to save.")
     }
 }
