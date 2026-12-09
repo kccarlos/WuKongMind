@@ -341,7 +341,7 @@ final class RouteObserverWebKitTests: XCTestCase {
         // Every message is the route and, once, the facts. (Whether the first one
         // is still "loading" depends on WebKit's timing; the readyState guard is
         // pinned in the script test above.)
-        XCTAssertTrue(recorder.messages.allSatisfy { Set($0.keys) == ["url", "title", "probe"] })
+        XCTAssertTrue(recorder.messages.allSatisfy { Set($0.keys) == ["url", "title", "method", "probe"] })
         XCTAssertEqual(recorder.facts.count, 1)
 
         let facts = PageFacts(probe: try XCTUnwrap(recorder.facts.first), fallbackURL: URL(string: "https://fallback.example.com")!)

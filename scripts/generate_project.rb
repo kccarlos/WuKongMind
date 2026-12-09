@@ -387,6 +387,10 @@ Dir.glob(File.join(root, "WukongMindUITests", "**", "*.swift")).sort.each do |pa
   )
   ui_test_target.source_build_phase.add_file_reference(reference)
 end
+# The perf run seeds a 100k-page history file with the same generator the unit tests use.
+ui_test_target.source_build_phase.add_file_reference(
+  ui_test_group.new_file("../WukongMindTests/HistorySeedGenerator.swift")
+)
 
 ui_test_target.build_configurations.each do |configuration|
   settings = configuration.build_settings

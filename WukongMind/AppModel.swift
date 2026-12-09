@@ -311,6 +311,8 @@ final class AppModel: ObservableObject {
     let router = PresentationRouter()
     /// The sites visited, for Home's Sites grid (HomeSites.swift); local to the device.
     let siteVisits = SiteVisitStore()
+    /// Page-visit history (HistoryStore.swift); started with the first visit, so launch does nothing for it.
+    private var historyRecorder: HistoryRecorder?
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -651,6 +653,7 @@ final class AppModel: ObservableObject {
             }
         }
 
+        tabBrowser.onVisit = { [weak appBox] event in appBox?.value?.recordHistory(event) }
         tabBrowser.knownForumLookup = { [weak appBox] url in
             guard let forum = appBox?.value?.directory.forum(containing: url), forum.hasReader else { return nil }
             return KnownForumSite(siteURL: forum.siteURL, name: forum.name, iconURL: forum.iconURL, kind: forum.kind)
@@ -2655,6 +2658,31 @@ final class AppModel: ObservableObject {
             .map(\.element)
     }
 
+    private func recordHistory(_ event: HistoryEvent) {
+        guard !Self.loadsOnlySamplePage else { return }
+        var file = store.directoryURL.appendingPathComponent("history.sqlite")
+        #if DEBUG
+        // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
+        if let path = OnboardingDebug.value(after: "-dc-history-file") { file = URL(fileURLWithPath: path) }
+        #endif
+        let recorder = historyRecorder ?? HistoryRecorder(store: HistoryStore(url: file))
+        historyRecorder = recorder
+        recorder.record(event)
+    }
+
+    /// The last page of a session must reach the disk before the app is suspended.
+    private func flushHistory() {
+        guard let recorder = historyRecorder else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "history-flush") {
+            UIApplication.shared.endBackgroundTask(task)
+        }
+        Task {
+            await recorder.flush()
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
@@ -2688,6 +2716,7 @@ final class AppModel: ObservableObject {
             flushPendingSaves()
         case .background:
             flushPendingSaves()
+            flushHistory()
             // Live voice holds the microphone and WebSocket open; end it when leaving the foreground.
             voice.end()
             watchTimer?.cancel()
