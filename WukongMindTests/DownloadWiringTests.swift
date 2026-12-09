@@ -208,6 +208,20 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertTrue(done, "Try again did nothing in a tab whose page was never loaded")
     }
 
+    func testDeleteOnAnOldRowKeepsTheFileOfARunningDownload() async throws {
+        let old = DownloadRecord(id: UUID(), name: "slow.zip", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        try await browser.downloadStore.save([old])
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"])
+        let rows = await browser.downloadRows()
+        XCTAssertEqual(rows.map(\.status), [.downloading, .missing], "The old row must not claim the running download's file")
+        await browser.deleteDownload(old)
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "Delete on the old row removed the running download's file")
+        browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
+    }
+
     /// A file deleted in Files and downloaded again keeps its name: only the newer row owns the file.
     func testDeleteNeverRemovesAnotherDownloadsFile() async throws {
         try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)

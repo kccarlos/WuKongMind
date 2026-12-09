@@ -100,7 +100,7 @@ extension ForumBrowserModel {
         let stored = await downloadStore.load().filter { r in !live.contains { $0.id == r.id } }
         let checked = await Task.detached {
             // Two finished rows can share a name (the first file was deleted in Files): only the newest owns the file.
-            var claimed = Set<String>()
+            var claimed = Set(live.map(\.record.name))
             return stored.sorted { $0.date > $1.date }.map {
                 DownloadRow(record: $0, fileExists: $0.state != .finished || (claimed.insert($0.name).inserted && FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.name).path)))
             }
@@ -110,7 +110,7 @@ extension ForumBrowserModel {
 
     func deleteDownload(_ record: DownloadRecord) async {
         let newer = await downloadStore.load().contains { $0.state == .finished && $0.name == record.name && $0.date > record.date }
-        if record.state == .finished, !newer, DownloadFileName.sanitized(record.name) == record.name {
+        if record.state == .finished, !newer, !activeDownloads.values.contains(where: { $0.record.name == record.name }), DownloadFileName.sanitized(record.name) == record.name {
             try? FileManager.default.removeItem(at: downloadFolder.appendingPathComponent(record.name))
         }
         try? await downloadStore.remove([record.id])
