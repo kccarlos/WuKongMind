@@ -263,22 +263,53 @@ actor HistoryStore: HistorySuggesting {
                 slot = 3
             }
             statement.bind(slot, Int64(limit + 1))  // one extra row tells whether another page exists
-            var rows: [HistoryVisit] = []
-            var ats: [Double] = []
-            while try statement.step() == SQLITE_ROW {
-                let at = sqlite3_column_double(statement.handle, 0)
-                ats.append(at)
-                rows.append(HistoryVisit(
-                    id: sqlite3_column_int64(statement.handle, 1),
-                    url: statement.text(2), title: statement.text(3), host: statement.text(4),
-                    at: Date(timeIntervalSince1970: at)))
-            }
-            guard rows.count > limit else { return HistoryPage(rows: rows, next: nil) }
-            return HistoryPage(rows: Array(rows.prefix(limit)), next: HistoryCursor(at: ats[limit - 1], id: rows[limit - 1].id))
+            return try Self.page(from: statement, limit: limit)
         } catch {
             handle(error)
             return HistoryPage(rows: [], next: nil)
         }
+    }
+
+    /// Pages whose title, host or URL has a word starting with each typed word, newest `last_at` first, one row per
+    /// page (its `id` is the page id, its `at` the last visit). `after` is `next` of the previous page: the same
+    /// keyset paging as `visits`. Each word is quoted and given a trailing `*`, so input is never read as FTS syntax.
+    /// Fewer than two characters in a word, or no word at all, search nothing. A run of Chinese is one `unicode61`
+    /// token, so it matches from its start (design-history-page.md section 4).
+    func search(query: String, after cursor: HistoryCursor?, limit: Int = 50) -> HistoryPage {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard limit > 0, !words.isEmpty, !words.contains(where: { $0.count < 2 }), let db = connection() else {
+            return HistoryPage(rows: [], next: nil)
+        }
+        do {
+            let statement = try Statement(db, Self.searchSQL(after: cursor != nil))
+            statement.bind(1, words.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"*" }.joined(separator: " "))
+            var slot: Int32 = 2
+            if let cursor {
+                statement.bind(2, cursor.at); statement.bind(3, cursor.id)
+                slot = 4
+            }
+            statement.bind(slot, Int64(limit + 1))
+            return try Self.page(from: statement, limit: limit)
+        } catch {
+            handle(error)
+            return HistoryPage(rows: [], next: nil)
+        }
+    }
+
+    /// Reads rows of (at, id, url, title, host) and cuts the one extra row that says whether another page exists.
+    private static func page(from statement: Statement, limit: Int) throws -> HistoryPage {
+        var rows: [HistoryVisit] = []
+        var ats: [Double] = []
+        while try statement.step() == SQLITE_ROW {
+            let at = sqlite3_column_double(statement.handle, 0)
+            ats.append(at)
+            rows.append(HistoryVisit(
+                id: sqlite3_column_int64(statement.handle, 1),
+                url: statement.text(2), title: statement.text(3), host: statement.text(4),
+                at: Date(timeIntervalSince1970: at)))
+        }
+        guard rows.count > limit else { return HistoryPage(rows: rows, next: nil) }
+        return HistoryPage(rows: Array(rows.prefix(limit)), next: HistoryCursor(at: ats[limit - 1], id: rows[limit - 1].id))
     }
 
     /// Address-bar lookup (design section 6): pages whose host, or URL without its scheme, starts with `prefix`
@@ -365,6 +396,15 @@ actor HistoryStore: HistorySuggesting {
         SELECT v.at, v.id, p.url, p.title, p.host FROM visit v JOIN page p ON p.id = v.page_id
         \(after ? "WHERE (v.at, v.id) < (?, ?)" : "")
         ORDER BY v.at DESC, v.id DESC LIMIT ?
+        """
+    }
+
+    static func searchSQL(after: Bool) -> String {
+        """
+        SELECT p.last_at, p.id, p.url, p.title, p.host FROM page p
+        WHERE p.id IN (SELECT rowid FROM page_fts WHERE page_fts MATCH ?1)
+        \(after ? "AND (p.last_at, p.id) < (?2, ?3)" : "")
+        ORDER BY p.last_at DESC, p.id DESC LIMIT ?
         """
     }
 
