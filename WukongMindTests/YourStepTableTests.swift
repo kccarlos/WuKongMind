@@ -111,6 +111,7 @@ final class YourStepTableTests: XCTestCase {
         "read_aloud": "Speaks a thread.",
         "watch_topic": "Follows a thread in the app.",
         "notify": "A local notification; asks on its own.",
+        YourStep.askTool: "The model's own hand-over: it is the person's step by definition and never touches the page.",
         "page_tools_list": "Lists the page's tools; reads.",
         "site_learning_report": "Reports what the Agent learned about a site; reads.",
         BrowseToolName.openPage: "Opens or searches in the reader's page like navigate; nothing on a page is pressed.",
