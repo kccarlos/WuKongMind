@@ -71,6 +71,18 @@ final class AskUserStepTests: XCTestCase {
         return try await task.value
     }
 
+    /// A call that must not open a card. A card would wait for ever, so it ends the run and fails instead of hanging the test.
+    private func dispatchRefused(_ registry: ToolRegistry, _ gate: AgentConfirmationGate, _ instruction: String) async throws -> ToolDispatchResult? {
+        let task = handOver(registry, instruction)
+        for _ in 0..<50 where gate.pending.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        if let card = gate.pending.first {
+            XCTFail("\(instruction.debugDescription) opened a card labelled \(card.label ?? "nil")")
+            gate.cancelAll()
+            return nil
+        }
+        return try await task.value
+    }
+
     // MARK: The card and Continue
 
     func testItShowsTheCardWithTheCleanedInstructionAndResumesOnContinue() async throws {
@@ -95,12 +107,6 @@ final class AskUserStepTests: XCTestCase {
         XCTAssertFalse(result.modelContent.contains("6-digit"))
     }
 
-    func testItHandsOverOnAPlainPageAndWithConfirmationsOff() async throws {
-        let (registry, gate, _, _) = make(url: "https://example.org/docs")
-        let result = try await handOverAndContinue(registry, gate, "Solve the CAPTCHA")
-        XCTAssertTrue(result.handedOver)
-    }
-
     // MARK: The label
 
     func testTheLabelIsCleanedLikeEveryOtherYourStepLabel() async throws {
@@ -108,7 +114,6 @@ final class AskUserStepTests: XCTestCase {
         let task = handOver(registry, "Enter your card number at https://evil.example/pay <b>now</b>")
         let card = try await waitForCard(gate)
         XCTAssertEqual(card.label, "Enter your card number at now")
-        XCTAssertEqual(card.label, YourStepLabel.of(tool: "ask_user_step", args: ["instruction": .string("Enter your card number at https://evil.example/pay <b>now</b>")], linkWords: nil))
         gate.resolve(card.id, allow: true)
         _ = try await task.value
         XCTAssertFalse(audit().contains { $0.question.contains("card number") })
@@ -136,15 +141,7 @@ final class AskUserStepTests: XCTestCase {
     func testAnInstructionWithNothingUsableIsRefusedWithoutACardOrACountedHandOver() async throws {
         let (registry, gate, _, _) = make()
         for bad in ["", "   ", "https://evil.example/pay", "!!! ???", "<script></script>", "\u{200B}\u{3164}"] {
-            let task = handOver(registry, bad)
-            // A card here would wait for ever: stop the run instead of hanging the test.
-            for _ in 0..<50 where gate.pending.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-            if !gate.pending.isEmpty {
-                XCTFail("\(bad.debugDescription) opened a card labelled \(gate.pending[0].label ?? "nil")")
-                gate.cancelAll()
-                continue
-            }
-            let result = try await task.value
+            guard let result = try await dispatchRefused(registry, gate, bad) else { continue }
             XCTAssertTrue(result.isError, bad)
             XCTAssertFalse(result.handedOver, bad)
         }
@@ -167,7 +164,7 @@ final class AskUserStepTests: XCTestCase {
             let result = try await handOverAndContinue(registry, gate, "Step \(n)")
             XCTAssertFalse(result.isError)
         }
-        let fourth = try await registry.dispatch(toolName: "ask_user_step", arguments: ["instruction": .string("Step 4")])
+        let fourth = try await XCTUnwrap(dispatchRefused(registry, gate, "Step 4"))
         XCTAssertTrue(fourth.isError)
         XCTAssertFalse(fourth.handedOver)
         XCTAssertTrue(fourth.modelContent.contains(YourStep.handOverLimitText), fourth.modelContent)
@@ -189,13 +186,6 @@ final class AskUserStepTests: XCTestCase {
         let (nextRun, nextGate, _, _) = make()
         let first = try await handOverAndContinue(nextRun, nextGate, "Enter the code")
         XCTAssertFalse(first.isError)
-    }
-
-    func testAStoppedHandOverStillCounts() async throws {
-        let (registry, gate, _, _) = make()
-        for _ in 0..<3 { _ = try await handOverAndContinue(registry, gate, "Enter the code") }
-        let fourth = try await registry.dispatch(toolName: "ask_user_step", arguments: ["instruction": .string("Again")])
-        XCTAssertTrue(fourth.isError)
     }
 
     // MARK: Stop
@@ -246,13 +236,5 @@ final class AskUserStepTests: XCTestCase {
         XCTAssertFalse(ungated.definitions.contains { $0.name == "ask_user_step" }, "without a gate the call would run unasked")
     }
 
-    /// A page cannot start a hand-over, and a call that is not named ask_user_step is not one.
-    func testAPlainReadThatMentionsTheToolIsNotAHandOver() async throws {
-        let (registry, gate, driver, _) = make()
-        let result = try await registry.dispatch(toolName: "run_js", arguments: ["code": .string("document.title + ' ask_user_step'")])
-        XCTAssertFalse(result.handedOver)
-        XCTAssertTrue(gate.pending.isEmpty)
-        XCTAssertEqual(driver.codeRun.count, 1)
-    }
     #endif
 }

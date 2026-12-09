@@ -1108,29 +1108,21 @@ struct ToolRegistry: Sendable {
     private func handOver(_ yourStep: YourStepHandOver, arguments: [String: JSONValue], started: ContinuousClock.Instant) async throws -> ToolDispatchResult {
         let scrubbed = UntrustedWebContent.scrubToolText(arguments["instruction"]?.stringValue ?? "", secrets: redactedSecrets, cookies: [])
         let kind = YourStepKind.handover
-        func result(_ summary: String, error: Bool, note: ToolNote, handedOver: Bool = false) async -> ToolDispatchResult {
+        func result(_ summary: String, error: Bool, output: String = "", note: ToolNote? = nil, handedOver: Bool = false) async -> ToolDispatchResult {
             await makeResult(
                 toolName: YourStep.askTool,
                 argumentSummary: kind.heading,
                 argumentsJSON: "{}",
-                rawOutput: "",
+                rawOutput: output,
                 summary: summary,
                 isError: error,
                 duration: Self.secondsElapsed(since: started),
-                notes: [note],
+                notes: note.map { [$0] } ?? [],
                 handedOver: handedOver
             )
         }
         guard let label = YourStepLabel.of(tool: YourStep.askTool, args: ["instruction": .string(scrubbed)], linkWords: nil) else {
-            return await makeResult(
-                toolName: YourStep.askTool,
-                argumentSummary: kind.heading,
-                argumentsJSON: "{}",
-                rawOutput: "Error: give ask_user_step a short plain instruction (no links), such as 'Enter the code'.",
-                summary: "No instruction",
-                isError: true,
-                duration: Self.secondsElapsed(since: started)
-            )
+            return await result("No instruction", error: true, output: "Error: give ask_user_step a short plain instruction (no links), such as 'Enter the code'.")
         }
         guard yourStep.handOvers.take() else {
             return await result("Hand-over limit reached", error: true, note: .handOverLimit)
