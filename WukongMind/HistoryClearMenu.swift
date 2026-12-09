@@ -3,9 +3,9 @@ import SwiftUI
 /// History's Clear button: a menu of Last hour, Today and All with the number of items each would delete, and a
 /// confirm alert that repeats that number (design-history-page.md section 7). The counts are the plan made on the
 /// tap, never at launch; the alert deletes that plan, so the number shown is the number deleted.
-struct HistoryClearMenu: ViewModifier {
+/// A view of its own because History in the AI panel has no navigation bar: the panel's header places it.
+struct HistoryClearButton: View {
     @ObservedObject var app: AppModel
-    let onCleared: () -> Void
 
     private enum Range: CaseIterable {
         case lastHour, today, all
@@ -41,17 +41,17 @@ struct HistoryClearMenu: ViewModifier {
     @State private var chosen: Choice?
     @State private var confirming: Choice?
 
-    func body(content: Content) -> some View {
-        content
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Clear") { openMenu() }
-                        .accessibilityIdentifier("historyClear")
-                        .popover(isPresented: $showsMenu, arrowEdge: .top) {
-                            // The alert waits for the menu to be gone.
-                            menu.onDisappear { if let choice = chosen { confirming = choice; chosen = nil } }
-                        }
+    var body: some View {
+        Button("Clear") { openMenu() }
+            .accessibilityIdentifier("historyClear")
+            .popover(isPresented: $showsMenu, attachmentAnchor: .point(.bottom), arrowEdge: .top) {
+                // The alert waits for the menu to be gone. It scrolls only when taller than the screen.
+                ViewThatFits(in: .vertical) {
+                    menu
+                    ScrollView { menu }
                 }
+                .presentationCompactAdaptation(.popover)
+                .onDisappear { if let choice = chosen { confirming = choice; chosen = nil } }
             }
             .alert(alertTitle(confirming), isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { choice in
                 Button(deleteLabel(choice), role: .destructive) { clear(choice) }
@@ -88,7 +88,7 @@ struct HistoryClearMenu: ViewModifier {
                         Text(choice.range.title)
                         Spacer(minLength: 16)
                         if let plan = choice.plan {
-                            Text("\(plan.count) items").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                            Text("\(plan.count) items").font(.subheadline).foregroundStyle(Color.secondary).monospacedDigit()
                         }
                     }
                     .foregroundStyle(choice.range == .all ? DCTheme.danger : Color.primary)
@@ -110,7 +110,6 @@ struct HistoryClearMenu: ViewModifier {
         }
         .frame(minWidth: 280, idealWidth: 340, maxWidth: 380)
         .fixedSize(horizontal: false, vertical: true)
-        .presentationCompactAdaptation(.popover)
     }
 
     private func alertTitle(_ choice: Choice?) -> String {
@@ -142,13 +141,6 @@ struct HistoryClearMenu: ViewModifier {
                 return
             }
             await app.clearHistory(plan, compacting: choice.range == .all)
-            onCleared()
         }
-    }
-}
-
-extension View {
-    func historyClearMenu(app: AppModel, onCleared: @escaping () -> Void) -> some View {
-        modifier(HistoryClearMenu(app: app, onCleared: onCleared))
     }
 }

@@ -123,6 +123,23 @@ final class HistoryClearUITests: DCUITestCase {
         alert.buttons["Cancel"].tap()
     }
 
+    /// History inside the AI panel (the drawer on iPhone, the split panel on iPad) has no navigation bar.
+    func testClearIsInTheAssistantPanelsHistoryToo() throws {
+        let app = launchApp()
+        let more = app.buttons["assistantMoreMenu"].firstMatch
+        if !more.waitForExistence(timeout: 5) { app.typeKey("a", modifierFlags: [.command, .shift]) }
+        XCTAssertTrue(waitOrDump(more, timeout: 10, in: app), "No assistant menu.")
+        more.tap()
+        app.buttons.matching(NSPredicate(format: "identifier == 'openHistoryMenu' OR label == 'History'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["backToTopic"].waitForExistence(timeout: 10), "History did not open in the panel.")
+        let all = openClearMenu(app)
+        captureBoth("hp6b-\(tag)-2-panel-clear-menu")
+        all.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "All did not ask first.")
+        alert.buttons["Cancel"].tap()
+    }
+
     /// Accessibility size: the menu rows and the alert stay whole and reachable.
     func testTheMenuAndTheAlertAtAccessibilitySize() throws {
         let app = launchApp(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])

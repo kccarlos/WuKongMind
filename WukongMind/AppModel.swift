@@ -327,6 +327,8 @@ final class AppModel: ObservableObject {
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
     private var lastHistoryRetentionPass: Date?
+    /// Bumped after a Clear or retention pass, so an open History reads its list again.
+    @Published private(set) var historyClears = 0
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -2975,6 +2977,7 @@ final class AppModel: ObservableObject {
         _ = await plan.deleteVisits(on: store)
         await flushHistoryIndex()
         if compacting { await store.compact() }
+        historyClears += 1
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a

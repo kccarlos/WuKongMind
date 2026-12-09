@@ -59,6 +59,7 @@ struct KeepHistoryPage: View {
                 }
             }
         }
+        .dcGroupedBackground()
         .navigationTitle("Keep history")
         .navigationBarTitleDisplayMode(.inline)
         .alert(alertTitle, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { change in
