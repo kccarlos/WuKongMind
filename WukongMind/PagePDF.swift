@@ -1,3 +1,4 @@
+import PDFKit
 import SwiftUI
 import WebKit
 
@@ -44,8 +45,26 @@ protocol PagePDFRenderer {
 }
 
 extension WKWebView: PagePDFRenderer {
-    /// The whole page as one tall page, the way it looks on screen.
-    func pdfData() async throws -> Data { try await pdf(configuration: WKPDFConfiguration()) }
+    /// WebKit cuts a single PDF page at this height, so a taller page is made in slices.
+    static let maxPDFPageHeight = 14_400.0
+
+    /// The page the way it looks on screen: one PDF page per slice of at most `maxPDFPageHeight`, merged, so nothing is cut.
+    func pdfData() async throws -> Data {
+        let size = try await evaluateJavaScript("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]") as? [Double] ?? []
+        guard size.count == 2, size[1] > Self.maxPDFPageHeight else { return try await pdf(configuration: WKPDFConfiguration()) }
+        let merged = PDFDocument()
+        var y = 0.0
+        while y < size[1] {
+            try Task.checkCancellation()
+            let configuration = WKPDFConfiguration()
+            configuration.rect = CGRect(x: 0, y: y, width: size[0], height: min(Self.maxPDFPageHeight, size[1] - y))
+            guard let page = PDFDocument(data: try await pdf(configuration: configuration))?.page(at: 0) else { throw CocoaError(.fileReadCorruptFile) }
+            merged.insert(page, at: merged.pageCount)
+            y += Self.maxPDFPageHeight
+        }
+        guard let data = merged.dataRepresentation() else { throw CocoaError(.fileWriteUnknown) }
+        return data
+    }
 }
 
 /// Save as PDF: makes the file, then shows the share sheet. A pill with Cancel appears only after `pillDelay`.
