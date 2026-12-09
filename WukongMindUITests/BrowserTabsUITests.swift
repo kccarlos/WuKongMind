@@ -630,7 +630,7 @@ final class BrowserTabsUITests: DCUITestCase {
         capture("rc2-\(deviceTag)-4-after-reopen")
     }
 
-    func testRecentlyClosedRowsAreDisabledAtThirtyTabsAndWrapAtAX5() throws {
+    func testRecentlyClosedRowsAreDisabledAtThirtyTabsAtAX5() throws {
         let ax5 = UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue // AX5
         let server = LocalTabsUIFixture()
         try server.start()
