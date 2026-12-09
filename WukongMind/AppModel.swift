@@ -600,7 +600,10 @@ final class AppModel: ObservableObject {
                         )
                     } : nil,
                     siteToolStateStore: app.siteToolStateStore,
-                    tabs: TabsToolContext(tabs: app.tabs, sourceTabID: id)
+                    tabs: TabsToolContext(tabs: app.tabs, sourceTabID: id),
+                    readBeyondPage: { [weak sessionBox] pageURL in
+                        sessionBox?.value?.crossSite?.readBeyondPage(pageURL: pageURL) ?? false
+                    }
                 ))
             },
             auditLog: auditLog,

@@ -2,7 +2,7 @@ import Foundation
 
 /// What the person must do themselves for a tool call: the Swift port of `yourStepOf` in
 /// Extension/src/shared/tools/action-class.ts. The shared table Extension/test/fixtures/your-step-cases.json pins
-/// both ports. Not wired into the gate yet.
+/// both ports. `ToolRegistry.dispatch` asks it through `YourStepHandOver` before a call runs.
 ///
 /// iOS acts on pages only through `run_js`, `page_tool_call`, `http_request`, `navigate` and the voice
 /// `open_link` (a click on a link), so only those branches are ported. The page-typing tools (`type`, `select_option`,
@@ -23,7 +23,32 @@ struct YourStepContext: Sendable {
     var readBeyondPage = false
 }
 
+/// What the registry holds to hand a step over: the call is judged on the tab's live URL, then held on the gate.
+struct YourStepHandOver: Sendable {
+    let gate: AgentConfirmationGate
+    let pageURL: @Sendable () async -> String
+    /// Whether the run read beyond the page's own site (a later GET may carry it out); false when unknown.
+    var readBeyondPage: (@MainActor @Sendable (String) -> Bool)?
+
+    func kind(tool: String, args: [String: JSONValue]) async -> YourStepKind? {
+        // Tools that never act on a page need neither the page URL nor a judgement.
+        guard !YourStep.exempt.contains(tool) else { return nil }
+        let url = await pageURL()
+        let beyond = await readBeyondPage?(url) ?? false
+        return YourStep.of(tool: tool, args: args, context: YourStepContext(pageURL: url, readBeyondPage: beyond))
+    }
+}
+
+/// Stop ended the run while a Your step was waiting: dispatch throws this instead of a bare `CancellationError` so the
+/// loop knows the call was handed over and keeps its arguments out of the audit line. It counts as a cancellation.
+struct YourStepStopped: Error {
+    let kind: YourStepKind
+}
+
 enum YourStep {
+    /// What the model sees after the person did the step and pressed Continue: the extension's `YOUR_STEP_DONE_MESSAGE`.
+    static let resumeText = "The user pressed Continue after being asked to do this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see whether the step is done."
+
     /// The kind the call hands over, or nil when it is not a Your step call. `open_link` is judged as a click on
     /// the link in `context.target`. An unknown tool name acts on the page, as in the extension.
     static func of(tool: String, args: [String: JSONValue], context: YourStepContext) -> YourStepKind? {
