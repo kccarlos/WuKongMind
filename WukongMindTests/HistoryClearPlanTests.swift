@@ -216,7 +216,9 @@ final class HistoryClearAppTests: XCTestCase {
         let counted = await app.historyClearPlan(from: .distantPast, to: Date())
         let plan = try XCTUnwrap(counted)
         XCTAssertEqual(plan.itemKeys.count, 2)
-        app.watchedTopics.append(WatchedTopic(siteURL: site, topicID: "late", url: URL(string: "\(site)/t/late")!, title: "Late", knownPostCount: 1))
+        var running = WorkRecord(type: .summary, siteURL: site, topicID: "late", title: "Late", url: URL(string: "\(site)/t/late")!, provider: .openAI, model: "m")
+        running.status = .running
+        app.activities.append(running)
         await app.clearHistory(plan)
         XCTAssertEqual(Set(app.sessions.keys), [session("late").topicKey])
         let rest = await app.historyClearPlan(from: .distantPast, to: Date())
