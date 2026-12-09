@@ -116,6 +116,23 @@ final class HistoryPageSearchTests: XCTestCase {
         XCTAssertFalse(seen.contains("https://p.example/new"))
     }
 
+    /// A word on many pages: pages come newest first, once each.
+    func testCommonWordPagesNewestFirstWithoutGapsOrRepeats() async {
+        let store = HistoryStore(url: fileURL)
+        let events = (0..<2_500).map { visit("https://common.example/\($0)", "Common \($0)", at: Double(1_000 + $0 / 3)) }
+        await store.recordBatch(events)
+        var seen: [HistoryVisit] = []
+        var cursor: HistoryCursor?
+        repeat {
+            let page = await store.search(query: "common", after: cursor, limit: 500)
+            seen += page.rows; cursor = page.next
+        } while cursor != nil
+        XCTAssertEqual(seen.count, 2_500)
+        XCTAssertEqual(Set(seen.map(\.id)).count, 2_500)
+        XCTAssertEqual(seen.map(\.at), seen.map(\.at).sorted(by: >))
+        XCTAssertEqual(seen.first?.url, "https://common.example/2499")
+    }
+
     func testPageAppearsOnceAndFollowsTitleAndDeletes() async {
         let store = HistoryStore(url: fileURL)
         await store.recordBatch([

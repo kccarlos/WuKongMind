@@ -459,9 +459,11 @@ actor HistoryStore: HistorySuggesting {
         """
     }
 
+    /// The matching ids are put in a set and `page_last` is walked newest first, so the walk stops after one page of
+    /// hits. Sorting the matches instead costs twice as much for a word on every page (100k pages: about 15 ms).
     static func searchSQL(after: Bool) -> String {
         """
-        SELECT p.last_at, p.id, p.url, p.title, p.host FROM page p
+        SELECT p.last_at, p.id, p.url, p.title, p.host FROM page p INDEXED BY page_last
         WHERE p.id IN (SELECT rowid FROM page_fts WHERE page_fts MATCH ?1)
         \(after ? "AND (p.last_at, p.id) < (?2, ?3)" : "")
         ORDER BY p.last_at DESC, p.id DESC LIMIT ?
