@@ -22,11 +22,6 @@ export const MASCOT_RULES = {
   emptyState: { min: 96, default: 120, max: 160 }
 } as const;
 
-export const LOGO_RULES = {
-  minPx: 24,
-  clearSpaceRatio: 0.25
-} as const;
-
 export const MASCOT_ASSET_PATHS: Readonly<Record<MascotPose, string>> = {
   wave: 'brand/wave.svg',
   think: 'brand/think.svg',

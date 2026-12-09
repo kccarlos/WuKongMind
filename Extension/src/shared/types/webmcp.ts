@@ -21,7 +21,6 @@ import type {
 
 export const WEBMCP_SHIM_SCRIPT_FILE = 'src/content/webmcp-shim.js' as const;
 export const WEBMCP_BRIDGE_SYMBOL_KEY = 'wukongmind.webmcpShim.v1' as const;
-export const WEBMCP_SHIM_SYMBOL_KEY = WEBMCP_BRIDGE_SYMBOL_KEY;
 export const WEBMCP_MAIN_CONTENT_SCRIPT_ID = 'wk-webmcp-main' as const;
 export const WEBMCP_WORLD_SCRIPT_ID_PREFIX = 'wk-webmcp-world-' as const;
 
@@ -35,7 +34,6 @@ export const MAX_SCHEMA_DEPTH = 4;
 export const MAX_SCHEMA_CHARS = 4_000;
 export const MAX_TITLE_CHARS = 200;
 export const MAX_DESC_CHARS = 500;
-export const MAX_TOOL_NAME_LENGTH = 64;
 export const TOOL_NAME_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
 export const SCRIPT_ID_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
 

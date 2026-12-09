@@ -233,7 +233,7 @@ final class HistoryStoreTests: XCTestCase {
         let second = HistoryStore(url: fileURL)
         let page = await second.visits(after: nil, limit: 10)
         XCTAssertEqual(page.rows.count, 1)
-        XCTAssertEqual(try scalar("PRAGMA user_version"), 1)
+        XCTAssertEqual(try scalar("PRAGMA user_version"), 2)
     }
 
     func testDatabaseIsInWALMode() async throws {
@@ -277,7 +277,7 @@ final class HistoryStoreTests: XCTestCase {
         let store = HistoryStore(url: fileURL)
         await store.recordBatch([event("https://example.com/a", "A", at: 1)])
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM page"), 1)
-        XCTAssertEqual(try scalar("PRAGMA user_version"), 1)
+        XCTAssertEqual(try scalar("PRAGMA user_version"), 2)
         XCTAssertEqual(try contents(of: directory).filter { $0.hasPrefix("history.sqlite.corrupt") }.count, 1)
     }
 

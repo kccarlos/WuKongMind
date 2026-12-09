@@ -9,7 +9,6 @@ export const NETWORK_HOOK_SCRIPT_FILE = 'src/content/network-hook.js';
 export const SPA_OBSERVER_SCRIPT_FILE = 'src/content/spa-observer.js';
 
 export const DEFAULT_NAV_TIMEOUT_MS = 30_000;
-export const DEFAULT_BRIDGE_TIMEOUT_MS = 15_000;
 
 export interface ChromeTabLike {
   id?: number;
