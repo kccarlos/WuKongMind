@@ -2153,6 +2153,23 @@
         }
       }
     },
+    "Add Bookmark" : {
+      "comment" : "Page menu row that saves the current page as a bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入書籤"
+          }
+        }
+      }
+    },
     "AI cache cleared" : {
       "comment" : "VoiceOver announcement after clearing a script's AI cache",
       "localizations" : {
@@ -2307,6 +2324,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "AI 生成，可能有誤"
+          }
+        }
+      }
+    },
+    "Already in Bookmarks." : {
+      "comment" : "Toast after Add Bookmark on a page that is already saved",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在书签中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在書籤中。"
           }
         }
       }
@@ -4515,6 +4549,40 @@
         }
       }
     },
+    "Bookmarks are full. Delete one to add another." : {
+      "comment" : "Toast after Add Bookmark when 2,000 pages are saved",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "书签已满。请先删除一个再添加。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書籤已滿。請先刪除一個再加入。"
+          }
+        }
+      }
+    },
+    "Bookmark added." : {
+      "comment" : "Toast after Add Bookmark saved the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入書籤。"
+          }
+        }
+      }
+    },
     "Both stay on this device. Turning Spotlight off removes WukongMind’s entries from Spotlight." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4763,6 +4831,23 @@
         }
       }
     },
+    "Couldn't save the bookmark." : {
+      "comment" : "Toast after Add Bookmark when the page could not be saved",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存書籤。"
+          }
+        }
+      }
+    },
     "Couldn’t make a PDF" : {
       "comment" : "Alert title when Save as PDF fails",
       "localizations" : {
@@ -4776,6 +4861,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法製作 PDF"
+          }
+        }
+      }
+    },
+    "Making PDF…" : {
+      "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在制作 PDF…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在製作 PDF…"
+          }
+        }
+      }
+    },
+    "Save as PDF" : {
+      "comment" : "Page menu row: makes a PDF file of the page and opens the share sheet",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储为 PDF"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存為 PDF"
+          }
+        }
+      }
+    },
+    "This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF." : {
+      "comment" : "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将此页面转为 PDF。请重试，或使用“打印”并选取“存储为 PDF”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將此頁面轉為 PDF。請重試，或使用「列印」並選取「儲存為 PDF」。"
           }
         }
       }
@@ -4869,7 +5005,7 @@
       }
     },
     "Cancel" : {
-      "comment" : "Stops making the PDF\nCancel button in Import from link alert\nCancel button when editing a script draft\nCancels importing or updating a userscript\nTask export alert cancel\nTrial run warning cancel",
+      "comment" : "Cancel button in Import from link alert\nCancel button when editing a script draft\nCancels importing or updating a userscript\nTask export alert cancel\nTrial run warning cancel",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -5099,40 +5235,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聊天紀錄：\n%@"
-          }
-        }
-      }
-    },
-    "Making PDF…" : {
-      "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在制作 PDF…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在製作 PDF…"
-          }
-        }
-      }
-    },
-    "Save as PDF" : {
-      "comment" : "Page menu row: makes a PDF file of the page and opens the share sheet",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "存储为 PDF"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "儲存為 PDF"
           }
         }
       }
@@ -21654,23 +21756,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此頁面"
-          }
-        }
-      }
-    },
-    "This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF." : {
-      "comment" : "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法将此页面转为 PDF。请重试，或使用“打印”并选取“存储为 PDF”。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法將此頁面轉為 PDF。請重試，或使用「列印」並選取「儲存為 PDF」。"
           }
         }
       }

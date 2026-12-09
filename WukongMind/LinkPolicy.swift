@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 // MARK: - Links, app links and the web user agent
 //
@@ -20,15 +21,67 @@ struct LinkSettings: Equatable {
     /// The override for a host (or its parent domain), else the global switch.
     func allowsApps(forHost host: String?) -> Bool {
         guard let host = host.flatMap(ContentBlockingRules.normalizedHost) else { return openInApps }
-        var candidate = host
-        while true {
-            if let value = siteOverrides[candidate] { return value }
-            guard let dot = candidate.firstIndex(of: "."),
-                  candidate[candidate.index(after: dot)...].contains(".")
-            else { break }
-            candidate = String(candidate[candidate.index(after: dot)...])
+        return SiteHost.value(for: host, in: siteOverrides) ?? openInApps
+    }
+}
+
+enum SiteHost {
+    /// The parent domain ("a.b.com" → "b.com"); nil once two labels remain.
+    static func parent(of host: String) -> String? {
+        guard let dot = host.firstIndex(of: "."), host[host.index(after: dot)...].contains(".") else { return nil }
+        return String(host[host.index(after: dot)...])
+    }
+
+    /// The value for a normalized host: its own entry, else the nearest parent domain's.
+    static func value<T>(for host: String, in overrides: [String: T]) -> T? {
+        var candidate: String? = host
+        while let current = candidate {
+            if let value = overrides[current] { return value }
+            candidate = parent(of: current)
         }
-        return openInApps
+        return nil
+    }
+}
+
+/// How one site is shown: the other layout than the device's default, and a text size.
+struct SiteView: Codable, Equatable {
+    var flipsContentMode = false
+    var textPercent = 100
+}
+
+/// Pure resolver from the per-site overrides to the three WebKit values (no web view needed).
+struct SiteViewPolicy: Equatable {
+    static let presets = [50, 75, 85, 100, 115, 125, 150, 175, 200, 300]
+
+    struct Resolved: Equatable {
+        var contentMode: WKWebpagePreferences.ContentMode
+        var userAgent: String
+        var pageZoom: CGFloat
+    }
+
+    var overrides: [String: SiteView]
+    var isPad: Bool
+
+    static func nearestPreset(_ percent: Int) -> Int {
+        presets.min { abs($0 - percent) < abs($1 - percent) } ?? 100
+    }
+
+    /// The entry for a host (or its parent domain); the defaults when there is none.
+    func entry(forHost host: String?) -> SiteView {
+        host.flatMap(ContentBlockingRules.normalizedHost).flatMap { SiteHost.value(for: $0, in: overrides) } ?? SiteView()
+    }
+
+    /// With no entry: today's behaviour (recommended mode, the device's user agent, zoom 1).
+    func view(forHost host: String?) -> Resolved {
+        guard let host = host.flatMap(ContentBlockingRules.normalizedHost),
+              let site = SiteHost.value(for: host, in: overrides)
+        else { return Resolved(contentMode: .recommended, userAgent: LinkPolicy.userAgent(isPad: isPad), pageZoom: 1) }
+        let desktop = isPad != site.flipsContentMode
+        return Resolved(
+            contentMode: desktop ? .desktop : .mobile,
+            userAgent: LinkPolicy.userAgent(isPad: desktop),
+            pageZoom: CGFloat(site.textPercent) / 100
+        )
     }
 }
 
@@ -148,5 +201,33 @@ extension AppModel {
         } else {
             settings.appLinkSiteOverrides[host] = opens
         }
+    }
+
+    private static var deviceIsPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    var siteViewPolicy: SiteViewPolicy { SiteViewPolicy(overrides: settings.siteViewOverrides, isPad: Self.deviceIsPad) }
+
+    /// The site's layout and text size (its own entry, else its parent domain's).
+    func siteView(for url: URL?) -> SiteView { siteViewPolicy.entry(forHost: url?.host) }
+
+    /// Request the desktop (true) or mobile (false) layout for the site.
+    func setDesktop(_ desktop: Bool, on url: URL?, isPad: Bool? = nil) {
+        let pad = isPad ?? Self.deviceIsPad
+        updateSiteView(for: url) { $0.flipsContentMode = desktop != pad }
+    }
+
+    /// Text size for the site; clamped to the nearest preset.
+    func setTextPercent(_ percent: Int, on url: URL?) {
+        updateSiteView(for: url) { $0.textPercent = SiteViewPolicy.nearestPreset(percent) }
+    }
+
+    /// Edits start from what the site has now (a parent's entry included). An entry
+    /// at the defaults is removed, unless a parent's entry would then apply again.
+    private func updateSiteView(for url: URL?, _ edit: (inout SiteView) -> Void) {
+        guard let host = url?.host.flatMap(ContentBlockingRules.normalizedHost) else { return }
+        var site = siteViewPolicy.entry(forHost: host)
+        edit(&site)
+        let inherited = SiteHost.parent(of: host).flatMap { SiteHost.value(for: $0, in: settings.siteViewOverrides) }
+        settings.siteViewOverrides[host] = site == SiteView() && inherited == nil ? nil : site
     }
 }

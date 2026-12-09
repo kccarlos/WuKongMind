@@ -1,0 +1,103 @@
+import XCTest
+#if canImport(WukongMind)
+@testable import WukongMind
+#endif
+
+/// BM2 (docs/wukongmind/design-bookmarks.md sections 4.3 and 9): Add Bookmark and the one toast slot.
+@MainActor
+final class BookmarkToastTests: XCTestCase {
+    private var directory: URL!
+    private var app: AppModel!
+    private let page = URL(string: "https://news.example.com/story")!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BookmarkToastTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        app = AppModel(
+            store: PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
+            cloudSync: CloudSyncController(transport: nil, files: nil, defaults: nil, schedulesAutomatically: false),
+            spotlightIndex: FakeSpotlightIndex(),
+            topicActivityDonor: FakeTopicActivityDonor()
+        )
+    }
+
+    override func tearDownWithError() throws {
+        app = nil
+        try? FileManager.default.removeItem(at: directory)
+        try super.tearDownWithError()
+    }
+
+    private var bookmarksFile: URL { directory.appendingPathComponent("bookmarks.json") }
+
+    func testANewPageIsSavedAndTheToastHasNoAction() async throws {
+        await app.addBookmark(url: page, title: "Harbour towns")
+        XCTAssertEqual(app.tabClosedToast?.message, "Bookmark added.")
+        XCTAssertNil(app.tabClosedToast?.action, "View arrives with BM3.")
+        let list = await app.bookmarkStore().list()
+        XCTAssertEqual(list?.map(\.title), ["Harbour towns"])
+    }
+
+    func testAnAlreadySavedPageChangesNothing() async throws {
+        await app.addBookmark(url: page, title: "First")
+        await app.addBookmark(url: page, title: "Second")
+        XCTAssertEqual(app.tabClosedToast?.message, "Already in Bookmarks.")
+        let list = await app.bookmarkStore().list()
+        XCTAssertEqual(list?.map(\.title), ["First"])
+    }
+
+    func testAFullListRefusesWithItsToast() async throws {
+        let rows = (0..<BookmarkStore.capacity).map {
+            Bookmark(url: "https://a.example/\($0)", title: "", addedAt: Date(timeIntervalSince1970: Double($0)))
+        }
+        try JSONEncoder().encode(rows).write(to: bookmarksFile)
+        await app.addBookmark(url: page, title: "One too many")
+        XCTAssertEqual(app.tabClosedToast?.message, "Bookmarks are full. Delete one to add another.")
+        let list = await app.bookmarkStore().list()
+        XCTAssertEqual(list?.count, BookmarkStore.capacity)
+    }
+
+    func testAFailedWriteSaysSo() async throws {
+        // A directory where the file belongs: it cannot be read, so nothing is saved or overwritten.
+        try FileManager.default.createDirectory(at: bookmarksFile, withIntermediateDirectories: true)
+        await app.addBookmark(url: page, title: "Lost")
+        XCTAssertEqual(app.tabClosedToast?.message, "Couldn't save the bookmark.")
+    }
+
+    func testOnlyHttpPagesAreSavable() {
+        XCTAssertTrue(Bookmark.isSavable(page))
+        XCTAssertTrue(Bookmark.isSavable(URL(string: "http://a.example")!))
+        XCTAssertFalse(Bookmark.isSavable(URL(string: "about:blank")!))
+        XCTAssertFalse(Bookmark.isSavable(URL(string: "file:///tmp/a.html")!))
+    }
+
+    func testTheToastEndsAfterItsDuration() async throws {
+        await app.addBookmark(url: page, title: "Short", toastDuration: .milliseconds(100))
+        XCTAssertNotNil(app.tabClosedToast)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(app.tabClosedToast)
+    }
+
+    func testTheTabClosedToastKeepsItsUndoAction() throws {
+        let tabID = try XCTUnwrap(app.tabs.tabs.first?.id)
+        let second = try XCTUnwrap(app.tabs.openTab(inFront: true))
+        XCTAssertTrue(app.closeTabWithUndo(id: second.id))
+        let action = try XCTUnwrap(app.tabClosedToast?.action)
+        XCTAssertEqual(action.title, "Undo")
+        action.run()
+        XCTAssertNil(app.tabClosedToast)
+        XCTAssertEqual(app.tabs.tabs.map(\.id), [tabID, second.id])
+    }
+
+    func testABookmarkToastReplacesTheUndoToastAndNeverRunsUndo() async throws {
+        let second = try XCTUnwrap(app.tabs.openTab(inFront: true))
+        XCTAssertTrue(app.closeTabWithUndo(id: second.id))
+        let closed = app.recentlyClosed.map(\.savedTab.id)
+        await app.addBookmark(url: page, title: "Newest")
+        XCTAssertEqual(app.tabClosedToast?.message, "Bookmark added.")
+        XCTAssertNil(app.tabClosedToast?.action, "No Undo button, so the overview's copy cannot call undoCloseTab.")
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), closed, "The closed tab stays closed.")
+        XCTAssertNil(app.tabs.tab(id: second.id))
+    }
+}

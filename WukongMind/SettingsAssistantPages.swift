@@ -716,13 +716,7 @@ struct SettingsWorkspaceRow: View {
     }
 
     static func folderSize(_ url: URL?) -> Int64 {
-        guard let url,
-              let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
-        var total: Int64 = 0
-        for case let file as URL in enumerator {
-            total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        }
-        return total
+        url.map(AgentWorkspace.treeSize) ?? 0
     }
 }
 

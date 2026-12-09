@@ -2188,6 +2188,15 @@ struct ForumMenuButton: View {
             .menuActionDismissBehavior(.enabled)
             pageSection
             if let pageURL {
+                if Bookmark.isSavable(pageURL) {
+                    Button {
+                        let title = browser.pageTitle == ForumBrowserModel.defaultPageTitle ? "" : browser.pageTitle
+                        Task { await app.addBookmark(url: pageURL, title: title) }
+                    } label: {
+                        Label("Add Bookmark", systemImage: "bookmark")
+                    }
+                    .accessibilityIdentifier("forumMenuAddBookmark")
+                }
                 Button { showsShare = true } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }

@@ -1,6 +1,6 @@
 # Downloads: design (B5)
 
-Status: proposal (DS5, plan phase B5). Design only; no app code. Nothing here is built until the owner approves the screens. No design canvas board exists yet; the screens below are described in words and ASCII, and the board follows once the owner picks the options in section 12.
+Status: approved design (DS5, plan phase B5), reviewed with its canvas boards PhoneDownloads (light) and PhoneDownloadsDark in the [design canvas](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK). The boards have 14 frames, numbered 1-14 below: 1 page menu, 2-4 toast (started, finished, failed), 5 empty sheet, 6 sheet with every row state, 7 swipe action, 8 long-press menu, 9 Quick Look, 10 share sheet only, 11 Files, 12 sheet at AX5, 13 toast at AX5, 14 iPad form sheet. The ASCII below shows the same screens in text; where they differ, the boards win.
 
 Reference screenshots (simulator, iPhone 18 Pro, iOS 27.2, taken by G1's probe, [gaps-b5-b10.md](gaps-b5-b10.md)) are outside the repo, in `/Volumes/Ext/dev/build/wukongmind-downloads-design/`:
 `B5-after-tapping-a-zip-link.png` (today: nothing happens), `B5-page-menu.png` (where a Downloads row would go), `B7-B10-share-sheet.png` (the system share sheet), `B8-undo-toast-visible.png` (the toast style a download toast reuses), `B9-B10-settings-root.png` (Settings root).
@@ -16,7 +16,7 @@ Reference screenshots (simulator, iPhone 18 Pro, iOS 27.2, taken by G1's probe, 
 | Documents folder is also the Agent's workspace root | `WukongMind/AgentWorkspace.swift:56-58` (`defaultRoot` = Documents), `:106` (`resolve`), `:242` (`list`) | The Agent's file tools can read, list, write and overwrite anything in Documents, and `write` checks a 1 GB cap over the whole tree (`:202-204`, `totalSize()` at `:279-287`, `maxTotalBytes` `:26`). A download would be readable and overwritable by the Agent, and a person with about 1 GB of downloads would make every Agent write fail. `SettingsWorkspaceRow.folderSize` (`:718`) would also count downloads as "Agent workspace". See section 7. |
 | A Files picker row already points at that folder | `WukongMind/SettingsAssistantPages.swift:674-725` (`SettingsWorkspaceRow`, picker `WorkspaceFilesPicker` at `:639`, `folderSize` at `:718`) | The pattern to reuse for "Show in Files". |
 | Page menu | `WukongMind/PhoneBrowserBar.swift:2170-2208`: Back/Forward/Reload/Home palette, Share, Find on Page, then History and Settings | Where a Downloads row goes. |
-| Toast | `AppModel.tabClosedToast` (`AppModel.swift:416-420`, 5 s, Undo) and `feedbackToast` (`AppModel+Feedback.swift`, rendered in `SummaryPanel.swift:570-596`) | One toast slot each; a download toast is a third of the same kind. |
+| Toast | `AppModel.tabClosedToast` (`AppModel.swift:416-420`, 5 s, Undo) and `feedbackToast` (`AppModel+Feedback.swift`, rendered in `SummaryPanel.swift:570-596`) | One toast slot each today; a download toast joins them in one shared slot, newest wins (4.1). |
 | Share sheet | `WukongMind/PageShare.swift` (`PageShareSheet`, `UIActivityViewController`) | Reused as is with a file URL. |
 | Agent navigation waits on load end | `ForumBrowser.swift:2340-2373` (`finishAgentNavigation`, `agentNavigationDidFail`) | A download response must end the agent's wait with a clear result, not a timeout (section 6). |
 | App Store notes say "The app downloads nothing else" | `docs/wukongmind/app-store-review.md:217`, and guideline 5.2.3 row at `:139` | Both change in the last build task (section 8). |
@@ -28,66 +28,67 @@ A person reading a forum or a site who taps an attachment, a PDF, a spreadsheet,
 ## 3. The smallest version
 
 1. **A response that is not shown becomes a download.** `decidePolicyFor navigationResponse`: if WebKit cannot show the type, or the response has `Content-Disposition: attachment`, return `.download` (iOS 14.5+; the app's floor is far above). Links with the HTML5 `download` attribute arrive through `navigationAction.shouldPerformDownload` and use `.download` in `decidePolicyFor navigationAction`. Everything else is unchanged: a PDF or image *without* the attachment header still opens in the page.
-2. **`WKDownloadDelegate`** writes to `Documents/Downloads/<name>`: `decideDestinationUsing` picks a unique name (`name.ext`, `name 2.ext`; the server's `suggestedFilename` with path separators and leading dots removed), `downloadDidFinish` marks it done, `didFailWithError` records the failure and the resume data is dropped (no resume in v1).
+2. **`WKDownloadDelegate`** writes to `Documents/Downloads/<name>`: `decideDestinationUsing` picks a unique name (`name.ext`, `name 2.ext`; the server's `suggestedFilename` with path separators and leading dots removed), `downloadDidFinish` marks it done, `didFailWithError` records the failure and the resume data is dropped (no resume in v1). The partial file is deleted on Failed and on Stopped too (where WebKit keeps it is verified in DL2).
 3. **A toast** says it started, then finished, with **Open** (see states below).
 4. **A Downloads list**, a sheet from the page menu: progress, Open, Share, Show in Files, Delete.
 5. **Files app visibility is free** (`UIFileSharingEnabled`): the folder is "Downloads" under WukongMind in Files. No new Info.plist key.
 
-Not in v1: pause and resume, background URLSession (a download stops when the app is suspended; the toast and list say "Stopped" on return), download-all, a size limit prompt, renaming in the app (Files does it), folders, saving to Photos, `blob:` and `data:` URLs (open question 6).
+Not in v1: pause and resume, background URLSession (a download stops when the app is suspended; the list says "Stopped" on return, with no toast), download-all, a size limit prompt, renaming in the app (Files does it), folders, saving to Photos, `blob:` and `data:` URLs (open question 6).
 
 ## 4. The screens and states
 
 All use existing tokens (`surface`, hairline edge, `radius-lg`, DCMotion with Reduce Motion respected), so light and dark follow the app's theme. No new colour. iPhone and iPad take the same views: the list is a sheet (iPhone: medium and large detents; iPad: the same sheet at its form-sheet size), the toast is at the bottom of the window.
 
-### 4.1 Toast (frame 1)
+### 4.1 Toast (frames 2-4 and 13)
 
 ```
  +----------------------------------------------+
- | [arrow.down.circle]  report.pdf              |   started: spinner, name, "Downloading"
+ | [arrow.down.circle]  Downloading report.pdf  |   started: static glyph (no spinner), name
  +----------------------------------------------+
  | [checkmark.circle]  report.pdf        Open   |   finished (stays 5 s, tap Open or the row)
  +----------------------------------------------+
  | [exclamationmark.triangle]  Couldn't download report.pdf   Downloads |   failed (stays 5 s)
  +----------------------------------------------+
 ```
-- Started: shown for 3 s, then leaves; progress is in the list, not the toast (no live updates on screen while the person reads a page: nothing animates on the page's behalf).
+- Started: shown for 3 s, then leaves; the glyph is static and progress is in the list, not the toast (no live updates on screen while the person reads a page: nothing animates on the page's behalf).
+- Colours: the toast is the tab-closed toast's surface (`DCTheme.ink`, `DCTheme.ground` text), and its button (**Open**, **Downloads**) uses the `TabClosedUndoToast.undoGold` pair (light `E8BD55`, dark `8A6200`).
 - Finished: 5 s (the same duration as the tab-closed toast), **Open** opens the file (4.4), tapping the toast body opens the list.
-- A second download while a toast is up replaces its text (one slot, no stack). The list keeps every one.
+- One shared toast slot for downloads, the tab-closed toast and the feedback toast: a newer toast replaces the one showing (newest wins, no stack). The list keeps every download. There is no toast for a stopped download; the list row says it.
 - Dismiss: tap, or swipe down. Reduce Motion: fade instead of slide.
 
-### 4.2 Downloads list (frame 2)
+### 4.2 Downloads list (frames 5-8, 12 and 14)
 
 Entry: page menu row **Downloads** (`arrow.down.circle`), shown always (so the person can find it before the first download; an empty state explains). It sits above History and Settings in the last section. Title "Downloads", **Done** button.
 
-Row (one element each): file-type glyph (from the UTType: `doc`, `photo`, `doc.zipper`, generic), name (one line, truncates in the middle so the extension stays), caption "Size · host · when" (for example "2.4 MB · example.com · Today 14:02"), and a trailing state:
+Row (one element each): file-type glyph (from the UTType: `doc`, `photo`, `doc.zipper`, generic), name (one line, truncates in the middle so the extension stays; at accessibility sizes it wraps to up to 3 lines), caption "Size · host · when" (for example "2.4 MB · example.com · Today 14:02"), and a trailing state:
 - **Downloading:** a progress bar under the caption, caption "1.1 of 2.4 MB", a **Cancel** (xmark) button. Unknown total: an indeterminate bar and "1.1 MB".
 - **Done:** nothing trailing; the row tap opens the file.
-- **Failed or stopped:** caption in the secondary red, "Couldn't download. Tap to try again" (retry re-requests the original URL; no resume).
-- **File missing** (deleted in Files): row greyed, "File no longer in Downloads"; swipe Delete removes the row.
+- **Failed or stopped:** caption in the secondary red, "Couldn't download. Tap to try again" (retry re-requests the original URL; no resume). Retry exists only on these rows, which are the only ones that keep a URL; a download that came from a POST stores no URL, so its row has no retry.
+- **File missing** (deleted in Files): only the glyph is greyed, the name and caption keep their colours; "File no longer in Downloads"; swipe Delete removes the row.
 
-Actions on a row: swipe trailing **Delete** (red, no confirmation: a download can be fetched again, and the Files app's Delete is the same), swipe leading **Share**, and a long-press menu with **Open**, **Share**, **Show in Files**, **Delete**. Above the rows, a **Clear list** button only when there are finished rows: it removes the rows but keeps the files (open question 3).
+Actions on a row: swipe trailing **Delete** (red, no confirmation: a download can be fetched again, and the Files app's Delete is the same), and a long-press menu with **Open**, **Share**, **Show in Files**, **Delete**. Above the rows, a **Clear list** button only when there are finished rows: it removes the rows but keeps the files (open question 3).
 
 Empty state: glyph, "No downloads yet", "Files you download from a page are saved on this iPhone, in Files, under WukongMind > Downloads." (iPad: "this iPad").
 
 Sorted newest first. Paged: no. Rows are capped at 200 (oldest finished rows drop off the list, not off disk).
 
-### 4.3 What happens to a PDF or image sent with `Content-Disposition: attachment` (frame 3)
+### 4.3 What happens to a PDF or image sent with `Content-Disposition: attachment` (frames 3 and 9)
 
 Safari downloads it, and the author asked for it. So does this design: it becomes a download, with the toast, and **Open** shows it in the Quick Look preview (4.4). A PDF or image without the header opens in the page as today. A person who wants an inline PDF kept can use **Share** on the page (unchanged). Recommended; the alternative (always inline) ignores the site's header and gives no way to keep the file (open question 1).
 
-### 4.4 Open
+### 4.4 Open (frames 9 and 10)
 
 **Open** presents `QLPreviewController` in a sheet over the app, for PDF, images, text, Office files, zips' listing and any type Quick Look knows; its toolbar already has Share and Markup. For a type Quick Look cannot show, it presents the share sheet (`UIActivityViewController` with the file URL, so "Open in…" and Save to Files work). Never opens an `.ipa`, `.mobileconfig` or a script in the app: they get the share sheet only and are not auto-run (section 7).
 
-### 4.5 Share and Show in Files
+### 4.5 Share and Show in Files (frames 8 and 11)
 
-**Share** is `PageShareSheet` with the file URL as its only item. **Show in Files** opens the Files app at the folder with `shareddocuments://<path>` (documented, opens Files at that path; if the system refuses, falls back to `WorkspaceFilesPicker` at the folder, `SettingsAssistantPages.swift:639`, `:706`).
+**Share** is `PageShareSheet` with the file URL as its only item. **Show in Files** opens the Files app at the folder with `shareddocuments://<path>` (to verify in DL4 on the simulator and the iPhone: that the scheme opens Files at the folder; if the system refuses, falls back to `WorkspaceFilesPicker` at the folder, `SettingsAssistantPages.swift:639`, `:706`).
 
 ### 4.6 Other states
 
 - **Offline or the server drops mid-way:** row Failed, toast "Couldn't download report.pdf".
 - **No space:** WebKit fails the download; the same Failed row, with "Not enough space on this iPhone." in its caption when `NSFileWriteOutOfSpaceError`.
-- **App goes to background:** an iOS foreground-only download stops; on return the row shows "Stopped. Tap to try again". No claim of background downloading.
+- **App goes to background:** an iOS foreground-only download stops; on return the row shows "Stopped. Tap to try again", without a toast, and the partial file is deleted. No claim of background downloading.
 - **Same file twice:** unique name (`report 2.pdf`), never overwrites.
 - **Many at once:** each its own row; WebKit runs them in parallel; no cap in v1 beyond the 200 rows.
 - **Tab closed or page navigates away while downloading:** the download continues (a `WKDownload` is independent of the page). The model holds the `WKDownload` until it ends or the person cancels it.
@@ -106,7 +107,8 @@ zh-Hans and zh-Hant follow in the build (String Catalog, with the `comment:` eac
 | Empty body | Files you download from a page are saved on this iPhone, in Files, under WukongMind > Downloads. (iPad variant: …on this iPad…) |
 | Toast, started | Downloading %@ |
 | Toast, done | Downloaded %@ |
-| Toast button | Open |
+| Toast button, done | Open |
+| Toast button, failed | Downloads |
 | Toast, failed | Couldn't download %@ |
 | Row caption, active, known total | %1$@ of %2$@ |
 | Row caption, active, unknown total | %@ so far |
@@ -118,15 +120,16 @@ zh-Hans and zh-Hant follow in the build (String Catalog, with the `comment:` eac
 | Cancel button (accessibility label) | Cancel download |
 | Row actions | Open · Share · Show in Files · Delete |
 | List button | Clear list |
+| Accessibility action on a failed row | Try again |
 | Agent result for a download (section 6) | The link started a file download (%@) instead of a page. It was saved to Downloads. |
 
 ## 6. The Agent
 
-A link the Agent clicks that turns into a download must not hang until the navigation timeout. `decidePolicyFor navigationResponse` returning `.download` ends the wait: `finishAgentNavigation(.intercepted(message, url))` (the same ending the userscript link uses, `ForumBrowser.swift:1644-1646`) with the last string in section 5, so the model learns what happened. The Agent has **no tool to start, open or read downloads**; the file is on disk for the person. (Agent file tools and Downloads: section 7.) This keeps the extension's rule of nothing new for the model to be tricked into.
+A link the Agent clicks that turns into a download must not hang until the navigation timeout. `decidePolicyFor navigationResponse` returning `.download` ends the wait: `finishAgentNavigation(.intercepted(message, url))` (the same ending the userscript link uses, `ForumBrowser.swift:1644-1646`) with the last string in section 5, so the model learns what happened. A navigation starts at most one download for the Agent: a second download response in the same navigation is cancelled without a row, so a page cannot flood the folder while the Agent waits. The Agent has **no tool to start, open or read downloads**; the file is on disk for the person. (Agent file tools and Downloads: section 7.) This keeps the extension's rule of nothing new for the model to be tricked into.
 
 ## 7. Privacy and safety
 
-- **Everything stays on the device.** No upload, no analytics, no third party. The list is a small JSON in Application Support (`downloads.json`: name, URL host and full source URL, size, date, state; no cookies, no file contents), written when a download ends or the list changes, never at launch. It is not synced and not in `state.json`. The source URL may hold a token, so it is not shown in the UI beyond the host and is dropped by "Clear list".
+- **Everything stays on the device.** No upload, no analytics, no third party. The list is a small JSON in Application Support (`downloads.json`: name, source URL, size, date, state; no cookies, no file contents), written when a download ends or the list changes, never at launch, with a file data-protection class (`completeUntilFirstUserAuthentication`). It is not synced and not in `state.json`. The source URL may hold a token, so it is not shown in the UI beyond the host, it is dropped as soon as a download finishes (only failed and stopped rows keep it, for retry), and "Clear list" removes the rows.
 - **Cookies and sign-in:** `WKDownload` uses the web view's own data store, so a download behind a sign-in works and nothing is copied.
 - **Not readable, writable or counted by the Agent workspace.** The Agent workspace root is Documents. Build task DL1 makes `AgentWorkspace.resolve` refuse `Downloads/` for every operation (read, list, write, append), so a prompt-injected page cannot make the model read a file the person fetched, nor overwrite or plant a file the person will open from the list or Files. `list()` leaves `Downloads/` out of its enumeration (root, recursive or not), so `file_list("", recursive: true)` never shows a downloaded file's name or size; `totalSize()` (the 1 GB cap) and `SettingsWorkspaceRow.folderSize` skip `Downloads/`, so downloads never make Agent writes fail and are not shown as workspace size. Tests: read, list, write and append into `Downloads`, `downloads/../Downloads` and a symlink are refused; `list("", recursive: true)` and `list("")` return no `Downloads/` entries; a write still succeeds with `Downloads/` over the cap; the refusal matches case-insensitively (`downloads` and `Downloads`, as the file system may); `folderSize` ignores it. This is a security choice, recommended (open question 4).
 - **Never auto-opened, never executed.** A download only starts from a link the person tapped or the Agent clicked (which asks first for the same actions it does today). No `.mobileconfig`, `.ipa`, script or HTML is rendered or run by the app; Quick Look is the only viewer and HTML is sent to the share sheet instead.
@@ -143,8 +146,8 @@ A link the Agent clicks that turns into a download must not hang until the navig
 
 ## 9. Accessibility
 
-- **VoiceOver:** each row is one element: "report.pdf, 2.4 MB, example.com, today at 2:02 PM"; active rows add "Downloading, 45 percent" and expose progress as `accessibilityValue` (updates throttled to every 5 %, so VoiceOver is not flooded). Buttons: "Cancel download", "Open", "Share", "Delete" as accessibility actions on the row (so a swipe-free path exists); the toast is announced once with `UIAccessibility.post(.announcement)` ("Downloaded report.pdf"), never repeatedly for progress. The empty state is one element. Toast Open has the label "Open report.pdf".
-- **Dynamic Type up to AX5:** text styles only (`.body` name, `.footnote` caption); at accessibility sizes the caption wraps to three lines, the glyph stays 28 pt, the progress bar stays under the text, and action buttons move into the long-press menu and the row's accessibility actions (no clipped trailing buttons). The toast grows to up to four lines and keeps a 44 pt tap target for Open. Tested in the build with `.accessibility5` snapshots on iPhone and iPad.
+- **VoiceOver:** each row is one element whose label is the full name (never truncated) plus its state: "report.pdf, 2.4 MB, example.com, today at 2:02 PM"; failed rows say "Failed", "Stopped" or "File no longer in Downloads" instead; active rows add "Downloading, 45 percent" and expose progress as `accessibilityValue` (updates throttled to every 5 %, so VoiceOver is not flooded). Buttons: "Cancel download", "Open", "Share", "Delete", and "Try again" on a failed row, as accessibility actions on the row (so a swipe-free path exists); the toast is announced once with `UIAccessibility.post(.announcement)` ("Downloaded report.pdf"), never repeatedly for progress. The empty state is one element. Toast Open has the label "Open report.pdf".
+- **Dynamic Type up to AX5:** text styles only (`.body` name, `.footnote` caption); at accessibility sizes the name wraps to three lines and so does the caption, the glyph stays 28 pt, the progress bar stays under the text, and action buttons move into the long-press menu and the row's accessibility actions (no clipped trailing buttons). The toast grows to up to four lines and keeps a 44 pt tap target for Open. Tested in the build with `.accessibility5` snapshots on iPhone and iPad.
 - **Contrast and colour:** state is never colour-only (glyph and text carry it); text uses existing tokens that pass 4.5:1 in light and dark.
 - **Reduce Motion:** toast fades, progress bar has no animation beyond the value change. **Hit targets:** at least 44 pt.
 - **Keyboard (iPad):** the list is a normal `List`: arrows, Return opens, Delete key removes the focused row.
@@ -170,8 +173,8 @@ Edge-case list is part of each task: it is written as the failing tests before t
 |---|---|---|---|
 | DL1 | **`DownloadStore` and filename rules.** The value types (`DownloadRecord`: id, name, sourceURL, size, date, state), `downloads.json` load and save off the main thread (200-row cap), the unique-name and sanitising function, `AgentWorkspace` refusing `Downloads/` for every operation, `list()` (root and recursive) dropping its entries, and `totalSize()` and `folderSize` skipping it. | about 200 | Name tests: `../../state.json`, `.hidden`, empty name, 300-char name, two equal names get `name 2.ext`, emoji, no extension. Store: round trip, cap, corrupt file ignored (no crash, empty list). Workspace: read, list, write and append refused for `Downloads`, `downloads/../Downloads`, symlink; `list("", recursive: true)` shows no Downloads entry; write succeeds with Downloads over the 1 GB cap; `folderSize` skips it. |
 | DL2 | **WKDownload wiring.** A `DownloadPolicy` pure function (MIME, header, `shouldPerformDownload` to `.download` or `.allow`), `ForumBrowserModel` conformance to `WKDownloadDelegate`, the destination, finish and fail callbacks, the Agent's intercepted ending, cancel. | about 220 | Policy table: zip, pdf with and without `attachment`, image with `attachment`, `.user.js` stays intercepted, `attachment; filename*=UTF-8''...`. A real download from the in-test local HTTP server (the one G1's probe used) lands in `Documents/Downloads`; a 404 and a dropped connection end Failed; cancel removes the partial file. |
-| DL3 | **Downloads sheet and menu row.** The sheet, rows, empty state, swipe and long-press actions, Open (Quick Look or share), Share, Show in Files, **Clear list**; page menu row. | about 290 | Row state view-model tests (downloading, done, failed, stopped, missing); UI test: tap a zip link on the local server, open Downloads from the page menu, see the row, delete it, row and file are gone; AX5 snapshot on iPhone and iPad; a VoiceOver label test for the row. |
-| DL4 | **Toast and progress.** The one-slot toast (started, done, failed), throttled progress, accessibility announcement, Reduce Motion. | about 150 | Throttle test (no more than 4 updates a second); toast replaced by a newer download; done toast Open opens the file; announcement fires once. |
+| DL3 | **Downloads sheet and menu row.** The sheet, rows, empty state, swipe (Delete) and long-press actions (Share, Delete; Open and Show in Files join the menu in DL4), **Clear list**, the "Try again" action; page menu row. | about 230 | Row state view-model tests (downloading, done, failed, stopped, missing); UI test: tap a zip link on the local server, open Downloads from the page menu, see the row, delete it, row and file are gone; AX5 snapshot on iPhone and iPad; a VoiceOver label test for the row (full name plus state). |
+| DL4 | **Toast, progress, Open and Show in Files.** The shared one-slot toast (started, done, failed; newest wins over the tab-closed and feedback toasts), throttled progress, accessibility announcement, Reduce Motion, and **Open** (Quick Look or share sheet) and **Show in Files** in the row menu and toast. | about 230 | Throttle test (no more than 4 updates a second); toast replaced by a newer download; done toast Open opens the file; announcement fires once; Open picks Quick Look or the share sheet by type (never for `.ipa`, `.mobileconfig`, scripts, HTML); Show in Files opens `shareddocuments://` and falls back to the picker. |
 | DL5 | **Docs, strings, review notes.** zh-Hans and zh-Hant for every key in section 5, `app-store-review.md` (5.2.3 row and the line at 217), `DEVELOPMENT.md`, `ARCHITECTURE.md` (Downloads paragraph), `design-unified.md` page-menu lines. | about 60 plus strings | String Catalog completeness test (every key has all three languages); a perf run recorded in the PR: `scripts/ios-perf.sh --compare` output. |
 
 Order: DL1, DL2, then DL3 and DL4 (independent of each other), DL5 last. DL2 can ship with a toast-less minimum (files land in Files) if DL3 slips, but the owner's rule "one App Store build, nothing hidden" means no release until DL3 and DL4 land. Each task: failing tests first, then code, on the same branch; reviews ask "which lines can go?"; proof is the raw output of a named `scripts/remote-test.sh` run and of `scripts/ios-perf.sh`.
@@ -185,4 +188,4 @@ Order: DL1, DL2, then DL3 and DL4 (independent of each other), DL5 last. DL2 can
 5. **Resume and background downloads.** Recommended: no in v1; both need `URLSession` background configuration, new entitlements to reason about and more code than the 300-line budget. Say "Stopped" honestly instead.
 6. **`blob:` and `data:` downloads** (generated by page JavaScript, common in web apps that export CSV). `WKDownload` does not start from these through the response callback. Recommended: not in v1; add a follow-up after seeing if people hit it. (Check on device in DL2 and record the result in the PR.)
 7. **A size warning for very large files** (over 500 MB). Recommended: no; Safari has none, and the list has Cancel.
-8. **Show in Files uses `shareddocuments://`.** Recommended: yes with the picker fallback; verify on the simulator in DL3 (it opens Files at the folder) and on the iPhone via `scripts/device-check.sh`.
+8. **Show in Files uses `shareddocuments://`.** Recommended: yes with the picker fallback; verify on the simulator in DL4 (it opens Files at the folder) and on the iPhone via `scripts/device-check.sh`.

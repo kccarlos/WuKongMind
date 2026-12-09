@@ -336,13 +336,7 @@ private struct ContentWorkspaceStage: View {
                 } else {
                     max(8, safeBottom - 4) + 64
                 }
-                TabClosedUndoToast(
-                    message: toast.message,
-                    onUndo: {
-                        DCHaptics.tap()
-                        _ = app.undoCloseTab()
-                    }
-                )
+                TabClosedUndoToast(message: toast.message, action: toast.action)
                 .frame(maxWidth: isSplit ? 460 : .infinity)
                 .padding(.horizontal, 16)
                 .padding(.bottom, bottomOffset)
