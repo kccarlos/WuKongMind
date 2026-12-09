@@ -156,8 +156,11 @@ final class SiteViewMenuUITests: DCUITestCase {
         let size = row("menuTextSize", "Text Size", in: app)
         XCTAssertTrue(waitOrDump(size, timeout: 10, in: app), "No Text Size row at AX5.")
         // The menu scrolls at this size: each row can be brought into view and tapped.
-        XCTAssertTrue(reveal(request, in: app), "\(requestTitle) is not hittable at AX5.")
-        XCTAssertTrue(reveal(size, in: app), "Text Size is not hittable at AX5.")
+        // Swipe on the menu itself (on iPad it is a popover beside the page centre).
+        let neighbour = row("menuToggleAppLinksOnSite", "Open links in apps", in: app)
+        for _ in 0..<6 where !(request.isHittable && size.isHittable) { neighbour.swipeUp() }
+        XCTAssertTrue(request.isHittable, "\(requestTitle) is not hittable at AX5.")
+        XCTAssertTrue(size.isHittable, "Text Size is not hittable at AX5.")
         capture("ds3-frame9-ax5")
     }
 

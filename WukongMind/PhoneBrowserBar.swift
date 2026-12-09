@@ -1893,8 +1893,8 @@ struct SiteViewMenuItems: View {
         if let host = url?.host.flatMap(ContentBlockingRules.normalizedHost) {
             Section {
                 Toggle(isOn: Binding(
-                    get: { app.siteView(for: url).flipsContentMode != isPad },
-                    set: { DCHaptics.tap(); app.setDesktop($0, on: url); browser.reload() }
+                    get: { app.siteView(for: url).flipsContentMode },
+                    set: { DCHaptics.tap(); app.setDesktop($0 != isPad, on: url); browser.reload() }
                 )) {
                     if isPad {
                         Label("Request Mobile Site", systemImage: "iphone")
