@@ -47,6 +47,33 @@ final class SiteViewNavigationUITests: DCUITestCase {
         XCTAssertEqual(pageWidth(in: app), zoomed, "A cancelled navigation changed the page's zoom.")
     }
 
+    func testARedirectToASiteWithTheSettingCarriesItsUserAgent() throws {
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        // localhost has no setting and redirects to 127.0.0.1, which has the desktop one.
+        launch(["-dc-site-view", server.baseURL + "/zoom", "1", "100", "-dc-open", "http://localhost:\(server.port)/redirect"])
+        XCTAssertTrue(wait(timeout: 30) { server.requests.contains { $0.path == "/zoom" } }, "The redirect target was never requested.")
+        let first = server.requests.first { $0.path == "/redirect" }?.headers["user-agent"] ?? ""
+        let target = server.requests.first { $0.path == "/zoom" }?.headers["user-agent"] ?? ""
+        XCTAssertFalse(first.contains("Macintosh"), "The site without a setting got the desktop agent: \(first)")
+        XCTAssertTrue(target.contains("Macintosh"), "The redirect target lost its setting: \(target)")
+    }
+
+    func testBackAppliesEachSitesZoom() throws {
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let app = launch(["-dc-site-view", server.baseURL + "/zoom", "0", "150", "-dc-open", server.baseURL + "/zoom"])
+        let zoomed = try XCTUnwrap(pageWidth(in: app), "The page reported no width.")
+        app.webViews.firstMatch.links["otherSite"].tap()
+        XCTAssertTrue(wait(timeout: 30) { self.pageWidth(in: app).map { $0 > zoomed } ?? false }, "The next site kept the 150% layout.")
+        let back = app.buttons["browserBack"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "No Back button.")
+        back.tap()
+        XCTAssertTrue(wait(timeout: 30) { self.pageWidth(in: app) == zoomed }, "Back did not restore the 150% site's zoom (was \(zoomed)).")
+    }
+
     /// The layout width the fixture `/zoom` page reports about itself.
     private func pageWidth(in app: XCUIApplication) -> Int? {
         var width: Int?
