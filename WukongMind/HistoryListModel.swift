@@ -40,7 +40,9 @@ final class HistoryListModel: ObservableObject {
 
     /// Catches the index up with the live records, then reads the first page.
     func start() async {
+        PerfProbe.mark("history.start")
         await prepare()
+        PerfProbe.mark("history.prepared")
         reload()
     }
 
