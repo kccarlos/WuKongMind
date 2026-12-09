@@ -175,7 +175,8 @@ actor HistoryStore: HistorySuggesting {
 
     /// Deletes the pages of `host` (as `HistoryHost.of` gives it) and, through the cascade and the FTS triggers,
     /// their visits and index entries. With `pathPrefix` only pages whose path is that prefix or below it go
-    /// (a forum at `/forum` leaves `/forums` and the rest of the host alone).
+    /// (a forum at `/forum` leaves `/forums` and the rest of the host alone). Forgetting the whole host (no prefix)
+    /// also deletes its AI items; with a prefix they stay, because an item records only its host.
     func delete(host: String, pathPrefix: String? = nil) {
         guard let db = connection() else { return }
         do {
@@ -194,17 +195,22 @@ actor HistoryStore: HistorySuggesting {
                     _ = try delete.step()
                     try delete.reset()
                 }
+                if prefix.isEmpty {
+                    let items = try Statement(db, "DELETE FROM item WHERE host = ?")
+                    items.bind(1, host)
+                    _ = try items.step()
+                }
             }
         } catch {
             handle(error)
         }
     }
 
-    /// Every page and visit, then `VACUUM` and a truncating checkpoint so the file keeps no deleted text.
+    /// Every page, visit and AI item, then `VACUUM` and a truncating checkpoint so the file keeps no deleted text.
     func deleteAll() {
         guard let db = connection() else { return }
         do {
-            try transaction(db) { try exec(db, "DELETE FROM visit; DELETE FROM page") }
+            try transaction(db) { try exec(db, "DELETE FROM visit; DELETE FROM page; DELETE FROM item") }
             try exec(db, "VACUUM")
             try exec(db, "PRAGMA wal_checkpoint(TRUNCATE)")
         } catch {

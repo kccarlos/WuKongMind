@@ -395,6 +395,7 @@ extension AppModel {
         tabs.resetToSingleHomeTab()
         tabStateStore.removeAll()
         save()
+        deleteAllHistory()
     }
 }
 

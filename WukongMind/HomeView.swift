@@ -262,7 +262,7 @@ private struct HomeList: View {
     /// binding resets, so "Remove Forum" never appears.
     private func confirmRemoval(_ site: HomeSite) {
         guard let forum = site.forum else {
-            siteVisits.remove(siteURL: site.siteURL)
+            app.forgetSite(siteURL: site.siteURL)
             return
         }
         Task { @MainActor in
