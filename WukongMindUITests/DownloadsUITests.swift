@@ -39,12 +39,25 @@ final class DownloadsUITests: DCUITestCase {
     private func expandSheet(_ app: XCUIApplication) {
         // From the sheet's grabber (just under its top edge at the medium detent), so the list does not scroll.
         let window = app.windows.firstMatch
-        let before = app.buttons["downloadsDone"].frame.minY
+        let before = settledTop(app)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.49)).press(
             forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
-        Thread.sleep(forTimeInterval: 1)
-        // Done sits in the nav bar: at the large detent it is well above where it was at the medium one.
-        XCTAssertLessThan(app.buttons["downloadsDone"].frame.minY, before - 50, "The sheet did not reach the large detent.")
+        // Done sits in the nav bar: at the large detent it is well above where it was at the medium one. An iPad shows a
+        // form sheet, which has no detents.
+        guard isPhone else { return }
+        XCTAssertLessThan(settledTop(app), before - 50, "The sheet did not reach the large detent.")
+    }
+
+    /// The top of Done once the sheet has stopped moving (it animates after the presentation and after a drag).
+    private func settledTop(_ app: XCUIApplication) -> CGFloat {
+        var last = CGFloat.nan
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.4)
+            let now = app.buttons["downloadsDone"].frame.minY
+            if now == last { return now }
+            last = now
+        }
+        return last
     }
 
     private func download(_ link: String, _ path: String, _ app: XCUIApplication, _ server: FixtureWordPressServer) {
