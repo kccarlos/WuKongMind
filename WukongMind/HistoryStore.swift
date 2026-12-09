@@ -294,9 +294,15 @@ actor HistoryStore: HistorySuggesting {
         guard limit > 0, !typed.isEmpty, let db = connection() else { return [] }
         do {
             let statement = try Statement(db, Self.suggestionsSQL)
-            statement.bind(1, typed); statement.bind(2, typed + Self.rangeEnd)
+            // A host has no "/" or ":", so those typed means the URL ranges; otherwise the host range is complete.
+            // The unused ranges are bound empty (lo = hi), which the index answers without a row.
+            let byUrl = typed.contains("/") || typed.contains(":")
+            func bindRange(_ slot: Int32, _ lower: String, _ used: Bool) {
+                statement.bind(slot, lower); statement.bind(slot + 1, used ? lower + Self.rangeEnd : lower)
+            }
+            bindRange(1, typed, !byUrl)
             for (slot, scheme) in ["https://", "http://", "https://www.", "http://www."].enumerated() {
-                statement.bind(Int32(3 + slot * 2), scheme + typed); statement.bind(Int32(4 + slot * 2), scheme + typed + Self.rangeEnd)
+                bindRange(Int32(3 + slot * 2), scheme + typed, byUrl)
             }
             statement.bind(11, now.timeIntervalSince1970); statement.bind(12, Int64(limit))
             var rows: [HistorySuggestion] = []
@@ -327,13 +333,17 @@ actor HistoryStore: HistorySuggesting {
 
     // MARK: SQL
 
+    /// At most `candidateCap` pages per range are ranked, taken in index order: a one-letter prefix on 100k pages
+    /// would otherwise sort every page (about 40 ms); by the third letter the matches are few and the ranking is exact.
+    private static let candidateCap = 2_000
+
     private static let suggestionsSQL = """
         SELECT url, title, host FROM page WHERE id IN (
-          SELECT id FROM page WHERE host >= ?1 AND host < ?2
-          UNION SELECT id FROM page WHERE url >= ?3 AND url < ?4
-          UNION SELECT id FROM page WHERE url >= ?5 AND url < ?6
-          UNION SELECT id FROM page WHERE url >= ?7 AND url < ?8
-          UNION SELECT id FROM page WHERE url >= ?9 AND url < ?10
+          SELECT id FROM (SELECT id FROM page WHERE host >= ?1 AND host < ?2 LIMIT \(candidateCap))
+          UNION ALL SELECT id FROM (SELECT id FROM page WHERE url >= ?3 AND url < ?4 LIMIT \(candidateCap))
+          UNION ALL SELECT id FROM (SELECT id FROM page WHERE url >= ?5 AND url < ?6 LIMIT \(candidateCap))
+          UNION ALL SELECT id FROM (SELECT id FROM page WHERE url >= ?7 AND url < ?8 LIMIT \(candidateCap))
+          UNION ALL SELECT id FROM (SELECT id FROM page WHERE url >= ?9 AND url < ?10 LIMIT \(candidateCap))
         ) ORDER BY visit_count * 1.0 / (1.0 + max(0.0, ?11 - last_at) / 604800.0) DESC, last_at DESC, id DESC LIMIT ?12
         """
 

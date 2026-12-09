@@ -48,6 +48,9 @@ final class HistorySuggestionTests: XCTestCase {
         XCTAssertEqual(byPath.map(\.url), ["https://example.com/swift-notes"])
         let withScheme = await store.suggestions(prefix: "HTTPS://Example.com", limit: 3, now: now)
         XCTAssertEqual(withScheme.map(\.url), ["https://example.com/swift-notes"])
+        await store.recordBatch([visit("http://localhost:8080/app", "App", at: 1_003)])
+        let byPort = await store.suggestions(prefix: "localhost:80", limit: 3, now: now)
+        XCTAssertEqual(byPort.map(\.url), ["http://localhost:8080/app"])
         let plainHttp = await store.suggestions(prefix: "oth", limit: 3, now: now)
         XCTAssertEqual(plainHttp.first?.title, "Other")
         XCTAssertEqual(plainHttp.first?.host, "other.net")
@@ -85,6 +88,33 @@ final class HistorySuggestionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
         await store.warmUp()
         XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    // MARK: Budget
+
+    /// design section 6: the actor's answer under 10 ms at p95 with 100k pages. Prefixes are what typing the
+    /// host of real rows looks like, one to eight characters, so the one-letter lookups (the widest) count too.
+    /// Run on the iPhone 13 through scripts/device-check.sh; the line below is the raw number.
+    func testSuggestionLookupP95UnderTenMillisecondsAt100kPages() async throws {
+        try HistorySeedGenerator.build(at: fileURL, seed: 42, pages: 100_000)
+        let store = HistoryStore(url: fileURL)
+        let hosts = await store.visits(after: nil, limit: 40).rows.map(\.host)
+        XCTAssertFalse(hosts.isEmpty)
+        await store.warmUp()
+        var millis: [Double] = []
+        for host in hosts {
+            for length in 1...min(8, host.count) {
+                let start = DispatchTime.now().uptimeNanoseconds
+                let rows = await store.suggestions(prefix: String(host.prefix(length)), limit: AddressSuggestionsBuilder.historyLimit)
+                millis.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+                XCTAssertFalse(rows.isEmpty, "\(host.prefix(length)) is the start of a stored host")
+            }
+        }
+        millis.sort()
+        let p95 = millis[Int(Double(millis.count - 1) * 0.95)]
+        print(String(format: "HISTORY-SUGGESTION-P95 | pages=100000 lookups=%d p50_ms=%.2f p95_ms=%.2f max_ms=%.2f",
+                     millis.count, millis[millis.count / 2], p95, millis.last ?? 0))
+        XCTAssertLessThan(p95, 10)
     }
 
     // MARK: Shared merge

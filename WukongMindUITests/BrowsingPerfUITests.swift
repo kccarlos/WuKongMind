@@ -118,6 +118,31 @@ final class BrowsingPerfUITests: DCUITestCase {
         }
         typing.terminate()
 
+        // 2b. The same typing with the 100,000-page history file: each keystroke also starts one history lookup
+        // (design-page-history section 6), which must cost the main thread nothing a person would feel.
+        let typingHistory = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums", "-dc-history-file", historyFile.path])
+        let historyTitle = typingHistory.buttons["browserTitle"]
+        XCTAssertTrue(waitForBarItem(historyTitle, timeout: 15) && waitForHittable(historyTitle, timeout: 5), "browserTitle not ready")
+        tapBarItem(historyTitle)
+        let historyField = typingHistory.textFields["addressField"]
+        XCTAssertTrue(historyField.waitForExistence(timeout: 5), "addressField did not appear")
+        XCTAssertTrue(typingHistory.keyboards.firstMatch.waitForExistence(timeout: 5), "Keyboard did not appear")
+        func historyBusyMs() -> Int {
+            let probe = any(typingHistory, "perfAddressProbeState")
+            XCTAssertTrue(probe.waitForExistence(timeout: 10), "perfAddressProbeState is missing (-dc-perf-probe)")
+            return probe.label.split(separator: " ")
+                .first { $0.hasPrefix("busy_ms=") }.flatMap { Int($0.dropFirst("busy_ms=".count)) } ?? -1
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        for round in 0..<runs {
+            let before = historyBusyMs()
+            let word = "swift\(round)"
+            for ch in word { historyField.typeText(String(ch)) }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            record("keystroke.busyMsPerKeyHistory100k", Double(historyBusyMs() - before) / Double(word.count))
+        }
+        typingHistory.terminate()
+
         // 3. Link open, tab switch and scroll on local long pages.
         // -dc-seed-open-tabs: a sample launch, so no tabs are restored from earlier runs (the cards are t1, t2).
         let app = launch(["-dc-perf-probe", "-dc-seed-open-tabs", "1", "-dc-open", server.url(1)])
@@ -173,6 +198,7 @@ final class BrowsingPerfUITests: DCUITestCase {
         let specs: [(name: String, kind: String, description: String, ratio: Double, abs: Double)] = [
             ("launch.coldStartMs", "ms", "Cold launch to the address bar hittable", 1, 500),
             ("launch.coldStartHistory100kMs", "ms", "Cold launch to the address bar hittable with a 100,000-page history file", 1, 500),
+            ("keystroke.busyMsPerKeyHistory100k", "ms", "Main-thread busy time per address-bar keystroke with a 100,000-page history file", 1, 20),
             ("linkOpen.firstPaintMs", "ms", "Touch down on a link to the first frame after didFinish, local page", 1, 100),
             ("tabSwitch.firstFrameMs", "ms", "Touch down on a tab overview card to the first frame after the switch", 1, 100),
             ("keystroke.busyMsPerKey", "ms", "Main-thread busy time per address-bar keystroke", 1, 20),
