@@ -2211,7 +2211,6 @@ struct ForumMenuButton: View {
                 Button { showsDownloads = true } label: {
                     Label("Downloads", systemImage: "arrow.down.circle")
                 }
-                .accessibilityIdentifier("forumMenuDownloads")
                 Button { actions.openPanel(.history) } label: {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }

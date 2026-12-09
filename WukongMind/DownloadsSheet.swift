@@ -7,12 +7,6 @@ struct DownloadsSheet: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var rows: [DownloadRow] = []
     @State private var loaded = false
-    @State private var shared: SharedFile?
-
-    private struct SharedFile: Identifiable {
-        let url: URL
-        var id: URL { url }
-    }
 
     var body: some View {
         NavigationStack {
@@ -28,13 +22,9 @@ struct DownloadsSheet: View {
             }
         }
         .task(id: browser.downloadsRevision) {
-            #if DEBUG
-            if AssistantDebug.has("-dc-seed-downloads") { await browser.seedDownloads() }
-            #endif
             rows = await browser.downloadRows()
             loaded = true
         }
-        .sheet(item: $shared) { PageShareSheet(items: [$0.url]).presentationDetents([.medium, .large]) }
     }
 
     private var empty: some View {
@@ -47,7 +37,6 @@ struct DownloadsSheet: View {
                 Text("Files you download from a page are saved on this iPhone, in Files, under WukongMind > Downloads.", comment: "Downloads sheet empty state (iPhone); WukongMind > Downloads is the folder path in the Files app")
             }
         }
-        .accessibilityIdentifier("downloadsEmpty")
     }
 
     private var list: some View {
@@ -63,12 +52,9 @@ struct DownloadsSheet: View {
                 rowView(row)
                     .swipeActions(edge: .trailing) {
                         if row.actions.contains(.delete) { button(.delete, row).tint(.red) }
-                    }
-                    .contextMenu { actionButtons(row) }
-            }
+                    }            }
         }
         .listStyle(.plain)
-        .accessibilityIdentifier("downloadsList")
     }
 
     private func rowView(_ row: DownloadRow) -> some View {
@@ -91,7 +77,7 @@ struct DownloadsSheet: View {
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
             }
             Spacer(minLength: 0)
-            if row.status == .downloading, !typeSize.isAccessibilitySize {
+            if row.status == .downloading {
                 Button { perform(.cancel, row) } label: { Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Cancel download", comment: "Accessibility label of the button that stops a running download"))
@@ -116,7 +102,6 @@ struct DownloadsSheet: View {
         switch action {
         case .cancel: Button(role: .destructive) { perform(action, row) } label: { Label { Text("Cancel download", comment: "Accessibility label of the button that stops a running download") } icon: { Image(systemName: "xmark") } }
         case .retry: Button { perform(action, row) } label: { Label("Try again", systemImage: "arrow.clockwise") }
-        case .share: Button { perform(action, row) } label: { Label("Share", systemImage: "square.and.arrow.up") }
         case .delete: Button(role: .destructive) { perform(action, row) } label: { Label("Delete", systemImage: "trash") }
         }
     }
@@ -125,7 +110,6 @@ struct DownloadsSheet: View {
         switch action {
         case .cancel: browser.cancelDownload(id: row.id)
         case .retry: Task { await browser.retryDownload(row.record) }
-        case .share: shared = SharedFile(url: browser.downloadFolder.appendingPathComponent(row.record.name))
         case .delete: Task { await browser.deleteDownload(row.record) }
         }
     }

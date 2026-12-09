@@ -38,7 +38,7 @@ final class DownloadRowTests: XCTestCase {
         let row = DownloadRow(record: record())
         XCTAssertEqual(row.status, .done)
         XCTAssertTrue(row.caption.hasPrefix("\(bytes(2_400_000)) · example.com · "), row.caption)
-        XCTAssertEqual(row.actions, [.share, .delete])
+        XCTAssertEqual(row.actions, [.delete])
         XCTAssertFalse(row.canRetry)
         XCTAssertTrue(row.accessibilityLabel.hasPrefix("report.pdf, "), "The label starts with the full name")
         XCTAssertFalse(row.isError)

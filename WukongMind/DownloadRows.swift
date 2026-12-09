@@ -2,14 +2,13 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 
-/// One row of the Downloads sheet: what the person sees and can do (design-downloads.md, sections 4.2 and 9).
+/// One row of the Downloads sheet (design-downloads.md, 4.2 and 9).
 struct DownloadRow: Identifiable, Equatable {
     enum Status: Equatable { case downloading, done, failed, stopped, missing, noSpace }
-    enum Action: Equatable { case cancel, retry, share, delete }
+    enum Action: Equatable { case cancel, retry, delete }
 
     let record: DownloadRecord
     let status: Status
-    /// Bytes so far and expected, for a running download (zero when unknown).
     var received: Int64 = 0
     var total: Int64 = 0
 
@@ -27,22 +26,19 @@ struct DownloadRow: Identifiable, Equatable {
         }
     }
 
-    /// Nil while downloading means an indeterminate bar.
     var fraction: Double? { total > 0 ? min(1, Double(received) / Double(total)) : nil }
     var isError: Bool { [.failed, .stopped, .noSpace].contains(status) }
     var canRetry: Bool { isError && record.sourceURL != nil }
 
-    /// What the row's long-press menu and accessibility actions offer. Open and Show in Files join in DL4.
+    /// What the row's accessibility actions offer. The long-press menu (Open, Share, Show in Files) is DL4.
     var actions: [Action] {
         switch status {
         case .downloading: [.cancel]
-        case .done: [.share, .delete]
+        case .done, .missing: [.delete]
         case .failed, .stopped, .noSpace: (canRetry ? [.retry] : []) + [.delete]
-        case .missing: [.delete]
         }
     }
 
-    /// From the file's type: a picture, an archive or a plain document.
     var glyph: String {
         guard let type = UTType(filenameExtension: (record.name as NSString).pathExtension) else { return "doc" }
         if type.conforms(to: .image) { return "photo" }
@@ -72,7 +68,6 @@ struct DownloadRow: Identifiable, Equatable {
         }
     }
 
-    /// One VoiceOver element: the full name plus the state (never colour alone).
     var accessibilityLabel: String {
         let state: String
         switch status {
@@ -99,8 +94,7 @@ struct DownloadRow: Identifiable, Equatable {
 }
 
 extension ForumBrowserModel {
-    /// The sheet's rows, newest first: the running downloads (with their progress now) and the stored ones. The file
-    /// checks run off the main thread; nothing here runs until the sheet opens.
+    /// The sheet's rows, newest first; file checks run off the main thread.
     func downloadRows() async -> [DownloadRow] {
         let live = activeDownloads.values.map {
             DownloadRow(record: $0.record, received: $0.download.progress.completedUnitCount, total: $0.download.progress.totalUnitCount)
@@ -114,7 +108,6 @@ extension ForumBrowserModel {
         return (live + checked).sorted { $0.record.date > $1.record.date }
     }
 
-    /// The row and its file go.
     func deleteDownload(_ record: DownloadRecord) async {
         if record.state == .finished, DownloadFileName.sanitized(record.name) == record.name {
             try? FileManager.default.removeItem(at: downloadFolder.appendingPathComponent(record.name))
@@ -123,7 +116,6 @@ extension ForumBrowserModel {
         downloadsRevision += 1
     }
 
-    /// Clear list: the finished rows go, their files stay.
     func clearFinishedDownloads() async {
         let finished = await downloadStore.load().filter { $0.state == .finished }
         try? await downloadStore.remove(Set(finished.map(\.id)))
@@ -138,26 +130,3 @@ extension ForumBrowserModel {
         downloadsRevision += 1
     }
 }
-
-#if DEBUG
-extension ForumBrowserModel {
-    /// `-dc-seed-downloads` (screenshots and the AX5 test): one stored row of each state, when the list is empty.
-    func seedDownloads() async {
-        guard await downloadStore.load().isEmpty else { return }
-        try? FileManager.default.createDirectory(at: downloadFolder, withIntermediateDirectories: true)
-        let url = URL(string: "https://homelab.example/file")
-        let rows: [(String, DownloadRecord.State, Bool, Bool)] = [
-            ("report 2.pdf", .finished, true, false), ("report.pdf", .finished, true, false),
-            ("power-budget.xlsx", .failed, false, false), ("ups-smt1500-user-manual-rev-b-with-a-very-long-name.pdf", .stopped, false, false),
-            ("debian-13.2-amd64-netinst.iso", .failed, false, true), ("wiring-closet.jpg", .finished, false, false)
-        ]
-        for (index, row) in rows.enumerated() {
-            if row.2 { try? Data(count: 2_400_000).write(to: downloadFolder.appendingPathComponent(row.0)) }
-            let finished = row.1 == .finished
-            try? await downloadStore.upsert(DownloadRecord(
-                id: UUID(), name: row.0, sourceURL: finished ? nil : url, size: finished ? 2_400_000 : nil,
-                date: Date(timeIntervalSinceNow: -Double(index) * 240), state: row.1, host: "homelab.example", outOfSpace: row.3 ? true : nil))
-        }
-    }
-}
-#endif
