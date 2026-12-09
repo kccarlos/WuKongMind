@@ -1334,7 +1334,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
         webView.evaluateJavaScript("document.title") { [weak self, weak webView] title, _ in
             MainActor.assumeIsolated {
-                guard let self, let webView, webView.url == url, let onVisit = self.onVisit else { return }
+                guard let self, let webView, let current = webView.url, self.historyKey(of: current) == key,
+                      let onVisit = self.onVisit else { return }
                 onVisit(self.historyTracker.finished(key: key, title: title as? String ?? "", at: Date()))
             }
         }
