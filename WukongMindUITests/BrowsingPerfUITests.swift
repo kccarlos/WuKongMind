@@ -155,7 +155,7 @@ final class BrowsingPerfUITests: DCUITestCase {
         XCTAssertTrue(waitForHittable(newTab, timeout: 10), "Open Perf Tab link is not hittable")
         newTab.tap()
         XCTAssertTrue(app.webViews.staticTexts["Perf Page 1"].waitForExistence(timeout: 15), "The new tab did not open in front")
-        for id in ["t1", "t2", "t1"] {
+        for id in (0..<runs).map({ $0 % 2 == 0 ? "t1" : "t2" }) {
             let tabs = app.buttons["browserTabsButton"].firstMatch
             XCTAssertTrue(tabs.waitForExistence(timeout: 10), "Tabs button missing")
             let card = any(app, "tabOverviewCard-\(id)")
