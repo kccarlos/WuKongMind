@@ -125,7 +125,9 @@ final class HistoryClearUITests: DCUITestCase {
 
     /// History inside the AI panel (the drawer on iPhone, the split panel on iPad) has no navigation bar.
     func testClearIsInTheAssistantPanelsHistoryToo() throws {
-        let app = launchApp()
+        // On a page, not Home: only there does the assistant show History.
+        let app = launch(["-dc-sample", "-wk.historyRetentionDays", "0", "-dc-history-file", historyFile.path],
+                         orientation: isPhone ? .portrait : .landscapeLeft)
         let more = app.buttons["assistantMoreMenu"].firstMatch
         if !more.waitForExistence(timeout: 5) { app.typeKey("a", modifierFlags: [.command, .shift]) }
         XCTAssertTrue(waitOrDump(more, timeout: 10, in: app), "No assistant menu.")
