@@ -86,7 +86,7 @@ final class CrossSiteAskUITests: DCUITestCase {
         XCTAssertTrue(any(app, "agentCrossSiteOnce").exists)
         XCTAssertTrue(any(app, "agentCrossSiteDeny").exists)
         XCTAssertEqual(any(app, "agentCrossSiteTask").label, "Allow for this task on localhost")
-        XCTAssertFalse(any(app, "agentCrossSiteCard").staticTexts.matching(label(contains: "You are on")).firstMatch.exists, "The page's own host is named as the other site.")
+        XCTAssertEqual(app.staticTexts.matching(label(contains: "You are on 127.0.0.1. localhost is a different site")).count, 1, "The page host and the receiver are not both named.")
         attach(app, named: "Cross-site card, light")
 
         any(app, "agentCrossSiteTask").tap()

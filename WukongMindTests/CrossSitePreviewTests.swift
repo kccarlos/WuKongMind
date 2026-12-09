@@ -40,4 +40,10 @@ final class CrossSitePreviewTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix("fetch('https://evil.example/"))
         XCTAssertFalse(text.contains("abc123"))
     }
+
+    func testIntroLeavesOutYouAreOnWhenTheReceiverIsThePageHost() {
+        XCTAssertEqual(AgentCrossSiteCard.intro(page: "news.example.org", receiver: "evil.example"), "You are on news.example.org. evil.example is a different site and will receive:")
+        XCTAssertEqual(AgentCrossSiteCard.intro(page: "news.example.org", receiver: "news.example.org"), "news.example.org is a different site and will receive:")
+        XCTAssertEqual(AgentCrossSiteCard.intro(page: nil, receiver: "evil.example"), "evil.example is a different site and will receive:")
+    }
 }

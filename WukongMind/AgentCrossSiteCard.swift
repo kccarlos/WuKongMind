@@ -25,7 +25,7 @@ struct AgentCrossSiteCard: View {
                 .foregroundStyle(DCTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("agentCrossSiteHeading")
-            Text(intro)
+            Text(Self.intro(page: confirmation.pageHost, receiver: receiver))
                 .font(.footnote)
                 .foregroundStyle(DCTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -83,8 +83,9 @@ struct AgentCrossSiteCard: View {
         }
     }
 
-    private var intro: String {
-        guard let page = confirmation.pageHost, page != receiver else {
+    /// The sentence above the preview; the "You are on" half is left out when the receiver is the page's own host.
+    static func intro(page: String?, receiver: String) -> String {
+        guard let page, page != receiver else {
             return String(localized: "\(receiver) is a different site and will receive:", comment: "Cross-site card line above the preview; the argument is the receiving host")
         }
         return String(localized: "You are on \(page). \(receiver) is a different site and will receive:", comment: "Cross-site card line above the preview; the arguments are the page's host and the receiving host")
