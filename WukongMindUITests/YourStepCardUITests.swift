@@ -14,11 +14,16 @@ final class YourStepCardUITests: DCUITestCase {
         server = FixtureWordPressServer()
         try server.start()
         server.toolChatHandler = { messages in
-            if messages.filter({ ($0["role"] as? String) == "tool" }).isEmpty {
-                let call: [String: Any] = [
-                    "id": "call_fill_card",
-                    "function": ["name": "run_js", "arguments": ["code": "document.getElementById('cc').focus();"]]
-                ]
+            // The resume text tells the model to read the page again: that read is the one path by which the typed
+            // value could reach a request, the transcript or the audit log.
+            let name: String? = switch messages.filter({ ($0["role"] as? String) == "tool" }).count {
+            case 0: "run_js"
+            case 1: "read_page"
+            default: nil
+            }
+            if let name {
+                let arguments: [String: Any] = name == "run_js" ? ["code": "document.getElementById('cc').focus();"] : [:]
+                let call: [String: Any] = ["id": "call_\(name)", "function": ["name": name, "arguments": arguments]]
                 return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
             }
             return ["message": ["role": "assistant", "content": "Thanks, the payment step is done."], "done": true, "done_reason": "stop"]
@@ -42,6 +47,12 @@ final class YourStepCardUITests: DCUITestCase {
         app.buttons["agentSendButton"].tap()
     }
 
+    /// XCUITest's own tap: with the keyboard up from typing in the page it reports Continue not hittable and scrolls to it on its retry.
+    private func tapContinue(_ button: XCUIElement) {
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "Continue did not show.")
+        button.tap()
+    }
+
     /// The card shows at the medium detent with the field usable above it, Continue resumes, and the typed value
     /// is in the page only.
     func testCardShowsContinueResumesAndTheTypedValueStaysOnThePage() throws {
@@ -63,7 +74,8 @@ final class YourStepCardUITests: DCUITestCase {
         field.typeText(sentinel)
         XCTAssertEqual(field.value as? String, sentinel)
 
-        any(app, "agentYourStepContinue").tap()
+        let continueButton = any(app, "agentYourStepContinue")
+        tapContinue(continueButton)
         XCTAssertTrue(waitForGone(card, timeout: 10), "Continue did not dismiss the card.")
         XCTAssertTrue(any(app, "agentAssistantReply").waitForExistence(timeout: 30), "The run did not resume after Continue.")
 
@@ -72,6 +84,8 @@ final class YourStepCardUITests: DCUITestCase {
         XCTAssertFalse(sent.isEmpty)
         XCTAssertFalse(sent.contains { $0.contains(sentinel) }, "The typed value reached a model request.")
         XCTAssertTrue(sent.contains { $0.contains("your tool call was not run") }, "The model did not get the resume text.")
+        // The page was read after Continue, with the field filled in: the value is masked in what the model got.
+        XCTAssertTrue(sent.contains { $0.contains("value=[masked]") }, "The read after Continue did not reach the model with the field masked.")
         XCTAssertEqual(app.staticTexts.matching(label(contains: sentinel)).count, 0, "The typed value is in the transcript.")
     }
 
@@ -86,7 +100,7 @@ final class YourStepCardUITests: DCUITestCase {
         XCTAssertTrue(waitForHittable(field))
         field.tap()
         field.typeText(sentinel)
-        continueButton.tap()
+        tapContinue(continueButton)
         XCTAssertTrue(any(app, "agentAssistantReply").waitForExistence(timeout: 30))
 
         app.terminate()
@@ -100,6 +114,7 @@ final class YourStepCardUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(task, timeout: 10, in: relaunched), "The audit log has no task.")
         task.tap()
         XCTAssertTrue(waitOrDump(any(relaunched, "auditStepRow-1"), timeout: 10, in: relaunched), "The audit log has no step for the handed-over call.")
+        XCTAssertTrue(waitOrDump(any(relaunched, "auditStepRow-2"), timeout: 10, in: relaunched), "The audit log has no step for the read after Continue.")
         for needle in [sentinel, "getElementById"] {
             XCTAssertEqual(relaunched.staticTexts.matching(label(contains: needle)).count, 0, "The audit log holds \(needle).")
         }
