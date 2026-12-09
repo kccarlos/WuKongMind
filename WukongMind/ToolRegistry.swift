@@ -430,6 +430,9 @@ struct ToolNote: Codable, Equatable, Sendable {
         try container.encode(text)
     }
 
+    /// The person did a Your step and pressed Continue: the extension's resume text, on the trusted channel.
+    static let yourStepDone = ToolNote(YourStep.resumeText)
+
     /// `list_latest`: titles only, read before recommending (gate 2, H4). `topic` is the site
     /// adapter's constant noun ("topic", "story", "post").
     static func latestList(topic: String) -> ToolNote {
@@ -682,6 +685,8 @@ struct ToolDispatchResult: Equatable, Sendable {
     var openedTabID: String? = nil
     /// Extra URLs touched during execution for task-record cookie scrubbing.
     var touchedURLs: [String] = []
+    /// The call was handed to the person and never ran: its arguments stay out of the audit log and task records.
+    var handedOver = false
 }
 
 /// Validates tool arguments against JSON Schema, dispatches tool calls, converts
@@ -717,6 +722,8 @@ struct ToolRegistry: Sendable {
     var learnedSite: LearnedSiteContext?
     /// Called once when the run ends (not stopped): counts the runs that ended with a slot still `broken`.
     var learnedRunFinished: (@MainActor @Sendable (String?) -> Void)?
+    /// Hands a page-acting call to the person (payment, consent, password, code) instead of running it.
+    var yourStep: YourStepHandOver?
 
     init(
         tools: [AgentTool] = [],
@@ -1000,6 +1007,26 @@ struct ToolRegistry: Sendable {
 
         do {
             try validateArguments(arguments, for: toolName)
+            // Your step: the call never runs. The run waits for Continue (or Stop, which throws) and the model gets the
+            // extension's resume text. The gate's audit line carries the kind and the answer only.
+            if let yourStep, let kind = await yourStep.kind(tool: toolName, args: arguments) {
+                do {
+                    try await yourStep.gate.askToContinue(tool: toolName, kind: kind)
+                } catch is CancellationError {
+                    throw YourStepStopped(kind: kind)
+                }
+                return await makeResult(
+                    toolName: toolName,
+                    argumentSummary: kind.heading,
+                    argumentsJSON: "{}",
+                    rawOutput: "",
+                    summary: "You did this step",
+                    isError: false,
+                    duration: Self.secondsElapsed(since: started),
+                    notes: [.yourStepDone],
+                    handedOver: true
+                )
+            }
             var pass: CrossSiteGate.Pass?
             if let crossSite {
                 guard let passed = try await crossSite.check(tool: toolName, args: arguments) else {
@@ -1045,6 +1072,8 @@ struct ToolRegistry: Sendable {
             )
         } catch let cancellation as CancellationError {
             throw cancellation
+        } catch let stopped as YourStepStopped {
+            throw stopped
         } catch {
             let message = error.localizedDescription
             return await makeResult(
@@ -1075,6 +1104,7 @@ struct ToolRegistry: Sendable {
         notes: [ToolNote] = [],
         openedTabID: String? = nil,
         touchedURLs: [String] = [],
+        handedOver: Bool = false,
         step: Int? = nil
     ) async -> ToolDispatchResult {
         let cookiesToRedact: [KnownCookie] = if toolName != "cookies_get", let cookieRedactionSource {
@@ -1141,7 +1171,8 @@ struct ToolRegistry: Sendable {
             shape: shape,
             notes: notes,
             openedTabID: openedTabID,
-            touchedURLs: touchedURLs
+            touchedURLs: touchedURLs,
+            handedOver: handedOver
         )
     }
 
@@ -3305,6 +3336,8 @@ struct AgentToolContext: Sendable {
     var tabs: TabsToolContext?
     /// The run's cross-site state; with it (and `confirmations`) the registry asks before a send to another site.
     var crossSite: (@MainActor @Sendable () -> AgentRunCrossSiteState?)?
+    /// Whether the run read content from another site than the page (Your step's cross-site GET rule).
+    var readBeyondPage: (@MainActor @Sendable (String) -> Bool)?
 
     init(
         bridge: AgentPageDriving,
@@ -3326,7 +3359,8 @@ struct AgentToolContext: Sendable {
         siteToolStateStore: SiteToolStateStore? = nil,
         learningRunState: SiteLearningRunState = SiteLearningRunState(),
         tabs: TabsToolContext? = nil,
-        crossSite: (@MainActor @Sendable () -> AgentRunCrossSiteState?)? = nil
+        crossSite: (@MainActor @Sendable () -> AgentRunCrossSiteState?)? = nil,
+        readBeyondPage: (@MainActor @Sendable (String) -> Bool)? = nil
     ) {
         self.bridge = bridge
         self.workspace = workspace
@@ -3348,6 +3382,7 @@ struct AgentToolContext: Sendable {
         self.learningRunState = learningRunState
         self.tabs = tabs
         self.crossSite = crossSite
+        self.readBeyondPage = readBeyondPage
     }
 }
 
@@ -3417,6 +3452,14 @@ extension ToolRegistry {
             )
         }
         registry.learningRunState = context.learningRunState
+        registry.yourStep = context.confirmations.map { gate in
+            let bridge = context.bridge
+            return YourStepHandOver(
+                gate: gate,
+                pageURL: { await bridge.currentPageMetadata().url },
+                readBeyondPage: context.readBeyondPage
+            )
+        }
         if let state = context.crossSite {
             let bridge = context.bridge
             registry.crossSite = CrossSiteGate(

@@ -3,7 +3,7 @@ import Foundation
 /// The cross-site ask (docs/wukongmind/design-cross-site-ask.md): the one place `ToolRegistry.dispatch` asks before a call
 /// that could send page data to a site other than the page's own. It runs only when a tool call arrives, on the call's
 /// arguments, the tab's live URL and the run's in-memory state: URL parsing and string tests, nothing on page load,
-/// navigation or scroll. Cards are one per call: a Your step call has its own card (not built yet), the cookie card is the
+/// navigation or scroll. Cards are one per call: a Your step call is handed over before this gate with its own card, the cookie card is the
 /// request's own, and a cross-site card, answered or granted, replaces the ordinary write card.
 struct CrossSiteGate: Sendable {
     /// What the call may still need after the gate.
@@ -25,8 +25,6 @@ struct CrossSiteGate: Sendable {
         var errorDescription: String? { message }
     }
 
-    static let yourStepMessage = "This step is for the person to do themselves on the page (a payment, consent, password or code). Your call was not run: ask them to do it, then read the page again."
-
     var state: @MainActor @Sendable () -> AgentRunCrossSiteState?
     var pageURL: @Sendable () async -> String
     var confirmations: AgentConfirmationGate?
@@ -40,10 +38,7 @@ struct CrossSiteGate: Sendable {
         let context = run.context(pageURL: page)
         let targets = CrossSiteJudge.targets(tool: tool, args: args, pageURLs: page.isEmpty ? [] : [page])
         guard CrossSiteJudge.leavesPageSite(tool: tool, args: args, targets: targets, context: context) else { return Pass() }
-        // A Your step is the person's own step (its card is not built yet): it never gets the cross-site card, and a
-        // step that also leaves the site does not run at all, so nothing is sent unasked.
-        let step = YourStepContext(pageURL: page, liveURLs: page.isEmpty ? [] : [page], readBeyondPage: context.readBeyondPage)
-        if YourStep.of(tool: tool, args: args, context: step) != nil { throw Refusal(message: Self.yourStepMessage) }
+        // A Your step is handed over before this gate (ToolRegistry.dispatch), with its own card.
         // The login card is the request's own and has no grant; a script save shows its approval card unless that is off.
         if tool == "http_request", (try? ToolRegistry.parseHTTPRequest(args)).flatMap({
             ToolRegistry.confirmationFor(request: $0, pageURL: URL(string: page), confirmBeforeWrites: false)
