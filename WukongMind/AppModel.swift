@@ -135,6 +135,12 @@ enum WatchCheckReason {
     case background
 }
 
+/// Whether ⌘⇧T has anything to reopen; its own object so only the menu item observes it.
+@MainActor
+final class ReopenAvailability: ObservableObject {
+    @Published var canReopen = false
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     /// Save as PDF from the page menu: the work, its pill and its share sheet.
@@ -423,7 +429,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var tabClosedToast: TabClosedToastState?
     /// The most recently closed tabs, newest first, at most `Self.recentlyClosedLimit`. Memory only:
     /// never persisted, emptied by `clearRecentlyClosed()` and by every clear-data path.
-    private(set) var recentlyClosed: [ClosedBrowserTabSnapshot] = []
+    private(set) var recentlyClosed: [ClosedBrowserTabSnapshot] = [] {
+        didSet { if reopenAvailability.canReopen != canReopenClosedTab { reopenAvailability.canReopen = canReopenClosedTab } }
+    }
+    /// Observed by the ⌘⇧T menu item alone, so the menu is not rebuilt on every AppModel change.
+    let reopenAvailability = ReopenAvailability()
     static let recentlyClosedLimit = 10
     /// The entries a person can choose to reopen (a blank Home tab is kept only for the toast's Undo).
     var reopenableClosedTabs: [ClosedBrowserTabSnapshot] { recentlyClosed.filter(\.isReopenable) }
@@ -1584,6 +1594,16 @@ final class AppModel: ObservableObject {
             dismissTabClosedToast()
             return nil
         }
+        return reopenClosedTab(id: newest.savedTab.id)
+    }
+
+    /// ⌘⇧T: whether there is a reopenable entry (at 30 open tabs it is a safe no-op).
+    var canReopenClosedTab: Bool { !reopenableClosedTabs.isEmpty }
+
+    /// ⌘⇧T: reopens the newest entry a person could choose; does nothing when there is none.
+    @discardableResult
+    func reopenNewestClosedTab() -> BrowserTab? {
+        guard let newest = reopenableClosedTabs.first else { return nil }
         return reopenClosedTab(id: newest.savedTab.id)
     }
 

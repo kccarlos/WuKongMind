@@ -233,6 +233,10 @@ struct ContentView: View {
             }
         case .closeTab:
             _ = app.closeTabWithUndo(id: app.tabs.currentTabID)
+        case .reopenTab:
+            if app.reopenNewestClosedTab() != nil, router.isTabOverviewPresented {
+                app.dismissTabOverview(reduceMotion: reduceMotion)
+            }
         case .nextTab:
             if router.isTabOverviewPresented {
                 app.dismissTabOverview(reduceMotion: reduceMotion)

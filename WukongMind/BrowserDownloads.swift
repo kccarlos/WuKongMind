@@ -1,0 +1,128 @@
+import Foundation
+import UIKit
+import WebKit
+
+/// What to do with a response or a link that may be a file (design-downloads.md, section 3). Plain values only: it
+/// runs in the response callback of every page load, so it does no I/O.
+enum DownloadPolicy {
+    enum Decision: Equatable { case allow, download, cancel }
+
+    /// A main-frame response WebKit cannot show, or one the site marks `attachment`, is a download. A frame inside a
+    /// page never starts one; it keeps WebKit's old rule (show what it can, drop the rest).
+    static func response(canShowMIMEType: Bool, contentDisposition: String?, isMainFrame: Bool) -> Decision {
+        guard isMainFrame else { return canShowMIMEType ? .allow : .cancel }
+        let type = contentDisposition?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased()
+        return type == "attachment" || !canShowMIMEType ? .download : .allow
+    }
+
+    /// A link with the HTML5 `download` attribute.
+    static func action(shouldPerformDownload: Bool) -> Decision { shouldPerformDownload ? .download : .allow }
+
+    /// What the Agent's navigation result says when its link became a download (section 6).
+    static func agentMessage(fileName: String) -> String {
+        "The link started a file download (\(fileName)) instead of a page. It was saved to Downloads."
+    }
+}
+
+/// A download WebKit is writing; the model holds it until it ends or the person cancels it.
+struct ActiveDownload {
+    let download: WKDownload
+    var record: DownloadRecord
+    var destination: URL?
+}
+
+extension ForumBrowserModel: WKDownloadDelegate {
+    /// Takes over a download WebKit started from a response or a link.
+    func adoptDownload(_ download: WKDownload, suggestedName: String?) {
+        download.delegate = self
+        let request = download.originalRequest
+        // A POST cannot be repeated by opening its URL, so it keeps none (no retry).
+        let isGET = (request?.httpMethod ?? "GET").uppercased() == "GET"
+        let record = DownloadRecord(
+            id: UUID(), name: suggestedName ?? "download", sourceURL: isGET ? request?.url : nil,
+            size: nil, date: Date(), state: .downloading
+        )
+        activeDownloads[ObjectIdentifier(download)] = ActiveDownload(download: download, record: record, destination: nil)
+        if backgroundObserver == nil {
+            // Registered with the first download, never at launch.
+            backgroundObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.stopActiveDownloads() }
+            }
+        }
+    }
+
+    /// The Agent's wait ends on its first download; any other one right after it is refused (section 6). The window is
+    /// short so a person's own next download is never blocked.
+    func claimAgentDownload(fileName: String, url: String) -> Bool {
+        if let at = agentDownloadClaimedAt, Date().timeIntervalSince(at) < agentDownloadWindow { return false }
+        if agentNavigationWaiter != nil {
+            agentDownloadClaimedAt = Date()
+            finishAgentNavigation(.intercepted(DownloadPolicy.agentMessage(fileName: fileName), url))
+        }
+        return true
+    }
+
+    /// The person's Cancel: the partial file goes and no row is kept.
+    func cancelDownload(id: UUID) {
+        guard let entry = activeDownloads.first(where: { $0.value.record.id == id }) else { return }
+        activeDownloads[entry.key] = nil
+        entry.value.download.cancel(nil)
+        removePartialFile(entry.value)
+    }
+
+    /// iOS stops a foreground download when the app is suspended: end every one as Stopped.
+    private func stopActiveDownloads() {
+        for (key, entry) in activeDownloads {
+            entry.download.cancel(nil)
+            end(key, as: .stopped)
+        }
+    }
+
+    func download(
+        _ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+        completionHandler: @escaping @MainActor @Sendable (URL?) -> Void
+    ) {
+        let key = ObjectIdentifier(download)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        do {
+            guard activeDownloads[key] != nil, status < 400 else { throw URLError(.badServerResponse) }
+            try FileManager.default.createDirectory(at: downloadFolder, withIntermediateDirectories: true)
+            let destination = DownloadFileName.destination(for: suggestedFilename, in: downloadFolder)
+            activeDownloads[key]?.destination = destination
+            activeDownloads[key]?.record.name = destination.lastPathComponent
+            completionHandler(destination)
+        } catch {
+            completionHandler(nil)
+            end(key, as: .failed)
+        }
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        let key = ObjectIdentifier(download)
+        if let path = activeDownloads[key]?.destination?.path,
+           let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int64 {
+            activeDownloads[key]?.record.size = size
+        }
+        end(key, as: .finished)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        end(ObjectIdentifier(download), as: .failed)
+    }
+
+    /// Records the end of a download. A failed or stopped one loses its partial file and keeps its source URL for retry.
+    private func end(_ key: ObjectIdentifier, as state: DownloadRecord.State) {
+        guard var entry = activeDownloads.removeValue(forKey: key) else { return }
+        entry.record.state = state
+        if state == .finished { entry.record.sourceURL = nil } else { removePartialFile(entry) }
+        let store = downloadStore
+        let record = entry.record
+        Task { try? await store.upsert(record) }
+    }
+
+    private func removePartialFile(_ entry: ActiveDownload) {
+        if let destination = entry.destination { try? FileManager.default.removeItem(at: destination) }
+    }
+}

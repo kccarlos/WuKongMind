@@ -19,6 +19,8 @@ struct AgentConfirmation: Identifiable, Equatable, Sendable {
     var kind: YourStepKind?
     /// The host a cross-site send goes to; set only on the cross-site card (three answers).
     var sendsTo: String? = nil
+    /// The page's host, named on the cross-site card ("You are on ...").
+    var pageHost: String? = nil
     /// The cross-site card also offers "Allow for this task on <host>".
     var offersGrant = false
     /// Set for an `ask_user_step`: the model's own instruction, cleaned. It is the card's heading and the tool row's second
@@ -76,9 +78,9 @@ final class AgentConfirmationGate {
     }
 
     /// The cross-site card: Allow once, Allow for this task (when `offersGrant`) and Don't allow.
-    func askCrossSite(tool: String, receiver: String, detail: String?, offersGrant: Bool) async throws -> AgentAnswer {
+    func askCrossSite(tool: String, receiver: String, pageHost: String?, detail: String?, offersGrant: Bool) async throws -> AgentAnswer {
         let question = String(localized: "This sends data to \(receiver)", comment: "Confirmation card: the Agent wants to send page data to another site. The placeholder is its host name")
-        return try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, sendsTo: receiver, offersGrant: offersGrant))
+        return try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, sendsTo: receiver, pageHost: pageHost, offersGrant: offersGrant))
     }
 
     /// Hands a step to the person: waits for Continue and throws `CancellationError` when the run is stopped first.
@@ -154,27 +156,14 @@ struct AgentConfirmationCard: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            (confirmation.offersGrant ? AnyLayout(VStackLayout(alignment: .leading, spacing: DCTheme.spacingS)) : AnyLayout(HStackLayout(spacing: DCTheme.spacingS))) {
+            HStack(spacing: DCTheme.spacingS) {
                 Button {
                     gate.resolve(confirmation.id, allow: true)
                 } label: {
-                    if confirmation.sendsTo == nil {
-                        Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
-                    } else {
-                        Text("Allow once", comment: "Cross-site card button: let this one send go ahead")
-                    }
+                    Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
                 }
                 .buttonStyle(DCButtonStyle(role: .primary))
                 .accessibilityIdentifier("agentConfirmAllow")
-                if confirmation.offersGrant, let host = confirmation.sendsTo {
-                    Button {
-                        gate.resolve(confirmation.id, answer: .task)
-                    } label: {
-                        Text("Allow for this task on \(host)", comment: "Cross-site card button: allow sends to this host until the run ends. The placeholder is a host name")
-                    }
-                    .buttonStyle(DCButtonStyle(role: .secondary))
-                    .accessibilityIdentifier("agentCrossSiteTask")
-                }
                 Button {
                     gate.resolve(confirmation.id, allow: false)
                 } label: {
