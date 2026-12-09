@@ -36,6 +36,9 @@ struct ClosedBrowserTabSnapshot {
     let hadConversation: Bool
     let addedHistoryRunIDs: [UUID]
     let replacementHomeTabID: String?
+
+    /// Whether a person has something to reopen: a page or a conversation (a blank Home tab has neither).
+    var isReopenable: Bool { savedTab.url != nil || hadConversation }
 }
 
 /// One open browser tab (`design-browser-bar-tabs-models.md` §2, T1/T2): its own

@@ -1425,6 +1425,7 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(app.tabClosedToast?.message, "Tab closed.")
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertNil(app.tabClosedToast)
+        XCTAssertEqual(app.recentlyClosed.first?.savedTab.id, emptyTab.id, "The toast ending keeps the entry in the list.")
     }
 
     func testTabsButtonLongPressMenuActionsAndThirtyTabLimit() throws {
@@ -1550,5 +1551,159 @@ final class BrowserTabsTests: XCTestCase {
             TabCardAccessibilityInspector.invokeCustomAction(named: "Close", forCardID: t2.id, in: hostedRoot)
         )
         XCTAssertEqual(app.tabs.tabs.map(\.id), [t1.id, t3.id])
+    }
+
+    // MARK: - Recently closed list (RC1)
+
+    private func openBackgroundTab(_ path: String = "/tall/1") throws -> BrowserTab {
+        try XCTUnwrap(app.tabs.openTab(url: server.url(path), inFront: false))
+    }
+
+    /// Opens a loaded tab with one finished conversation turn, ready to close.
+    private func openTabWithConversation(_ path: String, reply: String) async throws -> BrowserTab {
+        let tab = try XCTUnwrap(app.tabs.openTab(url: server.url(path), inFront: true))
+        let title = "Tall Tab \(path.split(separator: "/").last ?? "")"
+        try await waitUntil(description: "tab loaded") { tab.browser.pageTitle == title && !tab.browser.isLoading }
+        tab.agentSession.configureDebugModelClient(
+            RecordedModelClient([.success(AgentModelTurnResponse(text: reply))])
+        )
+        await tab.agentSession.sendAndWait("Summarize \(path)")
+        return tab
+    }
+
+    func testRecentlyClosedKeepsTenNewestFirstAndEleventhDropsOldest() throws {
+        let tabs = try (1...11).map { try openBackgroundTab("/tall/\($0)") }
+        for tab in tabs {
+            XCTAssertTrue(app.closeTabWithUndo(id: tab.id))
+        }
+        XCTAssertEqual(app.recentlyClosed.count, 10)
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), tabs.dropFirst().reversed().map(\.id),
+                       "Newest first; the first closed tab fell off the end.")
+    }
+
+    func testToastExpiryKeepsTheEntryAndUndoStillReopensIt() async throws {
+        let tab = try openBackgroundTab()
+        XCTAssertTrue(app.closeTabWithUndo(id: tab.id, toastDuration: .milliseconds(100)))
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertNil(app.tabClosedToast)
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [tab.id], "The toast ending must not clear the list.")
+        XCTAssertEqual(app.undoCloseTab()?.id, tab.id)
+        XCTAssertTrue(app.recentlyClosed.isEmpty, "Reopening removes the entry.")
+    }
+
+    func testHomeTabWithoutConversationIsNotListedAsReopenableButUndoStillWorks() throws {
+        let home = try XCTUnwrap(app.tabs.openTab(inFront: false))
+        XCTAssertTrue(app.closeTabWithUndo(id: home.id))
+        XCTAssertEqual(app.recentlyClosed.count, 1)
+        XCTAssertTrue(app.reopenableClosedTabs.isEmpty)
+        XCTAssertEqual(app.undoCloseTab()?.id, home.id)
+    }
+
+    func testReopenAfterToastRemovesArchivedHistoryRunsAndIgnoresRunsTheUserAlreadyDeleted() async throws {
+        let first = try await openTabWithConversation("/tall/1", reply: "Summary one.")
+        let second = try await openTabWithConversation("/tall/2", reply: "Summary two.")
+        XCTAssertTrue(app.closeTabWithUndo(id: first.id, toastDuration: .milliseconds(50)))
+        XCTAssertTrue(app.closeTabWithUndo(id: second.id, toastDuration: .milliseconds(50)))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(app.tabClosedToast)
+        XCTAssertEqual(app.agentRuns.count, 2)
+        let secondRunIDs = Set(try XCTUnwrap(app.recentlyClosed.first).addedHistoryRunIDs)
+
+        // The person deletes the second tab's run from History before reopening: a no-op, nothing else touched.
+        for id in secondRunIDs { app.deleteAgentRun(id: id) }
+        XCTAssertEqual(app.agentRuns.count, 1)
+        let reopenedSecond = try XCTUnwrap(app.reopenClosedTab(id: second.id))
+        XCTAssertEqual(reopenedSecond.agentSession.runs.first?.assistantText, "Summary two.")
+        XCTAssertEqual(app.agentRuns.count, 1, "Only a run the close archived is removed.")
+
+        let reopenedFirst = try XCTUnwrap(app.reopenClosedTab(id: first.id))
+        XCTAssertEqual(reopenedFirst.agentSession.runs.first?.assistantText, "Summary one.")
+        XCTAssertTrue(app.agentRuns.isEmpty, "Reopening long after the toast still removes the archived runs.")
+        XCTAssertTrue(app.recentlyClosed.isEmpty)
+    }
+
+    func testCloseReopenCloseAgainCarriesTheNewRunIDsAndClearKeepsHistory() async throws {
+        let tab = try await openTabWithConversation("/tall/1", reply: "Summary.")
+        XCTAssertTrue(app.closeTabWithUndo(id: tab.id))
+        let firstIDs = try XCTUnwrap(app.recentlyClosed.first).addedHistoryRunIDs
+        XCTAssertFalse(firstIDs.isEmpty)
+        XCTAssertNotNil(app.reopenClosedTab(id: tab.id))
+        XCTAssertTrue(app.agentRuns.isEmpty)
+
+        XCTAssertTrue(app.closeTabWithUndo(id: tab.id))
+        let secondIDs = try XCTUnwrap(app.recentlyClosed.first).addedHistoryRunIDs
+        XCTAssertEqual(app.agentRuns.map(\.id), secondIDs)
+        XCTAssertNotEqual(firstIDs, secondIDs, "The second close archives anew.")
+
+        app.clearRecentlyClosed()
+        XCTAssertTrue(app.recentlyClosed.isEmpty)
+        XCTAssertEqual(app.agentRuns.count, 1, "Clearing the list does not touch History.")
+    }
+
+    func testReopenRefusesAtThirtyTabsAndKeepsTheEntry() throws {
+        let closing = try openBackgroundTab()
+        XCTAssertTrue(app.closeTabWithUndo(id: closing.id))
+        while app.tabs.canOpenTab { _ = app.tabs.openTab(inFront: false) }
+        XCTAssertNil(app.reopenClosedTab(id: closing.id))
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [closing.id])
+    }
+
+    func testReopeningTheOnlyClosedTabReplacesTheBlankHomeTab() throws {
+        let only = app.tabs.currentTab
+        XCTAssertTrue(app.closeTabWithUndo(id: only.id))
+        XCTAssertEqual(app.tabs.tabs.count, 1)
+        XCTAssertNotEqual(app.tabs.currentTabID, only.id)
+        XCTAssertEqual(app.reopenClosedTab(id: only.id)?.id, only.id)
+        XCTAssertEqual(app.tabs.tabs.map(\.id), [only.id])
+    }
+
+    // MARK: Clear paths (RC1 closes the privacy gap)
+
+    func testClearAllSavedDataEmptiesRecentlyClosedAndNoReopenFocusesAnUnrelatedTab() throws {
+        let closing = try openBackgroundTab()
+        XCTAssertTrue(app.closeTabWithUndo(id: closing.id))
+        XCTAssertFalse(app.reopenableClosedTabs.isEmpty)
+
+        app.clearAllSavedData()
+        XCTAssertTrue(app.recentlyClosed.isEmpty)
+        XCTAssertTrue(app.reopenableClosedTabs.isEmpty)
+
+        // Tab numbering restarted: the fresh Home tab reuses the closed tab's id.
+        XCTAssertEqual(app.tabs.currentTabID, closing.id)
+        let current = app.tabs.currentTabID
+        XCTAssertNil(app.reopenClosedTab(id: closing.id))
+        XCTAssertEqual(app.tabs.currentTabID, current)
+    }
+
+    func testReopenRefusesAndDropsAnEntryWhoseIDIsInUse() throws {
+        let closing = try openBackgroundTab()
+        XCTAssertTrue(app.closeTabWithUndo(id: closing.id))
+        app.tabs.resetToSingleHomeTab() // numbering restarts without the model clearing the list
+        XCTAssertEqual(app.tabs.currentTabID, closing.id, "The fresh Home tab reuses the closed tab's id.")
+        let current = app.tabs.currentTabID
+        XCTAssertNil(app.reopenClosedTab(id: closing.id))
+        XCTAssertEqual(app.tabs.currentTabID, current)
+        XCTAssertTrue(app.recentlyClosed.isEmpty, "The clashing entry is dropped.")
+    }
+
+    func testClearSavedDataForOneSiteDropsOnlyThatSitesEntries() throws {
+        let siteA = try XCTUnwrap(AppModel.origin(ofPage: server.url("/tall/1").absoluteString))
+        let onA = try openBackgroundTab("/tall/1")
+        let onB = try XCTUnwrap(app.tabs.openTab(url: URL(string: "https://other.example/page"), inFront: false))
+        XCTAssertTrue(app.closeTabWithUndo(id: onA.id))
+        XCTAssertTrue(app.closeTabWithUndo(id: onB.id))
+
+        app.clearSavedData(forSiteURL: siteA)
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [onB.id])
+    }
+
+    func testClearSavedDataForOneSiteDropsAnEntryWhoseArchivedRunBelongsToThatSite() async throws {
+        let tab = try await openTabWithConversation("/tall/1", reply: "Summary.")
+        XCTAssertTrue(app.closeTabWithUndo(id: tab.id))
+        let runSite = try XCTUnwrap(app.agentRuns.first).siteURL
+        app.clearSavedData(forSiteURL: "https://unrelated.example")
+        XCTAssertEqual(app.recentlyClosed.count, 1)
+        app.clearSavedData(forSiteURL: runSite)
+        XCTAssertTrue(app.recentlyClosed.isEmpty)
     }
 }
