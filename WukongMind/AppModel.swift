@@ -1104,7 +1104,7 @@ final class AppModel: ObservableObject {
         #endif
         // Launch: what grew while the app ran last (and data from before
         // sessions were pruned at all) goes before anything reads it.
-        pruneSessions()
+        pruneSessions(archiving: false)
         self.cloudSync.attach(self)
         // The consent backstop before every third-party AI request.
         aiService.consentCheck = { [weak self] provider, configuration in
@@ -3979,7 +3979,9 @@ final class AppModel: ObservableObject {
     }
 
     /// Drops old sessions and agent-read pages (SessionRetention.swift).
-    private func pruneSessions(now: Date = Date()) {
+    /// `archiving: false` (launch) leaves summaries past the cap for the first prune after a job: archive writes
+    /// are not launch work.
+    func pruneSessions(now: Date = Date(), archiving: Bool = true) {
         var protected = Set(watchedTopics.map(\.topicKey))
         for record in activities where !record.status.isTerminal { protected.insert(record.topicKey) }
         if let topicKey = currentTopic?.topicKey { protected.insert(topicKey) }
@@ -3990,9 +3992,10 @@ final class AppModel: ObservableObject {
             retention: HistoryRetention.current(),
             now: now
         )
-        guard !plan.isEmpty else { return }
+        let toArchive = archiving ? plan.archive : []
+        guard !plan.remove.isEmpty || !toArchive.isEmpty || !plan.dropPages.isEmpty else { return }
         // Past the cap, a summary is written to the archive first; one whose file cannot be written stays until the next prune.
-        let archived = archive(plan.archive.compactMap { sessions[$0] }.compactMap(HistoryArchive.Entry.init)).map(\.item.ref)
+        let archived = archive(toArchive.compactMap { sessions[$0] }.compactMap(HistoryArchive.Entry.init)).map(\.item.ref)
         let gone = plan.remove + archived
         var kept = sessions
         for key in gone { kept.removeValue(forKey: key) }

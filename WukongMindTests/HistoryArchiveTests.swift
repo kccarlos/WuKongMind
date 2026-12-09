@@ -113,6 +113,9 @@ final class HistoryArchiveTests: XCTestCase {
     @MainActor func testTheFortyFirstSummaryWithAChatIsArchivedNotDeleted() async throws {
         let all = (0..<41).map { session($0, at: Double($0)) }
         let app = try makeApp(AppSnapshot(sessions: all))
+        XCTAssertEqual(app.sessions.count, 41, "launch writes no archive files")
+        XCTAssertEqual(archive.entries(), [])
+        app.pruneSessions()   // the first prune after a job
         XCTAssertEqual(app.sessions.count, 40)
         let oldest = all[0]
         XCTAssertNil(app.sessions[oldest.topicKey])
