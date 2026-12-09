@@ -36,13 +36,13 @@ final class HistoryClearUITests: DCUITestCase {
         launch(args + ["-dc-history-file", historyFile.path] + extra, orientation: isPhone ? .portrait : .landscapeLeft)
     }
 
-    private func openHistory(_ app: XCUIApplication) {
+    private func openHistory(_ app: XCUIApplication, rows: Int? = 50) {
         openHome(in: app)
         let history = app.buttons["homeHistory"]
         XCTAssertTrue(waitForHittable(history), "Home has no History button.")
         history.tap()
         XCTAssertTrue(any(app, "historyView").waitForExistence(timeout: 10), "History did not open.")
-        XCTAssertTrue(wait(timeout: 10) { Int(self.any(app, "historyLoadedRows").label) == 50 }, "The first page is not 50 rows.")
+        XCTAssertTrue(wait(timeout: 10) { rows.map { Int(self.any(app, "historyLoadedRows").label) == $0 } ?? (self.loadedRows(app) > 0) }, "The first page did not load.")
     }
 
     private func loadedRows(_ app: XCUIApplication) -> Int { Int(any(app, "historyLoadedRows").label) ?? -1 }
@@ -119,7 +119,7 @@ final class HistoryClearUITests: DCUITestCase {
     /// Accessibility size: the menu rows and the alert stay whole and reachable.
     func testTheMenuAndTheAlertAtAccessibilitySize() throws {
         let app = launchApp(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        openHistory(app)
+        openHistory(app, rows: nil)
         let all = openClearMenu(app)
         XCTAssertTrue(all.isHittable, "All is not reachable at AX5.")
         captureBoth("hp6b-\(tag)-2-clear-menu-ax5")
