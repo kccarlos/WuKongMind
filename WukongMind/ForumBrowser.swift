@@ -61,7 +61,12 @@ final class ForumBrowserModel: NSObject, ObservableObject {
           let factsPosted = false;
           let lastUrl;
           let lastTitle;
+          // How the route last changed: "push" if any pushState or popstate happened since the last
+          // publish (a pushState then replaceState in one task is still a push), else "replace".
+          let pendingMethod = "replace";
           const publishRoute = () => {
+            const method = pendingMethod;
+            pendingMethod = "replace";
             // The head is not parsed yet while loading; probing then would
             // report every page as "not a forum".
             const sendFacts = document.readyState !== "loading" && !factsPosted;
@@ -74,6 +79,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             window.webkit?.messageHandlers?.dcRouteChanged?.postMessage({
               url,
               title,
+              method,
               probe: sendFacts ? probe() : null
             });
           };
@@ -86,12 +92,16 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             const original = window.history[methodName];
             window.history[methodName] = function(...argumentsList) {
               const result = original.apply(this, argumentsList);
+              if (methodName === "pushState") pendingMethod = "push";
               scheduleRoutePublish();
               return result;
             };
           }
 
-          window.addEventListener("popstate", scheduleRoutePublish);
+          window.addEventListener("popstate", () => {
+            if (pendingMethod !== "push") pendingMethod = "pop";
+            scheduleRoutePublish();
+          });
           window.addEventListener("hashchange", scheduleRoutePublish);
           // A page restored from the back-forward cache keeps this script but
           // the app dropped its facts when the navigation committed.
@@ -498,6 +508,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     var onWebViewDetached: (() -> Void)?
     /// Called when a main-frame load finishes so tab snapshots/scroll state can refresh.
     var onDidFinishPageLoad: (() -> Void)?
+    /// One page visit (or a late title for the page just recorded) for the history store; see `HistoryTracker`.
+    var onVisit: ((HistoryEvent) -> Void)?
+    private var historyTracker = HistoryTracker()
     /// A load issued while the compiled rule lists are still being looked up
     /// (launch); it starts when they are attached, or after a short cap.
     private var deferredLoad: URL?
@@ -1082,6 +1095,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         onWebViewAttached = nil
         onWebViewDetached = nil
         onDidFinishPageLoad = nil
+        onVisit = nil
         knownForumLookup = nil
         topicFactsLookup = nil
     }
@@ -1255,6 +1269,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         urlString: String,
         title: String,
         probe: [String: Any]?,
+        method: HistoryRouteMethod = .replace,
         from sender: WKWebView?
     ) {
         // Only the web view this tab still shows may report. A message queued
@@ -1284,7 +1299,22 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         } else {
             PerfProbe.hit("publish.browser.caller.routeMessageNoFacts")
         }
+        // A page often changes `document.title` after `pushState`: the old title is not the new page's.
+        let previousTitle = pageTitle
         updateNavigationState(url: url, title: title)
+        if let onVisit,
+           let event = historyTracker.routed(
+               method, key: historyKey(of: url), title: title == previousTitle ? "" : title,
+               isLoading: page.isLoading, at: Date()
+           ) {
+            onVisit(event)
+        }
+    }
+
+    /// The page a URL is remembered by in history; the collapse by the adapter applies only on the tab's known site.
+    private func historyKey(of url: URL) -> URL {
+        let links = pageContext.site.flatMap(sites.adapter(for:))?.links
+        return HistoryPageKey.of(url, links: links, basePath: pageContext.basePath)
     }
 
     /// Route messages come from the page's own scripts, so any page (or an
@@ -1445,7 +1475,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         if currentURL != resolvedURL { currentURL = resolvedURL }
         let nextTitle = resolvedTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
             .nonEmpty ?? Self.defaultPageTitle
-        if pageTitle != nextTitle { pageTitle = nextTitle }
+        let titleChanged = pageTitle != nextTitle
+        if titleChanged { pageTitle = nextTitle }
         barMorph.setLoading(isLoading)
 
         let made = PageContext.make(
@@ -1463,6 +1494,10 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             homeSiteURL = siteURL
         }
         publish(context)
+        if titleChanged, let onVisit, let url = resolvedURL, Self.isBrowsableURL(url),
+           let event = historyTracker.titleChanged(key: historyKey(of: url), title: nextTitle, at: Date()) {
+            onVisit(event)
+        }
     }
 
     /// Signed-in state and username, read from the document's facts by the
@@ -1558,6 +1593,7 @@ private final class ForumRouteMessageHandler: NSObject, WKScriptMessageHandler {
             return
         }
         let title = body["title"] as? String ?? ""
+        let method = (body["method"] as? String).flatMap(HistoryRouteMethod.init) ?? .replace
         let probe = body["probe"] as? [String: Any]
         nonisolated(unsafe) let sendableProbe = probe
         let sender = message.webView
@@ -1566,6 +1602,7 @@ private final class ForumRouteMessageHandler: NSObject, WKScriptMessageHandler {
                 urlString: urlString,
                 title: title,
                 probe: sendableProbe,
+                method: method,
                 from: sender
             )
         }
@@ -1730,6 +1767,9 @@ extension ForumBrowserModel: WKNavigationDelegate {
         if showsCrashNotice { showsCrashNotice = false }
         let restoreOffset = pendingScrollRestore
         updateNavigationState()
+        if let onVisit, let url = webView.url, Self.isBrowsableURL(url) {
+            onVisit(historyTracker.finished(key: historyKey(of: url), title: webView.title ?? "", at: Date()))
+        }
         finishAgentNavigation(.finished)
         Task { @MainActor in
             guard self.deferredLoad == nil, self.activeNavigation == nil else { return }

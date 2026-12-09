@@ -3,10 +3,12 @@ import SQLite3
 import os
 
 /// One page load worth recording: the page's normalized URL, its title ("" when unknown) and when it happened.
+/// A `titleOnly` event only sets the title of a page that already has a row; it is not a visit.
 struct HistoryEvent: Sendable, Equatable {
     let url: String
     let title: String
     let at: Date
+    var titleOnly = false
 }
 
 /// Where the next page of visits starts: the last row of the previous page.
@@ -58,7 +60,8 @@ actor HistoryStore {
     // MARK: Writes
 
     /// One transaction: upsert each page (a non-empty title replaces the stored one, an empty title keeps it)
-    /// and add one visit row. Events without a host are skipped.
+    /// and add one visit row. Events without a host are skipped. A title-only event sets the title of an existing
+    /// page and counts nothing (no row, no change).
     func recordBatch(_ events: [HistoryEvent]) {
         let rows = events.compactMap { event in HistoryHost.of(event.url).map { (event, $0) } }
         guard !rows.isEmpty, let db = connection() else { return }
@@ -67,7 +70,14 @@ actor HistoryStore {
             do {
                 let upsert = try Statement(db, Self.upsertSQL)
                 let visit = try Statement(db, "INSERT INTO visit(page_id, at, host) VALUES (?, ?, ?)")
+                let retitle = try Statement(db, "UPDATE page SET title = ?1 WHERE url = ?2")
                 for (event, host) in rows {
+                    if event.titleOnly {
+                        retitle.bind(1, event.title); retitle.bind(2, event.url)
+                        guard try retitle.step() == SQLITE_DONE else { throw Failure(db: db) }
+                        try retitle.reset()
+                        continue
+                    }
                     let at = event.at.timeIntervalSince1970
                     upsert.bind(1, event.url); upsert.bind(2, host); upsert.bind(3, event.title); upsert.bind(4, at)
                     guard try upsert.step() == SQLITE_ROW else { throw Failure(db: db) }
