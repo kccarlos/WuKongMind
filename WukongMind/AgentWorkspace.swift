@@ -117,6 +117,9 @@ actor AgentWorkspace {
         if parts.contains("..") {
             throw AgentWorkspaceError("Path '\(path)' contains '..'; paths must stay inside the workspace.")
         }
+        if Self.isDownloads(parts.first) {
+            throw Self.downloadsRefusal(path)
+        }
         let rootURL = try resolvedRoot()
         if parts.isEmpty {
             guard allowRoot else { throw AgentWorkspaceError("Path must name a file in the workspace.") }
@@ -142,7 +145,20 @@ actor AgentWorkspace {
         }
         let url = tail.reduce(resolvedExisting) { $0.appendingPathComponent($1) }
         let relative = Array(url.pathComponents.dropFirst(rootURL.pathComponents.count)).joined(separator: "/")
+        if Self.isDownloads(url.pathComponents.dropFirst(rootURL.pathComponents.count).first) {
+            throw Self.downloadsRefusal(path)
+        }
         return (url, relative)
+    }
+
+    /// `Downloads/` holds what the person fetched in the browser (design-downloads.md, section 7): the Agent can't
+    /// read, list, write, count or overwrite it. The file system may be case-insensitive, so the match is too.
+    private static func isDownloads<S: StringProtocol>(_ component: S?) -> Bool {
+        component?.lowercased() == DownloadFileName.folderName.lowercased()
+    }
+
+    private static func downloadsRefusal(_ path: String) -> AgentWorkspaceError {
+        AgentWorkspaceError("Path '\(path)' is in Downloads, which is the person's own files; the Agent can't use it.")
     }
 
     // MARK: - Read
@@ -257,11 +273,12 @@ actor AgentWorkspace {
         } else {
             urls = (try? fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
         }
-        var entries: [Entry] = urls.map { item in
+        var entries: [Entry] = urls.compactMap { item in
             let values = try? item.resourceValues(forKeys: Set(keys))
             let resolved = item.resolvingSymlinksInPath().standardizedFileURL
             let itemPath = Array(resolved.pathComponents.dropFirst(rootURL.pathComponents.count)).joined(separator: "/")
             let directory = values?.isDirectory ?? false
+            if Self.isDownloads(resolved.pathComponents.dropFirst(rootURL.pathComponents.count).first) { return nil }
             return Entry(
                 path: itemPath,
                 isDirectory: directory,
@@ -277,12 +294,22 @@ actor AgentWorkspace {
     // MARK: - Sizes
 
     func totalSize() -> Int64 {
-        guard let enumerator = fileManager.enumerator(
-            at: root,
+        Self.treeSize(root)
+    }
+
+    /// The bytes of the regular files under `url`, leaving `Downloads/` out: downloads aren't the Agent's, so they
+    /// don't count against its cap or show as workspace size.
+    nonisolated static func treeSize(_ url: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
             includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]
         ) else { return 0 }
         var total: Int64 = 0
         for case let url as URL in enumerator {
+            if enumerator.level == 1, isDownloads(url.lastPathComponent) {
+                enumerator.skipDescendants()
+                continue
+            }
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
             if values?.isRegularFile == true {
                 total += Int64(values?.fileSize ?? 0)

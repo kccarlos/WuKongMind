@@ -84,7 +84,7 @@ struct AgentCrossSiteCard: View {
     }
 
     private var intro: String {
-        guard let page = confirmation.pageHost else {
+        guard let page = confirmation.pageHost, page != receiver else {
             return String(localized: "\(receiver) is a different site and will receive:", comment: "Cross-site card line above the preview; the argument is the receiving host")
         }
         return String(localized: "You are on \(page). \(receiver) is a different site and will receive:", comment: "Cross-site card line above the preview; the arguments are the page's host and the receiving host")

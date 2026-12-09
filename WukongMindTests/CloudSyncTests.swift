@@ -1158,8 +1158,11 @@ final class CloudSyncTests: XCTestCase {
 
     /// 500 sessions with chats: time per sync, and nothing sent once converged.
     func testFiveHundredSessionsConverge() async throws {
+        // Kept, so the 40-summary cap (which archives the rest, HistoryArchive) leaves all 500 for the sync to move.
         let sessions = (0..<500).map { index in
-            session("\(index)", summary: String(repeating: "Summary line \(index). ", count: 60), chat: ["Question \(index)?", String(repeating: "Answer. ", count: 80)])
+            var value = session("\(index)", summary: String(repeating: "Summary line \(index). ", count: 60), chat: ["Question \(index)?", String(repeating: "Answer. ", count: 80)])
+            value.kept = true
+            return value
         }
         let a = try makeDevice(AppSnapshot(sessions: sessions))
         let b = try makeDevice()

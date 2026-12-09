@@ -51,9 +51,10 @@ struct CrossSiteGate: Sendable {
         func key(_ plaintext: Bool) -> String { [tool == "http_request" ? "requests" : "tool:\(tool)", site, plaintext ? "http" : "https"].joined(separator: "|") }
         if !site.isEmpty, run.isAllowed(key(true)) || (!plaintext && run.isAllowed(key(false))) { return Pass(settled: true) }
 
-        let url = args["url"]?.stringValue
-        let receiver = url.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines))?.host }
-            ?? URL(string: page)?.host ?? String(localized: "another site", comment: "Cross-site card: the receiver when the host is not known")
+        let hosts = CrossSiteJudge.receivers(tool: tool, args: args, targets: targets, pageURL: page)
+        // Never the page's own host: a call that names no host goes somewhere unseen.
+        let receiver = hosts.count > 1 || hosts.first == "*" ? String(localized: "several sites", comment: "Cross-site card: the receiver when the call names two or more hosts")
+            : hosts.first ?? String(localized: "another site", comment: "Cross-site card: the receiver when the host is not known")
         let preview = CrossSitePreview.make(tool: tool, args: args)
         let detail = preview.isEmpty ? "\(tool) \(args["name"]?.stringValue ?? "")" : preview
         guard let confirmations else { return nil }

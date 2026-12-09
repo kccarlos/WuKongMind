@@ -91,4 +91,101 @@ final class LinkPolicyTests: XCTestCase {
         XCTAssertEqual(decoded?.appLinkSiteOverrides, ["x.com": true])
         XCTAssertEqual(decoded?.openLinksInApps, false)
     }
+
+    // MARK: - Per-site view (desktop site, text size)
+
+    private func policy(_ overrides: [String: SiteView], isPad: Bool = false) -> SiteViewPolicy {
+        SiteViewPolicy(overrides: overrides, isPad: isPad)
+    }
+
+    func testSiteViewHostWalkExactWwwSubdomainAndNoHost() {
+        let flip = SiteView(flipsContentMode: true)
+        let p = policy(["example.com": flip, "m.example.com": SiteView(textPercent: 150)])
+        XCTAssertEqual(p.view(forHost: "example.com").contentMode, .desktop)
+        XCTAssertEqual(p.view(forHost: "WWW.Example.com").contentMode, .desktop)
+        XCTAssertEqual(p.view(forHost: "a.b.example.com").contentMode, .desktop, "parent covers deep subdomains")
+        // A setting on the subdomain wins over the parent's.
+        XCTAssertEqual(p.view(forHost: "m.example.com").pageZoom, 1.5)
+        XCTAssertEqual(p.view(forHost: "m.example.com").contentMode, .mobile)
+        // Unrelated host, nil, and an empty host get the defaults.
+        for host in ["other.com", nil, ""] as [String?] {
+            XCTAssertEqual(p.view(forHost: host), policy([:]).view(forHost: "x.com"))
+        }
+        XCTAssertEqual(p.view(forHost: "x.com").contentMode, .recommended)
+        XCTAssertEqual(p.view(forHost: "x.com").pageZoom, 1)
+    }
+
+    func testSiteViewIPadFlipsTheDefault() {
+        let flip = ["x.com": SiteView(flipsContentMode: true)]
+        let phone = policy(flip).view(forHost: "x.com")
+        XCTAssertEqual(phone.contentMode, .desktop)
+        XCTAssertEqual(phone.userAgent, LinkPolicy.userAgent(isPad: true))
+        let pad = policy(flip, isPad: true).view(forHost: "x.com")
+        XCTAssertEqual(pad.contentMode, .mobile)
+        XCTAssertEqual(pad.userAgent, LinkPolicy.userAgent(isPad: false))
+        // Text only: the device's own layout and user agent, set explicitly.
+        let text = ["x.com": SiteView(textPercent: 125)]
+        XCTAssertEqual(policy(text).view(forHost: "x.com").contentMode, .mobile)
+        XCTAssertEqual(policy(text, isPad: true).view(forHost: "x.com").contentMode, .desktop)
+        XCTAssertEqual(policy(text).view(forHost: "x.com").pageZoom, 1.25)
+    }
+
+    @MainActor
+    func testSiteViewSettersRemoveTheEntryAtDefaults() {
+        let app = AppModel()
+        let url = URL(string: "https://www.example.com/a")
+        app.setDesktop(true, on: url, isPad: false)
+        app.setTextPercent(150, on: url)
+        XCTAssertEqual(app.settings.siteViewOverrides, ["example.com": SiteView(flipsContentMode: true, textPercent: 150)])
+        XCTAssertEqual(app.siteView(for: url), SiteView(flipsContentMode: true, textPercent: 150))
+        app.setTextPercent(100, on: url)
+        XCTAssertEqual(app.settings.siteViewOverrides.count, 1)
+        app.setDesktop(false, on: url, isPad: false)
+        XCTAssertTrue(app.settings.siteViewOverrides.isEmpty)
+        // iPad: "mobile" is the flipped one.
+        app.setDesktop(false, on: url, isPad: true)
+        XCTAssertEqual(app.settings.siteViewOverrides["example.com"]?.flipsContentMode, true)
+        app.setDesktop(true, on: url, isPad: true)
+        XCTAssertTrue(app.settings.siteViewOverrides.isEmpty)
+    }
+
+    @MainActor
+    func testSiteViewSubdomainEditsStartFromTheInheritedEntry() {
+        let app = AppModel()
+        app.settings.siteViewOverrides["example.com"] = SiteView(flipsContentMode: true)
+        let sub = URL(string: "https://m.example.com")
+        app.setTextPercent(200, on: sub)
+        XCTAssertEqual(app.settings.siteViewOverrides["m.example.com"], SiteView(flipsContentMode: true, textPercent: 200))
+        XCTAssertEqual(app.settings.siteViewOverrides["example.com"], SiteView(flipsContentMode: true))
+        // Going back to the default on the subdomain must not fall back to the parent's flip.
+        app.setTextPercent(100, on: sub)
+        app.setDesktop(false, on: sub, isPad: false)
+        XCTAssertEqual(app.settings.siteViewOverrides["m.example.com"], SiteView())
+        XCTAssertEqual(app.siteView(for: sub), SiteView())
+    }
+
+    @MainActor
+    func testSiteViewTextPercentClampsToNearestPresetAndIgnoresNoHost() {
+        let app = AppModel()
+        let url = URL(string: "https://x.com")
+        for (given, stored) in [(1, 50), (130, 125), (140, 150), (9999, 300), (-5, 50)] {
+            app.setTextPercent(given, on: url)
+            XCTAssertEqual(app.siteView(for: url).textPercent, stored, "\(given)")
+        }
+        for noHost in [nil, URL(string: "about:blank")] {
+            app.setTextPercent(150, on: noHost)
+            app.setDesktop(true, on: noHost, isPad: false)
+            XCTAssertEqual(app.siteView(for: noHost), SiteView())
+        }
+        XCTAssertEqual(app.settings.siteViewOverrides.keys.sorted(), ["x.com"])
+    }
+
+    func testSiteViewOldStateLoadsAndRoundTrips() throws {
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(old.siteViewOverrides, [:])
+        var settings = AppSettings()
+        settings.siteViewOverrides["x.com"] = SiteView(flipsContentMode: true, textPercent: 175)
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded.siteViewOverrides, ["x.com": SiteView(flipsContentMode: true, textPercent: 175)])
+    }
 }

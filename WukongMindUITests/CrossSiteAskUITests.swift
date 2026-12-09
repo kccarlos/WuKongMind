@@ -9,6 +9,8 @@ final class CrossSiteAskUITests: DCUITestCase {
     private let urlSecret = "URLSECRET9137"
     private let headerSecret = "HEADERSECRET4421"
     /// The second host: another server and another name, so it is another site.
+    /// Where the first call goes. A refused port by default: the run reads nothing from the other site, so the grant still applies to the second call.
+    private var firstURL = "http://localhost:1/save"
     private var otherBase: String { "http://localhost:\(other.port)" }
 
     override func setUpWithError() throws {
@@ -17,7 +19,7 @@ final class CrossSiteAskUITests: DCUITestCase {
         other = FixtureWordPressServer()
         try page.start()
         try other.start()
-        page.toolChatHandler = { [otherBase, urlSecret, headerSecret] messages in
+        page.toolChatHandler = { [otherBase, urlSecret, headerSecret, weak self] messages in
             let results = messages.filter { ($0["role"] as? String) == "tool" }
             let calls = results.count
             // A declined send ends the run: the model does not retry it.
@@ -25,10 +27,9 @@ final class CrossSiteAskUITests: DCUITestCase {
             guard calls < 2, !declined else {
                 return ["message": ["role": "assistant", "content": "Both notes were saved."], "done": true, "done_reason": "stop"]
             }
-            // The first send fails (nothing listens on port 1): the run has read nothing from the other site, so the grant still applies to the second.
             let arguments: [String: Any] = [
                 "method": "POST",
-                "url": "\(calls == 0 ? "http://localhost:1/save" : "\(otherBase)/again")?token=\(urlSecret)&note=trip",
+                "url": "\(calls == 0 ? self?.firstURL ?? "" : "\(otherBase)/again")?token=\(urlSecret)&note=trip",
                 "body": "{\"note\": \"Trip budget: 1,200 EUR\"}", "headers": ["Authorization": "Bearer \(headerSecret)"]
             ]
             let call: [String: Any] = ["id": "call_\(calls)", "function": ["name": "http_request", "arguments": arguments]]
@@ -85,7 +86,7 @@ final class CrossSiteAskUITests: DCUITestCase {
         XCTAssertTrue(any(app, "agentCrossSiteOnce").exists)
         XCTAssertTrue(any(app, "agentCrossSiteDeny").exists)
         XCTAssertEqual(any(app, "agentCrossSiteTask").label, "Allow for this task on localhost")
-        XCTAssertTrue(other.requests.isEmpty, "A request went out before the answer.")
+        XCTAssertFalse(any(app, "agentCrossSiteCard").staticTexts.matching(label(contains: "You are on")).firstMatch.exists, "The page's own host is named as the other site.")
         attach(app, named: "Cross-site card, light")
 
         any(app, "agentCrossSiteTask").tap()
@@ -95,11 +96,12 @@ final class CrossSiteAskUITests: DCUITestCase {
     }
 
     func testDontAllowSendsNothing() throws {
+        firstURL = "\(otherBase)/save"
         let app = try openCard()
         any(app, "agentCrossSiteDeny").tap()
         XCTAssertTrue(waitForGone(any(app, "agentCrossSiteCard"), timeout: 10))
         XCTAssertTrue(any(app, "agentAssistantReply").waitForExistence(timeout: 30), "The run did not finish.")
-        XCTAssertTrue(other.requests.isEmpty, "A declined send reached the second host.")
+        XCTAssertTrue(other.requests.isEmpty, "A declined send reached the first URL.")
     }
 
     func testDarkAtAccessibilityTextSizeKeepsEveryButtonUsable() throws {

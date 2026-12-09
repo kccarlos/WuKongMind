@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import UIKit
 import XCTest
 
 /// A local non-Discourse single-page forum fixture served on `127.0.0.1` for M2
@@ -170,6 +171,19 @@ final class FixtureSpaForumServer: @unchecked Sendable {
         if path == "/favicon.ico" {
             let headers = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             return Data(headers.utf8)
+        }
+
+        if path == "/fixture.pdf" {
+            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+            let pdf = renderer.pdfData { context in
+                context.beginPage()
+                "Fixture PDF page".draw(at: CGPoint(x: 72, y: 72), withAttributes: [.font: UIFont.systemFont(ofSize: 24)])
+            }
+            let head = [
+                "HTTP/1.1 200 OK", "Content-Type: application/pdf", "Cache-Control: no-store",
+                "Content-Length: \(pdf.count)", "Connection: close", "", ""
+            ].joined(separator: "\r\n")
+            return Data(head.utf8) + pdf
         }
 
         if path == "/plain" {

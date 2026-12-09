@@ -2,8 +2,8 @@ import Foundation
 
 /// One row of the AI item index in `history.sqlite` (docs/wukongmind/design-history-page.md section 4): a
 /// projection of a summary, a saved answer or a failed work record. The records stay the source of truth.
-struct HistoryItem: Sendable, Equatable {
-    enum Kind: Int, Sendable { case summary = 0, answer = 1, failed = 2 }
+struct HistoryItem: Sendable, Equatable, Codable {
+    enum Kind: Int, Sendable, Codable { case summary = 0, answer = 1, failed = 2 }
 
     let key: String
     let kind: Kind

@@ -1,0 +1,112 @@
+import Foundation
+
+/// One saved page (docs/wukongmind/design-bookmarks.md section 8): its page key (`HistoryPageKey`), a title ("" when
+/// the page had none) and when it was saved.
+struct Bookmark: Sendable, Equatable, Codable, Identifiable {
+    let url: String
+    let title: String
+    let addedAt: Date
+    var id: String { url }
+    var host: String { HistoryHost.of(url) ?? "" }
+
+    /// Only http(s) pages with a host are saved (not `about:blank`, not the app's Home).
+    static func isSavable(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return (scheme == "http" || scheme == "https") && url.host != nil
+    }
+}
+
+enum BookmarkAddResult: Sendable, Equatable {
+    case added
+    case exists
+    /// 2,000 are saved.
+    case full
+    /// Not saved: the write failed, the file could not be read, or the address is not an http(s) page.
+    case failed
+}
+
+/// Saved pages in one JSON file, `bookmarks.json` (design-bookmarks.md section 8). The file is read on first use, never
+/// at launch, and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
+/// `bookmarks.json.corrupt` and the store starts empty; a file that cannot be read is never overwritten, and
+/// `list()` answers nil until a read succeeds.
+actor BookmarkStore {
+    static let capacity = 2_000
+    static let maximumTitleLength = 300
+
+    private let url: URL
+    private var loaded: [Bookmark]?
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    /// Newest first; nil when the file exists but cannot be read (the file is untouched; the next call tries again).
+    func list() -> [Bookmark]? {
+        loadIfNeeded()
+    }
+
+    func add(url pageURL: URL, title: String, at date: Date = Date()) -> BookmarkAddResult {
+        guard Bookmark.isSavable(pageURL), let current = loadIfNeeded() else { return .failed }
+        let key = HistoryPageKey.of(pageURL, links: nil).absoluteString
+        if current.contains(where: { $0.url == key }) { return .exists }
+        guard current.count < Self.capacity else { return .full }
+        let name = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maximumTitleLength))
+        return save([Bookmark(url: key, title: name, addedAt: date)] + current) ? .added : .failed
+    }
+
+    /// True when the page is no longer saved (it was removed, or was never there); false when the file is unreadable
+    /// or the write failed.
+    func remove(url key: String) -> Bool {
+        guard let current = loadIfNeeded() else { return false }
+        guard current.contains(where: { $0.url == key }) else { return true }
+        return save(current.filter { $0.url != key })
+    }
+
+    /// Bookmarks whose title has a word, or whose host or address (without its scheme) starts with `prefix`,
+    /// case-insensitively, newest first.
+    func matches(prefix: String, limit: Int) -> [Bookmark] {
+        let needle = prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty, limit > 0, let current = loadIfNeeded() else { return [] }
+        return Array(current.lazy.filter { bookmark in
+            let address = bookmark.url.lowercased().drop { $0 != ":" }.dropFirst(3)
+            return bookmark.host.hasPrefix(needle) || address.hasPrefix(needle)
+                || bookmark.title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(needle) }
+        }.prefix(limit))
+    }
+
+    // MARK: File
+
+    private func loadIfNeeded() -> [Bookmark]? {
+        if let loaded { return loaded }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            loaded = []
+            return loaded
+        } catch {
+            return nil
+        }
+        if let decoded = try? JSONDecoder().decode([Bookmark].self, from: data) {
+            loaded = decoded
+        } else {
+            let aside = url.appendingPathExtension("corrupt")
+            try? FileManager.default.removeItem(at: aside)
+            try? FileManager.default.moveItem(at: url, to: aside)
+            loaded = []
+        }
+        return loaded
+    }
+
+    /// Writes `next` atomically; memory changes only when the file did.
+    private func save(_ next: [Bookmark]) -> Bool {
+        do {
+            let data = try JSONEncoder().encode(next)
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            loaded = next
+            return true
+        } catch {
+            return false
+        }
+    }
+}
