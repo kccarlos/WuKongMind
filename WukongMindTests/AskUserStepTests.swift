@@ -164,7 +164,8 @@ final class AskUserStepTests: XCTestCase {
             let result = try await handOverAndContinue(registry, gate, "Step \(n)")
             XCTAssertFalse(result.isError)
         }
-        let fourth = try await XCTUnwrap(dispatchRefused(registry, gate, "Step 4"))
+        let refused = try await dispatchRefused(registry, gate, "Step 4")
+        let fourth = try XCTUnwrap(refused)
         XCTAssertTrue(fourth.isError)
         XCTAssertFalse(fourth.handedOver)
         XCTAssertTrue(fourth.modelContent.contains(YourStep.handOverLimitText), fourth.modelContent)
