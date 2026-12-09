@@ -163,6 +163,8 @@ final class DownloadWiringTests: XCTestCase {
     func testOneAgentDownloadPerNavigation() async throws {
         browser.agentDownloadWindow = 2
         _ = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
+        let first = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(first)
         // A second real download right after it (a page flooding the folder) is cancelled without a row.
         browser.load(server.url("/attach.pdf"))
         try await Task.sleep(for: .seconds(1))
