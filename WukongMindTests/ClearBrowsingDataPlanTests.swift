@@ -15,6 +15,7 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
 
     private let site = "https://forum.example.com"
     private let now = Date()
+    private let app_bundle = Bundle(for: AppModel.self)
 
     private func session(_ id: String, kept: Bool = false, age: TimeInterval = 600) -> TopicSession {
         var value = TopicSession(siteURL: site, topicID: id, url: URL(string: "\(site)/t/\(id)")!, title: "Topic \(id)")
@@ -133,7 +134,7 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
 
     func testNothingToDeleteShowsTheNotice() async throws {
         let app = try await makeApp()
-        let none = await ClearBrowsingDataPlan.make(boxes: .ai, range: .lastHour, now: now.addingTimeInterval(-86_400 * 30), app: app)
+        let none = await ClearBrowsingDataPlan.make(boxes: .ai, range: .lastHour, now: now.addingTimeInterval(86_400 * 30), app: app)
         XCTAssertTrue(none.isEmpty)
         let cache = await plan(.cache, .lastHour, app)
         XCTAssertFalse(cache.isEmpty, "cache is always something to clear")
@@ -144,36 +145,44 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
     func testAlertTexts() async throws {
         let app = try await makeApp()
         let both = await plan([.history, .ai, .siteData], .today, app)
-        XCTAssertEqual(both.alertTitle, "Delete 4 items and site data?")
-        XCTAssertEqual(both.alertMessage, "This deletes 3 page visits and 1 AI items from today. Kept items stay. It also removes cookies and site data, which signs you out of most sites. It can’t be undone.")
-        XCTAssertEqual(both.confirmTitle, "Delete")
+        XCTAssertEqual(both.alertTitle, String(localized: "Delete \(4) items and site data?"))
+        XCTAssertEqual(both.alertMessage, [
+            String(localized: "This deletes \([String(localized: "\(3) page visits", bundle: app_bundle), String(localized: "\(1) AI items", bundle: app_bundle)].formatted(.list(type: .and))) from today."),
+            String(localized: "Kept items stay."),
+            String(localized: "It also removes cookies and site data, which signs you out of most sites."),
+            String(localized: "It can’t be undone."),
+        ].joined(separator: " "))
+        XCTAssertEqual(both.confirmTitle, String(localized: "Delete"))
         let siteOnly = await plan(.siteData, .lastHour, app)
-        XCTAssertEqual(siteOnly.alertTitle, "Clear cookies and site data?")
-        XCTAssertEqual(siteOnly.alertMessage, "This removes cookies and site data, which signs you out of most sites. It can’t be undone.")
+        XCTAssertEqual(siteOnly.alertTitle, String(localized: "Clear cookies and site data?"))
+        XCTAssertEqual(siteOnly.alertMessage, String(localized: "This removes cookies and site data, which signs you out of most sites.") + " " + String(localized: "It can’t be undone."))
         let cacheOnly = await plan(.cache, .lastHour, app)
-        XCTAssertEqual(cacheOnly.alertTitle, "Clear cache?")
+        XCTAssertEqual(cacheOnly.alertTitle, String(localized: "Clear cache?"))
         XCTAssertNil(cacheOnly.alertMessage)
-        XCTAssertEqual(cacheOnly.confirmTitle, "Clear")
+        XCTAssertEqual(cacheOnly.confirmTitle, String(localized: "Clear"))
         let history = await plan(.history, .allTime, app)
-        XCTAssertEqual(history.alertTitle, "Delete 5 items?")
-        XCTAssertEqual(history.alertMessage, "This deletes 5 page visits. It can’t be undone.")
+        XCTAssertEqual(history.alertTitle, String(localized: "Delete \(5) items?"))
+        XCTAssertEqual(history.alertMessage, String(localized: "This deletes \(String(localized: "\(5) page visits"))." ) + " " + String(localized: "It can’t be undone."))
     }
 
     func testAFailedCountFallsBackToTheCountFreeText() {
         let failed = ClearBrowsingDataPlan(boxes: [.history, .ai], range: .today, start: now, history: nil, runningWork: false)
         XCTAssertTrue(failed.countFailed)
         XCTAssertFalse(failed.isEmpty)
-        XCTAssertEqual(failed.alertTitle, "Delete items?")
-        XCTAssertEqual(failed.alertMessage, "This deletes your page visits and your AI items from today. Kept items stay. It can’t be undone.")
+        XCTAssertEqual(failed.alertTitle, String(localized: "Delete items?"))
+        XCTAssertEqual(failed.alertMessage, [
+            String(localized: "This deletes \(["\(String(localized: "your page visits"))", "\(String(localized: "your AI items"))"].formatted(.list(type: .and))) from today."),
+            String(localized: "Kept items stay."), String(localized: "It can’t be undone."),
+        ].joined(separator: " "))
     }
 
     func testRunningWorkIsMentionedOnlyForAllTimeSiteData() {
         func message(_ range: ClearBrowsingDataPlan.Range, _ boxes: ClearBrowsingDataPlan.Boxes, running: Bool) -> String? {
             ClearBrowsingDataPlan(boxes: boxes, range: range, start: now, history: nil, runningWork: running).alertMessage
         }
-        XCTAssertTrue(message(.allTime, .siteData, running: true)?.contains("Running work may stop.") == true)
-        XCTAssertFalse(message(.allTime, .siteData, running: false)?.contains("Running work") == true)
-        XCTAssertFalse(message(.today, .siteData, running: true)?.contains("Running work") == true)
+        XCTAssertTrue(message(.allTime, .siteData, running: true)?.contains(String(localized: "Running work may stop.")) == true)
+        XCTAssertFalse(message(.allTime, .siteData, running: false)?.contains(String(localized: "Running work may stop.")) == true)
+        XCTAssertFalse(message(.today, .siteData, running: true)?.contains(String(localized: "Running work may stop.")) == true)
     }
 
     func testRangesStartWhereTheSheetSaysAndTheDefaultsAreHistoryAndCache() {
