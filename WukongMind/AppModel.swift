@@ -438,6 +438,10 @@ final class AppModel: ObservableObject {
     private var tabClosedToastDismissTask: Task<Void, Never>?
     /// The short toast after ⋯ › Report a problem saved a report (`AppModel+Feedback.swift`).
     @Published var feedbackToast: FeedbackToastState?
+    /// Posts a VoiceOver announcement; a test replaces it to count them.
+    var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
+    /// Opens a URL outside the app (Show in Files); a test replaces it.
+    var openExternalURL: (URL, @escaping (Bool) -> Void) -> Void = { UIApplication.shared.open($0, completionHandler: $1) }
     var feedbackToastDismissTask: Task<Void, Never>?
     /// Set to open the audit log (optionally at one task and step) from the panel.
     @Published var auditLogRequest: AuditLogRequest?
@@ -700,6 +704,9 @@ final class AppModel: ObservableObject {
         }
         tabBrowser.topicFactsLookup = { [weak appBox] topic in
             appBox?.value?.topicOverviews[topic.topicKey]?.facts
+        }
+        tabBrowser.onDownloadEvent = { [weak appBox] event in
+            appBox?.value?.showDownloadToast(event)
         }
         tabBrowser.onUserScriptNavigation = { [weak appBox] url in
             appBox?.value?.openScriptImportFromBrowser(url)
@@ -1557,10 +1564,12 @@ final class AppModel: ObservableObject {
 
     /// Shows `toast` in the one toast slot (the newest wins, so a pending Undo it replaces is lost), announces it, and
     /// ends it after 5 seconds (8 with VoiceOver).
-    private func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
+    func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
         tabClosedToastDismissTask?.cancel()
+        feedbackToastDismissTask?.cancel()
+        feedbackToast = nil
         tabClosedToast = toast
-        UIAccessibility.post(notification: .announcement, argument: toast.message)
+        announce(toast.message)
 
         let toastID = toast.id
         let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration == .seconds(5)
@@ -1633,7 +1642,7 @@ final class AppModel: ObservableObject {
         return restored
     }
 
-    private func dismissTabClosedToast() {
+    func dismissTabClosedToast() {
         tabClosedToastDismissTask?.cancel()
         tabClosedToastDismissTask = nil
         tabClosedToast = nil

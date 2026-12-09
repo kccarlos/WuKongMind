@@ -340,7 +340,7 @@ private struct ContentWorkspaceStage: View {
                 } else {
                     max(8, safeBottom - 4) + 64
                 }
-                TabClosedUndoToast(message: toast.message, action: toast.action)
+                TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol)
                 .frame(maxWidth: isSplit ? 460 : .infinity)
                 .padding(.horizontal, 16)
                 .padding(.bottom, bottomOffset)

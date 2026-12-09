@@ -47,6 +47,8 @@ enum RootPresentation: Identifiable, Equatable {
     case shareHowTo
     /// M4 userscript import & update review sheet (`ScriptImportViews.swift`).
     case scriptImport
+    /// A finished download: Quick Look, the share sheet, or the Files picker at its folder (`DownloadPresentation`).
+    case download(DownloadPresentation)
     /// Before the first request that sends web page content to a third-party AI provider (`AIDataConsent.swift`).
     case aiConsent(AIProvider)
     /// Before the first live voice session sending microphone audio to Google (`AIDataConsent.swift`).
@@ -75,6 +77,7 @@ enum RootPresentation: Identifiable, Equatable {
         case .addForum: "addForum"
         case .shareHowTo: "shareHowTo"
         case .scriptImport: "scriptImport"
+        case .download(let presentation): "download-\(presentation)"
         case .aiConsent(let provider): "aiConsent-\(provider.rawValue)"
         case .voiceConsent(let provider): "voiceConsent-\(provider.rawValue)"
         case .termsGate: "termsGate"
@@ -594,6 +597,8 @@ struct RouterHost: ViewModifier {
             AddForumSheet(app: app, onAdded: onForumAdded)
         case .scriptImport:
             ScriptImportSheet(app: app)
+        case .download(let presentation):
+            DownloadPresentationView(presentation: presentation) { router.item = nil }
         case .aiConsent(let provider):
             AIDataConsentPage(
                 provider: provider,

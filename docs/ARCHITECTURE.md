@@ -673,6 +673,10 @@ when it is older than 7 days. Delete All Digests and removing a forum's
 cards delete episodes too, and a deleted episode stops playing. If iOS
 purges the cache, a chapter whose file is missing is spoken again.
 
+### Downloads
+
+A main-frame response WebKit cannot show, or one sent with `Content-Disposition: attachment`, or a link with the `download` attribute, becomes a `WKDownload` (`DownloadPolicy`, `BrowserDownloads.swift`). `ForumBrowserModel` is its delegate: the file goes to `Documents/Downloads` with a unique name (`DownloadFileName`), the row to `downloads.json` (`DownloadStore`, written when a download ends), and the Agent's wait ends with a message instead of a timeout. The Agent workspace never reads, lists or counts `Downloads/`. The model reports three moments (`DownloadEvent`: started, finished, failed) and progress (at most 4 a second, `DownloadProgressThrottle`); `AppModel.showDownloadToast` puts them in the one toast slot shared with the tab-closed and feedback toasts (newest wins). **Open** (`DownloadOpen`) shows Quick Look for what it can preview and the share sheet for the rest, always for `.ipa`, `.mobileconfig`, scripts and HTML; **Show in Files** opens `shareddocuments://` at the folder and falls back to the Files picker. Design: [design-downloads.md](wukongmind/design-downloads.md).
+
 ### Share extension and incoming links
 
 | File | Role |

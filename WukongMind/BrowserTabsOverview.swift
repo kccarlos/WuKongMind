@@ -15,6 +15,8 @@ struct TabClosedToastState: Identifiable, Equatable {
     let message: String
     var hadConversation = false
     var action: Action?
+    /// A leading SF Symbol (a download's arrow, check or warning); none for the other toasts.
+    var symbol: String?
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
@@ -489,7 +491,7 @@ struct TabOverviewView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = app.tabClosedToast {
-                TabClosedUndoToast(message: toast.message, action: toast.action)
+                TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol)
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
@@ -509,7 +511,7 @@ struct TabOverviewView: View {
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
                 if let toast = app.tabClosedToast {
-                    TabClosedUndoToast(message: toast.message, action: toast.action)
+                    TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol)
                     .padding(.horizontal, 16)
                     .transition(DCMotion.slide(.bottom, reduceMotion: reduceMotion))
                 } else if !tabs.canOpenTab {
@@ -1242,11 +1244,17 @@ private struct TabMiniWebPlaceholder: View {
 struct TabClosedUndoToast: View {
     let message: String
     let action: TabClosedToastState.Action?
+    var symbol: String?
 
     static let undoGold = Color(light: 0xE8BD55, dark: 0x8A6200)
 
     var body: some View {
         HStack(spacing: 10) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .foregroundStyle(DCTheme.ground)
+                    .accessibilityHidden(true)
+            }
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(DCTheme.ground)
