@@ -259,6 +259,18 @@ actor HistoryStore: HistorySuggesting {
         }
     }
 
+    /// One AI item's row (its archive file is the caller's).
+    func delete(itemKey: String) {
+        guard let db = connection() else { return }
+        do {
+            let delete = try Statement(db, "DELETE FROM item WHERE key = ?")
+            delete.bind(1, itemKey)
+            _ = try delete.step()
+        } catch {
+            handle(error)
+        }
+    }
+
     /// Every page, visit and AI item, then `VACUUM` and a truncating checkpoint so the file keeps no deleted text.
     func deleteAll() {
         guard let db = connection() else { return }

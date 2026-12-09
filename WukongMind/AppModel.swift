@@ -1580,13 +1580,33 @@ final class AppModel: ObservableObject {
     /// Saves the page (the page menu's Add Bookmark) and shows what happened (design-bookmarks.md section 4.3).
     /// `title` is the page's title; empty when it has none.
     func addBookmark(url: URL, title: String, toastDuration: Duration = .seconds(5)) async {
-        let message: String = switch await bookmarkStore().add(url: url, title: title) {
+        let result = await bookmarkStore().add(url: url, title: title)
+        let message: String = switch result {
         case .added: String(localized: "Bookmark added.", comment: "Toast after Add Bookmark saved the page")
         case .exists: String(localized: "Already in Bookmarks.", comment: "Toast after Add Bookmark on a page that is already saved")
         case .full: String(localized: "Bookmarks are full. Delete one to add another.", comment: "Toast after Add Bookmark when 2,000 pages are saved")
         case .failed: String(localized: "Couldn't save the bookmark.", comment: "Toast after Add Bookmark when the page could not be saved")
         }
-        presentToast(TabClosedToastState(message: message), duration: toastDuration)
+        let view = result == .added ? TabClosedToastState.Action(
+            title: String(localized: "View", comment: "Toast action after Add Bookmark: open the Bookmarks list"),
+            run: { [weak self] in
+                self?.dismissTabClosedToast()
+                self?.openBookmarks()
+            }
+        ) : nil
+        presentToast(TabClosedToastState(message: message, action: view), duration: toastDuration)
+    }
+
+    /// The Bookmarks sheet (the page menu's Bookmarks, the toast's View).
+    func openBookmarks() {
+        browser.setEditingAddress(false)
+        router.item = .bookmarks
+    }
+
+    /// A tapped bookmark: closes the sheet and loads the page in the current tab.
+    func openBookmark(_ bookmark: Bookmark) {
+        router.item = nil
+        if let url = URL(string: bookmark.url) { browser.load(url) }
     }
 
     /// Restores the newest closed tab (the toast's Undo).
@@ -2464,14 +2484,14 @@ final class AppModel: ObservableObject {
 
     // MARK: Saved answers
 
-    /// The newest records kept in `agentRuns`, Research and Agent together.
+    /// The newest records kept in `agentRuns`, Research and Agent together. Kept answers are exempt and do not count.
     static let agentRunLimit = 50
 
     /// Puts a new record first and applies the shared cap and its sync prune.
     private func insertAgentRun(_ run: AgentRun) {
         agentRuns.insert(run, at: 0)
         // The oldest finished runs go to the archive first; one whose file cannot be written stays until the next cap.
-        let evicted = Array(agentRuns.dropFirst(Self.agentRunLimit))
+        let evicted = Array(agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit))
         let archived = Set(archive(evicted.compactMap(HistoryArchive.Entry.init)).map(\.item.ref))
         let dropped = evicted.filter { !$0.isFinished || archived.contains($0.id.uuidString) }
         agentRuns.removeAll { run in dropped.contains { $0.id == run.id } }
@@ -2561,6 +2581,34 @@ final class AppModel: ObservableObject {
     /// Agent record from an ordinary page must not become a forum.
     func isForumRecord(_ run: AgentRun) -> Bool {
         run.loop == .research || forum(for: run.siteURL) != nil || adapter(for: run.siteURL) != nil
+    }
+
+    func setKept(_ kept: Bool, runID: UUID) {
+        guard let index = agentRuns.firstIndex(where: { $0.id == runID }) else { return }
+        agentRuns[index].kept = kept
+        // The sync time of the change: a Keep made after another device's delete must win (a summary's Keep does too).
+        agentRuns[index].updatedAt = Date()
+        save()
+    }
+
+    /// What the read-only reader shows for an item the caps moved out of memory (nil: the file is gone or unreadable).
+    func archivedEntry(key: String) -> HistoryArchive.Entry? { historyArchive.read(key: key) }
+
+    /// Keep on an archived answer: it comes back live and Kept, so no cap takes it again. The next index diff finds
+    /// the live record, deletes the file and clears the archived flag (HistoryStore.apply).
+    func keepArchived(_ entry: HistoryArchive.Entry) {
+        guard entry.item.kind == .answer, !agentRuns.contains(where: { $0.id.uuidString == entry.item.ref }) else { return }
+        var run = AgentRun(archived: entry)
+        run.kept = true
+        run.completedAt = run.completedAt ?? run.updatedAt   // the History date stays where it was
+        run.updatedAt = Date()
+        agentRuns.insert(run, at: agentRuns.firstIndex { $0.createdAt < run.createdAt } ?? agentRuns.endIndex)
+        save()
+    }
+
+    func deleteArchived(key: String) {
+        historyArchive.delete(key: key)
+        enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
 
     func deleteAgentRun(id: UUID) {
