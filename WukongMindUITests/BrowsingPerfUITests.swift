@@ -195,9 +195,9 @@ final class BrowsingPerfUITests: DCUITestCase {
         attachText(json, named: "browsing-perf.json")
     }
 
-    /// History open (design-history-page.md section 9): the time the list itself adds, from its task starting to the first
-    /// frame after the first 50 rows are published, at 100,000 page visits. The gate is under 100 ms; the iPhone number
-    /// comes from device-check.sh.
+    /// History open (design-history-page.md section 9) at 100,000 page visits: what the list adds, from its task starting
+    /// to the first frame after the first 50 rows are published, must stay under 100 ms. The touch-down total (it includes
+    /// the sheet presenting) is printed; the iPhone number for the whole span comes from device-check.sh.
     func testHistoryOpenFirstRows100k() throws {
         try skipUnlessPhone("History open perf targets the iPhone.")
         let historyFile = FileManager.default.temporaryDirectory.appendingPathComponent("perf-history-open-\(UUID().uuidString).sqlite")
@@ -211,8 +211,11 @@ final class BrowsingPerfUITests: DCUITestCase {
             let n = timeline(app).n
             history.tap()
             let window = requireWindow(app, after: n, has: "f:history.rows")
-            // From the History task starting (the sheet is up) to the first frame with the first 50 rows: what the list adds.
-            samples.append(ms(window, "f:history.rows") - ms(window, "f:history.start"))
+            // From the list's task starting (the mark's own time) to the first frame with the first 50 rows: what the
+            // list adds to the sheet's presentation, which the touch-down total below includes.
+            samples.append(ms(window, "f:history.rows") - ms(window, "m:history.start"))
+            print("HISTORY-OPEN-M | \(window.filter { $0.key.hasPrefix("m:history") })")
+            print("HISTORY-OPEN-TOUCH | touchToFirstRowsMs=\(ms(window, "f:history.rows")) listStartMs=\(ms(window, "m:history.start"))")
             app.terminate()
         }
         let median = samples.sorted()[samples.count / 2]
