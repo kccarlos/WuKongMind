@@ -109,6 +109,24 @@ enum CrossSiteJudge {
         return leavesPageSite && site == siteRuleKey(context.pageURL) ? "" : site
     }
 
+    /// The hosts that would receive the call's data, in order and without repeats: the call's URL, every host a `run_js`
+    /// snippet names, and a script's off-site targets. The page's own site is not a receiver of a script (design-cross-site-ask.md,
+    /// "Who receives what"). Empty when the call names none; a wildcard script target is reported as `*`.
+    static func receivers(tool: String, args: [String: JSONValue], targets: [String], pageURL: String) -> [String] {
+        var hosts: [String] = []
+        if let url = args["url"]?.stringValue, let host = URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.host { hosts.append(host) }
+        let pageSite = siteRuleKey(pageURL)
+        func offSite(_ host: String) -> Bool { host == everySite || siteRuleKey(host) != pageSite }
+        if tool == "run_js", let code = args["code"]?.stringValue {
+            hosts += allMatches(#"(?:https?|wss?)://([^/\s'"`?#:\\]+)"#, in: code, group: 1, orWhole: false).filter(offSite)
+        }
+        if tool.hasPrefix("script_") {
+            hosts += targets.filter { $0 != args["url"]?.stringValue }.filter(offSite)
+        }
+        var seen = Set<String>()
+        return hosts.map { $0.lowercased() }.filter { seen.insert($0).inserted }
+    }
+
     /// True when the call may travel over plain http (a target is http or ws, or a query names one). A grant made over
     /// https never covers such a call; one made over http also covers https.
     static func grantIsPlaintext(args: [String: JSONValue], targets: [String]) -> Bool {
