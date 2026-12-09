@@ -18,7 +18,10 @@ final class DownloadsUITests: DCUITestCase {
     private func openDownloads(_ app: XCUIApplication, snapshot: String? = nil) {
         openForumMenu(in: app)
         let row = app.buttons["Downloads"]
-        if !row.waitForExistence(timeout: 10) { app.swipeUp() }
+        if !row.waitForExistence(timeout: 10) {
+            app.swipeUp()
+            if !row.waitForExistence(timeout: 5) { openForumMenu(in: app) }  // the menu sometimes needs a second tap
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 15), "The page menu has no Downloads row.")
         if let snapshot { snap(app, snapshot) }
         row.tap()
