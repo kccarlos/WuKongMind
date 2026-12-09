@@ -557,6 +557,53 @@
     "%lld" : {
       "shouldTranslate" : false
     },
+    "%lld bookmarks" : {
+      "comment" : "Bookmarks sheet header: how many are saved",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bookmark"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bookmarks"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 个书签"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 個書籤"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld errors" : {
       "comment" : "Agent steps header: tool error count\nPlural error count in context chip",
       "localizations" : {
@@ -4600,6 +4647,23 @@
         }
       }
     },
+    "Bookmarks" : {
+      "comment" : "Page menu: open the list of saved pages\nSheet title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書籤"
+          }
+        }
+      }
+    },
     "Bookmarks are full. Delete one to add another." : {
       "comment" : "Toast after Add Bookmark when 2,000 pages are saved",
       "localizations" : {
@@ -4899,6 +4963,57 @@
         }
       }
     },
+    "Couldn't delete all bookmarks." : {
+      "comment" : "Footer under Delete All Bookmarks when the write failed",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法删除全部书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法刪除全部書籤。"
+          }
+        }
+      }
+    },
+    "Couldn't delete the bookmark." : {
+      "comment" : "Inline, under the row that stayed after a failed delete",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法删除书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法刪除書籤。"
+          }
+        }
+      }
+    },
+    "Couldn't open your bookmarks." : {
+      "comment" : "Bookmarks sheet: the file could not be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开你的书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開啟你的書籤。"
+          }
+        }
+      }
+    },
     "Clear list" : {
       "comment" : "Downloads sheet button that removes finished rows from the list but keeps the files",
       "localizations" : {
@@ -5103,6 +5218,38 @@
         }
       }
     },
+    "Request Desktop Site" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求桌面版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求桌面版網站"
+          }
+        }
+      }
+    },
+    "Request Mobile Site" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求移动版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求行動版網站"
+          }
+        }
+      }
+    },
     "No downloads yet" : {
       "comment" : "Downloads sheet empty state title",
       "localizations" : {
@@ -5167,6 +5314,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "儲存為 PDF"
+          }
+        }
+      }
+    },
+    "Text Size" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字大小"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字大小"
           }
         }
       }
@@ -5524,6 +5687,104 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聊天紀錄：\n%@"
+          }
+        }
+      }
+    },
+    "Delete all %lld bookmarks?" : {
+      "comment" : "Delete All Bookmarks confirmation title",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld bookmark?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete all %lld bookmarks?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要删除全部 %lld 个书签吗？"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要刪除全部 %lld 個書籤嗎？"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Delete All Bookmarks" : {
+      "comment" : "List-end button and confirmation button that delete every bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除所有书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除所有書籤"
+          }
+        }
+      }
+    },
+    "No bookmarks yet" : {
+      "comment" : "Bookmarks sheet: empty title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚無書籤"
+          }
+        }
+      }
+    },
+    "Open a page, then choose Add Bookmark in the page menu." : {
+      "comment" : "Bookmarks sheet: empty hint",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开一个页面，然后在页面菜单中选择“添加书签”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟一個頁面，然後在頁面選單中選擇「加入書籤」。"
           }
         }
       }
@@ -13801,6 +14062,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由 NVIDIA 代管的開放模型。"
+          }
+        }
+      }
+    },
+    "Open page" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开页面"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟頁面"
           }
         }
       }
@@ -22213,6 +22490,23 @@
         }
       }
     },
+    "This can't be undone." : {
+      "comment" : "Delete All Bookmarks confirmation message",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作無法復原。"
+          }
+        }
+      }
+    },
     "This exclude rule can’t be used, so the script isn’t excluded there." : {
       "comment" : "Explanation in Not supported here when an @exclude rule cannot be applied",
       "localizations" : {
@@ -24412,6 +24706,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "速度極快的開放模型。"
+          }
+        }
+      }
+    },
+    "View" : {
+      "comment" : "Toast action after Add Bookmark: open the Bookmarks list",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢視"
           }
         }
       }
