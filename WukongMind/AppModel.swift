@@ -314,6 +314,8 @@ final class AppModel: ObservableObject {
     /// Page-visit history (HistoryStore.swift); started with the first visit, so launch does nothing for it.
     private var historyRecorder: HistoryRecorder?
     private var historyStoreInstance: HistoryStore?
+    /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
+    private var historyIndexTail: Task<Void, Never>?
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -2687,6 +2689,22 @@ final class AppModel: ObservableObject {
         return created
     }
 
+    /// Queues `work` on the history store behind earlier index writes, off the main actor.
+    private func enqueueHistoryIndex(_ work: @escaping @Sendable (HistoryStore) async -> Void) {
+        guard !Self.loadsOnlySamplePage else { return }
+        let store = historyStore()
+        let previous = historyIndexTail
+        historyIndexTail = Task.detached(priority: .utility) {
+            await previous?.value
+            await work(store)
+        }
+    }
+
+    /// Waits for the index writes queued so far (tests).
+    func flushHistoryIndex() async {
+        await historyIndexTail?.value
+    }
+
     /// For the address bar's suggestions; nil when nothing is recorded (sample-page mode).
     fileprivate func historySuggestions() -> (any HistorySuggesting)? {
         Self.loadsOnlySamplePage ? nil : historyStore()
@@ -3598,13 +3616,17 @@ final class AppModel: ObservableObject {
             streams.remove(recordID)
             progress.remove(recordID)
         }
-        activities = Array(
-            activities
-                .sorted { $0.createdAt > $1.createdAt }
-                .prefix(100)
-        )
+        capActivities()
         pruneSessions()
         save()
+    }
+
+    /// Keeps the newest 100 work records. A failed record that leaves keeps its row in the AI item index, archived.
+    func capActivities() {
+        let newestFirst = activities.sorted { $0.createdAt > $1.createdAt }
+        let evicted = newestFirst.dropFirst(100).compactMap(HistoryIndex.item)
+        if !evicted.isEmpty { enqueueHistoryIndex { await $0.archive(evicted) } }
+        activities = Array(newestFirst.prefix(100))
     }
 
     private func runPull(recordID: UUID, record: WorkRecord, context: RunSettings) async throws {
@@ -3973,6 +3995,11 @@ final class AppModel: ObservableObject {
             forums: forums,
             browserTabs: tabsState
         )
+        // The AI item index follows the records (design-history-page.md section 4): the arrays are copies of
+        // references here, the rows are built and compared off the main actor.
+        enqueueHistoryIndex { [sessions = snapshot.sessions, runs = agentRuns, records = activities] store in
+            await store.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
+        }
         // Encoded and written off the main actor; rapid saves coalesce.
         store.scheduleSave(snapshot) { [weak self] error in
             self?.presentError(String(localized: "Unable to save app data: \(error.localizedDescription)", comment: "Error; the placeholder is the system's reason"))
