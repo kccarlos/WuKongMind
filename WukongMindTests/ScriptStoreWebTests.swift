@@ -1250,6 +1250,8 @@ final class ScriptStoreWebTests: XCTestCase {
             app.settings.setConfiguration(anthropicConfig, for: .anthropic)
             app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"), for: .browserAgent)
             app.settings.agentSaveScriptsWithoutAsking = true
+            let cards = AllowingCards { app.tabs.tabs.map(\.confirmations) }
+            defer { cards.stop() }
 
             let fakeClient = RecordedAppModelScriptClient()
             app.browserAgent.configureDebugModelClient(fakeClient)
