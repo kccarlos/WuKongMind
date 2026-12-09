@@ -216,13 +216,11 @@ final class HistoryClearAppTests: XCTestCase {
         let counted = await app.historyClearPlan(from: .distantPast, to: Date())
         let plan = try XCTUnwrap(counted)
         XCTAssertEqual(plan.itemKeys.count, 2)
-        var running = WorkRecord(type: .summary, siteURL: site, topicID: "late", title: "Late", url: URL(string: "\(site)/t/late")!, provider: .openAI, model: "m")
-        running.status = .running
-        app.activities.append(running)
+        app.setKept(true, topicKey: session("late").topicKey)
         await app.clearHistory(plan)
         XCTAssertEqual(Set(app.sessions.keys), [session("late").topicKey])
         let rest = await app.historyClearPlan(from: .distantPast, to: Date())
-        XCTAssertEqual(rest?.itemKeys, [], "the late-followed topic is protected, the other was deleted")
+        XCTAssertEqual(rest?.itemKeys, [], "the topic kept after counting is left alone, the other was deleted")
     }
 
     func testClearAllRemovesExactlyTheCountedRecordsAndLeavesKeptFollowingAndRunningAlone() async throws {
