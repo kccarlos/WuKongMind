@@ -1064,9 +1064,11 @@ private struct LinkSettingsSections: View {
         if !siteRows.isEmpty {
             Section {
                 ForEach(siteRows, id: \.host) { row in
-                    LabeledContent(row.host) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.host)
                         Text(row.summary)
-                            .multilineTextAlignment(.trailing)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("appLinkSite-\(row.host)")
@@ -1077,11 +1079,11 @@ private struct LinkSettingsSections: View {
                         Button("Reset") {
                             app.settings.resetSiteSettings(forHost: row.host)
                         }
-                        .tint(DCTheme.cinnabar)
+                        .tint(Color(light: 0xB3321F, dark: 0xB3321F)) // white label: the light cinnabar passes in both appearances
                     }
                 }
             } header: {
-                Text("Sites with their own setting")
+                Text("Sites with their own setting").textCase(.uppercase)
             } footer: {
                 Text("Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site.")
             }

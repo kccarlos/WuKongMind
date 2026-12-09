@@ -19,6 +19,8 @@ final class SiteSettingsListUITests: DCUITestCase {
         let sizeOnly = app.descendants(matching: .any)["appLinkSite-forum.example.com"]
         XCTAssertTrue(sizeOnly.exists)
         XCTAssertTrue(sizeOnly.label.contains("Text 150%") && !sizeOnly.label.contains("Opens apps"), sizeOnly.label)
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts["Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site."].exists, "No footer.")
         both.swipeLeft()
         XCTAssertTrue(app.buttons["Reset"].waitForExistence(timeout: 5), "No Reset swipe action.")
         capture("sv4-sites-\(style.lowercased())-swiped")

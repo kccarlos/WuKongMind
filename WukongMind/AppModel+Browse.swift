@@ -150,7 +150,7 @@ extension AppModel {
     /// Screenshot / QA states:
     /// - `-dc-seed-forums`   pins three forums and adds two recents (icons fetched
     ///                       live unless `-dc-no-forum-icons`)
-    /// - `-dc-seed-site-settings` (with `-dc-sample`) four sites with their own setting, for Settings › Sites
+    /// - `-dc-seed-site-settings` (with `-dc-sample`) three sites with their own setting, for Settings › Sites
     /// - `-dc-no-forum-icons` letter monograms instead of forum icons (ForumIconPolicy)
     /// - `-dc-forums-home`   starts on Home even when a forum was restored
     /// - `-dc-launch <destination>` applies the launch rule (automatic | home |
