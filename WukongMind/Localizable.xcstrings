@@ -4763,6 +4763,23 @@
         }
       }
     },
+    "Clear Recently Closed" : {
+      "comment" : "Recently Closed menu action that forgets every closed tab",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除最近关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除最近關閉"
+          }
+        }
+      }
+    },
     "CSS" : {
       "comment" : "Code language label for CSS\nScript card badge when a script contains CSS",
       "shouldTranslate" : false
@@ -5082,6 +5099,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聊天紀錄：\n%@"
+          }
+        }
+      }
+    },
+    "Recently Closed" : {
+      "comment" : "Tabs menu submenu and tab overview button for reopening recently closed tabs",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近關閉"
+          }
+        }
+      }
+    },
+    "Reopened %@." : {
+      "comment" : "VoiceOver announcement after a closed tab was reopened from Recently Closed; the argument is the tab title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新打开“%@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新開啟「%@」。"
           }
         }
       }
@@ -24373,6 +24424,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "維基百科"
+          }
+        }
+      }
+    },
+    "With conversation" : {
+      "comment" : "Recently Closed row subtitle segment: the closed tab had an Agent conversation",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "含对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "含對話"
           }
         }
       }

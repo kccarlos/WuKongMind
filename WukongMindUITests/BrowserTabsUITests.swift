@@ -542,6 +542,131 @@ final class BrowserTabsUITests: DCUITestCase {
         }
     }
 
+    // MARK: - RC2: Recently Closed menu and overview button
+
+    /// Opens the fixture's guide, Companion (via the link) and Tariff (via window.open) tabs: t1, t2, t3.
+    private func launchWithThreeFixtureTabs(
+        server: LocalTabsUIFixture,
+        extra: [String] = []
+    ) throws -> XCUIApplication {
+        let orientation: UIDeviceOrientation = isPhone ? .portrait : .landscapeLeft
+        let app = launch(
+            ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-dc-open", server.guideURL,
+             "-dc-browser-agent-demo", "empty"] + extra,
+            orientation: orientation
+        )
+        XCTAssertTrue(waitOrDump(app.webViews.staticTexts["Harbor Ferry Field Guide"].firstMatch, timeout: 15, in: app))
+        dismissDemoDrawerIfNeeded(in: app)
+        let blankLink = app.webViews.links["Open Companion Schedule in New Tab"].firstMatch
+        XCTAssertTrue(waitForHittable(blankLink, timeout: 10))
+        blankLink.tap()
+        XCTAssertTrue(waitOrDump(app.webViews.staticTexts["Companion Ferry Schedule"].firstMatch, timeout: 15, in: app))
+        let popupButton = app.webViews.descendants(matching: .any)
+            .matching(label(contains: "Open Tariff Reference Window")).firstMatch
+        XCTAssertTrue(waitOrDump(popupButton, timeout: 10, in: app))
+        popupButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitOrDump(app.webViews.staticTexts["Summer Tariff Reference"].firstMatch, timeout: 15, in: app))
+        if usesDrawerLayout(app) { closeDrawer(in: app) }
+        return app
+    }
+
+    func testRecentlyClosedMenuListsNewestFirstAndReopensAtTheOldPosition() throws {
+        let server = LocalTabsUIFixture()
+        try server.start()
+        defer { server.stop() }
+        let app = try launchWithThreeFixtureTabs(server: server)
+        let deviceTag = isPhone ? "iphone" : "ipad"
+
+        tapTabsButton(in: app)
+        let overview = any(app, "tabOverview")
+        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app))
+        XCTAssertFalse(any(app, "tabOverviewRecentlyClosed").exists, "No button before the first close (frame 1).")
+        capture("rc2-\(deviceTag)-1-overview-empty")
+
+        let card2 = any(app, "tabOverviewCard-t2")
+        let card3 = any(app, "tabOverviewCard-t3")
+        tapCardClose(on: card3)
+        XCTAssertTrue(waitForGone(card3, timeout: 5))
+        tapCardClose(on: card2)
+        XCTAssertTrue(waitForGone(card2, timeout: 5))
+
+        let button = app.buttons["tabOverviewRecentlyClosed"].firstMatch
+        XCTAssertTrue(waitOrDump(button, timeout: 5, in: app), "The button appears after a close (frame 2).")
+        capture("rc2-\(deviceTag)-2-overview-button")
+        button.tap()
+        let row2 = any(app, "recentlyClosedRow-t2")
+        let row3 = any(app, "recentlyClosedRow-t3")
+        XCTAssertTrue(waitOrDump(row2, timeout: 5, in: app))
+        XCTAssertTrue(row3.exists)
+        XCTAssertLessThan(row2.frame.minY, row3.frame.minY, "Newest closed tab (t2) is at the top.")
+        XCTAssertTrue(any(app, "recentlyClosedClear").exists)
+        capture("rc2-\(deviceTag)-3-overview-menu-light")
+
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        capture("rc2-\(deviceTag)-3-overview-menu-dark")
+        XCUIDevice.shared.appearance = .light
+
+        // Reopen the older tab first (t3, old index 2), then t2 (old index 1): the order is t1, t2, t3 again.
+        row3.tap()
+        let reopened3 = any(app, "tabOverviewCard-t3")
+        XCTAssertTrue(waitOrDump(reopened3, timeout: 5, in: app), "Tapping a row reopens the tab.")
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        XCTAssertTrue(waitOrDump(row2, timeout: 5, in: app))
+        row2.tap()
+        let reopened2 = any(app, "tabOverviewCard-t2")
+        XCTAssertTrue(waitOrDump(reopened2, timeout: 5, in: app))
+        let card1 = any(app, "tabOverviewCard-t1")
+        let xs = [card1, reopened2, reopened3].map { $0.frame }
+        if isPhone {
+            XCTAssertLessThan(xs[0].minX, xs[1].minX)
+            XCTAssertGreaterThan(xs[2].minY, xs[0].maxY - 8, "t3 is on the second row.")
+        } else {
+            XCTAssertTrue(xs[0].minX < xs[1].minX && xs[1].minX < xs[2].minX, "Reopened tabs return to t1, t2, t3 order.")
+        }
+        XCTAssertFalse(app.buttons["tabOverviewRecentlyClosed"].firstMatch.exists, "The list is empty again, so the button is gone.")
+        capture("rc2-\(deviceTag)-4-after-reopen")
+    }
+
+    func testRecentlyClosedRowsAreDisabledAtThirtyTabsAndWrapAtAX5() throws {
+        let ax5 = UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue // AX5
+        let server = LocalTabsUIFixture()
+        try server.start()
+        defer { server.stop() }
+        let orientation: UIDeviceOrientation = isPhone ? .portrait : .landscapeLeft
+        let app = launch(
+            ["-UIPreferredContentSizeCategoryName", ax5, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+             "-dc-open", server.guideURL, "-dc-seed-open-tabs", "30", "-AppleInterfaceStyle", "Light"],
+            orientation: orientation
+        )
+        let deviceTag = isPhone ? "iphone" : "ipad"
+        tapTabsButton(in: app)
+        let overview = any(app, "tabOverview")
+        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app))
+        let card1 = any(app, "tabOverviewCard-t1")
+        XCTAssertTrue(waitOrDump(card1, timeout: 5, in: app))
+        tapCardClose(on: card1)
+        XCTAssertTrue(waitForGone(card1, timeout: 5))
+        _ = app.buttons["tabOverviewNewTab"].firstMatch.waitForExistence(timeout: 5)
+        app.buttons["tabOverviewNewTab"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        tapTabsButton(in: app)
+        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app))
+
+        let button = app.buttons["tabOverviewRecentlyClosed"].firstMatch
+        XCTAssertTrue(waitOrDump(button, timeout: 5, in: app), "At AX5 the overview button is the way to the list.")
+        button.tap()
+        let row = any(app, "recentlyClosedRow-t1")
+        XCTAssertTrue(waitOrDump(row, timeout: 5, in: app))
+        XCTAssertFalse(row.isEnabled, "At 30 tabs the rows are disabled.")
+        XCTAssertTrue(
+            row.label.contains("30 tabs open. Close one to open another") || app.staticTexts["30 tabs open. Close one to open another"].exists,
+            "Disabled rows carry the limit subtitle; got \(row.label)."
+        )
+        capture("rc2-\(deviceTag)-ax5-limit-menu")
+    }
+
     func testCloseRunningTabSavesToHistoryAndUndoRestoresTabAndStoppedConversation() throws {
         let server = LocalTabsUIFixture()
         try server.start()
