@@ -419,7 +419,12 @@ final class AppModel: ObservableObject {
     private var lastPersistedTabsState: SavedBrowserTabsState?
     /// Active 5-second Undo toast after closing a tab (`design-browser-bar-tabs-models.md` §2, T3).
     @Published private(set) var tabClosedToast: TabClosedToastState?
-    private var lastClosedTabSnapshot: ClosedBrowserTabSnapshot?
+    /// The most recently closed tabs, newest first, at most `Self.recentlyClosedLimit`. Memory only:
+    /// never persisted, emptied by `clearRecentlyClosed()` and by every clear-data path.
+    private(set) var recentlyClosed: [ClosedBrowserTabSnapshot] = []
+    static let recentlyClosedLimit = 10
+    /// The entries a person can choose to reopen (a blank Home tab is kept only for the toast's Undo).
+    var reopenableClosedTabs: [ClosedBrowserTabSnapshot] { recentlyClosed.filter(\.isReopenable) }
     private var tabClosedToastDismissTask: Task<Void, Never>?
     /// The short toast after ⋯ › Report a problem saved a report (`AppModel+Feedback.swift`).
     @Published var feedbackToast: FeedbackToastState?
@@ -1502,7 +1507,7 @@ final class AppModel: ObservableObject {
         guard tabs.closeTab(id: id) else { return false }
         let replacementHomeID = wasOnlyTab ? tabs.currentTabID : nil
 
-        lastClosedTabSnapshot = ClosedBrowserTabSnapshot(
+        let entry = ClosedBrowserTabSnapshot(
             savedTab: savedTab,
             index: closingIndex,
             wasCurrent: wasCurrent,
@@ -1512,6 +1517,10 @@ final class AppModel: ObservableObject {
             addedHistoryRunIDs: addedHistoryRunIDs,
             replacementHomeTabID: replacementHomeID
         )
+        recentlyClosed.insert(entry, at: 0)
+        if recentlyClosed.count > Self.recentlyClosedLimit {
+            recentlyClosed.removeLast(recentlyClosed.count - Self.recentlyClosedLimit)
+        }
 
         let toastMessage = hadConversation
             ? String(
@@ -1535,22 +1544,35 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(for: effectiveDuration)
             guard !Task.isCancelled, let self, self.tabClosedToast?.id == toastID else { return }
             self.tabClosedToast = nil
-            self.lastClosedTabSnapshot = nil
         }
         return true
     }
 
-    /// Restores the tab closed by the most recent `closeTabWithUndo`: brings back its order,
-    /// page, snapshot, and conversation, keeping any stopped run stopped without resuming it.
+    /// Restores the newest closed tab (the toast's Undo).
     @discardableResult
     func undoCloseTab() -> BrowserTab? {
-        tabClosedToastDismissTask?.cancel()
-        tabClosedToastDismissTask = nil
-        tabClosedToast = nil
-        guard let record = lastClosedTabSnapshot else { return nil }
-        lastClosedTabSnapshot = nil
+        guard let newest = recentlyClosed.first else {
+            dismissTabClosedToast()
+            return nil
+        }
+        return reopenClosedTab(id: newest.savedTab.id)
+    }
 
+    /// Reopens the closed tab `id`: brings back its order, page, snapshot, and conversation, keeping any
+    /// stopped run stopped without resuming it, and removes the History runs its close archived.
+    /// Returns nil, keeping the entry, when 30 tabs are open; drops an entry whose id a tab now uses
+    /// (tab numbering restarts after a reset), so a reopen never focuses an unrelated tab.
+    @discardableResult
+    func reopenClosedTab(id: String) -> BrowserTab? {
+        guard let entryIndex = recentlyClosed.firstIndex(where: { $0.savedTab.id == id }) else { return nil }
+        dismissTabClosedToast()
+        let record = recentlyClosed[entryIndex]
+        if tabs.tab(id: id) != nil {
+            recentlyClosed.remove(at: entryIndex)
+            return nil
+        }
         guard let restored = tabs.restoreClosedTab(record) else { return nil }
+        recentlyClosed.remove(at: entryIndex)
         persistTabSnapshot(restored)
         if restored.agentSession.hasConversation {
             persistTabConversation(restored)
@@ -1562,6 +1584,24 @@ final class AppModel: ObservableObject {
         }
         saveSettings()
         return restored
+    }
+
+    private func dismissTabClosedToast() {
+        tabClosedToastDismissTask?.cancel()
+        tabClosedToastDismissTask = nil
+        tabClosedToast = nil
+    }
+
+    func clearRecentlyClosed() {
+        recentlyClosed.removeAll()
+    }
+
+    /// Drops the entries of one site: a page on it, or a History run the close archived for it.
+    func clearRecentlyClosed(forSiteURL siteURL: String) {
+        recentlyClosed.removeAll { entry in
+            entry.savedTab.url.map { Self.origin(ofPage: $0.absoluteString) == siteURL || $0.absoluteString.hasPrefix(siteURL) } == true
+                || agentRuns.contains { entry.addedHistoryRunIDs.contains($0.id) && $0.siteURL == siteURL }
+        }
     }
 
     /// Saves any unsaved conversation turns in `tab` to `agentRuns` (History), matching
