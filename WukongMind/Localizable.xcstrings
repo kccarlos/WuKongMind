@@ -26320,6 +26320,91 @@
           }
         }
       }
+    },
+    "Desktop site" : {
+      "comment" : "Settings › Sites row: this site loads its desktop layout",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面版網站"
+          }
+        }
+      }
+    },
+    "Mobile site" : {
+      "comment" : "Settings › Sites row (iPad): this site loads its phone layout",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手機版網站"
+          }
+        }
+      }
+    },
+    "Text %lld%%" : {
+      "comment" : "Settings › Sites row: the site's own text size",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字 %lld%%"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字 %lld%%"
+          }
+        }
+      }
+    },
+    "Reset" : {
+      "comment" : "Settings › Sites swipe action: back to the default for that site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設"
+          }
+        }
+      }
+    },
+    "Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site." : {
+      "comment" : "Settings › Sites footer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在网页的菜单中设置。向左轻扫网站并点“重置”，即可恢复该网站的默认设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在網頁的選單中設定。向左輕掃網站並點「重設」，即可恢復該網站的預設設定。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
