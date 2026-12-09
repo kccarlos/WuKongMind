@@ -1,0 +1,203 @@
+import Foundation
+import SQLite3
+import XCTest
+#if canImport(WukongMind)
+@testable import WukongMind
+#endif
+
+/// The planner Clear and the retention pass share (design-history-page.md sections 6 and 7): the number it
+/// counts is the number it deletes, and Kept, protected and out-of-range items survive.
+final class HistoryClearPlanTests: XCTestCase {
+    private var directory: URL!
+    private var fileURL: URL { directory.appendingPathComponent("history.sqlite") }
+    private var archive: HistoryArchive { HistoryArchive(directory: directory.appendingPathComponent("archive", isDirectory: true)) }
+    private let site = "https://forum.example.com"
+    private let now = 1_000_000.0
+    private let hour = 3_600.0
+    /// The key of the archived summary seeded by `seed()`.
+    private var archivedKey = ""
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HistoryClearPlanTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: directory)
+        try super.tearDownWithError()
+    }
+
+    private func date(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+
+    private func item(_ key: String, _ kind: HistoryItem.Kind, at: Double, kept: Bool = false) -> HistoryItem {
+        HistoryItem(key: key, kind: kind, at: at, host: "forum.example.com", title: key, body: "", ref: key, kept: kept)
+    }
+
+    /// Visits: 5 in the last hour, 3 earlier today, 4 a week old. Items (live unless noted): in the last hour a
+    /// summary, an answer, a failed record, a Kept summary, a watched summary and an archived summary (with its
+    /// file); earlier today an answer; a week old a summary and a Kept answer.
+    private func seed() async throws -> HistoryStore {
+        let store = HistoryStore(url: fileURL, archive: archive)
+        let visits = [now - 60, now - 120, now - 1_800, now - 3_000, now - 3_599,
+                      now - 2 * hour, now - 3 * hour, now - 5 * hour,
+                      now - 7 * 86_400, now - 7 * 86_400 - 60, now - 7 * 86_400 - 120, now - 7 * 86_400 - 180]
+        await store.recordBatch(visits.enumerated().map { HistoryEvent(url: "https://example.com/p\($0.offset % 4)", title: "P", at: date($0.element)) })
+        var archivedSession = TopicSession(siteURL: site, topicID: "9", url: URL(string: "\(site)/t/9")!, title: "Archived")
+        archivedSession.summary = "Old words"
+        let entry = try XCTUnwrap(HistoryArchive.Entry(archivedSession))
+        archivedKey = entry.item.key
+        XCTAssertTrue(archive.write(entry))
+        await store.apply([
+            item("s:a", .summary, at: now - 600), item("a:x", .answer, at: now - 900), item("f:y", .failed, at: now - 1_200),
+            item("s:kept", .summary, at: now - 300, kept: true), item("s:watched", .summary, at: now - 400),
+            item("a:today", .answer, at: now - 4 * hour),
+            item("s:old", .summary, at: now - 7 * 86_400), item("a:keptold", .answer, at: now - 7 * 86_400, kept: true),
+        ])
+        await store.archive([HistoryItem(key: entry.item.key, kind: .summary, at: now - 500, host: entry.item.host, title: "Archived", body: "", ref: entry.item.ref, kept: false)])
+        return store
+    }
+
+    private func count(_ sql: String) throws -> Int {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(fileURL.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { throw NSError(domain: "sqlite", code: 1) }
+        defer { sqlite3_close_v2(db) }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw NSError(domain: "sqlite", code: 2) }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else { throw NSError(domain: "sqlite", code: 3) }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
+    private func keys() throws -> Set<String> {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(fileURL.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { throw NSError(domain: "sqlite", code: 1) }
+        defer { sqlite3_close_v2(db) }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT key FROM item", -1, &statement, nil) == SQLITE_OK else { throw NSError(domain: "sqlite", code: 2) }
+        defer { sqlite3_finalize(statement) }
+        var result = Set<String>()
+        while sqlite3_step(statement) == SQLITE_ROW { result.insert(String(cString: sqlite3_column_text(statement, 0))) }
+        return result
+    }
+
+    func testTheLastHourCountsVisitsAndItemsExceptKeptAndProtectedOnes() async throws {
+        let store = try await seed()
+        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(now - hour), to: date(now), protected: ["s:watched"], store: store))
+        XCTAssertEqual(plan.visits, 5)
+        XCTAssertEqual(plan.itemKeys.sorted(), ["a:x", "f:y", "s:a", archivedKey].sorted())
+        XCTAssertEqual(plan.count, plan.visits + plan.itemKeys.count)
+        XCTAssertFalse(plan.itemKeys.contains("s:kept"))
+        XCTAssertFalse(plan.itemKeys.contains("s:watched"))
+        XCTAssertFalse(plan.itemKeys.contains("a:today"), "earlier today is outside the last hour")
+    }
+
+    func testTheNumberCountedIsTheNumberDeletedForEveryRange() async throws {
+        for (from, to) in [(now - hour, now), (now - 6 * hour, now), (0, now), (0, now - 86_400)] {
+            let store = try await seed()
+            let visitsBefore = try count("SELECT COUNT(*) FROM visit")
+            let itemsBefore = try count("SELECT COUNT(*) FROM item")
+            let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(from), to: date(to), protected: ["s:watched"], store: store))
+            let deleted = await plan.execute(on: store)
+            XCTAssertEqual(deleted, plan.count, "range \(from)...\(to)")
+            XCTAssertEqual(visitsBefore - (try count("SELECT COUNT(*) FROM visit")), plan.visits)
+            XCTAssertEqual(itemsBefore - (try count("SELECT COUNT(*) FROM item")), plan.itemKeys.count)
+            try? FileManager.default.removeItem(at: fileURL)
+            try? FileManager.default.removeItem(at: archive.directory)
+        }
+    }
+
+    func testKeptProtectedAndOutOfRangeItemsSurviveClearAll() async throws {
+        let store = try await seed()
+        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: .distantPast, to: date(now), protected: ["s:watched"], store: store))
+        XCTAssertEqual(plan.visits, 12)
+        _ = await plan.execute(on: store)
+        XCTAssertEqual(try keys(), ["s:kept", "s:watched", "a:keptold"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: archive.fileURL(key: archivedKey).path))
+        XCTAssertEqual(try count("SELECT COUNT(*) FROM visit"), 0)
+    }
+
+    func testAnArchivedItemLosesItsFileAndItsRow() async throws {
+        let store = try await seed()
+        let key = archivedKey
+        let file = archive.fileURL(key: key)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(now - hour), to: date(now), protected: [], store: store))
+        XCTAssertTrue(plan.itemKeys.contains(key))
+        _ = await plan.execute(on: store)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertFalse(try keys().contains(key))
+    }
+
+    func testAnUnreadableStoreGivesNoPlanSoTheAlertCanFallBackToTheCountFreeText() async throws {
+        let store = HistoryStore(url: URL(fileURLWithPath: "/dev/null/history.sqlite"))
+        let plan = await HistoryClearPlan.make(from: .distantPast, to: date(now), protected: [], store: store)
+        XCTAssertNil(plan)
+    }
+
+    func testAnEmptyRangeCountsZero() async throws {
+        let store = try await seed()
+        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(now + 10), to: date(now + 20), protected: [], store: store))
+        XCTAssertEqual(plan.count, 0)
+    }
+
+    private func XCTUnwrapAsync<T>(_ value: @autoclosure () async -> T?, file: StaticString = #filePath, line: UInt = #line) async throws -> T {
+        try XCTUnwrap(await value(), file: file, line: line)
+    }
+}
+
+/// The live half: Clear and the retention pass remove the records in memory, once, and leave Following,
+/// Kept topics and running work alone.
+@MainActor
+final class HistoryClearAppTests: XCTestCase {
+    private let site = "https://forum.example.com"
+
+    private func session(_ id: String, kept: Bool = false) -> TopicSession {
+        var value = TopicSession(siteURL: site, topicID: id, url: URL(string: "\(site)/t/\(id)")!, title: "Topic \(id)")
+        value.summary = "Summary \(id)"
+        value.updatedAt = Date(timeIntervalSince1970: 1_000)
+        value.kept = kept
+        return value
+    }
+
+    private func makeApp(_ snapshot: AppSnapshot) throws -> AppModel {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-clear-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        try store.save(snapshot)
+        return AppModel(
+            store: store,
+            forumService: WordPressFixtureSite(commentCount: 1).service(), sites: SiteRegistry.standard, aiService: StateAIStub(),
+            workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true)
+        )
+    }
+
+    func testClearAllRemovesExactlyTheCountedRecordsAndLeavesKeptFollowingAndRunningAlone() async throws {
+        var run = AgentRun(siteURL: site, goal: "Old answer", provider: .openAI, model: "m")
+        run.answer = "Yes"
+        run.result = .completed
+        run.updatedAt = Date(timeIntervalSince1970: 1_000)
+        var failed = WorkRecord(type: .summary, siteURL: site, topicID: "f", title: "Failed", url: URL(string: "\(site)/t/f")!, provider: .openAI, model: "m")
+        failed.status = .failed
+        failed.completedAt = Date(timeIntervalSince1970: 1_000)
+        var running = WorkRecord(type: .summary, siteURL: site, topicID: "run", title: "Running", url: URL(string: "\(site)/t/run")!, provider: .openAI, model: "m")
+        running.status = .running
+        let watched = WatchedTopic(siteURL: site, topicID: "w", url: URL(string: "\(site)/t/w")!, title: "Watched", knownPostCount: 3)
+        let sessions = [session("old"), session("kept", kept: true), session("w"), session("run")]
+        let app = try makeApp(AppSnapshot(
+            sessions: sessions, activities: [failed, running], agentRuns: [run], watchedTopics: [watched],
+            forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]
+        ))
+        let plan = try XCTUnwrap(await app.historyClearPlan(from: .distantPast, to: Date()))
+        XCTAssertEqual(Set(plan.itemKeys), ["s:" + session("old").topicKey, "a:" + run.id.uuidString, "f:" + failed.id.uuidString])
+        await app.clearHistory(plan)
+        XCTAssertEqual(Set(app.sessions.keys), Set(["kept", "w", "run"].map { session($0).topicKey }))
+        XCTAssertTrue(app.agentRuns.isEmpty)
+        XCTAssertEqual(app.activities.map(\.id), [running.id])
+        XCTAssertEqual(app.watchedTopics, [watched])
+        let again = try XCTUnwrap(await app.historyClearPlan(from: .distantPast, to: Date()))
+        XCTAssertEqual(again.itemKeys, [], "what was counted is gone")
+    }
+}

@@ -2878,6 +2878,10 @@ final class AppModel: ObservableObject {
         manageForums.first { HistoryHost.of($0.siteURL) == host }?.displayName ?? host
     }
 
+    func historyClearPlan(from: Date, to: Date) async -> HistoryClearPlan? { nil }
+
+    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false) async {}
+
     /// Waits for the index writes queued so far (tests).
     func flushHistoryIndex() async {
         await historyIndexTail?.value
