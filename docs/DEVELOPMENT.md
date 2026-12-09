@@ -508,9 +508,8 @@ phone, then takes the lock, and holds it only for device time:
 ## Keyboard shortcuts (iPad, hardware keyboard)
 
 Defined in `WorkspaceCommands` (`WorkspaceLayout.swift`); UI tests send them with `app.typeKey`.
-New Tab ⌘T · Close Tab ⌘W · Open Location ⌘L · Reload ⌘R · Back ⌘[ · Forward ⌘] · Next / Previous Tab ⌃Tab / ⌃⇧Tab ·
+New Tab ⌘T · Close Tab ⌘W · Reopen Closed Tab ⇧⌘T · Open Location ⌘L · Reload ⌘R · Back ⌘[ · Forward ⌘] · Next / Previous Tab ⌃Tab / ⌃⇧Tab ·
 Home ⇧⌘H · Settings ⌘, · History ⇧⌘Y · Show or Hide AI Panel ⌥⌘0 · Next / Previous Result ⌘J / ⌘K.
-Recently Closed has no shortcut yet.
 
 ## DEBUG launch arguments
 

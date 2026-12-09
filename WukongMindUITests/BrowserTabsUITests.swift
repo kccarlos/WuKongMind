@@ -582,6 +582,7 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app))
         XCTAssertFalse(any(app, "tabOverviewRecentlyClosed").exists, "No button before the first close (frame 1).")
         capture("rc2-\(deviceTag)-1-overview-empty")
+        captureDark("rc2-\(deviceTag)-1-overview-empty-dark")
 
         let card2 = any(app, "tabOverviewCard-t2")
         let card3 = any(app, "tabOverviewCard-t3")
@@ -593,6 +594,7 @@ final class BrowserTabsUITests: DCUITestCase {
         let button = app.buttons["tabOverviewRecentlyClosed"].firstMatch
         XCTAssertTrue(waitOrDump(button, timeout: 5, in: app), "The button appears after a close (frame 2).")
         capture("rc2-\(deviceTag)-2-overview-button")
+        captureDark("rc2-\(deviceTag)-2-overview-button-dark")
         button.tap()
         let row2 = any(app, "recentlyClosedRow-t2")
         let row3 = any(app, "recentlyClosedRow-t3")
@@ -628,6 +630,7 @@ final class BrowserTabsUITests: DCUITestCase {
         }
         XCTAssertFalse(app.buttons["tabOverviewRecentlyClosed"].firstMatch.exists, "The list is empty again, so the button is gone.")
         capture("rc2-\(deviceTag)-4-after-reopen")
+        captureDark("rc2-\(deviceTag)-4-after-reopen-dark")
     }
 
     /// Captures the open menu in dark appearance, then restores light.
@@ -667,6 +670,7 @@ final class BrowserTabsUITests: DCUITestCase {
         let submenu = app.buttons["Recently Closed"].firstMatch
         XCTAssertTrue(waitOrDump(submenu, timeout: 5, in: app), "The submenu appears after a close.")
         capture("rc2-\(deviceTag)-6-long-press-submenu")
+        captureDark("rc2-\(deviceTag)-6-long-press-submenu-dark")
         submenu.tap()
         let companion = app.descendants(matching: .any).matching(label(contains: "Companion Ferry Schedule")).firstMatch
         let tariff = app.descendants(matching: .any).matching(label(contains: "Summer Tariff Reference")).firstMatch
@@ -706,7 +710,7 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(row, timeout: 5, in: app))
         XCTAssertFalse(row.isEnabled, "Rows are disabled at 30 tabs.")
         XCTAssertTrue(
-            row.label.contains("30 tabs open. Close one to open another") || app.staticTexts["30 tabs open. Close one to open another"].exists,
+            row.label.contains("30 tabs open. Close one to open another"),
             "Disabled rows carry the limit subtitle; got \(row.label)."
         )
         capture("rc2-\(deviceTag)-8-long-press-limit")
