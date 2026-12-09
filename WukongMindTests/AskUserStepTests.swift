@@ -239,3 +239,24 @@ final class AskUserStepTests: XCTestCase {
 
     #endif
 }
+
+/// Allows every confirmation card as it appears, for replays whose recorded calls the cross-site gate asks about
+/// (a run_js read that is not a plain read, a tab or script on another site). Nobody answers a card in a test.
+@MainActor
+final class AllowingCards {
+    private(set) var tools: [String] = []
+    private var watcher: Task<Void, Never>?
+
+    init(gates: @escaping @MainActor () -> [AgentConfirmationGate]) {
+        watcher = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                for gate in gates() {
+                    if let card = gate.pending.first { self?.tools.append(card.tool); gate.resolve(card.id, allow: true) }
+                }
+                try? await Task.sleep(for: .milliseconds(15))
+            }
+        }
+    }
+
+    func stop() { watcher?.cancel() }
+}
