@@ -51,6 +51,7 @@ final class DownloadToastTests: XCTestCase {
         XCTAssertNotEqual(app.tabClosedToast?.id, started)
         XCTAssertEqual(app.tabClosedToast?.message, "Downloaded report.pdf")
         XCTAssertEqual(app.tabClosedToast?.action?.title, "Open")
+        XCTAssertEqual(app.tabClosedToast?.action?.accessibilityLabel, "Open report.pdf")
         XCTAssertEqual(announcements, ["Downloading report.pdf", "Downloaded report.pdf"], "One announcement per toast")
         app.showDownloadToast(.failed(name: "big.zip"))
         XCTAssertEqual(app.tabClosedToast?.message, "Couldn't download big.zip")
@@ -113,7 +114,7 @@ final class DownloadToastTests: XCTestCase {
     /// attached to the test result.
     func testToastFramesRenderForTheBoards() throws {
         let states: [(String, TabClosedToastState)] = [
-            ("started", TabClosedToastState(message: "Downloading report.pdf", symbol: "arrow.down.circle")),
+            ("started", TabClosedToastState(message: "Downloading report.pdf", symbol: "arrow.down.circle", accentSymbol: true)),
             ("done", TabClosedToastState(message: "Downloaded report.pdf", action: .init(title: "Open", run: {}), symbol: "checkmark.circle")),
             ("failed", TabClosedToastState(message: "Couldn't download report.pdf", symbol: "exclamationmark.triangle"))
         ]
@@ -121,7 +122,7 @@ final class DownloadToastTests: XCTestCase {
         for (device, width) in [("iphone", CGFloat(358)), ("ipad", 460)] {
           for scheme in [ColorScheme.light, .dark] {
             for (name, state) in states {
-                let view = TabClosedUndoToast(message: state.message, action: state.action, symbol: state.symbol)
+                let view = TabClosedUndoToast(message: state.message, action: state.action, symbol: state.symbol, accentSymbol: state.accentSymbol)
                     .frame(width: width)
                     .padding(16)
                     .background(scheme == .dark ? Color.black : Color.white)

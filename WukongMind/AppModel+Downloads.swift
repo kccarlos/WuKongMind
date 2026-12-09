@@ -45,7 +45,8 @@ extension AppModel {
                         localized: "Downloading \(name)",
                         comment: "Toast when a file download starts; the argument is the file name"
                     ),
-                    symbol: "arrow.down.circle"
+                    symbol: "arrow.down.circle",
+                    accentSymbol: true
                 ),
                 duration: .seconds(3)
             )
@@ -57,7 +58,11 @@ extension AppModel {
                 ),
                 action: .init(
                     title: String(localized: "Open", comment: "Button on the toast after a download finished; opens the file"),
-                    run: { [weak self] in self?.openDownload(file) }
+                    run: { [weak self] in self?.openDownload(file) },
+                    accessibilityLabel: String(
+                        localized: "Open \(file.lastPathComponent)",
+                        comment: "VoiceOver label of the toast's Open button after a download; the argument is the file name"
+                    )
                 ),
                 symbol: "checkmark.circle"
             ))

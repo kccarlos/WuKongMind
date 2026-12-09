@@ -176,7 +176,14 @@ final class DownloadWiringTests: XCTestCase {
         _ = await eventually { self.browser.activeDownloads.count == 1 }
         browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(events, [.started(name: "slow.zip")], "Only the start; Cancel and Stopped have no toast")
+        XCTAssertEqual(events, [.started(name: "slow.zip")], "Only the start; Cancel has no toast")
+
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        let stopped = await eventually { await self.records().first?.state == .stopped }
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(events, [.started(name: "slow.zip"), .started(name: "slow.zip")], "Stopped has no toast either")
     }
 
     func testProgressReachesTheListAtMostFourTimesASecond() async throws {
