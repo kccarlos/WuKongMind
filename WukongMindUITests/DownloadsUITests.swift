@@ -35,7 +35,8 @@ final class DownloadsUITests: DCUITestCase {
     /// The large detent: drag the sheet's top edge up.
     private func expandSheet(_ app: XCUIApplication) {
         // From the sheet's title, so the drag moves the sheet and does not scroll the list.
-        app.staticTexts["Downloads"].firstMatch.press(
+        let title = app.staticTexts["Downloads"].firstMatch
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
             forDuration: 0.1, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
         Thread.sleep(forTimeInterval: 1)
     }
