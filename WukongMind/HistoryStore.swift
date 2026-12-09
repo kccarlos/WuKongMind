@@ -371,6 +371,7 @@ actor HistoryStore: HistorySuggesting {
             }
         } catch {
             handle(error)
+            return 0
         }
         return removed
     }

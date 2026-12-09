@@ -2920,11 +2920,13 @@ final class AppModel: ObservableObject {
         activities.removeAll { doomedRecords.contains($0.id) && $0.status.isTerminal }
         if pruning { for (kind, ids) in gone { cloudSync.notePruned(kind: kind, ids: ids) } }
         save()
-        enqueueHistoryIndex { store in
-            _ = await plan.execute(on: store)
-            if compacting { await store.compact() }
-        }
+        // Only the item rows need the index queue's order; the visits go beside it, so opening History during a long
+        // pass does not wait for them.
+        let store = historyStore()
+        enqueueHistoryIndex { await $0.deleteItems(keys: plan.itemKeys) }
+        _ = await plan.deleteVisits(on: store)
         await flushHistoryIndex()
+        if compacting { await store.compact() }
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a

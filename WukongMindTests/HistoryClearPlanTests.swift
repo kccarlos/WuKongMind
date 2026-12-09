@@ -358,7 +358,8 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("history.sqlite")
         try HistorySeedGenerator.build(at: file, seed: 7, pages: pages, items: items)
-        try sqlite(file.path, "DROP INDEX visit_page; PRAGMA user_version = 2")
+        // Seeded items count as archived, so the app's first index catch-up (which has no live records) keeps them.
+        try sqlite(file.path, "DROP INDEX visit_page; PRAGMA user_version = 2; UPDATE item SET archived = 1")
         let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         try store.save(AppSnapshot(forums: []))
         UserDefaults.standard.set(30, forKey: HistoryRetention.defaultsKey)
@@ -391,6 +392,12 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         let start = ContinuousClock.now
         app.runHistoryRetentionIfDue()
         let first = ContinuousClock.now - start
+        // Opening History during the pass: how long until its first rows.
+        let list = app.makeHistoryListModel()
+        let listStart = ContinuousClock.now
+        await list.start()
+        while list.rowCount == 0, ContinuousClock.now - listStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
+        let listWait = ContinuousClock.now - listStart
         let cutoff = Date().addingTimeInterval(-30 * 86_400)
         var longestRecord = Duration.zero, longestLookup = Duration.zero, finished = false
         var recorded = 0
@@ -407,11 +414,12 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         }
         let took = ContinuousClock.now - start
         let stall = meter.stop()
-        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor stall \(stall); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile)")
+        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor stall \(stall); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile); History's first rows after \(listWait)")
         XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
         XCTAssertLessThan(first, .milliseconds(5))
         XCTAssertLessThan(stall, .milliseconds(50))
         XCTAssertLessThan(longestRecord, .milliseconds(500))
         XCTAssertLessThan(longestLookup, .milliseconds(500))
+        XCTAssertLessThan(listWait, .seconds(1))
     }
 }

@@ -24,17 +24,22 @@ struct HistoryClearPlan: Sendable, Equatable {
         HistoryClearPlan(from: from, to: to, visits: visits, itemKeys: itemKeys.filter { !keys.contains($0) })
     }
 
-    /// The store's half: the visits (1,000 per transaction), then the item rows and their archive files.
-    /// Returns how many visits and items went.
+    /// The store's half: the visits (1,000 per transaction, yielding between chunks), then the item rows and their
+    /// archive files. Returns how many visits and items went.
     func execute(on store: HistoryStore) async -> Int {
+        let removed = await deleteVisits(on: store)
+        await store.deleteItems(keys: itemKeys)
+        return removed + itemKeys.count
+    }
+
+    /// The visits alone: they touch no item row, so they need no place in the index queue.
+    func deleteVisits(on store: HistoryStore) async -> Int {
         var removed = 0
         while true {
             let chunk = await store.deleteChunk(from: from, to: to)
             removed += chunk
-            if chunk < 1_000 { break }
+            if chunk < 1_000 { return removed }
             await Task.yield()
         }
-        await store.deleteItems(keys: itemKeys)
-        return removed + itemKeys.count
     }
 }
