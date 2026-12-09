@@ -33,19 +33,19 @@ struct ClearBrowsingDataSheet: View {
                 // The button sits in a footer: a row's corner mask would cut its corners.
                 Section {
                 } footer: {
-                    VStack(alignment: .leading) { // a footer shows one view: the button and the notices go together
+                    VStack { // a footer shows one view: the button and the notices go together
                     Button {
                         Task { await review() }
                     } label: {
                         Text("Clear data")
                     }
                     .buttonStyle(DCButtonStyle(role: .destructive, fullWidth: true))
-                    .listRowInsets(EdgeInsets())
                     .disabled(boxes.isEmpty || working)
                     .accessibilityIdentifier("clearData")
                     if nothingToDelete { Text("Nothing to delete in that range.") }
                     if couldNotRead { Text("Couldn’t read your history. Nothing was deleted.") }
                     }
+                    .listRowInsets(EdgeInsets())
                 }
             }
             .navigationTitle("Clear browsing data")
