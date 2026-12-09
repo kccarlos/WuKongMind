@@ -326,6 +326,7 @@ final class AppModel: ObservableObject {
     private var bookmarkStoreInstance: BookmarkStore?
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
+    private var lastHistoryRetentionPass: Date?
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -2847,11 +2848,12 @@ final class AppModel: ObservableObject {
         let recorder = historyRecorder ?? HistoryRecorder(store: historyStore())
         historyRecorder = recorder
         recorder.record(event)
+        runHistoryRetentionIfDue()
     }
 
     /// The one store of this process (the recorder writes through it, the address bar reads from it); creating it
     /// opens nothing.
-    private func historyStore() -> HistoryStore {
+    func historyStore() -> HistoryStore {
         if let historyStoreInstance { return historyStoreInstance }
         var file = store.directoryURL.appendingPathComponent("history.sqlite")
         #if DEBUG
@@ -2912,18 +2914,94 @@ final class AppModel: ObservableObject {
     func makeHistoryListModel() -> HistoryListModel {
         HistoryListModel(store: historyStore(), prepare: { [weak self] in
             guard let self else { return }
-            if historyIndexTail == nil {
-                enqueueHistoryIndex { [sessions = Array(sessions.values), runs = agentRuns, records = activities] in
-                    await $0.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
-                }
-            }
-            await flushHistoryIndex()
+            runHistoryRetentionIfDue()
+            await catchUpHistoryIndex()
         })
+    }
+
+    /// The first call after launch writes the diff of the live records (a launch whose `save()` has not run yet has
+    /// none), then waits for the queue.
+    private func catchUpHistoryIndex() async {
+        if historyIndexTail == nil {
+            enqueueHistoryIndex { [sessions = Array(sessions.values), runs = agentRuns, records = activities] in
+                await $0.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
+            }
+        }
+        await flushHistoryIndex()
     }
 
     /// A history site by its host: the forum's name, else the host.
     func historySiteName(_ host: String) -> String {
         manageForums.first { HistoryHost.of($0.siteURL) == host }?.displayName ?? host
+    }
+
+    /// What Clear or the retention pass would delete in `from <= at < to`, counted on a current index: the recorder
+    /// and the index queue are flushed first. Nil when the count failed.
+    func historyClearPlan(from: Date, to: Date) async -> HistoryClearPlan? {
+        await historyRecorder?.flush()
+        await catchUpHistoryIndex()
+        return await HistoryClearPlan.make(from: from, to: to, protected: protectedItemKeys(), store: historyStore())
+    }
+
+    /// Deletes what `plan` counted: the live records in memory (one `save()`), then the visits, item rows and archive
+    /// files behind earlier index writes, so no older diff brings a row back. Kept, open, followed and running topics
+    /// are checked again here. `pruning` (the retention pass) tells sync the records left this device rather than
+    /// were deleted; `compacting` (Clear All) also vacuums the file.
+    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false) async {
+        let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
+        // Nothing counted: no save, no index write.
+        guard plan.count > 0 else { return }
+        var gone: [SyncKind: [String]] = [:]
+        var doomedRuns = Set<UUID>(), doomedRecords = Set<UUID>()
+        for key in plan.itemKeys {
+            let id = String(key.dropFirst(2))
+            switch key.prefix(2) {
+            case "s:": if sessions.removeValue(forKey: id) != nil { gone[.session, default: []].append(id) }
+            case "a:": UUID(uuidString: id).map { _ = doomedRuns.insert($0) }
+            case "f:": UUID(uuidString: id).map { _ = doomedRecords.insert($0) }
+            default: break
+            }
+        }
+        let runs = agentRuns.filter { doomedRuns.contains($0.id) && $0.isFinished }
+        gone[.run] = runs.map(\.id.uuidString)
+        agentRuns.removeAll { run in runs.contains { $0.id == run.id } }
+        activities.removeAll { doomedRecords.contains($0.id) && $0.status.isTerminal }
+        if pruning { for (kind, ids) in gone { cloudSync.notePruned(kind: kind, ids: ids) } }
+        save()
+        // Only the item rows need the index queue's order; the visits go beside it, so opening History during a long
+        // pass does not wait for them.
+        let store = historyStore()
+        enqueueHistoryIndex { await $0.deleteItems(keys: plan.itemKeys) }
+        _ = await plan.deleteVisits(on: store)
+        await flushHistoryIndex()
+        if compacting { await store.compact() }
+    }
+
+    /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
+    /// page record or History opening, never launch itself). Forever does nothing.
+    func runHistoryRetentionIfDue(now: Date = Date()) {
+        if let last = lastHistoryRetentionPass, now.timeIntervalSince(last) < 86_400 { return }
+        lastHistoryRetentionPass = now
+        guard let cutoff = HistoryRetention.current().cutoff(now: now) else { return }
+        Task { [self] in
+            if let plan = await historyClearPlan(from: .distantPast, to: cutoff) { await clearHistory(plan, pruning: true) }
+        }
+    }
+
+    /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
+    /// queued or running work.
+    /// An unfinished run or record is no history yet: its row is never counted or deleted.
+    private func protectedItemKeys() -> Set<String> {
+        Set(protectedTopicKeys().map { "s:" + $0 }
+            + agentRuns.filter { !$0.isFinished }.map { "a:" + $0.id.uuidString }
+            + activities.filter { !$0.status.isTerminal }.map { "f:" + $0.id.uuidString })
+    }
+
+    private func protectedTopicKeys() -> Set<String> {
+        var protected = Set(watchedTopics.map(\.topicKey))
+        for record in activities where !record.status.isTerminal { protected.insert(record.topicKey) }
+        if let topicKey = currentTopic?.topicKey { protected.insert(topicKey) }
+        return protected
     }
 
     /// Waits for the index writes queued so far (tests).
@@ -4173,12 +4251,9 @@ final class AppModel: ObservableObject {
     /// `archiving: false` (launch) leaves summaries past the cap for the first prune after a job: archive writes
     /// are not launch work.
     func pruneSessions(now: Date = Date(), archiving: Bool = true) {
-        var protected = Set(watchedTopics.map(\.topicKey))
-        for record in activities where !record.status.isTerminal { protected.insert(record.topicKey) }
-        if let topicKey = currentTopic?.topicKey { protected.insert(topicKey) }
         let plan = SessionRetention.plan(
             sessions: sessions,
-            protected: protected,
+            protected: protectedTopicKeys(),
             citedByRuns: SessionRetention.topicKeys(citedBy: agentRuns),
             retention: HistoryRetention.current(),
             now: now
