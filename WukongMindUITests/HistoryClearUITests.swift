@@ -20,6 +20,18 @@ final class HistoryClearUITests: DCUITestCase {
 
     private var tag: String { isPhone ? "iphone" : "ipad" }
 
+    /// Light, then dark (only when screenshots were asked for), then light again.
+    private func captureBoth(_ name: String) {
+        guard ProcessInfo.processInfo.environment["DC_SCREENSHOT_DIR"] != nil else { return }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        capture(name)
+        XCUIDevice.shared.appearance = .dark
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        capture(name + "-dark")
+        XCUIDevice.shared.appearance = .light
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+    }
+
     private func launchApp(_ extra: [String] = []) -> XCUIApplication {
         launch(args + ["-dc-history-file", historyFile.path] + extra, orientation: isPhone ? .portrait : .landscapeLeft)
     }
@@ -59,7 +71,7 @@ final class HistoryClearUITests: DCUITestCase {
         XCTAssertGreaterThanOrEqual(total, 120, "All counts the seeded page visits.")
         XCTAssertTrue(app.buttons["historyClear-0"].label.hasPrefix("Last hour"))
         XCTAssertTrue(app.buttons["historyClear-1"].label.hasPrefix("Today"))
-        captureIfRequested("hp6b-\(tag)-2-clear-menu")
+        captureBoth("hp6b-\(tag)-2-clear-menu")
 
         all.tap()
         let alert = app.alerts.firstMatch
@@ -67,7 +79,7 @@ final class HistoryClearUITests: DCUITestCase {
         XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "\(total.formatted()) items")).firstMatch.exists
                       || alert.label.contains(total.formatted()), "The alert does not repeat the count \(total) (\(alert.label)).")
         XCTAssertTrue(alert.buttons["Cancel"].exists)
-        captureIfRequested("hp6b-\(tag)-2-clear-alert")
+        captureBoth("hp6b-\(tag)-2-clear-alert")
         alert.buttons["Cancel"].tap()
         XCTAssertTrue(waitForGone(alert, timeout: 5))
 
@@ -85,7 +97,7 @@ final class HistoryClearUITests: DCUITestCase {
         let keep = app.buttons["keepHistoryRow"]
         XCTAssertTrue(reveal(keep, in: app), "Data & privacy has no Keep history row.")
         XCTAssertTrue(keep.label.contains("Forever"), "The row does not show the limit (\(keep.label)).")
-        captureIfRequested("hp6b-\(tag)-3-settings-row")
+        captureBoth("hp6b-\(tag)-3-settings-row")
         keep.tap()
 
         let seven = app.buttons["keepHistory-7"]
@@ -96,7 +108,7 @@ final class HistoryClearUITests: DCUITestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "A shorter limit did not ask first.")
         XCTAssertTrue(alert.label.hasPrefix("Delete ") && alert.label.hasSuffix(" items now?"), "Unexpected title: \(alert.label)")
         XCTAssertTrue(alert.buttons["Delete now"].exists)
-        captureIfRequested("hp6b-\(tag)-3-keep-alert")
+        captureBoth("hp6b-\(tag)-3-keep-alert")
         alert.buttons["Cancel"].tap()
         XCTAssertTrue(waitForGone(alert, timeout: 5))
 
@@ -110,12 +122,12 @@ final class HistoryClearUITests: DCUITestCase {
         openHistory(app)
         let all = openClearMenu(app)
         XCTAssertTrue(all.isHittable, "All is not reachable at AX5.")
-        captureIfRequested("hp6b-\(tag)-2-clear-menu-ax5")
+        captureBoth("hp6b-\(tag)-2-clear-menu-ax5")
         all.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10))
         XCTAssertTrue(alert.buttons["Cancel"].isHittable)
-        captureIfRequested("hp6b-\(tag)-2-clear-alert-ax5")
+        captureBoth("hp6b-\(tag)-2-clear-alert-ax5")
         alert.buttons["Cancel"].tap()
     }
 }
