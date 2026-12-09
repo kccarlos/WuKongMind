@@ -1,6 +1,6 @@
 # Recently Closed: reopen closed tabs
 
-Status: proposal (task DS8, B8 of the browser plan; follows [gaps-b5-b10.md](gaps-b5-b10.md)). Design only; no app code. Nothing here is built until the owner approves the screens. There is no design canvas for this one: the change is one menu section and one shortcut, so the screens are described here in words and in the reference screenshots below.
+Status: proposal (task DS8, B8 of the browser plan; follows [gaps-b5-b10.md](gaps-b5-b10.md)). Design only; no app code. Nothing here is built until the owner approves the screens. The screens are drawn as the boards **PhoneRecentlyClosed** and **PhoneRecentlyClosedDark** in the [design canvas](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK) (nine frames each, numbered 1 to 9 left to right); the frame numbers below point at them. Approved after design review; the review fixes are folded in.
 
 ## 1. What exists today
 
@@ -28,7 +28,7 @@ Someone who closed the wrong tab, or closed it and 20 seconds later needs the pa
 
 ### Where it shows
 
-1. **Tabs long-press menu** (iPhone and iPad, `buildMenuElements`): between the New Tab / Close This Tab section and the open tabs, a submenu **Recently Closed** (icon `clock.arrow.circlepath`) listing the entries. Not shown when the list has no reopenable entry. A row: title = the tab's title (fallback "New Tab"), subtitle = the site's host, plus " · With conversation" when it had one. Tapping a row reopens that tab at its old position and makes it current if it was current when closed. The last child, inline and destructive, is **Clear Recently Closed**. With 30 tabs open the rows are disabled with the subtitle "30 tabs open. Close one to open another" (as New Tab is today).
+1. **Tabs long-press menu** (iPhone and iPad, `buildMenuElements`): between the New Tab / Close This Tab section and the open tabs, a submenu **Recently Closed** (icon `clock.arrow.circlepath`) listing the entries. Not shown when the list has no reopenable entry. A row: title = the tab's title (fallback "New Tab"), subtitle = the site's host, plus " · With conversation" when it had one; a closed Home tab that had a conversation has no host, so its subtitle is "With conversation" alone. Rows use the `clock.arrow.circlepath` glyph. The submenu uses `.menuOrder(.fixed)` so the newest entry is at the top. Tapping a row reopens that tab at its old position and makes it current if it was current when closed. The last child, inline and destructive, is **Clear Recently Closed**. With 30 tabs open the rows are disabled with the subtitle "30 tabs open. Close one to open another" (as New Tab is today).
 2. **Tab overview**: a button next to "New tab" in the overview bar, `clock.arrow.circlepath`, label "Recently Closed", opening the same menu (a SwiftUI `Menu` built from the same entries). Hidden while the list is empty, so the bar is as today until the first close.
 3. **Keyboard**: **⌘⇧T "Reopen Closed Tab"** in the Browser menu next to New Tab (`WorkspaceCommands`, shown in the ⌘-hold shortcut list and the iPad menu bar). It restores the newest reopenable entry; dimmed when there is none or 30 tabs are open. The build checks on an iPad simulator with a hardware keyboard that `WKWebView` focus does not swallow it; if it does, it gets a priority `UIKeyCommand` like ⌃Tab (`TabKeyCommandResponder`).
 
@@ -36,12 +36,14 @@ After a reopen there is no toast (the person asked for it and sees the page). Vo
 
 ### What the person sees (states, same in light and dark; iPhone and iPad)
 
-| State | Tabs long-press menu | Overview bar | ⌘⇧T |
-|---|---|---|---|
-| Nothing closed yet / list empty | No Recently Closed row | No button | Dimmed |
-| 1 to 10 entries | Submenu with the rows, newest first, then Clear Recently Closed | Button | Reopens the newest |
-| 30 tabs open | Rows disabled with the limit subtitle | Button, rows disabled | Dimmed |
-| Just closed a tab (toast showing) | Entry already in the list | Same | Same; Undo and ⌘⇧T do the same thing |
+| State | Tabs long-press menu | Overview bar | ⌘⇧T | Boards (frames) |
+|---|---|---|---|---|
+| Nothing closed yet / list empty | No Recently Closed row | No button | Dimmed | 1 (overview), 5 (menu) |
+| 1 to 10 entries | Submenu with the rows, newest first, then Clear Recently Closed | Button | Reopens the newest | 3 (overview menu), 6 and 7 (long-press submenu and rows), 9 (after a reopen) |
+| 30 tabs open | Rows disabled with the limit subtitle | Button, rows disabled | Dimmed | 4 (overview), 8 (menu) |
+| Just closed a tab (toast showing) | Entry already in the list | Same | Same; Undo and ⌘⇧T do the same thing | 2 |
+
+Both boards: [https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK) (`PhoneRecentlyClosed` light, `PhoneRecentlyClosedDark` dark).
 
 Reference screenshots of the closest existing screens (simulator, iPhone, from G1): the toast and the Tabs long-press menu after the toast has gone. They show where the new section goes. They are outside the repo, in `/Volumes/Ext/dev/build/wukongmind-recently-closed/` on the Mac that ran this task: `B8-undo-toast-visible.png`, `B8-tabs-long-press-menu-after-toast.png`. Light mode only, iPhone only: the iPad overview and dark appearance were not captured because no new screen exists to compare yet; the build's UI tests (RC2) capture all four combinations.
 
@@ -76,7 +78,10 @@ The close toast ("Tab closed." / "Tab closed. Its conversation is in History.") 
 
 ## 6. Accessibility
 
+Boards: `PhoneRecentlyClosed` and `PhoneRecentlyClosedDark` in the [design canvas](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK), frames 1 to 9.
+
 - Rows are native `UIAction`s: VoiceOver reads "{title}, {host} · With conversation, button"; disabled rows read "dimmed" with the limit subtitle. The overview button has the label "Recently Closed" and a large-content-viewer item, like New tab; identifier `tabOverviewRecentlyClosed`. Menu rows: identifier `recentlyClosedRow` plus the tab id.
+- **At accessibility sizes the Tabs long-press menu does not open** (`BrowserTabsOverview.swift:299`), so the overview's Recently Closed button is **required**, not optional: it is the only way to the list there (and ⌘⇧T with a keyboard). Open question 3 is settled for the button.
 - Dynamic Type up to AX5: menus are system-drawn and scale with the text size; the overview bar already caps its type at `xxxLarge` (`dynamicTypeSize(...xxxLarge)`) and the new button is an icon with a 44 pt target (`DCTheme.controlHeight`), so the bar does not grow. Long titles truncate in the menu (system behaviour); the full title is in the VoiceOver label.
 - Keyboard: ⌘⇧T is listed under the Browser menu with its own title for discoverability; Full Keyboard Access reaches the menu items as any menu.
 - Reduce Motion: reopening uses the tab insert animation the app already has; no new motion. Colour: system menu colours; the icon uses `DCTheme.ink`.
@@ -111,16 +116,16 @@ Order: RC1, then RC2 and RC3 in either order, then RC4. For each: the failing te
 
 | # | Task | Size | Depends on |
 |---|---|---|---|
-| RC1 | **The list.** `recentlyClosed: [ClosedBrowserTabSnapshot]` (max 10) replaces `lastClosedTabSnapshot`; `closeTabWithUndo` pushes; the toast's end no longer clears it; `reopenClosedTab(id)` generalises `undoCloseTab` (which becomes "newest"); `clearRecentlyClosed()`; `isReopenable`. Update `BrowserTabsTests` around `:1379-1424` (the toast-expiry case now asserts the entry stays). Tests: the eight cases of section 4; eleventh close drops the oldest; order newest first; Home tab not listed but still undoable from the toast; memory of 10 entries measured. | about 120 + tests | none |
+| RC1 | **The list.** `recentlyClosed: [ClosedBrowserTabSnapshot]` (max 10) replaces `lastClosedTabSnapshot`; `closeTabWithUndo` pushes; the toast's end no longer clears it; `reopenClosedTab(id)` generalises `undoCloseTab` (which becomes "newest"); `clearRecentlyClosed()`; `isReopenable`; and the clear hooks (moved here from RC4): `clearRecentlyClosed()` from `clearAllSavedData()`/the tab reset and `clearSavedData(forSiteURL:)` for that site only. Update `BrowserTabsTests` around `:1379-1424` (the toast-expiry case now asserts the entry stays). Tests: the eight cases of section 4; eleventh close drops the oldest; order newest first; Home tab not listed but still undoable from the toast; memory of 10 entries measured; after Clear all data the list is empty, after a reset a reopen never focuses an unrelated tab, a per-site clear drops only that site's entries. | about 120 + tests | none |
 | RC2 | **Menu and overview.** The Recently Closed submenu in `buildMenuElements`, the overview bar button, row subtitle and disabled state, VoiceOver announcement. UI tests: close two tabs, the menu lists both newest first, a tap reopens at the old position; limit state; light, dark, iPhone and iPad screenshots into the folder named above. | about 160 + tests | RC1 |
 | RC3 | **⌘⇧T.** `WorkspaceCommand.reopenTab`, the Browser menu entry, `ContentView.perform`, dimmed state; the priority `UIKeyCommand` only if the simulator test shows the web view swallows the shortcut. Test: the command reopens the newest and does nothing on an empty list. Device check of the shortcut with a hardware keyboard via `scripts/device-check.sh` only if an iPad is available; otherwise iPad simulator with the Mac keyboard. | about 60 + tests | RC1 |
-| RC4 | **Strings, clear hooks, docs.** en, zh-Hans, zh-Hant with comments; `clearRecentlyClosed()` called from `clearAllSavedData()`/the tab reset, `clearSavedData(forSiteURL:)` (that site's entries) and the history clear path when Clear browsing data exists; tests: after Clear all data the list is empty and ⌘⇧T is dimmed, after a reset a reopen never focuses an unrelated tab, a per-site clear drops only that site's entries; `DEVELOPMENT.md` shortcut list; launch-gate note; `scripts/ios-perf.sh` before and after into the PR. | about 80 + tests | RC2, RC3 |
+| RC4 | **Strings, clear hooks, docs.** en, zh-Hans, zh-Hant with comments; the history clear path when Clear browsing data exists (the other clear hooks landed in RC1); test: after Clear all data ⌘⇧T is dimmed; `DEVELOPMENT.md` shortcut list; launch-gate note; `scripts/ios-perf.sh` before and after into the PR. | about 80 + tests | RC2, RC3 |
 
 ## 10. Open questions (with a recommended answer)
 
 1. **Keep the list across launch?** Recommended: no (memory only, section 3). If the owner wants it, the cost is a small file of up to 10 saved tabs plus their conversations, and the Clear browsing data sheet must delete it.
 2. **How many?** Recommended: 10 (the menu stays short; Safari keeps a similar short list).
-3. **Overview button, or the menu only?** Recommended: the button; the overview is where people look for a lost tab, and the long-press is hard to discover.
+3. **Overview button, or the menu only?** Recommended: the button (required, see section 6); the overview is where people look for a lost tab, and the long-press is hard to discover.
 4. **Home tab with no conversation in the list?** Recommended: not shown (nothing to reopen), still undoable from the toast.
 5. **"Clear Recently Closed" row, or rely on quit and Clear browsing data?** Recommended: keep the row; a person lending the phone expects a visible way, and it is one inline action.
 6. **Toast after a reopen?** Recommended: none; the page opening is the feedback; VoiceOver is told.

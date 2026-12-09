@@ -356,6 +356,7 @@ extension AppModel {
     /// Drafts are kept on purpose (they are unsent text, not saved data),
     /// except a follow-up draft for an agent run that was deleted.
     func clearSavedData(forSiteURL siteURL: String) {
+        clearRecentlyClosed(forSiteURL: siteURL) // before the runs go: entries match by their archived runs
         for record in activities where record.siteURL == siteURL && !record.status.isTerminal {
             cancel(record: record)
         }
@@ -382,6 +383,7 @@ extension AppModel {
             clearSavedData(forSiteURL: siteURL)
         }
         podcast.deleteAll()
+        clearRecentlyClosed() // tab numbering restarts below: an old entry's id would clash with a new tab
         tabs.resetToSingleHomeTab()
         tabStateStore.removeAll()
         save()

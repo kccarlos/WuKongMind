@@ -152,6 +152,8 @@ struct AppSettings: Codable, Equatable {
     var openLinksInApps = false
     /// Per-site override of `openLinksInApps` (normalized host → on/off).
     var appLinkSiteOverrides: [String: Bool] = [:]
+    /// Per-site page view: desktop or mobile layout and text size (normalized host → value).
+    var siteViewOverrides: [String: SiteView] = [:]
     /// API keys are stored as iCloud Keychain (synchronizable) items. On by
     /// default. Turning it off keeps a local copy and leaves the synced item
     /// in place for the user's other devices.
@@ -217,6 +219,7 @@ struct AppSettings: Codable, Equatable {
         case adBlockAllowedSites
         case openLinksInApps
         case appLinkSiteOverrides
+        case siteViewOverrides
         case syncAPIKeys
         case forumRateLimitingEnabled
         case forumRequestPace
@@ -323,6 +326,7 @@ struct AppSettings: Codable, Equatable {
             .compactMap(ContentBlockingRules.normalizedHost)
         openLinksInApps = try container.decodeIfPresent(Bool.self, forKey: .openLinksInApps) ?? false
         appLinkSiteOverrides = try container.decodeIfPresent([String: Bool].self, forKey: .appLinkSiteOverrides) ?? [:]
+        siteViewOverrides = try container.decodeIfPresent([String: SiteView].self, forKey: .siteViewOverrides) ?? [:]
         syncAPIKeys = try container.decodeIfPresent(Bool.self, forKey: .syncAPIKeys) ?? true
         forumRateLimitingEnabled = try container.decodeIfPresent(Bool.self, forKey: .forumRateLimitingEnabled) ?? true
         forumRequestPace = try container.decodeIfPresent(ForumRequestPace.self, forKey: .forumRequestPace) ?? .default
