@@ -33,6 +33,7 @@ struct ClearBrowsingDataSheet: View {
                 // The button sits in a footer: a row's corner mask would cut its corners.
                 Section {
                 } footer: {
+                    VStack(alignment: .leading) { // a footer shows one view: the button and the notices go together
                     Button {
                         Task { await review() }
                     } label: {
@@ -44,6 +45,7 @@ struct ClearBrowsingDataSheet: View {
                     .accessibilityIdentifier("clearData")
                     if nothingToDelete { Text("Nothing to delete in that range.") }
                     if couldNotRead { Text("Couldn’t read your history. Nothing was deleted.") }
+                    }
                 }
             }
             .navigationTitle("Clear browsing data")

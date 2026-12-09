@@ -23,7 +23,6 @@ final class ClearBrowsingDataUITests: DCUITestCase {
                 XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "Cookies did not ask (\(name)).")
                 attach(app, "clear-browsing-data-\(name)-alert")
             }
-            app.terminate()
         }
     }
 
@@ -54,8 +53,10 @@ final class ClearBrowsingDataUITests: DCUITestCase {
         XCTAssertTrue(checked(history) && checked(cache), "History and Cache are not checked by default.")
         XCTAssertFalse(checked(any(app, "clearAIBox")) || checked(any(app, "clearSiteDataBox")), "AI or cookies are checked by default.")
 
-        history.tap()
         cache.tap()
+        app.buttons["clearData"].tap()
+        XCTAssertTrue(app.staticTexts["Nothing to delete in that range."].waitForExistence(timeout: 5), "No notice.")
+        history.tap()
         XCTAssertFalse(app.buttons["clearData"].isEnabled, "Clear data is enabled with no box checked.")
         cache.tap()
         app.buttons["clearData"].tap()
