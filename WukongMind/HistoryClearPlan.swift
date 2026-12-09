@@ -5,8 +5,17 @@ import Foundation
 /// `execute` deletes exactly that, from the same range and the same keys, so the number counted is the number
 /// deleted. Live records in memory are removed by `AppModel.clearHistory` first.
 struct HistoryClearPlan: Sendable, Equatable {
+    /// What a plan covers: page visits, AI items, or both (the default; History's own Clear passes both).
+    struct Kinds: OptionSet, Sendable {
+        let rawValue: Int
+        static let pages = Kinds(rawValue: 1)
+        static let ai = Kinds(rawValue: 2)
+        static let all: Kinds = [.pages, .ai]
+    }
+
     let from: Date
     let to: Date
+    let kinds: Kinds
     let visits: Int
     let itemKeys: [String]
 
@@ -14,14 +23,17 @@ struct HistoryClearPlan: Sendable, Equatable {
 
     /// Nil when the store cannot be read: the alert then uses its count-free text. `protected` holds item keys
     /// ("s:" + topic key) of the open, running and followed topics.
-    static func make(from: Date, to: Date, protected: Set<String>, store: HistoryStore) async -> HistoryClearPlan? {
+    static func make(from: Date, to: Date, protected: Set<String>, kinds: Kinds = .all, store: HistoryStore) async -> HistoryClearPlan? {
         guard let found = await store.contents(from: from, to: to) else { return nil }
-        return HistoryClearPlan(from: from, to: to, visits: found.visits, itemKeys: found.itemKeys.filter { !protected.contains($0) })
+        return HistoryClearPlan(
+            from: from, to: to, kinds: kinds,
+            visits: kinds.contains(.pages) ? found.visits : 0,
+            itemKeys: kinds.contains(.ai) ? found.itemKeys.filter { !protected.contains($0) } : [])
     }
 
     /// The plan without `keys` (items that became protected after it was made).
     func excluding(_ keys: Set<String>) -> HistoryClearPlan {
-        HistoryClearPlan(from: from, to: to, visits: visits, itemKeys: itemKeys.filter { !keys.contains($0) })
+        HistoryClearPlan(from: from, to: to, kinds: kinds, visits: visits, itemKeys: itemKeys.filter { !keys.contains($0) })
     }
 
     /// The store's half: the visits (1,000 per transaction, yielding between chunks), then the item rows and their
@@ -34,6 +46,7 @@ struct HistoryClearPlan: Sendable, Equatable {
 
     /// The visits alone: they touch no item row, so they need no place in the index queue.
     func deleteVisits(on store: HistoryStore) async -> Int {
+        guard kinds.contains(.pages) else { return 0 }
         var removed = 0
         while true {
             let chunk = await store.deleteChunk(from: from, to: to)
