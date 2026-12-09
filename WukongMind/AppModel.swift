@@ -1579,13 +1579,33 @@ final class AppModel: ObservableObject {
     /// Saves the page (the page menu's Add Bookmark) and shows what happened (design-bookmarks.md section 4.3).
     /// `title` is the page's title; empty when it has none.
     func addBookmark(url: URL, title: String, toastDuration: Duration = .seconds(5)) async {
-        let message: String = switch await bookmarkStore().add(url: url, title: title) {
+        let result = await bookmarkStore().add(url: url, title: title)
+        let message: String = switch result {
         case .added: String(localized: "Bookmark added.", comment: "Toast after Add Bookmark saved the page")
         case .exists: String(localized: "Already in Bookmarks.", comment: "Toast after Add Bookmark on a page that is already saved")
         case .full: String(localized: "Bookmarks are full. Delete one to add another.", comment: "Toast after Add Bookmark when 2,000 pages are saved")
         case .failed: String(localized: "Couldn't save the bookmark.", comment: "Toast after Add Bookmark when the page could not be saved")
         }
-        presentToast(TabClosedToastState(message: message), duration: toastDuration)
+        let view = result == .added ? TabClosedToastState.Action(
+            title: String(localized: "View", comment: "Toast action after Add Bookmark: open the Bookmarks list"),
+            run: { [weak self] in
+                self?.dismissTabClosedToast()
+                self?.openBookmarks()
+            }
+        ) : nil
+        presentToast(TabClosedToastState(message: message, action: view), duration: toastDuration)
+    }
+
+    /// The Bookmarks sheet (the page menu's Bookmarks, the toast's View).
+    func openBookmarks() {
+        browser.setEditingAddress(false)
+        router.item = .bookmarks
+    }
+
+    /// A tapped bookmark: closes the sheet and loads the page in the current tab.
+    func openBookmark(_ bookmark: Bookmark) {
+        router.item = nil
+        if let url = URL(string: bookmark.url) { browser.load(url) }
     }
 
     /// Restores the newest closed tab (the toast's Undo).

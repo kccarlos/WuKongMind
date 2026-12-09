@@ -62,6 +62,12 @@ actor BookmarkStore {
         return save(current.filter { $0.url != key })
     }
 
+    /// True when nothing is saved any more; false when the file is unreadable or the write failed (nothing changes).
+    func removeAll() -> Bool {
+        guard let current = loadIfNeeded() else { return false }
+        return current.isEmpty || save([])
+    }
+
     /// Bookmarks whose title has a word, or whose host or address (without its scheme) starts with `prefix`,
     /// case-insensitively, newest first.
     func matches(prefix: String, limit: Int) -> [Bookmark] {
