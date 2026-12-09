@@ -2,8 +2,6 @@
 // and Chrome 138+ chrome.userScripts availability checks.
 // Pure shared module: zero top-level chrome.* calls or DOM access.
 
-export const LOCAL_HOST_PATTERNS = Object.freeze(['http://localhost/*', 'http://127.0.0.1/*'] as const);
-
 export const REQUIRED_HOST_PATTERNS = Object.freeze([
   'https://openrouter.ai/*',
   'https://api.openai.com/*',

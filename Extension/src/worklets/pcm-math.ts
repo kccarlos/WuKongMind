@@ -3,7 +3,6 @@
 // Layer: worklets (ZERO external imports, ZERO DOM/chrome/fetch/Buffer globals).
 
 export const CAPTURE_TARGET_SAMPLE_RATE = 16_000;
-export const CAPTURE_FRAME_MS = 40;
 export const CAPTURE_FRAME_SAMPLES = 640; // 16,000 * 0.040
 export const CAPTURE_FRAME_BYTES = CAPTURE_FRAME_SAMPLES * 2; // 1,280 bytes (Int16 LE)
 

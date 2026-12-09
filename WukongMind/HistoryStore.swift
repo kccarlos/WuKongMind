@@ -111,6 +111,66 @@ actor HistoryStore: HistorySuggesting {
         }
     }
 
+    // MARK: AI item index
+
+    /// Makes the `archived = 0` rows of `item` equal `live`: upserts what differs, deletes what is gone, in one
+    /// transaction, and writes nothing when nothing differs. Rows with `archived = 1` are never deleted here; a live
+    /// record of the same key takes its row back (`archived = 0`).
+    func apply(_ live: [HistoryItem]) {
+        guard let db = connection() else { return }
+        do {
+            var stored: [String: HistoryItem] = [:]
+            let all = try Statement(db, "SELECT key, kind, at, host, title, body, ref, kept FROM item WHERE archived = 0")
+            while try all.step() == SQLITE_ROW {
+                let item = HistoryItem(
+                    key: all.text(0), kind: HistoryItem.Kind(rawValue: Int(sqlite3_column_int64(all.handle, 1))) ?? .summary,
+                    at: sqlite3_column_double(all.handle, 2), host: all.text(3), title: all.text(4), body: all.text(5),
+                    ref: all.text(6), kept: sqlite3_column_int64(all.handle, 7) != 0)
+                stored[item.key] = item
+            }
+            let changed = live.filter { stored.removeValue(forKey: $0.key) != $0 }
+            guard !changed.isEmpty || !stored.isEmpty else { return }
+            try transaction(db) {
+                try upsert(db, changed, archived: false)
+                let delete = try Statement(db, "DELETE FROM item WHERE key = ? AND archived = 0")
+                for key in stored.keys {
+                    delete.bind(1, key)
+                    _ = try delete.step()
+                    try delete.reset()
+                }
+            }
+        } catch {
+            handle(error)
+        }
+    }
+
+    /// Marks rows as no longer backed by a live record (a failed record pushed out of `activities`): the row stays
+    /// and `apply` leaves it alone. Creates the row when the diff never saw the record.
+    func archive(_ items: [HistoryItem]) {
+        guard !items.isEmpty, let db = connection() else { return }
+        do {
+            try transaction(db) { try upsert(db, items, archived: true) }
+        } catch {
+            handle(error)
+        }
+    }
+
+    private func upsert(_ db: OpaquePointer, _ items: [HistoryItem], archived: Bool) throws {
+        guard !items.isEmpty else { return }
+        let statement = try Statement(db, """
+            INSERT INTO item(key, kind, at, host, title, body, ref, kept, archived) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            ON CONFLICT(key) DO UPDATE SET kind = excluded.kind, at = excluded.at, host = excluded.host, title = excluded.title,
+              body = excluded.body, ref = excluded.ref, kept = excluded.kept, archived = excluded.archived
+            """)
+        for item in items {
+            statement.bind(1, item.key); statement.bind(2, Int64(item.kind.rawValue)); statement.bind(3, item.at)
+            statement.bind(4, item.host); statement.bind(5, item.title); statement.bind(6, item.body); statement.bind(7, item.ref)
+            statement.bind(8, Int64(item.kept ? 1 : 0)); statement.bind(9, Int64(archived ? 1 : 0))
+            _ = try statement.step()
+            try statement.reset()
+        }
+    }
+
     // MARK: Deletes
 
     /// Deletes the pages of `host` (as `HistoryHost.of` gives it) and, through the cascade and the FTS triggers,
@@ -408,8 +468,12 @@ actor HistoryStore: HistorySuggesting {
         """
     }
 
-    /// Schema versions, in order: entry N is the step from `user_version` N to N + 1. Entry 2 is reserved for
-    /// the AI item table (design-history-page.md section 4); it is not created here.
+    /// The system SQLite folds diacritics in trigram only from 3.45; an older one would fail the whole migration
+    /// (and with it page history), so the option is added only where it exists.
+    private static let trigramOptions = sqlite3_libversion_number() >= 3_045_000 ? " remove_diacritics 1" : ""
+
+    /// Schema versions, in order: entry N is the step from `user_version` N to N + 1. Entry 1 adds the AI item
+    /// index (design-history-page.md section 4); trigram folds case and, from SQLite 3.45, diacritics.
     private static let migrations = [
         """
         CREATE TABLE page (
@@ -444,6 +508,35 @@ actor HistoryStore: HistorySuggesting {
         CREATE TRIGGER page_au AFTER UPDATE ON page WHEN old.title IS NOT new.title BEGIN
           INSERT INTO page_fts(page_fts, rowid, title, host, url) VALUES ('delete', old.id, old.title, old.host, old.url);
           INSERT INTO page_fts(rowid, title, host, url) VALUES (new.id, new.title, new.host, new.url);
+        END;
+        """,
+        """
+        CREATE TABLE item (
+          id INTEGER PRIMARY KEY,
+          key TEXT NOT NULL UNIQUE,
+          kind INTEGER NOT NULL,
+          at REAL NOT NULL,
+          host TEXT NOT NULL,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL DEFAULT '',
+          ref TEXT NOT NULL DEFAULT '',
+          kept INTEGER NOT NULL DEFAULT 0,
+          archived INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX item_at ON item(at DESC, id DESC);
+        CREATE INDEX item_host_at ON item(host, at DESC, id DESC);
+        CREATE VIRTUAL TABLE item_fts USING fts5(
+          title, body, host, content='item', content_rowid='id', tokenize='trigram\(trigramOptions)'
+        );
+        CREATE TRIGGER item_ai AFTER INSERT ON item BEGIN
+          INSERT INTO item_fts(rowid, title, body, host) VALUES (new.id, new.title, new.body, new.host);
+        END;
+        CREATE TRIGGER item_ad AFTER DELETE ON item BEGIN
+          INSERT INTO item_fts(item_fts, rowid, title, body, host) VALUES ('delete', old.id, old.title, old.body, old.host);
+        END;
+        CREATE TRIGGER item_au AFTER UPDATE OF title, body, host ON item BEGIN
+          INSERT INTO item_fts(item_fts, rowid, title, body, host) VALUES ('delete', old.id, old.title, old.body, old.host);
+          INSERT INTO item_fts(rowid, title, body, host) VALUES (new.id, new.title, new.body, new.host);
         END;
         """
     ]
