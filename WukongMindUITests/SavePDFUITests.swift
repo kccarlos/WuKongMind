@@ -16,7 +16,7 @@ final class SavePDFUITests: DCUITestCase {
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 20), "No share sheet after Save as PDF.")
         let item = app.staticTexts["pdfShareItem"]
         XCTAssertTrue(item.waitForExistence(timeout: 5), "The share sheet carries no PDF item.")
-        XCTAssertTrue(item.label.hasSuffix(".pdf %PDF"), "Shared item: \(item.label)")
+        XCTAssertEqual(item.label, "Plain page.pdf %PDF")
         XCTAssertFalse(app.otherElements["pdfProgressPill"].exists)
     }
 
