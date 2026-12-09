@@ -1,10 +1,8 @@
 import XCTest
 
-/// Settings › Data & privacy › Clear browsing data: the sheet opens on its defaults, Clear data needs a box, and
-/// a cache-only clear asks once and closes the sheet. `-ui-test-website-data` gives a non-persistent store.
+/// Settings › Data & privacy › Clear browsing data. `-ui-test-website-data` gives a non-persistent store.
 final class ClearBrowsingDataUITests: DCUITestCase {
-    /// Board frames 3 and 4: the sheet (Light, Dark, AX5) and the alert (Light, Dark) attached as screenshots; the
-    /// four boxes and the filled button stay reachable.
+    /// Board frames 3 and 4: screenshots of the sheet and its alert; every control stays reachable.
     func testLightDarkAndAX5ScreenshotsKeepEveryControlReachable() throws {
         for (name, extra) in [("light", ["-AppleInterfaceStyle", "Light"]), ("dark", ["-AppleInterfaceStyle", "Dark"]),
                               ("ax5", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {

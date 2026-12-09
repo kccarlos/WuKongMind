@@ -1,9 +1,8 @@
 import Foundation
 
-/// What Settings › Clear browsing data deletes (design-website-data.md section 3): the boxes the person checked,
-/// the time range, the counts for the alert, and the mapping of boxes to calls. History and AI items go through
-/// `HistoryClearPlan`; cookies, site data and cache go through the `WebsiteDataClient`. No box implies another, so
-/// only "Cookies and site data" ever signs the person out.
+/// What Settings › Clear browsing data deletes (design-website-data.md section 3): boxes, range, counts and calls.
+/// History and AI items go through `HistoryClearPlan`; cookies, site data and cache through the `WebsiteDataClient`.
+/// No box implies another, so only "Cookies and site data" ever signs the person out.
 struct ClearBrowsingDataPlan: Equatable {
     enum Range: CaseIterable, Equatable {
         case lastHour, today, allTime

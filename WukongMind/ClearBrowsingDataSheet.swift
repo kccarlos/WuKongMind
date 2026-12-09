@@ -22,6 +22,7 @@ struct ClearBrowsingDataSheet: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("clearRange")
                 }
+                .listRowBackground(DCTheme.surface)
                 Section {
                     box(.history, "Browsing history", "Pages you visited.", id: "clearHistoryBox")
                     box(.ai, "AI conversations", "Summaries, chats, answers and failed work. Kept items stay.", id: "clearAIBox")
@@ -30,9 +31,8 @@ struct ClearBrowsingDataSheet: View {
                 } footer: {
                     Text("Followed topics and running work are not touched.")
                 }
-                // The button sits in a footer: a row's corner mask would cut its corners.
-                Section {
-                } footer: {
+                .listRowBackground(DCTheme.surface)
+                Section {} footer: { // not a row: its corner mask would cut the button's corners
                     VStack { // a footer shows one view: the button and the notices go together
                     Button {
                         Task { await review() }
@@ -48,6 +48,7 @@ struct ClearBrowsingDataSheet: View {
                     .listRowInsets(EdgeInsets())
                 }
             }
+            .dcGroupedBackground()
             .navigationTitle("Clear browsing data")
             .navigationBarTitleDisplayMode(.inline)
             .presentationDragIndicator(.visible)

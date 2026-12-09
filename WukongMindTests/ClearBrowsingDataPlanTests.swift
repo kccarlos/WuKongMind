@@ -59,14 +59,16 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
 
     func testTheCountedItemsAreTheDeletedItemsForEveryHistoryBox() async throws {
         for (boxes, visits, topics) in [
-            (ClearBrowsingDataPlan.Boxes.history, 3, 0), (.ai, 0, 1), ([.history, .ai], 3, 1),
+            (ClearBrowsingDataPlan.Boxes.history, 3, 0), (.ai, 0, 1), ([.history, .ai], 3, 1), (.defaults, 3, 0),
         ] as [(ClearBrowsingDataPlan.Boxes, Int, Int)] {
             let app = try await makeApp()
             let visitsBefore = await visitCount(app), topicsBefore = app.sessions.count
             let counted = await plan(boxes, .lastHour, app)
             XCTAssertEqual(counted.pageVisits, visits, "\(boxes)")
             XCTAssertEqual(counted.aiItems, topics, "\(boxes)")
-            await counted.execute(app: app, client: FakeClient())
+            let client = FakeClient()
+            await counted.execute(app: app, client: client)
+            XCTAssertEqual(client.removedKinds, boxes.contains(.cache) ? [.cache] : [], "\(boxes)")
             let visitsAfter = await visitCount(app)
             XCTAssertEqual(visitsBefore - visitsAfter, visits, "\(boxes)")
             XCTAssertEqual(topicsBefore - app.sessions.count, topics, "\(boxes)")
