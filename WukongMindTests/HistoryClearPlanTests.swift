@@ -59,6 +59,11 @@ final class HistoryClearPlanTests: XCTestCase {
         return store
     }
 
+    private func made(from: Date, to: Date, protected: Set<String>, store: HistoryStore) async throws -> HistoryClearPlan {
+        let plan = await HistoryClearPlan.make(from: from, to: to, protected: protected, store: store)
+        return try XCTUnwrap(plan)
+    }
+
     private func count(_ sql: String) throws -> Int {
         var db: OpaquePointer?
         guard sqlite3_open_v2(fileURL.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { throw NSError(domain: "sqlite", code: 1) }
@@ -84,7 +89,7 @@ final class HistoryClearPlanTests: XCTestCase {
 
     func testTheLastHourCountsVisitsAndItemsExceptKeptAndProtectedOnes() async throws {
         let store = try await seed()
-        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(now - hour), to: date(now), protected: ["s:watched"], store: store))
+        let plan = try await made(from: date(now - hour), to: date(now), protected: ["s:watched"], store: store)
         XCTAssertEqual(plan.visits, 5)
         XCTAssertEqual(plan.itemKeys.sorted(), ["a:x", "f:y", "s:a", archivedKey].sorted())
         XCTAssertEqual(plan.count, plan.visits + plan.itemKeys.count)
@@ -98,7 +103,7 @@ final class HistoryClearPlanTests: XCTestCase {
             let store = try await seed()
             let visitsBefore = try count("SELECT COUNT(*) FROM visit")
             let itemsBefore = try count("SELECT COUNT(*) FROM item")
-            let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(from), to: date(to), protected: ["s:watched"], store: store))
+            let plan = try await made(from: date(from), to: date(to), protected: ["s:watched"], store: store)
             let deleted = await plan.execute(on: store)
             XCTAssertEqual(deleted, plan.count, "range \(from)...\(to)")
             XCTAssertEqual(visitsBefore - (try count("SELECT COUNT(*) FROM visit")), plan.visits)
@@ -110,7 +115,7 @@ final class HistoryClearPlanTests: XCTestCase {
 
     func testKeptProtectedAndOutOfRangeItemsSurviveClearAll() async throws {
         let store = try await seed()
-        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: .distantPast, to: date(now), protected: ["s:watched"], store: store))
+        let plan = try await made(from: .distantPast, to: date(now), protected: ["s:watched"], store: store)
         XCTAssertEqual(plan.visits, 12)
         _ = await plan.execute(on: store)
         XCTAssertEqual(try keys(), ["s:kept", "s:watched", "a:keptold"])
@@ -123,7 +128,7 @@ final class HistoryClearPlanTests: XCTestCase {
         let key = archivedKey
         let file = archive.fileURL(key: key)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(now - hour), to: date(now), protected: [], store: store))
+        let plan = try await made(from: date(now - hour), to: date(now), protected: [], store: store)
         XCTAssertTrue(plan.itemKeys.contains(key))
         _ = await plan.execute(on: store)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
@@ -138,13 +143,10 @@ final class HistoryClearPlanTests: XCTestCase {
 
     func testAnEmptyRangeCountsZero() async throws {
         let store = try await seed()
-        let plan = try await XCTUnwrapAsync(HistoryClearPlan.make(from: date(now + 10), to: date(now + 20), protected: [], store: store))
+        let plan = try await made(from: date(now + 10), to: date(now + 20), protected: [], store: store)
         XCTAssertEqual(plan.count, 0)
     }
 
-    private func XCTUnwrapAsync<T>(_ value: @autoclosure () async -> T?, file: StaticString = #filePath, line: UInt = #line) async throws -> T {
-        try XCTUnwrap(await value(), file: file, line: line)
-    }
 }
 
 /// The live half: Clear and the retention pass remove the records in memory, once, and leave Following,
@@ -190,14 +192,18 @@ final class HistoryClearAppTests: XCTestCase {
             sessions: sessions, activities: [failed, running], agentRuns: [run], watchedTopics: [watched],
             forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]
         ))
-        let plan = try XCTUnwrap(await app.historyClearPlan(from: .distantPast, to: Date()))
+        let counted = await app.historyClearPlan(from: .distantPast, to: Date())
+        let plan = try XCTUnwrap(counted)
         XCTAssertEqual(Set(plan.itemKeys), ["s:" + session("old").topicKey, "a:" + run.id.uuidString, "f:" + failed.id.uuidString])
         await app.clearHistory(plan)
         XCTAssertEqual(Set(app.sessions.keys), Set(["kept", "w", "run"].map { session($0).topicKey }))
         XCTAssertTrue(app.agentRuns.isEmpty)
         XCTAssertEqual(app.activities.map(\.id), [running.id])
-        XCTAssertEqual(app.watchedTopics, [watched])
-        let again = try XCTUnwrap(await app.historyClearPlan(from: .distantPast, to: Date()))
+        // Equality would compare `addedAt` after a JSON round trip; the followed topic itself is what must be untouched.
+        XCTAssertEqual(app.watchedTopics.map(\.topicKey), [watched.topicKey])
+        XCTAssertEqual(app.watchedTopics.map(\.knownPostCount), [3])
+        let rest = await app.historyClearPlan(from: .distantPast, to: Date())
+        let again = try XCTUnwrap(rest)
         XCTAssertEqual(again.itemKeys, [], "what was counted is gone")
     }
 }
