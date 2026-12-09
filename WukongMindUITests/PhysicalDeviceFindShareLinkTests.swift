@@ -37,10 +37,13 @@ final class PhysicalDeviceFindShareLinkTests: DCUITestCase {
             let share = app.buttons["forumMenuShare"]
             XCTAssertTrue(waitOrDump(share, timeout: 15, in: app), "The menu has no Share row (\(scheme)).")
             share.tap()
-            let title = app.staticTexts["Plain page"].firstMatch
+            // The system link header: the page title over the address (it shows the host of the shared URL).
+            let title = any(app, "LP.CaptionBar.TopCaption")
             XCTAssertTrue(waitOrDump(title, timeout: 15, in: app), "The share sheet does not show the page title (\(scheme)).")
-            let url = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "127.0.0.1")).firstMatch
-            XCTAssertTrue(waitOrDump(url, timeout: 10, in: app), "The share sheet does not show the page URL (\(scheme)).")
+            XCTAssertEqual(title.label, "Plain page", "The share sheet shows the wrong page title (\(scheme)).")
+            let url = any(app, "LP.CaptionBar.BottomCaption")
+            XCTAssertTrue(waitOrDump(url, timeout: 10, in: app), "The share sheet does not show the page address (\(scheme)).")
+            XCTAssertTrue(url.label.contains("127.0.0.1"), "The share sheet shows the wrong address (\(scheme)): \(url.label)")
             XCTAssertFalse(app.descendants(matching: .any)["Add to Home Screen"].exists, "Add to Home Screen needs the default-browser entitlement.")
             capture("share-\(scheme)")
             app.terminate()
