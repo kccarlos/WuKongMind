@@ -314,6 +314,8 @@ final class AppModel: ObservableObject {
     /// Page-visit history (HistoryStore.swift); started with the first visit, so launch does nothing for it.
     private var historyRecorder: HistoryRecorder?
     private var historyStoreInstance: HistoryStore?
+    /// Saved pages (BookmarkStore.swift); created on first use, so launch does nothing for it.
+    private var bookmarkStoreInstance: BookmarkStore?
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
@@ -2703,6 +2705,19 @@ final class AppModel: ObservableObject {
         #endif
         let created = HistoryStore(url: file)
         historyStoreInstance = created
+        return created
+    }
+
+    /// The one bookmark store of this process; creating it opens nothing.
+    func bookmarkStore() -> BookmarkStore {
+        if let bookmarkStoreInstance { return bookmarkStoreInstance }
+        var file = store.directoryURL.appendingPathComponent("bookmarks.json")
+        #if DEBUG
+        // `-dc-bookmarks-file <path>`: a seeded file for the 2,000-bookmark measures.
+        if let path = OnboardingDebug.value(after: "-dc-bookmarks-file") { file = URL(fileURLWithPath: path) }
+        #endif
+        let created = BookmarkStore(url: file)
+        bookmarkStoreInstance = created
         return created
     }
 

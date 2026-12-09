@@ -1,6 +1,6 @@
 # Bookmarks: design (B7)
 
-Status: proposal (DS7, plan phase B7; follows G1's [gaps page](gaps-b5-b10.md)). Design only; no app code. Nothing here is built until the owner approves the screens. The screens are described and drawn in text below; the design canvas and PNG render are a separate step the owner can ask for after the first read.
+Status: proposal (DS7, plan phase B7; follows G1's [gaps page](gaps-b5-b10.md)). Design only; no app code. The screens are described in text below and drawn as the design canvas boards **PhoneBookmarks** and **PhoneBookmarksDark** ([design canvas](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK)); the owner reviewed the design with those boards, and the review fixes below are applied.
 
 What G1 found in the running app (main at `a0d02875`): B7 is **partly there**. Home's Sites grid pins *sites* (origins), but a *page* cannot be saved: the page menu has no Add Bookmark, there is no list, and the address bar never suggests a saved page.
 
@@ -59,6 +59,9 @@ All native: a menu row, a sheet with a `List`, a toast. Light and dark use the e
 ```
  [ back  fwd  reload  home ]
  ─────────────────────────────
+  Home                               (header rows, as today:
+  <site name>                         Home and the current site)
+ ─────────────────────────────
   Translate / Watch this topic       (as today, topic pages only)
   ⎘  Add Bookmark          ← new, in the Share / Find on Page group
   ⬆  Share
@@ -69,6 +72,7 @@ All native: a menu row, a sheet with a `List`, a toast. Light and dark use the e
   ⚙  Settings
 ```
 - **Add Bookmark** (icon `bookmark`) shows only where Share shows: a page with a web URL (`pageURL` non-nil, and not Home). Identifier `forumMenuAddBookmark`.
+- The menu shows the **Home** and **site header rows** it shows today; Add Bookmark sits below them with Share and Find on Page.
 - **Bookmarks** (icon `book`) is always shown, also on Home, so the list is reachable from an empty tab. Identifier `menuBookmarks`.
 - The menu is not refreshed while open, so the row always says "Add Bookmark"; saving a page that is already saved does not duplicate it (section 4.3). No "Remove Bookmark" in the menu: deleting happens in the list (open question 2).
 
@@ -85,8 +89,9 @@ All native: a menu row, a sheet with a `List`, a toast. Light and dark use the e
  │    recipes.example.org       │
  └──────────────────────────────┘
 ```
-- Opens as a sheet from the menu: `.medium` and `.large` detents on iPhone, a form sheet on iPad. Newest first. A lazy `List` of value rows, filled by one store call when the sheet opens.
-- **Tap** opens the page in the current tab and closes the sheet. **Swipe** from the trailing edge: Delete (red); a full swipe deletes. Delete has no Undo toast (the toast sits under a sheet, section 2); a bookmark is one tap to save again, and Safari does the same.
+- Opens as a sheet from the menu at `.medium` (drag up to `.large`; at AX5 it opens at `.large`) on iPhone, a form sheet on iPad. The header copies History's: the title, the count line and the gold Done button. Newest first. A lazy `List` of value rows, filled by one store call when the sheet opens.
+- **Tap** opens the page in the current tab and closes the sheet. **Swipe** from the trailing edge: Delete (`.tint(DCTheme.danger)`); a full swipe deletes. Delete has no Undo toast (the toast sits under a sheet, section 2); a bookmark is one tap to save again, and Safari does the same. If the delete fails, the row stays (it is restored in place) with "Couldn't delete the bookmark." directly under it.
+- **Delete All Bookmarks** sits at the end of the list in v1 and is hidden when the list is empty. It asks first: a confirmation "Delete all %lld bookmarks?" (one: "Delete 1 bookmark?") with "This can't be undone." and a destructive Delete All Bookmarks button.
 - A row with no title shows the host.
 - States: **empty** ("No bookmarks yet" with the hint "Open a page, then choose Add Bookmark in the page menu."); **list**; **unreadable** (the file exists but cannot be read, for example an I/O error: "Couldn't open your bookmarks." and a **Try again** button; the file is untouched). A file that reads but does not decode is moved aside (section 8) and the list is simply empty. There is no loading state: the call returns in a few milliseconds and the build measures it (section 7).
 
@@ -94,18 +99,18 @@ All native: a menu row, a sheet with a `List`, a toast. Light and dark use the e
 
 | Case | Result | Toast |
 |---|---|---|
-| New page | saved with the page title (host if empty), URL, now | "Bookmark added." with **View** (opens the list) |
+| New page | saved with the page title (host if empty), URL, now | "Bookmark added." with **View** (opens the list; arrives with BM3) |
 | Already saved | nothing changes (date and title stay) | "Already in Bookmarks." |
 | List full (2,000) | not saved | "Bookmarks are full. Delete one to add another." |
 | Write failed | not saved | "Couldn't save the bookmark." |
 
-The toast is the existing one made general (BM2): `TabClosedToastState` becomes a message plus an optional action title and handler; `TabClosedUndoToast` shows the action it is given ("Undo" for a closed tab, "View" here); the same one-slot, 5-second (8 with VoiceOver), announced-on-appear rules. The tab-closed identifiers (`tabClosedToast`, `tabClosedUndoButton`) stay, so its tests do not change. All three callers pass the toast's own action through (`ContentView.swift:339`, `BrowserTabsOverview.swift:483` and `:509`), and the overview's copy takes the same toast state for its padding (`:504`), so a bookmark toast shown while the overview is open runs "View", never `undoCloseTab`. It is an overlay of the root view, so it shows after the page menu closes, which is when Add Bookmark runs.
+The toast is the existing one made general (BM2): `TabClosedToastState` becomes a message plus an optional action title and handler; `TabClosedUndoToast` shows the action it is given ("Undo" for a closed tab, "View" here); the same one-slot, 5-second (8 with VoiceOver), announced-on-appear rules. The action's colour is `TabClosedUndoToast.undoGold`, the same as Undo. There is one toast slot and the newest toast wins; a pending Undo that a newer toast replaces is lost, which is accepted. Tapping View dismisses the toast. The tab-closed identifiers (`tabClosedToast`, `tabClosedUndoButton`) stay, so its tests do not change. All three callers pass the toast's own action through (`ContentView.swift:339`, `BrowserTabsOverview.swift:483` and `:509`), and the overview's copy takes the same toast state for its padding (`:504`), so a bookmark toast shown while the overview is open runs "View", never `undoCloseTab`. It is an overlay of the root view, so it shows after the page menu closes, which is when Add Bookmark runs.
 
 Addresses saved: `http` and `https` pages only (not `about:blank`, not the app's own Home). The saved address is the page's current URL; two addresses that differ only by fragment are one bookmark (`HistoryPageKey.of`, `HistoryRecording.swift:9`, called with `links: nil`, drops the fragment and nothing else, so a forum topic at two post positions is two bookmarks: open question 9).
 
 ### 4.4 Address-bar suggestions
 
-A bookmark row looks like the history row (icon, title, host) with a small `bookmark.fill` mark after the title, so a person can tell a saved page from a visited one. Order: classified actions, sites, **bookmarks (at most 2)**, history (at most 3), total still 6, nothing already on screen reorders. Matching: a typed prefix of the title's words, of the host (without `www.`) or of the address without its scheme, case-insensitive; newest first. Tapping opens the page. Identifier `addressSuggestion-bookmark-<url>`.
+A bookmark row looks like the history row (`ForumIcon`, title, host, with secondary text in `DCTheme.inkMuted`) with a small `bookmark.fill` mark after the title, so a person can tell a saved page from a visited one. Order: classified actions, sites, **bookmarks (at most 2)**, history (at most 3), total still 6, nothing already on screen reorders. Matching: a typed prefix of the title's words, of the host (without `www.`) or of the address without its scheme, case-insensitive; newest first. Tapping opens the page. Identifier `addressSuggestion-bookmark-<url>`.
 
 ### 4.5 Every state, light and dark, iPhone and iPad
 
@@ -140,6 +145,10 @@ The screens use only system and `DCTheme` colours, so dark is the same layout wi
 | full | Bookmarks are full. Delete one to add another. | Toast |
 | failed | Couldn't save the bookmark. | Toast |
 | delete | Delete | Swipe action and VoiceOver action |
+| delete failed | Couldn't delete the bookmark. | Inline, under the row that stayed |
+| delete all | Delete All Bookmarks | List-end button and confirmation button |
+| delete all title | Delete all %lld bookmarks? | Confirmation title; plural variants one ("Delete 1 bookmark?") / other |
+| delete all message | This can't be undone. | Confirmation message |
 | VO suggestion | Open %@, bookmark, %@ | VoiceOver: title, then host |
 
 ## 6. Accessibility
@@ -160,7 +169,7 @@ Principle: **nothing of this design runs until the person asks.** The bookmark f
 | Page menu opens | two static rows; no store access | the menu builds as fast as today (`PerfProbe` span) |
 | Add Bookmark (a tap) | one actor call: key the URL, insert, atomic write of the file, off the main thread; the main thread sends and awaits the result for the toast | main-thread cost under 1 ms; the 2,000-row write under 30 ms on the iPhone (recorded) |
 | Bookmarks list opens (a tap) | one actor call loads the file (about 400 KB at the cap) and returns value rows | rows visible under 200 ms for 2,000 on the iPhone |
-| Typing in the address bar | bookmarks are looked up in the **same single task** as history (`lookUpHistory`, cancel and replace), from the actor's in-memory array; the file is read when the bar gains focus (`warmUp`), not at launch; the synchronous rows are untouched, so row 1 never waits | `BrowsingPerfUITests` already measures `keystroke.busyMsPerKey` with and without the 100k-page history file (lines 98-145); BM4 adds the same run with a seeded 2,000-bookmark file (`-dc-bookmarks-file`): median per keystroke not more than +1 ms vs the history-only run, `AddressSuggestionsList.body` count per keystroke unchanged, lookup p95 under 5 ms |
+| Typing in the address bar | bookmarks are looked up in the **same single task** as history (`lookUpHistory`, cancel and replace), from the actor's in-memory array; the file is read when the bar gains focus (`warmUp`), not at launch; the synchronous rows are untouched, so row 1 never waits | `BrowsingPerfUITests` already measures `keystroke.busyMsPerKey` with and without the 100k-page history file (lines 98-145); BM4 adds the same run with a seeded 2,000-bookmark file (`-dc-bookmarks-file`): median per keystroke not more than +1 ms vs the history-only run, the first history row appears no later than today, `AddressSuggestionsList.body` count per keystroke unchanged, lookup p95 under 5 ms |
 | Memory | the array lives in the actor after first use (about 1 MB at the cap) | recorded, no gate |
 
 Measured by `scripts/ios-perf.sh` (it exists on main; simulator) and, for the numbers a person would feel, `scripts/device-check.sh --xctrace` on the iPhone 13 (never `devicectl`). Simulator numbers are noisy and faster than a phone; gates are taken from the iPhone. If a gate is missed, the build does not merge and the design changes (a bigger lookup moves to SQLite, open question 1).
@@ -187,8 +196,8 @@ Each task starts with its failing tests and an edge-case list, then the code tha
 | # | Task | Production size | Depends on |
 |---|---|---|---|
 | BM1 | **Store.** `Bookmark` value type and `BookmarkStore` actor: add (new, existing, full), remove, page newest first, prefix lookup for suggestions, atomic file write, decode-failure move-aside, I/O-failure state, cap 2,000, lazy `bookmarkStore()` in `AppModel` and `-dc-bookmarks-file`. **Tests first, on a temp file:** add then reload gives the same list; the same page twice (also differing by fragment) gives one row; the 2,001st is refused; remove; a corrupt file is moved aside and the store starts empty; an unreadable file is never overwritten; a lookup matches title word, host and address prefix, case-insensitively, newest first; concurrent adds keep both. Edge cases: empty title, a very long title (cut at 300 characters), non-web scheme refused, no file yet, a failed write leaves the old file. | about 150 | none |
-| BM2 | **Add Bookmark.** The page menu row, `addBookmark()` on the current page, the general toast (`TabClosedToastState` gets an optional action; `TabClosedUndoToast` renders it; all three callers, `ContentView` and the two in `BrowserTabsOverview`, pass the action through), the four results, strings in three languages. **Tests first:** each store result maps to the right toast; the tab-closed toast and its Undo still behave (existing tests unchanged); a bookmark toast shown over the tab overview never calls `undoCloseTab`; the row is absent on Home and on `about:blank`; a tap on an already saved page changes nothing. UI test: open a page, Add Bookmark, assert the toast. | about 110 | BM1 |
-| BM3 | **Bookmarks list.** The sheet, menu entry, swipe Delete, empty and unreadable states, accessibility action, AX5 rule, strings. **Tests first:** the list model (order, delete); UI test: save two pages, open the list, delete one, open the other, assert the tab loaded it; AX5 test of section 6. | about 150 | BM1 (BM2 for the UI test) |
+| BM2 | **Add Bookmark.** The page menu row, `addBookmark()` on the current page, the general toast (`TabClosedToastState` gets an optional action; `TabClosedUndoToast` renders it; all three callers, `ContentView` and the two in `BrowserTabsOverview`, pass the action through), the four results, strings in three languages. BM2 leaves the toast's **View** out until BM3 lands (or BM2 is built after BM3), so the sheet state has one owner. **Tests first:** each store result maps to the right toast; the tab-closed toast and its Undo still behave (existing tests unchanged); a bookmark toast shown over the tab overview never calls `undoCloseTab`; the row is absent on Home and on `about:blank`; a tap on an already saved page changes nothing. UI test: open a page, Add Bookmark, assert the toast. | about 110 | BM1 |
+| BM3 | **Bookmarks list.** The sheet (the one owner of the sheet state), menu entry, swipe Delete, Delete All with its confirmation, the inline failed-delete row, empty and unreadable states, accessibility action, AX5 rule, strings. **Tests first:** the list model (order, delete); UI test: save two pages, open the list, delete one, open the other, assert the tab loaded it; AX5 test of section 6. | about 150 | BM1 (BM2 for the UI test) |
 | BM4 | **Suggestions.** `BookmarkSuggesting` and `BookmarkSuggestion`, the `.bookmark` row (look, id, VoiceOver label, run action), one lookup task shared with history in `AddressEditState` (published together), `AddressSuggestionsBuilder.merging` takes both lists, both callers (`AddressSuggestionsList.rows`, `PhoneBrowserBar.currentSuggestionRows`) use it, dedupe against site and history rows. **Tests first:** order and limits (6 total, bookmarks 2, history 3), dedupe by page key, nothing already on screen reorders, a draft change drops stale bookmark rows, Return runs the highlighted row from both callers, typing starts one lookup and cancels the previous. Then the typing run of section 7. | about 170 | BM1 |
 | BM5 | **Gates and docs.** `scripts/ios-perf.sh` before and after with the seeded file; `device-check.sh --xctrace` typing and launch numbers on the iPhone 13; the Clear-browsing-data-keeps-bookmarks test (once WD3 exists); `ARCHITECTURE.md`, `DEVELOPMENT.md` (`-dc-bookmarks-file`), `PRIVACY.md` line and its site copy, the App Store review-notes line, README link. | about 20 + docs | BM2, BM3, BM4 |
 
@@ -203,6 +212,6 @@ Order: BM1 first; BM2, BM3, BM4 side by side (they touch different files, except
 5. **Folders.** Recommended: no. A flat, newest-first list, with the address bar as search, is the smallest complete version.
 6. **Should the Agent see bookmarks** ("open my saved recipe")? Recommended: no in v1; a new tool is a new thing the person sees and needs its own safety design.
 7. **Show bookmarks on Home?** Recommended: no; Home stays sites only (section 3). The list is one tap away in the page menu, also on Home.
-8. **Left out of v1 to keep builds small (each is a later task if people ask):** search inside the list, Delete All, Open in New Tab and Copy Link on a row (a context menu), keyboard shortcuts (⌘D, ⌘⌥B; a `keyboardShortcut` inside a `Menu` is unverified), bookmarking a link by long-press. Recommended: ship without; add Delete All and search first, since a list of hundreds needs them.
+8. **Left out of v1 to keep builds small (each is a later task if people ask):** search inside the list, Open in New Tab and Copy Link on a row (a context menu), keyboard shortcuts (⌘D, ⌘⌥B; a `keyboardShortcut` inside a `Menu` is unverified), bookmarking a link by long-press. Recommended: ship without; add search first, since a list of hundreds needs it. (Delete All is in v1.)
 9. **A forum topic at two post positions is two bookmarks** (the key drops only the fragment). Recommended: accept in v1. Using the site adapter's `topicPageURL` (as history does) would need the tab's site links at add time; not worth the lines until someone asks.
 10. **Should Clear browsing data delete `bookmarks.json.corrupt`?** Recommended: no; it is not browsing data. It is one file, replaced by the next corruption.
