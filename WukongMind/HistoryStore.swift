@@ -46,6 +46,42 @@ struct HistoryPage: Sendable, Equatable {
     let next: HistoryCursor?
 }
 
+/// Which rows a timeline or search returns: the All / Pages / AI control of the history page.
+enum HistoryType: Sendable { case all, pages, ai }
+
+/// Where the next timeline page starts: the last row of the previous page. Rows order by (at, source, id) descending,
+/// because the ids of two tables collide and `source` breaks the tie (design-history-page.md section 4).
+struct HistoryTimelineCursor: Sendable, Equatable {
+    let at: Double
+    let source: HistoryRow.Source
+    let id: Int64
+}
+
+/// One row of the timeline: a page visit or an AI item. In a search a page appears once and its `rowID` is the page id.
+struct HistoryRow: Sendable, Equatable, Identifiable {
+    enum Source: Int, Sendable { case visit = 0, item = 1 }
+
+    let source: Source
+    let rowID: Int64
+    let at: Date
+    let title: String
+    let host: String
+    /// A page's URL, or what a tap on an AI item opens (`HistoryItem.ref`).
+    let ref: String
+    /// The item's key; "" for a page.
+    let key: String
+    /// Nil for a page.
+    let kind: HistoryItem.Kind?
+    let kept: Bool
+    var id: String { "\(source.rawValue):\(rowID)" }
+}
+
+struct HistoryTimelinePage: Sendable, Equatable {
+    let rows: [HistoryRow]
+    /// Nil when there is nothing after `rows`.
+    let next: HistoryTimelineCursor?
+}
+
 enum HistoryHost {
     /// Lowercased, without a leading "www."; nil when the string has no host (`about:blank`, text that is not a URL).
     static func of(_ url: String) -> String? {
@@ -348,7 +384,7 @@ actor HistoryStore: HistorySuggesting {
         }
         do {
             let statement = try Statement(db, Self.searchSQL(after: cursor != nil))
-            statement.bind(1, words.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"*" }.joined(separator: " "))
+            statement.bind(1, Self.matchQuery(words, prefix: true))
             var slot: Int32 = 2
             if let cursor {
                 statement.bind(2, cursor.at); statement.bind(3, cursor.id)
@@ -360,6 +396,171 @@ actor HistoryStore: HistorySuggesting {
             handle(error)
             return HistoryPage(rows: [], next: nil)
         }
+    }
+
+    /// The newest rows first across page visits and AI items, filtered by `type` and by `host` (a site; the host as
+    /// `HistoryHost.of` gives it). One row per visit. Each branch is one index range scan (`visit_at`, `visit_host_at`,
+    /// `item_at`, `item_host_at`), so page 40 costs what page 1 does.
+    func timeline(type: HistoryType, host: String?, after cursor: HistoryTimelineCursor?, limit: Int = 50) -> HistoryTimelinePage {
+        var filters = Filters(host: host, cursor: cursor)
+        var branches: [String] = []
+        if type != .ai {
+            branches.append(Self.visitBranch(from: "visit v JOIN page p ON p.id = v.page_id", at: "v.at", id: "v.id", host: "v.host", filters))
+        }
+        if type != .pages { branches.append(Self.itemBranch(where: [], filters)) }
+        return read(branches, filters, limit: limit)
+    }
+
+    /// Search over pages and AI items, newest first with the timeline's cursor. A page appears once (its `last_at`).
+    /// Each word is quoted, so input is never read as FTS syntax. Pages match by word prefix (`page_fts`, words of two
+    /// characters or more, as `search(query:after:limit:)`); AI items match anywhere inside their title, body or host
+    /// (`item_fts`, trigram, words of three characters or more, which finds unspaced Chinese). A query with a shorter
+    /// word scans the AI titles instead, so one or two characters still find an item.
+    func search(query: String, type: HistoryType, host: String?, after cursor: HistoryTimelineCursor?, limit: Int = 50) -> HistoryTimelinePage {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        var filters = Filters(host: host, cursor: cursor)
+        var branches: [String] = []
+        if type != .ai, !words.isEmpty, !words.contains(where: { $0.count < 2 }) {
+            let match = filters.add(.text(Self.matchQuery(words, prefix: true)))
+            branches.append(Self.visitBranch(
+                from: "page p INDEXED BY page_last", at: "p.last_at", id: "p.id", host: "p.host", filters,
+                extra: "p.id IN (SELECT rowid FROM page_fts WHERE page_fts MATCH \(match))"))
+        }
+        if type != .pages, !words.isEmpty {
+            if words.contains(where: { $0.count < 3 }) {
+                let titles = words.map { "i.title LIKE " + filters.add(.text("%" + Self.escapeLike($0) + "%")) + " ESCAPE '\\'" }
+                branches.append(Self.itemBranch(where: titles, filters))
+            } else {
+                let match = filters.add(.text(Self.matchQuery(words, prefix: false)))
+                branches.append(Self.itemBranch(where: ["i.id IN (SELECT rowid FROM item_fts WHERE item_fts MATCH \(match))"], filters))
+            }
+        }
+        return read(branches, filters, limit: limit)
+    }
+
+    /// Hosts that start with `prefix` (case-insensitive, `www.` ignored), pages and AI items together, in order, at most
+    /// 20: the site sheet's typed query. Two index ranges (`page_host`, `item_host_at`), never a list of every host.
+    func sites(prefix: String) -> [String] {
+        var typed = prefix.lowercased()
+        if typed.hasPrefix("www.") { typed.removeFirst(4) }
+        guard !typed.isEmpty, let db = connection() else { return [] }
+        do {
+            let statement = try Statement(db, """
+                SELECT host FROM (SELECT DISTINCT host FROM page WHERE host >= ?1 AND host < ?2 LIMIT 20)
+                UNION SELECT host FROM (SELECT DISTINCT host FROM item WHERE host >= ?1 AND host < ?2 LIMIT 20)
+                ORDER BY host LIMIT 20
+                """)
+            statement.bind(1, typed); statement.bind(2, typed + Self.rangeEnd)
+            var hosts: [String] = []
+            while try statement.step() == SQLITE_ROW { hosts.append(statement.text(0)) }
+            return hosts
+        } catch {
+            handle(error)
+            return []
+        }
+    }
+
+    /// Bound values and the site and cursor conditions the branches of one query share. Numbered placeholders, so a
+    /// value used by two branches is bound once.
+    private struct Filters {
+        enum Arg { case text(String), real(Double), int(Int64) }
+
+        private(set) var args: [Arg] = []
+        private let cursor: HistoryTimelineCursor?
+        private var host: String?
+        private var cursorAt = ""
+        private var cursorID = ""
+
+        init(host: String?, cursor: HistoryTimelineCursor?) {
+            self.cursor = cursor
+            if let host { self.host = add(.text(host)) }
+            if let cursor {
+                cursorAt = add(.real(cursor.at))
+                cursorID = add(.int(cursor.id))
+            }
+        }
+
+        mutating func add(_ arg: Arg) -> String {
+            args.append(arg)
+            return "?\(args.count)"
+        }
+
+        /// The site condition and the cursor condition of a branch reading `source`: rows strictly after the cursor in
+        /// (at, source, id) order, so a tie on `at` is cut by source and then by id.
+        func conditions(source: HistoryRow.Source, at: String, id: String, host column: String) -> [String] {
+            var conditions: [String] = []
+            if let host { conditions.append("\(column) = \(host)") }
+            if let cursor {
+                if source == cursor.source {
+                    conditions.append("(\(at), \(id)) < (\(cursorAt), \(cursorID))")
+                } else {
+                    conditions.append("\(at) \(source.rawValue < cursor.source.rawValue ? "<=" : "<") \(cursorAt)")
+                }
+            }
+            return conditions
+        }
+    }
+
+    private static func visitBranch(from: String, at: String, id: String, host: String, _ filters: Filters, extra: String? = nil) -> String {
+        branch("SELECT \(at) AS at, 0 AS src, \(id) AS id, p.title AS title, \(host) AS host, p.url AS ref, '' AS key, -1 AS kind, 0 AS kept FROM \(from)",
+               filters.conditions(source: .visit, at: at, id: id, host: host) + [extra].compactMap { $0 }, order: "\(at) DESC, \(id) DESC")
+    }
+
+    private static func itemBranch(where extra: [String], _ filters: Filters) -> String {
+        branch("SELECT i.at AS at, 1 AS src, i.id AS id, i.title AS title, i.host AS host, i.ref AS ref, i.key AS key, i.kind AS kind, i.kept AS kept FROM item i",
+               filters.conditions(source: .item, at: "i.at", id: "i.id", host: "i.host") + extra, order: "i.at DESC, i.id DESC")
+    }
+
+    private static func branch(_ select: String, _ conditions: [String], order: String) -> String {
+        select + (conditions.isEmpty ? "" : " WHERE " + conditions.joined(separator: " AND ")) + " ORDER BY " + order
+    }
+
+    /// Runs the branches as one `UNION ALL`: each takes its newest `limit + 1` rows (one extra row says whether another
+    /// page exists), then the union is cut to the same count in (at, source, id) order.
+    private func read(_ branches: [String], _ filters: Filters, limit: Int) -> HistoryTimelinePage {
+        guard limit > 0, !branches.isEmpty, let db = connection() else { return HistoryTimelinePage(rows: [], next: nil) }
+        var filters = filters
+        let cap = filters.add(.int(Int64(limit + 1)))
+        let sql = "SELECT * FROM ("
+            + branches.map { "SELECT * FROM (\($0) LIMIT \(cap))" }.joined(separator: " UNION ALL ")
+            + ") ORDER BY at DESC, src DESC, id DESC LIMIT \(cap)"
+        do {
+            let statement = try Statement(db, sql)
+            for (index, arg) in filters.args.enumerated() {
+                switch arg {
+                case .text(let value): statement.bind(Int32(index + 1), value)
+                case .real(let value): statement.bind(Int32(index + 1), value)
+                case .int(let value): statement.bind(Int32(index + 1), value)
+                }
+            }
+            var rows: [HistoryRow] = []
+            var cursors: [HistoryTimelineCursor] = []
+            while try statement.step() == SQLITE_ROW {
+                let handle = statement.handle
+                let at = sqlite3_column_double(handle, 0)
+                let source = HistoryRow.Source(rawValue: Int(sqlite3_column_int64(handle, 1))) ?? .item
+                let id = sqlite3_column_int64(handle, 2)
+                cursors.append(HistoryTimelineCursor(at: at, source: source, id: id))
+                rows.append(HistoryRow(
+                    source: source, rowID: id, at: Date(timeIntervalSince1970: at), title: statement.text(3), host: statement.text(4),
+                    ref: statement.text(5), key: statement.text(6), kind: HistoryItem.Kind(rawValue: Int(sqlite3_column_int64(handle, 7))),
+                    kept: sqlite3_column_int64(handle, 8) != 0))
+            }
+            guard rows.count > limit else { return HistoryTimelinePage(rows: rows, next: nil) }
+            return HistoryTimelinePage(rows: Array(rows.prefix(limit)), next: cursors[limit - 1])
+        } catch {
+            handle(error)
+            return HistoryTimelinePage(rows: [], next: nil)
+        }
+    }
+
+    /// The words quoted for `MATCH` (a quote inside a word is doubled), each with a trailing `*` for a word prefix.
+    private static func matchQuery(_ words: [String], prefix: Bool) -> String {
+        words.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + (prefix ? "\"*" : "\"") }.joined(separator: " ")
+    }
+
+    private static func escapeLike(_ word: String) -> String {
+        word.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
     }
 
     /// Reads rows of (at, id, url, title, host) and cuts the one extra row that says whether another page exists.
