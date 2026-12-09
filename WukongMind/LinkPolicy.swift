@@ -17,6 +17,8 @@ struct LinkSettings: Equatable {
     var openInApps = false
     /// Per-site overrides: normalized host → open in the app (true) or stay (false).
     var siteOverrides: [String: Bool] = [:]
+    /// Per-site layout and text size, applied to each navigation (`SiteViewPolicy`).
+    var siteViewOverrides: [String: SiteView] = [:]
 
     /// The override for a host (or its parent domain), else the global switch.
     func allowsApps(forHost host: String?) -> Bool {
@@ -187,7 +189,7 @@ enum LinkPolicy {
 
 extension AppModel {
     var linkSettings: LinkSettings {
-        LinkSettings(openInApps: settings.openLinksInApps, siteOverrides: settings.appLinkSiteOverrides)
+        LinkSettings(openInApps: settings.openLinksInApps, siteOverrides: settings.appLinkSiteOverrides, siteViewOverrides: settings.siteViewOverrides)
     }
 
     /// Whether links to this page's site may open apps (override, else global).
