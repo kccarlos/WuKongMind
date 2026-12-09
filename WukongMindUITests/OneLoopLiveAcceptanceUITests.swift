@@ -64,8 +64,8 @@ final class OneLoopLiveAcceptanceUITests: DCUITestCase {
         let item = app.buttons.matching(NSPredicate(format: "identifier == 'openHistoryMenu' OR label == 'History'")).firstMatch
         XCTAssertTrue(waitOrDump(item, timeout: 10, in: app), "No History item in the menu.")
         item.tap()
-        let asks = app.buttons["historySegment-asks"]
-        if asks.waitForExistence(timeout: 10) { asks.tap() }
+        let ai = app.segmentedControls["historyTypePicker"].buttons["AI"]
+        if ai.waitForExistence(timeout: 10) { ai.tap() }
     }
 
     /// Types a request into the composer and sends it.

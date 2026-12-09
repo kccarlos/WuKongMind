@@ -299,7 +299,6 @@ struct AssistantDebugSeed {
 /// - `-dc-fake-summary-fails`          with `-dc-fake-summary`: the first run fails, Retry works
 /// - `-dc-not-following`               the open topic is not followed (suggestion row shows Notify me)
 /// - `-dc-scroll-sources`              Agent: scrolls to the answer's sources
-/// - `-dc-history-segment <segment>`   History: all | summaries | asks | watching
 /// - `-dc-stale-summary`               the openai topic's summary is behind (stale notice)
 /// - `-dc-forums-home`                 keeps the Forums home up (no sample page load)
 /// - with `-dc-apple-intelligence on-device|pcc`, sample runs are labeled Apple Intelligence

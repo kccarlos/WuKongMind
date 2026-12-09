@@ -195,6 +195,27 @@ final class BrowsingPerfUITests: DCUITestCase {
         attachText(json, named: "browsing-perf.json")
     }
 
+    /// History open (design-history-page.md section 9): touch down on Home's History button to the first frame after the
+    /// first 50 rows are published, at 100,000 page visits. The gate is under 100 ms on the iPhone (device-check.sh).
+    func testHistoryOpenFirstRows100k() throws {
+        try skipUnlessPhone("History open perf targets the iPhone.")
+        let historyFile = FileManager.default.temporaryDirectory.appendingPathComponent("perf-history-open-\(UUID().uuidString).sqlite")
+        try HistorySeedGenerator.build(at: historyFile, seed: 42, pages: 100_000)
+        defer { try? FileManager.default.removeItem(at: historyFile) }
+        var samples: [Double] = []
+        for _ in 0..<runs {
+            let app = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums", "-dc-history-file", historyFile.path])
+            let history = app.buttons["homeHistory"]
+            XCTAssertTrue(waitForHittable(history, timeout: 20), "Home has no History button.")
+            let n = timeline(app).n
+            history.tap()
+            let window = requireWindow(app, after: n, has: "f:history.rows")
+            samples.append(ms(window, "f:history.rows"))
+            app.terminate()
+        }
+        print("HISTORY-OPEN-PERF | firstRowsMs=\(samples.map { String(format: "%.0f", $0) }.joined(separator: ",")) median=\(String(format: "%.0f", samples.sorted()[samples.count / 2]))")
+    }
+
     private func perfJSON(started: Date) throws -> String {
         let specs: [(name: String, kind: String, description: String, ratio: Double, abs: Double)] = [
             ("launch.coldStartMs", "ms", "Cold launch to the address bar hittable", 1, 500),
