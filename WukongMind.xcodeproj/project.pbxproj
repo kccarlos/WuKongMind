@@ -665,6 +665,7 @@
 		C69172038920FB69135F88553BFFF225 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-cb3752b32636.json in Resources */ = {isa = PBXBuildFile; fileRef = 14826D91C9ABD8435DC0F580728252FC /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-cb3752b32636.json */; };
 		C69E0FAAA13978D7D306556DA69E7D9B /* KeychainSyncProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD49B4B376A4442248C70EA2147B2CC /* KeychainSyncProbe.swift */; };
 		C746B9FA3079BBD2254989B3D4A6C036 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-fcae25521e5d.json in Resources */ = {isa = PBXBuildFile; fileRef = E33A48EEE5CEB1A68D1C9E4982EEFDA9 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-fcae25521e5d.json */; };
+		C79EDE5093E38C377019CBA8EBD9291F /* HistoryStoreRangeDeleteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 099455B6A1D0029F5743F3F3A2B8426B /* HistoryStoreRangeDeleteTests.swift */; };
 		C7A944031147F4644046D0815300C243 /* CloudSyncFakes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D430B405FC2361AC895CE3BA61F92646 /* CloudSyncFakes.swift */; };
 		C870F3561F267ABEB51C94F383BE59EE /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-71ab8c586645.json in Resources */ = {isa = PBXBuildFile; fileRef = 99025A8EA6AC4F7E544EA1157E005E8C /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-71ab8c586645.json */; };
 		C92778E72BDB1B486CCE4854D48AF01B /* SystemEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68DBA89C5AA481675E889573F9B9F5C4 /* SystemEntry.swift */; };
@@ -905,6 +906,7 @@
 		0935DA99F0BB835E406F25CBEC876C4D /* ToolRegistry+Network.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolRegistry+Network.swift"; sourceTree = "<group>"; };
 		0954E275FD37A4561BF8EB65FD72447E /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-8a40cef47d97.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-8a40cef47d97.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-8a40cef47d97.json"; sourceTree = "<group>"; };
 		095F3B1E265CE6569B70F4FDC94046DC /* DiscourseRoutes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DiscourseRoutes.swift; path = Sites/Discourse/DiscourseRoutes.swift; sourceTree = "<group>"; };
+		099455B6A1D0029F5743F3F3A2B8426B /* HistoryStoreRangeDeleteTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryStoreRangeDeleteTests.swift; sourceTree = "<group>"; };
 		0A0536BC11F9D375C036DE9C21223FAD /* BrowsingPerfUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BrowsingPerfUITests.swift; sourceTree = "<group>"; };
 		0A1F2127E67150E12EFDCED853F7C1D5 /* discourse-meta-appinn-net-raw-95048-99fb3e732439.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-raw-95048-99fb3e732439.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-raw-95048-99fb3e732439.json"; sourceTree = "<group>"; };
 		0A32D911D7E4F1FD1FC69098F7E38990 /* DockTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DockTests.swift; sourceTree = "<group>"; };
@@ -2145,6 +2147,7 @@
 				95CC655E833E384D23E6279CEF955369 /* HistorySeedGenerator.swift */,
 				99AE5EF49A73BA0B8FFDB6D662993782 /* HistorySeedGeneratorTests.swift */,
 				DFFB9DDF765E901A59A28070C0DF3986 /* HistoryStoreDeleteTests.swift */,
+				099455B6A1D0029F5743F3F3A2B8426B /* HistoryStoreRangeDeleteTests.swift */,
 				B774A97690AE615231A6446E84F7F18F /* HistoryStoreTests.swift */,
 				86CCFF833B924FC450400E3FD57BF0E3 /* HistoryTests.swift */,
 				E7DA7F02CEF4E15B83224E12636BCF7C /* HomeTests.swift */,
@@ -3300,6 +3303,7 @@
 				05EC30BB7D070A50BFAB630F2433E752 /* HistorySeedGenerator.swift in Sources */,
 				C122D1185A5AC415803D9CF236C41142 /* HistorySeedGeneratorTests.swift in Sources */,
 				38C6B6375603C6AAF7CC755D062EDA70 /* HistoryStoreDeleteTests.swift in Sources */,
+				C79EDE5093E38C377019CBA8EBD9291F /* HistoryStoreRangeDeleteTests.swift in Sources */,
 				4D4CB198F0CA555E23FB056ECAC5AF68 /* HistoryStoreTests.swift in Sources */,
 				222A063D31DF1B858C5A61F881D5C47F /* HistoryTests.swift in Sources */,
 				227792419E8FEFA4323650A6D570D08E /* HomeTests.swift in Sources */,

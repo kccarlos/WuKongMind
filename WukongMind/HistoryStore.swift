@@ -152,16 +152,28 @@ actor HistoryStore {
     }
 
     /// Keep history: deletes visits older than `retentionDays` days (0 = Forever: nothing runs, the file is not
-    /// opened), 1,000 visits per transaction so the writer is never held long. Returns how many visits went.
+    /// opened). The same pass as `delete(from:to:)`, from the beginning of time to the cutoff.
     @discardableResult
     func prune(retentionDays: Int, now: Date = Date()) -> Int {
-        guard retentionDays > 0, let db = connection() else { return 0 }
-        let cutoff = now.timeIntervalSince1970 - Double(retentionDays) * 86_400
+        guard retentionDays > 0 else { return 0 }
+        return delete(from: .distantPast, to: now.addingTimeInterval(-Double(retentionDays) * 86_400))
+    }
+
+    /// Deletes the visits with `from <= at < to` (exactly what `count(from:to:)` reports), 1,000 visits per
+    /// transaction so the writer is never held long; pages left with no visits go and the rest are recomputed.
+    /// Returns how many visits went.
+    @discardableResult
+    func delete(from: Date, to: Date) -> Int {
+        guard let db = connection() else { return 0 }
         var total = 0
         do {
             while true {
                 var removed = 0
-                try transaction(db) { removed = try removeVisits(db, "id IN (SELECT id FROM visit WHERE at < ? ORDER BY at LIMIT 1000)", cutoff) }
+                try transaction(db) {
+                    removed = try removeVisits(db, "id IN (SELECT id FROM visit WHERE at >= ?1 AND at < ?2 ORDER BY at LIMIT 1000)") {
+                        $0.bind(1, from.timeIntervalSince1970); $0.bind(2, to.timeIntervalSince1970)
+                    }
+                }
                 total += removed
                 if removed < 1_000 { break }
             }
@@ -174,10 +186,6 @@ actor HistoryStore {
     /// Deletes the visits matching `condition` (one bound value), then deletes each affected page left with
     /// no visits and recomputes `visit_count`, `first_at` and `last_at` for the rest. Returns the visits removed.
     private func removeVisits(_ db: OpaquePointer, _ condition: String, _ value: Int64) throws -> Int {
-        try removeVisits(db, condition) { $0.bind(1, value) }
-    }
-
-    private func removeVisits(_ db: OpaquePointer, _ condition: String, _ value: Double) throws -> Int {
         try removeVisits(db, condition) { $0.bind(1, value) }
     }
 
