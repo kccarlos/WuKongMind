@@ -1,0 +1,45 @@
+import Foundation
+
+/// What a Clear choice or the retention pass deletes (design-history-page.md sections 6 and 7): the visits with
+/// `from <= at < to` and the AI items in that range that are not Kept or protected. The alert shows `count`;
+/// `execute` deletes exactly that, from the same range and the same keys, so the number counted is the number
+/// deleted. Live records in memory are removed by `AppModel.clearHistory` first.
+struct HistoryClearPlan: Sendable, Equatable {
+    let from: Date
+    let to: Date
+    let visits: Int
+    let itemKeys: [String]
+
+    var count: Int { visits + itemKeys.count }
+
+    /// Nil when the store cannot be read: the alert then uses its count-free text. `protected` holds item keys
+    /// ("s:" + topic key) of the open, running and followed topics.
+    static func make(from: Date, to: Date, protected: Set<String>, store: HistoryStore) async -> HistoryClearPlan? {
+        guard let found = await store.contents(from: from, to: to) else { return nil }
+        return HistoryClearPlan(from: from, to: to, visits: found.visits, itemKeys: found.itemKeys.filter { !protected.contains($0) })
+    }
+
+    /// The plan without `keys` (items that became protected after it was made).
+    func excluding(_ keys: Set<String>) -> HistoryClearPlan {
+        HistoryClearPlan(from: from, to: to, visits: visits, itemKeys: itemKeys.filter { !keys.contains($0) })
+    }
+
+    /// The store's half: the visits (1,000 per transaction, yielding between chunks), then the item rows and their
+    /// archive files. Returns how many visits and items went.
+    func execute(on store: HistoryStore) async -> Int {
+        let removed = await deleteVisits(on: store)
+        await store.deleteItems(keys: itemKeys)
+        return removed + itemKeys.count
+    }
+
+    /// The visits alone: they touch no item row, so they need no place in the index queue.
+    func deleteVisits(on store: HistoryStore) async -> Int {
+        var removed = 0
+        while true {
+            let chunk = await store.deleteChunk(from: from, to: to)
+            removed += chunk
+            if chunk < 1_000 { return removed }
+            await Task.yield()
+        }
+    }
+}

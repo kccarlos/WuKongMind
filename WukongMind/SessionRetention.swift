@@ -50,7 +50,7 @@ enum SessionRetention {
                 continue
             }
             if session.hasSummary {
-                if let cutoff, session.updatedAt < cutoff { plan.remove.append(key) } else { summaries.append(session) }
+                if let cutoff, session.historyDate < cutoff { plan.remove.append(key) } else { summaries.append(session) }
             } else if session.openedByUserAt != nil {
                 if let cutoff, session.lastSeenAt < cutoff { plan.remove.append(key) } else { visits.append(session) }
             } else if !citedByRuns.contains(key) {
