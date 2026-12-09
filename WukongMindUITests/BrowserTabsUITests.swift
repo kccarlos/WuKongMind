@@ -630,6 +630,15 @@ final class BrowserTabsUITests: DCUITestCase {
         capture("rc2-\(deviceTag)-4-after-reopen")
     }
 
+    /// Captures the open menu in dark appearance, then restores light.
+    private func captureDark(_ name: String) {
+        XCUIDevice.shared.appearance = .dark
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        capture(name)
+        XCUIDevice.shared.appearance = .light
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+    }
+
     /// Frames 5 to 7: the Tabs long-press menu without the submenu, then with it (newest first).
     func testRecentlyClosedLongPressSubmenuListsNewestFirst() throws {
         let server = LocalTabsUIFixture()
@@ -642,6 +651,7 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(app.buttons["New Tab"].firstMatch, timeout: 5, in: app))
         XCTAssertFalse(app.buttons["Recently Closed"].exists, "No submenu while nothing is closed (frame 5).")
         capture("rc2-\(deviceTag)-5-long-press-empty")
+        captureDark("rc2-\(deviceTag)-5-long-press-empty-dark")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
 
         tapTabsButton(in: app)
@@ -664,6 +674,7 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(tariff.exists)
         XCTAssertLessThan(companion.frame.minY, tariff.frame.minY, "Newest closed tab at the top.")
         capture("rc2-\(deviceTag)-7-long-press-rows")
+        captureDark("rc2-\(deviceTag)-7-long-press-rows-dark")
         tariff.tap()
         XCTAssertTrue(waitOrDump(app.webViews.staticTexts["Summer Tariff Reference"].firstMatch, timeout: 10, in: app), "A row reopens the tab.")
     }
@@ -729,7 +740,7 @@ final class BrowserTabsUITests: DCUITestCase {
         let orientation: UIDeviceOrientation = isPhone ? .portrait : .landscapeLeft
         let app = launch(
             ["-UIPreferredContentSizeCategoryName", ax5, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-             "-dc-open", server.guideURL, "-dc-seed-open-tabs", "30", "-AppleInterfaceStyle", "Light"],
+             "-dc-open", server.guideURL, "-dc-seed-open-tabs", "30"],
             orientation: orientation
         )
         let deviceTag = isPhone ? "iphone" : "ipad"
