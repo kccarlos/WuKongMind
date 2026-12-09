@@ -127,6 +127,13 @@ cancelling a job stops it at once, before its next request and without
 writing anything back. Fetch progress is reported before the first paced page
 and after every page, so the bar and status keep moving during long reads.
 
+Per-site page settings live in `AppSettings`: `appLinkSiteOverrides` (open links
+in apps) and `siteViewOverrides` (desktop or mobile layout, text size), both
+keyed by normalized host. Settings › Sites › "Sites with their own setting" is
+one list over the union of the two (`AppSettings.siteSettingRows`); its Reset
+swipe removes every override of that host (`resetSiteSettings(forHost:)`), and
+"Reset all settings" clears both.
+
 ### App state, work queue, and settings
 
 | File | Role |

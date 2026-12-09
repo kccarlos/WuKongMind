@@ -41,6 +41,26 @@ struct ClosedBrowserTabSnapshot {
     var isReopenable: Bool { savedTab.url != nil || hadConversation }
 }
 
+/// One Recently Closed menu row: the tab's title, and "{host} · With conversation" (a closed Home tab
+/// with a conversation has no host, so only "With conversation").
+struct RecentlyClosedRow: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String?
+
+    init(_ entry: ClosedBrowserTabSnapshot) {
+        id = entry.savedTab.id
+        title = entry.savedTab.title.isEmpty
+            ? String(localized: "New Tab", comment: "Tabs button long-press menu action to open a new tab")
+            : entry.savedTab.title
+        var parts = [BrowserAddress.host(entry.savedTab.url)].filter { !$0.isEmpty }
+        if entry.hadConversation {
+            parts.append(String(localized: "With conversation", comment: "Recently Closed row subtitle segment: the closed tab had an Agent conversation"))
+        }
+        subtitle = parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
 /// One open browser tab (`design-browser-bar-tabs-models.md` §2, T1/T2): its own
 /// `ForumBrowserModel` (lazy/unloadable `WKWebView` + `AgentBridge`),
 /// `BrowserAgentSession`, live userscript controller, HTTP client, confirmation
