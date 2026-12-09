@@ -516,6 +516,8 @@ struct TopicSession: Codable, Identifiable, Equatable {
     var topicKey: String { TopicIdentity.key(siteURL: siteURL, topicID: topicID) }
     var id: String { topicKey }
     var hasSummary: Bool { !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// The date History lists it under and Keep history ages it by: its last change, or its last chat message.
+    var historyDate: Date { max(updatedAt, chatUpdatedAt ?? .distantPast) }
     /// When the user last opened it, else when it last changed (lists and
     /// "· 2 hours ago" lines).
     var lastSeenAt: Date { openedByUserAt ?? updatedAt }

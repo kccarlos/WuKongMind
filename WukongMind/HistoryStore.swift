@@ -264,9 +264,37 @@ actor HistoryStore: HistorySuggesting {
         guard let db = connection() else { return }
         do {
             try transaction(db) { try exec(db, "DELETE FROM visit; DELETE FROM page; DELETE FROM item") }
+            archive?.deleteAll()
+        } catch {
+            handle(error)
+        }
+        compact()
+    }
+
+    /// `VACUUM` and a truncating checkpoint, so the file keeps no deleted text.
+    func compact() {
+        guard let db = connection() else { return }
+        do {
             try exec(db, "VACUUM")
             try exec(db, "PRAGMA wal_checkpoint(TRUNCATE)")
-            archive?.deleteAll()
+        } catch {
+            handle(error)
+        }
+    }
+
+    /// The rows, and the archive file of each, of the AI items with these keys (a Clear or retention pass).
+    func deleteItems(keys: [String]) {
+        guard !keys.isEmpty, let db = connection() else { return }
+        do {
+            try transaction(db) {
+                let delete = try Statement(db, "DELETE FROM item WHERE key = ?")
+                for key in keys {
+                    delete.bind(1, key)
+                    _ = try delete.step()
+                    try delete.reset()
+                    archive?.delete(key: key)
+                }
+            }
         } catch {
             handle(error)
         }
@@ -284,15 +312,26 @@ actor HistoryStore: HistorySuggesting {
 
     /// Visits with `from <= at < to`: what a range delete (and `prune`) would remove.
     func count(from: Date, to: Date) -> Int {
-        guard let db = connection() else { return 0 }
+        contents(from: from, to: to)?.visits ?? 0
+    }
+
+    /// What a Clear or retention pass over `from <= at < to` would delete: the visit count and the keys of the AI
+    /// items (archived ones too) that are not Kept. Nil when the store cannot be read, so a failed count is not 0.
+    func contents(from: Date, to: Date) -> (visits: Int, itemKeys: [String])? {
+        guard let db = connection() else { return nil }
         do {
-            let statement = try Statement(db, "SELECT COUNT(*) FROM visit WHERE at >= ? AND at < ?")
-            statement.bind(1, from.timeIntervalSince1970); statement.bind(2, to.timeIntervalSince1970)
-            guard try statement.step() == SQLITE_ROW else { return 0 }
-            return Int(sqlite3_column_int64(statement.handle, 0))
+            let visits = try Statement(db, "SELECT COUNT(*) FROM visit WHERE at >= ?1 AND at < ?2")
+            let items = try Statement(db, "SELECT key FROM item WHERE at >= ?1 AND at < ?2 AND kept = 0 ORDER BY key")
+            for statement in [visits, items] {
+                statement.bind(1, from.timeIntervalSince1970); statement.bind(2, to.timeIntervalSince1970)
+            }
+            guard try visits.step() == SQLITE_ROW else { return nil }
+            var keys: [String] = []
+            while try items.step() == SQLITE_ROW { keys.append(items.text(0)) }
+            return (Int(sqlite3_column_int64(visits.handle, 0)), keys)
         } catch {
             handle(error)
-            return 0
+            return nil
         }
     }
 

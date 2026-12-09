@@ -30,7 +30,7 @@ enum HistoryIndex {
         guard session.hasSummary else { return nil }
         return HistoryItem(
             key: "s:" + session.topicKey, kind: .summary,
-            at: max(session.updatedAt, session.chatUpdatedAt ?? .distantPast).timeIntervalSince1970,
+            at: session.historyDate.timeIntervalSince1970,
             host: HistoryHost.of(session.siteURL) ?? "", title: session.title,
             body: String(session.summary.prefix(HistoryItem.bodyLimit)), ref: session.topicKey, kept: session.kept)
     }
