@@ -135,9 +135,12 @@ enum YourStep {
     // MARK: What run_js code does
 
     /// `classifyCode` is not 'read': the code writes, or a page helper named for acting is given a pay or consent word.
-    private static func codeActs(_ code: String) -> Bool {
+    static func codeActs(_ code: String) -> Bool {
         codeWrites(code) || ((payWords.test(code) || consentWords.test(code)) && actingCall.test(decodeEscapes(code)))
     }
+
+    /// The extension's `codeMaySendOffPage`: the code, or its escape-decoded copy, may send data off the page.
+    static func codeMaySendOffPage(_ code: String) -> Bool { matchesAny(code, sendAPIs) }
 
     private static func codeWrites(_ code: String) -> Bool {
         writeWordsEN.test(code) || writeWordsZH.test(code) || matchesAny(code, writeAPIs)
