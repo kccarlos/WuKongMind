@@ -1653,6 +1653,7 @@ final class AppModel: ObservableObject {
     }
 
     func clearRecentlyClosed() {
+        objectWillChange.send() // recentlyClosed is not @Published (the ⌘⇧T menu watches reopenAvailability); the overview button must refresh
         recentlyClosed.removeAll()
     }
 

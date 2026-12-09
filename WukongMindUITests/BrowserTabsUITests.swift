@@ -694,7 +694,31 @@ final class BrowserTabsUITests: DCUITestCase {
         let row = app.descendants(matching: .any).matching(label(contains: "Harbor Ferry Field Guide")).firstMatch
         XCTAssertTrue(waitOrDump(row, timeout: 5, in: app))
         XCTAssertFalse(row.isEnabled, "Rows are disabled at 30 tabs.")
+        XCTAssertTrue(
+            row.label.contains("30 tabs open. Close one to open another") || app.staticTexts["30 tabs open. Close one to open another"].exists,
+            "Disabled rows carry the limit subtitle; got \(row.label)."
+        )
         capture("rc2-\(deviceTag)-8-long-press-limit")
+    }
+
+    /// Clear Recently Closed empties the list and the overview button goes away at once.
+    func testClearRecentlyClosedRemovesTheOverviewButton() throws {
+        let server = LocalTabsUIFixture()
+        try server.start()
+        defer { server.stop() }
+        let app = try launchWithThreeFixtureTabs(server: server)
+
+        tapTabsButton(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "tabOverview"), timeout: 10, in: app))
+        tapCardClose(on: any(app, "tabOverviewCard-t3"))
+        XCTAssertTrue(waitForGone(any(app, "tabOverviewCard-t3"), timeout: 5))
+        let button = app.buttons["tabOverviewRecentlyClosed"].firstMatch
+        XCTAssertTrue(waitOrDump(button, timeout: 5, in: app))
+        button.tap()
+        let clear = any(app, "recentlyClosedClear")
+        XCTAssertTrue(waitOrDump(clear, timeout: 5, in: app))
+        clear.tap()
+        XCTAssertTrue(waitForGone(button, timeout: 5), "The list is empty after Clear, so the button is gone.")
     }
 
     func testRecentlyClosedRowsAreDisabledAtThirtyTabsAtAX5() throws {
