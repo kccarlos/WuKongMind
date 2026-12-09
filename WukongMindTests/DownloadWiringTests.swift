@@ -1,0 +1,324 @@
+import Foundation
+import Network
+import UIKit
+import WebKit
+import XCTest
+@testable import WukongMind
+
+/// WKDownload wiring (design-downloads.md, DL2): the pure policy table, then real downloads from a loopback server.
+@MainActor
+final class DownloadWiringTests: XCTestCase {
+    // MARK: - Policy table
+
+    func testResponsePolicyTable() {
+        typealias P = DownloadPolicy
+        // A type WebKit cannot show downloads; a showable one without the header stays in the page.
+        XCTAssertEqual(P.response(canShowMIMEType: false, contentDisposition: nil, isMainFrame: true), .download)
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: nil, isMainFrame: true), .allow)
+        // PDF and image: inline stays, attachment downloads.
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: "inline; filename=\"a.pdf\"", isMainFrame: true), .allow)
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: "attachment; filename=\"a.pdf\"", isMainFrame: true), .download)
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: " Attachment ;filename=a.png", isMainFrame: true), .download)
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: "attachment", isMainFrame: true), .download)
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf", isMainFrame: true), .download)
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: "attachmentish", isMainFrame: true), .allow)
+        // A frame inside a page never starts a download: it keeps the old rule.
+        XCTAssertEqual(P.response(canShowMIMEType: false, contentDisposition: nil, isMainFrame: false), .cancel)
+        XCTAssertEqual(P.response(canShowMIMEType: true, contentDisposition: "attachment", isMainFrame: false), .allow)
+        // The download attribute.
+        XCTAssertEqual(P.action(shouldPerformDownload: true), .download)
+        XCTAssertEqual(P.action(shouldPerformDownload: false), .allow)
+    }
+
+    // MARK: - Real downloads
+
+    func testZipLandsInDocumentsDownloadsAndIsRecorded() async throws {
+        browser.downloadFolder = DownloadFileName.folder
+        XCTAssertTrue(DownloadFileName.folder.path.hasSuffix("/Documents/Downloads"))
+        let landed = DownloadFileName.folder.appendingPathComponent("a.zip")
+        try? FileManager.default.removeItem(at: landed)
+        defer { try? FileManager.default.removeItem(at: landed) }
+
+        browser.load(server.url("/a.zip"))
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+        let first = await records().first
+        let record = try XCTUnwrap(first)
+        XCTAssertEqual(record.name, "a.zip")
+        XCTAssertEqual(record.size, 4096)
+        XCTAssertNil(record.sourceURL, "The source URL is dropped once the download finishes")
+        XCTAssertEqual(try Data(contentsOf: landed).count, 4096)
+        XCTAssertTrue(browser.activeDownloads.isEmpty)
+        print("DL2 landed: \(landed.path)")
+    }
+
+    func testSecondDownloadOfTheSameNameGetsANumber() async throws {
+        browser.load(server.url("/a.zip"))
+        _ = await eventually { await self.records().count == 1 }
+        browser.load(server.url("/a.zip"))
+        let done = await eventually { await self.records().count == 2 }
+        XCTAssertTrue(done)
+        let names = Set(await records().map(\.name))
+        XCTAssertEqual(names, ["a.zip", "a 2.zip"])
+    }
+
+    func testPdfWithoutAttachmentStaysInThePage() async throws {
+        browser.load(server.url("/inline.pdf"))
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertTrue(browser.activeDownloads.isEmpty)
+        let rows = await records()
+        XCTAssertTrue(rows.isEmpty)
+        XCTAssertEqual(try downloadedFiles().count, 0)
+    }
+
+    func testAttachmentPdfDownloads() async throws {
+        browser.load(server.url("/attach.pdf"))
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+        XCTAssertEqual(try downloadedFiles(), ["attach.pdf"])
+    }
+
+    func testNotFoundEndsFailedWithNoFileAndKeepsTheSourceForRetry() async throws {
+        browser.load(server.url("/missing.zip"))
+        let done = await eventually { await self.records().first?.state == .failed }
+        XCTAssertTrue(done)
+        XCTAssertEqual(try downloadedFiles(), [])
+        let source = await records().first?.sourceURL
+        XCTAssertEqual(source, server.url("/missing.zip"))
+    }
+
+    func testDroppedConnectionEndsFailedWithNoPartialFile() async throws {
+        browser.load(server.url("/drop.zip"))
+        let done = await eventually { await self.records().first?.state == .failed }
+        XCTAssertTrue(done)
+        XCTAssertEqual(try downloadedFiles(), [])
+        XCTAssertTrue(browser.activeDownloads.isEmpty)
+    }
+
+    func testCancelRemovesThePartialFile() async throws {
+        browser.load(server.url("/slow.zip"))
+        let started = await eventually { self.browser.activeDownloads.count == 1 }
+        XCTAssertTrue(started)
+        try await Task.sleep(for: .seconds(1))
+        // Where WebKit keeps the partial file while it downloads (design-downloads.md section 3, verified here).
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "WebKit writes the partial file straight to the destination")
+        let id = try XCTUnwrap(browser.activeDownloads.values.first?.record.id)
+        browser.cancelDownload(id: id)
+        XCTAssertTrue(browser.activeDownloads.isEmpty)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try downloadedFiles(), [])
+        let rows = await records()
+        XCTAssertTrue(rows.isEmpty, "A cancelled download leaves no row")
+    }
+
+    func testDownloadingIsStoppedWhenTheAppEntersTheBackground() async throws {
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        let done = await eventually { await self.records().first?.state == .stopped }
+        XCTAssertTrue(done)
+        XCTAssertEqual(try downloadedFiles(), [])
+    }
+
+    func testPostDownloadHasNoSourceURLToRetry() async throws {
+        var request = URLRequest(url: server.url("/a.zip"))
+        request.httpMethod = "POST"
+        browser.webView.load(request)
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+        let source = await records().first?.sourceURL
+        XCTAssertNil(source)
+        // Failed POST: no URL to retry either.
+        var failing = URLRequest(url: server.url("/missing.zip"))
+        failing.httpMethod = "POST"
+        browser.webView.load(failing)
+        let failed = await eventually { await self.records().contains { $0.state == .failed } }
+        XCTAssertTrue(failed)
+        let failedSource = await records().first { $0.state == .failed }?.sourceURL
+        XCTAssertNil(failedSource)
+    }
+
+    func testUserScriptLinkStaysInterceptedEvenWithAttachmentHeader() async throws {
+        var intercepted: URL?
+        browser.onUserScriptNavigation = { intercepted = $0 }
+        browser.load(server.url("/x.user.js"))
+        let done = await eventually { intercepted != nil }
+        XCTAssertTrue(done)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertTrue(browser.activeDownloads.isEmpty)
+        XCTAssertEqual(try downloadedFiles(), [])
+    }
+
+    // MARK: - The Agent
+
+    func testAgentNavigationEndsWithTheDownloadMessage() async throws {
+        let outcome = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
+        XCTAssertEqual(outcome.interceptedMessage, "The link started a file download (a.zip) instead of a page. It was saved to Downloads.")
+        XCTAssertNil(outcome.failure)
+        XCTAssertFalse(outcome.timedOut)
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+    }
+
+    func testOneAgentDownloadPerNavigation() async throws {
+        browser.agentDownloadWindow = 2
+        _ = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
+        let first = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(first)
+        // A second real download right after it (a page flooding the folder) is cancelled without a row.
+        browser.load(server.url("/attach.pdf"))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try downloadedFiles(), ["a.zip"])
+        // Past the window a person's own download is not blocked.
+        try await Task.sleep(for: .seconds(1.5))
+        browser.load(server.url("/attach.pdf"))
+        let done = await eventually { try! self.downloadedFiles() == ["a.zip", "attach.pdf"] }
+        XCTAssertTrue(done)
+        // A new Agent navigation may download again.
+        let outcome = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
+        XCTAssertNotNil(outcome.interceptedMessage)
+    }
+
+    // MARK: - Fixture
+
+    private var server: DownloadServer!
+    private var browser: ForumBrowserModel!
+    private var window: UIWindow?
+    private var directory: URL!
+    private var downloadsDirectory: URL { browser.downloadFolder }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        server = try DownloadServer()
+        try await server.start()
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("DL2-\(UUID().uuidString)")
+        browser = ForumBrowserModel(
+            contentRules: ContentRuleLibrary(store: nil, directory: nil),
+            websiteDataStore: WKWebsiteDataStore.nonPersistent()
+        )
+        browser.downloadFolder = directory.appendingPathComponent("Downloads")
+        browser.downloadStore = DownloadStore(fileURL: directory.appendingPathComponent("downloads.json"))
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let root = UIViewController()
+        root.view.frame = window.bounds
+        root.view.addSubview(browser.webView)
+        browser.webView.frame = root.view.bounds
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        self.window = window
+    }
+
+    override func tearDown() async throws {
+        browser.stopLoading()
+        browser.webView.removeFromSuperview()
+        window?.isHidden = true
+        window = nil
+        browser = nil
+        server.stop()
+        server = nil
+        try? FileManager.default.removeItem(at: directory)
+        try await super.tearDown()
+    }
+
+    private func records() async -> [DownloadRecord] { await browser.downloadStore.load() }
+
+    private func downloadedFiles() throws -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: downloadsDirectory.path)) ?? []).sorted()
+    }
+
+    private func eventually(timeout: TimeInterval = 20, _ condition: () async -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if await condition() { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return await condition()
+    }
+}
+
+/// Loopback server: a fixed body, then the connection closes, is held open, or is dropped half-way.
+private final class DownloadServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "DownloadWiringTests.server")
+    private var held: [NWConnection] = []
+    private(set) var port: UInt16 = 0
+
+    init() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+    }
+
+    func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(port)\(path)")! }
+
+    func start() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            nonisolated(unsafe) var resumed = false
+            listener.stateUpdateHandler = { [weak self] state in
+                guard !resumed, let self else { return }
+                switch state {
+                case .ready:
+                    resumed = true
+                    self.port = self.listener.port?.rawValue ?? 0
+                    continuation.resume()
+                case .failed(let error):
+                    resumed = true
+                    continuation.resume(throwing: error)
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { [weak self] in self?.handle($0) }
+            listener.start(queue: queue)
+        }
+    }
+
+    func stop() {
+        listener.cancel()
+        queue.sync {
+            held.forEach { $0.cancel() }
+            held.removeAll()
+        }
+    }
+
+    private func handle(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, _, _ in
+            guard let self, let data, let request = String(data: data, encoding: .utf8) else { return connection.cancel() }
+            let parts = (request.split(separator: "\r\n").first ?? "").split(separator: " ")
+            self.respond(to: parts.count > 1 ? String(parts[1]) : "/", on: connection)
+        }
+    }
+
+    private func respond(to path: String, on connection: NWConnection) {
+        var status = "200 OK"
+        var type = "application/zip"
+        var disposition: String?
+        var declared = 4096
+        var sent = 4096
+        var hold = false
+        switch path {
+        case "/a.zip", "/t/page": disposition = "attachment; filename=\"a.zip\""
+        case "/attach.pdf": type = "application/pdf"; disposition = "attachment; filename=\"attach.pdf\""
+        case "/inline.pdf": type = "application/pdf"
+        case "/x.user.js": type = "application/javascript"; disposition = "attachment"
+        case "/missing.zip": status = "404 Not Found"; disposition = "attachment; filename=\"missing.zip\""
+        case "/drop.zip": disposition = "attachment; filename=\"drop.zip\""; declared = 100_000; sent = 1000
+        case "/slow.zip": disposition = "attachment; filename=\"slow.zip\""; declared = 100_000; sent = 1000; hold = true
+        default: status = "404 Not Found"; type = "text/plain"; declared = 0; sent = 0
+        }
+        if path == "/t/page" { type = "text/html"; disposition = nil; declared = 5; sent = 5 }
+        var head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(declared)\r\nCache-Control: no-store\r\nConnection: close\r\n"
+        if let disposition { head += "Content-Disposition: \(disposition)\r\n" }
+        var response = Data((head + "\r\n").utf8)
+        response.append(Data(repeating: 0x41, count: sent))
+        let closeQueue = queue
+        if hold { held.append(connection) }
+        connection.send(content: response, contentContext: .defaultMessage, isComplete: false, completion: .contentProcessed { _ in
+            guard !hold else { return }
+            closeQueue.asyncAfter(deadline: .now() + .milliseconds(250)) { connection.cancel() }
+        })
+    }
+}
