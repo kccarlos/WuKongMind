@@ -2565,6 +2565,8 @@ final class AppModel: ObservableObject {
     func setKept(_ kept: Bool, runID: UUID) {
         guard let index = agentRuns.firstIndex(where: { $0.id == runID }) else { return }
         agentRuns[index].kept = kept
+        // The sync time of the change: a Keep made after another device's delete must win (a summary's Keep does too).
+        agentRuns[index].updatedAt = Date()
         save()
     }
 
@@ -2577,6 +2579,8 @@ final class AppModel: ObservableObject {
         guard entry.item.kind == .answer, !agentRuns.contains(where: { $0.id.uuidString == entry.item.ref }) else { return }
         var run = AgentRun(archived: entry)
         run.kept = true
+        run.completedAt = run.completedAt ?? run.updatedAt   // the History date stays where it was
+        run.updatedAt = Date()
         agentRuns.insert(run, at: agentRuns.firstIndex { $0.createdAt < run.createdAt } ?? agentRuns.endIndex)
         save()
     }

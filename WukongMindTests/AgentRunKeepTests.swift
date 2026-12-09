@@ -80,6 +80,10 @@ final class AgentRunKeepTests: XCTestCase {
     func testTheIndexRowMirrorsKept() {
         XCTAssertEqual(HistoryIndex.item(run("Q", kept: true))?.kept, true)
         XCTAssertEqual(HistoryIndex.item(run("Q"))?.kept, false)
+        var finished = run("Q", at: 5)
+        finished.completedAt = t0.addingTimeInterval(5)
+        finished.updatedAt = t0.addingTimeInterval(500)   // a later Keep moves the sync time, not the History date
+        XCTAssertEqual(HistoryIndex.item(finished)?.at, t0.addingTimeInterval(5).timeIntervalSince1970)
     }
 
     func testKeptTravelsThroughTheRunSyncRecord() throws {
