@@ -522,13 +522,15 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     var agentNavigationWaiter: AgentNavigationWaiter?
     /// The main document's HTTP status of the latest response.
     fileprivate var mainDocumentStatus: Int?
-    /// Downloads (BrowserDownloads.swift): the running ones, where files and rows go, and whether the Agent's
-    /// current navigation already took its one download.
+    /// Downloads (BrowserDownloads.swift): the running ones, where files and rows go, and when the Agent's
+    /// current navigation took its one download.
     var activeDownloads: [ObjectIdentifier: ActiveDownload] = [:]
     var downloadFolder = DownloadFileName.folder
     var downloadStore = DownloadStore()
     var backgroundObserver: NSObjectProtocol?
-    var agentDownloadClaimed = false
+    var agentDownloadClaimedAt: Date?
+    /// How long after the Agent's download any other download is refused (a page cannot flood the folder).
+    var agentDownloadWindow: TimeInterval = 3
     /// The longest a load waits for rule-list lookups (never for compiling).
     static let ruleLookupWait: Duration = .milliseconds(300)
     /// Called whenever `pageContext` changes, apart from its position fields.
@@ -1774,7 +1776,6 @@ extension ForumBrowserModel: WKNavigationDelegate {
             return
         }
         loadStartedFromForumsHome = false
-        agentDownloadClaimed = false
         suppressLoadError = false
         appOpenPrompt = nil
         if isPageFormInputFocused {
@@ -2311,7 +2312,7 @@ extension ForumBrowserModel: AgentPageNavigating {
         try Task.checkCancellation()
         // A newer agent load supersedes an older one still waiting.
         finishAgentNavigation(.cancelled)
-        agentDownloadClaimed = false
+        agentDownloadClaimedAt = nil
         let waiter = AgentNavigationWaiter()
         agentNavigationWaiter = waiter
         mainDocumentStatus = nil

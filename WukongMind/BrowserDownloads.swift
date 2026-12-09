@@ -53,11 +53,12 @@ extension ForumBrowserModel: WKDownloadDelegate {
         }
     }
 
-    /// The Agent's wait ends on its first download; a second one in the same navigation is refused (section 6).
+    /// The Agent's wait ends on its first download; any other one right after it is refused (section 6). The window is
+    /// short so a person's own next download is never blocked.
     func claimAgentDownload(fileName: String, url: String) -> Bool {
-        guard !agentDownloadClaimed else { return false }
+        if let at = agentDownloadClaimedAt, Date().timeIntervalSince(at) < agentDownloadWindow { return false }
         if agentNavigationWaiter != nil {
-            agentDownloadClaimed = true
+            agentDownloadClaimedAt = Date()
             finishAgentNavigation(.intercepted(DownloadPolicy.agentMessage(fileName: fileName), url))
         }
         return true

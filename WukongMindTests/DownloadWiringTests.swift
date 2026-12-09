@@ -161,11 +161,20 @@ final class DownloadWiringTests: XCTestCase {
     }
 
     func testOneAgentDownloadPerNavigation() async throws {
+        browser.agentDownloadWindow = 2
         _ = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
-        XCTAssertFalse(browser.claimAgentDownload(fileName: "b.zip", url: "x"), "A second download in the same navigation is refused")
-        _ = try? await browser.agentLoad(server.url("/t/page"), wait: true, timeout: 20)
+        // A second real download right after it (a page flooding the folder) is cancelled without a row.
+        browser.load(server.url("/attach.pdf"))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try downloadedFiles(), ["a.zip"])
+        // Past the window a person's own download is not blocked.
+        try await Task.sleep(for: .seconds(1.5))
+        browser.load(server.url("/attach.pdf"))
+        let done = await eventually { try! self.downloadedFiles() == ["a.zip", "attach.pdf"] }
+        XCTAssertTrue(done)
+        // A new Agent navigation may download again.
         let outcome = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
-        XCTAssertNotNil(outcome.interceptedMessage, "A new navigation may download again")
+        XCTAssertNotNil(outcome.interceptedMessage)
     }
 
     // MARK: - Fixture
