@@ -215,7 +215,7 @@ final class HistoryIndexTests: XCTestCase {
 
     func testTheItemTableIsSchemaVersionTwoAndAV1FileUpgradesKeepingItsPages() async throws {
         try HistorySeedGenerator.build(at: fileURL, seed: 1, pages: 10)
-        try exec("DROP TABLE item_fts; DROP TABLE item; PRAGMA user_version = 1")   // a file written before HP2
+        try exec("DROP TABLE item_fts; DROP TABLE item; DROP INDEX visit_page; PRAGMA user_version = 1")   // a file written before HP2
         XCTAssertEqual(try scalar("PRAGMA user_version"), "1")
         let store = HistoryStore(url: fileURL)
         await store.apply(items([session(1)]))
