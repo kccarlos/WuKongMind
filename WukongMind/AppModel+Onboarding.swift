@@ -7,7 +7,6 @@ import SwiftUI
 // - `FirstRunStage`                  step 3, the Agent's first run in the real browser
 // - `ProviderGuide`                  per-provider help text and key/download links (pure)
 // - `SettingsPage`                   Settings sub-pages (navigation values)
-// - `testProviderInline()`           tests the selected provider; returns an error message or nil
 // - `loadModelsInline()`             model discovery; returns an error message or nil
 // - `clearSavedData(forSiteURL:)`    deletes a forum's summaries, chats, runs, and watches (keeps the forum)
 // - `clearAllSavedData()`            the same for every forum

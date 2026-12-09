@@ -7,7 +7,6 @@ import SwiftUI
 // - `assistantForum`               forum of the page (directory entry or ad hoc), else `currentForum`
 // - `forumInfo(siteURL:)`          directory entry for a site URL, or a placeholder built from it
 // - `manageForums`                 forums that own saved data, pinned first (Manage grouping)
-// - `recentSessions(siteURL:limit:)` saved topics on one forum, newest first
 // - `AgentSources.extract(run:sessions:)` numbered [S1]… sources (topics and posts) of an agent answer
 
 extension AppModel {

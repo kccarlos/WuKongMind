@@ -25306,30 +25306,6 @@
         }
       }
     },
-    "forumPill.prefixAndName" : {
-      "comment" : "Pill with a forum's icon: an action (e.g. “Searching”), then the forum name",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ %2$@"
-          }
-        }
-      }
-    },
     "Grant the permission" : {
       "comment" : "Your step card heading: the person gives consent or a permission on the page",
       "localizations" : {
