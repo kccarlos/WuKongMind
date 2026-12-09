@@ -318,9 +318,10 @@ final class AgentAnswerHistoryTests: XCTestCase {
         XCTAssertEqual(back.initialAnswer, research.initialAnswer)
         XCTAssertEqual(back.followUps.map(\.content), research.followUps.map(\.content))
 
-        // History lists it and opens it read-only in `SavedAnswerView`.
-        let feed = HistoryFeed(forum: nil, activities: [], sessions: [], runs: app.agentRuns, watched: [])
-        XCTAssertEqual(feed.asks.map(\.id), [research.id])
+        // History lists it (one answer row of the index) and opens it read-only in `SavedAnswerView`.
+        let items = HistoryIndex.items(sessions: [], runs: app.agentRuns, activities: [])
+        XCTAssertEqual(items.map(\.ref), [research.id.uuidString])
+        XCTAssertEqual(items.map(\.kind), [.answer])
         app.openAgentRun(id: research.id)
         XCTAssertEqual(app.savedAnswerRunID, research.id)
         XCTAssertEqual(app.assistantMode, .summary, "nothing switches to a run mode")
@@ -361,12 +362,10 @@ final class AgentAnswerHistoryTests: XCTestCase {
         let forum = try XCTUnwrap(app.saveAgentAnswer(answer("Yes [Sample](\(article))", shapes: forumShapes, page: site)))
         let page = try XCTUnwrap(app.saveAgentAnswer(answer(longText, question: "Summarize the story")))
 
-        let feed = HistoryFeed(forum: nil, activities: [], sessions: [], runs: app.agentRuns, watched: [])
-        XCTAssertEqual(Set(feed.asks.map(\.id)), [forum.id, page.id])
-        XCTAssertEqual(feed.count(.asks), 2)
-        // A forum filter hides the ordinary-page record.
-        let filtered = HistoryFeed(forum: site, activities: [], sessions: [], runs: app.agentRuns, watched: [])
-        XCTAssertEqual(filtered.asks.map(\.id), [forum.id])
+        let items = HistoryIndex.items(sessions: [], runs: app.agentRuns, activities: [])
+        XCTAssertEqual(Set(items.map(\.ref)), [forum.id.uuidString, page.id.uuidString])
+        // The site filter is the host: the forum's answer has the forum's host, the ordinary page its own.
+        XCTAssertEqual(items.filter { $0.host == HistoryHost.of(site) }.map(\.ref), [forum.id.uuidString])
 
         let recent = HomeRecent.items(sessions: [], runs: app.agentRuns)
         XCTAssertEqual(recent.count, 2)
