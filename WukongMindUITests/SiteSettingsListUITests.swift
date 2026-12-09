@@ -39,8 +39,10 @@ final class SiteSettingsListUITests: DCUITestCase {
         let both = app.descendants(matching: .any)["appLinkSite-x.com"]
         XCTAssertTrue(reveal(both, in: app, swipes: 12), "No x.com row.")
         XCTAssertTrue(both.label.contains("Opens apps") && both.label.contains(isPhone ? "Desktop site" : "Mobile site") && both.label.contains("Text 125%"), both.label)
-        // A host line plus a wrapped summary: well over the two lines of one AX5 row.
-        XCTAssertGreaterThan(both.frame.height, 120, "x.com row did not wrap at AX5 (height \(both.frame.height)).")
+        // iPhone: the summary wraps to three lines (a wrapped row is about 250 pt, a one-line summary about 150 pt).
+        // iPad: the summary fits on one line, so only a floor of host line plus summary line.
+        let minimumHeight: CGFloat = isPhone ? 180 : 120
+        XCTAssertGreaterThan(both.frame.height, minimumHeight, "x.com row did not wrap at AX5 (height \(both.frame.height)).")
         app.swipeUp() // x.com into the frame, not under the fold
         XCTAssertTrue(both.exists && both.isHittable, "x.com row left the screen.")
         capture("sv4-sites-ax5-\(isPhone ? "iphone" : "ipad")-\(style.lowercased())")
