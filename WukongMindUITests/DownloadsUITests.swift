@@ -64,7 +64,8 @@ final class DownloadsUITests: DCUITestCase {
         openDownloads(app, snapshot: "DL3-frame-1-page-menu-\(tag)")
         XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == existing + 2 }, "Two downloads should add exactly two rows (had \(existing), now \(self.rows(app).count)).")
         let labels = rows(app).allElementsBoundByIndex.prefix(2).map(\.label)
-        XCTAssertTrue(labels[0].hasPrefix("file2, ") && labels[1].hasPrefix("file, "), "This run's rows are not on top: \(labels)")
+        // An earlier run's file may already be there, so the names can carry a number ("file 2").
+        XCTAssertTrue(labels[0].hasPrefix("file2") && labels[1].hasPrefix("file") && !labels[1].hasPrefix("file2"), "This run's rows are not on top: \(labels)")
         snap(app, "DL3-frame-6-rows-\(tag)")
 
         rows(app).firstMatch.swipeLeft()
@@ -96,8 +97,10 @@ final class DownloadsUITests: DCUITestCase {
         XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-seed-downloads"] + extra)
         openDownloads(app)
-        XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == 7 }, "Seven seeded rows expected, saw \(rows(app).count).")
+        XCTAssertTrue(rows(app).firstMatch.waitForExistence(timeout: 20), "No seeded rows.")
         expandSheet(app)
+        // The list is lazy: at the largest text size only some rows are on screen.
+        if extra.isEmpty { XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == 7 }, "Seven seeded rows expected, saw \(rows(app).count).") }
         XCTAssertTrue(app.buttons["downloadsDone"].isHittable, "Done is clipped.")
         for row in rows(app).allElementsBoundByIndex where row.exists {
             XCTAssertLessThanOrEqual(row.frame.maxX, app.windows.firstMatch.frame.maxX + 1, "A row overflows the sheet: \(row.label)")
