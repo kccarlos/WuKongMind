@@ -178,6 +178,8 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return chat(request)
         case (_, "/hello-world/"), (_, "/"):
             return (200, "text/html; charset=utf-8", [:], Data(page.utf8))
+        case (_, "/desk"):
+            return (200, "text/html; charset=utf-8", [:], Data(deskPage.utf8))
         case (_, "/zoom"):
             return (200, "text/html; charset=utf-8", [:], Data(zoomPage.utf8))
         case (_, "/redirect"):
@@ -206,6 +208,18 @@ final class FixtureWordPressServer: @unchecked Sendable {
         default:
             return json(["code": "rest_no_route"], status: 404)
         }
+    }
+
+    /// No viewport meta: its layout width follows the content mode (mobile or desktop), not the device width.
+    private var deskPage: String {
+        """
+        <!doctype html><html><head><meta charset="utf-8"><title>Desk</title></head>
+        <body style="font: 17px -apple-system"><p id="w"></p><p id="p"></p>
+        <script>function report() { document.getElementById('w').textContent = 'width=' + innerWidth }
+        report(); addEventListener('resize', report)
+        document.getElementById('p').textContent = 'platform=' + navigator.platform</script>
+        </body></html>
+        """
     }
 
     /// Reports its layout width (a text size or desktop mode changes it) and links to another host and to a file the web view cannot show.

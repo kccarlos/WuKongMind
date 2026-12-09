@@ -77,21 +77,25 @@ final class SiteViewMenuUITests: DCUITestCase {
         let server = FixtureWordPressServer()
         try server.start()
         defer { server.stop() }
-        let app = launch(["-dc-site-view", server.baseURL + "/zoom", "0", "100", "-dc-open", server.baseURL + "/zoom"])
+        let page = server.baseURL + "/desk"
+        let app = launch(["-dc-site-view", page, "0", "100", "-dc-open", page])
         let before = try XCTUnwrap(width(in: app), "The page reported no width.")
-        let loads = server.requests.filter { $0.path == "/zoom" }.count
+        let platform = { app.webViews.firstMatch.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'platform='")).firstMatch.label }
+        let platformBefore = platform()
+        let loads = server.requests.filter { $0.path == "/desk" }.count
         openSiteMenu(in: app)
         let request = row("menuToggleDesktopSite", requestTitle, in: app)
         XCTAssertTrue(waitOrDump(request, timeout: 10, in: app))
         request.tap()
-        XCTAssertTrue(wait(timeout: 30) { server.requests.filter { $0.path == "/zoom" }.count > loads }, "The toggle did not reload the page.")
+        XCTAssertTrue(wait(timeout: 30) { server.requests.filter { $0.path == "/desk" }.count > loads }, "The toggle did not reload the page.")
         // The reload asks for the other layout: the desktop user agent on iPhone, the phone one on iPad.
-        let agent = server.requests.last { $0.path == "/zoom" }?.headers["user-agent"] ?? ""
+        let agent = server.requests.last { $0.path == "/desk" }?.headers["user-agent"] ?? ""
         XCTAssertEqual(agent.contains("Macintosh"), !isPad, "The reload kept its layout: \(agent)")
-        openSiteMenu(in: app)
-        attachTree(app)
-        XCTAssertTrue(row("menuToggleDesktopSite", requestTitle, in: app).isSelected, "The checkmark is off after turning it on.")
+        // And the page reports it: the platform it sees follows the content mode (its layout width does not: 980 in both on iPhone).
+        XCTAssertTrue(wait(timeout: 30) { platform() != platformBefore }, "The page kept its platform (\(platformBefore)).")
         capture("ds3-frame2-switch-on")
+        openSiteMenu(in: app)
+        XCTAssertTrue(row("menuToggleDesktopSite", requestTitle, in: app).isSelected, "The checkmark is off after turning it on.")
     }
 
     func testTextSizeChangesZoomWithoutAReloadAndHundredRemovesIt() throws {
@@ -144,6 +148,7 @@ final class SiteViewMenuUITests: DCUITestCase {
         XCTAssertEqual(shown, before, "The other tab changed its layout at once.")
         app.buttons["browserReload"].tap()
         XCTAssertTrue(wait(timeout: 30) { self.width(in: app).map { $0 < before } ?? false }, "The first tab did not load with the setting after a reload.")
+        capture("ds3-frame5-other-tab")
     }
 
     func testTextSizeRowStaysHittableAtAX5() throws {

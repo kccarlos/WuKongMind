@@ -1917,7 +1917,8 @@ struct SiteViewMenuItems: View {
                     Text(Double(percent) / 100, format: .percent)
                     Image(systemName: "textformat.size")
                 }
-                .accessibilityIdentifier("menuTextSize")            }
+                .accessibilityIdentifier("menuTextSize")
+            }
         }
     }
 }
