@@ -540,7 +540,7 @@ final class ScriptRepairTests: XCTestCase {
             .success(AgentModelTurnResponse(
                 text: "The post element uses `article.post`. Testing the selector on the live page first.",
                 toolCalls: [AgentModelToolCall(id: "toolu_repair_2", name: "run_js", arguments: [
-                    "code": .string("const p = document.querySelector('article'); return Boolean(p);")
+                    "code": .string("const p = document.querySelector('article.post'); return Boolean(p);")
                 ])]
             )),
             .success(AgentModelTurnResponse(
