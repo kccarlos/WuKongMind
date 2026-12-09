@@ -128,6 +128,24 @@ final class BookmarkSuggestionTests: XCTestCase {
         XCTAssertEqual(found, [BookmarkSuggestion(url: "https://www.swift.org/blog", title: "Swift blog", host: "swift.org")])
     }
 
+    func testALookupAmong2000BookmarksIsFast() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("BookmarkSuggestionTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("bookmarks.json")
+        let seeded = (0..<2_000).map { Bookmark(url: "https://host\($0).example.test/page", title: "Saved page \($0)", addedAt: Date(timeIntervalSinceReferenceDate: Double($0))) }
+        try JSONEncoder().encode(seeded).write(to: file)
+        let store = BookmarkStore(url: file)
+        await store.warmUp()
+        var millis: [Double] = []
+        for prefix in ["h", "ho", "hos", "host", "host1", "host12", "saved", "saved p", "host1999", "zzz"] {
+            let start = ContinuousClock.now
+            _ = await store.suggestions(prefix: prefix, limit: 2)
+            millis.append(Double((ContinuousClock.now - start).components.attoseconds) / 1e15)
+        }
+        XCTAssertLessThan(millis.sorted()[8], 5, "lookup p95 (design-bookmarks.md section 7): \(millis)")
+    }
+
     // MARK: Commit in both callers
 
     @MainActor

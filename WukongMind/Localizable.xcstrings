@@ -13519,19 +13519,19 @@
         }
       }
     },
-    "Open bookmark %@, %@" : {
-      "comment" : "VoiceOver label of an address bar suggestion for a saved page: the page title, then its site",
+    "Open %@, bookmark, %@" : {
+      "comment" : "VoiceOver label of an address bar suggestion for a saved page: the page title, the word bookmark, then its site",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开书签 %1$@，%2$@"
+            "value" : "打开 %1$@，书签，%2$@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟書籤 %1$@，%2$@"
+            "value" : "開啟 %1$@，書籤，%2$@"
           }
         }
       }

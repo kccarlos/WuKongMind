@@ -375,7 +375,7 @@ struct AddressSuggestionsList: View {
 
         case .bookmark(let page):
             pageRow(row, title: page.title, host: page.host, isSaved: true, isSelected: isSelected,
-                    label: { String(localized: "Open bookmark \($0), \(page.host)", comment: "VoiceOver label of an address bar suggestion for a saved page: the page title, then its site") },
+                    label: { String(localized: "Open \($0), bookmark, \(page.host)", comment: "VoiceOver label of an address bar suggestion for a saved page: the page title, the word bookmark, then its site") },
                     identifier: "addressSuggestion-bookmark-\(page.url)")
         }
     }

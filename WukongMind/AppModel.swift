@@ -2892,6 +2892,13 @@ final class AppModel: ObservableObject {
         #if DEBUG
         // `-dc-bookmarks-file <path>`: a seeded file for the 2,000-bookmark measures.
         if let path = OnboardingDebug.value(after: "-dc-bookmarks-file") { file = URL(fileURLWithPath: path) }
+        // `-dc-seed-bookmarks <n>`: writes n bookmarks (host0 … host<n-1>.example.test) into the app's own temp directory, so
+        // a real device can run the measure too (the test runner's files are not visible to the app there).
+        if let count = OnboardingDebug.value(after: "-dc-seed-bookmarks").flatMap(Int.init) {
+            file = FileManager.default.temporaryDirectory.appendingPathComponent("seeded-bookmarks.json")
+            let seeded = (0..<count).map { Bookmark(url: "https://host\($0).example.test/page", title: "Saved page \($0)", addedAt: Date(timeIntervalSinceReferenceDate: Double($0))) }
+            try? JSONEncoder().encode(seeded).write(to: file)
+        }
         #endif
         let created = BookmarkStore(url: file)
         bookmarkStoreInstance = created
