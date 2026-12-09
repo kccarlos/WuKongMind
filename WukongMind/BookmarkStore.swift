@@ -49,7 +49,10 @@ actor BookmarkStore: BookmarkSuggesting {
     static let maximumTitleLength = 300
 
     private let url: URL
-    private var loaded: [Bookmark]?
+    private var loaded: [Bookmark]? { didSet { keys = nil } }
+    /// What a typed prefix is compared with, one entry per row of `loaded`: host, address without its scheme, title words.
+    /// Derived once, not per keystroke (parsing 2,000 addresses took 7 ms a lookup).
+    private var keys: [[String]]?
 
     init(url: URL) {
         self.url = url
@@ -88,11 +91,18 @@ actor BookmarkStore: BookmarkSuggesting {
     func matches(prefix: String, limit: Int) -> [Bookmark] {
         let needle = prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty, limit > 0, let current = loadIfNeeded() else { return [] }
-        return Array(current.lazy.filter { bookmark in
-            let address = bookmark.url.lowercased().drop { $0 != ":" }.dropFirst(3)
-            return bookmark.host.hasPrefix(needle) || address.hasPrefix(needle)
-                || bookmark.title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(needle) }
-        }.prefix(limit))
+        let hits = zip(current, searchKeys(current)).lazy.filter { $0.1.contains { $0.hasPrefix(needle) } }
+        return Array(hits.prefix(limit).map { $0.0 })
+    }
+
+    private func searchKeys(_ current: [Bookmark]) -> [[String]] {
+        if let keys { return keys }
+        let built = current.map { bookmark in
+            [bookmark.host, String(bookmark.url.lowercased().drop { $0 != ":" }.dropFirst(3))]
+                + bookmark.title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        }
+        keys = built
+        return built
     }
 
     func suggestions(prefix: String, limit: Int) -> [BookmarkSuggestion] {
@@ -100,7 +110,7 @@ actor BookmarkStore: BookmarkSuggesting {
     }
 
     func warmUp() {
-        _ = loadIfNeeded()
+        if let current = loadIfNeeded() { _ = searchKeys(current) }
     }
 
     // MARK: File
