@@ -23,12 +23,10 @@ import { DEFAULT_LIVE_VOICE, resolveLiveVoiceName } from './voice-catalog';
 import { toVoiceSchema } from './voice-schema';
 
 export const GEMINI_LIVE_MODEL = 'gemini-3.8-live';
-export const GEMINI_LIVE_AI_STUDIO_ORIGIN = 'https://generativelanguage.googleapis.com';
 export const GEMINI_LIVE_AI_STUDIO_WS_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 export const GEMINI_LIVE_VERTEX_DEFAULT_REGION = 'us-central1';
 export const GEMINI_LIVE_VERTEX_WS_PATH = '/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent';
 
-export const GEMINI_LIVE_PCM_INPUT_RATE = 16_000;
 export const GEMINI_LIVE_PCM_OUTPUT_RATE = 24_000;
 export const GEMINI_LIVE_PCM_INPUT_MIME = 'audio/pcm;rate=16000';
 
