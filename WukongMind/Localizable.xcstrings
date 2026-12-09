@@ -26065,6 +26065,176 @@
           }
         }
       }
+    },
+    "This sends data to %@" : {
+      "comment" : "Confirmation card: the Agent wants to send page data to another site. The placeholder is its host name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会向 %@ 发送数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會向 %@ 傳送資料"
+          }
+        }
+      }
+    },
+    "Another site" : {
+      "comment" : "Cross-site card kicker above the heading",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個網站"
+          }
+        }
+      }
+    },
+    "another site" : {
+      "comment" : "Cross-site card: the receiver when the host is not known",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一个网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個網站"
+          }
+        }
+      }
+    },
+    "You are on %@. %@ is a different site and will receive:" : {
+      "comment" : "Cross-site card line above the preview; the arguments are the page's host and the receiving host",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你正在浏览 %@。%@ 是另一个网站,将收到:"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你正在瀏覽 %@。%@ 是另一個網站,將收到:"
+          }
+        }
+      }
+    },
+    "%@ is a different site and will receive:" : {
+      "comment" : "Cross-site card line above the preview; the argument is the receiving host",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 是另一个网站,将收到:"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 是另一個網站,將收到:"
+          }
+        }
+      }
+    },
+    "Allow once" : {
+      "comment" : "Cross-site card button: let this one send go ahead",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许一次"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許一次"
+          }
+        }
+      }
+    },
+    "Allow for this task on %@" : {
+      "comment" : "Cross-site card button: allow sends to this host until the run ends. The placeholder is a host name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次任务中允许发送到 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次任務中允許傳送到 %@"
+          }
+        }
+      }
+    },
+    "With your login there" : {
+      "comment" : "Cross-site card preview line: the request carries the person's cookies or an Authorization header; the value is never shown",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用你在该网站的登录状态"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用你在該網站的登入狀態"
+          }
+        }
+      }
+    },
+    "Asking first: this sends data to %@" : {
+      "comment" : "VoiceOver label of the cross-site card; the argument is the receiving host",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先询问:这会向 %@ 发送数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先詢問:這會向 %@ 傳送資料"
+          }
+        }
+      }
+    },
+    "This sends data to %@, another site. Allow once, allow for this task, or don't allow." : {
+      "comment" : "VoiceOver announcement when the cross-site card appears; the argument is the receiving host",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会向另一个网站 %@ 发送数据。请选择允许一次、本次任务中允许,或不允许。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會向另一個網站 %@ 傳送資料。請選擇允許一次、本次任務中允許,或不允許。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

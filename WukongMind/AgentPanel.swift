@@ -515,6 +515,8 @@ private struct LatestRunConfirmationsView: View {
             Group {
                 if item.kind != nil {
                     AgentYourStepCard(confirmation: item, gate: gate)
+                } else if item.sendsTo != nil {
+                    AgentCrossSiteCard(confirmation: item, gate: gate)
                 } else {
                     AgentConfirmationCard(confirmation: item, gate: gate)
                 }

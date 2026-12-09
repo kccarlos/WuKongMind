@@ -54,11 +54,10 @@ struct CrossSiteGate: Sendable {
         let url = args["url"]?.stringValue
         let receiver = url.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines))?.host }
             ?? URL(string: page)?.host ?? String(localized: "another site", comment: "Cross-site card: the receiver when the host is not known")
-        let preview = url.map { UntrustedWebContent.redactURLQuerySecrets($0) } ?? args["code"]?.stringValue.map { String($0.prefix(200)) }
-        let detail = [(args["method"]?.stringValue ?? (tool == "http_request" ? "GET" : "")).uppercased(), preview].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
-            + (preview == nil ? " \(tool) \(args["name"]?.stringValue ?? "")" : "")
+        let preview = CrossSitePreview.make(tool: tool, args: args)
+        let detail = preview.isEmpty ? "\(tool) \(args["name"]?.stringValue ?? "")" : preview
         guard let confirmations else { return nil }
-        let answer = try await confirmations.askCrossSite(tool: tool, receiver: receiver, detail: detail, offersGrant: !site.isEmpty)
+        let answer = try await confirmations.askCrossSite(tool: tool, receiver: receiver, pageHost: URL(string: page)?.host, detail: detail, offersGrant: !site.isEmpty)
         if answer == .deny { return nil }
         // The page can change while the card is open: the answer was for the site it showed.
         guard CrossSiteJudge.siteRuleKey(await pageURL()) == CrossSiteJudge.siteRuleKey(page) else { throw Refusal(message: "The page changed while waiting for confirmation; nothing was sent.") }
