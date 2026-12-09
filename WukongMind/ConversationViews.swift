@@ -111,6 +111,8 @@ struct DCToolRow<Detail: View>: View {
     var codeName: String?
     var duration: String?
     var summary: String = ""
+    /// Replaces the spinner while the row waits on the person (Your step).
+    var runningSymbol: String? = nil
     let state: State
     var doneSymbol: String = "checkmark"
     var isExpanded = false
@@ -212,7 +214,12 @@ struct DCToolRow<Detail: View>: View {
     private var disc: some View {
         switch state {
         case .running:
-            DCAgentRing(state: .working, size: 28, lineWidth: DCTheme.ringWidth)
+            if let runningSymbol {
+                Circle().fill(DCTheme.goldWash).frame(width: 28, height: 28)
+                    .overlay { Image(systemName: runningSymbol).font(.caption.weight(.bold)).foregroundStyle(DCTheme.goldInk) }
+            } else {
+                DCAgentRing(state: .working, size: 28, lineWidth: DCTheme.ringWidth)
+            }
         case .done:
             Circle().fill(DCTheme.surfaceRaised).frame(width: 28, height: 28)
                 .overlay { Image(systemName: doneSymbol).font(.caption.weight(.bold)).foregroundStyle(DCTheme.inkMuted) }

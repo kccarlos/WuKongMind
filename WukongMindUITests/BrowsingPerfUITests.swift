@@ -79,6 +79,21 @@ final class BrowsingPerfUITests: DCUITestCase {
             app.terminate()
         }
 
+        // 1b. The same launch with a 100,000-page history file in place (design-page-history section 7): the store is
+        // opened on the first visit, never at launch, so this must match launch.coldStartMs.
+        let historyFile = FileManager.default.temporaryDirectory.appendingPathComponent("perf-history-\(UUID().uuidString).sqlite")
+        try HistorySeedGenerator.build(at: historyFile, seed: 42, pages: 100_000)
+        defer { try? FileManager.default.removeItem(at: historyFile) }
+        for _ in 0..<runs {
+            let app = XCUIApplication()
+            app.launchArguments = ["-dc-skip-onboarding", "-dc-forums-home", "-dc-seed-forums", "-dc-history-file", historyFile.path]
+            let start = DispatchTime.now().uptimeNanoseconds
+            app.launch()
+            XCTAssertTrue(waitForHittable(app.buttons["browserTitle"], timeout: 20), "browserTitle not hittable")
+            record("launch.coldStartHistory100kMs", Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+            app.terminate()
+        }
+
         // 2. Keystroke latency in the address bar.
         let typing = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums"])
         let title = typing.buttons["browserTitle"]
@@ -157,6 +172,7 @@ final class BrowsingPerfUITests: DCUITestCase {
     private func perfJSON(started: Date) throws -> String {
         let specs: [(name: String, kind: String, description: String, ratio: Double, abs: Double)] = [
             ("launch.coldStartMs", "ms", "Cold launch to the address bar hittable", 1, 500),
+            ("launch.coldStartHistory100kMs", "ms", "Cold launch to the address bar hittable with a 100,000-page history file", 1, 500),
             ("linkOpen.firstPaintMs", "ms", "Touch down on a link to the first frame after didFinish, local page", 1, 100),
             ("tabSwitch.firstFrameMs", "ms", "Touch down on a tab overview card to the first frame after the switch", 1, 100),
             ("keystroke.busyMsPerKey", "ms", "Main-thread busy time per address-bar keystroke", 1, 20),
