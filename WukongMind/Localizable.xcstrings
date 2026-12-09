@@ -5252,6 +5252,22 @@
         }
       }
     },
+    "Couldn’t read your history. Nothing was deleted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取你的历史记录。未删除任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取你的記錄。未刪除任何內容。"
+          }
+        }
+      }
+    },
     "Delete %lld items and site data?" : {
       "localizations" : {
         "en" : {

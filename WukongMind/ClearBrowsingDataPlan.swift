@@ -46,6 +46,8 @@ struct ClearBrowsingDataPlan: Equatable {
     let boxes: Boxes
     let range: Range
     let start: Date
+    /// When it was counted: the visits deleted are the visits counted, so one recorded meanwhile stays.
+    let end: Date
     /// Nil when no history box is checked, or when the store could not be counted (`countFailed`).
     let history: HistoryClearPlan?
     /// A tab has work running, which clearing site data for all time may stop.
@@ -56,8 +58,8 @@ struct ClearBrowsingDataPlan: Equatable {
     static func make(boxes: Boxes, range: Range, now: Date = Date(), calendar: Calendar = .current, app: AppModel) async -> ClearBrowsingDataPlan {
         let start = range.start(now: now, calendar: calendar)
         let kinds = boxes.historyKinds
-        let history = kinds.isEmpty ? nil : await app.historyClearPlan(from: start, to: .distantFuture, kinds: kinds)
-        return ClearBrowsingDataPlan(boxes: boxes, range: range, start: start, history: history, runningWork: app.tabs.runningTabCount > 0)
+        let history = kinds.isEmpty ? nil : await app.historyClearPlan(from: start, to: now, kinds: kinds)
+        return ClearBrowsingDataPlan(boxes: boxes, range: range, start: start, end: now, history: history, runningWork: app.tabs.runningTabCount > 0)
     }
 
     var countFailed: Bool { !boxes.historyKinds.isEmpty && history == nil }
@@ -124,11 +126,19 @@ struct ClearBrowsingDataPlan: Equatable {
     /// Deletes what the boxes name and nothing else. Website data goes by the client; history and AI items by
     /// `AppModel.clearHistory` (which skips Kept, the open topic, followed topics and running work, and saves
     /// once). All time with AI conversations also clears saved podcasts; All time with history also compacts.
+    /// Returns false, with nothing deleted, when the history boxes could not be counted even on a second try.
     @MainActor
-    func execute(app: AppModel, client: WebsiteDataClient) async {
+    @discardableResult
+    func execute(app: AppModel, client: WebsiteDataClient) async -> Bool {
+        var history = history
+        if countFailed {
+            history = await app.historyClearPlan(from: start, to: end, kinds: boxes.historyKinds)
+            if history == nil { return false }
+        }
         if let history { await app.clearHistory(history, compacting: range == .allTime && boxes.contains(.history)) }
         if range == .allTime, boxes.contains(.ai) { app.podcast.deleteAll() }
         let kinds = boxes.websiteDataKinds
         if !kinds.isEmpty { await client.remove(kinds: kinds, since: start) }
+        return true
     }
 }

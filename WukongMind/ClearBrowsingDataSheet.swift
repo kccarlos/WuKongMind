@@ -10,6 +10,7 @@ struct ClearBrowsingDataSheet: View {
     @State private var counted: ClearBrowsingDataPlan?
     @State private var working = false
     @State private var nothingToDelete = false
+    @State private var couldNotRead = false
 
     var body: some View {
         NavigationStack {
@@ -30,15 +31,19 @@ struct ClearBrowsingDataSheet: View {
                     Text("Followed topics and running work are not touched.")
                 }
                 Section {
-                    Button(role: .destructive) {
+                    Button {
                         Task { await review() }
                     } label: {
-                        Text("Clear data").frame(maxWidth: .infinity)
+                        Text("Clear data")
                     }
+                    .buttonStyle(DCButtonStyle(role: .destructive, fullWidth: true))
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                     .disabled(boxes.isEmpty || working)
                     .accessibilityIdentifier("clearData")
                 } footer: {
                     if nothingToDelete { Text("Nothing to delete in that range.") }
+                    if couldNotRead { Text("Couldn’t read your history. Nothing was deleted.") }
                 }
             }
             .navigationTitle("Clear browsing data")
@@ -46,8 +51,8 @@ struct ClearBrowsingDataSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
-            .onChange(of: range) { nothingToDelete = false }
-            .onChange(of: boxes) { nothingToDelete = false }
+            .onChange(of: range) { nothingToDelete = false; couldNotRead = false }
+            .onChange(of: boxes) { nothingToDelete = false; couldNotRead = false }
             .alert(
                 counted?.alertTitle ?? "",
                 isPresented: Binding(get: { counted != nil }, set: { if !$0 { counted = nil } }),
@@ -95,9 +100,14 @@ struct ClearBrowsingDataSheet: View {
 
     private func clear(_ plan: ClearBrowsingDataPlan) async {
         working = true
-        await plan.execute(app: app, client: LiveWebsiteDataClient(store: app.tabs.websiteDataStore))
-        DCHaptics.success()
-        dismiss()
+        let done = await plan.execute(app: app, client: LiveWebsiteDataClient(store: app.tabs.websiteDataStore))
+        working = false
+        if done {
+            DCHaptics.success()
+            dismiss()
+        } else {
+            couldNotRead = true
+        }
     }
 }
 

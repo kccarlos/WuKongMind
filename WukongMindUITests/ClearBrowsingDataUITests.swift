@@ -14,8 +14,9 @@ final class ClearBrowsingDataUITests: DCUITestCase {
 
         let history = any(app, "clearHistoryBox"), cache = any(app, "clearCacheBox")
         XCTAssertTrue(history.waitForExistence(timeout: 5), "The sheet did not open.")
-        XCTAssertTrue(history.isSelected && cache.isSelected, "History and Cache are not checked by default.")
-        XCTAssertFalse(any(app, "clearAIBox").isSelected || any(app, "clearSiteDataBox").isSelected, "AI or cookies are checked by default.")
+        func checked(_ element: XCUIElement) -> Bool { (element.value as? String) == "1" }
+        XCTAssertTrue(checked(history) && checked(cache), "History and Cache are not checked by default.")
+        XCTAssertFalse(checked(any(app, "clearAIBox")) || checked(any(app, "clearSiteDataBox")), "AI or cookies are checked by default.")
 
         history.tap()
         cache.tap()

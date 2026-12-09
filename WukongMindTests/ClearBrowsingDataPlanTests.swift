@@ -166,7 +166,7 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
     }
 
     func testAFailedCountFallsBackToTheCountFreeText() {
-        let failed = ClearBrowsingDataPlan(boxes: [.history, .ai], range: .today, start: now, history: nil, runningWork: false)
+        let failed = ClearBrowsingDataPlan(boxes: [.history, .ai], range: .today, start: now, end: now, history: nil, runningWork: false)
         XCTAssertTrue(failed.countFailed)
         XCTAssertFalse(failed.isEmpty)
         XCTAssertEqual(failed.alertTitle, String(localized: "Delete items?"))
@@ -176,9 +176,18 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
         ].joined(separator: " "))
     }
 
+    func testAFailedCountIsRetriedWhenConfirmedSoHistoryIsReallyDeleted() async throws {
+        let app = try await makeApp()
+        let failed = ClearBrowsingDataPlan(boxes: .history, range: .lastHour, start: now.addingTimeInterval(-3_600), end: now, history: nil, runningWork: false)
+        let done = await failed.execute(app: app, client: FakeClient())
+        XCTAssertTrue(done)
+        let visitsAfter = await visitCount(app)
+        XCTAssertEqual(visitsAfter, 2, "the three visits of the last hour went")
+    }
+
     func testRunningWorkIsMentionedOnlyForAllTimeSiteData() {
         func message(_ range: ClearBrowsingDataPlan.Range, _ boxes: ClearBrowsingDataPlan.Boxes, running: Bool) -> String? {
-            ClearBrowsingDataPlan(boxes: boxes, range: range, start: now, history: nil, runningWork: running).alertMessage
+            ClearBrowsingDataPlan(boxes: boxes, range: range, start: now, end: now, history: nil, runningWork: running).alertMessage
         }
         XCTAssertTrue(message(.allTime, .siteData, running: true)?.contains(String(localized: "Running work may stop.")) == true)
         XCTAssertFalse(message(.allTime, .siteData, running: false)?.contains(String(localized: "Running work may stop.")) == true)
