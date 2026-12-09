@@ -53,6 +53,7 @@ struct HistoryView: View {
         // Closing History leaves the list, not the answer, for next time.
         .onDisappear { app.savedAnswerRunID = nil }
         .task { await list.start() }
+        .historyClearMenu(app: app) { list.reload() }
         .sheet(isPresented: $showsSites) { HistorySiteSheet(app: app, list: list) }
         .confirmationDialog(
             "Delete this saved summary?",

@@ -2988,6 +2988,24 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Settings › Keep history: stores the choice. With `deleting` (the person confirmed the alert) it also deletes
+    /// what the limit covers: `counted` is the plan the alert showed, else (the count had failed) it is made again
+    /// here. A failed or empty count says so; the choice is stored either way.
+    func setHistoryRetention(_ retention: HistoryRetention, deleting: Bool = false, counted: HistoryClearPlan? = nil) async {
+        UserDefaults.standard.set(retention.rawValue, forKey: HistoryRetention.defaultsKey)
+        lastHistoryRetentionPass = Date()
+        guard deleting, let cutoff = retention.cutoff(now: Date()) else { return }
+        guard let plan = counted ?? (await historyClearPlan(from: .distantPast, to: cutoff)) else {
+            presentError(String(localized: "History could not be read, so nothing was deleted."))
+            return
+        }
+        if plan.count == 0 {
+            presentError(String(localized: "Nothing is older than \(retention.rawValue) days, so nothing was deleted.", comment: "Keep history; the placeholder is the limit in days"))
+            return
+        }
+        await clearHistory(plan, pruning: true)
+    }
+
     /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
     /// queued or running work.
     /// An unfinished run or record is no history yet: its row is never counted or deleted.

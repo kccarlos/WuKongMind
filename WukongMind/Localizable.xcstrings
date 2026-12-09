@@ -523,6 +523,53 @@
     "%lld" : {
       "shouldTranslate" : false
     },
+    "%lld AI items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld AI item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld AI items"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 个 AI 项目"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 個 AI 項目"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Part of the Keep history alert; the placeholder is a count"
+    },
     "%lld bookmarks" : {
       "comment" : "Bookmarks sheet header: how many are saved",
       "localizations" : {
@@ -570,6 +617,53 @@
         }
       }
     },
+    "%lld days" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 天"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 天"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Keep history option; the placeholder is 7, 30 or 90"
+    },
     "%lld errors" : {
       "comment" : "Agent steps header: tool error count\nPlural error count in context chip",
       "localizations" : {
@@ -616,6 +710,53 @@
           }
         }
       }
+    },
+    "%lld items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 个项目"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 個項目"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Clear menu: how many items a choice deletes"
     },
     "%lld lines" : {
       "comment" : "Code row trailing label showing line count\nThis page › Console row: number of captured console lines",
@@ -1008,6 +1149,53 @@
           }
         }
       }
+    },
+    "%lld page visits" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld page visit"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld page visits"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 次页面访问"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 次頁面造訪"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Part of the Keep history alert; the placeholder is a count"
     },
     "%lld percent" : {
       "localizations" : {
@@ -3969,6 +4157,22 @@
         }
       }
     },
+    "Applies to page visits and AI items. Kept items are never deleted. Your newest 40 summaries and 50 answers stay in full; older ones are archived on this device, not deleted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于页面访问和 AI 项目。已保留的项目绝不会被删除。最新的 40 条摘要和 50 条回答会完整保留；更早的会归档在此设备上，不会被删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適用於頁面造訪和 AI 項目。已保留的項目絕不會被刪除。最新的 40 則摘要和 50 則回答會完整保留；更早的會封存在此裝置上，不會被刪除。"
+          }
+        }
+      }
+    },
     "Arguments · JSON" : {
       "comment" : "Trial run section title",
       "localizations" : {
@@ -5014,6 +5218,418 @@
         }
       }
     },
+    "Delete %lld items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld items"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "删除 %lld 个项目"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "刪除 %lld 個項目"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Danger button; the placeholder is a count"
+    },
+    "Delete %lld items from the last hour?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld item from the last hour?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld items from the last hour?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要删除最近一小时的 %lld 个项目吗？"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要刪除最近一小時的 %lld 個項目嗎？"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Alert title; the placeholder is a count"
+    },
+    "Delete %lld items from today?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld item from today?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld items from today?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要删除今天的 %lld 个项目吗？"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要刪除今天的 %lld 個項目嗎？"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Alert title; the placeholder is a count"
+    },
+    "Delete %lld items now?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld item now?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld items now?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要立即删除 %lld 个项目吗？"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要立即刪除 %lld 個項目嗎？"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Alert title; the placeholder is a count"
+    },
+    "Delete %lld items?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld item?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld items?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要删除 %lld 个项目吗？"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "要刪除 %lld 個項目嗎？"
+                }
+              }
+            }
+          }
+        }
+      },
+      "comment" : "Alert title; the placeholder is a count"
+    },
+    "Delete all items?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除所有项目吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除所有項目嗎？"
+          }
+        }
+      }
+    },
+    "Delete items" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除项目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除項目"
+          }
+        }
+      }
+    },
+    "Delete items from the last hour?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除最近一小时的项目吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除最近一小時的項目嗎？"
+          }
+        }
+      }
+    },
+    "Delete items from today?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要删除今天的项目吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要刪除今天的項目嗎？"
+          }
+        }
+      }
+    },
+    "Delete items now?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要立即删除项目吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要立即刪除項目嗎？"
+          }
+        }
+      }
+    },
+    "Delete now" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即刪除"
+          }
+        }
+      }
+    },
+    "Forever" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永久"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "永久"
+          }
+        }
+      },
+      "comment" : "Keep history option"
+    },
+    "History could not be read, so nothing was deleted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取历史记录，因此未删除任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取歷史記錄，因此未刪除任何內容。"
+          }
+        }
+      }
+    },
+    "Keep history" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留历史记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留歷史記錄"
+          }
+        }
+      }
+    },
+    "Kept items stay. Following and running work are not touched. It can’t be undone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保留的项目会留下。关注中的内容和正在运行的任务不受影响。此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保留的項目會留下。追蹤中的內容和執行中的工作不受影響。此操作無法還原。"
+          }
+        }
+      }
+    },
+    "Last hour" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近一小时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近一小時"
+          }
+        }
+      }
+    },
     "Making PDF…" : {
       "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
       "localizations" : {
@@ -5027,6 +5643,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在製作 PDF…"
+          }
+        }
+      }
+    },
+    "Nothing is older than %lld days, so nothing was deleted." : {
+      "comment" : "Keep history; the placeholder is the limit in days",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有超过 %lld 天的内容，所以没有删除任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有超過 %lld 天的內容，所以沒有刪除任何內容。"
+          }
+        }
+      }
+    },
+    "Page visits and AI items count. Kept items stay. Following and running work are not touched. Each choice asks first, with the count." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面访问和 AI 项目都会计数。已保留的项目会留下。关注中的内容和正在运行的任务不受影响。每个选项都会先询问并显示数量。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面造訪和 AI 項目都會計數。已保留的項目會留下。追蹤中的內容和執行中的工作不受影響。每個選項都會先詢問並顯示數量。"
           }
         }
       }
@@ -5095,6 +5744,40 @@
           }
         }
       }
+    },
+    "This deletes %@ older than %lld days. Kept items stay. It can’t be undone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会删除超过 %2$lld 天的%1$@。已保留的项目会留下。此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會刪除超過 %2$lld 天的%1$@。已保留的項目會留下。此操作無法還原。"
+          }
+        }
+      },
+      "comment" : "Alert message; the first placeholder is a list such as “2,296 page visits and 14 AI items”, the second the Keep history limit in days"
+    },
+    "This deletes page visits and AI items older than %lld days. Kept items stay. It can’t be undone." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会删除超过 %lld 天的页面访问和 AI 项目。已保留的项目会留下。此操作无法撤销。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會刪除超過 %lld 天的頁面造訪和 AI 項目。已保留的項目會留下。此操作無法還原。"
+          }
+        }
+      },
+      "comment" : "Alert message; the placeholder is the Keep history limit in days"
     },
     "This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF." : {
       "comment" : "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.",
