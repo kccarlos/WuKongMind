@@ -163,10 +163,13 @@ final class HistoryClearAppTests: XCTestCase {
         return value
     }
 
+    private var directory: URL!
+
     private func makeApp(_ snapshot: AppSnapshot) throws -> AppModel {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-clear-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        directory = dir
         let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         try store.save(snapshot)
         return AppModel(
@@ -174,6 +177,50 @@ final class HistoryClearAppTests: XCTestCase {
             forumService: WordPressFixtureSite(commentCount: 1).service(), sites: SiteRegistry.standard, aiService: StateAIStub(),
             workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true)
         )
+    }
+
+    func testAnEmptyPlanWritesNothing() async throws {
+        let app = try makeApp(AppSnapshot(sessions: [session("kept", kept: true)], forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]))
+        let stateFile = directory.appendingPathComponent("state.json")
+        let counted = await app.historyClearPlan(from: .distantPast, to: Date())
+        let plan = try XCTUnwrap(counted)
+        XCTAssertEqual(plan.count, 0)
+        app.flushPendingSaves()
+        let before = try FileManager.default.attributesOfItem(atPath: stateFile.path)[.modificationDate] as? Date
+        try await Task.sleep(for: .milliseconds(50))
+        await app.clearHistory(plan, pruning: true)
+        app.flushPendingSaves()
+        let after = try FileManager.default.attributesOfItem(atPath: stateFile.path)[.modificationDate] as? Date
+        XCTAssertEqual(before, after, "an empty plan does not save")
+    }
+
+    func testAnUnfinishedRunIsNeitherCountedNorDeletedAndItsRecordStays() async throws {
+        var open = AgentRun(siteURL: site, goal: "Still running", provider: .openAI, model: "m")
+        open.updatedAt = Date(timeIntervalSince1970: 1_000)
+        let app = try makeApp(AppSnapshot(agentRuns: [open], forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]))
+        // A stale index row of the same key, as a finished-then-reopened run would leave.
+        let store = HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
+        await store.apply([HistoryItem(key: "a:" + open.id.uuidString, kind: .answer, at: 1_000, host: "forum.example.com", title: "t", body: "", ref: open.id.uuidString, kept: false)])
+        let counted = await app.historyClearPlan(from: .distantPast, to: Date())
+        let plan = try XCTUnwrap(counted)
+        XCTAssertFalse(plan.itemKeys.contains("a:" + open.id.uuidString))
+        await app.clearHistory(plan)
+        XCTAssertEqual(app.agentRuns.map(\.id), [open.id])
+        let keys = await store.contents(from: .distantPast, to: .distantFuture)?.itemKeys
+        XCTAssertEqual(keys, [])
+    }
+
+    func testWhatIsProtectedAfterCountingIsLeftAloneAndTheRestIsDeleted() async throws {
+        let app = try makeApp(AppSnapshot(
+            sessions: [session("late"), session("old")], forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]))
+        let counted = await app.historyClearPlan(from: .distantPast, to: Date())
+        let plan = try XCTUnwrap(counted)
+        XCTAssertEqual(plan.itemKeys.count, 2)
+        app.watchedTopics.append(WatchedTopic(siteURL: site, topicID: "late", url: URL(string: "\(site)/t/late")!, title: "Late", knownPostCount: 1))
+        await app.clearHistory(plan)
+        XCTAssertEqual(Set(app.sessions.keys), [session("late").topicKey])
+        let rest = await app.historyClearPlan(from: .distantPast, to: Date())
+        XCTAssertEqual(rest?.itemKeys, [], "the late-followed topic is protected, the other was deleted")
     }
 
     func testClearAllRemovesExactlyTheCountedRecordsAndLeavesKeptFollowingAndRunningAlone() async throws {
@@ -205,5 +252,43 @@ final class HistoryClearAppTests: XCTestCase {
         let rest = await app.historyClearPlan(from: .distantPast, to: Date())
         let again = try XCTUnwrap(rest)
         XCTAssertEqual(again.itemKeys, [], "what was counted is gone")
+    }
+}
+
+/// The page-load cost of the retention trigger (`runHistoryRetentionIfDue` runs from `recordHistory`): the first
+/// call at 30 days on a generated 100k-page, 5k-item history, timed on the main thread.
+@MainActor
+final class HistoryRetentionTriggerPerfTests: XCTestCase {
+    func testTheFirstTriggerAt30DaysCostsTheMainThreadAlmostNothing() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-retention-perf-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        try HistorySeedGenerator.build(at: dir.appendingPathComponent("history.sqlite"), seed: 7, pages: 100_000, items: 5_000)
+        let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        try store.save(AppSnapshot(forums: []))
+        let app = AppModel(
+            store: store, forumService: WordPressFixtureSite(commentCount: 1).service(), sites: SiteRegistry.standard,
+            aiService: StateAIStub(), workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true))
+        UserDefaults.standard.set(30, forKey: HistoryRetention.defaultsKey)
+        addTeardownBlock { UserDefaults.standard.removeObject(forKey: HistoryRetention.defaultsKey) }
+        let start = ContinuousClock.now
+        app.runHistoryRetentionIfDue()
+        let first = ContinuousClock.now - start
+        // The longest stretch the main actor is unavailable while the pass runs in the background.
+        var longest = Duration.zero
+        var last = ContinuousClock.now
+        let deadline = ContinuousClock.now + .seconds(60)
+        let probe = HistoryStore(url: dir.appendingPathComponent("history.sqlite"))
+        while ContinuousClock.now < deadline {
+            await Task.yield()
+            let now = ContinuousClock.now
+            longest = max(longest, now - last)
+            last = now
+            try await Task.sleep(for: .milliseconds(5))
+            last = ContinuousClock.now
+            if await probe.count(from: .distantPast, to: .distantFuture) == 0 { break }
+        }
+        print("HP6-PERF first call on the main thread: \(first); longest main-actor stall while the pass ran: \(longest)")
+        XCTAssertLessThan(first, .milliseconds(5))
     }
 }

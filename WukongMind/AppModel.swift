@@ -2901,6 +2901,8 @@ final class AppModel: ObservableObject {
     /// were deleted; `compacting` (Clear All) also vacuums the file.
     func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false) async {
         let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
+        // Nothing counted: no save, no index write.
+        guard plan.count > 0 else { return }
         var gone: [SyncKind: [String]] = [:]
         var doomedRuns = Set<UUID>(), doomedRecords = Set<UUID>()
         for key in plan.itemKeys {
@@ -2938,8 +2940,11 @@ final class AppModel: ObservableObject {
 
     /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
     /// queued or running work.
+    /// An unfinished run or record is no history yet: its row is never counted or deleted.
     private func protectedItemKeys() -> Set<String> {
-        Set(protectedTopicKeys().map { "s:" + $0 })
+        Set(protectedTopicKeys().map { "s:" + $0 }
+            + agentRuns.filter { !$0.isFinished }.map { "a:" + $0.id.uuidString }
+            + activities.filter { !$0.status.isTerminal }.map { "f:" + $0.id.uuidString })
     }
 
     private func protectedTopicKeys() -> Set<String> {
@@ -2949,7 +2954,6 @@ final class AppModel: ObservableObject {
         return protected
     }
 
-    /// Waits for the index writes queued so far (tests).
     /// Waits for the index writes queued so far (tests).
     func flushHistoryIndex() async {
         await historyIndexTail?.value
