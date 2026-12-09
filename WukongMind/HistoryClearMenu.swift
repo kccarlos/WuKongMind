@@ -49,7 +49,11 @@ struct HistoryClearMenu: ViewModifier {
                         .accessibilityIdentifier("historyClear")
                 }
             }
-            .popover(isPresented: $showsMenu, onDismiss: { confirming = chosen; chosen = nil }) { menu }
+            .popover(isPresented: $showsMenu) { menu }
+            .onChange(of: showsMenu) { _, shown in
+                // The alert waits for the menu to be gone.
+                if !shown, let choice = chosen { confirming = choice; chosen = nil }
+            }
             .alert(alertTitle(confirming), isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { choice in
                 Button(deleteLabel(choice), role: .destructive) { clear(choice) }
                 Button("Cancel", role: .cancel) {}
@@ -132,7 +136,8 @@ struct HistoryClearMenu: ViewModifier {
 
     private func clear(_ choice: Choice) {
         Task {
-            guard let plan = choice.plan ?? (await app.historyClearPlan(from: choice.from, to: choice.to)) else {
+            let fresh = choice.plan == nil ? await app.historyClearPlan(from: choice.from, to: choice.to) : nil
+            guard let plan = choice.plan ?? fresh else {
                 app.presentError(String(localized: "History could not be read, so nothing was deleted."))
                 return
             }

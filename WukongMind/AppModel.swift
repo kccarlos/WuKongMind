@@ -2995,7 +2995,8 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(retention.rawValue, forKey: HistoryRetention.defaultsKey)
         lastHistoryRetentionPass = Date()
         guard deleting, let cutoff = retention.cutoff(now: Date()) else { return }
-        guard let plan = counted ?? (await historyClearPlan(from: .distantPast, to: cutoff)) else {
+        let fresh = counted == nil ? await historyClearPlan(from: .distantPast, to: cutoff) : nil
+        guard let plan = counted ?? fresh else {
             presentError(String(localized: "History could not be read, so nothing was deleted."))
             return
         }
