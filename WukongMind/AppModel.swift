@@ -2364,8 +2364,12 @@ final class AppModel: ObservableObject {
     /// Puts a new record first and applies the shared cap and its sync prune.
     private func insertAgentRun(_ run: AgentRun) {
         agentRuns.insert(run, at: 0)
-        cloudSync.notePruned(kind: .run, ids: agentRuns.dropFirst(Self.agentRunLimit).map(\.id.uuidString))
-        agentRuns = Array(agentRuns.prefix(Self.agentRunLimit))
+        // The oldest finished runs go to the archive first; one whose file cannot be written stays until the next cap.
+        let evicted = Array(agentRuns.dropFirst(Self.agentRunLimit))
+        let archived = Set(archive(evicted.compactMap(HistoryArchive.Entry.init)).map(\.item.ref))
+        let dropped = evicted.filter { !$0.isFinished || archived.contains($0.id.uuidString) }
+        agentRuns.removeAll { run in dropped.contains { $0.id == run.id } }
+        cloudSync.notePruned(kind: .run, ids: dropped.map(\.id.uuidString))
     }
 
     /// Whether an answer needs saving: it cites a source (a Markdown link; a
@@ -2701,9 +2705,25 @@ final class AppModel: ObservableObject {
         // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
         if let path = OnboardingDebug.value(after: "-dc-history-file") { file = URL(fileURLWithPath: path) }
         #endif
-        let created = HistoryStore(url: file)
+        let created = HistoryStore(url: file, archive: historyArchive)
         historyStoreInstance = created
         return created
+    }
+
+    /// Evicted summaries and answers, next to `state.json` (HistoryArchive.swift).
+    private var historyArchive: HistoryArchive {
+        HistoryArchive(directory: store.directoryURL.appendingPathComponent("HistoryArchive", isDirectory: true))
+    }
+
+    /// Writes `entries` to the archive and queues their index rows (`archived = 1`) behind earlier index work, so
+    /// no older diff can take them back. Returns the entries that reached the disk: only those may leave memory.
+    private func archive(_ entries: [HistoryArchive.Entry]) -> [HistoryArchive.Entry] {
+        guard !entries.isEmpty else { return [] }
+        let archive = historyArchive
+        let written = entries.filter { archive.write($0) }
+        let items = written.map(\.item)
+        enqueueHistoryIndex { await $0.archive(items) }
+        return written
     }
 
     /// Queues `work` on the history store behind earlier index writes, off the main actor.
@@ -3971,14 +3991,17 @@ final class AppModel: ObservableObject {
             now: now
         )
         guard !plan.isEmpty else { return }
+        // Past the cap, a summary is written to the archive first; one whose file cannot be written stays until the next prune.
+        let archived = archive(plan.archive.compactMap { sessions[$0] }.compactMap(HistoryArchive.Entry.init)).map(\.item.ref)
+        let gone = plan.remove + archived
         var kept = sessions
-        for key in plan.remove { kept.removeValue(forKey: key) }
+        for key in gone { kept.removeValue(forKey: key) }
         for key in plan.dropPages {
             kept[key]?.dropFetchedText()
         }
         sessions = kept
         // Pruned, not deleted: other devices keep their copies.
-        cloudSync.notePruned(kind: .session, ids: plan.remove)
+        cloudSync.notePruned(kind: .session, ids: gone)
     }
 
     /// Saves the snapshot (and any changed API keys). Data changes save at
