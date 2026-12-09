@@ -86,6 +86,7 @@
 		127844CE809BB1436EC986C0306A52FF /* hackernews-hn-algolia-com-api-v1-search-6ec4075b7195.json in Resources */ = {isa = PBXBuildFile; fileRef = 38454405819DF77CE97A28DE8572AD47 /* hackernews-hn-algolia-com-api-v1-search-6ec4075b7195.json */; };
 		128C1A666BBF172FA699A252D0EFAD62 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-bbff7a711d26.json in Resources */ = {isa = PBXBuildFile; fileRef = C453DE267A2B584A9013F9AB16351ED8 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-bbff7a711d26.json */; };
 		12B8AB99274B7A2B72F26CBA59648C9F /* article.html in Resources */ = {isa = PBXBuildFile; fileRef = 5B7BA30CDF14F89D5E5CF7DC8D040C88 /* article.html */; };
+		13201ECB0F9FABB5C3E88151F8A71B18 /* PhysicalDeviceYourStepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24521F24D3ADDD142152527482D638DF /* PhysicalDeviceYourStepTests.swift */; };
 		139F626E1A55FD4793AD894E215645AD /* discourse-meta-appinn-net-search-json-04619a832c36.json in Resources */ = {isa = PBXBuildFile; fileRef = FCFE4824C9C61312ED269C55D27C4B0D /* discourse-meta-appinn-net-search-json-04619a832c36.json */; };
 		13ED7824A3F7CB1B702A24AC547D51FF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = CC181FA7B93BE98FE491F7F254A60FD4 /* Localizable.xcstrings */; };
 		141EF5BA7B9F010C1AAF58BD0CC1A887 /* page-17.html in Resources */ = {isa = PBXBuildFile; fileRef = B2994AE29B720FAD5E5940F09FDC61C0 /* page-17.html */; };
@@ -1002,6 +1003,7 @@
 		23EB1B16F9CB0046F381BFC13EFCECF8 /* hackernews-hn-algolia-com-api-v1-search-1a5853dc6640.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "hackernews-hn-algolia-com-api-v1-search-1a5853dc6640.json"; path = "Fixtures/Comparison/hackernews/hackernews-hn-algolia-com-api-v1-search-1a5853dc6640.json"; sourceTree = "<group>"; };
 		23FC0835CADF61FD9F9BEE367A6A2C02 /* discourse-meta-appinn-net-t-88672-json-c1747476e53c.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-t-88672-json-c1747476e53c.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-t-88672-json-c1747476e53c.json"; sourceTree = "<group>"; };
 		243484A000BE1D6A052C7247846A6B71 /* PlaybackQueueTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlaybackQueueTests.swift; sourceTree = "<group>"; };
+		24521F24D3ADDD142152527482D638DF /* PhysicalDeviceYourStepTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhysicalDeviceYourStepTests.swift; sourceTree = "<group>"; };
 		2453A0B2299A88E53950D83402E5AF0C /* SampleContent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SampleContent.swift; sourceTree = "<group>"; };
 		24AB9180B995205D5351DB950D4A632C /* discourse-meta-appinn-net-t-47457-json-3427de03663a.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-t-47457-json-3427de03663a.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-t-47457-json-3427de03663a.json"; sourceTree = "<group>"; };
 		24B0C2FB36BA2E98A308AB2C453E19DD /* AgentBridgeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentBridgeTests.swift; sourceTree = "<group>"; };
@@ -1831,6 +1833,7 @@
 				1B955D21957DA673EDADDD9C700BE403 /* OneLoopLiveAcceptanceUITests.swift */,
 				0087890B38574B5545C15AB66F2D6E56 /* PhysicalDeviceFindShareLinkTests.swift */,
 				527DA8FED3478F1F4C7649330DD9A967 /* PhysicalDeviceSmokeTests.swift */,
+				24521F24D3ADDD142152527482D638DF /* PhysicalDeviceYourStepTests.swift */,
 				4AA56C4EDD2605A29836F30E7ECA3405 /* ProviderModelsUITests.swift */,
 				663B3C44910C1E58D7135AB30D03EBB3 /* ScreenshotThumbnailUITests.swift */,
 				C26BE67CDCCE77FA0157930A425A5D34 /* ScriptImportUITests.swift */,
@@ -3714,6 +3717,7 @@
 				C11BCE709DC494518CC69CA046245F45 /* OneLoopLiveAcceptanceUITests.swift in Sources */,
 				383AB746487FE0AF368EED682D279903 /* PhysicalDeviceFindShareLinkTests.swift in Sources */,
 				67B1B32B469282F9641117E6D7318A9A /* PhysicalDeviceSmokeTests.swift in Sources */,
+				13201ECB0F9FABB5C3E88151F8A71B18 /* PhysicalDeviceYourStepTests.swift in Sources */,
 				FFA5547E7216B243545D8947696BD508 /* ProviderModelsUITests.swift in Sources */,
 				0D465CFC38D6AC344CC12DE7B2C6C894 /* ScreenshotThumbnailUITests.swift in Sources */,
 				5B4F838A9B61D4ED14BF6787D147BDFB /* ScriptImportUITests.swift in Sources */,
