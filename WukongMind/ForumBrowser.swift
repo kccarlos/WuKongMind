@@ -317,6 +317,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     @Published private(set) var appOpenPrompt: AppOpenPrompt? { didSet { PerfProbe.hit("publish.browser.appOpenPrompt") } }
     /// Set by AppModel from Settings.
     var linkSettings = LinkSettings()
+    private var siteViewPolicy: SiteViewPolicy {
+        SiteViewPolicy(overrides: linkSettings.siteViewOverrides, isPad: UIDevice.current.userInterfaceIdiom == .pad)
+    }
     /// When the web content process last quit (auto-reload once per window).
     private var contentTerminations: [Date] = []
     /// One automatic reload per this many seconds; a second crash inside it
@@ -1632,8 +1635,10 @@ extension ForumBrowserModel: WKNavigationDelegate {
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        preferences: WKWebpagePreferences,
+        decisionHandler handler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
+        let decisionHandler: (WKNavigationActionPolicy) -> Void = { handler($0, preferences) }
         guard let url = navigationAction.request.url else {
             decisionHandler(.cancel)
             return
@@ -1662,6 +1667,10 @@ extension ForumBrowserModel: WKNavigationDelegate {
             let scheme = url.scheme?.lowercased()
             if navigation.targetIsMainFrame, scheme == "http" || scheme == "https" {
                 contentBlocker.prepare(forTopURL: url)
+                // The site's layout rides this very request (and each redirect's).
+                let view = siteViewPolicy.view(forHost: url.host)
+                preferences.preferredContentMode = view.contentMode
+                if webView.customUserAgent != view.userAgent { webView.customUserAgent = view.userAgent }
             }
             decisionHandler(.allow)
         case .reloadInPlace:
@@ -1748,8 +1757,10 @@ extension ForumBrowserModel: WKNavigationDelegate {
         }
         // A new document: the facts of the last one no longer apply.
         lastFacts = nil
-        // The committed page (after redirects) decides the lists.
+        // The committed page (after redirects) decides the lists and the text size.
         contentBlocker.prepare(forTopURL: webView.url)
+        let zoom = siteViewPolicy.view(forHost: webView.url?.host).pageZoom
+        if webView.pageZoom != zoom { webView.pageZoom = zoom }
         updateNavigationState()
     }
 
