@@ -50,14 +50,6 @@ extension AppModel {
         return pinned + others
     }
 
-    func recentSessions(siteURL: String, limit: Int = 4) -> [TopicSession] {
-        Array(
-            sessions.values
-                .filter { $0.siteURL == siteURL && ($0.hasSummary || !$0.history.isEmpty) }
-                .sorted { $0.lastSeenAt > $1.lastSeenAt }
-                .prefix(limit)
-        )
-    }
 }
 
 // MARK: - Agent sources

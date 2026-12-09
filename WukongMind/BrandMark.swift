@@ -106,23 +106,3 @@ struct BrandMark: View {
             .strokeBorder(foreground, lineWidth: borderWidth)
     }
 }
-
-/// Full-bleed square canvas for `Assets.xcassets/AppIcon.appiconset` (iOS masks
-/// the icon squircle itself).
-struct BrandAppIcon: View {
-    var size: CGFloat = 1024
-
-    var body: some View {
-        ZStack {
-            HStack(spacing: 0) {
-                BrandPalette.ink
-                BrandPalette.gold
-            }
-            BrandHalfRingsShape(isLeft: true)
-                .fill(BrandPalette.gold)
-            BrandHalfRingsShape(isLeft: false)
-                .fill(BrandPalette.ink)
-        }
-        .frame(width: size, height: size)
-    }
-}

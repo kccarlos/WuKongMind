@@ -729,8 +729,6 @@ struct AgentScriptCardView: View {
 
 // MARK: - This page Popover (`PageCapabilitiesView`)
 
-typealias PageScriptsPopover = PageCapabilitiesView
-
 struct PageCapabilitiesView: View {
     @ObservedObject var app: AppModel
     let pageURL: URL?

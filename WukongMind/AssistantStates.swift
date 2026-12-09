@@ -103,37 +103,6 @@ struct AssistantForumIcon: View {
     }
 }
 
-/// "Searching Discourse Meta" style pill with the forum's icon.
-struct AssistantForumPill: View {
-    let forum: Forum?
-    var prefix: String?
-    var tint: Color = DCTheme.agentTint
-
-    var body: some View {
-        HStack(spacing: 6) {
-            AssistantForumIcon(forum: forum, size: 18)
-            Text(label)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-        }
-        .foregroundStyle(tint)
-        .padding(.leading, 4)
-        .padding(.trailing, 10)
-        .padding(.vertical, 4)
-        .background(tint.opacity(0.12), in: Capsule())
-    }
-
-    private var label: String {
-        let name = forum?.displayName ?? String(localized: "No site")
-        guard let prefix else { return name }
-        return String(
-            localized: "forumPill.prefixAndName",
-            defaultValue: "\(prefix) \(name)",
-            comment: "Pill with a forum's icon: an action (e.g. “Searching”), then the forum name"
-        )
-    }
-}
-
 // MARK: - Mode switcher
 
 // MARK: - Provider setup
@@ -193,19 +162,6 @@ struct ProviderSetupModel: Equatable {
             ))
         }
         self.detail = lines.joined(separator: " ")
-    }
-}
-
-/// Shown in place of the assistant's content while the mode's model can't
-/// run (ModelSetup): what isn't ready, the one step that fixes it, and the
-/// ready favorites to switch to instead. Never a dead end: without a ready
-/// alternative, AI models… is still there.
-struct ProviderSetupCard: View {
-    @ObservedObject var app: AppModel
-    let role: ModelRole
-
-    var body: some View {
-        ProviderSetupCardBody(model: ProviderSetupModel(app: app, role: role), app: app).equatable()
     }
 }
 
@@ -389,43 +345,6 @@ struct WorkProgressBar: View {
 }
 
 // MARK: - Forum rows & loading state
-
-/// A tappable forum row (icon, name, host).
-struct AssistantForumRow: View {
-    let forum: Forum
-    var detail: String?
-    var systemImage = "chevron.right"
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                AssistantForumIcon(forum: forum, size: 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(forum.displayName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(detail ?? forum.host)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: systemImage)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 10)
-            .frame(minHeight: DCTheme.controlHeight)
-            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open \(forum.displayName)")
-    }
-}
 
 /// Subtle placeholder while the page has not been checked yet.
 struct AssistantLoadingState: View {

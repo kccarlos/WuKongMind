@@ -84,14 +84,6 @@ private enum DrawerInputs {
         return (summary, pull, SummaryRunState.resolve(app.activities, topicKey: topicKey))
     }
 
-    static func providerSetupRole(app: AppModel, requested: Bool) -> ModelRole? {
-        guard browserAgentReadiness(app) != .ready else { return nil }
-        if requested { return .browserAgent }
-        let assistantModel = app.settings.effectiveModel(for: .assistant)
-        let aiStatus = assistantModel.provider.isAppleIntelligence ? app.appleIntelligenceStatus : unusedAI
-        return app.settings.readiness(of: assistantModel, appleIntelligence: aiStatus) != .ready ? .browserAgent : nil
-    }
-
     static func exportSlug(for app: AppModel) -> String {
         guard let topic = app.currentTopic else { return "topic" }
         let host = ForumSite.host(of: topic.siteURL).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ".", with: "-")

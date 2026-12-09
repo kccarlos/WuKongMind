@@ -1559,13 +1559,6 @@ final class AppModel: ObservableObject {
         return restored
     }
 
-    func dismissTabClosedToast() {
-        tabClosedToastDismissTask?.cancel()
-        tabClosedToastDismissTask = nil
-        tabClosedToast = nil
-        lastClosedTabSnapshot = nil
-    }
-
     /// Saves any unsaved conversation turns in `tab` to `agentRuns` (History), matching
     /// `New conversation` and tab close (`design-browser-bar-tabs-models.md` §2).
     @discardableResult
@@ -3884,12 +3877,6 @@ final class AppModel: ObservableObject {
         if record.statusText != progress.message {
             mutateRecord(recordID) { $0.statusText = progress.message }
         }
-    }
-
-    /// Moves a running job's determinate progress forward (never back).
-    private func advanceProgress(recordID: UUID, to fraction: Double) {
-        guard isLive(recordID) else { return }
-        progress.advance(recordID, to: fraction)
     }
 
     /// Starts a clock-driven summary feed; ticks go only through `ProgressStore`.
