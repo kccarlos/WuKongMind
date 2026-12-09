@@ -114,7 +114,7 @@ struct WukongMindApp: App {
         .commands {
             if !AppModel.isRunningTests {
                 // Hardware keyboard: menu bar and the ⌘-hold overlay on iPad.
-                WorkspaceCommands()
+                WorkspaceCommands(availability: holder.model.reopenAvailability)
             }
         }
     }
