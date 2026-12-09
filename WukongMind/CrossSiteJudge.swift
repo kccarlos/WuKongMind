@@ -83,8 +83,9 @@ enum CrossSiteJudge {
         if readTools.contains(tool) { return context.readBeyondPage && readSendsSomething(tool, args, context) }
         if targets.isEmpty { return false }
         if context.readBeyondPage || !targets.allSatisfy(onSite) || (!url.isEmpty && goesThere(url)) { return true }
+        // A snippet that passes the plain-read check cannot write or send, even where a selector holds a word like post.
         // Both worlds are judged as the extension's page world: iOS's isolated world is not fenced by the page CSP.
-        if tool == "run_js" { return args["code"]?.stringValue.map { YourStep.codeMaySendOffPage($0) || YourStep.codeActs($0) } ?? true }
+        if tool == "run_js" { return args["code"]?.stringValue.map { !YourStep.isPlainRead($0) && (YourStep.codeMaySendOffPage($0) || YourStep.codeActs($0)) } ?? true }
         return false
     }
 
