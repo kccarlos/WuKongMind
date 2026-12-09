@@ -15,6 +15,8 @@ struct DownloadRecord: Codable, Equatable, Identifiable, Sendable {
     var host: String?
     /// The failure was a full disk: the row says so.
     var outOfSpace: Bool?
+    /// The saved file's creation date: how Delete tells this row's file from a later one of the same name.
+    var fileCreated: Date?
 }
 
 /// `Application Support/WukongMind/downloads.json`: the list's rows. Read when the Downloads sheet opens and written

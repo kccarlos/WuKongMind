@@ -113,7 +113,11 @@ final class DownloadRowTests: XCTestCase {
     private func stored(_ name: String, state: DownloadRecord.State = .finished, age: TimeInterval = 0, withFile: Bool = true) async throws -> DownloadRecord {
         var made = record(name, state: state)
         made.date = Date(timeIntervalSinceNow: -age)
-        if withFile { try Data("x".utf8).write(to: browser.downloadFolder.appendingPathComponent(name)) }
+        if withFile {
+            let file = browser.downloadFolder.appendingPathComponent(name)
+            try Data("x".utf8).write(to: file)
+            made.fileCreated = try file.resourceValues(forKeys: [.creationDateKey]).creationDate
+        }
         try await browser.downloadStore.upsert(made)
         return made
     }
@@ -144,6 +148,8 @@ final class DownloadRowTests: XCTestCase {
         try Data("x".utf8).write(to: outside)
         var sneaky = record("../state.json")
         sneaky.sourceURL = nil
+        // A date that matches: only the name check protects the file here.
+        sneaky.fileCreated = try outside.resourceValues(forKeys: [.creationDateKey]).creationDate
         try await browser.downloadStore.upsert(sneaky)
         await browser.deleteDownload(sneaky)
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))

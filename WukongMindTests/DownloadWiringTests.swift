@@ -48,8 +48,11 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertEqual(record.size, 4096)
         XCTAssertNil(record.sourceURL, "The source URL is dropped once the download finishes")
         XCTAssertEqual(try Data(contentsOf: landed).count, 4096)
+        XCTAssertNotNil(record.fileCreated, "Delete needs it to know the file is this row's")
         XCTAssertTrue(browser.activeDownloads.isEmpty)
         print("DL2 landed: \(landed.path)")
+        await browser.deleteDownload(record)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: landed.path), "Delete kept the file of its own download")
     }
 
     func testSecondDownloadOfTheSameNameGetsANumber() async throws {
@@ -209,7 +212,8 @@ final class DownloadWiringTests: XCTestCase {
     }
 
     func testDeleteOnAnOldRowKeepsTheFileOfARunningDownload() async throws {
-        let old = DownloadRecord(id: UUID(), name: "slow.zip", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        var old = DownloadRecord(id: UUID(), name: "slow.zip", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        old.fileCreated = old.date
         try await browser.downloadStore.save([old])
         browser.load(server.url("/slow.zip"))
         _ = await eventually { self.browser.activeDownloads.count == 1 }
@@ -222,13 +226,32 @@ final class DownloadWiringTests: XCTestCase {
         browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
     }
 
+    /// Tabs share the folder and the list, not their running downloads.
+    func testDeleteInAnotherTabKeepsTheFileOfARunningDownload() async throws {
+        let tab = ForumBrowserModel(contentRules: ContentRuleLibrary(store: nil, directory: nil), websiteDataStore: WKWebsiteDataStore.nonPersistent(), startsUnloaded: true)
+        tab.downloadFolder = browser.downloadFolder
+        tab.downloadStore = browser.downloadStore
+        var old = DownloadRecord(id: UUID(), name: "slow.zip", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        old.fileCreated = old.date
+        try await browser.downloadStore.save([old])
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"])
+        await tab.deleteDownload(old)
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "Delete in another tab removed the running download's file")
+        browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
+    }
+
     /// A file deleted in Files and downloaded again keeps its name: only the newer row owns the file.
     func testDeleteNeverRemovesAnotherDownloadsFile() async throws {
         try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
         let file = downloadsDirectory.appendingPathComponent("report.pdf")
         try Data("new".utf8).write(to: file)
-        let old = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
-        let new = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(), state: .finished)
+        var old = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        var new = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(), state: .finished)
+        old.fileCreated = old.date
+        new.fileCreated = try file.resourceValues(forKeys: [.creationDateKey]).creationDate
         try await browser.downloadStore.save([old, new])
 
         let rows = await browser.downloadRows()
