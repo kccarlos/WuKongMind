@@ -81,7 +81,7 @@ struct ClearBrowsingDataSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(on ? [.isSelected] : [])
+        .accessibilityAddTraits(on ? [.isToggle, .isSelected] : [.isToggle])
         .accessibilityIdentifier(id)
     }
 
