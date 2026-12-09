@@ -141,18 +141,52 @@ final class AgentRunKeepTests: XCTestCase {
         XCTAssertNil(archive.read(key: entry.item.key), "the live record wins: its file goes")
     }
 
+    /// A stopped or failed answer (empty text, an error) and a Research answer with follow-ups come back as they were.
+    @MainActor func testTheReaderAndKeepRestoreTheWholeRecord() async throws {
+        var failed = run("Failed", at: 7)
+        failed.answer = ""
+        failed.initialAnswer = ""
+        failed.result = .failed
+        failed.error = "Provider unavailable"
+        failed.topicIDs = ["42"]
+        var research = run("Research", at: 8)
+        research.loop = .research
+        research.initialAnswer = "First answer"
+        research.answer = "Latest follow-up answer"
+        research.createdAt = t0
+        research.updatedAt = t0.addingTimeInterval(9)
+        research.provider = .ollama
+        research.model = "llama"
+        let app = try makeApp(AppSnapshot())
+        for original in [failed, research] {
+            let entry = try XCTUnwrap(HistoryArchive.Entry(original))
+            XCTAssertTrue(archive.write(entry))
+            let shown = AgentRun(archived: try XCTUnwrap(app.archivedEntry(key: entry.item.key)))
+            XCTAssertEqual(shown.result, original.result)
+            XCTAssertEqual(shown.error, original.error)
+            XCTAssertEqual(shown.initialAnswer, original.initialAnswer)
+            XCTAssertEqual(shown.loop, original.loop)
+            XCTAssertEqual(shown.topicIDs, original.topicIDs)
+            XCTAssertEqual(shown.createdAt.timeIntervalSince1970, original.createdAt.timeIntervalSince1970, accuracy: 1)
+            XCTAssertEqual(shown.model, original.model)
+            app.keepArchived(entry)
+        }
+        XCTAssertEqual(app.agentRuns.count, 2)
+        XCTAssertTrue(app.agentRuns.allSatisfy(\.kept))
+        XCTAssertEqual(app.agentRuns.first { $0.goal == "Failed" }?.error, "Provider unavailable")
+    }
+
     @MainActor func testDeletingAnArchivedItemRemovesItsFileAndRow() async throws {
         let r = run("Gone", at: 5)
         let entry = try XCTUnwrap(HistoryArchive.Entry(r))
         XCTAssertTrue(archive.write(entry))
         let app = try makeApp(AppSnapshot())
         let file = directory.appendingPathComponent("history.sqlite")
-        let store = HistoryStore(url: file, archive: archive)
-        await store.archive([entry.item])
+        await HistoryStore(url: file, archive: archive).archive([entry.item])
         XCTAssertEqual(try itemRows(file).map(\.key), [entry.item.key])
-        await store.delete(itemKey: entry.item.key)
-        XCTAssertEqual(try itemRows(file).count, 0)
         app.deleteArchived(key: entry.item.key)
+        await app.flushHistoryIndex()
+        XCTAssertEqual(try itemRows(file).count, 0)
         XCTAssertNil(archive.read(key: entry.item.key))
     }
 }

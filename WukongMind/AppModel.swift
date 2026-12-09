@@ -2565,7 +2565,6 @@ final class AppModel: ObservableObject {
     func setKept(_ kept: Bool, runID: UUID) {
         guard let index = agentRuns.firstIndex(where: { $0.id == runID }) else { return }
         agentRuns[index].kept = kept
-        agentRuns[index].updatedAt = Date()
         save()
     }
 
