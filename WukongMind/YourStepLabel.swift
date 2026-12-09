@@ -21,7 +21,7 @@ enum YourStepLabel {
     /// (ending in "…" when cut). Nil when nothing with a letter or digit is left.
     static func clean(_ raw: String, limit: Int) -> String? {
         var text = raw.precomposedStringWithCompatibilityMapping.unicodeScalars
-            .filter { !isInvisible($0) }.map(String.init).joined()
+            .map { $0.properties.isWhitespace ? " " : isInvisible($0) ? "" : String($0) }.joined()
         for (pattern, template) in steps { text = text.replacingMatches(of: pattern, with: template) }
         text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
