@@ -37,7 +37,7 @@ final class ForumMenuUITests: DCUITestCase {
         let toast = app.staticTexts["tabClosedToast"]
         XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCTAssertEqual(toast.label, "Bookmark added.")
-        XCTAssertFalse(app.buttons["tabClosedUndoButton"].exists, "A bookmark toast has no Undo.")
+        XCTAssertEqual(app.buttons["tabClosedUndoButton"].label, "View", "A bookmark toast offers View, not Undo.")
 
         openForumMenu(in: app)
         XCTAssertTrue(app.buttons["forumMenuAddBookmark"].waitForExistence(timeout: 5))

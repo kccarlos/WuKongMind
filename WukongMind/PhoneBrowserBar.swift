@@ -2207,6 +2207,9 @@ struct ForumMenuButton: View {
                 .accessibilityIdentifier("forumMenuFind")
             }
             Section {
+                Button(action: app.openBookmarks) {
+                    Label("Bookmarks", systemImage: "book")
+                }
                 Button { actions.openPanel(.history) } label: {
                     Label("History", systemImage: "clock.arrow.circlepath")
                 }
