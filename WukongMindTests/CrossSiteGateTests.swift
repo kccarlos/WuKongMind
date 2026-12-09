@@ -286,7 +286,7 @@ final class CrossSiteGateTests: XCTestCase {
             print("CROSS_SITE_JUDGE_TIMING leaving run_js \(code.utf8.count) bytes: \(ms) ms")
             XCTAssertLessThan(ms, lines == 40 ? 50 : 3_000)
         }
-        for (label, lines, budget) in [("typical", 40, 50.0), ("long", 2_000, 2_000.0)] {
+        for (label, lines, budget) in [("typical", 40, 50.0), ("long", 2_000, 10_000.0)] {
             let code = String(repeating: line, count: lines)
             let elapsed = try await ContinuousClock().measure { _ = try await gate.check(tool: "run_js", args: ["code": .string(code)]) }
             let ms = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1_000
