@@ -113,6 +113,18 @@ final class HistoryClearPlanTests: XCTestCase {
         }
     }
 
+    /// `AppModel.protectedItemKeys` puts the key of an unfinished run ("a:" + id) in `protected`: the run's item is
+    /// no history yet, so it is neither counted nor deleted, whatever row an earlier index write left.
+    func testAnUnfinishedRunsItemIsNeverCountedOrDeleted() async throws {
+        let store = try await seed()
+        let plan = try await made(from: .distantPast, to: date(now), protected: ["s:watched", "a:x"], store: store)
+        XCTAssertFalse(plan.itemKeys.contains("a:x"))
+        XCTAssertEqual(plan.count, plan.visits + plan.itemKeys.count)
+        let deleted = await plan.execute(on: store)
+        XCTAssertEqual(deleted, plan.count)
+        XCTAssertTrue(try keys().contains("a:x"), "its row survives the pass")
+    }
+
     func testKeptProtectedAndOutOfRangeItemsSurviveClearAll() async throws {
         let store = try await seed()
         let plan = try await made(from: .distantPast, to: date(now), protected: ["s:watched"], store: store)
@@ -308,40 +320,98 @@ final class HistoryRetentionPassTests: XCTestCase {
     }
 }
 
-/// The page-load cost of the retention trigger (`runHistoryRetentionIfDue` runs from `recordHistory`): the first
-/// call at 30 days on a generated 100k-page, 5k-item history, timed on the main thread.
+/// The cost of the retention pass and of the `visit(page_id)` index migration, measured on the main actor and on the
+/// one store the recorder and the address bar share. The pass deletes every seeded visit, so it is sized at 20k pages to
+/// keep a full run short (it took 14.7 s at the gate's 100k pages and 5k items: the cost is the deletes themselves,
+/// the page rows' full-text entries and four indexes).
 @MainActor
 final class HistoryRetentionTriggerPerfTests: XCTestCase {
-    func testTheFirstTriggerAt30DaysCostsTheMainThreadAlmostNothing() async throws {
+    /// Longest gap between two ticks of a 2 ms main-actor loop, minus the 2 ms it sleeps.
+    private final class StallMeter {
+        private(set) var longest = Duration.zero
+        private var task: Task<Void, Never>?
+        @MainActor func start() {
+            task = Task { @MainActor in
+                var last = ContinuousClock.now
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(2))
+                    let now = ContinuousClock.now
+                    longest = max(longest, now - last - .milliseconds(2))
+                    last = now
+                }
+            }
+        }
+        func stop() -> Duration { task?.cancel(); return longest }
+    }
+
+    private func sqlite(_ path: String, _ sql: String) throws {
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+    }
+
+    /// An app over a generated history file at schema version 2 (before the `visit(page_id)` index).
+    private func makeApp(pages: Int, items: Int) throws -> AppModel {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-retention-perf-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
-        try HistorySeedGenerator.build(at: dir.appendingPathComponent("history.sqlite"), seed: 7, pages: 100_000, items: 5_000)
+        let file = dir.appendingPathComponent("history.sqlite")
+        try HistorySeedGenerator.build(at: file, seed: 7, pages: pages, items: items)
+        try sqlite(file.path, "DROP INDEX visit_page; PRAGMA user_version = 2")
         let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         try store.save(AppSnapshot(forums: []))
-        let app = AppModel(
-            store: store, forumService: WordPressFixtureSite(commentCount: 1).service(), sites: SiteRegistry.standard,
-            aiService: StateAIStub(), workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true))
         UserDefaults.standard.set(30, forKey: HistoryRetention.defaultsKey)
         addTeardownBlock { UserDefaults.standard.removeObject(forKey: HistoryRetention.defaultsKey) }
+        return AppModel(
+            store: store, forumService: WordPressFixtureSite(commentCount: 1).service(), sites: SiteRegistry.standard,
+            aiService: StateAIStub(), workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true))
+    }
+
+    /// The first use opens the old file and builds the index, on the store's actor, at the design's gate size.
+    func testTheIndexMigrationOf100kPagesLeavesTheMainActorFree() async throws {
+        let history = try makeApp(pages: 100_000, items: 5_000).historyStore()
+        let meter = StallMeter()
+        meter.start()
+        let start = ContinuousClock.now
+        let visits = await history.count(from: .distantPast, to: .distantFuture)
+        let took = ContinuousClock.now - start
+        let stall = meter.stop()
+        print("HP6-PERF index migration of 100k pages: \(took), longest main-actor stall during it: \(stall)")
+        XCTAssertGreaterThan(visits, 0)
+        XCTAssertLessThan(stall, .milliseconds(50))
+    }
+
+    /// The pass starts the way a page load starts it; a recorded visit and an address-bar lookup are timed against it.
+    func testThePassEndsAndLeavesTheMainActorTheRecorderAndTheAddressBarFree() async throws {
+        let app = try makeApp(pages: 20_000, items: 1_000)
+        let history = app.historyStore()
+        let meter = StallMeter()
+        meter.start()
         let start = ContinuousClock.now
         app.runHistoryRetentionIfDue()
         let first = ContinuousClock.now - start
-        // The longest stretch the main actor is unavailable while the pass runs in the background.
-        var longest = Duration.zero
-        var last = ContinuousClock.now
-        let probe = HistoryStore(url: dir.appendingPathComponent("history.sqlite"))
-        var finished = false
-        while ContinuousClock.now - start < .seconds(120) {
-            await Task.yield()
-            let now = ContinuousClock.now
-            longest = max(longest, now - last)
-            try await Task.sleep(for: .milliseconds(5))
-            last = ContinuousClock.now
-            if await probe.count(from: .distantPast, to: .distantFuture) == 0 { finished = true; break }
+        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        var longestRecord = Duration.zero, longestLookup = Duration.zero, finished = false
+        var recorded = 0
+        while ContinuousClock.now - start < .seconds(60) {
+            let beforeRecord = ContinuousClock.now
+            await history.recordBatch([HistoryEvent(url: "https://perf.example.com/\(recorded)", title: "Perf \(recorded)", at: Date())])
+            longestRecord = max(longestRecord, ContinuousClock.now - beforeRecord)
+            recorded += 1
+            let beforeLookup = ContinuousClock.now
+            _ = await history.suggestions(prefix: "a", limit: 5)
+            longestLookup = max(longestLookup, ContinuousClock.now - beforeLookup)
+            if await history.count(from: .distantPast, to: cutoff) == 0 { finished = true; break }
+            try await Task.sleep(for: .milliseconds(20))
         }
-        print("HP6-PERF first call on the main thread: \(first); pass took \(ContinuousClock.now - start); longest main-actor stall while it ran: \(longest)")
+        let took = ContinuousClock.now - start
+        let stall = meter.stop()
+        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor stall \(stall); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile)")
         XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
         XCTAssertLessThan(first, .milliseconds(5))
+        XCTAssertLessThan(stall, .milliseconds(50))
+        XCTAssertLessThan(longestRecord, .milliseconds(500))
+        XCTAssertLessThan(longestLookup, .milliseconds(500))
     }
 }

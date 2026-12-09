@@ -2805,7 +2805,7 @@ final class AppModel: ObservableObject {
 
     /// The one store of this process (the recorder writes through it, the address bar reads from it); creating it
     /// opens nothing.
-    private func historyStore() -> HistoryStore {
+    func historyStore() -> HistoryStore {
         if let historyStoreInstance { return historyStoreInstance }
         var file = store.directoryURL.appendingPathComponent("history.sqlite")
         #if DEBUG
