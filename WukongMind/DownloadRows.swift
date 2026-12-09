@@ -132,9 +132,17 @@ extension ForumBrowserModel {
 }
 
 #if DEBUG
+@MainActor private var preparedDownloads = false
+
 extension ForumBrowserModel {
-    /// `-dc-seed-downloads` (screenshots): replaces the list with one row per state.
-    func seedDownloads() async {
+    /// UI tests: `-dc-reset-downloads` empties the list, `-dc-seed-downloads` fills it with one row per state; once per launch.
+    func prepareDownloadsForUITest() async {
+        guard !preparedDownloads else { return }
+        preparedDownloads = true
+        if AssistantDebug.has("-dc-seed-downloads") { await seedDownloads() } else if AssistantDebug.has("-dc-reset-downloads") { try? await downloadStore.save([]) }
+    }
+
+    private func seedDownloads() async {
         try? FileManager.default.createDirectory(at: downloadFolder, withIntermediateDirectories: true)
         let specs: [(String, DownloadRecord.State, Bool, Bool)] = [  // name, state, file on disk, disk full
             ("rack-photos.zip", .downloading, false, false), ("report 2.pdf", .finished, true, false), ("report.pdf", .finished, true, false),

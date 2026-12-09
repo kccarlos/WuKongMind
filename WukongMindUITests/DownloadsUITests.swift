@@ -51,21 +51,20 @@ final class DownloadsUITests: DCUITestCase {
         let server = FixtureWordPressServer()
         try server.start()
         defer { server.stop() }
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.baseURL + "/zoom"])
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-dc-open", server.baseURL + "/zoom"])
 
-        // Rows from earlier runs may exist: count them first, then expect exactly this run's two on top.
+        // The first open empties the list, so the two downloads below must be its only rows.
         openDownloads(app)
-        Thread.sleep(forTimeInterval: 1)
-        let existing = rows(app).count
+        XCTAssertTrue(app.staticTexts["No downloads yet"].waitForExistence(timeout: 10), "The reset left rows behind.")
         app.buttons["downloadsDone"].tap()
         download("downloadFile", "/file", app, server)
         download("downloadFile2", "/file2", app, server)
 
         openDownloads(app, snapshot: "DL3-frame-1-page-menu-\(tag)")
-        XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == existing + 2 }, "Two downloads should add exactly two rows (had \(existing), now \(self.rows(app).count)).")
+        XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == 2 }, "Two downloads should give exactly two rows, saw \(self.rows(app).count).")
         let labels = rows(app).allElementsBoundByIndex.prefix(2).map(\.label)
-        // An earlier run's file may already be there, so the names can carry a number ("file 2").
-        XCTAssertTrue(labels[0].hasPrefix("file2") && labels[1].hasPrefix("file") && !labels[1].hasPrefix("file2"), "This run's rows are not on top: \(labels)")
+        // An earlier run's file may already be in the folder, so a name can carry a number ("file 2").
+        XCTAssertTrue(labels[0].hasPrefix("file2") && labels[1].hasPrefix("file") && !labels[1].hasPrefix("file2"), "Unexpected rows: \(labels)")
         snap(app, "DL3-frame-6-rows-\(tag)")
 
         rows(app).firstMatch.swipeLeft()

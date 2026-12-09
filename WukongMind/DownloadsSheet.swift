@@ -23,7 +23,7 @@ struct DownloadsSheet: View {
         }
         .task(id: browser.downloadsRevision) {
             #if DEBUG
-            if !loaded, AssistantDebug.has("-dc-seed-downloads") { await browser.seedDownloads() }
+            await browser.prepareDownloadsForUITest()
             #endif
             rows = await browser.downloadRows()
             loaded = true
