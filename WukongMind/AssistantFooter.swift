@@ -57,7 +57,8 @@ struct AssistantFooter: View {
             if showsFooterStatusLine {
                 AgentStatusLine(
                     session: session,
-                    developerMode: app.settings.agentDeveloperMode
+                    developerMode: app.settings.agentDeveloperMode,
+                    waitingForYou: app.agentConfirmations.pending.contains { $0.kind != nil }
                 )
                 .transition(.opacity)
             }

@@ -489,6 +489,27 @@ final class AgentBridge: NSObject, AgentPageDriving {
         return height
     }
 
+    /// A Your step is waiting and the drawer sits at its medium detent over the lower half of the page: scrolls the
+    /// first password, card or code field into the part that stays visible. Runs once per card, in the isolated world;
+    /// it reads no value and does nothing when the page has no such field.
+    func revealPrivateField() async {
+        guard let webView else { return }
+        _ = try? await webView.evaluateJavaScript(
+            """
+            (() => {
+              const words = /pass|card|cc-|cvv|cvc|otp|one-time|code|pin/i;
+              const field = [...document.querySelectorAll('input, textarea')].find(e =>
+                e.type !== 'hidden' && (e.type === 'password' || words.test([e.autocomplete, e.name, e.id, e.getAttribute('aria-label')].join(' '))));
+              if (!field) return;
+              const box = field.getBoundingClientRect();
+              if (box.top < 0 || box.bottom > innerHeight * 0.4) window.scrollBy(0, box.top - innerHeight * 0.15);
+            })();
+            """,
+            in: nil,
+            contentWorld: Self.isolatedWorld
+        )
+    }
+
     private func scrollDocument(_ webView: WKWebView, docX: CGFloat, docY: CGFloat, topInset: CGFloat) async -> CGFloat {
         webView.scrollView.setContentOffset(CGPoint(x: docX, y: docY - topInset), animated: false)
         webView.layoutIfNeeded()

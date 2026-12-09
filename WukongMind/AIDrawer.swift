@@ -64,8 +64,11 @@ struct AIDrawerModifier: ViewModifier {
                 )
                 // Start with room for accessibility text. Medium remains
                 // available when the reader lowers the drawer to see a post.
+                // Not while a Your step waits: the page's field must stay visible above the drawer.
                 .onChange(of: dynamicTypeSize, initial: true) {
-                    if dynamicTypeSize.isAccessibilitySize { router.drawerDetent = .large }
+                    if dynamicTypeSize.isAccessibilitySize, !app.agentConfirmations.pending.contains(where: { $0.kind != nil }) {
+                        router.drawerDetent = .large
+                    }
                 }
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 .presentationDragIndicator(.visible)

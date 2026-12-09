@@ -80,6 +80,8 @@ enum BrowserAgentPanelView {
 struct AgentStatusLine: View {
     let session: BrowserAgentSession
     let developerMode: Bool
+    /// A Your step is waiting: the status reads "Waiting for you".
+    var waitingForYou = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -90,11 +92,13 @@ struct AgentStatusLine: View {
             toolCalls: session.runs.last?.toolCalls ?? [],
             reduceMotion: reduceMotion
         ),
-           let text = BrowserAgentPanelView.statusText(
-            runState: state,
-            developerMode: developerMode,
-            totalTokens: session.tokenUsage.totalTokens
-        ) {
+           let text = waitingForYou
+            ? String(localized: "Waiting for you", comment: "Agent status line while a step is handed to the person (Your step)")
+            : BrowserAgentPanelView.statusText(
+                runState: state,
+                developerMode: developerMode,
+                totalTokens: session.tokenUsage.totalTokens
+            ) {
             let singleLineLimit: Int? = dynamicTypeSize.isAccessibilitySize ? nil : 1
             let isCompleted: Bool = {
                 if case .completed = state { return true }
@@ -493,12 +497,29 @@ private struct StandaloneRunsObserver<Content: View>: View {
     var body: some View { content(AgentRunsContext(app: app, tabs: tabs)) }
 }
 
+/// Reads the gate for a running tool row: the kind of the Your step waiting on this call, if any.
+private struct YourStepRowReader<Content: View>: View {
+    let gate: AgentConfirmationGate
+    let tool: String
+    let isRunning: Bool
+    @ViewBuilder let content: (YourStepKind?) -> Content
+    var body: some View {
+        content(isRunning ? gate.pending.last { $0.kind != nil && $0.tool == tool }?.kind : nil)
+    }
+}
+
 private struct LatestRunConfirmationsView: View {
     let gate: AgentConfirmationGate
     var body: some View {
         ForEach(gate.pending) { item in
-            AgentConfirmationCard(confirmation: item, gate: gate)
-                .dcRiseIn()
+            Group {
+                if item.kind != nil {
+                    AgentYourStepCard(confirmation: item, gate: gate)
+                } else {
+                    AgentConfirmationCard(confirmation: item, gate: gate)
+                }
+            }
+            .dcRiseIn()
         }
     }
 }
@@ -746,43 +767,48 @@ private struct AgentRunSectionView: View, Equatable {
             let showableTabID: String? = row.openedTabID.flatMap { model.showableTabIDs.contains($0) ? $0 : nil }
             VStack(alignment: .leading, spacing: inlineCapabilityCards ? 8 : 0) {
                 let waitingStatus = row.isRunning ? row.statusText : nil
-                DCToolRow(
-                    label: waitingStatus ?? DCToolLabel.browser(
-                        row.toolName,
-                        argumentsJSON: row.argumentsJSON,
-                        openedTabID: row.openedTabID,
-                        running: row.isRunning
-                    ),
-                    codeName: developerMode && waitingStatus == nil ? row.toolName : nil,
-                    duration: developerMode ? row.duration.map(BrowserAgentPanelView.formatDuration) : nil,
-                    summary: row.isRunning ? "" : row.resultSummary,
-                    state: row.isRunning ? .running : (row.isError ? .error : (row.isPageWarning ? .warning : .done)),
-                    doneSymbol: row.openedTabID != nil ? "square.on.square" : "checkmark",
-                    isExpanded: expanded,
-                    onToggle: {
-                        DCHaptics.tap()
-                        onToggleToolRow(row.id)
-                    },
-                    actionTitle: showableTabID != nil
-                        ? String(localized: "Show", comment: "Button on an opened-tab tool row that switches to that tab")
-                        : nil,
-                    actionHint: showableTabID != nil
-                        ? String(localized: "Switches to the opened tab", comment: "VoiceOver hint for the Show button on an opened-tab tool row")
-                        : nil,
-                    actionIdentifier: "agentToolShowTab",
-                    onAction: showableTabID.map { tabID in
-                        {
+                YourStepRowReader(gate: app.agentConfirmations, tool: row.toolName, isRunning: row.isRunning) { handedKind in
+                    DCToolRow(
+                        label: handedKind != nil
+                            ? String(localized: "Handed to you", comment: "Tool row title while a step waits for the person (Your step)")
+                            : waitingStatus ?? DCToolLabel.browser(
+                                row.toolName,
+                                argumentsJSON: row.argumentsJSON,
+                                openedTabID: row.openedTabID,
+                                running: row.isRunning
+                            ),
+                        codeName: developerMode && waitingStatus == nil && handedKind == nil ? row.toolName : nil,
+                        duration: developerMode ? row.duration.map(BrowserAgentPanelView.formatDuration) : nil,
+                        summary: handedKind?.shortName ?? (row.isRunning ? "" : row.resultSummary),
+                        runningSymbol: handedKind != nil ? "hand.raised" : nil,
+                        state: row.isRunning ? .running : (row.isError ? .error : (row.isPageWarning ? .warning : .done)),
+                        doneSymbol: row.openedTabID != nil ? "square.on.square" : "checkmark",
+                        isExpanded: expanded,
+                        onToggle: {
                             DCHaptics.tap()
-                            if app.router.drawerPhase == .shown, app.router.drawerDetent == .large {
-                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
-                                    app.router.drawerDetent = .medium
+                            onToggleToolRow(row.id)
+                        },
+                        actionTitle: showableTabID != nil
+                            ? String(localized: "Show", comment: "Button on an opened-tab tool row that switches to that tab")
+                            : nil,
+                        actionHint: showableTabID != nil
+                            ? String(localized: "Switches to the opened tab", comment: "VoiceOver hint for the Show button on an opened-tab tool row")
+                            : nil,
+                        actionIdentifier: "agentToolShowTab",
+                        onAction: showableTabID.map { tabID in
+                            {
+                                DCHaptics.tap()
+                                if app.router.drawerPhase == .shown, app.router.drawerDetent == .large {
+                                    withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+                                        app.router.drawerDetent = .medium
+                                    }
                                 }
+                                _ = app.tabs.switchToTab(id: tabID)
                             }
-                            _ = app.tabs.switchToTab(id: tabID)
                         }
+                    ) {
+                        toolRowDetail(row, developerMode: developerMode)
                     }
-                ) {
-                    toolRowDetail(row, developerMode: developerMode)
                 }
                 if inlineCapabilityCards, let entry = BrowserAgentRunsView.capabilityEntry(for: row) {
                     capabilityCard(for: entry)
