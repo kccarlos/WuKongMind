@@ -28,10 +28,12 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
 
     /// Visits: 3 in the last hour, 2 two days old. Sessions: "new" (10 minutes), "kept" (Kept), "w" (followed),
     /// "old" (two days). One running work record.
+    private var appDirectory = FileManager.default.temporaryDirectory
     private func makeApp() async throws -> AppModel {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-clearbd-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        appDirectory = dir
         let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         var running = WorkRecord(type: .summary, siteURL: site, topicID: "run", title: "Running", url: URL(string: "\(site)/t/run")!, provider: .openAI, model: "m")
         running.status = .running
@@ -189,7 +191,7 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
     func testACountThatFailsAgainDeletesNothingAndDoesNotReportSuccess() async throws {
         let app = try await makeApp(), client = FakeClient()
         var db: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(app.store.directoryURL.appendingPathComponent("history.sqlite").path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_open(appDirectory.appendingPathComponent("history.sqlite").path, &db), SQLITE_OK)
         XCTAssertEqual(sqlite3_exec(db, "DROP TABLE item", nil, nil, nil), SQLITE_OK) // the count can no longer be read
         sqlite3_close(db)
         let failed = ClearBrowsingDataPlan(boxes: [.history, .siteData], range: .allTime, start: .distantPast, end: now, history: nil, runningWork: false)
