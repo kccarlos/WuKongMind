@@ -32,7 +32,8 @@ enum YourStepLabel {
     private static func isInvisible(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.properties.generalCategory {
         case .format, .control: true
-        default: scalar == "\u{3164}" || scalar == "\u{115F}" || scalar == "\u{2800}"
+        // Blank fillers that are letters or marks, not format characters. U+3164 and U+FFA0 become U+1160 once compatibility-mapped.
+        default: ["\u{115F}", "\u{1160}", "\u{17B4}", "\u{17B5}", "\u{2800}", "\u{3164}"].contains(scalar)
         }
     }
 

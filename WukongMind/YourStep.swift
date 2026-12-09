@@ -26,6 +26,8 @@ struct YourStepContext: Sendable {
 /// What the registry holds to hand a step over: the call is judged on the tab's live URL, then held on the gate.
 struct YourStepHandOver: Sendable {
     let gate: AgentConfirmationGate
+    /// The model's own hand-overs (`ask_user_step`) in this run; automatic ones are not counted.
+    let handOvers = HandOverCount()
     let pageURL: @Sendable () async -> String
     /// Whether the run read beyond the page's own site (a later GET may carry it out); false when unknown.
     var readBeyondPage: (@MainActor @Sendable (String) -> Bool)?
@@ -39,6 +41,21 @@ struct YourStepHandOver: Sendable {
     }
 }
 
+/// How many hand-overs the model asked for in one run: `YourStepHandOver` lives as long as the run's registry.
+final class HandOverCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var used = 0
+
+    /// Counts one more and returns true while the run is under `YourStep.maxHandOvers`; a refused call is not counted.
+    func take() -> Bool {
+        lock.withLock {
+            guard used < YourStep.maxHandOvers else { return false }
+            used += 1
+            return true
+        }
+    }
+}
+
 /// Stop ended the run while a Your step was waiting: dispatch throws this instead of a bare `CancellationError` so the
 /// loop knows the call was handed over and keeps its arguments out of the audit line. It counts as a cancellation.
 struct YourStepStopped: Error {
@@ -46,6 +63,15 @@ struct YourStepStopped: Error {
 }
 
 enum YourStep {
+    /// The model's own hand-over: the extension's ASK_USER_STEP_TOOL. It never acts on a page, so `of` never judges it;
+    /// `ToolRegistry.dispatch` hands it over (kind `handover`) under the cap below.
+    static let askTool = "ask_user_step"
+    /// The extension's MAX_HAND_OVERS_PER_RUN.
+    static let maxHandOvers = 3
+    /// What the model sees after the person pressed Continue on an `ask_user_step`: the extension's ASK_USER_STEP_DONE_MESSAGE.
+    static let askResumeText = "The user pressed Continue on the step you handed over. Read the page again to see whether it is done before you go on."
+    /// The extension's HAND_OVER_LIMIT_MESSAGE.
+    static let handOverLimitText = "You have already handed \(maxHandOvers) steps to the user in this run. Do not hand over another: finish what you can and tell the user what is left."
     /// What the model sees after the person did the step and pressed Continue: the extension's `YOUR_STEP_DONE_MESSAGE`.
     static let resumeText = "The user pressed Continue after being asked to do this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see whether the step is done."
 
@@ -82,7 +108,7 @@ enum YourStep {
     /// Tools that never act on a page, or that move or read it like `navigate` and `read_page`: never handed over.
     /// The extension's page-free and read sets, plus the voice tools that move the reader's page.
     static let exempt: Set<String> = [
-        "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update",
+        askTool, "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update",
         "script_delete", "navigate", "tabs", "cookies_get",
         "read_page", "screenshot", "network_log", "wait_for", "scroll", "inject_css", "reload_page",
         "search_forum", "search_comments", "list_latest", "read_topic", "summarize_topic", "read_aloud", "watch_topic",

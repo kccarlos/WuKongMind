@@ -25187,6 +25187,23 @@
         }
       }
     },
+    "Do this on the page itself. WukongMind never asks you to type a password, PIN or code anywhere else or to send it to anyone." : {
+      "comment" : "Your step card warning under a step the Agent handed over with its own words",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请直接在网页上完成。WukongMind 绝不会要求你在其他地方输入密码、PIN 或验证码，也不会要求你把它们发给任何人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請直接在網頁上完成。WukongMind 絕不會要求你在其他地方輸入密碼、PIN 或驗證碼，也不會要求你把它們傳給任何人。"
+          }
+        }
+      }
+    },
     "Do this step" : {
       "comment" : "Your step card heading when the Agent hands over a step without a more specific kind",
       "localizations" : {

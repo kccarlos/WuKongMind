@@ -35,7 +35,7 @@ enum CrossSiteJudge {
     /// Tools that never act on the current page: the sites they touch come from their arguments only.
     static let pageFreeTools: Set<String> = [
         "file_read", "file_write", "file_list", "notify", "script_list", "script_read", "script_save", "script_update", "script_delete",
-        "navigate", "tabs", "http_request", "cookies_get"
+        "navigate", "tabs", "http_request", "cookies_get", YourStep.askTool
     ]
     /// Stands for every site, for scripts that match all URLs or connect anywhere.
     private static let everySite = "*"

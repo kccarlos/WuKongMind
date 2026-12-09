@@ -17,6 +17,9 @@ struct AgentConfirmation: Identifiable, Equatable, Sendable {
     var detail: String?
     /// Set for a Your step: continue-only, never grantable. The question then names the kind, never a label or value.
     var kind: YourStepKind?
+    /// Set for an `ask_user_step`: the model's own instruction, cleaned. It is the card's heading and the tool row's second
+    /// line, but never the audit line (that holds `question`, the kind heading).
+    var label: String?
 }
 
 extension YourStepKind {
@@ -67,8 +70,8 @@ final class AgentConfirmationGate {
 
     /// Hands a step to the person: waits for Continue and throws `CancellationError` when the run is stopped first.
     /// There is no Deny and nothing to grant.
-    func askToContinue(tool: String, kind: YourStepKind) async throws {
-        _ = try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: kind.heading, detail: nil, kind: kind))
+    func askToContinue(tool: String, kind: YourStepKind, label: String? = nil) async throws {
+        _ = try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: kind.heading, detail: nil, kind: kind, label: label))
     }
 
     private func enqueue(_ item: AgentConfirmation) async throws -> Bool {
@@ -174,6 +177,8 @@ struct AgentYourStepCard: View {
     let confirmation: AgentConfirmation
     let gate: AgentConfirmationGate
     @ScaledMetric(relativeTo: .caption) private var glyphSize: CGFloat = 14
+    /// The model's own words when it handed the step over, else the kind's heading.
+    private var heading: String { confirmation.label ?? confirmation.question }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DCTheme.spacingS) {
@@ -186,10 +191,17 @@ struct AgentYourStepCard: View {
             .font(.caption.weight(.semibold))
             .foregroundStyle(DCTheme.goldInk)
             .accessibilityHidden(true)
-            Text(confirmation.question)
+            Text(heading)
                 .font(.headline)
                 .foregroundStyle(DCTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            if confirmation.kind == .handover {
+                // Ours, never the model's: the instruction above is the model's text.
+                Text("Do this on the page itself. WukongMind never asks you to type a password, PIN or code anywhere else or to send it to anyone.", comment: "Your step card warning under a step the Agent handed over with its own words")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(DCTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("Do it on the page, then press Continue. The Agent won't see what you type.", comment: "Your step card help line: the person does the step in the page's own field")
                 .font(.footnote)
                 .foregroundStyle(DCTheme.inkMuted)
@@ -212,12 +224,12 @@ struct AgentYourStepCard: View {
                 .strokeBorder(DCTheme.hairline, lineWidth: DCTheme.hairlineWidth)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Your step: \(confirmation.question)", comment: "VoiceOver label of the Your step card; the argument is the step's heading"))
+        .accessibilityLabel(Text("Your step: \(heading)", comment: "VoiceOver label of the Your step card; the argument is the step's heading"))
         .accessibilityIdentifier("agentYourStepCard")
         .onAppear {
             // The run is paused: say why, without moving focus (the person is about to explore the page).
             AccessibilityNotification.Announcement(
-                String(localized: "Your step. \(confirmation.question). Press Continue when you are done.", comment: "VoiceOver announcement when a Your step card appears; the argument is the step's heading")
+                String(localized: "Your step. \(heading). Press Continue when you are done.", comment: "VoiceOver announcement when a Your step card appears; the argument is the step's heading")
             ).post()
         }
     }
