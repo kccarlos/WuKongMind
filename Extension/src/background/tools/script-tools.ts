@@ -942,5 +942,3 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
     handlers: [scriptSaveHandler, scriptListHandler, scriptReadHandler, scriptUpdateHandler, scriptDeleteHandler]
   };
 }
-
-export const createScriptToolGroup = createScriptToolsGroup;
