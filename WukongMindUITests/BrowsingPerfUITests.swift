@@ -77,6 +77,8 @@ final class BrowsingPerfUITests: DCUITestCase {
             return element.label.split(separator: " ").first { $0.hasPrefix(key + "=") }.flatMap { Int($0.dropFirst(key.count + 1)) } ?? -1
         }
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        // `scripts/device-check.sh --xctrace <template>` starts recording at this line (the bookmarks run only).
+        if expectsBookmarkRow { print("XCTRACE-START \(metric)") }
         for round in 0..<runs {
             let (busy, bodies) = (probe("busy_ms"), probe("n:AddressSuggestionsList.body"))
             let text = "\(word)\(round)"

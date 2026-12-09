@@ -143,6 +143,7 @@ final class BookmarkSuggestionTests: XCTestCase {
             _ = await store.suggestions(prefix: prefix, limit: 2)
             millis.append(Double((ContinuousClock.now - start).components.attoseconds) / 1e15)
         }
+        print("BOOKMARK-LOOKUP-MS | sorted=\(millis.sorted().map { String(format: "%.3f", $0) }.joined(separator: ","))")
         XCTAssertLessThan(millis.sorted()[8], 5, "lookup p95 (design-bookmarks.md section 7): \(millis)")
     }
 
