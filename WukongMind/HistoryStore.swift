@@ -428,6 +428,10 @@ actor HistoryStore: HistorySuggesting {
         """
     }
 
+    /// The system SQLite folds diacritics in trigram only from 3.45; an older one would fail the whole migration
+    /// (and with it page history), so the option is added only where it exists.
+    private static let trigramOptions = sqlite3_libversion_number() >= 3_045_000 ? " remove_diacritics 1" : ""
+
     /// Schema versions, in order: entry N is the step from `user_version` N to N + 1. Entry 1 adds the AI item
     /// index (design-history-page.md section 4); trigram folds case and, from SQLite 3.45, diacritics.
     private static let migrations = [
@@ -482,7 +486,7 @@ actor HistoryStore: HistorySuggesting {
         CREATE INDEX item_at ON item(at DESC, id DESC);
         CREATE INDEX item_host_at ON item(host, at DESC, id DESC);
         CREATE VIRTUAL TABLE item_fts USING fts5(
-          title, body, host, content='item', content_rowid='id', tokenize='trigram remove_diacritics 1'
+          title, body, host, content='item', content_rowid='id', tokenize='trigram\(trigramOptions)'
         );
         CREATE TRIGGER item_ai AFTER INSERT ON item BEGIN
           INSERT INTO item_fts(rowid, title, body, host) VALUES (new.id, new.title, new.body, new.host);
