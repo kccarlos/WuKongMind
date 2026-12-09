@@ -6073,7 +6073,7 @@
       }
     },
     "Continue" : {
-      "comment" : "Browser agent button: continue running after hitting the step limit\nConfirm button in Import from link alert that fetches the script for review",
+      "comment" : "Browser agent button: continue running after hitting the step limit\nConfirm button in Import from link alert that fetches the script for review\nYour step card button: the person did the step, the Agent resumes",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -25061,6 +25061,23 @@
         }
       }
     },
+    "Answer the page's prompt" : {
+      "comment" : "Your step card heading: the page asked a question in a prompt dialog",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答页面的提问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答頁面的提問"
+          }
+        }
+      }
+    },
     "assistantMode.browserAgent" : {
       "comment" : "Browser agent mode title in the AI drawer header and mode switcher",
       "extractionState" : "extracted_with_value",
@@ -25119,6 +25136,23 @@
         }
       }
     },
+    "Complete the payment" : {
+      "comment" : "Your step card heading: the person pays on the page themselves",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成付款"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成付款"
+          }
+        }
+      }
+    },
     "current tab" : {
       "comment" : "VoiceOver segment on the active tab card in the tab overview",
       "localizations" : {
@@ -25132,6 +25166,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前分頁"
+          }
+        }
+      }
+    },
+    "Do it on the page, then press Continue. The Agent won't see what you type." : {
+      "comment" : "Your step card help line: the person does the step in the page's own field",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在页面上完成,然后点按“继续”。代理看不到你输入的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請在頁面上完成,然後點按「繼續」。代理看不到你輸入的內容。"
+          }
+        }
+      }
+    },
+    "Do this step" : {
+      "comment" : "Your step card heading when the Agent hands over a step without a more specific kind",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成这一步"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成這一步"
+          }
+        }
+      }
+    },
+    "Enter the code" : {
+      "comment" : "Your step card heading: the person types a verification code on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入验证码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入驗證碼"
+          }
+        }
+      }
+    },
+    "Enter your password" : {
+      "comment" : "Your step card heading: the person types their own password on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入你的密码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入你的密碼"
           }
         }
       }
@@ -25170,6 +25272,23 @@
         }
       }
     },
+    "Fill in the private field" : {
+      "comment" : "Your step card heading: a private field, such as a card or ID number, is the person's to fill in",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填写私密栏位"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填寫私密欄位"
+          }
+        }
+      }
+    },
     "forumPill.prefixAndName" : {
       "comment" : "Pill with a forum's icon: an action (e.g. “Searching”), then the forum name",
       "extractionState" : "extracted_with_value",
@@ -25190,6 +25309,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Grant the permission" : {
+      "comment" : "Your step card heading: the person gives consent or a permission on the page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授予权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授予權限"
+          }
+        }
+      }
+    },
+    "Handed to you" : {
+      "comment" : "Tool row title while a step waits for the person (Your step)",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交给你"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交給你"
           }
         }
       }
@@ -25564,6 +25717,23 @@
         }
       }
     },
+    "Page prompt" : {
+      "comment" : "Tool row second line under Handed to you: a question the page asked in a prompt dialog",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页面提问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "頁面提問"
+          }
+        }
+      }
+    },
     "page world" : {
       "comment" : "Short lowercase label for the page main world in script card subtitles",
       "localizations" : {
@@ -25577,6 +25747,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "頁面環境"
+          }
+        }
+      }
+    },
+    "Password" : {
+      "comment" : "Tool row second line under Handed to you: a password step",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密碼"
+          }
+        }
+      }
+    },
+    "Payment" : {
+      "comment" : "Tool row second line under Handed to you: a payment step",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "付款"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "付款"
+          }
+        }
+      }
+    },
+    "Permission" : {
+      "comment" : "Tool row second line under Handed to you: a consent or permission step",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "权限"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "權限"
+          }
+        }
+      }
+    },
+    "Private field" : {
+      "comment" : "Tool row second line under Handed to you: a private field the person fills in",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私密栏位"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私密欄位"
+          }
+        }
+      }
+    },
+    "Resumes the Agent" : {
+      "comment" : "VoiceOver hint for the Your step Continue button",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让代理继续运行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓代理繼續執行"
           }
         }
       }
@@ -25665,6 +25920,23 @@
         }
       }
     },
+    "Verification code" : {
+      "comment" : "Tool row second line under Handed to you: a verification code step",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证码"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證碼"
+          }
+        }
+      }
+    },
     "verified %@" : {
       "comment" : "Site inspector: when the slot was last verified",
       "localizations" : {
@@ -25682,6 +25954,23 @@
         }
       }
     },
+    "Waiting for you" : {
+      "comment" : "Agent status line while a step is handed to the person (Your step)",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你操作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你操作"
+          }
+        }
+      }
+    },
     "yes" : {
       "comment" : "Short boolean value on a page-tool confirmation card.",
       "localizations" : {
@@ -25695,6 +25984,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "是"
+          }
+        }
+      }
+    },
+    "Your step" : {
+      "comment" : "Your step card kicker above the heading\\nTool row second line under Handed to you: a step the Agent handed over",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的步骤"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的步驟"
+          }
+        }
+      }
+    },
+    "Your step. %@. Press Continue when you are done." : {
+      "comment" : "VoiceOver announcement when a Your step card appears; the argument is the step's heading",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的步骤。%@。完成后请点按“继续”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的步驟。%@。完成後請點按「繼續」。"
+          }
+        }
+      }
+    },
+    "Your step: %@" : {
+      "comment" : "VoiceOver label of the Your step card; the argument is the step's heading",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的步骤:%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的步驟:%@"
           }
         }
       }
