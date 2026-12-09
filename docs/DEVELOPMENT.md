@@ -172,6 +172,8 @@ xcodebuild test -project WukongMind.xcodeproj -scheme WukongMind \
   -only-testing:WukongMindTests CODE_SIGNING_ALLOWED=NO
 ```
 
+- `LinkPolicyTests` covers the link policy and the per-site view settings
+  (resolver, and the rows and Reset of Settings › Sites).
 - `ContentBlockingRulesTests` compiles every bundled filter-list chunk in the
   simulator's WebKit, so it takes a few seconds.
 - The live NVIDIA NIM test runs only when `TEST_RUNNER_NVIDIA_API_KEY` is set

@@ -1060,23 +1060,30 @@ private struct LinkSettingsSections: View {
             Text("Tapped links stay in WukongMind instead of jumping to the site’s app. Pages that ask to open an app show a prompt first.")
         }
 
-        if !app.settings.appLinkSiteOverrides.isEmpty {
+        let siteRows = app.settings.siteSettingRows(isPad: UIDevice.current.userInterfaceIdiom == .pad)
+        if !siteRows.isEmpty {
             Section {
-                ForEach(app.settings.appLinkSiteOverrides.keys.sorted(), id: \.self) { host in
-                    HStack {
-                        Text(host)
-                        Spacer()
-                        Text(app.settings.appLinkSiteOverrides[host] == true ? "Opens apps" : "Stays in WukongMind")
-                            .foregroundStyle(.secondary)
+                ForEach(siteRows, id: \.host) { row in
+                    LabeledContent(row.host) {
+                        Text(row.summary)
+                            .multilineTextAlignment(.trailing)
                     }
-                    .accessibilityIdentifier("appLinkSite-\(host)")
-                }
-                .onDelete { offsets in
-                    let hosts = app.settings.appLinkSiteOverrides.keys.sorted()
-                    for index in offsets { app.settings.appLinkSiteOverrides[hosts[index]] = nil }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("appLinkSite-\(row.host)")
+                    .accessibilityAction(named: Text("Reset to defaults")) {
+                        app.settings.resetSiteSettings(forHost: row.host)
+                    }
+                    .swipeActions {
+                        Button("Reset") {
+                            app.settings.resetSiteSettings(forHost: row.host)
+                        }
+                        .tint(DCTheme.cinnabar)
+                    }
                 }
             } header: {
                 Text("Sites with their own setting")
+            } footer: {
+                Text("Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site.")
             }
         }
     }
