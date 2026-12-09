@@ -2286,7 +2286,7 @@ final class AppModel: ObservableObject {
         var directory = self.directory
         directory.remove(siteURL: siteURL)
         self.directory = directory
-        siteVisits.remove(siteURL: siteURL)
+        forgetSite(siteURL: siteURL)
         if !deleteData { failQueuedWork(siteURL: siteURL, error: AssistantError.noForum) }
         if currentSiteURL == siteURL {
             currentSiteURL = (pageContext.siteURL.flatMap { self.directory.forum(siteURL: $0) }
@@ -2297,6 +2297,29 @@ final class AppModel: ObservableObject {
         }
         save()
         browser.refreshPageContext()
+    }
+
+    /// Forgets a site: its Home tile and its page history (pages, visits, search entries and, for a whole host,
+    /// AI items), both derived from `siteURL` as the write path does. A forum with a base path only loses pages
+    /// under that path. The one place that removes a site; callers never touch the stores themselves.
+    func forgetSite(siteURL: String) {
+        siteVisits.remove(siteURL: siteURL)
+        guard let host = HistoryHost.of(siteURL) else { return }
+        let path = URLComponents(string: siteURL)?.path
+        let recorder = historyRecorder
+        enqueueHistoryIndex { store in
+            await recorder?.flush()
+            await store.delete(host: host, pathPrefix: path)
+        }
+    }
+
+    /// Clear all saved data: every page, visit, search entry and AI item, queued behind earlier index writes.
+    func deleteAllHistory() {
+        let recorder = historyRecorder
+        enqueueHistoryIndex { store in
+            await recorder?.flush()
+            await store.deleteAll()
+        }
     }
 
     /// Work still waiting for its turn on a forum that was just removed never
