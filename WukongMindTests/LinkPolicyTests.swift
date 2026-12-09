@@ -130,9 +130,18 @@ final class LinkPolicyTests: XCTestCase {
         XCTAssertEqual(policy(text).view(forHost: "x.com").pageZoom, 1.25)
     }
 
+    /// An app on its own empty state file: `AppModel()` reads and writes the simulator's real saved state, which a UI test
+    /// that set a text size on a loopback host leaves behind.
+    @MainActor
+    private func isolatedApp() -> AppModel {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("LinkPolicyTests-\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        return AppModel(store: PersistentStore(fileURL: file, keys: InMemoryProviderKeyStore()))
+    }
+
     @MainActor
     func testSiteViewSettersRemoveTheEntryAtDefaults() {
-        let app = AppModel()
+        let app = isolatedApp()
         let url = URL(string: "https://www.example.com/a")
         app.setDesktop(true, on: url, isPad: false)
         app.setTextPercent(150, on: url)
@@ -151,7 +160,7 @@ final class LinkPolicyTests: XCTestCase {
 
     @MainActor
     func testSiteViewSubdomainEditsStartFromTheInheritedEntry() {
-        let app = AppModel()
+        let app = isolatedApp()
         app.settings.siteViewOverrides["example.com"] = SiteView(flipsContentMode: true)
         let sub = URL(string: "https://m.example.com")
         app.setTextPercent(200, on: sub)
@@ -166,7 +175,7 @@ final class LinkPolicyTests: XCTestCase {
 
     @MainActor
     func testSiteViewTextPercentClampsToNearestPresetAndIgnoresNoHost() {
-        let app = AppModel()
+        let app = isolatedApp()
         let url = URL(string: "https://x.com")
         for (given, stored) in [(1, 50), (130, 125), (140, 150), (9999, 300), (-5, 50)] {
             app.setTextPercent(given, on: url)
@@ -187,5 +196,54 @@ final class LinkPolicyTests: XCTestCase {
         settings.siteViewOverrides["x.com"] = SiteView(flipsContentMode: true, textPercent: 175)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(decoded.siteViewOverrides, ["x.com": SiteView(flipsContentMode: true, textPercent: 175)])
+    }
+
+    // MARK: - Settings › Sites with their own setting
+
+    func testSiteSettingRowsJoinBothDictionariesOneRowPerHost() {
+        var settings = AppSettings()
+        settings.appLinkSiteOverrides = ["b.com": true, "both.com": false]
+        settings.siteViewOverrides = [
+            "a.com": SiteView(textPercent: 125),
+            "both.com": SiteView(flipsContentMode: true, textPercent: 150),
+        ]
+        let rows = settings.siteSettingRows(isPad: false)
+        XCTAssertEqual(rows.map(\.host), ["a.com", "b.com", "both.com"])
+        XCTAssertEqual(rows.map(\.summary), [
+            "Text 125%", "Opens apps", "Stays in WukongMind · Desktop site · Text 150%",
+        ])
+    }
+
+    func testSiteSettingRowNamesTheLayoutTheSiteGets() {
+        var settings = AppSettings()
+        settings.siteViewOverrides = ["x.com": SiteView(flipsContentMode: true)]
+        XCTAssertEqual(settings.siteSettingRows(isPad: false).map(\.summary), ["Desktop site"])
+        XCTAssertEqual(settings.siteSettingRows(isPad: true).map(\.summary), ["Mobile site"])
+    }
+
+    func testSiteSettingRowsAreEmptyWithNoOverrides() {
+        XCTAssertTrue(AppSettings().siteSettingRows(isPad: false).isEmpty)
+        var settings = AppSettings()
+        settings.siteViewOverrides = ["x.com": SiteView()]
+        XCTAssertTrue(settings.siteSettingRows(isPad: false).isEmpty, "an entry at the defaults has nothing to list")
+    }
+
+    func testResetSiteSettingsClearsBothDictionariesForThatHostOnly() {
+        var settings = AppSettings()
+        settings.appLinkSiteOverrides = ["both.com": true, "keep.com": true]
+        settings.siteViewOverrides = ["both.com": SiteView(textPercent: 150), "keep.com": SiteView(textPercent: 75)]
+        settings.resetSiteSettings(forHost: "both.com")
+        XCTAssertEqual(settings.appLinkSiteOverrides, ["keep.com": true])
+        XCTAssertEqual(settings.siteViewOverrides, ["keep.com": SiteView(textPercent: 75)])
+        settings.resetSiteSettings(forHost: "keep.com")
+        XCTAssertTrue(settings.siteSettingRows(isPad: false).isEmpty)
+    }
+
+    @MainActor
+    func testSettingsResetClearsPerSiteViews() {
+        let app = AppModel()
+        app.settings.siteViewOverrides = ["x.com": SiteView(textPercent: 150)]
+        app.resetSettings()
+        XCTAssertTrue(app.settings.siteViewOverrides.isEmpty)
     }
 }
