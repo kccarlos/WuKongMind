@@ -172,6 +172,8 @@ xcodebuild test -project WukongMind.xcodeproj -scheme WukongMind \
   -only-testing:WukongMindTests CODE_SIGNING_ALLOWED=NO
 ```
 
+- `LinkPolicyTests` covers the link policy and the per-site view settings
+  (resolver, and the rows and Reset of Settings › Sites).
 - `ContentBlockingRulesTests` compiles every bundled filter-list chunk in the
   simulator's WebKit, so it takes a few seconds.
 - The live NVIDIA NIM test runs only when `TEST_RUNNER_NVIDIA_API_KEY` is set
@@ -504,6 +506,12 @@ phone, then takes the lock, and holds it only for device time:
 - It never uninstalls the app and never erases or resets anything. `--reboot`
   (off by default) reboots the phone first, to clear System Data after heavy
   recording.
+
+## Keyboard shortcuts (iPad, hardware keyboard)
+
+Defined in `WorkspaceCommands` (`WorkspaceLayout.swift`); UI tests send them with `app.typeKey`.
+New Tab ⌘T · Close Tab ⌘W · Reopen Closed Tab ⇧⌘T · Open Location ⌘L · Reload ⌘R · Back ⌘[ · Forward ⌘] · Next / Previous Tab ⌃Tab / ⌃⇧Tab ·
+Home ⇧⌘H · Settings ⌘, · History ⇧⌘Y · Show or Hide AI Panel ⌥⌘0 · Next / Previous Result ⌘J / ⌘K.
 
 ## DEBUG launch arguments
 

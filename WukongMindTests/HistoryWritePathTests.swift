@@ -234,30 +234,41 @@ final class HistoryRouteObserverTests: XCTestCase {
         server.stop()
     }
 
+    /// A title WebKit reports after `didFinish` is a title-only update of the same visit, not another visit.
+    private var visits: [HistoryEvent] { events.filter { !$0.titleOnly } }
+
     private func run(_ script: String) async throws {
         _ = try await browser.webView.evaluateJavaScript(script)
         try await Task.sleep(for: .milliseconds(400))
+    }
+
+    /// A page WebKit gives no title (here a text file) is still one visit, written untitled, with no extra script read.
+    func testUntitledFinishedLoadIsOneUntitledVisit() async throws {
+        let base = "http://127.0.0.1:\(server.port)"
+        _ = try await browser.agentLoad(URL(string: base + "/notes.txt")!, wait: true, timeout: 20)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(visits.map(\.url), [base + "/notes.txt"])
+        XCTAssertEqual(events.last?.title, "")
     }
 
     func testFinishedLoadIsOneVisitAndOnlyPushedRoutesAreMore() async throws {
         let base = "http://127.0.0.1:\(server.port)"
         _ = try await browser.agentLoad(URL(string: base + "/page?id=1")!, wait: true, timeout: 20)
         try await Task.sleep(for: .milliseconds(400))
-        XCTAssertEqual(events.map(\.url), [base + "/page?id=1"], "one visit for the load")
-        XCTAssertEqual(events.first?.title, "Fixture")
+        XCTAssertEqual(visits.map(\.url), [base + "/page?id=1"], "one visit for the load")
+        XCTAssertEqual(events.last?.title, "Fixture", "the title, early or late, is the page's final one")
 
         // Scrolling, panning and type-ahead rewrite the address with replaceState: nothing.
         try await run("history.replaceState(null, '', '/page?id=1&q=a'); history.replaceState(null, '', '/page?id=1&q=ab')")
-        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(visits.count, 1)
 
         // A pushState then a replaceState in one task is one push, at the final address.
         try await run("history.pushState(null, '', '/page?id=2'); history.replaceState(null, '', '/page?id=3')")
-        XCTAssertEqual(events.map(\.url), [base + "/page?id=1", base + "/page?id=3"])
-        XCTAssertFalse(events.last?.titleOnly ?? true)
+        XCTAssertEqual(visits.map(\.url), [base + "/page?id=1", base + "/page?id=3"])
 
         // Going back is a visit to the page it lands on.
         try await run("history.back()")
-        XCTAssertEqual(events.last?.url, base + "/page?id=1&q=ab")
-        XCTAssertEqual(events.count, 3)
+        XCTAssertEqual(visits.last?.url, base + "/page?id=1&q=ab")
+        XCTAssertEqual(visits.count, 3)
     }
 }

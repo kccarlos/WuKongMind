@@ -653,7 +653,7 @@ actor HistoryStore: HistorySuggesting {
 
     /// At most `candidateCap` pages per range are ranked, taken in index order: a one-letter prefix on 100k pages
     /// would otherwise sort every page (about 40 ms); by the third letter the matches are few and the ranking is exact.
-    private static let candidateCap = 2_000
+    private static let candidateCap = 500
 
     private static let suggestionsSQL = """
         SELECT url, title, host FROM page WHERE id IN (
