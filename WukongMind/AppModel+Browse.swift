@@ -150,6 +150,7 @@ extension AppModel {
     /// Screenshot / QA states:
     /// - `-dc-seed-forums`   pins three forums and adds two recents (icons fetched
     ///                       live unless `-dc-no-forum-icons`)
+    /// - `-dc-seed-site-settings` (with `-dc-sample`) four sites with their own setting, for Settings › Sites
     /// - `-dc-no-forum-icons` letter monograms instead of forum icons (ForumIconPolicy)
     /// - `-dc-forums-home`   starts on Home even when a forum was restored
     /// - `-dc-launch <destination>` applies the launch rule (automatic | home |
@@ -167,6 +168,13 @@ extension AppModel {
             suppressesPersistence = true
         }
         applyBrowseDebugArguments()
+        if arguments.contains("-dc-seed-site-settings"), suppressesPersistence {
+            settings.appLinkSiteOverrides = ["x.com": true, "news.example.org": false]
+            settings.siteViewOverrides = [
+                "x.com": SiteView(flipsContentMode: true, textPercent: 125),
+                "forum.example.com": SiteView(textPercent: 150),
+            ]
+        }
         if arguments.contains("-dc-seed-forums"), forums.isEmpty {
             // The sample's real public forums (SampleContent.swift) and
             // Hacker News, which the app reads as a forum too.
