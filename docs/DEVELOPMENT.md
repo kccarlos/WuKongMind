@@ -507,6 +507,12 @@ phone, then takes the lock, and holds it only for device time:
   (off by default) reboots the phone first, to clear System Data after heavy
   recording.
 
+## Keyboard shortcuts (iPad, hardware keyboard)
+
+Defined in `WorkspaceCommands` (`WorkspaceLayout.swift`); UI tests send them with `app.typeKey`.
+New Tab ⌘T · Close Tab ⌘W · Reopen Closed Tab ⇧⌘T · Open Location ⌘L · Reload ⌘R · Back ⌘[ · Forward ⌘] · Next / Previous Tab ⌃Tab / ⌃⇧Tab ·
+Home ⇧⌘H · Settings ⌘, · History ⇧⌘Y · Show or Hide AI Panel ⌥⌘0 · Next / Previous Result ⌘J / ⌘K.
+
 ## DEBUG launch arguments
 
 DEBUG builds read these arguments for QA and screenshots. Set them in Xcode

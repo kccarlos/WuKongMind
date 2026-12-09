@@ -1676,6 +1676,68 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(app.tabs.tabs.map(\.id), [only.id])
     }
 
+    // MARK: Recently Closed menu rows (RC2)
+
+    private func closedEntry(title: String, url: String?, hadConversation: Bool) -> ClosedBrowserTabSnapshot {
+        ClosedBrowserTabSnapshot(
+            savedTab: SavedBrowserTab(id: "t9", url: url.flatMap(URL.init(string:)), title: title, conversationID: UUID()),
+            index: 0,
+            wasCurrent: false,
+            snapshot: nil,
+            conversation: SavedAgentConversation(messages: [], runs: [], tokenUsage: .zero, history: []),
+            hadConversation: hadConversation,
+            addedHistoryRunIDs: [],
+            replacementHomeTabID: nil
+        )
+    }
+
+    func testRecentlyClosedRowSubtitleAndTitleFallback() {
+        XCTAssertEqual(RecentlyClosedRow(closedEntry(title: "Ferries", url: "https://www.news.example.com/a", hadConversation: false)).subtitle, "news.example.com")
+        XCTAssertEqual(
+            RecentlyClosedRow(closedEntry(title: "Ferries", url: "https://news.example.com/a", hadConversation: true)).subtitle,
+            "news.example.com · With conversation"
+        )
+        let home = RecentlyClosedRow(closedEntry(title: "", url: nil, hadConversation: true))
+        XCTAssertEqual(home.subtitle, "With conversation", "A Home tab has no host.")
+        XCTAssertEqual(home.title, "New Tab")
+    }
+
+    func testRecentlyClosedMenuListsNewestFirstThenClearAndIsAbsentWhenEmpty() throws {
+        XCTAssertNil(BrowserTabsButton.recentlyClosedMenu(for: app), "No row while nothing is closed.")
+        let first = try openBackgroundTab("/tall/1")
+        let second = try openBackgroundTab("/tall/2")
+        XCTAssertTrue(app.closeTabWithUndo(id: first.id))
+        XCTAssertTrue(app.closeTabWithUndo(id: second.id))
+
+        let menu = try XCTUnwrap(BrowserTabsButton.recentlyClosedMenu(for: app))
+        XCTAssertEqual(menu.title, "Recently Closed")
+        let rows = menu.children.compactMap { $0 as? UIAction }
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows.map(\.title), app.recentlyClosedRows.map(\.title))
+        XCTAssertEqual(app.recentlyClosedRows.map(\.id), [second.id, first.id], "Newest first.")
+        let clear = try XCTUnwrap((menu.children.last as? UIMenu)?.children.first as? UIAction)
+        XCTAssertEqual(clear.title, "Clear Recently Closed")
+        XCTAssertTrue(clear.attributes.contains(.destructive))
+
+        let rootSections = BrowserTabsButton.buildMenuElements(for: app)
+        XCTAssertEqual(rootSections.count, 3, "New Tab section, Recently Closed, open tabs.")
+        XCTAssertEqual((rootSections[1] as? UIMenu)?.title, "Recently Closed")
+
+        app.clearRecentlyClosed()
+        XCTAssertNil(BrowserTabsButton.recentlyClosedMenu(for: app))
+        XCTAssertEqual(BrowserTabsButton.buildMenuElements(for: app).count, 2)
+    }
+
+    func testRecentlyClosedRowsAreDisabledWithTheLimitSubtitleAtThirtyTabs() throws {
+        let closing = try openBackgroundTab()
+        XCTAssertTrue(app.closeTabWithUndo(id: closing.id))
+        while app.tabs.canOpenTab { _ = app.tabs.openTab(inFront: false) }
+        let row = try XCTUnwrap(BrowserTabsButton.recentlyClosedMenu(for: app)?.children.first as? UIAction)
+        XCTAssertTrue(row.attributes.contains(.disabled))
+        XCTAssertEqual(row.subtitle, "30 tabs open. Close one to open another")
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [closing.id], "The entry stays in the list.")
+    }
+
     // MARK: Clear paths (RC1 closes the privacy gap)
 
     func testClearAllSavedDataEmptiesRecentlyClosedAndNoReopenFocusesAnUnrelatedTab() throws {
