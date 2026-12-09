@@ -598,7 +598,8 @@ final class AppModel: ObservableObject {
                         )
                     } : nil,
                     siteToolStateStore: app.siteToolStateStore,
-                    tabs: TabsToolContext(tabs: app.tabs, sourceTabID: id)
+                    tabs: TabsToolContext(tabs: app.tabs, sourceTabID: id),
+                    crossSite: { [weak sessionBox] in sessionBox?.value?.crossSite }
                 ))
             },
             auditLog: auditLog,

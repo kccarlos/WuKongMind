@@ -88,17 +88,21 @@ extension ToolRegistry {
                 "\((args["method"]?.stringValue ?? "GET").uppercased()) \(args["url"]?.stringValue ?? "")"
             },
             execute: { args in
-                let request = try parseHTTPRequest(args)
+                var request = try parseHTTPRequest(args)
                 let page = await client.environment.currentPageURL()
                 let confirmWrites = await client.environment.confirmBeforeWrites()
+                // A cross-site card the person answered (or a grant) replaces the write card.
+                let pass = CrossSiteGate.pass
                 if let needed = confirmationFor(
                     request: request, pageURL: page, confirmBeforeWrites: confirmWrites
-                ) {
+                ), needed.reason == .crossSiteCookies || pass?.settled != true {
                     let allowed = try await gate?.ask(
                         tool: "http_request", question: needed.question, detail: request.url.absoluteString
                     ) ?? false
                     guard allowed else { throw AgentHTTPError(message: declinedMessage) }
                 }
+                // Sent unasked or on a grant: it stays on its site. After Allow once, or a login card, it may follow redirects.
+                if pass?.confine == true { request.confinedSite = CrossSiteJudge.siteRuleKey(request.url.absoluteString) }
                 let response = try await client.send(request)
                 return try await httpOutput(
                     response, request: request, workspace: workspace,
