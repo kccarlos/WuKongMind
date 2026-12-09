@@ -209,6 +209,9 @@ jobs:
         # WebKit's first launch takes 1-2 min ("GPU process took 95 seconds").
         if: always()
         run: grep -m 8 -E "Command line invocation|Test Suite 'Selected tests' started|process .* took [0-9.]+ seconds to launch|\*\* TEST" tests.log || true
+      - name: Perf lines
+        if: always()
+        run: grep HP6-PERF tests.log || true
       - name: Flaky tests (passed on retry)
         # Never fails the job: a missing or unreadable result only gets a note.
         if: always()
