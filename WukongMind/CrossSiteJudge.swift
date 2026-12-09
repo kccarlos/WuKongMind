@@ -80,11 +80,11 @@ enum CrossSiteJudge {
             let named = voiceTextFields.compactMap { args[$0]?.textValue?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             return context.readBeyondPage || named.contains { !context.offeredText($0) && !context.offeredURL($0) }
         }
-        // run_js is judged by A5b1c, on the Your step classifiers. Until then it fails closed: it asks.
-        if tool == "run_js" { return true }
         if readTools.contains(tool) { return context.readBeyondPage && readSendsSomething(tool, args, context) }
         if targets.isEmpty { return false }
         if context.readBeyondPage || !targets.allSatisfy(onSite) || (!url.isEmpty && goesThere(url)) { return true }
+        // Both worlds are judged as the extension's page world: iOS's isolated world is not fenced by the page CSP.
+        if tool == "run_js" { return args["code"]?.stringValue.map { YourStep.codeMaySendOffPage($0) || YourStep.codeActs($0) } ?? true }
         return false
     }
 
