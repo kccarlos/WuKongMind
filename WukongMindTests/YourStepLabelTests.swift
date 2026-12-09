@@ -21,6 +21,7 @@ final class YourStepLabelTests: XCTestCase {
         XCTAssertEqual(link("Agree\u{202E}\u{200B} and\u{0000} continue"), "Agree and continue")
         XCTAssertEqual(link("Agree\ncontinue"), "Agree continue")
         XCTAssertEqual(link("Pay\r\nnow"), "Pay now")
+        XCTAssertEqual(link("Pay\u{3164}\u{FFA0}\u{17B4}\u{1160} now"), "Pay now")
         XCTAssertEqual(link("Sign in\u{85}to continue"), "Sign in to continue")
         XCTAssertEqual(link("Card number\nevil.example"), "Card number")
         XCTAssertEqual(link("<b>Pay</b> now"), "Pay now")
@@ -49,7 +50,7 @@ final class YourStepLabelTests: XCTestCase {
     }
 
     func testNothingUsableFallsBackToTheKind() {
-        for words in ["", "   ", "\u{200B}\u{202E}", "***", "→ …", "https://evil.example", "www.evil.example", "a@evil.example", "<img src=x>"] {
+        for words in ["", "   ", "\u{200B}\u{202E}", "\u{3164}", "\u{FFA0}", "\u{1160}\u{115F}", "\u{17B4}\u{17B5}", "\u{200B}\u{3164}", "***", "→ …", "https://evil.example", "www.evil.example", "a@evil.example", "<img src=x>"] {
             XCTAssertNil(link(words), "link \(words.debugDescription)")
             XCTAssertNil(instruction(.string(words)), "instruction \(words.debugDescription)")
         }

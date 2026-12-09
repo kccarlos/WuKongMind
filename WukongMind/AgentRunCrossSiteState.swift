@@ -11,7 +11,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
     private static let textCap = 100
     /// Results that carry no content from another page back to the model.
     private static let nonReading: Set<String> = [
-        "navigate", "reload_page", "inject_css", "notify", "read_aloud", "file_write", "script_save", "script_update", "script_delete", "watch_topic"
+        "navigate", "reload_page", "inject_css", "notify", "read_aloud", "file_write", "script_save", "script_update", "script_delete", "watch_topic", YourStep.askTool
     ]
     /// Reads whose URLs the Agent may use as given (not other tools, which may echo a URL the Agent wrote itself).
     private static let urlSources: Set<String> = ["read_page", "tabs", "navigate", "search_forum", "search_comments", "list_latest", "read_topic"]
