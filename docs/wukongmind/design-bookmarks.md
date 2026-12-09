@@ -146,6 +146,7 @@ The screens use only system and `DCTheme` colours, so dark is the same layout wi
 | failed | Couldn't save the bookmark. | Toast |
 | delete | Delete | Swipe action and VoiceOver action |
 | delete failed | Couldn't delete the bookmark. | Inline, under the row that stayed |
+| delete all failed | Couldn't delete all bookmarks. | Footer under Delete All Bookmarks when the write failed |
 | delete all | Delete All Bookmarks | List-end button and confirmation button |
 | delete all title | Delete all %lld bookmarks? | Confirmation title; plural variants one ("Delete 1 bookmark?") / other |
 | delete all message | This can't be undone. | Confirmation message |

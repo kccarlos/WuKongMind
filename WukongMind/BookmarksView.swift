@@ -59,6 +59,8 @@ struct BookmarksView: View {
     let app: AppModel
     @StateObject private var model: BookmarkListModel
     @State private var confirmsDeleteAll = false
+    @AccessibilityFocusState private var focusedRow: String?
+    @AccessibilityFocusState private var emptyFocused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -105,6 +107,7 @@ struct BookmarksView: View {
                 systemImage: "bookmark",
                 description: Text("Open a page, then choose Add Bookmark in the page menu.")
             )
+            .accessibilityFocused($emptyFocused)
         case .list:
             list
         }
@@ -131,7 +134,7 @@ struct BookmarksView: View {
                 Button("Delete All Bookmarks", role: .destructive) { confirmsDeleteAll = true }
                     .accessibilityIdentifier("bookmarksDeleteAll")
             } footer: {
-                if model.deleteAllFailed { Text("Couldn't delete the bookmark.").foregroundStyle(DCTheme.danger) }
+                if model.deleteAllFailed { Text("Couldn't delete all bookmarks.").foregroundStyle(DCTheme.danger) }
             }
         }
         .listStyle(.insetGrouped)
@@ -146,6 +149,17 @@ struct BookmarksView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This can't be undone.")
+        }
+    }
+
+    /// Section 6: after a delete, VoiceOver focus moves to the next row, else the one before, else the empty message.
+    private func delete(_ bookmark: Bookmark) {
+        let rows = model.bookmarks
+        let index = rows.firstIndex(of: bookmark) ?? 0
+        let next = rows.indices.contains(index + 1) ? rows[index + 1].id : (index > 0 ? rows[index - 1].id : nil)
+        Task {
+            await model.delete(bookmark.id)
+            if model.failedDelete != nil { focusedRow = bookmark.id } else if let next { focusedRow = next } else { emptyFocused = true }
         }
     }
 
@@ -174,10 +188,11 @@ struct BookmarksView: View {
         .accessibilityLabel(Text(verbatim: name))
         .accessibilityValue(Text(verbatim: bookmark.host))
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: Text("Delete")) { Task { await model.delete(bookmark.id) } }
+        .accessibilityAction(named: Text("Delete")) { delete(bookmark) }
         .accessibilityIdentifier("bookmarkRow-\(bookmark.id)")
+        .accessibilityFocused($focusedRow, equals: bookmark.id)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button { Task { await model.delete(bookmark.id) } } label: { Text("Delete") }
+            Button { delete(bookmark) } label: { Text("Delete") }
                 .tint(DCTheme.danger)
         }
     }

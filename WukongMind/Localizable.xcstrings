@@ -4895,6 +4895,23 @@
         }
       }
     },
+    "Couldn't delete all bookmarks." : {
+      "comment" : "Footer under Delete All Bookmarks when the write failed",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法删除全部书签。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法刪除全部書籤。"
+          }
+        }
+      }
+    },
     "Couldn't delete the bookmark." : {
       "comment" : "Inline, under the row that stayed after a failed delete",
       "localizations" : {

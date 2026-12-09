@@ -60,6 +60,7 @@ final class BookmarkToastTests: XCTestCase {
         app.openBookmark(Bookmark(url: page.absoluteString, title: "Harbour towns", addedAt: Date()))
         XCTAssertNil(app.router.item)
         XCTAssertEqual(app.tabs.currentTab.id, tabID)
+        XCTAssertEqual(app.browser.currentURL, page, "The bookmark's page was loaded.")
     }
 
     func testAnAlreadySavedPageChangesNothing() async throws {
