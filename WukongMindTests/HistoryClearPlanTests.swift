@@ -239,6 +239,75 @@ final class HistoryClearAppTests: XCTestCase {
     }
 }
 
+/// The retention pass itself, through the trigger `recordHistory` calls: at 30 days it deletes the old and keeps
+/// the rest; at Forever it deletes nothing.
+@MainActor
+final class HistoryRetentionPassTests: XCTestCase {
+    private let site = "https://forum.example.com"
+    private let day = 86_400.0
+
+    private func session(_ id: String, daysAgo: Double, kept: Bool = false) -> TopicSession {
+        var value = TopicSession(siteURL: site, topicID: id, url: URL(string: "\(site)/t/\(id)")!, title: "Topic \(id)")
+        value.summary = "Summary \(id)"
+        value.updatedAt = Date().addingTimeInterval(-daysAgo * day)
+        value.kept = kept
+        return value
+    }
+
+    private func makeApp(days: Int) async throws -> (AppModel, HistoryStore) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-pass-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("history.sqlite")
+        let seed = HistoryStore(url: url)
+        let now = Date().timeIntervalSince1970
+        await seed.recordBatch([
+            HistoryEvent(url: "https://example.com/old", title: "Old", at: Date(timeIntervalSince1970: now - 90 * day)),
+            HistoryEvent(url: "https://example.com/new", title: "New", at: Date(timeIntervalSince1970: now - 1 * day)),
+        ])
+        var running = WorkRecord(type: .summary, siteURL: site, topicID: "run", title: "Running", url: URL(string: "\(site)/t/run")!, provider: .openAI, model: "m")
+        running.status = .running
+        let watched = WatchedTopic(siteURL: site, topicID: "w", url: URL(string: "\(site)/t/w")!, title: "Watched", knownPostCount: 1)
+        let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        try store.save(AppSnapshot(
+            sessions: [session("old", daysAgo: 90), session("new", daysAgo: 1), session("kept", daysAgo: 90, kept: true),
+                       session("w", daysAgo: 90), session("run", daysAgo: 90)],
+            activities: [running], watchedTopics: [watched], forums: [Forum(siteURL: site, kind: .wordpress, name: "Example")]))
+        let app = AppModel(
+            store: store, forumService: WordPressFixtureSite(commentCount: 1).service(), sites: SiteRegistry.standard,
+            aiService: StateAIStub(), workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true))
+        UserDefaults.standard.set(days, forKey: HistoryRetention.defaultsKey)
+        addTeardownBlock { UserDefaults.standard.removeObject(forKey: HistoryRetention.defaultsKey) }
+        return (app, HistoryStore(url: url))
+    }
+
+    func testAt30DaysThePassDeletesTheOldAndKeepsKeptFollowedRunningAndRecent() async throws {
+        let (app, probe) = try await makeApp(days: 30)
+        app.runHistoryRetentionIfDue()
+        let cutoff = Date().addingTimeInterval(-30 * day)
+        for _ in 0..<200 {
+            let rest = await app.historyClearPlan(from: .distantPast, to: cutoff)
+            if rest?.count == 0 { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let visits = await probe.contents(from: .distantPast, to: .distantFuture)?.visits
+        XCTAssertEqual(visits, 1, "only the recent visit is left")
+        let ids = ["new", "kept", "w", "run"].map { TopicIdentity.key(siteURL: site, topicID: $0) }
+        XCTAssertEqual(Set(app.sessions.keys), Set(ids))
+        XCTAssertEqual(app.watchedTopics.count, 1)
+        XCTAssertEqual(app.activities.count, 1)
+    }
+
+    func testForeverDeletesNothing() async throws {
+        let (app, probe) = try await makeApp(days: 0)
+        app.runHistoryRetentionIfDue()
+        try await Task.sleep(for: .milliseconds(300))
+        let visits = await probe.contents(from: .distantPast, to: .distantFuture)?.visits
+        XCTAssertEqual(visits, 2)
+        XCTAssertEqual(app.sessions.count, 5)
+    }
+}
+
 /// The page-load cost of the retention trigger (`runHistoryRetentionIfDue` runs from `recordHistory`): the first
 /// call at 30 days on a generated 100k-page, 5k-item history, timed on the main thread.
 @MainActor
@@ -261,18 +330,18 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         // The longest stretch the main actor is unavailable while the pass runs in the background.
         var longest = Duration.zero
         var last = ContinuousClock.now
-        let deadline = ContinuousClock.now + .seconds(60)
         let probe = HistoryStore(url: dir.appendingPathComponent("history.sqlite"))
-        while ContinuousClock.now < deadline {
+        var finished = false
+        while ContinuousClock.now - start < .seconds(120) {
             await Task.yield()
             let now = ContinuousClock.now
             longest = max(longest, now - last)
-            last = now
             try await Task.sleep(for: .milliseconds(5))
             last = ContinuousClock.now
-            if await probe.count(from: .distantPast, to: .distantFuture) == 0 { break }
+            if await probe.count(from: .distantPast, to: .distantFuture) == 0 { finished = true; break }
         }
-        print("HP6-PERF first call on the main thread: \(first); longest main-actor stall while the pass ran: \(longest)")
+        print("HP6-PERF first call on the main thread: \(first); pass took \(ContinuousClock.now - start); longest main-actor stall while it ran: \(longest)")
+        XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
         XCTAssertLessThan(first, .milliseconds(5))
     }
 }

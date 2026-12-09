@@ -140,7 +140,7 @@ enum HistorySeedGenerator {
       INSERT INTO item_fts(item_fts, rowid, title, body, host) VALUES ('delete', old.id, old.title, old.body, old.host);
       INSERT INTO item_fts(rowid, title, body, host) VALUES (new.id, new.title, new.body, new.host);
     END;
-    PRAGMA user_version = 2;
+    PRAGMA user_version = 3;
     """
 
     // Built after the bulk insert, as the store's own bulk paths would.
@@ -151,6 +151,7 @@ enum HistorySeedGenerator {
     CREATE INDEX visit_host_at ON visit(host, at DESC, id DESC);
     CREATE INDEX item_at ON item(at DESC, id DESC);
     CREATE INDEX item_host_at ON item(host, at DESC, id DESC);
+    CREATE INDEX visit_page ON visit(page_id);
     """
 
     private static func exec(_ db: OpaquePointer, _ sql: String) throws {

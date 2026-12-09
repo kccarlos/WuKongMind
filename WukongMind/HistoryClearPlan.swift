@@ -27,7 +27,13 @@ struct HistoryClearPlan: Sendable, Equatable {
     /// The store's half: the visits (1,000 per transaction), then the item rows and their archive files.
     /// Returns how many visits and items went.
     func execute(on store: HistoryStore) async -> Int {
-        let removed = await store.delete(from: from, to: to)
+        var removed = 0
+        while true {
+            let chunk = await store.deleteChunk(from: from, to: to)
+            removed += chunk
+            if chunk < 1_000 { break }
+            await Task.yield()
+        }
         await store.deleteItems(keys: itemKeys)
         return removed + itemKeys.count
     }

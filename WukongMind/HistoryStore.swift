@@ -348,23 +348,31 @@ actor HistoryStore: HistorySuggesting {
     /// Returns how many visits went.
     @discardableResult
     func delete(from: Date, to: Date) -> Int {
-        guard let db = connection() else { return 0 }
         var total = 0
+        while true {
+            let removed = deleteChunk(from: from, to: to)
+            total += removed
+            if removed < Self.chunk { return total }
+        }
+    }
+
+    private static let chunk = 1_000
+
+    /// One transaction of at most `chunk` visits. A pass that awaits between chunks lets the recorder, History reads
+    /// and suggestions (the same actor) in.
+    func deleteChunk(from: Date, to: Date) -> Int {
+        guard let db = connection() else { return 0 }
+        var removed = 0
         do {
-            while true {
-                var removed = 0
-                try transaction(db) {
-                    removed = try removeVisits(db, "id IN (SELECT id FROM visit WHERE at >= ?1 AND at < ?2 ORDER BY at LIMIT 1000)") {
-                        $0.bind(1, from.timeIntervalSince1970); $0.bind(2, to.timeIntervalSince1970)
-                    }
+            try transaction(db) {
+                removed = try removeVisits(db, "id IN (SELECT id FROM visit WHERE at >= ?1 AND at < ?2 ORDER BY at LIMIT \(Self.chunk))") {
+                    $0.bind(1, from.timeIntervalSince1970); $0.bind(2, to.timeIntervalSince1970)
                 }
-                total += removed
-                if removed < 1_000 { break }
             }
         } catch {
             handle(error)
         }
-        return total
+        return removed
     }
 
     /// Deletes the visits matching `condition` (one bound value), then deletes each affected page left with
@@ -804,7 +812,10 @@ actor HistoryStore: HistorySuggesting {
           INSERT INTO item_fts(item_fts, rowid, title, body, host) VALUES ('delete', old.id, old.title, old.body, old.host);
           INSERT INTO item_fts(rowid, title, body, host) VALUES (new.id, new.title, new.body, new.host);
         END;
-        """
+        """,
+        // A range delete looks a page's visits up by `page_id` for every page it touches, and the cascade of a deleted
+        // page does too: without this index each lookup scans every visit.
+        "CREATE INDEX visit_page ON visit(page_id)"
     ]
 
     // MARK: Connection
