@@ -33,9 +33,8 @@ interface YourStepCase {
   kind: string | null;
   action?: string;
 }
-// pendingSwiftPort: rows the extension passes that the Swift port does not yet (its task moves them into onPage).
-const cases: { ordinary: YourStepCase[]; onPage: YourStepCase[]; pendingSwiftPort: YourStepCase[] } = fixture;
-const onPageRows = [...cases.onPage, ...cases.pendingSwiftPort];
+const cases: { ordinary: YourStepCase[]; onPage: YourStepCase[] } = fixture;
+const onPageRows = cases.onPage;
 
 const PAGE = { pageUrl: 'https://shop.example.com/cart' };
 
