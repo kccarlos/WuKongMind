@@ -17,7 +17,7 @@ final class DownloadsUITests: DCUITestCase {
 
     private func openDownloads(_ app: XCUIApplication, snapshot: String? = nil) {
         // A tap right after launch can hit an avatar that has no position yet.
-        _ = waitForHittable(app.buttons["forumSwitcher"], timeout: 20)
+        XCTAssertTrue(waitForBarItem(app.buttons["forumSwitcher"], timeout: 20), "The page menu button never appeared.")
         Thread.sleep(forTimeInterval: 1.5)
         openForumMenu(in: app)
         let row = app.buttons["Downloads"]
