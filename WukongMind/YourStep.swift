@@ -6,8 +6,8 @@ import Foundation
 ///
 /// iOS acts on pages only through `run_js`, `page_tool_call`, `http_request`, `navigate` and the voice
 /// `open_link` (a click on a link), so only those branches are ported. The page-typing tools (`type`, `select_option`,
-/// `press_key`, `hover`) do not exist on iOS. `run_js`'s plain-read allowlist comes later: until then every
-/// `run_js` on a checkout, consent or sign-in page that `codeStep` does not name is handed over (the safe side).
+/// `press_key`, `hover`) do not exist on iOS. On a checkout, consent or sign-in page a `run_js` that `codeStep` does
+/// not name is handed over unless it is a plain read (`isPlainRead`, a token accept list).
 enum YourStepKind: String, CaseIterable, Sendable {
     case password, code, payment, permission, prompt, `private`, handover
 }
@@ -41,7 +41,12 @@ enum YourStep {
             return field ?? triggerStep(target) ?? pageStep ?? (onSignIn ? .password : nil)
         }
         if tool == "run_js" {
-            return args["code"]?.stringValue.flatMap(codeStep) ?? pageStep ?? (onSignIn ? .password : nil)
+            let code = args["code"]?.stringValue
+            if let step = code.flatMap(codeStep) { return step }
+            guard pageStep != nil || onSignIn else { return nil }
+            // A write is always handed over here; the plain-read check can only hand over more, never let a write through.
+            let plainRead = code.map { !codeActs($0) && isPlainRead($0) } ?? false
+            return plainRead ? nil : (pageStep ?? .password)
         }
         return pageStep
     }
@@ -104,6 +109,11 @@ enum YourStep {
 
     // MARK: What run_js code does
 
+    /// `classifyCode` is not 'read': the code writes, or a page helper named for acting is given a pay or consent word.
+    private static func codeActs(_ code: String) -> Bool {
+        codeWrites(code) || ((payWords.test(code) || consentWords.test(code)) && actingCall.test(decodeEscapes(code)))
+    }
+
     private static func codeWrites(_ code: String) -> Bool {
         writeWordsEN.test(code) || writeWordsZH.test(code) || matchesAny(code, writeAPIs)
     }
@@ -113,6 +123,111 @@ enum YourStep {
         [code, decodeEscapes(code)].contains { text in
             patterns.contains { $0.test(text) } || builtKey.test(quoted.replace(in: text, with: "$1$1")) || hasStringTimer(text)
         }
+    }
+
+    // MARK: The plain-read check
+
+    /// A token accept list: the code is split into strings, comments, numbers, names and punctuators, and anything outside
+    /// the closed sets is not a read. No assignment except `const|let NAME =` at the start or right after a `;`,
+    /// no computed access but `[n]`, no templates, escapes, regex literals, braces or `++`. Every property is a known read
+    /// and every name a known global, a declared name or an arrow parameter that starts a member chain. Comments are only
+    /// whitespace here: no rule reads a line break, so ASI cannot reorder what is checked. Field values are never plain
+    /// reads: on these pages they may hold a password, a card number or a code.
+    private static func isPlainRead(_ code: String) -> Bool {
+        let text = code as NSString
+        var tokens: [String] = []
+        var breakBefore = Set<Int>()
+        var sawBreak = false
+        var at = 0
+        while at < text.length {
+            guard let length = token.prefixLength(in: text, at: at) else { return false }
+            let piece = text.substring(with: NSRange(location: at, length: length))
+            at += length
+            if skipped.test(piece) {
+                sawBreak = sawBreak || lineBreak.test(piece)
+            } else {
+                if sawBreak { breakBefore.insert(tokens.count) }
+                sawBreak = false
+                tokens.append(piece)
+            }
+        }
+        func tok(_ index: Int) -> String? { tokens.indices.contains(index) ? tokens[index] : nil }
+        func isId(_ token: String?) -> Bool { token.map(identifierStart.test) ?? false }
+        func isName(_ token: String?) -> Bool { isId(token) && !plainKeywords.contains(token!) && token != "const" && token != "let" }
+
+        // The parameters of each arrow, by the index of its `=>`, and where they are declared.
+        var arrows: [Int: [String]] = [:]
+        var declaredAt = Set<Int>()
+        for (i, token) in tokens.enumerated() where token == "=>" {
+            var names: [String] = []
+            var j = i - 1
+            let list = tok(j) == ")"
+            if list { j -= 1 }
+            while isName(tok(j)) || (list && tok(j) == ",") {
+                if tokens[j] != "," {
+                    names.append(tokens[j])
+                    declaredAt.insert(j)
+                }
+                if !list { break }
+                j -= 1
+            }
+            if list ? tok(j) != "(" : names.isEmpty { return false }
+            arrows[i] = names
+        }
+
+        var declared = Set<String>()
+        var scopes: [(names: [String], depth: Int)] = []
+        func endScopes(_ depth: Int) {
+            while let last = scopes.last, last.depth >= depth { scopes.removeLast() }
+        }
+        var depth = 0
+        var i = 0
+        while i < tokens.count {
+            defer { i += 1 }
+            let token = tokens[i]
+            let prev = tok(i - 1)
+            let next = tok(i + 1)
+            // An arrow body ends at a line break (ASI) or a ternary colon, unless the break follows the `=>`.
+            if token == ":" || (breakBefore.contains(i) && prev != "=>") { endScopes(depth) }
+            if literalStart.test(token) || declaredAt.contains(i) { continue }
+            if !isId(token) {
+                guard plainPunctuators.contains(token) else { return false }
+                switch token {
+                case ".", "?.":
+                    guard let property = next, readProps.contains(property) else { return false }
+                    i += 1
+                case "[":
+                    // After a value it is member access, only `[n]`; elsewhere an array literal.
+                    let member = prev.map { literalStart.test($0) || $0 == ")" || $0 == "]" || (isId($0) && !["return", "typeof", "if"].contains($0)) } ?? false
+                    if member && !(next.map(digits.test) == true && tok(i + 2) == "]") { return false }
+                    depth += 1
+                case "(":
+                    depth += 1
+                case ")", "]":
+                    depth -= 1
+                    endScopes(depth + 1)
+                case ",", ";":
+                    endScopes(depth)
+                case "=>":
+                    scopes.append((arrows[i] ?? [], depth))
+                case "..." where !isName(next):
+                    return false
+                default:
+                    break
+                }
+                continue
+            }
+            if token == "const" || token == "let" {
+                guard depth == 0, i == 0 || prev == ";", isName(next), tok(i + 2) == "=" else { return false }
+                declared.insert(next!)
+                i += 2
+                continue
+            }
+            let chain = next == "." || next == "?."
+            guard plainKeywords.contains(token) || readNames.contains(token) || declared.contains(token)
+                || (chain && scopes.contains { $0.names.contains(token) }) else { return false }
+        }
+        return true
     }
 
     /// The code with \u, \u{} and \x escapes decoded, so `fe\u0074ch(` reads as `fetch(`.
@@ -281,6 +396,31 @@ enum YourStep {
     private static let promiseExecutor = Pattern.exact(#"\bnew\s+Promise\s*\(\s*(async\s*)?(function\b[^(]*)?$"#)
     private static let functionBefore = Pattern.exact(#"function\b[^(]*$"#)
     private static let arrow = Pattern.exact(#"^\s*=>"#)
+    // A call to a function named for acting (`clickByText(`, `page.press(`), not `querySelector(`.
+    private static let actingCall = Pattern(
+        #"(?:^|[^A-Za-z0-9_$])(click|press|tap|submit|confirm|choose|select|buy|pay|purchase|checkout|order|authori[sz]e|grant|allow)[A-Za-z0-9_]*\s*\("#)
+
+    // MARK: The plain-read check, a token accept list copied from isPlainRead in action-class.ts
+
+    private static let plainPunctuators: Set<String> = Set(
+        ". ?. ( ) , ; => ! && || ?? ? : === !== == != < > <= >= + - * [ ] ...".split(separator: " ").map(String.init))
+    private static let plainKeywords: Set<String> = ["return", "if", "typeof", "true", "false", "null"]
+    private static let readProps: Set<String> = Set(
+        "querySelector querySelectorAll getElementById closest textContent innerText getAttribute checked length map filter find some every trim join slice includes toLowerCase title body href stringify parse from"
+            .split(separator: " ").map(String.init))
+    private static let readNames: Set<String> = ["document", "JSON", "Array", "String", "Number", "Boolean", "undefined"]
+    // JavaScript's \s, spelled out: ICU's would also take U+0085.
+    private static let space = #"\t\n\u000b\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"#
+    private static let token = Pattern.exact(
+        #"[\#(space)]+|//[^\n\r\u2028\u2029]*|/\*[\s\S]*?\*/|(["'])(?:\\[\s\S]|(?!\1)[^\\\n\r])*\1"#
+            + #"|[0-9]+(?:\.[0-9]+)?(?![A-Za-z0-9_$.])|[A-Za-z_$][A-Za-z0-9_$]*"#
+            + #"|>>>=|\.\.\.|\?\.(?![0-9])|[!=]==|<<=|>>=|>>>|=>|[=!<>]=|&&|\|\||\?\?|\+\+|--|[\-\+\*/%\&\|\^]=|<<|>>|\*\*"#
+            + #"|[\-\+\*%\&\|\^~<>=!\?:;,\.\(\)\[\]\{\}]"#)
+    private static let skipped = Pattern.exact("^(?:[\(space)]|/[/*])")
+    private static let lineBreak = Pattern.exact(#"[\n\r\u2028\u2029]"#)
+    private static let literalStart = Pattern.exact(#"^["'0-9]"#)
+    private static let digits = Pattern.exact(#"^[0-9]+$"#)
+    private static let identifierStart = Pattern.exact(#"^[A-Za-z_$]"#)
 
     /// Page APIs that send data away from the page: forms, network calls, navigation and new requests.
     private static let sendAPIs: [Pattern] = [
@@ -376,6 +516,11 @@ private struct Pattern {
 
     func matches(in text: String) -> [NSTextCheckingResult] {
         regex.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    /// The length of the match that starts exactly at `offset`, or nil.
+    func prefixLength(in text: NSString, at offset: Int) -> Int? {
+        regex.firstMatch(in: text as String, options: .anchored, range: NSRange(location: offset, length: text.length - offset))?.range.length
     }
 
     func test(_ text: String) -> Bool {

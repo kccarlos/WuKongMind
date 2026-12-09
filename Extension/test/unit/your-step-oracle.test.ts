@@ -96,7 +96,7 @@ function runOnStubPage(code: string): string[] {
 }
 
 describe('plain-read oracle', () => {
-  const fixtureReads = [...fixture.ordinary, ...fixture.onPage, ...fixture.pendingSwiftPort]
+  const fixtureReads = [...fixture.ordinary, ...fixture.onPage]
     .filter(c => c.tool === 'run_js' && c.kind === null && c.action === 'read' && STEP_PAGE.test(c.context.pageUrl))
     .map(c => [c.label, (c.args as { code: string }).code] as const);
   const reads = [...fixtureReads, ...EXTRA_READS.map(code => [code, code] as const)];

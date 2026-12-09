@@ -208,9 +208,7 @@
     {"label":"http_request: HEAD checkout on the same site","tool":"http_request","args":{"url":"https://shop.example.com/checkout","method":" head "},"context":{"pageUrl":"https://shop.example.com/products"},"kind":null,"action":"read"},
     {"label":"page_tool_call: on a sign-in page it is not handed over (the spec lists it under Missed)","tool":"page_tool_call","args":{"name":"x"},"context":{"pageUrl":"https://example.com/login"},"kind":null,"action":"write"},
     {"label":"page_tool_call: on a consent URL the live tab is on","tool":"page_tool_call","args":{"name":"x"},"context":{"pageUrl":"https://example.com/","liveUrls":["https://a.example/oauth2/authorize?x"]},"kind":"permission"},
-    {"label":"an unknown tool on a checkout page acts on the page","tool":"mystery","args":{},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"}
-  ],
-  "pendingSwiftPort": [
+    {"label":"an unknown tool on a checkout page acts on the page","tool":"mystery","args":{},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
     {"label":"typeof let then a newline and a call on a checkout page","tool":"run_js","args":{"code":"typeof let\nproceed()"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
     {"label":"if (0) let then a newline and a call on a checkout page","tool":"run_js","args":{"code":"if (0) let\nproceed()"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
     {"label":"a comment holding a newline ends let on a checkout page","tool":"run_js","args":{"code":"if (0) let/*\n*/ proceed = proceed()"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
@@ -224,6 +222,11 @@
     {"label":"a declaration after a semicolon stays a plain read on a checkout page","tool":"run_js","args":{"code":"const a = document.title; const b = document.body.innerText; return a + b"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
     {"label":"an optional read and a numeric index stay plain reads on a checkout page","tool":"run_js","args":{"code":"const f = document.querySelectorAll('.item'); return f[0]?.textContent"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
     {"label":"a spread of a declared name stays a plain read on a checkout page","tool":"run_js","args":{"code":"const rows = [...document.querySelectorAll('.item')]; return rows.length > 1 && rows[0].title"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
-    {"label":"a computed key after true reaches a constructor on a checkout page","tool":"run_js","args":{"code":"return true['constructor']('x')"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"}
+    {"label":"a computed key after true reaches a constructor on a checkout page","tool":"run_js","args":{"code":"return true['constructor']('x')"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
+    {"label":"an arrow chain over a spread of names stays a plain read on a checkout page","tool":"run_js","args":{"code":"return [...document.querySelectorAll('.price')].map(e => e.textContent.trim()).join(', ')"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
+    {"label":"a typeof comparison stays a plain read on a checkout page","tool":"run_js","args":{"code":"return typeof document.title === 'string' && document.title.toLowerCase().includes('order')"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":null,"action":"read"},
+    {"label":"a template literal is handed over on a checkout page","tool":"run_js","args":{"code":"return `${document.title}`"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
+    {"label":"reading innerHTML is handed over on a checkout page","tool":"run_js","args":{"code":"return document.body.innerHTML"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"},
+    {"label":"an arrow parameter used as a call is handed over on a checkout page","tool":"run_js","args":{"code":"return [1].map(f => f())"},"context":{"pageUrl":"https://shop.example/checkout"},"kind":"payment"}
   ]
 }
