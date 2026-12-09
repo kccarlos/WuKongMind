@@ -1601,9 +1601,11 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertTrue(app.closeTabWithUndo(id: second.id))
         XCTAssertTrue(app.closeTabWithUndo(id: home.id))
         XCTAssertTrue(app.canReopenClosedTab)
+        XCTAssertTrue(app.reopenAvailability.canReopen)
         XCTAssertEqual(app.reopenNewestClosedTab()?.id, second.id, "Skips the blank Home tab; newest reopenable wins.")
         XCTAssertEqual(app.reopenNewestClosedTab()?.id, first.id)
         XCTAssertFalse(app.canReopenClosedTab, "Only the blank Home entry is left.")
+        XCTAssertFalse(app.reopenAvailability.canReopen)
         XCTAssertNil(app.reopenNewestClosedTab())
         XCTAssertEqual(app.recentlyClosed.count, 1)
     }

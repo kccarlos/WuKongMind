@@ -218,7 +218,7 @@ extension WorkspaceCommand {
 
 /// `ContentView.perform` ignores commands that don't apply.
 struct WorkspaceCommands: Commands {
-    @ObservedObject var app: AppModel
+    @ObservedObject var availability: ReopenAvailability
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
@@ -233,7 +233,7 @@ struct WorkspaceCommands: Commands {
                     .keyboardShortcut("w", modifiers: .command)
                 Button("Reopen Closed Tab") { WorkspaceCommand.reopenTab.post() }
                     .keyboardShortcut("t", modifiers: [.command, .shift])
-                    .disabled(!app.canReopenClosedTab)
+                    .disabled(!availability.canReopen)
                 Divider()
                 Button("Open Location") { WorkspaceCommand.focusAddress.post() }
                     .keyboardShortcut("l", modifiers: .command)
