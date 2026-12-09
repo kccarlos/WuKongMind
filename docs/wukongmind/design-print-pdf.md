@@ -1,6 +1,6 @@
 # Print and Save as PDF: design
 
-Status: **design reviewed; P1 (Print in the page share sheet) built** (task DS10, plan phase B10; follows [gaps-b5-b10.md](gaps-b5-b10.md), which found Print and PDF missing). Boards: [PhonePrintPdf and PhonePrintPdfDark](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK) (frames 4, 5 and 12 are P1). The design review moved Print into the page share sheet and dropped the Print menu row.
+Status: **design reviewed; P1 (Print in the page share sheet) and P2 (Save as PDF, long pages cut into pages of at most 14,400 pt and merged) built** (task DS10, plan phase B10; follows [gaps-b5-b10.md](gaps-b5-b10.md), which found Print and PDF missing). Boards: [PhonePrintPdf and PhonePrintPdfDark](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK) (frames 4, 5 and 12 are P1). The design review moved Print into the page share sheet and dropped the Print menu row.
 
 Owner rules this design follows (plan phase B): design first for anything the person sees, approved before any build. **Speed is a hard gate:** nothing new runs on page load, navigation, scrolling, typing or launch unless a measured number shows it costs nothing a person would feel. **Tests first**, inside each task, never weakening an assertion. **Smallest complete change**; each review asks "which lines can go?". **One App Store build, no flags, nothing hidden.** Proof is the raw output of a named run.
 

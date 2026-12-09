@@ -143,6 +143,8 @@ final class ReopenAvailability: ObservableObject {
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// Save as PDF from the page menu: the work, its pill and its share sheet.
+    let pdfExport = PagePDFExport()
     /// Edits apply at once: work that has not started yet uses them, work
     /// already running keeps the values it started with (`RunSettings`). Every
     /// change is persisted, coalesced (see `saveSettings()`).
@@ -2826,7 +2828,12 @@ final class AppModel: ObservableObject {
         var file = store.directoryURL.appendingPathComponent("history.sqlite")
         #if DEBUG
         // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
-        if let path = OnboardingDebug.value(after: "-dc-history-file") { file = URL(fileURLWithPath: path) }
+        if let path = OnboardingDebug.value(after: "-dc-history-file") {
+            file = URL(fileURLWithPath: path)
+        } else if Self.loadsOnlySamplePage {
+            // A sample launch lists History from a throwaway file, never the real one.
+            file = FileManager.default.temporaryDirectory.appendingPathComponent("history-sample.sqlite")
+        }
         #endif
         let created = HistoryStore(url: file, archive: historyArchive)
         historyStoreInstance = created
@@ -2864,13 +2871,31 @@ final class AppModel: ObservableObject {
 
     /// Queues `work` on the history store behind earlier index writes, off the main actor.
     private func enqueueHistoryIndex(_ work: @escaping @Sendable (HistoryStore) async -> Void) {
-        guard !Self.loadsOnlySamplePage else { return }
         let store = historyStore()
         let previous = historyIndexTail
         historyIndexTail = Task.detached(priority: .utility) {
             await previous?.value
             await work(store)
         }
+    }
+
+    /// The model of one History page. The first one after launch catches the index up with the live records
+    /// (a launch whose `save()` has not run yet has no diff), so the list never opens on a stale index.
+    func makeHistoryListModel() -> HistoryListModel {
+        HistoryListModel(store: historyStore(), prepare: { [weak self] in
+            guard let self else { return }
+            if historyIndexTail == nil {
+                enqueueHistoryIndex { [sessions = Array(sessions.values), runs = agentRuns, records = activities] in
+                    await $0.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
+                }
+            }
+            await flushHistoryIndex()
+        })
+    }
+
+    /// A history site by its host: the forum's name, else the host.
+    func historySiteName(_ host: String) -> String {
+        manageForums.first { HistoryHost.of($0.siteURL) == host }?.displayName ?? host
     }
 
     /// Waits for the index writes queued so far (tests).
@@ -3512,8 +3537,10 @@ final class AppModel: ObservableObject {
             provider: .openAI,
             model: "test-model"
         )
-        recent.status = .completed
-        recent.statusText = "Completed"
+        // A failed record is what History lists of finished work (completed ones are not history).
+        recent.status = .failed
+        recent.statusText = "Failed"
+        recent.error = "The model did not answer"
         recent.completedAt = now
 
         sessions = [

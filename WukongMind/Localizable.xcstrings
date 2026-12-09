@@ -2217,6 +2217,23 @@
         }
       }
     },
+    "AI" : {
+      "comment" : "History type control: summaries, answers and chats",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI"
+          }
+        }
+      }
+    },
     "AI cache cleared" : {
       "comment" : "VoiceOver announcement after clearing a script's AI cache",
       "localizations" : {
@@ -4980,6 +4997,74 @@
         }
       }
     },
+    "Couldn’t make a PDF" : {
+      "comment" : "Alert title when Save as PDF fails",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法制作 PDF"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法製作 PDF"
+          }
+        }
+      }
+    },
+    "Making PDF…" : {
+      "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在制作 PDF…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在製作 PDF…"
+          }
+        }
+      }
+    },
+    "Save as PDF" : {
+      "comment" : "Page menu row: makes a PDF file of the page and opens the share sheet",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储为 PDF"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存為 PDF"
+          }
+        }
+      }
+    },
+    "This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF." : {
+      "comment" : "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将此页面转为 PDF。请重试，或使用“打印”并选取“存储为 PDF”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將此頁面轉為 PDF。請重試，或使用「列印」並選取「儲存為 PDF」。"
+          }
+        }
+      }
+    },
     "CSS" : {
       "comment" : "Code language label for CSS\nScript card badge when a script contains CSS",
       "shouldTranslate" : false
@@ -5401,6 +5486,151 @@
         }
       }
     },
+    "Following · %lld topics" : {
+      "comment" : "History: the row that opens the followed topics; the placeholder is how many",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Following · %lld topic"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Following · %lld topics"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "关注 · %lld 个话题"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "追蹤 · %lld 個話題"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "No longer kept. It is older than %lld days, so cleanup will remove it." : {
+      "comment" : "History note after un-keeping an old item; the placeholder is the Keep history limit in days",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No longer kept. It is older than %lld day, so cleanup will remove it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No longer kept. It is older than %lld days, so cleanup will remove it."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "不再保留。它已超过 %lld 天，清理时会将其删除。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "不再保留。它已超過 %lld 天，清理時會將其刪除。"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "No matches." : {
+      "comment" : "History: nothing matches the search or filters",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配项。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合的項目。"
+          }
+        }
+      }
+    },
+    "Pages" : {
+      "comment" : "History type control: page visits",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網頁"
+          }
+        }
+      }
+    },
+    "Pages you visit and summaries, answers and chats you make appear here." : {
+      "comment" : "History: empty list",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你访问的网页，以及你生成的摘要、回答和聊天会显示在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你造訪的網頁，以及你產生的摘要、回答和聊天會顯示在這裡。"
+          }
+        }
+      }
+    },
     "Recently Closed" : {
       "comment" : "Tabs menu submenu and tab overview button for reopening recently closed tabs",
       "localizations" : {
@@ -5431,6 +5661,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已重新開啟「%@」。"
+          }
+        }
+      }
+    },
+    "Search history" : {
+      "comment" : "History search field placeholder",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索历史记录"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋歷史記錄"
+          }
+        }
+      }
+    },
+    "Site: %@. Remove filter" : {
+      "comment" : "Accessibility label of History's site chip; the placeholder is a site name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网站：%@。移除筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網站：%@。移除篩選"
+          }
+        }
+      }
+    },
+    "Summary and chat" : {
+      "comment" : "History row kind",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要与聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要與聊天"
           }
         }
       }
@@ -22383,6 +22664,23 @@
         }
       }
     },
+    "Today" : {
+      "comment" : "History day header",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
+          }
+        }
+      }
+    },
     "Toggle favorite" : {
       "comment" : "VoiceOver custom action on a provider model row to star or unstar the model",
       "localizations" : {
@@ -22990,6 +23288,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請輸入供應商使用的完整模型 ID。"
+          }
+        }
+      }
+    },
+    "Type to find any site in your history." : {
+      "comment" : "History site filter footer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入以查找历史记录中的任何网站。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入以尋找歷史記錄中的任何網站。"
           }
         }
       }
@@ -25114,6 +25429,23 @@
         }
       }
     },
+    "Yesterday" : {
+      "comment" : "History day header",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
+          }
+        }
+      }
+    },
     "You already have a script with this name from %@. This one is added separately." : {
       "comment" : "Import review notice when another script already shares the same name",
       "localizations" : {
@@ -25293,6 +25625,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的問題、指令與聊天訊息"
+          }
+        }
+      }
+    },
+    "Your sites" : {
+      "comment" : "History site filter: the sites you use",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的網站"
           }
         }
       }
