@@ -144,6 +144,38 @@ final class BrowsingPerfUITests: DCUITestCase {
         }
         typingHistory.terminate()
 
+        // 2c. The same typing with 2,000 saved pages as well (design-bookmarks.md section 7): the one lookup now asks
+        // history and the bookmarks, which must cost the main thread no more than 1 ms a key over the run above.
+        let bookmarksFile = FileManager.default.temporaryDirectory.appendingPathComponent("perf-bookmarks-\(UUID().uuidString).json")
+        let seeded = (0..<2_000).map { i in
+            ["url": "https://host\(i).example.test/page", "title": "Saved page \(i)", "addedAt": Double(i)] as [String: Any]
+        }
+        try JSONSerialization.data(withJSONObject: seeded).write(to: bookmarksFile)
+        defer { try? FileManager.default.removeItem(at: bookmarksFile) }
+        let typingBookmarks = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums", "-dc-history-file", historyFile.path, "-dc-bookmarks-file", bookmarksFile.path])
+        let bookmarksTitle = typingBookmarks.buttons["browserTitle"]
+        XCTAssertTrue(waitForBarItem(bookmarksTitle, timeout: 15) && waitForHittable(bookmarksTitle, timeout: 5), "browserTitle not ready")
+        tapBarItem(bookmarksTitle)
+        let bookmarksField = typingBookmarks.textFields["addressField"]
+        XCTAssertTrue(bookmarksField.waitForExistence(timeout: 5), "addressField did not appear")
+        XCTAssertTrue(typingBookmarks.keyboards.firstMatch.waitForExistence(timeout: 5), "Keyboard did not appear")
+        func bookmarksBusyMs() -> Int {
+            let probe = any(typingBookmarks, "perfAddressProbeState")
+            XCTAssertTrue(probe.waitForExistence(timeout: 10), "perfAddressProbeState is missing (-dc-perf-probe)")
+            return probe.label.split(separator: " ")
+                .first { $0.hasPrefix("busy_ms=") }.flatMap { Int($0.dropFirst("busy_ms=".count)) } ?? -1
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        for round in 0..<runs {
+            let before = bookmarksBusyMs()
+            // "host1…" starts both the seeded history hosts and the saved ones, so every key answers with both lists.
+            let word = "host1\(round)"
+            for ch in word { bookmarksField.typeText(String(ch)) }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            record("keystroke.busyMsPerKeyBookmarks2k", Double(bookmarksBusyMs() - before) / Double(word.count))
+        }
+        typingBookmarks.terminate()
+
         // 3. Link open, tab switch and scroll on local long pages.
         // -dc-seed-open-tabs: a sample launch, so no tabs are restored from earlier runs (the cards are t1, t2).
         let app = launch(["-dc-perf-probe", "-dc-seed-open-tabs", "1", "-dc-open", server.url(1)])
@@ -228,6 +260,7 @@ final class BrowsingPerfUITests: DCUITestCase {
             ("launch.coldStartMs", "ms", "Cold launch to the address bar hittable", 1, 500),
             ("launch.coldStartHistory100kMs", "ms", "Cold launch to the address bar hittable with a 100,000-page history file", 1, 500),
             ("keystroke.busyMsPerKeyHistory100k", "ms", "Main-thread busy time per address-bar keystroke with a 100,000-page history file", 1, 20),
+            ("keystroke.busyMsPerKeyBookmarks2k", "ms", "Main-thread busy time per address-bar keystroke with a 100,000-page history file and 2,000 bookmarks", 1, 20),
             ("linkOpen.firstPaintMs", "ms", "Touch down on a link to the first frame after didFinish, local page", 1, 100),
             ("tabSwitch.firstFrameMs", "ms", "Touch down on a tab overview card to the first frame after the switch", 1, 100),
             ("keystroke.busyMsPerKey", "ms", "Main-thread busy time per address-bar keystroke", 1, 20),

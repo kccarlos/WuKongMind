@@ -13519,6 +13519,23 @@
         }
       }
     },
+    "Open bookmark %@, %@" : {
+      "comment" : "VoiceOver label of an address bar suggestion for a saved page: the page title, then its site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开书签 %1$@，%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟書籤 %1$@，%2$@"
+          }
+        }
+      }
+    },
     "Open Location" : {
       "localizations" : {
         "zh-Hans" : {

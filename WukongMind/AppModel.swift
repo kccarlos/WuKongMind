@@ -685,6 +685,7 @@ final class AppModel: ObservableObject {
 
         tabBrowser.onVisit = { [weak appBox] event in appBox?.value?.recordHistory(event) }
         tabBrowser.addressEditState.history = { [weak appBox] in appBox?.value?.historySuggestions() }
+        tabBrowser.addressEditState.bookmarks = { [weak appBox] in appBox?.value?.bookmarkSuggestions() }
         tabBrowser.knownForumLookup = { [weak appBox] url in
             guard let forum = appBox?.value?.directory.forum(containing: url), forum.hasReader else { return nil }
             return KnownForumSite(siteURL: forum.siteURL, name: forum.name, iconURL: forum.iconURL, kind: forum.kind)
@@ -2934,6 +2935,11 @@ final class AppModel: ObservableObject {
     /// For the address bar's suggestions; nil when nothing is recorded (sample-page mode).
     fileprivate func historySuggestions() -> (any HistorySuggesting)? {
         Self.loadsOnlySamplePage ? nil : historyStore()
+    }
+
+    /// For the address bar's suggestions; nil in sample-page mode. Creating the store opens nothing.
+    fileprivate func bookmarkSuggestions() -> (any BookmarkSuggesting)? {
+        Self.loadsOnlySamplePage ? nil : bookmarkStore()
     }
 
     /// The last page of a session must reach the disk before the app is suspended.

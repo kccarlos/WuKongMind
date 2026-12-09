@@ -16,6 +16,21 @@ struct Bookmark: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
+/// One address-bar suggestion from the bookmarks (design-bookmarks.md section 4.4).
+struct BookmarkSuggestion: Sendable, Equatable, Identifiable {
+    let url: String
+    let title: String
+    let host: String
+    var id: String { url }
+}
+
+/// What the address bar needs from the bookmarks; `BookmarkStore` is the app's one conformer.
+protocol BookmarkSuggesting: Sendable {
+    func suggestions(prefix: String, limit: Int) async -> [BookmarkSuggestion]
+    /// Reads the file so the first lookup after the bar gains focus does not pay for it.
+    func warmUp() async
+}
+
 enum BookmarkAddResult: Sendable, Equatable {
     case added
     case exists
@@ -29,7 +44,7 @@ enum BookmarkAddResult: Sendable, Equatable {
 /// at launch, and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
 /// `bookmarks.json.corrupt` and the store starts empty; a file that cannot be read is never overwritten, and
 /// `list()` answers nil until a read succeeds.
-actor BookmarkStore {
+actor BookmarkStore: BookmarkSuggesting {
     static let capacity = 2_000
     static let maximumTitleLength = 300
 
@@ -78,6 +93,14 @@ actor BookmarkStore {
             return bookmark.host.hasPrefix(needle) || address.hasPrefix(needle)
                 || bookmark.title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(needle) }
         }.prefix(limit))
+    }
+
+    func suggestions(prefix: String, limit: Int) -> [BookmarkSuggestion] {
+        matches(prefix: prefix, limit: limit).map { BookmarkSuggestion(url: $0.url, title: $0.title, host: $0.host) }
+    }
+
+    func warmUp() {
+        _ = loadIfNeeded()
     }
 
     // MARK: File

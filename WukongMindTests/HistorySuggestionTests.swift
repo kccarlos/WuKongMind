@@ -132,21 +132,21 @@ final class HistorySuggestionTests: XCTestCase {
     func testMergeAppendsAfterExistingRowsAndNeverReorders() {
         let base = sites(2)
         let history = [suggestion("https://h.com/1"), suggestion("https://h.com/2")]
-        let merged = AddressSuggestionsBuilder.merging(base, history: history)
+        let merged = AddressSuggestionsBuilder.merging(base, bookmarks: [], history: history)
         XCTAssertEqual(Array(merged.prefix(2)), base)
         XCTAssertEqual(merged.dropFirst(2).map(\.id), history.map { AddressSuggestionRow.history($0).id })
     }
 
     func testMergeFillsOnlyLeftoverSlotsUpToTheLimit() {
         let history = (1...3).map { suggestion("https://h.com/\($0)") }
-        XCTAssertEqual(AddressSuggestionsBuilder.merging(sites(5), history: history).count, AddressSuggestionsBuilder.limit)
-        XCTAssertEqual(AddressSuggestionsBuilder.merging(sites(6), history: history), sites(6))
-        XCTAssertEqual(AddressSuggestionsBuilder.merging([], history: history), [], "no rows (nothing typed) stay empty")
+        XCTAssertEqual(AddressSuggestionsBuilder.merging(sites(5), bookmarks: [], history: history).count, AddressSuggestionsBuilder.limit)
+        XCTAssertEqual(AddressSuggestionsBuilder.merging(sites(6), bookmarks: [], history: history), sites(6))
+        XCTAssertEqual(AddressSuggestionsBuilder.merging([], bookmarks: [], history: history), [], "no rows (nothing typed) stay empty")
     }
 
     func testMergeSkipsDuplicateHistoryRows() {
         let one = suggestion("https://h.com/1")
-        let merged = AddressSuggestionsBuilder.merging(sites(1), history: [one, one])
+        let merged = AddressSuggestionsBuilder.merging(sites(1), bookmarks: [], history: [one, one])
         XCTAssertEqual(merged.count, 2)
     }
 
@@ -238,7 +238,7 @@ final class HistorySuggestionTests: XCTestCase {
         await state.settleHistory()
         let context = AddressInput.Context(currentSiteURL: nil, canAskAgent: false, forumSearchURL: nil, webSearchURL: { _ in nil })
         let base = AddressSuggestionsBuilder.rows(for: "h.com", context: context, tiles: [])
-        let merged = AddressSuggestionsBuilder.merging(base, history: state.historyRows)
+        let merged = AddressSuggestionsBuilder.merging(base, bookmarks: [], history: state.historyRows)
         let index = merged.count - 1
         XCTAssertEqual(merged[index], .history(history), "history sits after row 1")
         state.selectedSuggestionIndex = index
