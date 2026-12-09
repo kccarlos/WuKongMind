@@ -47,9 +47,12 @@ struct PageShareSheet: UIViewControllerRepresentable {
     var onFinish: (() -> Void)?
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
+        Self.controller(items: items, excluded: excludedActivityTypes, onFinish: onFinish)
+    }
+
+    static func controller(items: [Any], excluded: [UIActivity.ActivityType] = [], onFinish: (() -> Void)? = nil) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        controller.excludedActivityTypes = excludedActivityTypes
-        let onFinish = onFinish
+        controller.excludedActivityTypes = excluded
         controller.completionWithItemsHandler = { _, _, _, _ in onFinish?() }
         return controller
     }

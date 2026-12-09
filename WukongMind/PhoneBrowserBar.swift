@@ -2193,7 +2193,11 @@ struct ForumMenuButton: View {
                 }
                 .accessibilityIdentifier("forumMenuShare")
                 Button(action: savePDF) {
-                    Label("Save as PDF", systemImage: "doc.richtext")
+                    Label {
+                        Text("Save as PDF", comment: "Page menu row: makes a PDF file of the page and opens the share sheet")
+                    } icon: {
+                        Image(systemName: "doc.richtext")
+                    }
                 }
                 .accessibilityIdentifier("forumMenuSavePDF")
                 Button(action: browser.showFindNavigator) {

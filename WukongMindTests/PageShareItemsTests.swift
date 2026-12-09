@@ -30,4 +30,12 @@ final class PageShareItemsTests: XCTestCase {
         XCTAssertEqual(items.count, 1)
         XCTAssertNil((items[0] as? PageShareLink)?.title)
     }
+
+    func testPDFShareSheetExcludesPrintAndReportsFinish() {
+        var finished = false
+        let controller = PageShareSheet.controller(items: [URL(fileURLWithPath: "/tmp/a.pdf")], excluded: [.print], onFinish: { finished = true })
+        XCTAssertEqual(controller.excludedActivityTypes, [.print])
+        controller.completionWithItemsHandler?(nil, false, nil, nil)
+        XCTAssertTrue(finished)
+    }
 }

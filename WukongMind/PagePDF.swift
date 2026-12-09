@@ -19,7 +19,7 @@ enum PagePDFFile {
             let words = String(scalars).split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return String(words.drop { $0 == "." }.prefix(80)).trimmingCharacters(in: .whitespaces)
         }
-        let name = [clean(title), clean(host), "Page"].first { !$0.isEmpty } ?? "Page"
+        let name = [clean(title), clean(host), "Page"].first { !$0.isEmpty }!
         return name + ".pdf"
     }
 
@@ -166,6 +166,16 @@ private struct PagePDFExportModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            #if DEBUG
+            .overlay(alignment: .bottom) {
+                // `-dc-pdf-debug`: what the share sheet carries, for the UI test (the sheet itself is another process).
+                if AssistantDebug.has("-dc-pdf-debug"), let url = export.shareURL {
+                    Text(verbatim: "\(url.lastPathComponent) \(String(decoding: ((try? Data(contentsOf: url)) ?? Data()).prefix(4), as: UTF8.self))")
+                        .font(.caption2).opacity(0.01)
+                        .accessibilityIdentifier("pdfShareItem")
+                }
+            }
+            #endif
             .sheet(isPresented: Binding(get: { export.shareURL != nil }, set: { if !$0 { export.finishSharing() } })) {
                 if let url = export.shareURL {
                     PageShareSheet(items: [url], excludedActivityTypes: [.print], onFinish: export.finishSharing)
@@ -178,7 +188,7 @@ private struct PagePDFExportModifier: ViewModifier {
             ) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF.", comment: "Alert message when Save as PDF fails")
+                Text("This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF.", comment: "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.")
             }
     }
 }
