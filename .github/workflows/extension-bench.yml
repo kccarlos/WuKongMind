@@ -1,0 +1,87 @@
+name: Extension agent bench
+
+# Replays the recorded model replies through the built extension and compares the result with the committed
+# baseline. No model calls, no secrets. Runs only when the agent's prompts, tools, safety rules, page reading or
+# side-panel cards (or the bench itself) change. See Extension/test/bench/README.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Extension/src/background/**'
+      - 'Extension/src/content/**'
+      - 'Extension/src/shared/**'
+      - 'Extension/src/sidepanel/**'
+      - 'Extension/src/services/ai/**'
+      - 'Extension/test/bench/**'
+      - 'Extension/package.json'
+      - 'Extension/pnpm-lock.yaml'
+      - 'docs/wukongmind/bench/baseline-replay.json'
+      - '.github/workflows/extension-bench.yml'
+  pull_request:
+    paths:
+      - 'Extension/src/background/**'
+      - 'Extension/src/content/**'
+      - 'Extension/src/shared/**'
+      - 'Extension/src/sidepanel/**'
+      - 'Extension/src/services/ai/**'
+      - 'Extension/test/bench/**'
+      - 'Extension/package.json'
+      - 'Extension/pnpm-lock.yaml'
+      - 'docs/wukongmind/bench/baseline-replay.json'
+      - '.github/workflows/extension-bench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-bench-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  replay:
+    name: Bench replay vs baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Extension
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v2
+        with:
+          working_directory: Extension
+
+      - name: Locate pnpm store
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('Extension/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Replay recorded runs
+        run: pnpm bench:replay -- --out "$RUNNER_TEMP/replay.json"
+
+      - name: Compare with baseline
+        run: pnpm bench:compare ../docs/wukongmind/bench/baseline-replay.json "$RUNNER_TEMP/replay.json" --fail-on-regression
+
+      - name: Upload bench result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-bench-replay-${{ github.sha }}
+          path: ${{ runner.temp }}/replay.json
+          retention-days: 7
+          if-no-files-found: ignore

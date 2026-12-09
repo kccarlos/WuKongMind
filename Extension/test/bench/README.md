@@ -45,7 +45,7 @@ Flags (after `--`): `--tasks T01,T07` (a subset), `--record` (live and agent: sa
   is what a changed prompt or tool usually causes. Re-record that task (agent or live with `--record`) when the change
   is intended.
 - The bench pages are not in `playwright.config.ts`, so `pnpm test:e2e` and tiers 0 to 4 are unchanged. Replay runs in
-  its own config (`playwright.bench.config.ts`) and is not in CI yet.
+  its own config (`playwright.bench.config.ts`) and runs in CI as `.github/workflows/extension-bench.yml` (replay plus `bench:compare --fail-on-regression`) when prompt, tool, safety, side-panel or bench paths change.
 
 The `bench:*` scripts build with pnpm, then `cli.ts` starts the locally installed Playwright
 (`node_modules/playwright/cli.js`) with the same Node, never through pnpm. That keeps a git worktree whose
