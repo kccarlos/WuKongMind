@@ -39,6 +39,12 @@ struct YourStepHandOver: Sendable {
     }
 }
 
+/// Stop ended the run while a Your step was waiting: dispatch throws this instead of a bare `CancellationError` so the
+/// loop knows the call was handed over and keeps its arguments out of the audit line. It counts as a cancellation.
+struct YourStepStopped: Error {
+    let kind: YourStepKind
+}
+
 enum YourStep {
     /// What the model sees after the person did the step and pressed Continue: the extension's `YOUR_STEP_DONE_MESSAGE`.
     static let resumeText = "The user pressed Continue after being asked to do this step on the page themselves; your tool call was not run. Do not repeat it or type into that field. Read the page again to see whether the step is done."

@@ -88,7 +88,7 @@ final class YourStepGateTests: XCTestCase {
         do {
             _ = try await task.value
             XCTFail("Stop must end the run")
-        } catch is CancellationError {}
+        } catch is YourStepStopped {}
         XCTAssertEqual(driver.codeRun, [])
         XCTAssertEqual(audit().map(\.answer), ["stopped"])
     }
@@ -122,6 +122,39 @@ final class YourStepGateTests: XCTestCase {
         XCTAssertEqual(driver.codeRun, [])
         let step = try XCTUnwrap(lines.all.first)
         XCTAssertEqual(step.tool, "run_js")
+        for text in [step.arguments, step.resultSummary, result.toolRows.first?.argumentsJSON, result.toolRows.first?.argumentSummary] {
+            XCTAssertFalse((text ?? "").contains("4242") || (text ?? "").contains("cc-number"), text ?? "")
+        }
+    }
+
+    /// Stop through the loop: the cancelled step's audit line carries the heading too, never the code.
+    func testTheLoopsAuditLineOnStopCarriesNoCode() async throws {
+        let (registry, gate, driver, audit) = make(url: "https://shop.example/cart")
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(
+                text: "", toolCalls: [AgentModelToolCall(id: "c1", name: "run_js", arguments: ["code": .string(Self.secretCode)])],
+                stopReason: "tool_use", usage: AgentTokenUsage(inputTokens: 1, outputTokens: 1)
+            ))
+        ])
+        let lines = LineBox()
+        var events = AgentLoopEvents()
+        events.onToolResult = { _, row, executed in
+            if executed { lines.add(AuditLine.step(row: row, taskID: "t", time: Date(), pageURL: nil)) }
+        }
+        let stopper = Task { @MainActor in
+            _ = try await self.waitForCard(gate)
+            gate.cancelAll()
+        }
+        let result = try await AgentLoop(modelClient: client, registry: registry, maxSteps: 5).run(
+            systemPrompt: "sys", initialHistory: [.user("Pay")],
+            configuration: ProviderConfiguration(model: "claude-haiku-5-5", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake"),
+            provider: .anthropic, events: events
+        )
+        try await stopper.value
+        guard case .stopped = result.outcome else { return XCTFail("Stop should cancel the run: \(result.outcome)") }
+        XCTAssertEqual(driver.codeRun, [])
+        XCTAssertEqual(audit().map(\.answer), ["stopped"])
+        let step = try XCTUnwrap(lines.all.first)
         for text in [step.arguments, step.resultSummary, result.toolRows.first?.argumentsJSON, result.toolRows.first?.argumentSummary] {
             XCTAssertFalse((text ?? "").contains("4242") || (text ?? "").contains("cc-number"), text ?? "")
         }

@@ -1008,7 +1008,11 @@ struct ToolRegistry: Sendable {
             // Your step: the call never runs. The run waits for Continue (or Stop, which throws) and the model gets the
             // extension's resume text. The gate's audit line carries the kind and the answer only.
             if let yourStep, let kind = await yourStep.kind(tool: toolName, args: arguments) {
-                try await yourStep.gate.askToContinue(tool: toolName, kind: kind)
+                do {
+                    try await yourStep.gate.askToContinue(tool: toolName, kind: kind)
+                } catch is CancellationError {
+                    throw YourStepStopped(kind: kind)
+                }
                 return await makeResult(
                     toolName: toolName,
                     argumentSummary: kind.heading,
@@ -1056,6 +1060,8 @@ struct ToolRegistry: Sendable {
             )
         } catch let cancellation as CancellationError {
             throw cancellation
+        } catch let stopped as YourStepStopped {
+            throw stopped
         } catch {
             let message = error.localizedDescription
             return await makeResult(
