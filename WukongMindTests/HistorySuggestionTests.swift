@@ -126,11 +126,24 @@ final class HistorySuggestionTests: XCTestCase {
         state.history = { source }
         state.begin(initialText: "https://page.example.com")
         XCTAssertEqual(source.prefixes, [], "begin sets the draft to the initial text: no lookup")
+        for draft in ["a", "ab", "abc"] {
+            state.draft = draft
+            await state.settleHistory()
+        }
+        XCTAssertEqual(source.prefixes, ["a", "ab", "abc"])
+    }
+
+    @MainActor
+    func testABurstOfKeystrokesAsksOnlyForTheLastDraft() async {
+        let source = FakeHistory()
+        let state = AddressEditState()
+        state.history = { source }
+        state.begin(initialText: "")
         state.draft = "a"
         state.draft = "ab"
         state.draft = "abc"
         await state.settleHistory()
-        XCTAssertEqual(source.prefixes, ["a", "ab", "abc"])
+        XCTAssertEqual(source.prefixes, ["abc"], "a lookup cancelled before it started never reaches the store")
     }
 
     @MainActor
@@ -179,10 +192,15 @@ final class HistorySuggestionTests: XCTestCase {
     // MARK: Commit in both callers
 
     @MainActor
-    func testSelectedHistoryRowCommitsTheSameIndexListAndBarSee() {
+    func testSelectedHistoryRowCommitsTheSameIndexListAndBarSee() async {
         let history = suggestion("https://h.com/page", "H page")
+        let source = FakeHistory()
+        source.answers = ["h.com": [history]]
         let state = AddressEditState()
-        state.historyRows = [history]
+        state.history = { source }
+        state.begin(initialText: "")
+        state.draft = "h.com"
+        await state.settleHistory()
         let context = AddressInput.Context(currentSiteURL: nil, canAskAgent: false, forumSearchURL: nil, webSearchURL: { _ in nil })
         let base = AddressSuggestionsBuilder.rows(for: "h.com", context: context, tiles: [])
         let merged = AddressSuggestionsBuilder.merging(base, history: state.historyRows)
@@ -192,10 +210,11 @@ final class HistorySuggestionTests: XCTestCase {
         XCTAssertEqual(merged[min(max(0, state.selectedSuggestionIndex ?? 0), merged.count - 1)], .history(history))
 
         let app = AppModel()
-        app.browser.setEditingAddress(true)
-        app.performSuggestionRow(merged[index], in: app.browser, actions: BrowserActions(showLoginInfo: {}, addForum: {}, openForum: { _ in }, showForumsHome: {}))
-        XCTAssertFalse(app.browser.isEditingAddress, "committing closes the address bar")
-        XCTAssertEqual(app.browser.currentURL, URL(string: "https://h.com/page"))
+        let browser = ForumBrowserModel()
+        browser.setEditingAddress(true)
+        app.performSuggestionRow(merged[index], in: browser, actions: BrowserActions(showLoginInfo: {}, addForum: {}, openForum: { _ in }, showForumsHome: {}))
+        XCTAssertFalse(browser.isEditingAddress, "committing closes the address bar")
+        XCTAssertEqual(browser.currentURL, URL(string: "https://h.com/page"))
     }
 }
 

@@ -23,6 +23,7 @@ final class AddressEditState: ObservableObject {
         guard showsSuggestions, let source = history?() else { return }
         let asked = draft
         historyLookup = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let rows = await source.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.historyLimit)
             guard !Task.isCancelled, let self, self.draft == asked else { return }
             self.historyRows = rows
