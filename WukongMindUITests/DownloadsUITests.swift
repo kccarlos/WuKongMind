@@ -37,10 +37,10 @@ final class DownloadsUITests: DCUITestCase {
 
     /// The large detent: drag the sheet's top edge up.
     private func expandSheet(_ app: XCUIApplication) {
-        // From the nav bar, left of Done (a point relative to the sheet, so it holds on any device), so the list does not scroll.
+        // From the nav bar, level with Done and in the middle of the window, so the list does not scroll.
         let window = app.windows.firstMatch
         let before = settledTop(app)
-        app.buttons["downloadsDone"].coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5)).press(
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.midX, dy: app.buttons["downloadsDone"].frame.midY)).press(
             forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
         // Done sits in the nav bar: at the large detent it is well above where it was at the medium one.
         XCTAssertLessThan(settledTop(app), before - 50, "The sheet did not reach the large detent.")
@@ -49,10 +49,12 @@ final class DownloadsUITests: DCUITestCase {
     /// The top of Done once the sheet has stopped moving (it animates after the presentation and after a drag).
     private func settledTop(_ app: XCUIApplication) -> CGFloat {
         var last = CGFloat.nan
-        for _ in 0..<20 {
-            Thread.sleep(forTimeInterval: 0.4)
+        var same = 0
+        for _ in 0..<30 {
+            Thread.sleep(forTimeInterval: 0.5)
             let now = app.buttons["downloadsDone"].frame.minY
-            if now == last { return now }
+            same = now == last ? same + 1 : 0
+            if same == 2 { return now }  // three equal reads in a row
             last = now
         }
         return last
