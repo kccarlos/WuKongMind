@@ -55,8 +55,11 @@ final class PhysicalDeviceYourStepTests: DCUITestCase {
         XCTAssertTrue(continueButton.waitForExistence(timeout: 10), "Continue is gone with the keyboard down.")
         capture("your-step-3-keyboard-down-ax5")
         XCTAssertTrue(card.exists, "The card is gone after the keyboard went down.")
-        XCTAssertLessThanOrEqual(continueButton.frame.maxY, app.windows.firstMatch.frame.maxY, "Continue is below the screen.")
-        // XCUITest can report Continue not hittable while the sheet settles; the tap below scrolls to it and is the proof.
+        // Hit points are not computed for Continue inside the sheet's scroll view ({-1, -1} even when it is on screen), so
+        // check where it is: inside the screen and clear of the composer under it. The tap below is the proof it works.
+        let window = app.windows.firstMatch.frame
+        XCTAssertTrue(window.contains(continueButton.frame), "Continue is cut off by the screen edge: \(continueButton.frame).")
+        XCTAssertLessThanOrEqual(continueButton.frame.maxY, input.frame.minY, "Continue is covered by the composer.")
         continueButton.tap()
         XCTAssertTrue(waitForGone(card, timeout: 10), "Continue did not dismiss the card.")
         XCTAssertTrue(any(app, "agentAssistantReply").waitForExistence(timeout: 30), "The run did not resume after Continue.")
