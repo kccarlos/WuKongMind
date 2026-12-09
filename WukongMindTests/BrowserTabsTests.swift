@@ -1591,6 +1591,23 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertTrue(app.recentlyClosed.isEmpty, "Reopening removes the entry.")
     }
 
+    func testReopenCommandReopensNewestReopenableAndIsNoOpWhenEmpty() throws {
+        XCTAssertFalse(app.canReopenClosedTab)
+        XCTAssertNil(app.reopenNewestClosedTab(), "⌘⇧T on an empty list does nothing.")
+        let first = try XCTUnwrap(app.tabs.openTab(url: URL(string: "https://example.com/a"), inFront: false))
+        let second = try XCTUnwrap(app.tabs.openTab(url: URL(string: "https://example.com/b"), inFront: false))
+        let home = try XCTUnwrap(app.tabs.openTab(inFront: false))
+        XCTAssertTrue(app.closeTabWithUndo(id: first.id))
+        XCTAssertTrue(app.closeTabWithUndo(id: second.id))
+        XCTAssertTrue(app.closeTabWithUndo(id: home.id))
+        XCTAssertTrue(app.canReopenClosedTab)
+        XCTAssertEqual(app.reopenNewestClosedTab()?.id, second.id, "Skips the blank Home tab; newest reopenable wins.")
+        XCTAssertEqual(app.reopenNewestClosedTab()?.id, first.id)
+        XCTAssertFalse(app.canReopenClosedTab, "Only the blank Home entry is left.")
+        XCTAssertNil(app.reopenNewestClosedTab())
+        XCTAssertEqual(app.recentlyClosed.count, 1)
+    }
+
     func testHomeTabWithoutConversationIsNotListedAsReopenableButUndoStillWorks() throws {
         let home = try XCTUnwrap(app.tabs.openTab(inFront: false))
         XCTAssertTrue(app.closeTabWithUndo(id: home.id))

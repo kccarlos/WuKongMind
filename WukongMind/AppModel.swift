@@ -421,7 +421,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var tabClosedToast: TabClosedToastState?
     /// The most recently closed tabs, newest first, at most `Self.recentlyClosedLimit`. Memory only:
     /// never persisted, emptied by `clearRecentlyClosed()` and by every clear-data path.
-    private(set) var recentlyClosed: [ClosedBrowserTabSnapshot] = []
+    @Published private(set) var recentlyClosed: [ClosedBrowserTabSnapshot] = []
     static let recentlyClosedLimit = 10
     /// The entries a person can choose to reopen (a blank Home tab is kept only for the toast's Undo).
     var reopenableClosedTabs: [ClosedBrowserTabSnapshot] { recentlyClosed.filter(\.isReopenable) }
@@ -1555,6 +1555,16 @@ final class AppModel: ObservableObject {
             dismissTabClosedToast()
             return nil
         }
+        return reopenClosedTab(id: newest.savedTab.id)
+    }
+
+    /// ⌘⇧T: whether there is a reopenable entry and room for one more tab.
+    var canReopenClosedTab: Bool { !reopenableClosedTabs.isEmpty && tabs.canOpenTab }
+
+    /// ⌘⇧T: reopens the newest entry a person could choose; does nothing when there is none.
+    @discardableResult
+    func reopenNewestClosedTab() -> BrowserTab? {
+        guard canReopenClosedTab, let newest = reopenableClosedTabs.first else { return nil }
         return reopenClosedTab(id: newest.savedTab.id)
     }
 
