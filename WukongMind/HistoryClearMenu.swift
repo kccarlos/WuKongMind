@@ -49,7 +49,7 @@ struct HistoryClearMenu: ViewModifier {
                         .accessibilityIdentifier("historyClear")
                 }
             }
-            .popover(isPresented: $showsMenu) { menu }
+            .popover(isPresented: $showsMenu, arrowEdge: .top) { menu }
             .onChange(of: showsMenu) { _, shown in
                 // The alert waits for the menu to be gone.
                 if !shown, let choice = chosen { confirming = choice; chosen = nil }
