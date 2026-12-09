@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import WukongMind
 
@@ -183,6 +184,20 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
         XCTAssertTrue(done)
         let visitsAfter = await visitCount(app)
         XCTAssertEqual(visitsAfter, 2, "the three visits of the last hour went")
+    }
+
+    func testACountThatFailsAgainDeletesNothingAndDoesNotReportSuccess() async throws {
+        let app = try await makeApp(), client = FakeClient()
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(app.store.directoryURL.appendingPathComponent("history.sqlite").path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, "DROP TABLE item", nil, nil, nil), SQLITE_OK) // the count can no longer be read
+        sqlite3_close(db)
+        let failed = ClearBrowsingDataPlan(boxes: [.history, .siteData], range: .allTime, start: .distantPast, end: now, history: nil, runningWork: false)
+        let done = await failed.execute(app: app, client: client)
+        XCTAssertFalse(done)
+        let visitsAfter = await visitCount(app)
+        XCTAssertEqual(visitsAfter, 5)
+        XCTAssertTrue(client.calls.isEmpty)
     }
 
     func testRunningWorkIsMentionedOnlyForAllTimeSiteData() {

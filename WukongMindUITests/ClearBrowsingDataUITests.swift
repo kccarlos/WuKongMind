@@ -3,24 +3,35 @@ import XCTest
 /// Settings › Data & privacy › Clear browsing data: the sheet opens on its defaults, Clear data needs a box, and
 /// a cache-only clear asks once and closes the sheet. `-ui-test-website-data` gives a non-persistent store.
 final class ClearBrowsingDataUITests: DCUITestCase {
-    /// Board frames 3 and 4: the sheet in Light, Dark and AX5, each attached as a screenshot; the four boxes and the
-    /// filled button stay reachable and the boxes announce as toggles (VoiceOver).
+    /// Board frames 3 and 4: the sheet (Light, Dark, AX5) and the alert (Light, Dark) attached as screenshots; the
+    /// four boxes and the filled button stay reachable.
     func testLightDarkAndAX5ScreenshotsKeepEveryControlReachable() throws {
         for (name, extra) in [("light", ["-AppleInterfaceStyle", "Light"]), ("dark", ["-AppleInterfaceStyle", "Dark"]),
                               ("ax5", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
             let app = openSheet(extra)
             XCTAssertTrue(any(app, "clearHistoryBox").waitForExistence(timeout: 5), "The sheet did not open (\(name)).")
+            attach(app, "clear-browsing-data-\(name)-top")
             for id in ["clearHistoryBox", "clearAIBox", "clearSiteDataBox", "clearCacheBox"] {
                 let box = any(app, id)
                 XCTAssertTrue(box.exists || reveal(box, in: app, swipes: 4), "\(id) is missing (\(name)).")
             }
             XCTAssertTrue(app.buttons["clearData"].exists || reveal(app.buttons["clearData"], in: app, swipes: 4), "Clear data is unreachable (\(name)).")
-            let shot = XCTAttachment(screenshot: app.screenshot())
-            shot.name = "clear-browsing-data-\(name)"
-            shot.lifetime = .keepAlways
-            add(shot)
+            attach(app, "clear-browsing-data-\(name)")
+            if name != "ax5" {
+                any(app, "clearSiteDataBox").tap()
+                app.buttons["clearData"].tap()
+                XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "Cookies did not ask (\(name)).")
+                attach(app, "clear-browsing-data-\(name)-alert")
+            }
             app.terminate()
         }
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private func openSheet(_ extra: [String] = []) -> XCUIApplication {

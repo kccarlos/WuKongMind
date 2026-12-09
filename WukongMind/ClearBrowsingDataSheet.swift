@@ -48,6 +48,7 @@ struct ClearBrowsingDataSheet: View {
             }
             .navigationTitle("Clear browsing data")
             .navigationBarTitleDisplayMode(.inline)
+            .presentationDragIndicator(.visible)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
