@@ -143,6 +143,8 @@ final class ReopenAvailability: ObservableObject {
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// Save as PDF from the page menu: the work, its pill and its share sheet.
+    let pdfExport = PagePDFExport()
     /// Edits apply at once: work that has not started yet uses them, work
     /// already running keeps the values it started with (`RunSettings`). Every
     /// change is persisted, coalesced (see `saveSettings()`).

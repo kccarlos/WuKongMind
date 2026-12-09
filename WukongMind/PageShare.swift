@@ -61,9 +61,19 @@ final class PagePrintItem: NSObject, UIActivityItemSource {
 /// The system share sheet, shown as a sheet so iPhone and iPad take the same path.
 struct PageShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    var excludedActivityTypes: [UIActivity.ActivityType] = []
+    /// Called when the sheet goes away, whether or not an activity ran.
+    var onFinish: (() -> Void)?
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        Self.controller(items: items, excluded: excludedActivityTypes, onFinish: onFinish)
+    }
+
+    static func controller(items: [Any], excluded: [UIActivity.ActivityType] = [], onFinish: (() -> Void)? = nil) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.excludedActivityTypes = excluded
+        controller.completionWithItemsHandler = { _, _, _, _ in onFinish?() }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

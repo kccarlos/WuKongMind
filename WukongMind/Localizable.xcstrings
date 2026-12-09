@@ -4882,6 +4882,74 @@
         }
       }
     },
+    "Couldn’t make a PDF" : {
+      "comment" : "Alert title when Save as PDF fails",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法制作 PDF"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法製作 PDF"
+          }
+        }
+      }
+    },
+    "Making PDF…" : {
+      "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在制作 PDF…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在製作 PDF…"
+          }
+        }
+      }
+    },
+    "Save as PDF" : {
+      "comment" : "Page menu row: makes a PDF file of the page and opens the share sheet",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储为 PDF"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存為 PDF"
+          }
+        }
+      }
+    },
+    "This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF." : {
+      "comment" : "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法将此页面转为 PDF。请重试，或使用“打印”并选取“存储为 PDF”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將此頁面轉為 PDF。請重試，或使用「列印」並選取「儲存為 PDF」。"
+          }
+        }
+      }
+    },
     "CSS" : {
       "comment" : "Code language label for CSS\nScript card badge when a script contains CSS",
       "shouldTranslate" : false
