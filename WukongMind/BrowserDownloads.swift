@@ -40,9 +40,10 @@ extension ForumBrowserModel: WKDownloadDelegate {
         let isGET = (request?.httpMethod ?? "GET").uppercased() == "GET"
         let record = DownloadRecord(
             id: UUID(), name: suggestedName ?? "download", sourceURL: isGET ? request?.url : nil,
-            size: nil, date: Date(), state: .downloading
+            size: nil, date: Date(), state: .downloading, host: request?.url?.host
         )
         activeDownloads[ObjectIdentifier(download)] = ActiveDownload(download: download, record: record, destination: nil)
+        downloadsRevision += 1
         if backgroundObserver == nil {
             // Registered with the first download, never at launch.
             backgroundObserver = NotificationCenter.default.addObserver(
@@ -70,6 +71,7 @@ extension ForumBrowserModel: WKDownloadDelegate {
         activeDownloads[entry.key] = nil
         entry.value.download.cancel(nil)
         removePartialFile(entry.value)
+        downloadsRevision += 1
     }
 
     /// iOS stops a foreground download when the app is suspended: end every one as Stopped.
@@ -109,17 +111,21 @@ extension ForumBrowserModel: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        end(ObjectIdentifier(download), as: .failed)
+        end(ObjectIdentifier(download), as: .failed, outOfSpace: (error as NSError).code == NSFileWriteOutOfSpaceError)
     }
 
     /// Records the end of a download. A failed or stopped one loses its partial file and keeps its source URL for retry.
-    private func end(_ key: ObjectIdentifier, as state: DownloadRecord.State) {
+    private func end(_ key: ObjectIdentifier, as state: DownloadRecord.State, outOfSpace: Bool = false) {
         guard var entry = activeDownloads.removeValue(forKey: key) else { return }
         entry.record.state = state
+        if outOfSpace { entry.record.outOfSpace = true }
         if state == .finished { entry.record.sourceURL = nil } else { removePartialFile(entry) }
         let store = downloadStore
         let record = entry.record
-        Task { try? await store.upsert(record) }
+        Task {
+            try? await store.upsert(record)
+            downloadsRevision += 1
+        }
     }
 
     private func removePartialFile(_ entry: ActiveDownload) {

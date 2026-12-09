@@ -179,6 +179,23 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertNotNil(outcome.interceptedMessage)
     }
 
+    func testTryAgainRequestsTheSourceAgainWithoutMovingThePage() async throws {
+        var failed = DownloadRecord(
+            id: UUID(), name: "a.zip", sourceURL: server.url("/a.zip"), size: nil, date: Date(), state: .failed)
+        failed.host = "127.0.0.1"
+        try await browser.downloadStore.upsert(failed)
+        let pageBefore = browser.currentURL
+
+        await browser.retryDownload(failed)
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+        let rows = await records()
+        XCTAssertEqual(rows.count, 1, "The failed row is replaced, not kept beside the new one")
+        XCTAssertNotEqual(rows.first?.id, failed.id)
+        XCTAssertEqual(browser.currentURL, pageBefore)
+        XCTAssertEqual(try downloadedFiles(), ["a.zip"])
+    }
+
     // MARK: - Fixture
 
     private var server: DownloadServer!

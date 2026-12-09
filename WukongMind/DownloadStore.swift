@@ -11,6 +11,10 @@ struct DownloadRecord: Codable, Equatable, Identifiable, Sendable {
     var size: Int64?
     var date: Date
     var state: State
+    /// Where it came from, for the row's caption (the source URL itself is dropped once finished).
+    var host: String?
+    /// The failure was a full disk: the row says so.
+    var outOfSpace: Bool?
 }
 
 /// `Application Support/WukongMind/downloads.json`: the list's rows. Read when the Downloads sheet opens and written
@@ -42,6 +46,11 @@ actor DownloadStore {
         var rows = load()
         if let index = rows.firstIndex(where: { $0.id == record.id }) { rows[index] = record } else { rows.append(record) }
         try save(rows)
+    }
+
+    /// Drops rows by id and saves.
+    func remove(_ ids: Set<UUID>) throws {
+        try save(load().filter { !ids.contains($0.id) })
     }
 
     /// Writes at most `maxRows` rows: when there are more, the oldest ones that aren't downloading drop off the list
