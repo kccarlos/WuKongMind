@@ -387,9 +387,23 @@ final class GMAiAgentScriptTests: XCTestCase {
                 return GMAiCompletionResult(text: next.text, usage: next.usage)
             }
 
+            // The recorded run_js reads return objects, so they fail the plain-read check and (the selector holds the word
+            // post) are judged as writes: each shows the cross-site card, which nobody answers in a test.
+            var cards: [AgentConfirmation] = []
+            let gate = app.tabs.currentTab.confirmations
+            let watcher = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let card = gate.pending.first { cards.append(card); gate.resolve(card.id, allow: true) }
+                    try? await Task.sleep(for: .milliseconds(15))
+                }
+            }
+            defer { watcher.cancel() }
+
             app.browser.loadSamplePage(Self.discourseFixtureHTML, at: Self.fixturePageURL)
             await app.browser.waitUntilSettled(timeout: .seconds(15))
             await app.browserAgent.sendAndWait(Self.acceptancePrompt)
+            XCTAssertFalse(cards.isEmpty)
+            XCTAssertTrue(cards.allSatisfy { $0.tool == "run_js" }, "Only run_js asks: \(cards.map(\.tool))")
 
             XCTAssertEqual(replayAgentClient.recordedRequests.first?.system.contains("Scripts that ask a model:"), true)
             XCTAssertEqual(replayAgentClient.recordedRequests.count, saved.agentResponses.count)

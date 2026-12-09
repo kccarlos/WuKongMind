@@ -65,7 +65,11 @@ final class HistoryRetentionTests: XCTestCase {
     }
 
     func testTheSummaryCapArchivesTheOldestAtForever() {
-        let sessions = (0..<41).map { summary("s\($0)", daysAgo: 1, plus: Double($0)) }
+        let sessions = (0..<41).map { index -> TopicSession in
+            var value = summary("s\(index)", daysAgo: 1, plus: Double(index))
+            value.history = [ChatMessage(role: .user, content: "Q")]
+            return value
+        }
         let result = plan(sessions, retention: .forever)
         XCTAssertEqual(result.archive, [key("s0")])
         XCTAssertTrue(result.remove.isEmpty)
