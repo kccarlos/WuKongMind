@@ -2049,13 +2049,6 @@ final class ScriptStore {
         }
     }
 
-    /// Scripts that actively execute on `url` right now, honoring both the global
-    /// switch and each script's `isEnabled` flag.
-    func activeScripts(matching url: URL) -> [UserScript] {
-        guard isGlobalEnabled else { return [] }
-        return scripts(matching: url, includeDisabled: false)
-    }
-
     func scripts(matchingDomain domain: String) -> [UserScript] {
         let trimmed = domain.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return scripts }
@@ -2915,16 +2908,6 @@ final class ScriptStore {
         lastErrorLoadIDs.removeValue(forKey: scriptID)
         lastServiceErrorLoadIDs.removeValue(forKey: scriptID)
         pendingErrorWithoutLoadID.remove(scriptID)
-    }
-
-    func clearAllErrors() {
-        scriptErrors.removeAll()
-        scriptErrorHistory.removeAll()
-        activeServiceErrors.removeAll()
-        consecutiveErrorLoads.removeAll()
-        lastErrorLoadIDs.removeAll()
-        lastServiceErrorLoadIDs.removeAll()
-        pendingErrorWithoutLoadID.removeAll()
     }
 
     // MARK: Disk Persistence

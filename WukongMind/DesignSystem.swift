@@ -348,33 +348,6 @@ struct DCPill: View {
     }
 }
 
-/// Compact squared status seal for browser bar / inline status.
-struct DCStatusChip: View {
-    let text: String?
-    var systemImage: String?
-    var tint: Color = DCTheme.inkMuted
-
-    var body: some View {
-        HStack(spacing: 3) {
-            if let systemImage {
-                Image(systemName: systemImage).imageScale(.small)
-            }
-            if let text {
-                Text(text).lineLimit(1)
-            }
-        }
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(tint)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(
-            tint.opacity(0.14),
-            in: RoundedRectangle(cornerRadius: DCTheme.radiusSm, style: .continuous)
-        )
-        .fixedSize()
-    }
-}
-
 /// Primary full-width gold button (`gold` fill, `onGold` text, `radiusMd`).
 struct DCPrimaryButtonStyle: ButtonStyle {
     var minHeight: CGFloat = 50
@@ -439,27 +412,6 @@ struct DCIconButtonStyle: ButtonStyle {
             .hoverEffect(.highlight)
             .dcFocusRing(isFocused, cornerRadius: DCTheme.radiusMd)
             .opacity(configuration.isPressed ? 0.65 : 1)
-    }
-}
-
-/// Section header used on scrolling pages.
-struct DCSectionHeader: View {
-    let title: String
-    var subtitle: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(DCType.headline)
-                .foregroundStyle(DCTheme.ink)
-            if let subtitle {
-                Text(subtitle)
-                    .font(DCType.subheadline)
-                    .foregroundStyle(DCTheme.inkMuted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -7,7 +7,6 @@ import SwiftUI
 // - `FirstRunStage`                  step 3, the Agent's first run in the real browser
 // - `ProviderGuide`                  per-provider help text and key/download links (pure)
 // - `SettingsPage`                   Settings sub-pages (navigation values)
-// - `testProviderInline()`           tests the selected provider; returns an error message or nil
 // - `loadModelsInline()`             model discovery; returns an error message or nil
 // - `clearSavedData(forSiteURL:)`    deletes a forum's summaries, chats, runs, and watches (keeps the forum)
 // - `clearAllSavedData()`            the same for every forum
@@ -316,15 +315,6 @@ enum AppVersion {
 }
 
 extension AppModel {
-    /// Runs the connection test for a role's provider and reports the
-    /// result inline instead of through the app-wide alert (which cannot show
-    /// over the onboarding cover). Returns nil on success.
-    /// A stale result (settings changed meanwhile) returns nil; use
-    /// `testConnection(for:)` to tell it apart from success.
-    func testProviderInline(for role: ModelRole = .assistant) async -> String? {
-        if case .failure(let message) = await testConnection(for: role) { return message }
-        return nil
-    }
 
     /// Loads a provider's model list into `discoveredModels`. Returns an
     /// error message, or nil on success (or when its settings changed meanwhile).

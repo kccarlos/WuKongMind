@@ -85,11 +85,6 @@ final class AddressEditState: ObservableObject {
         }
     }
 
-    func resetSelection() {
-        if selectedSuggestionIndex != nil {
-            selectedSuggestionIndex = nil
-        }
-    }
 }
 
 /// One row in the local address suggestion list. Row 1 is always what Return runs.

@@ -1967,16 +1967,6 @@ extension ForumBrowserModel: WKUIDelegate {
     }
 }
 
-struct ForumWebView: UIViewRepresentable {
-    @ObservedObject var browser: ForumBrowserModel
-
-    func makeUIView(context: Context) -> WKWebView {
-        browser.webView
-    }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
-}
-
 /// Hosts the active tab's `WKWebView` in front while keeping any background tab
 /// whose Agent run is active attached to the `UIWindow` behind it (`isHidden = false`,
 /// `alpha = 0`, `isUserInteractionEnabled = false`, `accessibilityElementsHidden = true`)
