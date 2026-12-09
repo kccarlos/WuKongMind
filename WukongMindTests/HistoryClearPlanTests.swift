@@ -322,7 +322,7 @@ final class HistoryRetentionPassTests: XCTestCase {
 
 /// The cost of the retention pass, measured on the main actor and on the
 /// one store the recorder and the address bar share. The pass deletes every seeded visit, so it is sized at 20k pages to
-/// keep a full run short (it took 14.7 s at the gate's 100k pages and 5k items: the cost is the deletes themselves,
+/// keep a full run short (the cost is the deletes themselves,
 /// the page rows' full-text entries and four indexes).
 @MainActor
 final class HistoryRetentionTriggerPerfTests: XCTestCase {
