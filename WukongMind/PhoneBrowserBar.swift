@@ -1880,6 +1880,48 @@ struct AppLinkMenuItems: View {
     }
 }
 
+/// The site submenu's layout and text size rows (design-desktop-site-text-size.md §3): Request
+/// Desktop Site (iPad: Request Mobile Site) and Text Size, both per site.
+struct SiteViewMenuItems: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var browser: ForumBrowserModel
+    let url: URL?
+
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    var body: some View {
+        if let host = url?.host.flatMap(ContentBlockingRules.normalizedHost) {
+            Section {
+                Toggle(isOn: Binding(
+                    get: { app.siteView(for: url).flipsContentMode != isPad },
+                    set: { DCHaptics.tap(); app.setDesktop($0, on: url); browser.reload() }
+                )) {
+                    if isPad {
+                        Label("Request Mobile Site", systemImage: "iphone")
+                    } else {
+                        Label("Request Desktop Site", systemImage: "desktopcomputer")
+                    }
+                }
+                .accessibilityIdentifier("menuToggleDesktopSite")
+                .accessibilityHint(host)
+                let percent = app.siteView(for: url).textPercent
+                Menu {
+                    Picker("Text Size", selection: Binding(
+                        get: { percent },
+                        set: { DCHaptics.tap(); app.setTextPercent($0, on: url); browser.applyPageZoom() }
+                    )) {
+                        ForEach(SiteViewPolicy.presets, id: \.self) { Text(Double($0) / 100, format: .percent).tag($0) }
+                    }
+                } label: {
+                    Text("Text Size")
+                    Text(Double(percent) / 100, format: .percent)
+                    Image(systemName: "textformat.size")
+                }
+                .accessibilityIdentifier("menuTextSize")            }
+        }
+    }
+}
+
 // MARK: - AI button
 
 /// Opens the drawer at medium; a long press starts voice (when set up). A
@@ -2267,6 +2309,7 @@ struct ForumMenuButton: View {
                         }
                         .accessibilityIdentifier("menuToggleAdsOnSite")
                         AppLinkMenuItems(app: app, browser: browser, url: pageURL)
+                        SiteViewMenuItems(app: app, browser: browser, url: pageURL)
                     } label: {
                         Text(host)
                         Image(systemName: "globe")
@@ -2275,6 +2318,7 @@ struct ForumMenuButton: View {
                 } else {
                     Menu {
                         AppLinkMenuItems(app: app, browser: browser, url: pageURL)
+                        SiteViewMenuItems(app: app, browser: browser, url: pageURL)
                     } label: {
                         Text(host)
                         Image(systemName: "globe")
@@ -2310,6 +2354,7 @@ struct ForumMenuButton: View {
                             .accessibilityIdentifier("menuToggleAdsOnSite")
                         }
                     }
+                    SiteViewMenuItems(app: app, browser: browser, url: pageURL)
                 } label: {
                     Text(forum.displayName)
                     Text(accountLine(for: forum))

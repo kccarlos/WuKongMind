@@ -1071,6 +1071,13 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         activeNavigationStarted = false
     }
 
+    /// The menu changed this site's text size: the open page takes it at once, with no reload.
+    func applyPageZoom() {
+        guard let webView = allocatedWebView else { return }
+        let zoom = siteViewPolicy.view(forHost: webView.url?.host).pageZoom
+        if webView.pageZoom != zoom { webView.pageZoom = zoom }
+    }
+
     func reload() {
         suppressLoadError = false
         #if DEBUG

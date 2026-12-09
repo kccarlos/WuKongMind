@@ -5171,6 +5171,38 @@
         }
       }
     },
+    "Request Desktop Site" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求桌面版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求桌面版網站"
+          }
+        }
+      }
+    },
+    "Request Mobile Site" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求移动版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求行動版網站"
+          }
+        }
+      }
+    },
     "Swipe to keep or delete." : {
       "comment" : "History footnote under Summaries & chats",
       "localizations" : {
@@ -20868,6 +20900,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在測試連線…"
+          }
+        }
+      }
+    },
+    "Text Size" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字大小"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字大小"
           }
         }
       }

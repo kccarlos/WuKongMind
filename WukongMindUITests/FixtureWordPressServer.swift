@@ -216,7 +216,7 @@ final class FixtureWordPressServer: @unchecked Sendable {
         <body style="font: 17px -apple-system"><p id="w"></p>
         <script>function report() { document.getElementById('w').textContent = 'width=' + innerWidth }
         report(); addEventListener('resize', report)</script>
-        <p><a href="http://localhost:\(port)/zoom">otherSite</a></p><p><a href="http://localhost:\(port)/file">downloadFile</a></p>
+        <p><a href="http://localhost:\(port)/zoom">otherSite</a></p><p><a href="/zoom" target="_blank">sameSiteTab</a></p><p><a href="http://localhost:\(port)/file">downloadFile</a></p>
         </body></html>
         """
     }
