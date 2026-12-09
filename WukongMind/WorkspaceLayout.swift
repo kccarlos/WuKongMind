@@ -197,7 +197,7 @@ private struct ResizeHandleInteractionView: UIViewRepresentable {
 /// a notification (one scene), which owns the pane and address-bar state.
 enum WorkspaceCommand: String {
     case focusAddress, reload, back, forward, forumsHome, settings, history
-    case newTab, closeTab, nextTab, previousTab
+    case newTab, closeTab, reopenTab, nextTab, previousTab
     case togglePanel, nextResult, previousResult
 }
 
@@ -218,6 +218,8 @@ extension WorkspaceCommand {
 
 /// `ContentView.perform` ignores commands that don't apply.
 struct WorkspaceCommands: Commands {
+    @ObservedObject var availability: ReopenAvailability
+
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { WorkspaceCommand.settings.post() }
@@ -229,6 +231,9 @@ struct WorkspaceCommands: Commands {
                     .keyboardShortcut("t", modifiers: .command)
                 Button("Close Tab") { WorkspaceCommand.closeTab.post() }
                     .keyboardShortcut("w", modifiers: .command)
+                Button("Reopen Closed Tab") { WorkspaceCommand.reopenTab.post() }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(!availability.canReopen)
                 Divider()
                 Button("Open Location") { WorkspaceCommand.focusAddress.post() }
                     .keyboardShortcut("l", modifiers: .command)
