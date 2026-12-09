@@ -701,6 +701,8 @@ struct ToolRegistry: Sendable {
     private var orderedNames: [String] = []
     var truncationLimit: Int
     var redactedSecrets: [String]
+    /// Asks before a call that could send page data to another site; nil: no cross-site ask (tests, a registry without a run).
+    var crossSite: CrossSiteGate?
     /// Returns cookies whose values must be redacted from tool results while
     /// "Give cookie values to the model" is off.
     var cookieRedactionSource: (@Sendable () async -> [KnownCookie])?
@@ -1030,7 +1032,17 @@ struct ToolRegistry: Sendable {
                     handedOver: true
                 )
             }
-            let execution: ToolExecutionOutput
+            var pass: CrossSiteGate.Pass?
+            if let crossSite {
+                guard let passed = try await crossSite.check(tool: toolName, args: arguments) else {
+                    return await makeResult(
+                        toolName: toolName, argumentSummary: argSummary, argumentsJSON: argsJSON, rawOutput: Self.declinedMessage,
+                        summary: "Declined", isError: true, duration: Self.secondsElapsed(since: started)
+                    )
+                }
+                pass = passed
+            }
+            let execution: ToolExecutionOutput = try await CrossSiteGate.$pass.withValue(pass) { [self] in
             if let executeWithContext = tool.executeWithContext {
                 let callContext = ToolCallContext(
                     workspace: workspace,
@@ -1040,9 +1052,9 @@ struct ToolRegistry: Sendable {
                     redactedSecrets: redactedSecrets,
                     repairState: await currentRepairState()
                 )
-                execution = try await executeWithContext(arguments, callContext)
-            } else {
-                execution = try await tool.execute(arguments)
+                return try await executeWithContext(arguments, callContext)
+            }
+            return try await tool.execute(arguments)
             }
             try Task.checkCancellation()
             return await makeResult(
@@ -3381,6 +3393,8 @@ struct AgentToolContext: Sendable {
     var learningRunState: SiteLearningRunState
     /// Open browser tabs and this conversation's bound tab (`tabs` tool).
     var tabs: TabsToolContext?
+    /// The run's cross-site state; with it (and `confirmations`) the registry asks before a send to another site.
+    var crossSite: (@MainActor @Sendable () -> AgentRunCrossSiteState?)?
     /// Whether the run read content from another site than the page (Your step's cross-site GET rule).
     var readBeyondPage: (@MainActor @Sendable (String) -> Bool)?
 
@@ -3404,6 +3418,7 @@ struct AgentToolContext: Sendable {
         siteToolStateStore: SiteToolStateStore? = nil,
         learningRunState: SiteLearningRunState = SiteLearningRunState(),
         tabs: TabsToolContext? = nil,
+        crossSite: (@MainActor @Sendable () -> AgentRunCrossSiteState?)? = nil,
         readBeyondPage: (@MainActor @Sendable (String) -> Bool)? = nil
     ) {
         self.bridge = bridge
@@ -3425,6 +3440,7 @@ struct AgentToolContext: Sendable {
         self.siteToolStateStore = siteToolStateStore ?? learnedSite?.stateStore
         self.learningRunState = learningRunState
         self.tabs = tabs
+        self.crossSite = crossSite
         self.readBeyondPage = readBeyondPage
     }
 }
@@ -3501,6 +3517,13 @@ extension ToolRegistry {
                 gate: gate,
                 pageURL: { await bridge.currentPageMetadata().url },
                 readBeyondPage: context.readBeyondPage
+            )
+        }
+        if let state = context.crossSite {
+            let bridge = context.bridge
+            registry.crossSite = CrossSiteGate(
+                state: state, pageURL: { await bridge.currentPageMetadata().url },
+                confirmations: context.confirmations, scriptsSaveWithoutAsking: context.settings.saveScriptsWithoutAsking
             )
         }
         // Without a gate there is no card to show, so the tool is not offered.

@@ -187,7 +187,7 @@ enum YourStep {
     /// and every name a known global, a declared name or an arrow parameter that starts a member chain. Comments are only
     /// whitespace here: no rule reads a line break, so ASI cannot reorder what is checked. Field values are never plain
     /// reads: on these pages they may hold a password, a card number or a code.
-    private static func isPlainRead(_ code: String) -> Bool {
+    static func isPlainRead(_ code: String) -> Bool {
         let text = code as NSString
         var tokens: [String] = []
         var breakBefore = Set<Int>()

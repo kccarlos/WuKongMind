@@ -259,6 +259,8 @@ struct AgentHTTPRequest: Sendable {
     /// Attach the target site's cookies from the browser's store.
     var sendCookies = false
     var httpsOnly = false
+    /// A redirect to another registrable domain, or from https to http, fails (the cross-site ask's off-site refusal).
+    var confinedSite: String?
     var maxBytes: Int = AgentHTTPClient.maxBodyBytes
     var timeout: TimeInterval = 30
 }
@@ -365,8 +367,13 @@ final class AgentHTTPClient: @unchecked Sendable {
             throw AgentHTTPError(message: "Only HTTPS links are allowed.")
         }
         let cap = max(1, min(request.maxBytes, Self.maxBodyBytes))
-        let hopCheck: ((URL, String) throws -> Void)? = request.httpsOnly ? { hopURL, _ in
-            if hopURL.scheme?.lowercased() != "https" { throw AgentHTTPError(message: "Redirected to a non-HTTPS address.") }
+        let hopCheck: ((URL, String) throws -> Void)? = request.httpsOnly || request.confinedSite != nil ? { hopURL, _ in
+            let https = hopURL.scheme?.lowercased() == "https"
+            if request.httpsOnly, !https { throw AgentHTTPError(message: "Redirected to a non-HTTPS address.") }
+            guard let site = request.confinedSite else { return }
+            if CrossSiteJudge.siteRuleKey(hopURL.absoluteString) != site || (!https && request.url.scheme?.lowercased() == "https") {
+                throw AgentHTTPError(message: "\(CrossSiteGate.redirectError) (\(hopURL.host ?? ""))")
+            }
         } : nil
         return try await withTimeout(request.timeout, timeoutError: AgentHTTPError(message: "The request timed out after \(Int(request.timeout)) seconds.")) { [self] in
             try await perform(request, maxBodyBytes: cap, scriptHopCheck: hopCheck)
@@ -466,7 +473,7 @@ final class AgentHTTPClient: @unchecked Sendable {
             }
             guard let next = URL(string: location, relativeTo: url)?.absoluteURL,
                   ["http", "https"].contains(next.scheme?.lowercased() ?? "") else {
-                if scriptHopCheck != nil {
+                if scriptHopCheck != nil, request.confinedSite == nil {
                     throw ScriptHTTPError(kind: .blocked, message: "Redirect target must be an http or https URL.")
                 }
                 return response.value

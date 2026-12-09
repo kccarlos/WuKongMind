@@ -358,7 +358,8 @@ extension ToolRegistry {
                     throw PageToolDispatchError("The page changed before '\(prefixedName)' could run.")
                 }
                 let host = siteHostLabel(for: initialMeta.url)
-                if let confirmation = confirmationForPageTool(tool: tool, siteHost: host, arguments: argumentsObject, confirmBeforeWrites: confirmWrites) {
+                if CrossSiteGate.pass?.settled != true,
+                   let confirmation = confirmationForPageTool(tool: tool, siteHost: host, arguments: argumentsObject, confirmBeforeWrites: confirmWrites) {
                     let allowed = try await gate?.ask(tool: "page_tool_call", question: confirmation.question, detail: confirmation.detail) ?? false
                     guard allowed else { throw PageToolDispatchError(declinedMessage) }
                     let afterAskMeta = await pageBridge.currentPageMetadata()

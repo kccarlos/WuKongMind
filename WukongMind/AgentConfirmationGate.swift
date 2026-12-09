@@ -17,6 +17,10 @@ struct AgentConfirmation: Identifiable, Equatable, Sendable {
     var detail: String?
     /// Set for a Your step: continue-only, never grantable. The question then names the kind, never a label or value.
     var kind: YourStepKind?
+    /// The host a cross-site send goes to; set only on the cross-site card (three answers).
+    var sendsTo: String? = nil
+    /// The cross-site card also offers "Allow for this task on <host>".
+    var offersGrant = false
     /// Set for an `ask_user_step`: the model's own instruction, cleaned. It is the card's heading and the tool row's second
     /// line, but never the audit line (that holds `question`, the kind heading).
     var label: String?
@@ -50,13 +54,16 @@ extension YourStepKind {
     }
 }
 
+/// What the person answered. A card without the grant offers only `once` and `deny`.
+enum AgentAnswer: Sendable { case once, task, deny }
+
 /// An `@Observable` queue of pending confirmations. The tool awaits `ask`; the
 /// transcript renders `pending`.
 @MainActor
 @Observable
 final class AgentConfirmationGate {
     private(set) var pending: [AgentConfirmation] = []
-    @ObservationIgnored private var continuations: [UUID: CheckedContinuation<Bool, Error>] = [:]
+    @ObservationIgnored private var continuations: [UUID: CheckedContinuation<AgentAnswer, Error>] = [:]
     /// Called when a confirmation card is queued so chrome can reveal the waiting state.
     @ObservationIgnored var onAsk: ((AgentConfirmation) -> Void)?
     /// Called with the question and the answer ("allowed", "declined", "continued" for a Your step, or "stopped").
@@ -65,7 +72,13 @@ final class AgentConfirmationGate {
     /// Waits for the person. Returns true for Allow, false for Don't allow, and
     /// throws `CancellationError` when the run is stopped first.
     func ask(tool: String, question: String, detail: String? = nil) async throws -> Bool {
-        try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail))
+        try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail)) != .deny
+    }
+
+    /// The cross-site card: Allow once, Allow for this task (when `offersGrant`) and Don't allow.
+    func askCrossSite(tool: String, receiver: String, detail: String?, offersGrant: Bool) async throws -> AgentAnswer {
+        let question = String(localized: "This sends data to \(receiver)", comment: "Confirmation card: the Agent wants to send page data to another site. The placeholder is its host name")
+        return try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: question, detail: detail, sendsTo: receiver, offersGrant: offersGrant))
     }
 
     /// Hands a step to the person: waits for Continue and throws `CancellationError` when the run is stopped first.
@@ -74,10 +87,10 @@ final class AgentConfirmationGate {
         _ = try await enqueue(AgentConfirmation(id: UUID(), tool: tool, question: kind.heading, detail: nil, kind: kind, label: label))
     }
 
-    private func enqueue(_ item: AgentConfirmation) async throws -> Bool {
+    private func enqueue(_ item: AgentConfirmation) async throws -> AgentAnswer {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, Error>) in
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<AgentAnswer, Error>) in
                 if Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
                     return
@@ -94,7 +107,11 @@ final class AgentConfirmationGate {
     func resolve(_ id: UUID, allow: Bool) {
         // A Your step has no Deny: only Continue resolves it.
         if !allow, pending.first(where: { $0.id == id })?.kind != nil { return }
-        finish(id, result: .success(allow))
+        finish(id, result: .success(allow ? .once : .deny))
+    }
+
+    func resolve(_ id: UUID, answer: AgentAnswer) {
+        finish(id, result: .success(answer))
     }
 
     func cancelAll() {
@@ -103,14 +120,14 @@ final class AgentConfirmationGate {
         }
     }
 
-    private func finish(_ id: UUID, result: Result<Bool, Error>) {
+    private func finish(_ id: UUID, result: Result<AgentAnswer, Error>) {
         guard let continuation = continuations.removeValue(forKey: id),
               let index = pending.firstIndex(where: { $0.id == id })
         else { return }
         let item = pending.remove(at: index)
         switch result {
-        case .success(let allow):
-            onAnswer?(item.tool, item.question, item.kind != nil ? "continued" : allow ? "allowed" : "declined")
+        case .success(let answer):
+            onAnswer?(item.tool, item.question, item.kind != nil ? "continued" : answer == .once ? "allowed" : answer == .task ? "allowed for this task" : "declined")
         case .failure:
             onAnswer?(item.tool, item.question, "stopped")
         }
@@ -137,14 +154,27 @@ struct AgentConfirmationCard: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: DCTheme.spacingS) {
+            (confirmation.offersGrant ? AnyLayout(VStackLayout(alignment: .leading, spacing: DCTheme.spacingS)) : AnyLayout(HStackLayout(spacing: DCTheme.spacingS))) {
                 Button {
                     gate.resolve(confirmation.id, allow: true)
                 } label: {
-                    Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
+                    if confirmation.sendsTo == nil {
+                        Text("Allow", comment: "Confirmation card button that lets the Agent go ahead")
+                    } else {
+                        Text("Allow once", comment: "Cross-site card button: let this one send go ahead")
+                    }
                 }
                 .buttonStyle(DCButtonStyle(role: .primary))
                 .accessibilityIdentifier("agentConfirmAllow")
+                if confirmation.offersGrant, let host = confirmation.sendsTo {
+                    Button {
+                        gate.resolve(confirmation.id, answer: .task)
+                    } label: {
+                        Text("Allow for this task on \(host)", comment: "Cross-site card button: allow sends to this host until the run ends. The placeholder is a host name")
+                    }
+                    .buttonStyle(DCButtonStyle(role: .secondary))
+                    .accessibilityIdentifier("agentCrossSiteTask")
+                }
                 Button {
                     gate.resolve(confirmation.id, allow: false)
                 } label: {
