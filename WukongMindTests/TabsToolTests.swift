@@ -145,6 +145,8 @@ final class TabsToolTests: XCTestCase {
     private var server: LoopbackTabsServer!
     private var tempDir: URL!
     private var app: AppModel!
+    /// The recorded tab opens and window.open go to the loopback server's other paths and hosts; the cross-site gate asks.
+    private var cards: AllowingCards?
     private var window: UIWindow?
 
     override func setUp() async throws {
@@ -184,9 +186,12 @@ final class TabsToolTests: XCTestCase {
         app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"), for: .browserAgent)
 
         mountWebHostWindow()
+        cards = AllowingCards { [weak self] in self?.app.tabs.tabs.map(\.confirmations) ?? [] }
     }
 
     override func tearDown() async throws {
+        cards?.stop()
+        cards = nil
         if let app {
             for tab in app.tabs.tabs {
                 tab.agentSession.stop()

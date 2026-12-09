@@ -56,17 +56,23 @@ final class HistoryRetentionTests: XCTestCase {
         XCTAssertEqual(plan.remove, [key("plain")])
     }
 
-    func testAChatOrInstructionsStillShieldASummaryUntilTheArchiveExists() {
+    func testAChatOrInstructionsNoLongerShieldASummary() {
         var chat = summary("chat", daysAgo: 500)
         chat.history = [ChatMessage(role: .user, content: "Q")]
         var instructions = summary("instructions", daysAgo: 500)
         instructions.instructions = "Be brief"
-        XCTAssertTrue(plan([chat, instructions], retention: .days7).isEmpty)
+        XCTAssertEqual(plan([chat, instructions], retention: .days7).remove, [key("chat"), key("instructions")])
     }
 
-    func testTheSummaryCapStillAppliesAtForever() {
-        let sessions = (0..<41).map { summary("s\($0)", daysAgo: 1, plus: Double($0)) }
-        XCTAssertEqual(plan(sessions, retention: .forever).remove, [key("s0")])
+    func testTheSummaryCapArchivesTheOldestAtForever() {
+        let sessions = (0..<41).map { index -> TopicSession in
+            var value = summary("s\(index)", daysAgo: 1, plus: Double(index))
+            value.history = [ChatMessage(role: .user, content: "Q")]
+            return value
+        }
+        let result = plan(sessions, retention: .forever)
+        XCTAssertEqual(result.archive, [key("s0")])
+        XCTAssertTrue(result.remove.isEmpty)
     }
 
     // MARK: Helpers
