@@ -193,12 +193,15 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(appDirectory.appendingPathComponent("history.sqlite").path, &db), SQLITE_OK)
         XCTAssertEqual(sqlite3_exec(db, "DROP TABLE item", nil, nil, nil), SQLITE_OK) // the count can no longer be read
-        sqlite3_close(db)
+        defer { sqlite3_close(db) }
         let failed = ClearBrowsingDataPlan(boxes: [.history, .siteData], range: .allTime, start: .distantPast, end: now, history: nil, runningWork: false)
         let done = await failed.execute(app: app, client: client)
         XCTAssertFalse(done)
-        let visitsAfter = await visitCount(app)
-        XCTAssertEqual(visitsAfter, 5)
+        var rows: OpaquePointer? // counted directly: the store's own count needs the dropped table
+        sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM visit", -1, &rows, nil)
+        XCTAssertEqual(sqlite3_step(rows), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int(rows, 0), 5)
+        sqlite3_finalize(rows)
         XCTAssertTrue(client.calls.isEmpty)
     }
 
