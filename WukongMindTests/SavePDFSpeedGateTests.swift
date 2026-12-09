@@ -12,6 +12,8 @@ import XCTest
 final class SavePDFSpeedGateTests: XCTestCase {
     private static let maxSeconds = 3.0
     private static let maxMegabytes = 150.0
+    private static let maxPageHeight = 14_400.0
+    private var contentHeight = 0.0
 
     private enum Fixture: String, CaseIterable {
         case short, thread5000, tall50000
@@ -27,7 +29,7 @@ final class SavePDFSpeedGateTests: XCTestCase {
                 return "<html><body><h1>Thread</h1>\(rows.joined())</body></html>"
             case .tall50000:
                 return "<html><body style=\"margin:0\"><div style=\"height:50000px;"
-                    + "background:linear-gradient(red,blue)\">Tall page</div></body></html>"
+                    + "background:linear-gradient(red,blue)\">Tall page</div><p>LAST-LINE-MARKER</p></body></html>"
             }
         }
     }
@@ -48,7 +50,7 @@ final class SavePDFSpeedGateTests: XCTestCase {
             }
         }
         let start = ContinuousClock.now
-        let data = try await webView.pdf(configuration: WKPDFConfiguration())
+        let data = try await paginatedPDF(webView)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("savepdf-gate-\(fixture.rawValue).pdf")
         try data.write(to: url, options: .atomic)
         let elapsed = start.duration(to: .now)
@@ -60,13 +62,31 @@ final class SavePDFSpeedGateTests: XCTestCase {
         let above = peak - idle
         print(String(format: "SAVEPDF-GATE fixture=%@ seconds=%.3f peakAboveIdleMB=%.1f idleMB=%.1f pdfBytes=%d",
                      fixture.rawValue, seconds, above, idle, data.count))
-        let page = try XCTUnwrap(PDFDocument(data: data)?.page(at: 0))
-        print("SAVEPDF-GATE fixture=\(fixture.rawValue) pageSize=\(page.bounds(for: .mediaBox).size)")
+        let document = try XCTUnwrap(PDFDocument(data: data))
+        print("SAVEPDF-GATE fixture=\(fixture.rawValue) pages=\(document.pageCount)")
+        XCTAssertEqual(document.pageCount, Int(ceil(contentHeight / Self.maxPageHeight)))
+        if fixture == .tall50000 { XCTAssertTrue(document.string?.contains("LAST-LINE-MARKER") == true) }
         XCTAssertTrue(data.starts(with: Data("%PDF".utf8)))
         if gated {
             XCTAssertLessThanOrEqual(seconds, Self.maxSeconds, "tall page too slow: ask the coordinator (open question 3)")
             XCTAssertLessThanOrEqual(above, Self.maxMegabytes, "tall page too big: ask the coordinator (open question 3)")
         }
+    }
+
+    /// One `pdf(configuration:)` per slice of at most 14,400 pt (WebKit cuts a single page there), merged.
+    private func paginatedPDF(_ webView: WKWebView) async throws -> Data {
+        contentHeight = try await webView.evaluateJavaScript("document.documentElement.scrollHeight") as? Double ?? 0
+        let width = try await webView.evaluateJavaScript("document.documentElement.scrollWidth") as? Double ?? 0
+        let merged = PDFDocument()
+        var y = 0.0
+        while y < contentHeight {
+            let configuration = WKPDFConfiguration()
+            configuration.rect = CGRect(x: 0, y: y, width: width, height: min(Self.maxPageHeight, contentHeight - y))
+            let slice = try await webView.pdf(configuration: configuration)
+            if let page = PDFDocument(data: slice)?.page(at: 0) { merged.insert(page, at: merged.pageCount) }
+            y += Self.maxPageHeight
+        }
+        return merged.dataRepresentation() ?? Data()
     }
 
     private func load(_ html: String, in webView: WKWebView) async throws {
