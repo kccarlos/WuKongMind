@@ -863,6 +863,10 @@ CloudKit builds. Details: [SYNC.md](SYNC.md).
 - `KeychainSyncProbe.swift` is a DEBUG check that synchronizable Keychain
   items work with a build's signing.
 
+Bookmarks: `BookmarkStore` (an actor) keeps saved pages in `bookmarks.json`, read on first use and never at launch. The
+address bar asks it through `BookmarkSuggesting` in the same cancel-and-replace lookup as history
+(`AddressEditState`); `AddressSuggestionsBuilder.merging` puts at most 2 bookmarks, then 3 history rows, after the sites.
+
 History limits: chats and activity you haven't kept are cleared after a day;
 the 40 most recent unkept summaries are kept, plus everything marked **Keep**;
 the 50 most recent agent runs are kept. Topics opened without a summary: the

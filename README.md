@@ -103,6 +103,7 @@ For bridge isolation, key isolation, content delimiters, and the full threat mod
 
 - **Builds & releases:** Native SwiftUI app for iPhone and iPad (iOS / iPadOS 17+) with zero third-party dependencies, localized in English, Simplified Chinese (`zh-Hans`), and Traditional Chinese (`zh-Hant`). Try the beta on [TestFlight][testflight], or build from source with automated CI checks on every change.
 - **Developers:** Build from source, run tests, and explore milestone status, tool internals, and architecture docs in **[docs/DEVELOPER.md](docs/DEVELOPER.md)**.
+- **Bookmarks:** design and build tasks in [docs/wukongmind/design-bookmarks.md](docs/wukongmind/design-bookmarks.md).
 - **Policies & community:** [LICENSE](LICENSE) · [PRIVACY.md](PRIVACY.md) · [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [NOTICE](NOTICE).
 - WukongMind is forked from **[Forumind](https://github.com/kccarlos/forumind)** (`Copyright 2026 kccarlos and Forumind contributors`) and is licensed under the **[Apache License 2.0](LICENSE)**. Optional ad and tracker blocking uses rules derived from [EasyList and EasyPrivacy](https://easylist.to/) (CC BY-SA 3.0; see [NOTICE](NOTICE)).
 - WukongMind is an independent open-source project and is not affiliated with or endorsed by Civilized Discourse Construction Kit, Inc. ("Discourse"), WordPress, Hacker News, or Tampermonkey.

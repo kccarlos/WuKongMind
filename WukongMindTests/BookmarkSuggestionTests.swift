@@ -52,6 +52,8 @@ final class BookmarkSuggestionTests: XCTestCase {
         let siteRoot = mark("https://s1.example.com/")
         XCTAssertEqual(AddressSuggestionsBuilder.merging(sites(1), bookmarks: [siteRoot], history: []), sites(1), "the site row already shows it")
         XCTAssertEqual(AddressSuggestionsBuilder.merging(sites(1), bookmarks: [saved, saved], history: []).count, 2)
+        let upper = AddressSuggestionsBuilder.merging(sites(1), bookmarks: [mark("https://B.com/Page")], history: [page("https://b.com/page")])
+        XCTAssertEqual(upper.count, 3, "paths differing in case are two pages; hosts are not case-sensitive")
     }
 
     // MARK: Lookup on AddressEditState

@@ -163,12 +163,14 @@ enum AddressSuggestionsBuilder {
         return result
     }
 
-    /// An address without its scheme and trailing slash, lowercased: two spellings of one page compare equal.
+    /// An address without its scheme and trailing slash, host lowercased (a path is case-sensitive): two spellings of
+    /// one page compare equal.
     private static func pageIdentity(_ url: String) -> String {
-        var text = url.lowercased()
+        var text = url
         if let scheme = text.range(of: "://") { text = String(text[scheme.upperBound...]) }
         while text.hasSuffix("/") { text.removeLast() }
-        return text
+        guard let slash = text.firstIndex(of: "/") else { return text.lowercased() }
+        return text[..<slash].lowercased() + text[slash...]
     }
 
     /// Builds at most `limit` local suggestion rows: classified actions first,
