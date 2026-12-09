@@ -630,6 +630,73 @@ final class BrowserTabsUITests: DCUITestCase {
         capture("rc2-\(deviceTag)-4-after-reopen")
     }
 
+    /// Frames 5 to 7: the Tabs long-press menu without the submenu, then with it (newest first).
+    func testRecentlyClosedLongPressSubmenuListsNewestFirst() throws {
+        let server = LocalTabsUIFixture()
+        try server.start()
+        defer { server.stop() }
+        let app = try launchWithThreeFixtureTabs(server: server)
+        let deviceTag = isPhone ? "iphone" : "ipad"
+
+        longPressTabsButton(in: app)
+        XCTAssertTrue(waitOrDump(app.buttons["New Tab"].firstMatch, timeout: 5, in: app))
+        XCTAssertFalse(app.buttons["Recently Closed"].exists, "No submenu while nothing is closed (frame 5).")
+        capture("rc2-\(deviceTag)-5-long-press-empty")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+
+        tapTabsButton(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "tabOverview"), timeout: 10, in: app))
+        tapCardClose(on: any(app, "tabOverviewCard-t3"))
+        XCTAssertTrue(waitForGone(any(app, "tabOverviewCard-t3"), timeout: 5))
+        tapCardClose(on: any(app, "tabOverviewCard-t2"))
+        XCTAssertTrue(waitForGone(any(app, "tabOverviewCard-t2"), timeout: 5))
+        app.buttons["tabOverviewDone"].firstMatch.tap()
+        XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 5))
+
+        longPressTabsButton(in: app)
+        let submenu = app.buttons["Recently Closed"].firstMatch
+        XCTAssertTrue(waitOrDump(submenu, timeout: 5, in: app), "The submenu appears after a close.")
+        capture("rc2-\(deviceTag)-6-long-press-submenu")
+        submenu.tap()
+        let companion = app.descendants(matching: .any).matching(label(contains: "Companion Ferry Schedule")).firstMatch
+        let tariff = app.descendants(matching: .any).matching(label(contains: "Summer Tariff Reference")).firstMatch
+        XCTAssertTrue(waitOrDump(companion, timeout: 5, in: app))
+        XCTAssertTrue(tariff.exists)
+        XCTAssertLessThan(companion.frame.minY, tariff.frame.minY, "Newest closed tab at the top.")
+        capture("rc2-\(deviceTag)-7-long-press-rows")
+        tariff.tap()
+        XCTAssertTrue(waitOrDump(app.webViews.staticTexts["Summer Tariff Reference"].firstMatch, timeout: 10, in: app), "A row reopens the tab.")
+    }
+
+    /// Frame 8: the long-press submenu at 30 tabs, rows disabled.
+    func testRecentlyClosedLongPressRowsAreDisabledAtThirtyTabs() throws {
+        let server = LocalTabsUIFixture()
+        try server.start()
+        defer { server.stop() }
+        let app = launch(
+            ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-dc-open", server.guideURL,
+             "-dc-seed-open-tabs", "30", "-AppleInterfaceStyle", "Light"],
+            orientation: isPhone ? .portrait : .landscapeLeft
+        )
+        let deviceTag = isPhone ? "iphone" : "ipad"
+        tapTabsButton(in: app)
+        let card1 = any(app, "tabOverviewCard-t1")
+        XCTAssertTrue(waitOrDump(card1, timeout: 10, in: app))
+        tapCardClose(on: card1)
+        XCTAssertTrue(waitForGone(card1, timeout: 5))
+        app.buttons["tabOverviewNewTab"].firstMatch.tap()
+        XCTAssertTrue(waitForGone(any(app, "tabOverview"), timeout: 5))
+
+        longPressTabsButton(in: app)
+        let submenu = app.buttons["Recently Closed"].firstMatch
+        XCTAssertTrue(waitOrDump(submenu, timeout: 5, in: app))
+        submenu.tap()
+        let row = app.descendants(matching: .any).matching(label(contains: "Harbor Ferry Field Guide")).firstMatch
+        XCTAssertTrue(waitOrDump(row, timeout: 5, in: app))
+        XCTAssertFalse(row.isEnabled, "Rows are disabled at 30 tabs.")
+        capture("rc2-\(deviceTag)-8-long-press-limit")
+    }
+
     func testRecentlyClosedRowsAreDisabledAtThirtyTabsAtAX5() throws {
         let ax5 = UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue // AX5
         let server = LocalTabsUIFixture()
