@@ -4899,6 +4899,23 @@
         }
       }
     },
+    "Clear Recently Closed" : {
+      "comment" : "Recently Closed menu action that forgets every closed tab",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除最近关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除最近關閉"
+          }
+        }
+      }
+    },
     "Couldn't download. Tap to try again." : {
       "comment" : "Downloads row caption for a download that failed; tapping the row retries it",
       "localizations" : {
@@ -5405,6 +5422,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 iPhone 的儲存空間不足。"
+          }
+        }
+      }
+    },
+    "Recently Closed" : {
+      "comment" : "Tabs menu submenu and tab overview button for reopening recently closed tabs",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近關閉"
+          }
+        }
+      }
+    },
+    "Reopened %@." : {
+      "comment" : "VoiceOver announcement after a closed tab was reopened from Recently Closed; the argument is the tab title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新打开“%@”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新開啟「%@」。"
           }
         }
       }
@@ -24717,6 +24768,23 @@
         }
       }
     },
+    "With conversation" : {
+      "comment" : "Recently Closed row subtitle segment: the closed tab had an Agent conversation",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "含对话"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "含對話"
+          }
+        }
+      }
+    },
     "With the assistant beside the page, the bar is always at the top: Top and Bottom apply to the single-column layout." : {
       "comment" : "Settings › Browser footer on iPad: the bar position setting has no effect in the side-by-side layout",
       "localizations" : {
@@ -26572,6 +26640,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這會向另一個網站 %@ 傳送資料。請選擇允許一次、本次任務中允許,或不允許。"
+          }
+        }
+      }
+    },
+    "Desktop site" : {
+      "comment" : "Settings › Sites row: this site loads its desktop layout",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面版網站"
+          }
+        }
+      }
+    },
+    "Mobile site" : {
+      "comment" : "Settings › Sites row (iPad): this site loads its phone layout",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机版网站"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手機版網站"
+          }
+        }
+      }
+    },
+    "Text %lld%%" : {
+      "comment" : "Settings › Sites row: the site's own text size",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字 %lld%%"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字 %lld%%"
+          }
+        }
+      }
+    },
+    "Reset" : {
+      "comment" : "Settings › Sites swipe action: back to the default for that site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重設"
+          }
+        }
+      }
+    },
+    "Set from the menu of a page. Swipe a site and tap Reset to go back to the default for that site." : {
+      "comment" : "Settings › Sites footer",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在网页的菜单中设置。向左轻扫网站并点“重置”，即可恢复该网站的默认设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在網頁的選單中設定。向左輕掃網站並點「重設」，即可恢復該網站的預設設定。"
           }
         }
       }

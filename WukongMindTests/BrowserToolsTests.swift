@@ -52,7 +52,11 @@ final class BrowserToolsTests: XCTestCase {
         }
 
         func stop() {
+            // `cancel()` is asynchronous: wait until the port is closed, so a later connection is refused at once.
+            let closed = DispatchSemaphore(value: 0)
+            listener.stateUpdateHandler = { if case .cancelled = $0 { closed.signal() } }
             listener.cancel()
+            _ = closed.wait(timeout: .now() + 5)
             queue.sync {
                 held.forEach { $0.cancel() }
                 held.removeAll()
