@@ -79,7 +79,7 @@ struct DownloadRow: Identifiable, Equatable {
         case .stopped: state = String(localized: "Stopped", comment: "VoiceOver state of a stopped download")
         case .missing: state = caption
         }
-        return "\(record.name), \(state)"
+        return String(localized: "\(record.name), \(state)", comment: "VoiceOver label of a Downloads row: the file name, then its state or size, host and date")
     }
 
     private static func bytes(_ count: Int64) -> String { ByteCountFormatter.string(fromByteCount: count, countStyle: .file) }

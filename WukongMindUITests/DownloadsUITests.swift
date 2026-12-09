@@ -34,9 +34,9 @@ final class DownloadsUITests: DCUITestCase {
 
     /// The large detent: drag the sheet's top edge up.
     private func expandSheet(_ app: XCUIApplication) {
-        let window = app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(
-            forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
+        // From the sheet's title, so the drag moves the sheet and does not scroll the list.
+        app.staticTexts["Downloads"].firstMatch.press(
+            forDuration: 0.1, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
         Thread.sleep(forTimeInterval: 1)
     }
 
@@ -74,7 +74,6 @@ final class DownloadsUITests: DCUITestCase {
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "Swiping the row shows no Delete.")
         snap(app, "DL3-frame-7-swipe-\(tag)")
-        if !delete.exists { rows(app).firstMatch.swipeLeft() }
         let before = rows(app).count
         delete.tap()
         XCTAssertTrue(wait(timeout: 10) { self.rows(app).count == before - 1 }, "The row is still listed after Delete.")
@@ -104,6 +103,7 @@ final class DownloadsUITests: DCUITestCase {
         // The list is lazy: at the largest text size only some rows are on screen.
         if extra.isEmpty { XCTAssertTrue(wait(timeout: 20) { self.rows(app).count == 7 }, "Seven seeded rows expected, saw \(rows(app).count).") }
         XCTAssertTrue(app.buttons["downloadsDone"].isHittable, "Done is clipped.")
+        XCTAssertTrue(app.buttons["downloadsClear"].isHittable, "The list starts scrolled under the bar.")
         for row in rows(app).allElementsBoundByIndex where row.exists {
             XCTAssertLessThanOrEqual(row.frame.maxX, app.windows.firstMatch.frame.maxX + 1, "A row overflows the sheet: \(row.label)")
         }

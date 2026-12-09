@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Downloads sheet (design-downloads.md, section 4.2): rows, empty state, swipe Delete, long-press actions.
+/// The Downloads sheet (design-downloads.md, section 4.2): rows, empty state, swipe Delete, accessibility actions.
 struct DownloadsSheet: View {
     @ObservedObject var browser: ForumBrowserModel
     @Environment(\.dismiss) private var dismiss
@@ -49,6 +49,7 @@ struct DownloadsSheet: View {
                     Text("Clear list", comment: "Downloads sheet button that removes finished rows from the list but keeps the files")
                 }
                 .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityIdentifier("downloadsClear")
             }
             ForEach(rows) { row in
@@ -78,7 +79,7 @@ struct DownloadsSheet: View {
                 Text(verbatim: row.caption)
                     .font(.footnote)
                     .foregroundStyle(row.isError ? Color.red : Color.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             }
             Spacer(minLength: 0)
             if row.status == .downloading {
