@@ -870,6 +870,7 @@ struct PhoneMorphingBar: View {
     }
 
     var body: some View {
+        let _ = PerfProbe.hit("PhoneMorphingBar.body")
         let _ = addressEditRevision
         let isEditing = showsInlineAddressEdit && browser.isEditingAddress
         let effectiveP: CGFloat = if browser.showsForumsHome {
@@ -1206,7 +1207,7 @@ struct PhoneMorphingBar: View {
         }
         .overlay(alignment: .bottom) {
             if isExpandedHalf {
-                LoadingLine(progress: browser.estimatedProgress, isLoading: browser.isLoading)
+                LoadingLine(model: browser.loadProgressModel, isLoading: browser.isLoading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, max(0, (rowHeight - visualFieldHeight) / 2) + 2)
             }
@@ -1283,7 +1284,7 @@ struct PhoneMorphingBar: View {
     }
 
     private var collapsedLoadingLine: some View {
-        LoadingLine(progress: browser.estimatedProgress, isLoading: browser.isLoading)
+        LoadingLine(model: browser.loadProgressModel, isLoading: browser.isLoading)
             .padding(.horizontal, 12)
             .padding(.bottom, 1)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
