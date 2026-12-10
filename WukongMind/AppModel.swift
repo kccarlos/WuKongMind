@@ -2923,14 +2923,22 @@ final class AppModel: ObservableObject {
         return created
     }
 
+    private var ownClearRecords: Set<String> = []
+
     /// The first use of the store finishes any Clear a kill cut short.
     private func finishPendingHistoryClears(beside file: URL) {
         // Listed off the main thread: this is on the way to the first page record and address-bar lookup.
         Task.detached(priority: .utility) { [weak self] in
             for pending in PendingHistoryClear.all(beside: file) {
-                await self?.clearHistory(pending.clear.plan, compacting: pending.clear.compacting, record: pending.file)
+                await self?.finish(pending.clear, record: pending.file)
             }
         }
+    }
+
+    private func finish(_ pending: PendingHistoryClear, record: URL) async {
+        // The listing can come after this model's own clear wrote its record: that clear is still running.
+        guard !ownClearRecords.contains(record.lastPathComponent) else { return }
+        await clearHistory(pending.plan, compacting: pending.compacting, record: record)
     }
 
     /// Evicted summaries and answers, next to `state.json` (HistoryArchive.swift).
@@ -3027,6 +3035,7 @@ final class AppModel: ObservableObject {
         let store = historyStore()
         // A retention pass needs no record: it runs again by itself.
         let record = record ?? (pruning ? nil : PendingHistoryClear(plan: plan, compacting: compacting).write(beside: store.url))
+        if let record { ownClearRecords.insert(record.lastPathComponent) }
         let end = holdBackgroundTime(backgroundGrace, name: "clear history")
         defer { end() }
         var gone: [SyncKind: [String]] = [:]

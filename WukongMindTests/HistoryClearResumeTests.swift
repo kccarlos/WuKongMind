@@ -106,6 +106,19 @@ final class HistoryClearResumeTests: XCTestCase {
         XCTAssertEqual(grace.ended, 1)
     }
 
+    /// The records are listed in the background, which on a busy machine is after this clear has written its own.
+    func testAClearThatIsTheFirstUseOfTheStoreIsRunOnce() async throws {
+        for round in 0..<20 {
+            await seed(visitsAt: 0..<2_000)
+            let grace = FakeBackgroundGrace()
+            let app = makeApp(grace: grace)
+            await app.clearHistory(HistoryClearPlan(from: .distantPast, to: Date(), kinds: .all, visits: 2_000, itemKeys: []))
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(grace.begun, 1, "round \(round)")
+            XCTAssertEqual(grace.ended, 1, "round \(round)")
+        }
+    }
+
     // MARK: Removing a big site
 
     private func seedBigSite() async -> HistoryStore {
