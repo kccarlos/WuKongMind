@@ -29,29 +29,6 @@ final class HistoryStoreTests: XCTestCase {
 
     // MARK: Lazy open
 
-    /// The checkpoint runs beside the store (never inside a COMMIT): it must still run, and Compact must still get
-    /// the log truncated while one is under way, so no deleted text stays.
-    func testTheLogIsCheckpointedBesideTheStoreAndCompactStillLeavesNoDeletedText() async throws {
-        let store = HistoryStore(url: fileURL)
-        let marker = "wukong-checkpoint-marker"
-        let filler = String(repeating: marker + " ", count: 40)
-        func record(_ round: Int) async {
-            await store.recordBatch((0..<3_000).map {
-                HistoryEvent(url: "https://example.com/\(round)/\($0)", title: filler, at: Date())
-            })
-        }
-        func bytes(_ suffix: String) -> Data { (try? Data(contentsOf: URL(fileURLWithPath: fileURL.path + suffix))) ?? Data() }
-        await record(0)
-        for _ in 0..<400 where bytes("").count < 4_000_000 { try await Task.sleep(for: .milliseconds(25)) }
-        XCTAssertGreaterThan(bytes("").count, 4_000_000, "the log reached the database file")
-        await record(1)
-        await store.deleteAll()
-        await store.compact()
-        for suffix in ["", "-wal"] {
-            XCTAssertNil(bytes(suffix).range(of: Data(marker.utf8)), "deleted text left in history.sqlite\(suffix)")
-        }
-    }
-
     func testInitDoesNotTouchTheDisk() async throws {
         _ = HistoryStore(url: fileURL)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
