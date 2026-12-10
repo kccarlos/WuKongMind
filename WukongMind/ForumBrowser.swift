@@ -264,6 +264,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     var drawerPageFacts: DrawerPageFacts { drawerFacts.facts }
     /// Dedicated live progress publisher (`0` expanded … `1` collapsed) observed only by the morphing bar.
     let barProgressModel = BrowserBarProgressModel()
+    /// Page load progress from WKWebView, for the bar's loading lines.
+    let loadProgressModel = PageLoadProgressModel()
     /// Isolated draft state for the address bar so typing updates only the edit bar and suggestions list.
     let addressEditState = AddressEditState()
     var barProgress: CGFloat { barProgressModel.progress }
@@ -284,8 +286,6 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// The current forum: the last Discourse forum shown (or opened by the app).
     /// Home and relative addresses resolve against it.
     @Published var homeSiteURL: String? { didSet { PerfProbe.hit("publish.browser.homeSiteURL") } }
-    /// Page load progress (0…1) from WKWebView, for the bar's progress line.
-    @Published private(set) var estimatedProgress: Double = 0 { didSet { PerfProbe.hit("publish.browser.estimatedProgress") } }
     /// Home is requested over the current page (the forum menu's Home, the
     /// launch rule). Any navigation clears it.
     @Published private(set) var isForumsHomeRequested = false {
@@ -735,14 +735,18 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             [weak self] webView, _ in
             let progress = webView.estimatedProgress
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                // Coalesce tiny steps so the bar does not re-render constantly.
-                if abs(progress - self.estimatedProgress) >= 0.02 || progress >= 1 || progress == 0 {
-                    self.estimatedProgress = progress
-                }
+                self?.showProgress(progress)
             }
         }
         return createdWebView
+    }
+
+    /// One `estimatedProgress` report from the web view.
+    func showProgress(_ progress: Double) {
+        // Coalesce tiny steps so the bar does not re-render constantly.
+        if abs(progress - loadProgressModel.progress) >= 0.02 || progress >= 1 || progress == 0 {
+            loadProgressModel.progress = progress
+        }
     }
 
     /// Allocates the `WKWebView` when this tab was lazy-restored or unloaded under
@@ -803,7 +807,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         isWebViewLoaded = false
         isLoading = false
         barMorph.setLoading(false)
-        estimatedProgress = 0
+        loadProgressModel.progress = 0
         canGoBack = false
         canGoForward = false
         showsCrashNotice = false
@@ -1476,7 +1480,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         updateNavigationState(url: url, title: page.title?.nonEmpty ?? pageTitle)
         // WebKit can still report the dead load; the bar shows Reload, not Stop.
         if !reloads { isLoading = false }
-        estimatedProgress = 0
+        loadProgressModel.progress = 0
         showsCrashNotice = !reloads && url != nil
     }
 
