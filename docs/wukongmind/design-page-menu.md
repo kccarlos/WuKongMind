@@ -22,7 +22,7 @@ Status: **decided by the owner 2026-12-09** (one Home, the house in the icon row
 | Request Desktop Site / Mobile, Text Size (`:1885`) | **keep** | Site row. |
 | Back, Forward, Reload / Stop (`:2214`) | **keep** | Icon row. |
 | House (`:2224`) | **keep**, changed | Label always "Home"; opens WukongMind's start page (`actions.showForumsHome`), from any page. On the start page it changes nothing. |
-| Forum's own home (the house's old job) | **move** | First row of the site row on forum pages: "<forum> home" (`app.goHome()`). |
+| Forum's own home (the house's old job) | **move** | First row of the site row on forum pages: "<forum> home" (`app.goHome()`), icon `bubble.left.and.bubble.right`. |
 | Watch / Unwatch topic, Translate (`:2397`) | **keep** | Topic pages only. |
 | Add Bookmark, Share, Save as PDF, Find on Page (`:2236`) | **keep** | Page rows. |
 | Bookmarks, Downloads, History, Settings (`:2262`) | **keep** | Library rows. |
