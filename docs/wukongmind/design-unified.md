@@ -445,7 +445,7 @@ Kinds: **keep** (same place, maybe new words), **move** (same view, new place), 
 | `BottomLayer.barWithHint` + `DrawerHint` `.summarize` | keep | New words: "Summarize this thread? · Open assistant" |
 | `DrawerHint` `.checkNew`, `.setUpAI` | keep | `.setUpAI` reads "Choose a model" |
 | `DrawerHint` `.allowAI` | cleanup | Goes with AI data consent |
-| `WebContentCrashBanner`, `LoadingLine`, `LoginReadinessView` (`.loginInfo`) | keep | Unchanged |
+| `WebContentCrashBanner`, `LoadingLine` | keep | Unchanged |
 
 ### Assistant panel
 

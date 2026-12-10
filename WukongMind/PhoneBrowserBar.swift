@@ -2354,7 +2354,7 @@ struct ForumMenuButton: View {
             }
             if let forum = headerForum {
                 Menu {
-                    // A site without a sign-in page offers neither the entry nor its help.
+                    // A site without a sign-in page offers no sign-in entry.
                     if browser.isAuthenticated ? app.accountURL != nil : app.loginURL != nil {
                         Button(action: openAccount) {
                             if browser.isAuthenticated {
@@ -2364,12 +2364,6 @@ struct ForumMenuButton: View {
                             }
                         }
                         .accessibilityIdentifier("forumMenuAccountOpen")
-                    }
-                    if app.loginURL != nil {
-                        Button(action: actions.showLoginInfo) {
-                            Label("Sign-in help", systemImage: "questionmark.circle")
-                        }
-                        .accessibilityIdentifier("forumMenuSignInHelp")
                     }
                     // Per-site settings live with the forum, not in the root menu.
                     if pageURL != nil, let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
