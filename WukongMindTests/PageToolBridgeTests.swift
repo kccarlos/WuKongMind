@@ -316,7 +316,7 @@ final class PageToolBridgeTests: XCTestCase {
     /// thread itself, and the bridges working again once the page is free.
     func testEveryPageCallReturnsWithinItsLimitWhileThePageIsStuck() async throws {
         let base = try await startFixtureServer()
-        let (webView, waiter, agent, _, bridge, controller) = makeHarness()
+        let (webView, waiter, agent, store, bridge, controller) = makeHarness()
         defer { controller.detach(); bridge.detach() }
         controller.syncUserScripts()
         try await waiter.load(webView, url: base.appendingPathComponent("tools"))
@@ -347,10 +347,12 @@ final class PageToolBridgeTests: XCTestCase {
         async let network = seconds { _ = try? await agent.networkLog(urlFilter: nil, limit: 10, includeBodies: false) }
         async let reveal = seconds { await agent.revealPrivateField() }
         async let snapshot = seconds { _ = await agent.pageSnapshot() }
+        // One script world at 1 s, then two script cleanups at 2 s.
+        async let remove = seconds { await controller.removeLiveScript(id: "absent") }
         let timed = try await [
             ("collectTools", list, 0.6), ("callSiteTool", call, 1.7), ("clearAllScriptTools", clear, 2.0),
             ("consoleLog", console, 2.0), ("networkLog", network, 2.0), ("revealPrivateField", reveal, 2.0),
-            ("pageSnapshot", snapshot, 3.0),
+            ("pageSnapshot", snapshot, 3.0), ("removeLiveScript", remove, 5.0),
         ]
         for (name, elapsed, limit) in timed {
             print("stuck page: \(name) returned after \(String(format: "%.2f", elapsed)) s (limit \(limit) s)")
@@ -363,6 +365,21 @@ final class PageToolBridgeTests: XCTestCase {
         XCTAssertTrue(after.siteTools.contains { $0.name == "echo_order" })
         await agent.revealPrivateField()
 
+        // script_save and the site tool check: four 2 s page calls, then the script's own 10 s run.
+        let script = try store.create(
+            id: "stuck-apply", name: "Stuck Apply", matchRules: ["*://127.0.0.1/*"], js: "window.__applied = 1;",
+            source: .agent(userPrompt: "apply")
+        )
+        try await Task.sleep(for: .milliseconds(500))
+        try await block(25_000)
+        let apply = await seconds {
+            let outcome = await controller.applyLiveScript(script, runJS: true)
+            XCTAssertFalse(outcome.applied, "A script that was not seen to run is not reported as applied")
+        }
+        print("stuck page: applyLiveScript returned after \(String(format: "%.2f", apply)) s (limit 18 s)")
+        XCTAssertLessThan(apply, 22, "applyLiveScript")
+        _ = try await webView.evaluateJavaScript("1")
+
         // A tool that blocks the thread itself: neither its own limit nor the in-page timer can run.
         _ = try await webView.evaluateJavaScript("document.modelContext.registerTool({ name: 'spin', execute: () => { const end = Date.now() + 8000; while (Date.now() < end) {} return {}; } }); true")
         let spin = await seconds {
@@ -372,6 +389,34 @@ final class PageToolBridgeTests: XCTestCase {
         }
         print("stuck page: spin returned after \(String(format: "%.2f", spin)) s (limit 1.7 s)")
         XCTAssertLessThan(spin, 3.2, "spin")
+    }
+
+    /// The voice and browse `scroll_page` tool: two page calls of 2 s each.
+    func testScrollPageReturnsWhileThePageIsStuck() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ptb-scroll-\(UUID().uuidString)", isDirectory: true)
+        tempDirs.append(dir)
+        let app = AppModel(
+            store: PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
+            workspaceDirectory: dir.appendingPathComponent("Workspace", isDirectory: true)
+        )
+        let webView = app.browser.webView
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        webView.frame = frame
+        let win = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: frame)
+        let vc = UIViewController(); vc.view.addSubview(webView)
+        win.rootViewController = vc; win.makeKeyAndVisible(); win.layoutIfNeeded()
+        windows.append(win)
+        webView.loadHTMLString("<meta name=viewport content='width=device-width'><body style='height:6000px'>tall</body>", baseURL: URL(string: "https://tall.example.org/")!)
+        for _ in 0..<200 where webView.isLoading || webView.scrollView.contentSize.height < 5_000 { try await Task.sleep(for: .milliseconds(20)) }
+        app.browser.setPageContext(PageContext(url: webView.url, state: .notForum))
+
+        webView.evaluateJavaScript("setTimeout(() => { const end = Date.now() + 8000; while (Date.now() < end) {} }, 0); true", completionHandler: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        let start = Date()
+        _ = await app.scrollPage(.down)
+        let elapsed = Date().timeIntervalSince(start)
+        print("stuck page: scrollPage returned after \(String(format: "%.2f", elapsed)) s (limit 4 s)")
+        XCTAssertLessThan(elapsed, 5.5, "scrollPage")
     }
 
     func testHostilePageCannotReplaceShimEscapePageWorldOrEvictScriptTools() async throws {
