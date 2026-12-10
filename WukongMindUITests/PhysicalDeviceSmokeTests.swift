@@ -36,6 +36,11 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
                 XCTFail("Forum login did not load in the persistent embedded browser.")
                 return
             }
+            // The login page focuses its field by itself once it has rendered:
+            // no keyboard comes up, so the bar (and its address) stays.
+            XCTAssertTrue(app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 30))
+            RunLoop.current.run(until: Date().addingTimeInterval(5))
+            XCTAssertTrue(loginURL.exists, "The bar left a login page with no keyboard up.")
         }
     }
 
