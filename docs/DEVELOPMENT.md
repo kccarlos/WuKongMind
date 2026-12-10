@@ -544,7 +544,7 @@ or DEBUG-only symbol, or uses the private selectors of the DEBUG test helpers
 | `-dc-stale-summary` | The `openai` sample topic's summary is behind the topic (stale notice). |
 | `-dc-scroll-sources` | Ask the forum: scrolls to the answer's sources. |
 | `-dc-focus-chat` | Raises the keyboard in the chat composer. |
-| `-dc-script <action>-after:<seconds>` | Changes state mid-use: `switch-provider` (the current mode's model), `delete-key` (of the current mode's provider), `remove-forum`, `unpin-forum`, `clear-all`, `reset-settings`. |
+| `-dc-script <action>-after:<seconds>` | Changes state mid-use: `switch-provider` (the current mode's model), `delete-key` (of the current mode's provider), `remove-forum`, `unpin-forum`, `clear-all` (the full reset, which no Settings row offers), `reset-settings`. |
 
 With `-dc-page-state topic` (the default), the browser shows the sample's
 own topic page at the topic's real address: a small Discourse-style page
