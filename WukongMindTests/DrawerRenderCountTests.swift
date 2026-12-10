@@ -571,6 +571,40 @@ final class DrawerRenderCountTests: XCTestCase {
         XCTAssertNil(app.siteToolStateStore.state(forURL: topicURL))
     }
 
+    // MARK: Page-load progress
+
+    /// A page load reports progress about 50 times; only the loading line may redraw for it.
+    func testPageLoadProgressRedrawsOnlyTheLoadingLine() throws {
+        let app = DrawerPerformanceTests.makeApp(.init(name: "load-progress", sourcePosts: 10, runs: 0))
+        app.browser.simulatePageUpdateForTesting(url: try XCTUnwrap(app.currentTopic?.url), title: "Thread")
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.rootViewController = UIHostingController(rootView: ContentView(app: app))
+        window.makeKeyAndVisible()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+
+        var browserPublishes = 0
+        let cancellable = app.browser.objectWillChange.sink { browserPublishes += 1 }
+        defer { cancellable.cancel() }
+        PerfProbe.reset()
+        for step in 1...50 {
+            // Steps above the 2% coalescing threshold, ending on a finished load.
+            app.browser.showProgress(step == 50 ? 1 : Double(step) * 0.0201)
+            CATransaction.flush()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+
+        let counts = PerfProbe.snapshot.counts
+        XCTAssertGreaterThanOrEqual(counts["LoadingLine.body"] ?? 0, 50, "The loading line did not follow the load")
+        XCTAssertEqual(counts["PhoneMorphingBar.body"] ?? 0, 0, "Progress redrew the whole bar")
+        XCTAssertEqual(browserPublishes, 0, "Progress published ForumBrowserModel, redrawing every view that observes it")
+    }
+
     // MARK: Lazy transcript (task 6)
 
     func testLazyTranscriptOpensWithoutOffscreenRunsAndSettlesToBottom() throws {
