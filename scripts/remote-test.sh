@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Simulator builds and tests on the owner's Mac mini, with a build lock and per-simulator locks.
+# Simulator builds and tests on the owner's Mac mini, with a build lock and per-simulator locks
+# (on this Mac when the mini is busy and the owner has lent it).
 # Run `scripts/remote-test.sh --help` for the full documentation.
 # shellcheck disable=SC2016,SC2029,SC2087,SC2329 # remote script generation; cleanup/on_signal run via trap
 set -uo pipefail
@@ -15,11 +16,13 @@ SIM_IPHONE_69="26A0D5BB-E4E4-420F-BC16-4F52B8B2D998" # iPhone 18 Pro Max (6.9", 
 SIM_IPAD="F0750EC3-8319-4183-B43E-BE6E6BE694F3" # iPad Air 11-inch (M4)
 SIM_IPAD_PRO_11="7E438EC7-0C6E-439D-96B0-832D659D5BF2" # iPad Pro 11-inch (M5) (834x1210)
 SIM_IPAD_13="232148C0-E048-438A-9A33-C0FD7CC855B1" # iPad Pro 13-inch (M5) (13", 2064x2752 / 2752x2064)
+SIM_THIS_MAC="E0CEECF1-202B-497F-AD1D-B0B90193D1C0" # iPhone 18 Pro on this Mac
 BUILD_LOCK="build"
 
 SCRIPT_PATH="${BASH_SOURCE[0]}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+. "$SCRIPT_DIR/local-xcodebuild.sh"
 WT_NAME="$(basename "$REPO_ROOT" | tr -c 'A-Za-z0-9._-\n' '_')"
 
 LOCK_STALE_SECS="${LOCK_STALE_SECS:-900}" # 15 minutes: three missed 300 s heartbeats
@@ -32,7 +35,8 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o Ser
 
 usage() {
   cat <<'EOF'
-remote-test.sh: run simulator builds and tests on the Mac mini, not on this Mac.
+remote-test.sh: run simulator builds and tests on the Mac mini, not on this Mac
+(unless the mini is busy and this Mac is lent to us).
 
 Usage:
   scripts/remote-test.sh [test|build] [options] [xcodebuild args...]
@@ -64,7 +68,24 @@ Options:
   --timeout <seconds>       limit for the xcodebuild steps (default 1800)
   -h, --help                this text
 
-What it does:
+This Mac, when the mini is busy (chosen once, before the sync and the build):
+  ~/.config/wukongmind/use-this-mac  mini          this Mac                         run goes to
+  absent                             any           any                              the mini
+  present                            free (1)      any                              the mini
+  present                            busy          local lock free, guard passes    this Mac
+  present                            busy          lock taken or guard fails        the mini, waiting
+  any, with --secret, an iPad or a named simulator (any --sim but iphone)           the mini
+  (1) the mini's build lock and at least one iPhone simulator are free.
+  Guard: load under 8, 25% memory free, 20 GB free. A run on this Mac holds
+  `mkdir /tmp/wukongmind-local-xcodebuild.lock` (as scripts/ios-perf.sh does),
+  regenerates the Xcode project in this worktree, runs xcodebuild with -jobs 6
+  -parallel-testing-enabled NO on iPhone 18 Pro E0CEECF1-202B-497F-AD1D-B0B90193D1C0
+  (text size large) and writes the same files into --out. The lock and its
+  DerivedData (/Volumes/Ext/DerivedData/remote-test-<run>) are removed on success,
+  failure, INT, TERM and HUP. kill -9 cannot be covered: a leftover lock is
+  cleared by hand by the coordinator (rmdir the lock).
+
+What it does on the mini:
   1. Checks the mini is reachable over SSH (Tailscale). If not it prints
      "REMOTE-TEST UNAVAILABLE" and exits 69: run local xcodebuild instead.
   2. Disk hygiene: removes ~/remote-test/<worktree>* dirs (checkout, .dd,
@@ -116,6 +137,18 @@ EOF
 log() { printf '[remote-test %s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 die() { log "ERROR: $*"; exit "${2:-1}"; }
 
+# run on the simulator's machine, with UDID set
+STATUS_BAR_OVERRIDE='xcrun simctl status_bar "$UDID" override \
+  --time "9:41" \
+  --dataNetwork wifi \
+  --wifiMode active \
+  --wifiBars 3 \
+  --cellularMode active \
+  --cellularBars 4 \
+  --operatorName "" \
+  --batteryState charged \
+  --batteryLevel 100 || true'
+
 # ---------- ssh helpers ----------
 
 ssh_mini() { ssh "${SSH_OPTS[@]}" "$REMOTE_HOST" "$@"; }
@@ -146,8 +179,9 @@ SECRET_VALUES=()
 
 cleanup() {
   local rc=$?
-  trap - EXIT INT TERM
-  [[ -n "$CHILD_PID" ]] && kill "$CHILD_PID" 2>/dev/null
+  trap - EXIT
+  trap '' INT TERM HUP # a second signal must not cut the cleanup short
+  [[ -n "$CHILD_PID" ]] && kill "$CHILD_PID" 2>/dev/null && wait "$CHILD_PID" 2>/dev/null
   [[ -n "$TAIL_PID" ]] && kill "$TAIL_PID" 2>/dev/null
   # interrupted before the leak check: never leave unchecked output on disk
   if (( ${#SECRET_VALUES[@]} && ! LEAK_CHECKED )) && [[ -n "$OUT" ]]; then
@@ -155,6 +189,8 @@ cleanup() {
   fi
   [[ -n "$OUT" ]] && rm -f "$OUT/remote-build.sh" "$OUT/remote-test.sh"
   release_lock
+  [[ -n "$DD" ]] && (( CLEAN_STATUS_BAR )) && xcrun simctl status_bar "$UDID" clear 2>/dev/null
+  local_cleanup
   exit "$rc"
 }
 on_signal() { log "interrupted ($1)"; exit "$2"; }
@@ -162,6 +198,7 @@ install_traps() {
   trap cleanup EXIT
   trap 'on_signal INT 130' INT
   trap 'on_signal TERM 143' TERM
+  trap 'on_signal HUP 129' HUP
 }
 
 # ---------- locks (on the mini) ----------
@@ -318,6 +355,49 @@ run_logged() {
   return "$rc"
 }
 
+# ---------- this Mac ----------
+
+# BUSY when the mini's build lock, or every iPhone simulator, is held by a live holder; else FREE.
+mini_state() {
+  mini_bash <<EOF
+unheld() { d="\$HOME/$REMOTE_BASE/locks/\$1.lock"; [ ! -d "\$d" ] || [ \$((\$(date +%s) - \$(stat -f %m "\$d" 2>/dev/null || echo 0))) -gt $LOCK_STALE_SECS ]; }
+if unheld $BUILD_LOCK; then for s in ${SIM_IPHONES[*]}; do unheld "\$s" && { echo FREE; exit; }; done; fi
+echo BUSY
+EOF
+}
+
+# The table in --help: true when this run goes to this Mac, which then holds the local lock.
+pick_this_mac() {
+  local state
+  [[ -e "$HOME/.config/wukongmind/use-this-mac" && "$SIM" == iphone ]] && (( ${#SECRET_NAMES[@]} == 0 )) || return 1
+  state="$(mini_state)"
+  [[ "$state" == BUSY ]] || { log "mini is ${state:-not answering}: running there"; return 1; }
+  local_lock || { log "mini is busy but $LOCAL_LOCK is taken: waiting for the mini"; return 1; }
+  local_guard || { local_unlock; log "mini is busy but so is this Mac ($GUARD): waiting for the mini"; return 1; }
+  log "mini is busy and this Mac has room ($GUARD): running here"
+}
+
+# build or test on this Mac, into the same --out files; returns xcodebuild's status, or 124.
+run_here() {
+  local action=build dest="generic/platform=iOS Simulator" args=()
+  UDID="$SIM_THIS_MAC"
+  DD="/Volumes/Ext/DerivedData/remote-test-$RUN_ID"
+  cd "$REPO_ROOT" || return 1
+  ruby scripts/generate_project.rb >>"$OUT/run.log" 2>&1 || { log "generate_project.rb failed; see $OUT/run.log"; return 1; }
+  if [[ "$MODE" == "test" ]]; then
+    action=test dest="id=$UDID"
+    rm -rf "$OUT/test.xcresult"
+    args=(-parallel-testing-enabled NO -resultBundlePath "$OUT/test.xcresult")
+    local_boot
+    xcrun simctl ui "$UDID" content_size large
+    if (( CLEAN_STATUS_BAR )); then eval "$STATUS_BAR_OVERRIDE"; fi
+  fi
+  log "running xcodebuild $action on this Mac ($dest); log: $OUT/run.log"
+  run_logged "$OUT/run.log" 1 "$TIMEOUT" true \
+    xcodebuild "$action" -project WukongMind.xcodeproj -scheme "$SCHEME" -destination "$dest" -derivedDataPath "$DD" \
+    -jobs 6 CODE_SIGNING_ALLOWED=NO "${args[@]+"${args[@]}"}" "${EXTRA[@]+"${EXTRA[@]}"}"
+}
+
 # ---------- hidden modes for demonstrating the locks ----------
 
 mode_lock_hold() { # _lock-hold <secs> [--fail]: take the sim lock, hold it, release it
@@ -466,6 +546,31 @@ ssh_mini true >"$OUT/ssh-check.log" 2>&1 || {
   unavailable "SSH to $REMOTE_HOST failed"
 }
 
+# the summary files and the last words, wherever the run went
+finish() {
+  local rc="$1" f
+  echo "$rc" >"$OUT/exit-status"
+  grep -E "Test [Cc]ase '.*' failed|^✘ Test|^Test [Cc]ase .* failed" "$OUT/run.log" | sed 's/ (.* seconds)\.*$//' | sort -u >"$OUT/failing-tests.txt"
+  tail -n 60 "$OUT/run.log" >"$OUT/log-tail.txt"
+  stage total $((SECONDS - T0))
+
+  echo "---- remote-test result: exit $rc ----"
+  echo "output dir: $OUT"
+  for f in exit-status failing-tests.txt log-tail.txt run.log timings.txt test.xcresult; do
+    [[ -e "$OUT/$f" ]] && echo "  $OUT/$f"
+  done
+  if [[ -s "$OUT/failing-tests.txt" ]]; then echo "failing tests:"; sed 's/^/  /' "$OUT/failing-tests.txt"; fi
+  (( rc == 255 )) && unavailable "the SSH connection dropped during the run"
+  exit "$rc"
+}
+
+if pick_this_mac; then
+  t=$SECONDS
+  run_here; rc=$?
+  stage "this Mac" $((SECONDS - t))
+  finish "$rc"
+fi
+
 REMOTE_SRC="$REMOTE_BASE/$WT_NAME"
 REMOTE_DD="$WT_NAME.dd"
 RESULT_REL="$REMOTE_BASE/$WT_NAME.results/$RUN_ID"
@@ -594,20 +699,7 @@ fi
 echo "== xcodebuild test-without-building ($UDID)"
 ts=$(date +%s)
 EOS
-      if (( CLEAN_STATUS_BAR )); then
-        cat <<'EOS'
-xcrun simctl status_bar "$UDID" override \
-  --time "9:41" \
-  --dataNetwork wifi \
-  --wifiMode active \
-  --wifiBars 3 \
-  --cellularMode active \
-  --cellularBars 4 \
-  --operatorName "" \
-  --batteryState charged \
-  --batteryLevel 100 || true
-EOS
-      fi
+      if (( CLEAN_STATUS_BAR )); then echo "$STATUS_BAR_OVERRIDE"; fi
       if (( DEBUG_PRINT_SECRETS )); then echo '[ -n "$SD" ] && echo "LEAK-DEMO: $(cat "$SD/env")"'; fi
       printf '( [ -n "$SD" ] && . "$SD/env"; xcodebuild test-without-building -parallel-testing-enabled NO -resultBundlePath %q -project WukongMind.xcodeproj -scheme %q -destination %q -derivedDataPath "$HOME/%s/%s" CODE_SIGNING_ALLOWED=NO' \
         "../$WT_NAME.results/$RUN_ID/test.xcresult" "$SCHEME" "$DEST" "$REMOTE_BASE" "$REMOTE_DD"
@@ -709,16 +801,4 @@ if (( LEAK )); then
   exit "$rc"
 fi
 
-echo "$rc" >"$OUT/exit-status"
-grep -E "Test [Cc]ase '.*' failed|^✘ Test|^Test [Cc]ase .* failed" "$OUT/run.log" | sed 's/ (.* seconds)\.*$//' | sort -u >"$OUT/failing-tests.txt"
-tail -n 60 "$OUT/run.log" >"$OUT/log-tail.txt"
-stage total $((SECONDS - T0))
-
-echo "---- remote-test result: exit $rc ----"
-echo "output dir: $OUT"
-for f in exit-status failing-tests.txt log-tail.txt run.log timings.txt test.xcresult; do
-  [[ -e "$OUT/$f" ]] && echo "  $OUT/$f"
-done
-if [[ -s "$OUT/failing-tests.txt" ]]; then echo "failing tests:"; sed 's/^/  /' "$OUT/failing-tests.txt"; fi
-(( rc == 255 )) && unavailable "the SSH connection dropped during the run"
-exit "$rc"
+finish "$rc"
