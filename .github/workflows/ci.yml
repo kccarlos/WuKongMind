@@ -58,6 +58,11 @@ jobs:
         run: |
           scripts/ci/check-browser-compliance.sh
           ! scripts/ci/check-browser-compliance.sh --plist scripts/ci/fixtures/bad-browser-Info.plist
+      - name: UI tests never return early on one device
+        # The bad fixture must fail, or the check proves nothing.
+        run: |
+          scripts/ci/check-ui-test-guards.sh
+          ! scripts/ci/check-ui-test-guards.sh scripts/ci/fixtures/bad-ui-test-guard
       - name: ShellCheck CI scripts
         run: shellcheck scripts/audit-release-binary.sh scripts/ci/*.sh scripts/adblock/*.sh
       - name: Fastfile syntax

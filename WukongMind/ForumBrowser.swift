@@ -531,6 +531,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     var downloadFolder = DownloadFileName.folder
     var downloadStore = DownloadStore()
     var backgroundObserver: NSObjectProtocol?
+    /// Bumped whenever the Downloads list changes, so an open sheet reloads.
+    @Published var downloadsRevision = 0
     var agentDownloadClaimedAt: Date?
     /// How long after the Agent's download any other download is refused (a page cannot flood the folder).
     var agentDownloadWindow: TimeInterval = 3
