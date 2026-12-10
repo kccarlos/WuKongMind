@@ -196,6 +196,13 @@ final class ToolResultScrubPropertyTests: XCTestCase {
         return same
     }
 
+    /// A cookie name Foundation reads as ASCII (the Kelvin sign as K), written into the text by the pair pass.
+    func testALookalikeNameWrittenIntoTheTextHidesNoLaterValue() {
+        let cookies = [KnownCookie(name: "\u{212A}", value: "s"), KnownCookie(name: "sid", value: "abcdefgK")]
+        XCTAssertEqual(Data(UntrustedWebContent.redactCookieValues(in: "abcdefgK=s", cookies: cookies).utf8),
+                       Data(referenceRedactCookieValues(in: "abcdefgK=s", cookies: cookies).utf8))
+    }
+
     func testScrubbersMatchTheReferenceByteForByte() {
         var rng = SeededRandom(state: 5)
         for _ in 0..<6_000 {

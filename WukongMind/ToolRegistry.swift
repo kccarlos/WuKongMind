@@ -348,7 +348,7 @@ enum UntrustedWebContent {
         guard !text.isEmpty, !cookies.isEmpty else { return text }
         var scrubbed = text
         scrubbed.makeContiguousUTF8()
-        let prefilter = CookiePrefilter(scrubbed)
+        let prefilter = CookiePrefilter(scrubbed, mayInsert: cookies.map(\.name))
         // A long page has few of the cookies, mostly none: only those go on to the slow `contains`.
         func found(_ needle: String) -> Bool { prefilter.mayContain(needle, in: scrubbed) && scrubbed.contains(needle) }
         func replace(_ needle: String, with replacement: String) {

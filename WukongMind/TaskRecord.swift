@@ -142,8 +142,9 @@ struct WebKitTaskCookieSource: TaskCookieSource {
 struct CookiePrefilter: Sendable {
     private let lookalikes: Bool
 
-    init(_ text: String) {
-        lookalikes = ["\u{212A}", "\u{37E}", "\u{1FEF}"].contains { Self.bytes(of: text, contain: $0) }
+    /// `mayInsert`: what a replacement writes back (a cookie name). One that isn't ASCII turns the shortcut off.
+    init(_ text: String, mayInsert: [String] = []) {
+        lookalikes = mayInsert.contains { $0.utf8.count != $0.utf16.count } || ["\u{212A}", "\u{37E}", "\u{1FEF}"].contains { Self.bytes(of: text, contain: $0) }
     }
 
     func mayContain(_ needle: String, in text: String) -> Bool {
