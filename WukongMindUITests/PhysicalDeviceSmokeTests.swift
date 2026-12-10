@@ -31,7 +31,12 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
             signInButton.tap()
 
             let loginURL = address(containing: "\(Self.forumHost)/login", in: app)
-            if !loginURL.waitForExistence(timeout: 30) {
+            // The login page focuses its username field and the bar hides while a
+            // page field has focus: tap blank page under the form to get it back.
+            if app.webViews.secureTextFields.firstMatch.waitForExistence(timeout: 30), !loginURL.exists {
+                app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.82)).tap()
+            }
+            if !loginURL.waitForExistence(timeout: 10) {
                 attachTree(app, named: "Login accessibility tree")
                 XCTFail("Forum login did not load in the persistent embedded browser.")
                 return
