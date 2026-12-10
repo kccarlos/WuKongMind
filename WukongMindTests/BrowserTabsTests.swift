@@ -1892,6 +1892,26 @@ final class BrowserTabsTests: XCTestCase {
 
         try await waitUntil(description: "the front page reloaded") { self.server.requestedPaths == ["/tall/1"] }
         try await waitForTall(1, in: front, scrolledTo: 2000)
+
+        // A second death shows the banner; its Reload keeps the place too.
+        try killWebProcess(of: front)
+        try await waitUntil(description: "crash banner") { front.browser.showsCrashNotice }
+        front.browser.retryAfterCrash()
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+    }
+
+    func testFrontPageKilledWhileOutOfTheWebHostLoadsWhenTheHostReturns() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front)
+        let webView = try XCTUnwrap(front.browser.existingWebView)
+        webHostView.removeFromSuperview()
+        webView.removeFromSuperview()
+
+        front.browser.webViewWebContentProcessDidTerminate(webView)
+        try await waitUntil(description: "unloaded without a host") { !front.isWebViewLoaded }
+        mountTabsWebHost(for: app)
+
+        try await waitForTall(1, in: front)
     }
 
     func testUnloadedTabKeepsBackForwardAndScroll() async throws {
