@@ -258,7 +258,7 @@ final class BookmarkSuggestionTests: XCTestCase {
         let app = AppModel()
         let browser = ForumBrowserModel()
         browser.setEditingAddress(true)
-        app.performSuggestionRow(merged[index], in: browser, actions: BrowserActions(showLoginInfo: {}, addForum: {}, openForum: { _ in }, showForumsHome: {}))
+        app.performSuggestionRow(merged[index], in: browser, actions: BrowserActions(addForum: {}, openForum: { _ in }, showForumsHome: {}))
         XCTAssertFalse(browser.isEditingAddress)
         XCTAssertEqual(browser.currentURL, URL(string: "https://b.com/page"))
     }
