@@ -1122,16 +1122,12 @@ struct UserPromptBubble: View {
 /// one text view takes many seconds for a megabyte without a line break.
 struct FullTextSheet: View {
     @Environment(\.dismiss) private var dismiss
-    private let text: String
-    private let pieces: [Substring]
-
-    init(text: String) {
-        self.text = text
-        pieces = Self.pieces(of: text)
-    }
+    let text: String
+    /// Cut off the main thread: it walks the whole text.
+    @State private var pieces: [Substring] = []
 
     /// At most `UserPromptBubble.previewLength` characters each, cut after a line break where there is one.
-    static func pieces(of text: String) -> [Substring] {
+    nonisolated static func pieces(of text: String) -> [Substring] {
         var pieces: [Substring] = []
         var rest = text[...]
         while !rest.isEmpty {
@@ -1173,6 +1169,7 @@ struct FullTextSheet: View {
             }
             .navigationBarTitleDisplayMode(.inline)
         }
+        .task { pieces = await Task.detached { [text] in Self.pieces(of: text) }.value }
     }
 }
 
