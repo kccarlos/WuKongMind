@@ -2131,7 +2131,7 @@ final class BrowserAgentSession {
                     truncationLimit: truncationLimit, pageURL: pageMeta.url, time: Date()
                 ))
                 await taskRecords.touch(taskID: taskID, url: pageMeta.url)
-                await taskRecords.append(taskID: taskID, .history(startingHistory, time: Date()))
+                await taskRecords.appendHistory(taskID: taskID, turns: startingHistory, time: Date())
             }
             if self.activeGeneration == generation {
                 self.activeAuditTaskID = taskID
@@ -2246,10 +2246,11 @@ final class BrowserAgentSession {
                         provider: selection.provider,
                         events: events
                     )
-                }) else {
+                }), self.activeGeneration == generation else {
+                    // Stopped: nothing more is written, so the record stops counting as running.
+                    await taskRecords?.finish(taskID: taskID)
                     return
                 }
-                guard self.activeGeneration == generation else { return }
                 self.history = result.history
                 self.activeTask = nil
 
@@ -2295,7 +2296,10 @@ final class BrowserAgentSession {
                     await self.closeTask(taskID: taskID, runID: runID, outcome: "stopped", duration: duration)
                 }
             } catch {
-                guard self.activeGeneration == generation else { return }
+                guard self.activeGeneration == generation else {
+                    await taskRecords?.finish(taskID: taskID)
+                    return
+                }
                 self.activeTask = nil
                 self.healDanglingToolCallsInHistory()
                 let scrubbedError = UntrustedWebContent.redactSecrets(
