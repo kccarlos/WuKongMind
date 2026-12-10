@@ -114,6 +114,15 @@ final class SettingsNavigationUITests: DCUITestCase {
         )
     }
 
+    /// Clear browsing data replaced "Clear All Saved Data…". Form rows are lazy:
+    /// look once its old neighbour, Reset, is on screen.
+    func testDataPageHasNoClearAllRow() throws {
+        let app = launch(["-dc-sample", "-dc-show-settings", "data"])
+        XCTAssertTrue(app.navigationBars["Data & privacy"].waitForExistence(timeout: 20))
+        XCTAssertTrue(reveal(any(app, "resetSettings"), in: app, swipes: 6))
+        XCTAssertFalse(any(app, "clearAllData").exists, "The old clear-all row is still there.")
+    }
+
     func testStandaloneSettingsOpensEveryPage() throws {
         // `-dc-show-settings root` presents Settings full screen (no assistant).
         let app = launch(["-dc-sample", "-dc-show-settings", "root"])
@@ -741,7 +750,7 @@ final class SettingsNavigationUITests: DCUITestCase {
         case "agent": expected = any(app, "browserAgentMaxSteps")
         case "scripts": expected = any(app, "scriptsGlobalToggle")
         case "browser": expected = any(app, "searchEnginePicker")
-        case "data": expected = any(app, "clearAllData")
+        case "data": expected = any(app, "websiteDataRow")
         case "help": expected = any(app, "replayOnboarding")
         case "voice": expected = any(app, "voiceSessionLimit")
         default: expected = nil

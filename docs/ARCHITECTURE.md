@@ -854,6 +854,26 @@ available:
 `WukongMindApp.swift`'s app delegate registers for remote notifications in
 CloudKit builds. Details: [SYNC.md](SYNC.md).
 
+### Website data and Clear browsing data
+
+Settings › Data & privacy › **Browsing data** (design:
+[design-website-data.md](wukongmind/design-website-data.md)).
+
+- `WebsiteDataClient.swift`: what sites stored in the shared
+  `WKWebsiteDataStore`, as sites with cookies, site storage and cache; remove
+  by site or by kind since a date. WebKit owns the data and the app keeps no
+  copy.
+- `WebsiteDataPage.swift`: **Website data**, the per-site list. It reads the
+  store only when it opens.
+- `ClearBrowsingDataSheet.swift` and `ClearBrowsingDataPlan.swift`: **Clear
+  browsing data…**, a time range and boxes for history, AI conversations,
+  cookies and site data, and cache. History and AI items go through
+  `HistoryClearPlan`, so Kept items, followed topics and running work stay, and
+  clearing history never signs the person out.
+
+Nothing here runs at launch. `AppModel.clearAllSavedData()`, the older full
+reset, has no Settings row: only the DEBUG `clear-all` action and tests call it.
+
 ### Persistence and Keychain
 
 `Persistence.swift`:

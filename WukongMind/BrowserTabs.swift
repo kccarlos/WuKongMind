@@ -594,7 +594,7 @@ final class BrowserTabs: ObservableObject {
         return restored
     }
 
-    /// Resets all tabs back to a single fresh `"t1"` Home tab (used by "Clear all data").
+    /// Resets all tabs back to a single fresh `"t1"` Home tab (used by `clearAllSavedData()`).
     func resetToSingleHomeTab() {
         let oldCurrent = currentTab
         let previousTabs = tabs
