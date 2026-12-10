@@ -434,6 +434,7 @@ final class BrowserTabs: ObservableObject {
             return id == currentTabID
         }
         let previousTab = currentTab
+        previousTab.browser.cancelPageDialog()
         if previousTab.isWebViewLoaded {
             previousTab.browser.refreshScrollPositionFromWebView()
             Task { @MainActor [weak previousTab] in
@@ -711,10 +712,20 @@ final class BrowserTabs: ObservableObject {
             }
         }
         installPopupHandler(on: tab)
+        tab.browser.pageDialogAudience = { [weak self, weak tab] in
+            guard let self, let tab else { return .nobody }
+            // During a Your step the person is the one acting in the page.
+            let isDriven = tab.agentSession.isRunning && !tab.confirmations.pending.contains { $0.kind != nil }
+            if isDriven || self.agentAttachedTabIDs.contains(tabID) { return .agent }
+            // Home only hides the web view: a page nobody can see doesn't ask over it.
+            return self.currentTabID == tabID && !tab.browser.showsForumsHome ? .person : .nobody
+        }
     }
 
     private func tabRunStateDidChange(tabID: String, isRunning: Bool) {
         if isRunning {
+            // A dialog after the last run's last result is old news.
+            _ = tab(id: tabID)?.browser.agentBridge.takePageDialogNote()
             tab(id: tabID)?.loadIfNeeded()
             runningTabIDs.insert(tabID)
         } else {

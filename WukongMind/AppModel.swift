@@ -585,7 +585,7 @@ final class AppModel: ObservableObject {
                     return ToolRegistry.m1(bridge: bridge, truncationLimit: limit, redactedSecrets: secrets)
                 }
                 let forum = tabBrowser.flatMap { app.makeForumToolContext(for: $0) }
-                return ToolRegistry.m3(context: AgentToolContext(
+                var registry = ToolRegistry.m3(context: AgentToolContext(
                     bridge: bridge,
                     workspace: app.agentWorkspace,
                     scriptStore: app.scriptStore,
@@ -644,6 +644,8 @@ final class AppModel: ObservableObject {
                         sessionBox?.value?.crossSite?.readBeyondPage(pageURL: pageURL) ?? false
                     }
                 ))
+                registry.pageNote = { [weak tabBrowser] in tabBrowser?.agentBridge.takePageDialogNote() }
+                return registry
             },
             auditLog: auditLog,
             taskRecords: taskRecordStore
