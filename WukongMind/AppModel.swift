@@ -1015,6 +1015,9 @@ final class AppModel: ObservableObject {
         self.tabs.onTabsMutated = { [weak self] in
             self?.saveSettings()
         }
+        self.tabs.onRunningTabsChanged = { [weak self] in
+            self?.endBackgroundWorkIfIdle()
+        }
         self.tabs.onTabClosed = { [weak self] closedTab in
             self?.handleTabClosed(closedTab)
         }
@@ -2919,7 +2922,26 @@ final class AppModel: ObservableObject {
         #endif
         let created = HistoryStore(url: file, archive: historyArchive)
         historyStoreInstance = created
+        finishPendingHistoryClears(beside: file)
         return created
+    }
+
+    private var ownClearRecords: Set<String> = []
+
+    /// The first use of the store finishes any Clear a kill cut short.
+    private func finishPendingHistoryClears(beside file: URL) {
+        // Listed off the main thread: this is on the way to the first page record and address-bar lookup.
+        Task.detached(priority: .utility) { [weak self] in
+            for pending in PendingHistoryClear.all(beside: file) {
+                await self?.finish(pending.clear, record: pending.file)
+            }
+        }
+    }
+
+    private func finish(_ pending: PendingHistoryClear, record: URL) async {
+        // The listing can come after this model's own clear wrote its record: that clear is still running.
+        guard !ownClearRecords.contains(record.lastPathComponent) else { return }
+        await clearHistory(pending.plan, compacting: pending.compacting, record: record)
     }
 
     /// Evicted summaries and answers, next to `state.json` (HistoryArchive.swift).
@@ -3005,11 +3027,20 @@ final class AppModel: ObservableObject {
     /// Deletes what `plan` counted: the live records in memory (one `save()`), then the visits, item rows and archive
     /// files behind earlier index writes, so no older diff brings a row back. Kept, open, followed and running topics
     /// are checked again here. `pruning` (the retention pass) tells sync the records left this device rather than
-    /// were deleted; `compacting` (Clear All) also vacuums the file.
-    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false) async {
+    /// were deleted; `compacting` (Clear All) also vacuums the file. `record` is the one a killed clear left.
+    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false, record: URL? = nil) async {
         let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
         // Nothing counted: no save, no index write.
-        guard plan.count > 0 else { return }
+        guard plan.count > 0 else {
+            record.map { try? FileManager.default.removeItem(at: $0) }
+            return
+        }
+        let store = historyStore()
+        // A retention pass needs no record: it runs again by itself.
+        let record = record ?? (pruning ? nil : PendingHistoryClear(plan: plan, compacting: compacting).write(beside: store.url))
+        if let record { ownClearRecords.insert(record.lastPathComponent) }
+        let end = holdBackgroundTime(backgroundGrace, name: "clear history")
+        defer { end() }
         var gone: [SyncKind: [String]] = [:]
         var doomedRuns = Set<UUID>(), doomedRecords = Set<UUID>()
         for key in plan.itemKeys {
@@ -3034,11 +3065,13 @@ final class AppModel: ObservableObject {
         save()
         // Only the item rows need the index queue's order; the visits go beside it, so opening History during a long
         // pass does not wait for them.
-        let store = historyStore()
         enqueueHistoryIndex { await $0.deleteItems(keys: plan.itemKeys) }
         _ = await plan.deleteVisits(on: store)
         await flushHistoryIndex()
         if compacting { await store.compact() }
+        // A cancelled or failed pass keeps its record.
+        let left = plan.kinds.contains(.pages) ? await store.contents(from: plan.from, to: plan.to)?.visits : 0
+        if left == 0, let record { try? FileManager.default.removeItem(at: record) }
         historyClears += 1
     }
 
@@ -3105,17 +3138,23 @@ final class AppModel: ObservableObject {
         Self.loadsOnlySamplePage ? nil : bookmarkStore()
     }
 
-    /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread
-    /// only asks the system for the time. Writes are atomic: if it runs out, the old file stays whole.
-    private func finishWritesInBackground() {
-        let grace = saveGrace, store = store, tabStateStore = tabStateStore, recorder = historyRecorder
+    /// Asks for time to finish if the app leaves the foreground; call the result when done.
+    private func holdBackgroundTime(_ grace: BackgroundGracing, name: String) -> @MainActor () -> Void {
         var task = UIBackgroundTaskIdentifier.invalid
         let end = { @MainActor in
             guard task != .invalid else { return }
             grace.end(task)
             task = .invalid
         }
-        task = grace.begin(name: "flush") { MainActor.assumeIsolated(end) }
+        task = grace.begin(name: name) { MainActor.assumeIsolated(end) }
+        return end
+    }
+
+    /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread
+    /// only asks the system for the time. Writes are atomic: if it runs out, the old file stays whole.
+    private func finishWritesInBackground() {
+        let store = store, tabStateStore = tabStateStore, recorder = historyRecorder
+        let end = holdBackgroundTime(saveGrace, name: "flush")
         Task {
             await recorder?.flush()
             await store.flushed()
@@ -3814,7 +3853,7 @@ final class AppModel: ObservableObject {
         if isCurrentLaunch(recordID, token: token) { runningTasks.removeValue(forKey: recordID) }
         // Nothing runs any more (finished or paused): the grace period is
         // not needed.
-        if backgroundWork != nil, runningTasks.isEmpty { endBackgroundWork() }
+        endBackgroundWorkIfIdle()
         let current = activities.first { $0.id == recordID }
         if current == nil || current?.status.isTerminal == true {
             resumeRecordWaiters(recordID, with: current)
@@ -3823,10 +3862,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Background
 
-    /// The app left the foreground: running work goes on for the grace
-    /// period the system gives, then pauses (`pauseActiveWork`).
+    /// The app left the foreground: running work and Agent runs go on for the
+    /// grace period the system gives, then queued work pauses (`pauseActiveWork`)
+    /// and a run's cut request is sent again on return.
     private func workEnteredBackground() {
-        guard !runningTasks.isEmpty, backgroundWork == nil else { return }
+        guard !runningTasks.isEmpty || !tabs.runningTabIDs.isEmpty, backgroundWork == nil else { return }
         let id = backgroundGrace.begin(name: "WukongMind work") { [weak self] in
             // On the main thread; the task must end before the handler returns.
             MainActor.assumeIsolated {
@@ -3850,6 +3890,10 @@ final class AppModel: ObservableObject {
             mutateRecord(record.id) { $0.statusText = WorkRecord.waitingStatusText }
             launch(recordID: record.id)
         }
+    }
+
+    private func endBackgroundWorkIfIdle() {
+        if runningTasks.isEmpty, tabs.runningTabIDs.isEmpty { endBackgroundWork() }
     }
 
     private func endBackgroundWork() {

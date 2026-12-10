@@ -13,6 +13,15 @@ One table for a model turn that fails. AG2, AG6 and AG3 build it in that order.
 
 Stop cancels the wait and the request at once, and the run is stopped. While it waits, the person sees one short status line ("Reconnecting, 2 of 3") in the running step.
 
+## Retrying and waiting
+
+- Rows (c) to (f) are one loop in `AIService`; its count is shared with row (a)'s resend, so one turn makes at most 5 requests.
+- A `Retry-After` over 20 s ends the turn at once.
+- Row (e): the request got no answer and the app is in the background, or went there during the request. A run going when the app leaves holds the same background grace as queued work.
+- The status line shows during the wait and the repeated request; a timeout's one retry reads "Reconnecting, 2 of 2".
+- Streams (summaries, thread chat, `complete`) retry only an overload (529, or 503 saying so), with the same tries and waits, and only before any text arrived.
+- Voice reconnects after 0.5, 2 and 5 s; the first attempt of any other reconnect (GoAway, stall, hourly refresh, dead handle) does not wait. Stop ends the wait.
+
 ## Cut and empty replies
 
 A reply is cut when its stop reason is `max_tokens` (Anthropic), `MAX_TOKENS` (Gemini) or `length` (OpenAI, Ollama). The per-turn limit is unchanged.

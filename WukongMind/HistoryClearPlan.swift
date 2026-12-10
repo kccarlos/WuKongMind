@@ -4,9 +4,9 @@ import Foundation
 /// `from <= at < to` and the AI items in that range that are not Kept or protected. The alert shows `count`;
 /// `execute` deletes exactly that, from the same range and the same keys, so the number counted is the number
 /// deleted. Live records in memory are removed by `AppModel.clearHistory` first.
-struct HistoryClearPlan: Sendable, Equatable {
+struct HistoryClearPlan: Sendable, Equatable, Codable {
     /// What a plan covers: page visits, AI items, or both (the default; History's own Clear passes both).
-    struct Kinds: OptionSet, Sendable {
+    struct Kinds: OptionSet, Sendable, Codable {
         let rawValue: Int
         static let pages = Kinds(rawValue: 1)
         static let ai = Kinds(rawValue: 2)
@@ -54,6 +54,40 @@ struct HistoryClearPlan: Sendable, Equatable {
             removed += chunk
             if chunk < HistoryStore.chunk || Task.isCancelled { return removed }
             await Task.yield()
+        }
+    }
+}
+
+/// A Clear that has started and not finished: one small file beside history.sqlite, written before anything goes and
+/// removed after the last chunk, so the next start finishes what a kill cut short. It holds the plan itself, so
+/// finishing deletes only what was counted.
+struct PendingHistoryClear: Codable {
+    let plan: HistoryClearPlan
+    let compacting: Bool
+
+    private static func folder(beside history: URL) -> URL { history.appendingPathExtension("clears") }
+
+    /// The record's file, to remove when the clear is done; nil when it could not be written.
+    func write(beside history: URL) -> URL? {
+        let folder = Self.folder(beside: history)
+        let file = folder.appendingPathComponent(UUID().uuidString)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try JSONEncoder().encode(self).write(to: file, options: .atomic)
+            return file
+        } catch {
+            return nil
+        }
+    }
+
+    static func all(beside history: URL) -> [(file: URL, clear: PendingHistoryClear)] {
+        let folder = folder(beside: history)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        // Only whole names: an atomic write in progress sits beside them under a longer one.
+        return names.filter { UUID(uuidString: $0) != nil }.compactMap { name in
+            let file = folder.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: file), let clear = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+            return (file, clear)
         }
     }
 }
