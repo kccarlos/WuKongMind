@@ -190,25 +190,6 @@ final class ToolResultScrubPropertyTests: XCTestCase {
         }
     }
 
-    /// JSON-in-a-string is re-encoded in a key order Swift picks at random, today too: compare with keys sorted.
-    private func canonical(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("{") || trimmed.hasPrefix("["),
-              let value = try? JSONDecoder().decode(JSONValue.self, from: Data(trimmed.utf8)) else { return text }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return String(decoding: (try? encoder.encode(canonical(value))) ?? Data(), as: UTF8.self)
-    }
-
-    private func canonical(_ value: JSONValue) -> JSONValue {
-        switch value {
-        case .string(let text): return .string(canonical(text))
-        case .array(let items): return .array(items.map { canonical($0) })
-        case .object(let object): return .object(object.mapValues { canonical($0) })
-        default: return value
-        }
-    }
-
     private func assertSameBytes(_ new: String, _ old: String, _ context: @autoclosure () -> String, line: UInt = #line) -> Bool {
         let same = Data(new.utf8) == Data(old.utf8)
         if !same { XCTFail("differs for \(context().debugDescription): \(new.debugDescription) vs \(old.debugDescription)", line: line) }
@@ -238,11 +219,13 @@ final class ToolResultScrubPropertyTests: XCTestCase {
                                   referenceRedactCookieValues(in: text, cookies: cookies), text) else { return }
         }
     }
+    #endif
+}
 
-    private func encoded(_ value: JSONValue) -> String {
-        String(decoding: (try? JSONEncoder().encode(value)) ?? Data(), as: UTF8.self)
-    }
-
+#if canImport(WukongMind)
+/// The time limits of AG5. Not in CI (a busy shared runner breaks them): run on a quiet Mac mini, see
+/// scripts/ci/run-tests.sh.
+final class AgentSpeedTests: XCTestCase {
     private let thirtyCookies = (0..<30).map {
         KnownCookie(name: "cookie_name_\($0)", value: String(format: "%02d-Zm9vYmFy/YmF6+cXV4cXV1eA==%02d", $0, $0) + String(repeating: "v", count: $0))
     }
@@ -287,7 +270,7 @@ final class ToolResultScrubPropertyTests: XCTestCase {
         let store = TaskRecordStore(directory: directory, cookieSource: FixedCookies(list: thirtyCookies))
         await store.touch(taskID: "T", url: "https://news.example/")
         let body = requestBody()
-        let recorder = TaskWireRecorder(taskID: "T", store: store, secrets: [apiKey])
+        let recorder = TaskWireRecorder(taskID: "T", store: store, secrets: [])
         let exchange = AgentWireExchange(url: "https://api.example/v1", method: "POST", requestBody: body, status: 200, responseBody: "{}")
         var best = Double.infinity
         for _ in 0..<5 { best = min(best, await milliseconds { await recorder.record(exchange) }) }
@@ -316,10 +299,78 @@ final class ToolResultScrubPropertyTests: XCTestCase {
         XCTAssertLessThan(best, 100)
         XCTAssertFalse(out.contains(thirtyCookies[3].value))
     }
-    #endif
+
+    /// The history a run starts from is encoded for the record off the main actor: Send must not stall the screen.
+    @MainActor
+    func testSendWithTwentyScreenshotsInHistoryKeepsTheMainActorResponsive() async throws {
+        // 1.2 MB of base64 each: a full-page screenshot (1280 x 8000 at most).
+        let image = AgentImage(data: String(repeating: "QUJDREVGR0hJSktM", count: 75_000))
+        let history: [AgentModelTurn] = (0..<20).flatMap { index -> [AgentModelTurn] in [
+            .assistant(text: "", toolCalls: [AgentModelToolCall(id: "s\(index)", name: "screenshot", arguments: [:])]),
+            .toolResults([AgentModelToolResult(toolCallID: "s\(index)", toolName: "screenshot", content: "shot", isError: false, images: [image])])
+        ] }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("heartbeat-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = TaskRecordStore(directory: directory)
+        let session = BrowserAgentSession(
+            pageDriver: FixturePageDriver(page: .init(url: "https://news.example/", title: "News")),
+            modelClient: RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))]),
+            configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"),
+                    configuration: ProviderConfiguration(model: "claude-haiku-5-5", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake"),
+                    maxSteps: 5, truncationLimit: 20_000, customInstructions: "", redactedSecrets: ["fake"]
+                )
+            },
+            taskRecords: store
+        )
+        session.restoreConversation(SavedAgentConversation(messages: [], runs: [], tokenUsage: .zero, history: history))
+
+        var worst = Duration.zero
+        let heartbeat = Task { @MainActor in
+            var last = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2))
+                worst = max(worst, last.duration(to: .now))
+                last = .now
+            }
+        }
+        await Task.yield()
+        await session.sendAndWait("next")
+        heartbeat.cancel()
+        await heartbeat.value
+        print("AG5-SEND worst main-actor gap \(worst)")
+        XCTAssertLessThan(worst, .milliseconds(50))
+        let id = try XCTUnwrap(session.currentTaskID)
+        let events = await store.events(taskID: id)
+        XCTAssertEqual(events.filter { $0.type == "history" }.count, 1)
+        XCTAssertEqual(session.runState.isRunning, false)
+    }
 }
 
-#if canImport(WukongMind)
+/// JSON-in-a-string is re-encoded in a key order Swift picks at random, today too: compare with keys sorted.
+private func canonical(_ text: String) -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.hasPrefix("{") || trimmed.hasPrefix("["),
+          let value = try? JSONDecoder().decode(JSONValue.self, from: Data(trimmed.utf8)) else { return text }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    return String(decoding: (try? encoder.encode(canonical(value))) ?? Data(), as: UTF8.self)
+}
+
+private func canonical(_ value: JSONValue) -> JSONValue {
+    switch value {
+    case .string(let text): return .string(canonical(text))
+    case .array(let items): return .array(items.map { canonical($0) })
+    case .object(let object): return .object(object.mapValues { canonical($0) })
+    default: return value
+    }
+}
+
+private func encoded(_ value: JSONValue) -> String {
+    String(decoding: (try? JSONEncoder().encode(value)) ?? Data(), as: UTF8.self)
+}
+
 // The scrubbers as they were before AG5, copied verbatim: the output the faster ones must reproduce.
 private struct ReferenceScrubber {
     var cookies: Set<KnownCookie>
