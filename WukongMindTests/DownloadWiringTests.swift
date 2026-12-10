@@ -65,6 +65,57 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertEqual(names, ["a.zip", "a 2.zip"])
     }
 
+    /// Two in one tab and one in another, all deciding before WebKit has written a file: none shares a destination.
+    func testDownloadsOfOneNameStartedTogetherAllSurvive() async throws {
+        let tab = ForumBrowserModel(websiteDataStore: WKWebsiteDataStore.nonPersistent())
+        tab.downloadFolder = browser.downloadFolder
+        tab.downloadStore = browser.downloadStore
+        for model in [browser!, browser!, tab] { start("/late.zip", in: model) }
+        let done = await eventually { await self.records().filter { $0.state != .downloading }.count == 3 }
+        XCTAssertTrue(done)
+        let rows = await records()
+        XCTAssertEqual(rows.map(\.state), [.finished, .finished, .finished])
+        XCTAssertEqual(Set(rows.map(\.name)), ["late.zip", "late 2.zip", "late 3.zip"])
+        XCTAssertEqual(try downloadedFiles(), ["late 2.zip", "late 3.zip", "late.zip"])
+    }
+
+    func testADownloadGoesOnAfterItsTabIsClosed() async throws {
+        let app = AppModel(
+            store: PersistentStore(fileURL: downloadsDirectory.appendingPathExtension("state")),
+            browser: nil,
+            websiteDataStore: WKWebsiteDataStore.nonPersistent(),
+            cloudSync: CloudSyncController(transport: nil, files: nil, defaults: nil, schedulesAutomatically: false),
+            podcastDirectory: downloadsDirectory.appendingPathExtension("podcasts"),
+            workspaceDirectory: downloadsDirectory.appendingPathExtension("workspace"),
+            spotlightIndex: FakeSpotlightIndex(),
+            topicActivityDonor: FakeTopicActivityDonor()
+        )
+        let tabs = app.tabs
+        weak var closed: ForumBrowserModel?
+        var id = ""
+        do {
+            let tab = try XCTUnwrap(tabs.openTab())
+            tab.browser.downloadFolder = browser.downloadFolder
+            tab.browser.downloadStore = browser.downloadStore
+            start("/late.zip", in: tab.browser)
+            closed = tab.browser
+            id = tab.id
+        }
+        let started = await eventually { (try? self.downloadedFiles()) == ["late.zip"] }
+        XCTAssertTrue(started)
+        XCTAssertTrue(tabs.closeTab(id: id))
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done, "Closing the tab dropped its running download")
+        let file = browser.downloadFolder.appendingPathComponent("late.zip")
+        XCTAssertEqual((try? Data(contentsOf: file))?.count, 4096)
+        let released = await eventually { closed == nil }
+        XCTAssertTrue(released, "The closed tab's browser outlives its download")
+    }
+
+    private func start(_ path: String, in model: ForumBrowserModel) {
+        model.webView.startDownload(using: URLRequest(url: server.url(path))) { model.adoptDownload($0, suggestedName: nil) }
+    }
+
     func testPdfWithoutAttachmentStaysInThePage() async throws {
         browser.load(server.url("/inline.pdf"))
         try await Task.sleep(for: .seconds(2))
@@ -439,6 +490,7 @@ private final class DownloadServer: @unchecked Sendable {
         case "/x.user.js": type = "application/javascript"; disposition = "attachment"
         case "/missing.zip": status = "404 Not Found"; disposition = "attachment; filename=\"missing.zip\""
         case "/drop.zip": disposition = "attachment; filename=\"drop.zip\""; declared = 100_000; sent = 1000
+        case "/late.zip": disposition = "attachment; filename=\"late.zip\""; sent = 1000; hold = true
         case "/slow.zip": disposition = "attachment; filename=\"slow.zip\""; declared = 100_000; sent = 1000; hold = true
         default: status = "404 Not Found"; type = "text/plain"; declared = 0; sent = 0
         }
@@ -449,6 +501,12 @@ private final class DownloadServer: @unchecked Sendable {
         response.append(Data(repeating: 0x41, count: sent))
         let closeQueue = queue
         if hold { held.append(connection) }
+        if path == "/late.zip" {
+            // The rest of the body arrives two seconds later.
+            closeQueue.asyncAfter(deadline: .now() + 2) {
+                connection.send(content: Data(repeating: 0x41, count: declared - sent), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
         connection.send(content: response, contentContext: .defaultMessage, isComplete: false, completion: .contentProcessed { _ in
             guard !hold else { return }
             closeQueue.asyncAfter(deadline: .now() + .milliseconds(250)) { connection.cancel() }
