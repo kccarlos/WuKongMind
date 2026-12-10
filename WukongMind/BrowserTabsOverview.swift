@@ -1340,22 +1340,29 @@ struct TabClosedUndoToast: View {
     var accentSymbol = false
     /// Swipe down dismisses the toast.
     var onDismiss: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     static let undoGold = Color(light: 0xE8BD55, dark: 0x8A6200)
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let symbol {
-                Image(systemName: symbol)
-                    .foregroundStyle(accentSymbol ? Self.undoGold : DCTheme.ground)
-                    .accessibilityHidden(true)
+        // At accessibility sizes the button goes under the whole message (board frame 13).
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            HStack(spacing: 10) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .foregroundStyle(accentSymbol ? Self.undoGold : DCTheme.ground)
+                        .accessibilityHidden(true)
+                }
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(DCTheme.ground)
+                    .lineLimit(large ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: large)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("tabClosedToast")
             }
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(DCTheme.ground)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("tabClosedToast")
 
             if let action {
                 Button {

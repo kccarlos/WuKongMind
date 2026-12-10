@@ -2,11 +2,14 @@ import SwiftUI
 
 /// The Downloads sheet (design-downloads.md, section 4.2): rows, empty state, swipe Delete, accessibility actions.
 struct DownloadsSheet: View {
+    let app: AppModel
     @ObservedObject var browser: ForumBrowserModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var rows: [DownloadRow] = []
     @State private var loaded = false
+    /// What a row opened, over the list.
+    @State private var presented: DownloadPresentation?
 
     var body: some View {
         NavigationStack {
@@ -25,6 +28,12 @@ struct DownloadsSheet: View {
             #endif
             rows = await browser.downloadRows()
             loaded = true
+        }
+        // Live bytes only while the list is up; they never touch the published state the browser observes.
+        .onAppear { browser.onDownloadProgress = { rows.apply(progressOf: $0, received: $1, total: $2) } }
+        .onDisappear { browser.onDownloadProgress = nil }
+        .sheet(item: $presented) { presentation in
+            DownloadPresentationView(presentation: presentation) { presented = nil }
         }
     }
 
@@ -85,6 +94,7 @@ struct DownloadsSheet: View {
             }
         }
         .contentShape(Rectangle())
+        .contextMenu { ForEach(row.actions, id: \.self) { button($0, row) } }
         .onTapGesture { if row.canRetry { perform(.retry, row) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.accessibilityLabel))
@@ -96,6 +106,9 @@ struct DownloadsSheet: View {
     @ViewBuilder
     private func button(_ action: DownloadRow.Action, _ row: DownloadRow) -> some View {
         switch action {
+        case .open: Button { perform(action, row) } label: { Label("Open", systemImage: "arrow.up.forward.square") }
+        case .share: Button { perform(action, row) } label: { Label("Share", systemImage: "square.and.arrow.up") }
+        case .showInFiles: Button { perform(action, row) } label: { Label("Show in Files", systemImage: "folder") }
         case .cancel: Button(role: .destructive) { perform(action, row) } label: { Label { Text("Cancel download", comment: "Accessibility label of the button that stops a running download") } icon: { Image(systemName: "xmark") } }
         case .retry: Button { perform(action, row) } label: { Label("Try again", systemImage: "arrow.clockwise") }
         case .delete: Button(role: .destructive) { perform(action, row) } label: { Label("Delete", systemImage: "trash") }
@@ -103,7 +116,11 @@ struct DownloadsSheet: View {
     }
 
     private func perform(_ action: DownloadRow.Action, _ row: DownloadRow) {
+        let file = browser.downloadFolder.appendingPathComponent(row.record.name)
         switch action {
+        case .open: presented = DownloadOpen.presentation(for: file)
+        case .share: presented = .share(file)
+        case .showInFiles: app.showDownloadInFiles(folder: browser.downloadFolder) { presented = $0 }
         case .cancel: browser.cancelDownload(id: row.id)
         case .retry: Task { await browser.retryDownload(row.record) }
         case .delete: Task { await browser.deleteDownload(row.record) }

@@ -5,7 +5,9 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// What a finished download opens in (design-downloads.md, 4.4 and 4.5).
-enum DownloadPresentation: Hashable {
+enum DownloadPresentation: Hashable, Identifiable {
+    var id: Self { self }
+
     case quickLook(URL)
     case share(URL)
     /// The Files picker at the folder (Show in Files, when `shareddocuments://` is refused).
@@ -72,9 +74,19 @@ extension AppModel {
                     localized: "Couldn't download \(name)",
                     comment: "Toast when a file download failed; the argument is the file name"
                 ),
+                action: .init(
+                    title: String(localized: "Downloads", comment: "Downloads sheet title and page menu row"),
+                    run: { [weak self] in self?.openDownloads() }
+                ),
                 symbol: "exclamationmark.triangle"
             ))
         }
+    }
+
+    /// The Downloads sheet (the page menu's row, the failed toast's button).
+    func openDownloads() {
+        browser.setEditingAddress(false)
+        router.item = .downloads
     }
 
     /// Open: Quick Look or the share sheet over the app.
@@ -84,11 +96,10 @@ extension AppModel {
     }
 
     /// Show in Files: the Files app at the folder, or the picker at it when the system refuses.
-    func showDownloadInFiles(folder: URL = DownloadFileName.folder) {
+    func showDownloadInFiles(folder: URL = DownloadFileName.folder, refused: @escaping (DownloadPresentation) -> Void) {
         guard let url = DownloadOpen.filesURL(for: folder) else { return }
-        openExternalURL(url) { [weak self] opened in
-            guard !opened else { return }
-            self?.router.item = .download(.folder(folder))
+        openExternalURL(url) { opened in
+            if !opened { refused(.folder(folder)) }
         }
     }
 }

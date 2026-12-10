@@ -45,6 +45,8 @@ enum RootPresentation: Identifiable, Equatable {
     case addForum
     /// The Bookmarks list (`BookmarksView.swift`).
     case bookmarks
+    /// The Downloads list (`DownloadsSheet.swift`).
+    case downloads
     /// "Share from Safari or Chrome" (Home card).
     case shareHowTo
     /// M4 userscript import & update review sheet (`ScriptImportViews.swift`).
@@ -78,6 +80,7 @@ enum RootPresentation: Identifiable, Equatable {
         case .exportOptions: "exportOptions"
         case .addForum: "addForum"
         case .bookmarks: "bookmarks"
+        case .downloads: "downloads"
         case .shareHowTo: "shareHowTo"
         case .scriptImport: "scriptImport"
         case .download(let presentation): "download-\(presentation)"
@@ -596,6 +599,8 @@ struct RouterHost: ViewModifier {
             ExportOptionsSheet(payload: app.currentExportPayload, options: $app.exportOptions)
         case .bookmarks:
             BookmarksView(app: app)
+        case .downloads:
+            DownloadsSheet(app: app, browser: app.browser).presentationDetents([.medium, .large])
         case .shareHowTo:
             ShareHowToSheet(onDone: { router.item = nil })
         case .addForum:
