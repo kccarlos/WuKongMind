@@ -310,6 +310,19 @@ final class HistoryRetentionPassTests: XCTestCase {
         XCTAssertEqual(app.activities.count, 1)
     }
 
+    func testACancelledDeleteStopsAfterTheChunkInHand() async throws {
+        let (_, probe) = try await makeApp(days: 0)
+        let old = Date().addingTimeInterval(-90 * day)
+        await probe.recordBatch((0..<HistoryStore.chunk * 2).map {
+            HistoryEvent(url: "https://old.example.com/\($0)", title: "Old", at: old)
+        })
+        let plan = HistoryClearPlan(from: .distantPast, to: Date(), visits: 0, itemKeys: [])
+        let delete = Task { await plan.deleteVisits(on: probe) }
+        delete.cancel()
+        let removed = await delete.value
+        XCTAssertEqual(removed, HistoryStore.chunk)
+    }
+
     func testForeverDeletesNothing() async throws {
         let (app, probe) = try await makeApp(days: 0)
         app.runHistoryRetentionIfDue()
@@ -400,7 +413,7 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         while list.rowCount == 0, ContinuousClock.now - listStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
         waits.list = ContinuousClock.now - listStart
         // Beside the steps, off the main actor: the longest anything held the store (a no-op call's wait). Printed only.
-        let probe = Task.detached(priority: .userInitiated) {
+        let probe = Task.detached(priority: .utility) {
             var longest = Duration.zero
             while !Task.isCancelled {
                 let before = ContinuousClock.now

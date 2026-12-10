@@ -32,7 +32,8 @@ struct HistoryClearPlan: Sendable, Equatable {
         return removed + itemKeys.count
     }
 
-    /// The visits alone: they touch no item row, so they need no place in the index queue.
+    /// The visits alone: they touch no item row, so they need no place in the index queue. A cancelled task stops
+    /// after the chunk in hand; the rest stays for the next pass.
     func deleteVisits(on store: HistoryStore) async -> Int {
         var removed = 0
         while true {
