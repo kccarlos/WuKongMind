@@ -438,7 +438,7 @@ Kinds: **keep** (same place, maybe new words), **move** (same view, new place), 
 | `ForumMenuButton` (iPhone bar menu) | keep | Renamed browser menu, showing the site icon. One **Home**, the house in the icon row, opens the start page; a forum's own home is in the "this site" row ([design-page-menu.md](design-page-menu.md)). Back, Forward, Stop/Reload, Share page, Copy link, History and Settings stay; Report or block goes with the cleanup. *owner* |
 | `ForumSwitcherPanel` | delete | Not used by any view today. Home's Sites grid covers pinned and recent sites |
 | `SplitNavigationButtons` | keep | Unchanged |
-| `SplitMoreMenu` (iPad ⋯) | keep | Items: All forums → **Home**; Add forum… → **Add site…**; History, Settings, Translate posts on screen stay; Report or block goes with the cleanup |
+| `SplitMoreMenu` (iPad ⋯) | keep | Items: All forums → **Home**; Add forum… → **Add site…**; History, Settings, Translate posts on screen stay; Report or block goes with the cleanup. No longer in the code: iPad shows the same page menu as iPhone ([design-page-menu.md](design-page-menu.md)) |
 | `DockLayer`, `HomeRouteDockModifier` (`Dock.swift`) | keep | The bottom layer's views, unchanged |
 | `BottomLayer` `.bar`, `.dock` (voice), `.barWithPodcast`, `.drawer` | keep | Unchanged |
 | `BottomLayer.barWithAnswerReady` | keep | Says "Answer ready" for any panel result |
