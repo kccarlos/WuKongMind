@@ -42,6 +42,9 @@ Modes:
           `xcodebuild test-without-building` on a simulator on the mini. Extra
           args (e.g. -only-testing:WukongMindTests) go straight to xcodebuild.
           Runs with -parallel-testing-enabled NO and CODE_SIGNING_ALLOWED=NO.
+          When -only-testing:WukongMindTests is the only selection, it skips the
+          measurement and timing suites CI skips (UNIT_MANUAL in
+          scripts/ci/run-tests.sh). Name one with -only-testing to run it.
   build   `xcodebuild build` for a generic simulator under the build lock.
 
 Options:
@@ -353,6 +356,20 @@ mode_demo_flow() { # _demo-flow <build-secs> <test-secs> [timeout]: exercise bui
   release_lock
 }
 
+# ---------- selection ----------
+
+# The whole unit suite, and no other selection, means CI's unit shard: the
+# measurement and timing suites in UNIT_MANUAL (ci/run-tests.sh) run only when named.
+skip_manual_suites() {
+  local a selection="" skips
+  for a in "${EXTRA[@]+"${EXTRA[@]}"}"; do
+    case "$a" in -only-testing*|-skip-testing*) selection+="$a " ;; esac
+  done
+  [[ "$selection" == "-only-testing:WukongMindTests " ]] || return 0
+  skips="$("$SCRIPT_DIR/ci/run-tests.sh" unit --print | grep '^-skip-testing:')" || die "no unit selection from ci/run-tests.sh" 1
+  while IFS= read -r a; do EXTRA+=("$a"); done <<<"$skips"
+}
+
 # ---------- main ----------
 
 MODE="test"; SIM="iphone"; OUT=""; TIMEOUT=1800; CLEAN_STATUS_BAR=0
@@ -399,6 +416,8 @@ case "$SIM" in
     (( ${#SIM_CANDIDATES[@]} )) || die "--sim must be iphone, iphone-69, ipad, ipad-pro-11, ipad-13 or one of the allowed UDIDs (got: $SIM)" 2
     ;;
 esac
+
+skip_manual_suites
 
 # Split test-execution-only flags out of build-for-testing args.
 BUILD_EXTRA=()
