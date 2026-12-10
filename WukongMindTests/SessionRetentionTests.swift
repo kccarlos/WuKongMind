@@ -134,35 +134,35 @@ final class SessionRetentionTests: XCTestCase {
         release()
         tabs.flush()
         XCTAssertLessThanOrEqual(tabs.conversationWriteCount, 2)
-        XCTAssertEqual(tabs.loadConversation(id: id), conversation("49"))
+        XCTAssertEqual(try tabs.loadConversation(id: id), conversation("49"))
     }
 
-    func testAPendingConversationIsLoadedWithoutWaitingForTheDisk() {
+    func testAPendingConversationIsLoadedWithoutWaitingForTheDisk() throws {
         let (tabs, release) = heldTabStore()
         let id = UUID(), value = conversation("pending")
         tabs.saveConversation(value, id: id)
-        let waited = ContinuousClock().measure { XCTAssertEqual(tabs.loadConversation(id: id), value) }
+        let waited = try ContinuousClock().measure { XCTAssertEqual(try tabs.loadConversation(id: id), value) }
         XCTAssertLessThan(waited, .seconds(1))
         release()
     }
 
-    func testADeleteCancelsThePendingWrite() {
+    func testADeleteCancelsThePendingWrite() throws {
         let closed = UUID(), emptied = UUID()
         let (tabs, release) = heldTabStore(onDisk: [closed, emptied])
         tabs.saveConversation(conversation("closed tab"), id: closed)
         tabs.removeConversation(id: closed)
         tabs.saveConversation(conversation("new conversation"), id: emptied)
         tabs.saveConversation(SavedAgentConversation(messages: [], runs: [], tokenUsage: .zero, history: []), id: emptied)
-        let waited = ContinuousClock().measure {
-            XCTAssertNil(tabs.loadConversation(id: closed))
-            XCTAssertNil(tabs.loadConversation(id: emptied))
+        let waited = try ContinuousClock().measure {
+            XCTAssertNil(try tabs.loadConversation(id: closed))
+            XCTAssertNil(try tabs.loadConversation(id: emptied))
         }
         XCTAssertLessThan(waited, .seconds(1))
         release()
         tabs.flush()
         XCTAssertEqual(tabs.conversationWriteCount, 2, "only the two files written before")
-        XCTAssertNil(tabs.loadConversation(id: closed))
-        XCTAssertNil(tabs.loadConversation(id: emptied))
+        XCTAssertNil(try tabs.loadConversation(id: closed))
+        XCTAssertNil(try tabs.loadConversation(id: emptied))
     }
 
     func testASaveAfterADeleteIsKept() {
@@ -173,7 +173,7 @@ final class SessionRetentionTests: XCTestCase {
         tabs.saveConversation(conversation("new"), id: id)
         release()
         tabs.flush()
-        XCTAssertEqual(tabs.loadConversation(id: id), conversation("new"))
+        XCTAssertEqual(try tabs.loadConversation(id: id), conversation("new"))
     }
 
     // MARK: Helpers
