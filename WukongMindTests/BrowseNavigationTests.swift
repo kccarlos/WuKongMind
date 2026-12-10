@@ -425,6 +425,21 @@ final class CommentBridgeAnchorTests: XCTestCase {
         XCTAssertEqual(outcome, .missing)
     }
 
+    /// A theme or a hostile page can show one number twice: the first is kept, so no keyed list traps.
+    @MainActor
+    func testPostsOnScreenKeepsOnePostPerNumber() async throws {
+        let post = { (text: String) in "<article id='post_3'><a data-user-card='alice'>alice</a><div class='cooked'>\(text)</div></article>" }
+        let browser = try await load(DiscourseAdapter(), url: "https://forum.example/t/x/42", topicID: "42", html: post("first") + post("second"))
+        defer { teardown(browser) }
+        var posts: [VisiblePost] = []
+        for _ in 0..<50 where posts.isEmpty {
+            posts = await browser.postsOnScreen()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(posts.map(\.number), [3])
+        XCTAssertEqual(posts.first?.excerpt, "first")
+    }
+
     private func liveFixture(_ name: String) throws -> String {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         return try String(contentsOf: root.appendingPathComponent("Fixtures/\(name).html"), encoding: .utf8)

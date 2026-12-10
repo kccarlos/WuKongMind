@@ -104,9 +104,8 @@ extension JSONValue {
         switch self {
         case .int(let value):
             return Int(exactly: value)
-        case .double(let value) where value.isFinite && value.rounded(.towardZero) == value
-            && value >= Double(Int.min) && value <= Double(Int.max):
-            return Int(value)
+        case .double(let value):
+            return Int(exactly: value)
         default:
             return nil
         }
@@ -934,12 +933,7 @@ struct ToolRegistry: Sendable {
     }
 
     private static func formatBound(_ value: Double) -> String {
-        if value.rounded(.towardZero) == value,
-           value >= Double(Int.min),
-           value <= Double(Int.max) {
-            return String(Int(value))
-        }
-        return String(value)
+        Int(exactly: value).map { String($0) } ?? String(value)
     }
 
     /// Truncates `text` when it exceeds `limit`, marking `"truncated, N characters in total"`.

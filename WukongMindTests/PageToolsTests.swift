@@ -225,6 +225,23 @@ final class PageToolsTests: XCTestCase {
         }
     }
 
+    /// 2^63 is what JavaScript sends for Long.MAX_VALUE: it is no Int, and must not trap one.
+    func testNumbersOutsideIntFromPagesAndModelsDoNotTrap() throws {
+        let huge = try JSONDecoder().decode(JSONValue.self, from: Data("9223372036854776000".utf8))
+        XCTAssertNil(huge.strictIntValue)
+        XCTAssertNil(JSONValue.double(1e19).intValue)
+        XCTAssertEqual(JSONValue.double(1e19).textValue, "1e+19")
+        func schema(_ key: String, type: String) -> JSONValue {
+            .object(["type": "object", "properties": .object(["v": .object(["type": .string(type), key: huge])])])
+        }
+        XCTAssertEqual(PageToolSchema.inspect(schema("maxLength", type: "string")), .checkedInPart)
+        XCTAssertNil(PageToolSchema.validate(arguments: .object(["v": "a"]), schema: schema("maxLength", type: "string")))
+        XCTAssertNotNil(PageToolSchema.validate(arguments: .object(["v": 1]), schema: schema("minimum", type: "integer")))
+        let counts = PageFeedbackScripts.snapshot(from: ["text": 1e19, "height": -1e19, "links": 2.0], pageErrorCount: 0)
+        XCTAssertEqual(counts?.linkCount, 2)
+        XCTAssertEqual(counts?.documentHeight, 0)
+    }
+
     func testSchemaCheckerRefusesInvalidArgumentsWithoutCallingPageAndMarksCoverage() async throws {
         let (webView, bridge, store, ptBridge, controller, gate) = try makeHarness(); _ = controller
         try await loadHTML(webView, html: Self.fixtureHTML, baseURL: Self.shopURL)
