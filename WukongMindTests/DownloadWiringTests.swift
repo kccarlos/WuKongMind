@@ -72,7 +72,7 @@ final class DownloadWiringTests: XCTestCase {
         tab.downloadStore = browser.downloadStore
         let models = [browser!, browser!, tab]
         for model in models { start("/late.zip", in: model) }
-        let promised = await eventually { models.flatMap(\.activeDownloads.values).filter { $0.destination != nil }.count == 3 }
+        let promised = await eventually { [browser!, tab].flatMap(\.activeDownloads.values).filter { $0.destination != nil }.count == 3 }
         XCTAssertTrue(promised)
         server.release()
         let done = await eventually { await self.records().filter { $0.state != .downloading }.count == 3 }
