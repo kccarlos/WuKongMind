@@ -1312,7 +1312,8 @@ final class BrowserTabsTests: XCTestCase {
         self.app = relaunched
         mountTabsWebHost(for: relaunched)
 
-        // Orphan sidecar files were pruned on launch restore.
+        // Orphan sidecar files were pruned on launch restore (queued on the writer).
+        relaunched.tabStateStore.flush()
         XCTAssertNil(try relaunched.tabStateStore.loadConversation(id: orphanConvID))
         XCTAssertNil(relaunched.tabStateStore.loadSnapshot(tabID: "t99"))
 
