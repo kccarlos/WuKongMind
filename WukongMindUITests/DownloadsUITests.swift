@@ -186,13 +186,24 @@ final class DownloadsUITests: DCUITestCase {
         snap(app, "DL4-frame-10-share-\(tag)")
         close.tap()
 
-        menu("report", "Show in Files", app)
-        let cancel = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 20), "No Files picker.")
-        Thread.sleep(forTimeInterval: 3) // the picker is another process and fills in after its bar
+        // Right after an install the system picker has not indexed the folder and opens at the root, so a second
+        // presentation is allowed; it must be in Downloads. Inside a folder an iPhone has no Cancel: swipe it down.
+        let inDownloads = app.buttons["Downloads, Actions Menu"]
+        for attempt in 1...2 where !inDownloads.exists {
+            if attempt == 2 {
+                let cancel = app.buttons["Cancel"].firstMatch
+                if cancel.exists { cancel.tap() } else { swipeSheetDown(app) }
+            }
+            menu("report", "Show in Files", app)
+            _ = inDownloads.waitForExistence(timeout: 15)
+        }
+        XCTAssertTrue(inDownloads.exists, "The Files picker is not at Downloads.")
         snap(app, "DL4-frame-11-files-\(tag)")
-        cancel.tap()
-        XCTAssertTrue(app.buttons["downloadsDone"].waitForExistence(timeout: 10), "Cancel did not return to Downloads.")
+    }
+
+    private func swipeSheetDown(_ app: XCUIApplication) {
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
     }
 
     func testToastsAndRowMenu() throws { try toastsAndRowMenu(dark: false) }
