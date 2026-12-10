@@ -1452,7 +1452,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
                 try? await Task.sleep(for: .milliseconds(600))
                 guard let self, self.contentTerminations.count == generation,
                       self.allocatedWebView === page else { return }
-                self.activeNavigation = page.load(URLRequest(url: url))
+                self.activeNavigation = page.url == url ? page.reload() : page.load(URLRequest(url: url))
                 self.activeNavigationStarted = false
             }
         } else {

@@ -1809,12 +1809,10 @@ final class BrowserTabsTests: XCTestCase {
         }
     }
 
-    /// Kills the page's real web content process (test-only SPI).
-    private func killWebProcess(of tab: BrowserTab) throws {
-        let webView = try XCTUnwrap(tab.browser.existingWebView)
-        let kill = NSSelectorFromString("_killWebContentProcess")
-        XCTAssertTrue(webView.responds(to: kill))
-        webView.perform(kill)
+    /// Tells the tab its web content process ended. (Killing the real one with
+    /// `_killWebContentProcess` does not reliably call the delegate on a simulator.)
+    private func endWebProcess(of tab: BrowserTab) throws {
+        tab.browser.webViewWebContentProcessDidTerminate(try XCTUnwrap(tab.browser.existingWebView))
     }
 
     func testClosingTheCurrentTabLoadsTheUnloadedTabItLandsOn() async throws {
@@ -1856,7 +1854,7 @@ final class BrowserTabsTests: XCTestCase {
         try await waitForTall(3, in: front)
         server.resetRequestLog()
 
-        try killWebProcess(of: hidden)
+        try endWebProcess(of: hidden)
         try await waitUntil(description: "killed hidden tab unloaded") { !hidden.isWebViewLoaded }
         try await Task.sleep(for: .seconds(1))
         XCTAssertNil(hidden.browser.existingWebView, "A hidden tab must not come back by itself")
@@ -1888,13 +1886,13 @@ final class BrowserTabsTests: XCTestCase {
         try await loadTall(1, in: front, scrolledTo: 2000)
         server.resetRequestLog()
 
-        try killWebProcess(of: front)
+        try endWebProcess(of: front)
 
         try await waitUntil(description: "the front page reloaded") { self.server.requestedPaths == ["/tall/1"] }
         try await waitForTall(1, in: front, scrolledTo: 2000)
 
         // A second death shows the banner; its Reload keeps the place too.
-        try killWebProcess(of: front)
+        try endWebProcess(of: front)
         try await waitUntil(description: "crash banner") { front.browser.showsCrashNotice }
         front.browser.retryAfterCrash()
         try await waitForTall(1, in: front, scrolledTo: 2000)
@@ -1924,8 +1922,11 @@ final class BrowserTabsTests: XCTestCase {
         _ = try await tab.browser.webView.evaluateJavaScript("window.scrollTo(0, 700);")
         try await waitUntil(description: "scrolled") { abs(tab.browser.scrollPosition.y - 700) < 3 }
 
+        // As a memory warning does it: in the background, then shown again.
+        let front = try XCTUnwrap(app.tabs.openTab(url: server.url("/tab-b")))
+        try await waitUntil(description: "other tab loaded") { front.browser.pageTitle == "Beta Page" && !front.browser.isLoading }
         tab.unloadWebView()
-        tab.loadIfNeeded()
+        XCTAssertTrue(app.tabs.switchToTab(id: tab.id))
 
         try await waitForTall(2, in: tab, scrolledTo: 700)
         XCTAssertTrue(tab.browser.canGoBack)
