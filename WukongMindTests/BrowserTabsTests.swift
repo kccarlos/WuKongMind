@@ -1922,6 +1922,13 @@ extension BrowserTabsTests {
             tab.browser.pageTitle == "Beta Page" && shownDialog == nil
         }
 
+        try await ask(tab.browser.webView, "confirm('process died')")
+        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        tab.browser.webViewWebContentProcessDidTerminate(tab.browser.webView)
+        try await waitUntil(timeout: 10, description: "dialog gone and the page reloaded") {
+            shownDialog == nil && !tab.browser.isLoading && tab.browser.pageTitle == "Beta Page"
+        }
+
         try await ask(tab.browser.webView, "confirm('unloading')")
         try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
         tab.browser.unloadWebView()
@@ -1944,12 +1951,15 @@ extension BrowserTabsTests {
         var result = try await answer(webView)
         XCTAssertEqual(result, "false")
 
+        // The page can't lift the block by changing its address without a new document.
+        _ = try await webView.evaluateJavaScript("location.hash = 'again'; history.pushState({}, '', '/elsewhere'); 1")
         try await ask(webView, "confirm('4')")
         result = try await answer(webView)
         XCTAssertEqual(result, "false")
         XCTAssertNil(shownDialog)
 
-        tab.browser.load(server.url("/tab-b"))
+        // Another page, here one the page itself goes to, may ask again.
+        _ = try await webView.evaluateJavaScript("location.assign('/tab-b'); 1")
         try await waitUntil(description: "next page") {
             tab.browser.pageTitle == "Beta Page" && !tab.browser.isLoading
         }
@@ -1961,8 +1971,32 @@ extension BrowserTabsTests {
         XCTAssertEqual(result, "true")
     }
 
+    func testDuringAYourStepThePersonIsAskedNotCancelled() async throws {
+        let tab = try await loadForDialogs()
+        let client = TabBoundAgentClient(step2DestinationURL: server.url("/tab-b").absoluteString)
+        tab.agentSession.configureDebugModelClient(client)
+        tab.agentSession.send("Do it")
+        await client.step1Started.wait()
+        let webView = tab.browser.webView
+        try await ask(webView, "confirm('driven')")
+        var result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+        XCTAssertNil(shownDialog)
+
+        // The run hands a step over: now the person is the one acting in the page.
+        let step = Task { try await tab.confirmations.askToContinue(tool: "run_js", kind: .handover) }
+        try await waitUntil(description: "the run handed the step over") { !tab.confirmations.pending.isEmpty }
+        try await ask(webView, "confirm('Really?')")
+        try await tap("OK", in: try await waitForDialog())
+        result = try await answer(webView)
+        XCTAssertEqual(result, "true")
+
+        tab.agentSession.stop()
+        tab.confirmations.cancelAll()
+        _ = try? await step.value
+    }
+
     func testAgentDrivenTabAnswersCancelAndTellsTheModel() async throws {
-        app.settings.agentConfirmBeforeWrites = false
         let tab = try await loadForDialogs()
         func call(_ id: String, _ name: String, _ arguments: [String: JSONValue]) -> Result<AgentModelTurnResponse, Error> {
             .success(AgentModelTurnResponse(

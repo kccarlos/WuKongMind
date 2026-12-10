@@ -35,7 +35,7 @@ final class PageDialogReply {
 
 /// The dialogs of the page on screen, for one browser.
 struct PageDialogState {
-    /// The page that has been asking; another page starts again from nothing.
+    /// The document's address when it was committed: a reload keeps the count and the block, another page starts again.
     var url: URL?
     var count = 0
     var isBlocked = false
@@ -97,8 +97,6 @@ extension ForumBrowserModel {
         case .nobody:
             return reply.send(nil)
         }
-        let page = existingWebView?.url
-        if pageDialogs.url != page { pageDialogs = PageDialogState(url: page) }
         var presenter = existingWebView?.window?.rootViewController
         while let next = presenter?.presentedViewController, !next.isBeingDismissed { presenter = next }
         guard !pageDialogs.isBlocked, pageDialogs.reply?.isWaiting != true, let presenter else { return reply.send(nil) }
@@ -106,7 +104,7 @@ extension ForumBrowserModel {
 
         // A page's text has no size limit; laying out megabytes in an alert would hang the app.
         let shown = message.count > 2_000 ? message.prefix(2_000) + "…" : message
-        let host = frame.securityOrigin.host.isEmpty ? page?.host : frame.securityOrigin.host
+        let host = frame.securityOrigin.host.isEmpty ? existingWebView?.url?.host : frame.securityOrigin.host
         let alert = UIAlertController(title: host, message: shown, preferredStyle: .alert)
         if case .prompt(let defaultText) = dialog {
             alert.addTextField { $0.text = defaultText.map { String($0.prefix(10_000)) } }

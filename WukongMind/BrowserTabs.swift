@@ -721,6 +721,8 @@ final class BrowserTabs: ObservableObject {
 
     private func tabRunStateDidChange(tabID: String, isRunning: Bool) {
         if isRunning {
+            // A dialog after the last run's last result is old news.
+            _ = tab(id: tabID)?.browser.agentBridge.takePageDialogNote()
             tab(id: tabID)?.loadIfNeeded()
             runningTabIDs.insert(tabID)
         } else {

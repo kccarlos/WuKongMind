@@ -668,7 +668,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     /// A dialog the page opened in a driven tab, for the next tool result. A few are enough to say what happened.
     func recordPageDialog(kind: String, message: String) {
         guard pageDialogNotes.count < 3 else { return }
-        pageDialogNotes.append("The page opened a \(kind) dialog, answered Cancel: \(message.prefix(500))")
+        pageDialogNotes.append("The page called \(kind)(), answered Cancel: \(message.prefix(500))")
     }
 
     func takePageDialogNote() -> String? {

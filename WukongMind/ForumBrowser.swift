@@ -1805,6 +1805,8 @@ extension ForumBrowserModel: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        cancelPageDialog()
+        if webView.url != pageDialogs.url { pageDialogs = PageDialogState(url: webView.url) }
         guard isCurrentNavigation(navigation) else {
             updateNavigationState()
             return
@@ -1812,8 +1814,6 @@ extension ForumBrowserModel: WKNavigationDelegate {
         loadStartedFromForumsHome = false
         suppressLoadError = false
         appOpenPrompt = nil
-        cancelPageDialog()
-        if webView.url != pageDialogs.url { pageDialogs = PageDialogState() }
         if isPageFormInputFocused {
             isPageFormInputFocused = false
             syncPageKeyboardFreeze()
