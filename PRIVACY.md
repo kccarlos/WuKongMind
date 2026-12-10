@@ -17,7 +17,7 @@
 
 ## Storage and retention
 
-- **Local app data:** Conversations, summaries, per-site userscripts (`ScriptStore`), watched discussions, digests, cached podcast audio, and settings are stored locally on your device until you clear them or uninstall the app.
+- **Local app data:** Conversations, summaries, per-site userscripts (`ScriptStore`), watched discussions, saved bookmarks, digests, cached podcast audio, and settings are stored locally on your device until you clear them or uninstall the app.
 - **API keys:** Provider API keys live in the iOS Keychain (and optionally sync across your own devices via end-to-end encrypted iCloud Keychain), never in plaintext app state files.
 - **Third-party AI providers:** Data sent to a hosted AI provider is retained and handled according to that provider's own terms and privacy policy.
 

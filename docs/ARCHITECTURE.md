@@ -896,6 +896,10 @@ reset, has no Settings row: only the DEBUG `clear-all` action and tests call it.
 - `KeychainSyncProbe.swift` is a DEBUG check that synchronizable Keychain
   items work with a build's signing.
 
+Bookmarks: `BookmarkStore` (an actor) keeps saved pages in `bookmarks.json`, read on first use and never at launch. The
+address bar asks it through `BookmarkSuggesting` in the same cancel-and-replace lookup as history
+(`AddressEditState`); a saved page's row that still matches the new text stays on screen, so a key does not rebuild it; `AddressSuggestionsBuilder.merging` puts at most 2 bookmarks, then 3 history rows, after the sites.
+
 ### History
 
 Design: [design-history-page.md](wukongmind/design-history-page.md) (the

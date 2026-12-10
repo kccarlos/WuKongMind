@@ -223,6 +223,7 @@ LOGIN (4.8)
 The app has no login. Websites show their own sign-in pages in the browser; any "Continue with Google" button belongs to the website. Account deletion does not apply.
 
 DATA
+Bookmarks the user saves (title and address of a page) stay on the device in one file; they are not sent anywhere, not in analytics and not given to the AI service.
 Page content and questions go directly from the device to the AI service the user chose, after the user agrees, per service. Voice mode sends microphone audio to Google Gemini while it is on, after a separate consent. Optional iCloud sync uses the user's private CloudKit database. We receive no data.
 
 BACKGROUND MODES

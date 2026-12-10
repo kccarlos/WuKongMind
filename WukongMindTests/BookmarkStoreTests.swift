@@ -198,6 +198,18 @@ final class BookmarkStoreTests: XCTestCase {
         XCTAssertEqual(blank, [])
     }
 
+    func testALookupAfterAnAddOrARemoveSeesTheNewList() async {
+        let store = BookmarkStore(url: fileURL)
+        _ = await store.add(url: page("https://swift.org/"), title: "Swift", at: at(1))
+        await store.warmUp()
+        _ = await store.add(url: page("https://swiftui.example/"), title: "Views", at: at(2))
+        let added = await store.matches(prefix: "swi", limit: 10)
+        XCTAssertEqual(added.map(\.title), ["Views", "Swift"])
+        _ = await store.remove(url: added[0].url)
+        let removed = await store.matches(prefix: "swi", limit: 10)
+        XCTAssertEqual(removed.map(\.title), ["Swift"])
+    }
+
     func testConcurrentAddsKeepBoth() async {
         let store = BookmarkStore(url: fileURL)
         await withTaskGroup(of: BookmarkAddResult.self) { group in
