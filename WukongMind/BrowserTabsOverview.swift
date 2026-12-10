@@ -930,6 +930,7 @@ private struct TabOverviewCard: View {
         .opacity(draggingTabID == tab.id ? 0.55 : swipeOpacity)
         // The grid keeps a card's state by tab id, so a tab that Undo brings back starts in place.
         .onAppear {
+            guard swipedTo != nil else { return }
             swipeOffsetX = 0
             swipedTo = nil
         }

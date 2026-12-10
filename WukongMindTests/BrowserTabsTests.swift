@@ -1645,6 +1645,8 @@ final class BrowserTabsTests: XCTestCase {
         let touch = try XCTUnwrap(Self.cardTouchView(card.id, in: host.view), file: file, line: line)
         let pan = try XCTUnwrap(touch.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer }.first)
         let handler = try XCTUnwrap(pan.delegate as? NSObject)
+        // The pan reports screen directions, even in a right-to-left layout.
+        XCTAssertGreaterThan(touch.convert(CGPoint(x: 1, y: 0), to: nil).x, touch.convert(CGPoint.zero, to: nil).x, file: file, line: line)
         let finger = FakePan(view: touch)
         func send(_ state: UIGestureRecognizer.State, dx: CGFloat) {
             finger.fakeState = state
@@ -1687,6 +1689,8 @@ final class BrowserTabsTests: XCTestCase {
         let restored = try XCTUnwrap(app.undoCloseTab(), file: file, line: line)
         try await Task.sleep(for: .milliseconds(800))
         // A tab restored as current reloads and takes a new snapshot; paint it red again to find the card.
+        try await waitUntil(description: "restored tab loaded") { !restored.browser.isLoading }
+        try await Task.sleep(for: .milliseconds(300))
         restored.snapshot = makeSolidImage(color: .red)
         try await Task.sleep(for: .milliseconds(200))
         let undone = redOnScreen("undone")
