@@ -1787,4 +1787,142 @@ final class BrowserTabsTests: XCTestCase {
         app.clearSavedData(forSiteURL: runSite)
         XCTAssertTrue(app.recentlyClosed.isEmpty)
     }
+
+    // MARK: - PZ1: unloaded and killed tabs
+
+    /// Loads a tall page in `tab` and scrolls it to `y` (0: the top).
+    private func loadTall(_ n: Int, in tab: BrowserTab, scrolledTo y: Int = 0) async throws {
+        tab.browser.load(server.url("/tall/\(n)"))
+        try await waitForTall(n, in: tab)
+        guard y > 0 else { return }
+        _ = try await tab.browser.webView.evaluateJavaScript("window.scrollTo(0, \(y));")
+        try await waitUntil(description: "scrolled to \(y)") { abs(tab.browser.scrollPosition.y - CGFloat(y)) < 3 }
+    }
+
+    private func waitForTall(_ n: Int, in tab: BrowserTab, scrolledTo y: Int? = nil) async throws {
+        try await waitUntil(description: "/tall/\(n) shown\(y.map { " at \($0)" } ?? "")") {
+            guard let webView = tab.browser.existingWebView, webView.url == self.server.url("/tall/\(n)"),
+                  !webView.isLoading, !tab.browser.isLoading else { return false }
+            let state = try? await webView.evaluateJavaScript("document.title + '|' + Math.round(window.scrollY)")
+            guard let parts = (state as? String)?.split(separator: "|"), parts.first == "Tall Tab \(n)" else { return false }
+            return y.map { abs((Int(parts[1]) ?? -100) - $0) < 5 } ?? true
+        }
+    }
+
+    /// Kills the page's real web content process (test-only SPI).
+    private func killWebProcess(of tab: BrowserTab) throws {
+        let webView = try XCTUnwrap(tab.browser.existingWebView)
+        let kill = NSSelectorFromString("_killWebContentProcess")
+        XCTAssertTrue(webView.responds(to: kill))
+        webView.perform(kill)
+    }
+
+    func testClosingTheCurrentTabLoadsTheUnloadedTabItLandsOn() async throws {
+        let first = app.tabs.currentTab
+        try await loadTall(1, in: first)
+        let second = try XCTUnwrap(app.tabs.openTab(url: server.url("/tall/2")))
+        try await waitForTall(2, in: second)
+        first.unloadWebView()
+
+        XCTAssertTrue(app.tabs.closeTab(id: second.id))
+
+        try await waitForTall(1, in: first)
+        XCTAssertEqual(first.url, server.url("/tall/1"))
+    }
+
+    func testClosingOrMovingTheCurrentTabLeavesOtherUnloadedTabsAlone() async throws {
+        let first = app.tabs.currentTab
+        try await loadTall(1, in: first)
+        let second = try XCTUnwrap(app.tabs.openTab(url: server.url("/tall/2")))
+        let third = try XCTUnwrap(app.tabs.openTab(url: server.url("/tall/3")))
+        try await waitForTall(3, in: third)
+
+        first.unloadWebView()
+        XCTAssertTrue(app.tabs.moveTab(id: third.id, to: 0))
+        XCTAssertNil(first.browser.existingWebView, "Moving the current tab built another tab's web view")
+
+        XCTAssertTrue(app.tabs.moveTab(id: third.id, to: 2))
+        XCTAssertTrue(app.tabs.closeTab(id: third.id))
+        XCTAssertEqual(app.tabs.currentTabID, second.id)
+        try await waitForTall(2, in: second)
+        XCTAssertNil(first.browser.existingWebView, "Closing the current tab built another tab's web view")
+    }
+
+    func testKilledHiddenPageStaysUnloadedUntilShownAndKeepsItsPlace() async throws {
+        let hidden = app.tabs.currentTab
+        try await loadTall(1, in: hidden)
+        try await loadTall(2, in: hidden, scrolledTo: 900)
+        let front = try XCTUnwrap(app.tabs.openTab(url: server.url("/tall/3")))
+        try await waitForTall(3, in: front)
+        server.resetRequestLog()
+
+        try killWebProcess(of: hidden)
+        try await waitUntil(description: "killed hidden tab unloaded") { !hidden.isWebViewLoaded }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(hidden.browser.existingWebView, "A hidden tab must not come back by itself")
+        XCTAssertEqual(server.requestedPaths, [])
+        XCTAssertEqual(hidden.browser.scrollPosition.y, 900, accuracy: 3)
+
+        XCTAssertTrue(app.tabs.switchToTab(id: hidden.id))
+        try await waitForTall(2, in: hidden, scrolledTo: 900)
+        XCTAssertTrue(hidden.browser.canGoBack)
+    }
+
+    func testTerminationQueuedBeforeAnUnloadDoesNotRebuildThePage() async throws {
+        let hidden = app.tabs.currentTab
+        try await loadTall(1, in: hidden)
+        let front = try XCTUnwrap(app.tabs.openTab(url: server.url("/tall/2")))
+        try await waitForTall(2, in: front)
+        let webView = try XCTUnwrap(hidden.browser.existingWebView)
+
+        hidden.browser.webViewWebContentProcessDidTerminate(webView)
+        hidden.unloadWebView()
+
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(hidden.browser.existingWebView)
+        XCTAssertFalse(hidden.isWebViewLoaded)
+    }
+
+    func testKilledFrontPageReturnsToItsScrollPosition() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front, scrolledTo: 2000)
+        server.resetRequestLog()
+
+        try killWebProcess(of: front)
+
+        try await waitUntil(description: "the front page reloaded") { self.server.requestedPaths == ["/tall/1"] }
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+    }
+
+    func testUnloadedTabKeepsBackForwardAndScroll() async throws {
+        let tab = app.tabs.currentTab
+        try await loadTall(1, in: tab)
+        try await loadTall(2, in: tab)
+        try await loadTall(3, in: tab)
+        tab.browser.goBack()
+        try await waitForTall(2, in: tab)
+        _ = try await tab.browser.webView.evaluateJavaScript("window.scrollTo(0, 700);")
+        try await waitUntil(description: "scrolled") { abs(tab.browser.scrollPosition.y - 700) < 3 }
+
+        tab.unloadWebView()
+        tab.loadIfNeeded()
+
+        try await waitForTall(2, in: tab, scrolledTo: 700)
+        XCTAssertTrue(tab.browser.canGoBack)
+        XCTAssertTrue(tab.browser.canGoForward)
+        tab.browser.goBack()
+        try await waitForTall(1, in: tab)
+    }
+
+    func testAnAddressLoadedInAnUnloadedTabIsNotReplacedByItsOldPage() async throws {
+        let tab = app.tabs.currentTab
+        try await loadTall(1, in: tab)
+        tab.unloadWebView()
+
+        tab.browser.load(server.url("/tall/2"))
+        try await waitForTall(2, in: tab)
+        tab.loadIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        try await waitForTall(2, in: tab)
+    }
 }
