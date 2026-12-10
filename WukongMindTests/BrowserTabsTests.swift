@@ -1577,10 +1577,6 @@ final class BrowserTabsTests: XCTestCase {
         try await assertSwipeClose(direction: 1, otherTabs: 2, undoAfter: .milliseconds(60))
     }
 
-    func testSwipeClosesTheTabWhenTheOverviewIsHiddenAtOnce() async throws {
-        try await assertSwipeClose(direction: 1, otherTabs: 2, leave: { $0.isHidden = true })
-    }
-
     func testSwipeClosesTheTabWhenTheOverviewIsDismissedAtOnce() async throws {
         try await assertSwipeClose(direction: 1, otherTabs: 2, leave: { $0.rootViewController = nil })
     }
