@@ -72,6 +72,8 @@ One sheet, opened from Settings. Top to bottom:
 | Cookies and site data | every type except cache: cookies, local, session, IndexedDB, WebSQL, service workers, offline cache | history; AI items |
 | Cache | disk and memory cache | cookies (so no sign-out); history |
 
+**Gap (WD3 review):** All time with AI conversations and zero AI items shows "Nothing to delete in that range." and so does not reach `podcast.deleteAll()`; saved podcasts then stay. Recommended: accept it (the notice is true of what the sheet counts); decide when WD4 removes the old row, which is the only other way to delete podcasts.
+
 **Clearing history never signs the person out unless "Cookies and site data" is checked** (rule, and a test, WD3). The two stores are different calls on different objects, so no box implies another.
 
 For site data a time range uses `removeData(ofTypes:modifiedSince:)`, where WebKit decides what "modified" means per type. All time uses `Date.distantPast`. WD1 checks on device what **Last hour** really removes (a sign-in cookie created yesterday should survive it) and, if WebKit cannot honour a short range for a type, the sheet's footnote says "Site data is cleared for all time" for that choice instead of promising a range it cannot keep.

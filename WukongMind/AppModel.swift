@@ -2944,10 +2944,10 @@ final class AppModel: ObservableObject {
 
     /// What Clear or the retention pass would delete in `from <= at < to`, counted on a current index: the recorder
     /// and the index queue are flushed first. Nil when the count failed.
-    func historyClearPlan(from: Date, to: Date) async -> HistoryClearPlan? {
+    func historyClearPlan(from: Date, to: Date, kinds: HistoryClearPlan.Kinds = .all) async -> HistoryClearPlan? {
         await historyRecorder?.flush()
         await catchUpHistoryIndex()
-        return await HistoryClearPlan.make(from: from, to: to, protected: protectedItemKeys(), store: historyStore())
+        return await HistoryClearPlan.make(from: from, to: to, protected: protectedItemKeys(), kinds: kinds, store: historyStore())
     }
 
     /// Deletes what `plan` counted: the live records in memory (one `save()`), then the visits, item rows and archive
