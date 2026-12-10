@@ -870,6 +870,7 @@ struct PhoneMorphingBar: View {
     }
 
     var body: some View {
+        let _ = PerfProbe.hit("PhoneMorphingBar.body")
         let _ = addressEditRevision
         let isEditing = showsInlineAddressEdit && browser.isEditingAddress
         let effectiveP: CGFloat = if browser.showsForumsHome {
@@ -937,6 +938,28 @@ struct PhoneMorphingBar: View {
         let extraHit = isCollapsedHalf ? max(0, BrowserBarMorphMetrics.minHitTargetHeight - barHeight) : 0
         let capsuleAlignment: Alignment = position == .bottom ? .bottom : .top
 
+        // One label for the whole morph: it is never swapped, so a spring across `p = 0.5` carries it along too.
+        let textFont = snapsGeometry ? (isCollapsedHalf ? collapsedFont : expandedFont) : fontSize
+        let iconWidth: CGFloat = isAgentWorking ? 16 : 13
+        let sealWidth = isAgentWorking && scriptBadge.isVisible
+            ? BrowserBarMorphMetrics.sealWidth(scriptCount: scriptBadge.count)
+            : 0
+        // The caption size is 1 pt under footnote at every Dynamic Type size up to the chip's XXXL cap.
+        let chipWidth = answerPost.map {
+            BrowserBarMorphMetrics.answerChipWidth(postNumber: $0, fontSize: collapsedFont - 1)
+        } ?? 0
+        let address = BrowserBarMorphMetrics.addressText(
+            progress: p,
+            expandedWidth: expandedW,
+            collapsedWidth: collapsedW,
+            expandedTextWidth: domainWidth * expandedFont / collapsedFont,
+            isSplit: isSplit,
+            showsSplitVoice: app.showsVoiceButton,
+            answerChipWidth: chipWidth,
+            leadingIconWidth: iconWidth,
+            sealWidth: sealWidth
+        )
+
         // Keep `expandedMorphItems` permanently mounted inside a single `ZStack` over one
         // continuous glass capsule so UIKit-backed controls (`Menu`, `PhoneAddressTitleButton`)
         // never tear down and recreate mid-spring across `p = 0.5`.
@@ -956,6 +979,7 @@ struct PhoneMorphingBar: View {
                         p: snapsGeometry ? 0 : p,
                         barHeight: barHeight,
                         collapsedW: collapsedW,
+                        chipWidth: chipWidth,
                         fontSize: snapsGeometry ? expandedFont : fontSize,
                         isExpandedHalf: !isCollapsedHalf,
                         sideButtonsHitTarget: !isCollapsedHalf && (snapsGeometry || p < 0.35)
@@ -975,7 +999,7 @@ struct PhoneMorphingBar: View {
                         DCHaptics.tap()
                         browser.expandChrome(deferIfTracking: false)
                     } label: {
-                        collapsedPillInner(fontSize: snapsGeometry ? collapsedFont : fontSize)
+                        collapsedLoadingLine
                             .padding(.horizontal, outerHPad)
                             .frame(width: barWidth, height: barHeight)
                             .padding(position == .bottom ? .top : .bottom, extraHit)
@@ -987,6 +1011,20 @@ struct PhoneMorphingBar: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("browserChromeStrip")
                 }
+
+                addressLabel(
+                    fontSize: textFont,
+                    isCollapsed: isCollapsedHalf,
+                    iconWidth: iconWidth,
+                    sealWidth: sealWidth
+                )
+                .frame(width: address.maxWidth)
+                .offset(x: address.centerX)
+                .frame(width: barWidth, height: barHeight)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                // Reduce Motion cross-fades the two end states instead of sliding between them.
+                .id(snapsGeometry && isCollapsedHalf)
             }
         }
         .background(alignment: capsuleAlignment) {
@@ -1082,6 +1120,7 @@ struct PhoneMorphingBar: View {
         p: CGFloat,
         barHeight: CGFloat,
         collapsedW: CGFloat,
+        chipWidth: CGFloat,
         fontSize: CGFloat,
         isExpandedHalf: Bool,
         sideButtonsHitTarget: Bool
@@ -1147,6 +1186,7 @@ struct PhoneMorphingBar: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .opacity(btnOpacity)
                 .scaleEffect(btnScale)
+                .frame(width: chipWidth)
             }
 
             if isExpandedHalf {
@@ -1167,7 +1207,7 @@ struct PhoneMorphingBar: View {
         }
         .overlay(alignment: .bottom) {
             if isExpandedHalf {
-                LoadingLine(progress: browser.estimatedProgress, isLoading: browser.isLoading)
+                LoadingLine(model: browser.loadProgressModel, isLoading: browser.isLoading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, max(0, (rowHeight - visualFieldHeight) / 2) + 2)
             }
@@ -1212,34 +1252,42 @@ struct PhoneMorphingBar: View {
         }
     }
 
-    @ViewBuilder
-    private func collapsedPillInner(fontSize: CGFloat) -> some View {
-        HStack(spacing: 6) {
-            if isAgentWorking {
-                DCAgentRing(state: .working, size: 16, lineWidth: 2.5)
-            } else {
-                Image(systemName: isSecurePage ? "lock.fill" : "globe")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DCTheme.inkMuted)
-                    .accessibilityHidden(true)
+    /// The address text, with the lock, globe or Agent ring and the scripts seal hanging off it in the pill.
+    private func addressLabel(fontSize: CGFloat, isCollapsed: Bool, iconWidth: CGFloat, sealWidth: CGFloat) -> some View {
+        Text(verbatim: domainText)
+            .font(.system(size: fontSize, weight: .semibold))
+            .foregroundStyle(DCTheme.ink)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .overlay(alignment: .leading) {
+                if isCollapsed {
+                    Group {
+                        if isAgentWorking {
+                            DCAgentRing(state: .working, size: 16, lineWidth: 2.5)
+                        } else {
+                            Image(systemName: isSecurePage ? "lock.fill" : "globe")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DCTheme.inkMuted)
+                        }
+                    }
+                    .frame(width: iconWidth)
+                    .offset(x: -(iconWidth + 6))
+                }
             }
-            Text(verbatim: domainText)
-                .font(.system(size: fontSize, weight: .semibold))
-                .foregroundStyle(DCTheme.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .accessibilityHidden(true)
-            if isAgentWorking, scriptBadge.isVisible {
-                CollapsedScriptsSeal(summary: scriptBadge)
+            .overlay(alignment: .trailing) {
+                if isCollapsed, sealWidth > 0 {
+                    CollapsedScriptsSeal(summary: scriptBadge)
+                        .frame(width: sealWidth)
+                        .offset(x: sealWidth + 6)
+                }
             }
-        }
-        .padding(.horizontal, 9)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .overlay(alignment: .bottom) {
-            LoadingLine(progress: browser.estimatedProgress, isLoading: browser.isLoading)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 1)
-        }
+    }
+
+    private var collapsedLoadingLine: some View {
+        LoadingLine(model: browser.loadProgressModel, isLoading: browser.isLoading)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
     private var collapsedAccessibilityLabel: Text {
@@ -1684,7 +1732,8 @@ private struct CollapsedScriptsSeal: View {
     }
 }
 
-/// Domain button inside the expanded address field: single-line middle-truncated domain text,
+/// Address button inside the expanded address field. It draws only Home's placeholder (the page's domain is
+/// `PhoneMorphingBar.addressLabel`, above it):
 /// tap (or VoiceOver activate) to edit the full address, and Large Content Viewer at
 /// accessibility Dynamic Type sizes.
 private struct PhoneAddressTitleButton: View {
@@ -1719,12 +1768,6 @@ private struct PhoneAddressTitleButton: View {
                         .font(.system(size: fontSize, weight: .regular))
                         .foregroundStyle(DCTheme.inkFaint)
                         .lineLimit(1)
-                } else {
-                    Text(verbatim: domainText)
-                        .font(.system(size: fontSize, weight: .semibold))
-                        .foregroundStyle(DCTheme.ink)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
             }
