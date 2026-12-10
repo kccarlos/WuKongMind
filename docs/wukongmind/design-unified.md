@@ -374,7 +374,8 @@ SettingsRootView (Form .grouped)
 | **Scripts & tools** (`.scripts`) | M2's `ScriptManagerView`, unchanged. Learn on ask adds a "Tools" section |
 | **Sites** (a new page) | Section "Saved": Pinned sites › (any address can be pinned to Home; a pinned site with no built-in reader is a `.web` favourite and nothing more; no Suggested forums list), Following › (the existing Watched topics page). Section "Reading pace": the rate-limit switch (cleanup task 1) and the existing pace picker. Section "Ads & trackers": `ContentBlockingSettingsSections` (moved from Browser). There are no separate Research or Summaries & chat pages |
 | **Browser** (`.browser`) | **Search engine** (new, owner point 7): a `Picker` with Google, DuckDuckGo, Bing and Ecosia, default Google. It is used by the address field on Home, in the bar and in onboarding step 2, wherever text isn't an address. Today's search runs only inside the current forum (`searchPageURL`). Then Browser bar position and Open at launch |
-| **Voice**, **iCloud Sync**, **Data & privacy** | Unchanged pages (the Daily digest & podcast page was removed on 2026-11-19, WUKO-182) |
+| **Voice**, **iCloud Sync** | Unchanged pages (the Daily digest & podcast page was removed on 2026-11-19, WUKO-182) |
+| **Data & privacy** | Section "Browsing data": **Website data** › and **Clear browsing data…**, above "Saved data by site". "Clear All Saved Data…" is gone; "Reset Settings to Defaults…" stays ([design-website-data.md](design-website-data.md)) |
 | **Help & about** (`.help`) | The existing page, which already links Licences (`.acknowledgements`), plus a row to Share from Safari or Chrome (`.sharing`, today on the root) |
 
 ### 5. Onboarding (`OnboardingFlow`, three steps)

@@ -854,6 +854,26 @@ available:
 `WukongMindApp.swift`'s app delegate registers for remote notifications in
 CloudKit builds. Details: [SYNC.md](SYNC.md).
 
+### Website data and Clear browsing data
+
+Settings › Data & privacy › **Browsing data** (design:
+[design-website-data.md](wukongmind/design-website-data.md)).
+
+- `WebsiteDataClient.swift`: what sites stored in the shared
+  `WKWebsiteDataStore`, as sites with cookies, site storage and cache; remove
+  by site or by kind since a date. WebKit owns the data and the app keeps no
+  copy.
+- `WebsiteDataPage.swift`: **Website data**, the per-site list. It reads the
+  store only when it opens.
+- `ClearBrowsingDataSheet.swift` and `ClearBrowsingDataPlan.swift`: **Clear
+  browsing data…**, a time range and boxes for history, AI conversations,
+  cookies and site data, and cache. History and AI items go through
+  `HistoryClearPlan`, so Kept items, followed topics and running work stay, and
+  clearing history never signs the person out.
+
+Nothing here runs at launch. `AppModel.clearAllSavedData()`, the older full
+reset, has no Settings row: only the DEBUG `clear-all` action and tests call it.
+
 ### Persistence and Keychain
 
 `Persistence.swift`:
@@ -861,8 +881,12 @@ CloudKit builds. Details: [SYNC.md](SYNC.md).
 - `PersistentStore` saves one `AppSnapshot` as `state.json` in Application
   Support (saves are coalesced; the snapshot is encoded and written on a
   background queue, newest wins, and flushed when the app leaves the
-  foreground or a background task ends). If a snapshot can't be decoded, it is copied
-  aside as `state.unreadable-<timestamp>.json` before the app starts empty.
+  foreground or a background task ends). Only a missing file is a plain empty start.
+  A file whose read fails starts the app empty, says so, and is never written (the
+  history index is left alone too); each activation reads it again, and once that
+  works a new `AppModel` replaces the one in memory. A snapshot that can't be
+  decoded is copied aside as `state.unreadable-<timestamp>.json` before the app
+  starts empty, and the alert names the copy (no copy: nothing is saved over it).
 - `KeychainProviderKeyStore` keeps API keys out of the snapshot, as generic
   password items (synchronizable while **Sync API keys** is on).
 - `KeychainSyncProbe.swift` is a DEBUG check that synchronizable Keychain

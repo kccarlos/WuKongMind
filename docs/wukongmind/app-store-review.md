@@ -129,7 +129,7 @@ Guidelines that cannot apply are grouped in one row per section. "Note" means te
 | 5.1.1(i) | Privacy policy, in the app and in App Store Connect | Yes | No link in the app; `PRIVACY.md` is written for a non-store app; the website was deleted in `83b4e45` | blocker | Tasks 2, 3 and 8. |
 | 5.1.1(ii) | Consent and purpose strings | Yes | Strings exist but still say "forum page" (`Info.plist`, camera, microphone, photos) | question | Task 7: say "web page". |
 | 5.1.1(iii), (iv) | Data minimisation, access | Yes | Photos is add-only; camera and microphone only when a page or the user asks | fine | |
-| 5.1.1(v) | Accounts and deletion | No | No accounts. Sites' own logins live in WebKit | fine | Say "no account, nothing to delete" in the note. Settings › Data & privacy can clear saved site data (`WukongMind/SettingsDataHelpPages.swift:65`). |
+| 5.1.1(v) | Accounts and deletion | No | No accounts. Sites' own logins live in WebKit | fine | Say "no account, nothing to delete" in the note. Settings › Data & privacy can clear saved site data (`WukongMind/SettingsDataHelpPages.swift`). |
 | 5.1.1(vi) | Discovering passwords or private data | Yes | Password fields masked; cookies readable by the Agent after a confirmation | question | Task 4. |
 | 5.1.2(i) | Explicit permission before sharing with third parties, "including with third-party AI" | **Yes** | Page text, forum content and voice audio go to the chosen provider (`PRIVACY.md`); no consent step. The deleted `AIDataConsent.swift` was built for this rule | blocker | Task 2. |
 | 5.1.2(i), tracking | App Tracking Transparency | No | No tracking, no SDKs (`PrivacyInfo.xcprivacy`: NSPrivacyTracking false) | fine | |

@@ -8,7 +8,6 @@ struct SettingsDataPage: View {
     @ObservedObject var app: AppModel
     @State private var clearingSiteURL: String?
     @State private var allowingConsentProvider: AIProvider?
-    @State private var confirmingClearAll = false
     @State private var clearingBrowsingData = false
     @State private var confirmingReset = false
     @State private var status: String?
@@ -99,13 +98,6 @@ struct SettingsDataPage: View {
 
             Section {
                 Button(role: .destructive) {
-                    confirmingClearAll = true
-                } label: {
-                    Text("Clear All Saved Data…")
-                }
-                .disabled(!app.hasAnySavedData)
-                .accessibilityIdentifier("clearAllData")
-                Button(role: .destructive) {
                     confirmingReset = true
                 } label: {
                     Text("Reset Settings to Defaults…")
@@ -146,20 +138,6 @@ struct SettingsDataPage: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Summaries, chats, answers, and followed discussions for this site will be deleted. This can’t be undone.")
-        }
-        .confirmationDialog(
-            "Clear all saved data?",
-            isPresented: $confirmingClearAll,
-            titleVisibility: .visible
-        ) {
-            Button("Clear all saved data", role: .destructive) {
-                withAnimation { app.clearAllSavedData() }
-                status = String(localized: "All saved data cleared.")
-                DCHaptics.success()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Every saved summary, chat, answer, and followed discussion will be deleted. Your sites and settings stay.")
         }
         .confirmationDialog(
             "Reset all settings?",

@@ -72,7 +72,7 @@ One sheet, opened from Settings. Top to bottom:
 | Cookies and site data | every type except cache: cookies, local, session, IndexedDB, WebSQL, service workers, offline cache | history; AI items |
 | Cache | disk and memory cache | cookies (so no sign-out); history |
 
-**Gap (WD3 review):** All time with AI conversations and zero AI items shows "Nothing to delete in that range." and so does not reach `podcast.deleteAll()`; saved podcasts then stay. Recommended: accept it (the notice is true of what the sheet counts); decide when WD4 removes the old row, which is the only other way to delete podcasts.
+**Gap (WD3 review):** All time with AI conversations and zero AI items shows "Nothing to delete in that range." and so does not reach `podcast.deleteAll()`; saved podcasts then stay. Recommended: accept it (the notice is true of what the sheet counts); decide when WD4 removes the old row, which is the only other way to delete podcasts. **Decided (WD4): accepted.** What is saved is only the read-aloud audio cache, and files older than 7 days are pruned.
 
 **Clearing history never signs the person out unless "Cookies and site data" is checked** (rule, and a test, WD3). The two stores are different calls on different objects, so no box implies another.
 
@@ -102,6 +102,8 @@ No new deletion logic for history or AI items: the sheet calls what History v2 b
 | Clear browsing data sheet | nothing until the tap; counts (indexed `COUNT`) run on **Clear data** | not on any launch path |
 
 Nothing is added to `state.json`, `UserDefaults` or a new file: the record list lives in view state only while the page is open.
+
+Launch gate, WD4: it only removes a row and its dialog, so it adds nothing to launch or to opening a page.
 
 ## 7. Build tasks (150 to 300 lines each)
 

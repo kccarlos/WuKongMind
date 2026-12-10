@@ -111,7 +111,7 @@ final class XComLiveUITests: DCUITestCase {
         let site = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'bbc.com'")).firstMatch
         XCTAssertTrue(site.waitForExistence(timeout: 5), "Menu on bbc.com has no bbc.com site row.")
         XCTAssertFalse(site.label.localizedCaseInsensitiveContains("signed in"), "bbc.com row showed sign-in state: \(site.label)")
-        XCTAssertFalse(app.buttons["forumMenuAccount"].exists, "Forum account row appeared on bbc.com.")
+        XCTAssertFalse(forumAccountRow(in: app).exists, "Forum account row appeared on bbc.com.")
         capture("checkC-bbc-menu")
     }
 }
