@@ -25,10 +25,17 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
 
         // The login page focuses its field by itself once it has rendered:
         // no keyboard comes up, so the bar (and its address) stays.
-        guard app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 30) else {
-            throw XCTSkip("No login form: signed in from an earlier run, or the page did not load.")
-        }
+        let formShown = app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 30)
         let loginURL = address(containing: "\(Self.forumHost)/login", in: app)
+        // A signed-in forum redirects away from /login once the address is submitted.
+        if !formShown, !field.exists, !loginURL.exists {
+            throw XCTSkip("Signed in from an earlier run: the forum left /login.")
+        }
+        if !formShown || !loginURL.exists {
+            attachTree(app, named: "Login accessibility tree")
+            XCTFail("Forum login did not load in the persistent embedded browser.")
+            return
+        }
         RunLoop.current.run(until: Date().addingTimeInterval(5))
         XCTAssertTrue(loginURL.exists, "The bar left a login page with no keyboard up.")
     }

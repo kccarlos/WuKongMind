@@ -92,7 +92,8 @@ final class ForumMenuUITests: DCUITestCase {
         capture("mn3-forum-menu")
         openSiteRow("meta.discourse.org", in: app)
         XCTAssertTrue(siteRow("menuToggleAppLinksOnSite", "Open links in apps", in: app).exists, "No app-link switch.")
-        XCTAssertTrue(siteRow("menuToggleDesktopSite", "Site", in: app).exists, "No desktop site switch.")
+        let desktopTitle = UIDevice.current.userInterfaceIdiom == .pad ? "Request Mobile Site" : "Request Desktop Site"
+        XCTAssertTrue(siteRow("menuToggleDesktopSite", desktopTitle, in: app).exists, "No desktop site switch.")
         XCTAssertTrue(siteRow("menuTextSize", "Text Size", in: app).exists, "No Text Size.")
         XCTAssertFalse(forumHomeRow(in: app).exists, "The forum home row is still in the site submenu.")
         capture("mn3-forum-site")
