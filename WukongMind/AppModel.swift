@@ -327,6 +327,8 @@ final class AppModel: ObservableObject {
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
     private var lastHistoryRetentionPass: Date?
+    /// Bumped after a Clear or retention pass, so an open History reads its list again.
+    @Published private(set) var historyClears = 0
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -442,6 +444,8 @@ final class AppModel: ObservableObject {
     private var tabClosedToastDismissTask: Task<Void, Never>?
     /// The short toast after ⋯ › Report a problem saved a report (`AppModel+Feedback.swift`).
     @Published var feedbackToast: FeedbackToastState?
+    /// Posts a VoiceOver announcement; a test replaces it to count them.
+    var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
     var feedbackToastDismissTask: Task<Void, Never>?
     /// Set to open the audit log (optionally at one task and step) from the panel.
     @Published var auditLogRequest: AuditLogRequest?
@@ -704,6 +708,9 @@ final class AppModel: ObservableObject {
         }
         tabBrowser.topicFactsLookup = { [weak appBox] topic in
             appBox?.value?.topicOverviews[topic.topicKey]?.facts
+        }
+        tabBrowser.onDownloadEvent = { [weak appBox] event in
+            appBox?.value?.showDownloadToast(event)
         }
         tabBrowser.onUserScriptNavigation = { [weak appBox] url in
             appBox?.value?.openScriptImportFromBrowser(url)
@@ -1561,13 +1568,15 @@ final class AppModel: ObservableObject {
 
     /// Shows `toast` in the one toast slot (the newest wins, so a pending Undo it replaces is lost), announces it, and
     /// ends it after 5 seconds (8 with VoiceOver).
-    private func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
+    func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
         tabClosedToastDismissTask?.cancel()
+        feedbackToastDismissTask?.cancel()
+        feedbackToast = nil
         tabClosedToast = toast
-        UIAccessibility.post(notification: .announcement, argument: toast.message)
+        announce(toast.message)
 
         let toastID = toast.id
-        let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration == .seconds(5)
+        let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration <= .seconds(5)
             ? Duration.seconds(8)
             : duration
         tabClosedToastDismissTask = Task { @MainActor [weak self] in
@@ -1669,7 +1678,7 @@ final class AppModel: ObservableObject {
         return tab
     }
 
-    private func dismissTabClosedToast() {
+    func dismissTabClosedToast() {
         tabClosedToastDismissTask?.cancel()
         tabClosedToastDismissTask = nil
         tabClosedToast = nil
@@ -2937,10 +2946,10 @@ final class AppModel: ObservableObject {
 
     /// What Clear or the retention pass would delete in `from <= at < to`, counted on a current index: the recorder
     /// and the index queue are flushed first. Nil when the count failed.
-    func historyClearPlan(from: Date, to: Date) async -> HistoryClearPlan? {
+    func historyClearPlan(from: Date, to: Date, kinds: HistoryClearPlan.Kinds = .all) async -> HistoryClearPlan? {
         await historyRecorder?.flush()
         await catchUpHistoryIndex()
-        return await HistoryClearPlan.make(from: from, to: to, protected: protectedItemKeys(), store: historyStore())
+        return await HistoryClearPlan.make(from: from, to: to, protected: protectedItemKeys(), kinds: kinds, store: historyStore())
     }
 
     /// Deletes what `plan` counted: the live records in memory (one `save()`), then the visits, item rows and archive
@@ -2975,6 +2984,7 @@ final class AppModel: ObservableObject {
         _ = await plan.deleteVisits(on: store)
         await flushHistoryIndex()
         if compacting { await store.compact() }
+        historyClears += 1
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
@@ -2988,6 +2998,25 @@ final class AppModel: ObservableObject {
         return Task(priority: .utility) { [self] in
             if let plan = await historyClearPlan(from: .distantPast, to: cutoff) { await clearHistory(plan, pruning: true) }
         }
+    }
+
+    /// Settings › Keep history: stores the choice. With `deleting` (the person confirmed the alert) it also deletes
+    /// what the limit covers: `counted` is the plan the alert showed, else (the count had failed) it is made again
+    /// here. A failed or empty count says so; the choice is stored either way.
+    func setHistoryRetention(_ retention: HistoryRetention, deleting: Bool = false, counted: HistoryClearPlan? = nil) async {
+        UserDefaults.standard.set(retention.rawValue, forKey: HistoryRetention.defaultsKey)
+        lastHistoryRetentionPass = Date()
+        guard deleting, let cutoff = retention.cutoff(now: Date()) else { return }
+        let fresh = counted == nil ? await historyClearPlan(from: .distantPast, to: cutoff) : nil
+        guard let plan = counted ?? fresh else {
+            presentError(String(localized: "History could not be read, so nothing was deleted."))
+            return
+        }
+        if plan.count == 0 {
+            presentError(String(localized: "Nothing is older than \(retention.rawValue) days, so nothing was deleted.", comment: "Keep history; the placeholder is the limit in days"))
+            return
+        }
+        await clearHistory(plan, pruning: true)
     }
 
     /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with

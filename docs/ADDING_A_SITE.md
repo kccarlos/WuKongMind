@@ -147,7 +147,7 @@ caller has it; a platform that links by number can ignore it.
 | `postLookup` | a single post's text can be fetched by number when the page lacks it | Reading a post uses only text already on the page or read. |
 | `topicFilters` | a topic can be narrowed to its top posts or one author (`url`, `isFiltered`, `overview(filter:)`) | The `top` landing opens the topic; the voice agent loses its `user` and `op` focus modes. |
 | `pageBridge` | the app can script the page (`bridgeInstaller`, JavaScript that defines `window.__wukongmindBrowse`) | No script is ever sent to the page, and scrolling to a post loads its URL. |
-| `loginURL` | the site has a sign-in page | The forum menu hides Sign in and Sign-in help. |
+| `loginURL` | the site has a sign-in page | The forum menu hides Sign in. |
 | `searchPageURL` | the site has its own search page for typed words | Words typed in the iPhone bar are treated as an address and fail as one. |
 | `session` | signed-in state and the username can be read from page facts (`session(from:)`) | The browser never shows a signed-in state for the site. |
 | `firstPartyPathPatterns` | always (an empty list is fine) | n/a (see below). |

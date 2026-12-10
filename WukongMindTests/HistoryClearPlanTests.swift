@@ -316,11 +316,41 @@ final class HistoryRetentionPassTests: XCTestCase {
         await probe.recordBatch((0..<HistoryStore.chunk * 2).map {
             HistoryEvent(url: "https://old.example.com/\($0)", title: "Old", at: old)
         })
-        let plan = HistoryClearPlan(from: .distantPast, to: Date(), visits: 0, itemKeys: [])
+        let plan = HistoryClearPlan(from: .distantPast, to: Date(), kinds: .pages, visits: 0, itemKeys: [])
         let delete = Task { await plan.deleteVisits(on: probe) }
         delete.cancel()
         let removed = await delete.value
         XCTAssertEqual(removed, HistoryStore.chunk)
+    }
+
+    /// A Keep history alert whose count had failed has no plan: Delete now counts again and really deletes.
+    func testDeleteNowAfterAFailedCountCountsAgainAndDeletes() async throws {
+        let (app, probe) = try await makeApp(days: 0)
+        await app.setHistoryRetention(.days30, deleting: true, counted: nil)
+        XCTAssertEqual(HistoryRetention.current(), .days30)
+        let visits = await probe.contents(from: .distantPast, to: .distantFuture)?.visits
+        XCTAssertEqual(visits, 1, "only the recent visit is left")
+        XCTAssertEqual(Set(app.sessions.keys), Set(["new", "kept", "w", "run"].map { TopicIdentity.key(siteURL: site, topicID: $0) }))
+        XCTAssertNil(app.presentedError)
+    }
+
+    func testAChangeNobodyConfirmedStoresTheLimitAndDeletesNothing() async throws {
+        let (app, probe) = try await makeApp(days: 0)
+        await app.setHistoryRetention(.days30)
+        XCTAssertEqual(HistoryRetention.current(), .days30)
+        let visits = await probe.contents(from: .distantPast, to: .distantFuture)?.visits
+        XCTAssertEqual(visits, 2)
+        XCTAssertEqual(app.sessions.count, 5)
+    }
+
+    func testDeleteNowWithNothingOlderSaysSoAndStoresTheLimit() async throws {
+        let (app, _) = try await makeApp(days: 0)
+        await app.setHistoryRetention(.days30, deleting: true, counted: nil)
+        XCTAssertNil(app.presentedError)
+        await app.setHistoryRetention(.days7, deleting: true, counted: nil)
+        XCTAssertEqual(HistoryRetention.current(), .days7)
+        XCTAssertNotNil(app.presentedError, "an empty count says so")
+        XCTAssertEqual(app.sessions.count, 4, "nothing else goes")
     }
 
     func testForeverDeletesNothing() async throws {

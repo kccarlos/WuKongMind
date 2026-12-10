@@ -152,6 +152,56 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertEqual(try downloadedFiles(), [])
     }
 
+    // MARK: - Toast events and progress (DL4)
+
+    func testEventsAreStartedThenFinishedForAFileAndFailedForA404() async throws {
+        var events: [DownloadEvent] = []
+        browser.onDownloadEvent = { events.append($0) }
+        browser.load(server.url("/a.zip"))
+        let done = await eventually { events.count == 2 }
+        XCTAssertTrue(done)
+        XCTAssertEqual(events.first, .started(name: "a.zip"))
+        guard case .finished(let record, let file) = events.last else { return XCTFail("\(events)") }
+        XCTAssertEqual(record.name, "a.zip")
+        XCTAssertEqual(file, browser.downloadFolder.appendingPathComponent("a.zip"))
+
+        events = []
+        browser.load(server.url("/missing.zip"))
+        let failed = await eventually { events.count == 1 }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(events, [.failed(name: "missing.zip")])
+    }
+
+    func testCancelAndBackgroundStopTellNoEvent() async throws {
+        var events: [DownloadEvent] = []
+        browser.onDownloadEvent = { events.append($0) }
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(events, [.started(name: "slow.zip")], "Only the start; Cancel has no toast")
+
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        let stopped = await eventually { await self.records().first?.state == .stopped }
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(events, [.started(name: "slow.zip"), .started(name: "slow.zip")], "Stopped has no toast either")
+    }
+
+    func testProgressReachesTheListAtMostFourTimesASecond() async throws {
+        var ticks = 0
+        browser.onDownloadProgress = { _, _, _ in ticks += 1 }
+        let started = Date()
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        try await Task.sleep(for: .seconds(3))
+        browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertGreaterThan(ticks, 0)
+        XCTAssertLessThanOrEqual(Double(ticks), 4 * elapsed + 1)
+    }
+
     // MARK: - The Agent
 
     func testAgentNavigationEndsWithTheDownloadMessage() async throws {

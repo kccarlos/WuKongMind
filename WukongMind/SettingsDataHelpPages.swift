@@ -9,6 +9,7 @@ struct SettingsDataPage: View {
     @State private var clearingSiteURL: String?
     @State private var allowingConsentProvider: AIProvider?
     @State private var confirmingClearAll = false
+    @State private var clearingBrowsingData = false
     @State private var confirmingReset = false
     @State private var status: String?
 
@@ -18,6 +19,8 @@ struct SettingsDataPage: View {
 
     var body: some View {
         Form {
+            KeepHistorySection(app: app)
+
             AIDataFlowSection(app: app, allowing: $allowingConsentProvider)
 
             Section {
@@ -52,10 +55,12 @@ struct SettingsDataPage: View {
                     Text("Website data")
                 }
                 .accessibilityIdentifier("websiteDataRow")
+                Button("Clear browsing data…") { clearingBrowsingData = true }
+                    .accessibilityIdentifier("clearBrowsingDataRow")
             } header: {
                 Text("Browsing data")
             } footer: {
-                Text("Website data is what sites stored in WukongMind on this iPhone: sign-ins, preferences, saved copies of pages.")
+                Text("Website data is what sites stored in WukongMind on this iPhone: sign-ins, preferences, saved copies of pages. History and AI data are cleared here too.")
             }
 
             Section {
@@ -117,6 +122,7 @@ struct SettingsDataPage: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $clearingBrowsingData) { ClearBrowsingDataSheet(app: app) }
         .fullScreenCover(item: $allowingConsentProvider) { provider in
             AIDataConsentPage(
                 provider: provider,

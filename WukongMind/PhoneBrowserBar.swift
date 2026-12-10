@@ -2196,7 +2196,6 @@ struct ForumMenuButton: View {
         ForumMenuHeader.forum(barForum: forum, pageIsForum: browser.pageContext.isForum, showsHome: showsHome)
     }
     @State private var showsShare = false
-    @State private var showsDownloads = false
     private var showsHome: Bool { browser.showsForumsHome }
     private var pageURL: URL? { showsHome ? nil : browser.currentURL }
     private var topic: ForumTopic? { showsHome ? nil : browser.pageContext.topic }
@@ -2262,7 +2261,7 @@ struct ForumMenuButton: View {
                 Button(action: app.openBookmarks) {
                     Label("Bookmarks", systemImage: "book")
                 }
-                Button { showsDownloads = true } label: {
+                Button(action: app.openDownloads) {
                     Label("Downloads", systemImage: "arrow.down.circle")
                 }
                 Button { actions.openPanel(.history) } label: {
@@ -2281,9 +2280,6 @@ struct ForumMenuButton: View {
                 PageShareSheet(items: PageShareItems.make(url: pageURL, title: browser.pageTitle, webView: browser.existingWebView))
                     .presentationDetents([.medium, .large])
             }
-        }
-        .sheet(isPresented: $showsDownloads) {
-            DownloadsSheet(browser: browser).presentationDetents([.medium, .large])
         }
         .pagePDFExport(app.pdfExport)
         .accessibilityLabel(Text("Page menu", comment: "Browser bar button opening the page and site menu"))
@@ -2354,7 +2350,7 @@ struct ForumMenuButton: View {
             }
             if let forum = headerForum {
                 Menu {
-                    // A site without a sign-in page offers neither the entry nor its help.
+                    // A site without a sign-in page offers no sign-in entry.
                     if browser.isAuthenticated ? app.accountURL != nil : app.loginURL != nil {
                         Button(action: openAccount) {
                             if browser.isAuthenticated {
@@ -2364,12 +2360,6 @@ struct ForumMenuButton: View {
                             }
                         }
                         .accessibilityIdentifier("forumMenuAccountOpen")
-                    }
-                    if app.loginURL != nil {
-                        Button(action: actions.showLoginInfo) {
-                            Label("Sign-in help", systemImage: "questionmark.circle")
-                        }
-                        .accessibilityIdentifier("forumMenuSignInHelp")
                     }
                     // Per-site settings live with the forum, not in the root menu.
                     if pageURL != nil, let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {

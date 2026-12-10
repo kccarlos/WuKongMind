@@ -48,9 +48,11 @@ UNIT_A=(
 
 UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 
-# Measurement only (prints numbers, asserts no time): never in CI. Run with
-# scripts/remote-test.sh or scripts/device-check.sh (docs/DEVELOPMENT.md).
-UNIT_MANUAL=(DrawerPerformanceTests)
+# Never in CI. Run with scripts/remote-test.sh or scripts/device-check.sh.
+# DrawerPerformanceTests only prints numbers. HistoryRetentionTriggerPerfTests
+# asserts time limits that a busy shared runner breaks: it runs on a quiet Mac
+# mini before each release tag (docs/wukongmind/README.md, release steps).
+UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests)
 
 # The three long ScriptManager tests (~500 s together) form UI shard 1.
 UI_1=(
