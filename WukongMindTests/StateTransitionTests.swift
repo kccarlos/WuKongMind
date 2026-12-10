@@ -1837,6 +1837,23 @@ final class StateTransitionTests: XCTestCase {
         XCTAssertEqual(grace.ended, 1, "nothing left to run")
     }
 
+    /// An Agent run going when the app leaves gets the same grace period, and gives it back.
+    func testAnAgentRunHoldsTheBackgroundGraceUntilItEnds() async throws {
+        let grace = FakeBackgroundGrace()
+        let app = makeHarness(backgroundGrace: grace).app
+        setKey(app, "k", for: .anthropic)
+        app.selectModel(ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"), for: .role(.browserAgent))
+        let session = app.browserAgent
+        session.configureDebugModelClient(BrowserAgentDemoClient(mode: .running))
+        session.send("Summarize this page")
+        XCTAssertTrue(session.isRunning)
+        app.handleScenePhase(.background)
+        XCTAssertEqual(grace.begun, 1)
+        XCTAssertEqual(grace.ended, 0)
+        session.stop()
+        XCTAssertEqual(grace.ended, 1)
+    }
+
     // MARK: Helpers
 
     private struct Harness {

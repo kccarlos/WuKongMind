@@ -186,6 +186,12 @@ extension AgentModelClient {
     }
 }
 
+/// The wait before a model turn's next request, for the status line (design-agent-recovery.md).
+struct ModelRetry: Equatable, Sendable {
+    var attempt: Int
+    var of: Int
+}
+
 // MARK: - System Prompt
 
 /// What the page context says about the run's forum: the site's own words
@@ -1000,6 +1006,8 @@ struct AgentLoopEvents: Sendable {
     var onAssistantText: @MainActor @Sendable (String) -> Void = { _ in }
     var onTokenUsage: @MainActor @Sendable (AgentTokenUsage) -> Void = { _ in }
     var onHistoryUpdated: @MainActor @Sendable ([AgentModelTurn]) -> Void = { _ in }
+    /// A model request is being sent again; nil once the turn has its answer.
+    var onRetry: @MainActor @Sendable (ModelRetry?) -> Void = { _ in }
     /// Before each model request: the turn number, system prompt, history and tool list.
     var onModelRequest: @Sendable (Int, String, [AgentModelTurn], [AgentToolDefinition]) async -> Void = { _, _, _, _ in }
     /// After each model response, with the same turn number.

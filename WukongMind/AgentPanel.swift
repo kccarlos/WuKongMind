@@ -49,7 +49,8 @@ enum BrowserAgentPanelView {
     static func statusText(
         runState: BrowserAgentRunState,
         developerMode: Bool,
-        totalTokens: Int
+        totalTokens: Int,
+        retry: ModelRetry? = nil
     ) -> String? {
         let base: String
         switch runState {

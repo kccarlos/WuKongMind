@@ -65,6 +65,14 @@ struct OverloadedResponse: Error {
     }
 }
 
+/// Whether the app is in front, for row (e) of the recovery table; tests fake it.
+@MainActor
+protocol AppForeground: AnyObject, Sendable {
+    /// How often the app has gone to the background.
+    var departures: Int { get }
+    var isActive: Bool { get }
+}
+
 /// Not final so tests can stand in for the provider (streams, gated answers).
 class AIService: @unchecked Sendable {
     private let session: URLSession
@@ -103,6 +111,7 @@ class AIService: @unchecked Sendable {
         else { return error }
         return signal
     }
+    var foreground: AppForeground?
     /// The Apple Intelligence provider (FoundationModels); tests pass a fake.
     let appleIntelligence: AppleIntelligenceServing
     /// The AI data consent backstop (`AIDataConsent.swift`), checked before

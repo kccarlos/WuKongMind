@@ -198,4 +198,5 @@ final class VoiceLiveCostTests: XCTestCase {
 final class OffsetVoiceClock: VoiceClock {
     var offset: TimeInterval = 0
     var now: Date { Date().addingTimeInterval(offset) }
+    func sleep(for seconds: TimeInterval) async throws { try await Task.sleep(for: .seconds(seconds)) }
 }
