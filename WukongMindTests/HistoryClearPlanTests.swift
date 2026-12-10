@@ -310,6 +310,19 @@ final class HistoryRetentionPassTests: XCTestCase {
         XCTAssertEqual(app.activities.count, 1)
     }
 
+    func testACancelledDeleteStopsAfterTheChunkInHand() async throws {
+        let (_, probe) = try await makeApp(days: 0)
+        let old = Date().addingTimeInterval(-90 * day)
+        await probe.recordBatch((0..<HistoryStore.chunk * 2).map {
+            HistoryEvent(url: "https://old.example.com/\($0)", title: "Old", at: old)
+        })
+        let plan = HistoryClearPlan(from: .distantPast, to: Date(), kinds: .pages, visits: 0, itemKeys: [])
+        let delete = Task { await plan.deleteVisits(on: probe) }
+        delete.cancel()
+        let removed = await delete.value
+        XCTAssertEqual(removed, HistoryStore.chunk)
+    }
+
     /// A Keep history alert whose count had failed has no plan: Delete now counts again and really deletes.
     func testDeleteNowAfterAFailedCountCountsAgainAndDeletes() async throws {
         let (app, probe) = try await makeApp(days: 0)
@@ -404,11 +417,88 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
             aiService: StateAIStub(), workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true))
     }
 
-    /// The same steps with and without the pass, on one app: what the meter sees with no pass running (the control: the
-    /// machine, the app's own work) and with it. Returns what the pass adds to the longest wall gap, and its CPU stall.
-    private func round() async throws -> (added: Duration, cpu: Duration) {
-        let app = try makeApp(pages: 20_000, items: 1_000)
+    // Round protocol. A round is: control before (5 s) -> pass -> control after (as long as the pass took, at most 20 s).
+    // The controls run the same steps on the same app with no pass: the first before the pass is triggered, the second
+    // only after the pass has finished (or hit 60 s and was cancelled and awaited), so a slow pass cannot spoil its own
+    // control.
+    // - DISCARDED: either control itself breaks a 500 ms (recorded visit, lookup) or 50 ms (main actor) limit.
+    // - VALID: both controls keep them. A valid round always counts, and one that breaks a wait, first-call or finish
+    //   limit fails the test at once.
+    // Three valid rounds decide the two medians. At most 5 tries; fewer than 3 valid rounds after them fails, never
+    // skips. About 2 minutes, at worst 5 x 85 s. A burst that hits only the pass and neither control still fails:
+    // accepted, since it cannot be told from a slow pass.
+
+    private struct Waits {
+        var record = Duration.zero, lookup = Duration.zero, list = Duration.zero, held = Duration.zero
+        var recorded = 0
+    }
+
+    /// The steps of a control and of the pass alike: open History, then record a visit and look one up until `done`.
+    private func steps(_ app: AppModel, tag: String, cutoff: Date, until done: (_ expired: Int) -> Bool) async throws -> Waits {
         let history = app.historyStore()
+        var waits = Waits()
+        let list = app.makeHistoryListModel()
+        let listStart = ContinuousClock.now
+        await list.start()
+        while list.rowCount == 0, ContinuousClock.now - listStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
+        waits.list = ContinuousClock.now - listStart
+        // Beside the steps, off the main actor: the longest anything held the store (a no-op call's wait). Printed only.
+        let probe = Task.detached(priority: .utility) {
+            var longest = Duration.zero
+            while !Task.isCancelled {
+                let before = ContinuousClock.now
+                await history.warmUp()
+                longest = max(longest, ContinuousClock.now - before)
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return longest
+        }
+        defer { probe.cancel() }
+        repeat {
+            let beforeRecord = ContinuousClock.now
+            await history.recordBatch([HistoryEvent(url: "https://\(tag).example.com/\(waits.recorded)", title: "\(tag) \(waits.recorded)", at: Date())])
+            waits.record = max(waits.record, ContinuousClock.now - beforeRecord)
+            waits.recorded += 1
+            let beforeLookup = ContinuousClock.now
+            _ = await history.suggestions(prefix: "a", limit: 5)
+            waits.lookup = max(waits.lookup, ContinuousClock.now - beforeLookup)
+            let expired = await history.count(from: .distantPast, to: cutoff)
+            if done(expired) { break }
+            try await Task.sleep(for: .milliseconds(20))
+        } while true
+        probe.cancel()
+        waits.held = await probe.value
+        return waits
+    }
+
+    /// What one transaction of the pass costs on this machine: every 200-visit delete, its COMMIT included, of the same
+    /// seeded history, run alone at the pass's priority. Printed only.
+    private func printChunkTimes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-retention-chunks-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("history.sqlite")
+        try HistorySeedGenerator.build(at: file, seed: 7, pages: 20_000, items: 1_000)
+        let store = HistoryStore(url: file)
+        let times = await Task.detached(priority: .utility) {
+            var times: [Duration] = []
+            var removed = 0
+            repeat {
+                let before = ContinuousClock.now
+                removed = await store.deleteChunk(from: .distantPast, to: .distantFuture)
+                times.append(ContinuousClock.now - before)
+            } while removed == HistoryStore.chunk
+            return times.sorted()
+        }.value
+        print("HP6-PERF store alone: \(times.count) deletes of \(HistoryStore.chunk) visits with COMMIT, median \(times[times.count / 2]), 95th percentile \(times[times.count * 95 / 100]), longest \(times[times.count - 1])")
+    }
+
+    /// One round (the protocol above). A valid round returns what the pass adds to the longest wall gap (against the
+    /// control after it, of the same length) and its CPU stall, having asserted its limits; a discarded one returns nil.
+    private func round(_ number: Int) async throws -> (added: Duration, cpu: Duration)? {
+        let app = try makeApp(pages: 20_000, items: 1_000)
+        // Forever until the pass is due: opening History in the first control must not start it.
+        UserDefaults.standard.set(0, forKey: HistoryRetention.defaultsKey)
         let meter = StallMeter()
         meter.start()
         defer { meter.stop() }
@@ -420,63 +510,61 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
             if meter.wall > .milliseconds(10) { quietSince = .now; meter.reset() }
         }
+        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        func control(_ tag: String, lasting length: Duration) async throws -> (waits: Waits, gap: Duration, cpu: Duration) {
+            meter.reset()
+            let start = ContinuousClock.now
+            let waits = try await steps(app, tag: tag, cutoff: cutoff) { _ in ContinuousClock.now - start >= length }
+            return (waits, meter.wall, meter.cpu)
+        }
+        let before = try await control("before", lasting: .seconds(5))
+
+        UserDefaults.standard.set(30, forKey: HistoryRetention.defaultsKey)
         meter.reset()
         let start = ContinuousClock.now
-        app.runHistoryRetentionIfDue()
+        // A day later than the call the first control's History made, so this one is due.
+        let pass = app.runHistoryRetentionIfDue(now: Date().addingTimeInterval(86_401))
         let first = ContinuousClock.now - start
-        // Opening History during the pass: how long until its first rows.
-        let list = app.makeHistoryListModel()
-        let listStart = ContinuousClock.now
-        await list.start()
-        while list.rowCount == 0, ContinuousClock.now - listStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
-        let listWait = ContinuousClock.now - listStart
-        let cutoff = Date().addingTimeInterval(-30 * 86_400)
-        var longestRecord = Duration.zero, longestLookup = Duration.zero, finished = false
-        var recorded = 0
-        while ContinuousClock.now - start < .seconds(60) {
-            let beforeRecord = ContinuousClock.now
-            await history.recordBatch([HistoryEvent(url: "https://perf.example.com/\(recorded)", title: "Perf \(recorded)", at: Date())])
-            longestRecord = max(longestRecord, ContinuousClock.now - beforeRecord)
-            recorded += 1
-            let beforeLookup = ContinuousClock.now
-            _ = await history.suggestions(prefix: "a", limit: 5)
-            longestLookup = max(longestLookup, ContinuousClock.now - beforeLookup)
-            if await history.count(from: .distantPast, to: cutoff) == 0 { finished = true; break }
-            try await Task.sleep(for: .milliseconds(20))
+        var finished = false
+        let waits = try await steps(app, tag: "perf", cutoff: cutoff) { expired in
+            finished = expired == 0
+            return finished || ContinuousClock.now - start >= .seconds(60)
         }
         let took = ContinuousClock.now - start
+        if !finished { pass?.cancel() }
+        await pass?.value
         let passGap = meter.wall, passCPU = meter.cpu
-        // The control: the same steps, opening History included, for as long as the pass took, with no pass (a gap
-        // grows with time on a busy machine).
-        meter.reset()
-        let controlStart = ContinuousClock.now
-        let controlList = app.makeHistoryListModel()
-        await controlList.start()
-        while controlList.rowCount == 0, ContinuousClock.now - controlStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
-        var control = 0
-        while ContinuousClock.now - controlStart < took {
-            await history.recordBatch([HistoryEvent(url: "https://control.example.com/\(control)", title: "Control \(control)", at: Date())])
-            _ = await history.suggestions(prefix: "a", limit: 5)
-            _ = await history.count(from: .distantPast, to: cutoff)
-            control += 1
-            try await Task.sleep(for: .milliseconds(20))
+
+        let after = try await control("after", lasting: min(took, .seconds(20)))
+        let valid = [before, after].allSatisfy {
+            $0.waits.record < .milliseconds(500) && $0.waits.lookup < .milliseconds(500)
+                && $0.gap < .milliseconds(50) && $0.cpu < .milliseconds(50)
         }
-        let controlGap = meter.wall
-        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor gap \(passGap) (\(controlGap) in the same time with no pass running), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile); History's first rows after \(listWait)")
+        func line(_ c: (waits: Waits, gap: Duration, cpu: Duration)) -> String {
+            "recorded visit \(c.waits.record), lookup \(c.waits.lookup), store held \(c.waits.held), main-actor gap \(c.gap), CPU \(c.cpu)"
+        }
+        print("HP6-PERF round \(number) \(valid ? "VALID" : "DISCARDED") pass on 20k pages: first trigger call on the main thread \(first); took \(took)\(finished ? "" : " (cancelled)"); longest main-actor gap \(passGap), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(waits.record) and of an address-bar lookup \(waits.lookup) (\(waits.recorded) visits recorded meanwhile), store held \(waits.held); History's first rows after \(waits.list); control before: \(line(before)); control after: \(line(after))")
+        guard valid else { return nil }
+        XCTAssertNotNil(pass, "the trigger started the pass")
         XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
         XCTAssertLessThan(first, .milliseconds(5))
-        XCTAssertLessThan(longestRecord, .milliseconds(500))
-        XCTAssertLessThan(longestLookup, .milliseconds(500))
-        XCTAssertLessThan(listWait, .seconds(1))
-        return (passGap - controlGap, passCPU)
+        XCTAssertLessThan(waits.record, .milliseconds(500))
+        XCTAssertLessThan(waits.lookup, .milliseconds(500))
+        XCTAssertLessThan(waits.list, .seconds(1))
+        return (passGap - after.gap, passCPU)
     }
 
     /// The pass leaves the main actor free: it adds under 50 ms to the longest gap (blocked or computing, against the
-    /// control on the same machine) and no gap holds 50 ms of main-thread CPU work. Both are the median of three rounds,
-    /// so one hiccup does not decide.
+    /// control on the same machine) and no gap holds 50 ms of main-thread CPU work. Both are the median of three valid
+    /// rounds, so one hiccup does not decide.
     func testThePassEndsAndLeavesTheMainActorTheRecorderAndTheAddressBarFree() async throws {
+        continueAfterFailure = false
+        try await printChunkTimes()
         var rounds: [(added: Duration, cpu: Duration)] = []
-        for _ in 0..<3 { rounds.append(try await round()) }
+        for number in 1...5 where rounds.count < 3 {
+            if let result = try await round(number) { rounds.append(result) }
+        }
+        XCTAssertEqual(rounds.count, 3, "the machine was too busy to judge the pass: fewer than 3 valid rounds in 5 tries")
         XCTAssertLessThan(rounds.map(\.added).sorted()[1], .milliseconds(50), "the pass added to the longest main-actor gap")
         XCTAssertLessThan(rounds.map(\.cpu).sorted()[1], .milliseconds(50), "the pass held the main thread computing")
     }

@@ -11,6 +11,7 @@ WukongMind is a fork of Forumind into an open-source iOS/iPadOS browser (self-us
 - The Safari-like address bar, multiple tabs and the provider page model list are designed in [design-browser-bar-tabs-models.md](design-browser-bar-tabs-models.md) (proposed, WUKO-77).
 - Your step, the card that hands payments, consent, passwords and codes to the person (design for review, task A4): [design-your-step.md](design-your-step.md).
 - Bookmarks (design for review, task DS7, B7): [design-bookmarks.md](design-bookmarks.md).
+- Bookmarks on Home (design, task HB1): [design-home-bookmarks.md](design-home-bookmarks.md).
 - Motion, the Agent ring's states and Home over the page from the address bar (owner decision 2026-11-19) are in [design-motion.md](design-motion.md) (plan, WUKO-174).
 - Drawer performance on long threads and the app's state machines: measurements on the owner's iPhone, causes, decisions and the task split are in [design-performance-and-state.md](design-performance-and-state.md) (proposed, WUKO-139).
 - Voice (Gemini Live) cost: measured session, where the cost goes and the planned cuts are in [voice-cost.md](voice-cost.md); live test rules are in DEVELOPMENT.md "Live Gemini Live budget".
