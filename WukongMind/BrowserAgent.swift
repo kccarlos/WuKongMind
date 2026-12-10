@@ -868,6 +868,8 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var origin: AgentRunOrigin = .typed
     /// Present when this run was started by a script repair request (`ScriptRepair`).
     var repairTarget: ScriptRepairTarget? = nil
+    /// What the model offered next (`AgentNextSteps`), shown first in the suggestion row.
+    var nextSteps: [String]?
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,
@@ -998,6 +1000,7 @@ struct AgentLoopTurnResult: Equatable, Sendable {
     var tokenUsage: AgentTokenUsage
     var toolRows: [BrowserAgentToolCallRow]
     var assistantMessages: [String]
+    var nextSteps: [String] = []
 }
 
 struct AgentLoopEvents: Sendable {
