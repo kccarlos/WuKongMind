@@ -635,12 +635,20 @@ actor TaskLimiter {
 final class TabStateStore: @unchecked Sendable {
     private let conversationsDirectory: URL
     private let snapshotsDirectory: URL
+    /// Copies of conversation files that couldn't be read.
+    private let unreadableDirectory: URL
     private let writeQueue: DispatchQueue
     /// Conversation files encoded and written (tests check that saves coalesce).
     private(set) var conversationWriteCount = 0
+    /// Conversation files read (tests check that launch reads only the front tab's).
+    private(set) var conversationReadCount = 0
     private let pendingLock = NSLock()
     /// Conversations not written yet, newest only; nil deletes the file.
     private var pending: [UUID: SavedAgentConversation?] = [:]
+    /// Ids saved or removed since launch: only their files can have a write in flight.
+    private var written: Set<UUID> = []
+    /// Ids whose file couldn't be read: it is moved aside before anything replaces it.
+    private var unreadable: Set<UUID> = []
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
@@ -648,6 +656,7 @@ final class TabStateStore: @unchecked Sendable {
         self.writeQueue = writeQueue
         self.conversationsDirectory = baseDirectory.appendingPathComponent("TabConversations", isDirectory: true)
         self.snapshotsDirectory = baseDirectory.appendingPathComponent("TabSnapshots", isDirectory: true)
+        self.unreadableDirectory = baseDirectory.appendingPathComponent("TabConversationsUnreadable", isDirectory: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         self.encoder = encoder
@@ -660,13 +669,22 @@ final class TabStateStore: @unchecked Sendable {
         setPending(conversation.isEmpty ? nil : conversation, id: id)
     }
 
-    /// The waiting value, so the caller does not wait for the disk.
-    func loadConversation(id: UUID) -> SavedAgentConversation? {
-        if let waiting = pendingLock.withLock({ pending[id] }) { return waiting }
-        flush()
-        let fileURL = conversationFileURL(for: id)
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        return try? decoder.decode(SavedAgentConversation.self, from: data)
+    /// The waiting value, so the caller does not wait for the disk. Nil when
+    /// there is no file; throws when there is one that can't be read.
+    func loadConversation(id: UUID) throws -> SavedAgentConversation? {
+        let (waiting, wasWritten) = pendingLock.withLock { (pending[id], written.contains(id)) }
+        if let waiting { return waiting }
+        if wasWritten { flush() }
+        conversationReadCount += 1
+        do {
+            let data = try Data(contentsOf: conversationFileURL(for: id))
+            return try decoder.decode(SavedAgentConversation.self, from: data)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            _ = pendingLock.withLock { unreadable.insert(id) }
+            throw error
+        }
     }
 
     func removeConversation(id: UUID) {
@@ -675,7 +693,10 @@ final class TabStateStore: @unchecked Sendable {
 
     /// A value still waiting is replaced; one write per waiting file is queued.
     private func setPending(_ conversation: SavedAgentConversation?, id: UUID) {
-        let idle = pendingLock.withLock { pending.updateValue(conversation, forKey: id) == nil }
+        let idle = pendingLock.withLock {
+            written.insert(id)
+            return pending.updateValue(conversation, forKey: id) == nil
+        }
         guard idle else { return }
         writeQueue.async { [self] in writePending(id: id) }
     }
@@ -684,6 +705,13 @@ final class TabStateStore: @unchecked Sendable {
     private func writePending(id: UUID) {
         guard let waiting = pendingLock.withLock({ pending.removeValue(forKey: id) }) else { return }
         let fileURL = conversationFileURL(for: id)
+        if pendingLock.withLock({ unreadable.contains(id) }) {
+            // A file that can't be kept is not written over or deleted.
+            let copy = unreadableDirectory.appendingPathComponent("\(id.uuidString)-\(UUID().uuidString).json")
+            try? FileManager.default.createDirectory(at: unreadableDirectory, withIntermediateDirectories: true)
+            guard (try? FileManager.default.moveItem(at: fileURL, to: copy)) != nil else { return }
+            _ = pendingLock.withLock { unreadable.remove(id) }
+        }
         guard let conversation = waiting else {
             try? FileManager.default.removeItem(at: fileURL)
             return
@@ -744,8 +772,13 @@ final class TabStateStore: @unchecked Sendable {
     func removeAll() {
         let convDir = conversationsDirectory
         let snapDir = snapshotsDirectory
-        pendingLock.withLock { pending.removeAll() }
+        let unreadableDir = unreadableDirectory
+        pendingLock.withLock {
+            pending.removeAll()
+            unreadable.removeAll()
+        }
         writeQueue.sync {
+            try? FileManager.default.removeItem(at: unreadableDir)
             try? FileManager.default.removeItem(at: convDir)
             try? FileManager.default.removeItem(at: snapDir)
         }

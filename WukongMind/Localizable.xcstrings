@@ -23550,6 +23550,23 @@
         }
       }
     },
+    "This tab's saved conversation couldn't be opened. Nothing was deleted." : {
+      "comment" : "Error when a restored tab's conversation file can't be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开此标签页保存的对话。没有删除任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開此分頁儲存的對話。沒有刪除任何內容。"
+          }
+        }
+      }
+    },
     "This task can't be exported without cookies in it." : {
       "comment" : "Task export refused",
       "localizations" : {

@@ -1506,6 +1506,12 @@ final class BrowserAgentSession {
     @ObservationIgnored var onRunStateChanged: (@MainActor (Bool) -> Void)?
     /// Fired when persisted conversation state changes.
     @ObservationIgnored var onConversationChanged: (@MainActor () -> Void)?
+    /// Reads the saved conversation of a restored tab; nil once read. While it
+    /// is set the session holds nothing worth saving.
+    @ObservationIgnored var unreadConversation: (() throws -> SavedAgentConversation?)?
+    @ObservationIgnored private var conversationReadFailed = false
+    @ObservationIgnored var onConversationReadFailed: (@MainActor () -> Void)?
+    var isConversationRead: Bool { unreadConversation == nil }
     /// Fired right before `resetConversation()` clears the existing runs and messages so History can archive them.
     @ObservationIgnored var onWillResetConversation: (@MainActor () -> Void)?
     /// Fired when `resetConversation()` starts a fresh conversation on the tab.
@@ -1624,6 +1630,7 @@ final class BrowserAgentSession {
     func appendVoiceTurn(_ role: BrowserAgentMessage.Role, text: String, at date: Date = Date()) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard role.isVoice, !trimmed.isEmpty else { return }
+        if role == .voiceUser { takeOverConversation() } else { loadConversationIfNeeded() }
         messages.append(BrowserAgentMessage(role: role, text: trimmed, createdAt: date))
         onConversationChanged?()
     }
@@ -1649,6 +1656,7 @@ final class BrowserAgentSession {
     /// handled, such as follow) as a finished turn; the model never sees it.
     func appendLocalReply(prompt: String, reply: String) {
         guard !isRunning else { return }
+        takeOverConversation()
         var run = BrowserAgentRun(
             id: UUID(), prompt: prompt, toolCalls: [], assistantText: reply,
             state: .running(step: 0, maxSteps: maxSteps), tokenUsage: .zero, startedAt: Date(), duration: 0
@@ -1728,8 +1736,34 @@ final class BrowserAgentSession {
         }
     }
 
+    /// Every use of the conversation calls this first. A read that fails is
+    /// reported once and leaves the chat empty.
+    func loadConversationIfNeeded() {
+        guard let unreadConversation, !conversationReadFailed else { return }
+        do {
+            guard let saved = try unreadConversation() else {
+                self.unreadConversation = nil
+                return
+            }
+            restoreConversation(saved)
+            // The run the quit cut off is saved as stopped.
+            if saved.runs.contains(where: \.state.isRunning) { onConversationChanged?() }
+        } catch {
+            conversationReadFailed = true
+            onConversationReadFailed?()
+        }
+    }
+
+    /// The person is starting something here: from now on the conversation is
+    /// saved, also over a file that couldn't be read (the store keeps that one).
+    private func takeOverConversation() {
+        loadConversationIfNeeded()
+        unreadConversation = nil
+    }
+
     func exportConversation() -> SavedAgentConversation {
-        SavedAgentConversation(
+        loadConversationIfNeeded()
+        return SavedAgentConversation(
             messages: messages,
             runs: runs,
             tokenUsage: tokenUsage,
@@ -1745,6 +1779,7 @@ final class BrowserAgentSession {
     /// Restores a saved conversation onto this tab's session. A run that was active
     /// when the app quit comes back stopped.
     func restoreConversation(_ saved: SavedAgentConversation) {
+        unreadConversation = nil
         if isRunning {
             stop()
         }
@@ -1843,6 +1878,7 @@ final class BrowserAgentSession {
 
     /// Clears the conversation, step rows, and cumulative token totals.
     func resetConversation() {
+        takeOverConversation()
         if isRunning {
             stop()
         }
@@ -1884,6 +1920,7 @@ final class BrowserAgentSession {
         repairTarget: ScriptRepairTarget? = nil
     ) {
         guard checkRunStartGate() else { return }
+        takeOverConversation()
         let runtime = configProvider()
         maxSteps = BrowserAgentLimits.clampSteps(runtime.maxSteps)
         currentStep = 0

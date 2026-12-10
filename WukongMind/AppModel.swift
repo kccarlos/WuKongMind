@@ -743,6 +743,9 @@ final class AppModel: ObservableObject {
             guard let app = appBox?.value, let tab else { return }
             app.persistTabConversation(tab)
         }
+        agentSession.onConversationReadFailed = { [weak appBox] in
+            appBox?.value?.presentError(String(localized: "This tab's saved conversation couldn't be opened. Nothing was deleted.", comment: "Error when a restored tab's conversation file can't be read"))
+        }
         agentSession.onWillResetConversation = { [weak appBox, weak tab] in
             guard let app = appBox?.value, let tab else { return }
             _ = app.archiveTabConversationToHistory(tab)
@@ -941,7 +944,7 @@ final class AppModel: ObservableObject {
             initialBrowser: browser,
             restoredState: restoredTabsState,
             loadRestoredConversation: { conversationID in
-                tabStateStore.loadConversation(id: conversationID)
+                try tabStateStore.loadConversation(id: conversationID)
             },
             loadRestoredSnapshot: { tabID in
                 tabStateStore.loadSnapshot(tabID: tabID)
@@ -1052,11 +1055,9 @@ final class AppModel: ObservableObject {
             }
         }
         if restoredTabsFromSnapshot {
-            // Persist normalized conversation states (e.g. runs stopped on quit)
-            // and prune any sidecar files not referenced by the restored tabs.
-            for tab in self.tabs.tabs where tab.agentSession.hasConversation {
-                persistTabConversation(tab)
-            }
+            // Only the front tab's conversation is read now; the others on first use.
+            self.tabs.currentTab.agentSession.loadConversationIfNeeded()
+            // Prune any sidecar files not referenced by the restored tabs.
             pruneOrphanTabState()
         }
         self.lastPersistedTabsState = self.tabs.exportState()
@@ -1426,6 +1427,8 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if suppressesPersistence { return }
         #endif
+        // An unread session is empty, and saving empty deletes the file.
+        guard tab.agentSession.isConversationRead else { return }
         tabStateStore.saveConversation(tab.agentSession.exportConversation(), id: tab.conversationID)
     }
 
@@ -1533,6 +1536,7 @@ final class AppModel: ObservableObject {
     ) -> Bool {
         guard let closingIndex = tabs.index(of: id) else { return false }
         let closingTab = tabs.tabs[closingIndex]
+        closingTab.agentSession.loadConversationIfNeeded()
         if closingTab.agentSession.isRunning {
             closingTab.agentSession.stop()
         }

@@ -900,6 +900,11 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(r1.title, "Tall Tab 1")
         XCTAssertEqual(r1.scrollPosition.y, 320, accuracy: 1)
         XCTAssertNotNil(r1.snapshot)
+        // Their conversations are read on first use, not at launch.
+        for tab in [r1, r2, r4, r5] {
+            XCTAssertFalse(tab.agentSession.hasConversation)
+            tab.agentSession.loadConversationIfNeeded()
+        }
         XCTAssertEqual(r1.agentSession.runs.first?.assistantText, "Reply on Tab 1.")
 
         XCTAssertNil(r2.url)
@@ -947,7 +952,7 @@ final class BrowserTabsTests: XCTestCase {
         r4.agentSession.resetConversation()
         XCTAssertNotEqual(r4.conversationID, oldConvID)
         app2.flushPendingSaves()
-        XCTAssertNil(app2.tabStateStore.loadConversation(id: oldConvID))
+        XCTAssertNil(try app2.tabStateStore.loadConversation(id: oldConvID))
     }
 
     func testThirtyFirstOpenIsRefusedForBothPersonAndTool() async throws {
@@ -1281,7 +1286,7 @@ final class BrowserTabsTests: XCTestCase {
         app.tabStateStore.saveSnapshot(orphanImage, tabID: "t99")
 
         await app.flushPendingSaves()
-        XCTAssertNotNil(app.tabStateStore.loadConversation(id: orphanConvID))
+        XCTAssertNotNil(try app.tabStateStore.loadConversation(id: orphanConvID))
         XCTAssertNotNil(app.tabStateStore.loadSnapshot(tabID: "t99"))
 
         tearDownApp(app)
@@ -1307,8 +1312,9 @@ final class BrowserTabsTests: XCTestCase {
         self.app = relaunched
         mountTabsWebHost(for: relaunched)
 
-        // Orphan sidecar files were pruned on launch restore.
-        XCTAssertNil(relaunched.tabStateStore.loadConversation(id: orphanConvID))
+        // Orphan sidecar files were pruned on launch restore (queued on the writer).
+        relaunched.tabStateStore.flush()
+        XCTAssertNil(try relaunched.tabStateStore.loadConversation(id: orphanConvID))
         XCTAssertNil(relaunched.tabStateStore.loadSnapshot(tabID: "t99"))
 
         // Automatic launch rule still shows Home on the day's first launch over the restored current tab.
