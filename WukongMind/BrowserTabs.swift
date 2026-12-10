@@ -69,6 +69,8 @@ struct RecentlyClosedRow: Equatable, Identifiable {
 final class BrowserTab: ObservableObject, Identifiable {
     /// Short stable identifier (`"t1"`, `"t2"`, …).
     let id: String
+    /// New for every object, unlike `id`, which a restored tab keeps.
+    let viewID = UUID()
     /// Stable UUID linking this tab to its on-disk Agent conversation file.
     private(set) var conversationID: UUID
     /// Last captured thumbnail of the page (kept across lazy restore and memory unload).

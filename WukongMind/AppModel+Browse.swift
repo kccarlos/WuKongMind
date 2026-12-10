@@ -128,6 +128,42 @@ extension AppModel {
         if !isProviderReady(for: .browserAgent) { needsProviderSetup = .browserAgent }
     }
 
+    // MARK: Home's tiles
+
+    /// Whether Home lights the tile for the page at `pageURL`.
+    func isCurrent(_ site: HomeSite, pageURL: URL?) -> Bool {
+        guard pageURL != nil else { return false }
+        if let forum = site.forum, forum.hasReader, site.isAt(pageContext.siteURL ?? currentForum?.siteURL) { return true }
+        // A twin's page is no forum page: only its address says which tile it is.
+        return pageContext.siteURL == nil && site.isAt(HomeSites.originOf(pageURL))
+    }
+
+    /// Home's Pin and Unpin, on every record behind the tile.
+    func setSitePinned(_ pinned: Bool, _ site: HomeSite) {
+        let key = HomeSites.tileKey(site.siteURL)
+        let visited = siteVisits.visits.map(\.siteURL).filter { HomeSites.tileKey($0) == key }
+        if pinned {
+            // One kind of pin: pinning a visited site adds it to the synced directory as `.web`.
+            // The directory takes no `http` address, so a twin's `https` one stands in.
+            let address = ([site.siteURL] + visited).first { ForumSite.normalizeSiteURL($0) != nil } ?? site.siteURL
+            pin(site.forum ?? Forum(siteURL: address, kind: .web, name: site.name))
+        } else {
+            for forum in forums where forum.isPinned && HomeSites.tileKey(forum.siteURL) == key { unpin(forum) }
+        }
+        for url in visited { siteVisits.setPinned(false, siteURL: url) }
+    }
+
+    /// Home's Remove, on every record behind the tile, or a twin would take its place.
+    func removeSite(siteURL: String, deleteData: Bool) {
+        let key = HomeSites.tileKey(siteURL)
+        for forum in forums where HomeSites.tileKey(forum.siteURL) == key {
+            removeForum(forum, deleteData: deleteData)
+        }
+        for visit in siteVisits.visits where HomeSites.tileKey(visit.siteURL) == key {
+            forgetSite(siteURL: visit.siteURL)
+        }
+    }
+
     /// The forum of the current page (or, off-forum, the current forum).
     func isCurrent(_ forum: Forum) -> Bool {
         (pageContext.siteURL ?? currentForum?.siteURL) == forum.siteURL
