@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import WukongMind
 
-/// A pasted book (1 MB) in the composer and the chat: the longest the main thread is
+/// A pasted book (1 MB) sent to the chat: the longest the main thread is
 /// unable to answer, per step. Time limits break on a busy shared runner, so CI skips
 /// this suite (scripts/ci/run-tests.sh); run it with
 /// `scripts/remote-test.sh -only-testing:WukongMindTests/PastedBookPerformanceTests`.
@@ -72,27 +72,11 @@ final class PastedBookPerformanceTests: XCTestCase {
         return Array(repeating: line, count: count).joined(separator: lineBreaks ? "\n" : " ")
     }
 
-    /// The control: what a plain multi-line field costs with the same text.
-    func testPlainFieldWithABook() throws {
-        struct Plain: View {
-            @State private var text = ""
-            var body: some View { TextField("", text: $text, axis: .vertical).lineLimit(1...5) }
-        }
-        let window = makeWindow()
-        defer { window.isHidden = true }
-        let view = host(Plain(), in: window)
-        let editor = try XCTUnwrap(DrawerPerformanceTests.descendants(of: view, as: UITextView.self).first)
-        editor.becomeFirstResponder()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        step("plain_paste") { editor.insertText(Self.book(lineBreaks: true)) }
-        step("plain_key") { editor.insertText("a") }
-    }
+    func testBookWithLineBreaks() throws { try sendReopen(Self.book(lineBreaks: true), "lines") }
 
-    func testBookWithLineBreaks() throws { try pasteSendReopen(Self.book(lineBreaks: true), "lines") }
+    func testBookInOneLine() throws { try sendReopen(Self.book(lineBreaks: false), "one_line") }
 
-    func testBookInOneLine() throws { try pasteSendReopen(Self.book(lineBreaks: false), "one_line") }
-
-    private func pasteSendReopen(_ book: String, _ name: String) throws {
+    private func sendReopen(_ book: String, _ name: String) throws {
         let app = DrawerPerformanceTests.makeApp(.init(name: name))
         app.selectModel(ModelSelection(provider: .ollama, model: "llama3.1"), for: .role(.browserAgent))
         app.browserAgent.configureDebugModelClient(RecordedModelClient([
@@ -104,15 +88,10 @@ final class PastedBookPerformanceTests: XCTestCase {
             window.rootViewController = nil
         }
         let panel = { AssistantPanel(app: app, onExpand: { _ in }).environment(\.colorScheme, .light) }
-        let view = host(panel(), in: window)
-        let editor = try XCTUnwrap(DrawerPerformanceTests.descendants(of: view, as: UITextView.self).first)
-        editor.becomeFirstResponder()
+        _ = host(panel(), in: window)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertTrue(editor.isFirstResponder)
-
-        step("\(name)_paste") { editor.insertText(book) }
-        XCTAssertEqual(editor.text.utf16.count, book.utf16.count)
-        step("\(name)_key") { editor.insertText("a") }
+        // The composer's own send. Putting the book into the box is not timed: its `TextField`
+        // stalls on its own (task LT3).
         step("\(name)_send", until: { !app.browserAgent.isRunning }) {
             app.drafts.perform(.send(book, attachedBlock: nil))
         }

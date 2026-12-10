@@ -1162,7 +1162,7 @@ struct FullTextSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Copy", comment: "Button to copy an AI answer")) {
+                    Button(String(localized: "Copy")) {
                         UIPasteboard.general.string = text
                         DCHaptics.success()
                     }
