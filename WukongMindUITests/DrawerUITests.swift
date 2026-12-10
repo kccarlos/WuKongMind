@@ -214,6 +214,16 @@ final class DrawerUITests: DCUITestCase {
         add(shot)
     }
 
+    func testReturnSendsFromTheKeyboard() throws {
+        let app = launch(sample)
+        XCTAssertTrue(waitOrDump(any(app, "askBox"), timeout: 20, in: app))
+        dragDrawer(in: app, to: 0.08)
+        let field = app.textViews["agentPromptInput"].firstMatch
+        field.tap()
+        field.typeText("Follow up\n")
+        XCTAssertTrue(any(app, "agentUserMessage").waitForExistence(timeout: 10))
+    }
+
     func testALongPromptIsCutAndShowAllOpensIt() throws {
         let app = launch(["-dc-browser-agent-fixture-page", "-dc-browser-agent-demo", "recorded",
                           "-dc-drawer-detent", "large"])
