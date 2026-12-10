@@ -75,7 +75,7 @@ The page menu does not change. Only the **site submenu** (the host row) grows by
 | 3 · Text Size submenu: the presets | the preset picker (Text Size) |
 | 4 · 125% applied, menu opened again | Site with a setting, opened later (the value as subtitle) |
 | 5 · Another open tab on the same site | Another open tab on the same site |
-| 6 · Forum page: the forum's own menu | Forum page |
+| 6 · Forum page: the forum's own menu (replaced by [design-page-menu.md](design-page-menu.md)) | Forum page |
 | 7 · No host: Home, blank page, about: | No host |
 | 8 · Settings › Browser › Sites with their own setting | Settings › Sites with their own setting |
 | 9 · Dynamic Type AX5: the submenu | accessibility (section 6) |

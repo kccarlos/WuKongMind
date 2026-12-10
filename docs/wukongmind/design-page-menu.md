@@ -62,7 +62,8 @@ Survive: `forumSwitcher`, `browserHome`, `forumMenuSite` (now also on forums), `
 | `UITestSupport.swift:255` | It waits on `switcherAllForums` and ignores the result, so deleting the row would only add 5 s per menu open. Wait on `buttons["Downloads"]`, a row of every page menu. |
 | `UITestSupport.swift:262` | `buttons["Home"]` now finds the house; no change. |
 | `PhysicalDeviceSmokeTests.swift:29-34` | Tapping "Not signed in" now signs in at once; the submenu step goes. |
-| `PhysicalDeviceSmokeTests.swift:503-527` | " home" and Block Ads are in the site row: open it first. `buttons["Home"]` (`:513`) stays true. |
+| `PhysicalDeviceSmokeTests.swift:44-60` | Opens the account row for Sign-in help: MN1 removes the block (a tap would now sign in). |
+| `PhysicalDeviceSmokeTests.swift:503-527` | " home" and Block Ads are in the site row: drop the account-row tap (`:518`) and open the site row. `buttons["Home"]` (`:513`) stays true. |
 | `SiteViewMenuUITests.swift:17-22` | `openForumAccountMenu` matches "sign", which would now tap Sign in. Open the host row instead. |
 | `ForumMenuUITests.swift:23`, `XComLiveUITests.swift:114` | "No `forumMenuAccount`" would pass vacuously: assert no `forumMenuAccountOpen` / "Sign in" button. |
 | `XComLiveUITests.swift:39`, `DrawerUITests.swift:755`, `ForumMenuHeaderTests` | No change. |
@@ -74,3 +75,5 @@ Survive: `forumSwitcher`, `browserHome`, `forumMenuSite` (now also on forums), `
 | MN-B1 | **One Home and one site row.** Delete the root Home section; the house calls `actions.showForumsHome`, labelled "Home"; delete `homeLabel`; one site row for forum and ordinary pages with the forum's home, Block Ads, `AppLinkMenuItems`, `SiteViewMenuItems`; the account submenu becomes one button; test changes above | about 60, net negative or near zero | forum page: site row has all rows, account button signed in and out; ordinary page after a forum: no forum name anywhere, the house opens the start page; forum page: the house opens the start page and "<forum> home" opens `/latest`; sign-in page: no Block Ads; start page: no site or account row; run with `scripts/remote-test.sh` | MN1 |
 
 iPad screenshots of the built menu are MN3's.
+
+**Not checked:** nothing was run on a simulator. That `buttons["Home"]` finds the house in the palette, and that the account button's label carries the account line, are the build's first tests.
