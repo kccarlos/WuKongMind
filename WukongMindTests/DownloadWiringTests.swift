@@ -420,9 +420,9 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertTrue(started, "slow.zip never started to write")
     }
 
-    /// The limit is generous: a CI runner has taken 20 s just to launch a page's web process.
+    /// The limit is generous: on a starved CI runner a page's download has not started 40 s after the load.
     private func eventually(_ condition: () async -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(60)
+        let deadline = Date().addingTimeInterval(90)
         while Date() < deadline {
             if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(100))
