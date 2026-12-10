@@ -155,7 +155,8 @@ The page menu's **Save as PDF** row (`forumMenuSavePDF`) calls `PagePDFExport.st
 **Work queue.** Summaries, chats, and agent runs are `WorkRecord`s. Two run at
 once (`TaskLimiter`), with per-topic ordering, up to 50 queued, progress and
 cancellation, and restore after relaunch. The newest 100 work records are
-kept; a failed or cancelled one pushed out stays listed in History. Removing a forum together with its data cancels its work first.
+kept; a failed or cancelled one pushed out stays listed in History. Removing
+a forum together with its data cancels its work first.
 Cancelling frees a job's worker slot at once. When the app leaves the
 foreground, running work goes on for the background time the system gives;
 when it runs out (or a request fails because the app is in the background)
