@@ -147,7 +147,8 @@ struct CookiePrefilter: Sendable {
     }
 
     func mayContain(_ needle: String, in text: String) -> Bool {
-        lookalikes || needle.utf8.contains { $0 >= 0x80 } || Self.bytes(of: text, contain: needle)
+        // (Unequal counts: not ASCII. Both are the standard library's own code, quick in a debug build too.)
+        lookalikes || needle.utf8.count != needle.utf16.count || Self.bytes(of: text, contain: needle)
     }
 
     private static func bytes(of text: String, contain needle: String) -> Bool {
