@@ -135,6 +135,16 @@ struct AgentModelTurnResponse: Codable, Equatable, Sendable {
         self.stopReason = stopReason
         self.usage = usage
     }
+
+    /// The provider stopped at the output token limit: Anthropic, Gemini, then OpenAI and Ollama.
+    static func isCut(_ stopReason: String?) -> Bool {
+        ["max_tokens", "MAX_TOKENS", "length"].contains(stopReason)
+    }
+
+    /// Shown after text that stays cut.
+    static var cutNotice: String {
+        "\n\n_" + String(localized: "The reply was cut off at the length limit.") + "_"
+    }
 }
 
 protocol AgentModelClient: Sendable {
@@ -1021,6 +1031,8 @@ extension ToolRegistry: ToolDispatching {}
 ///    errors are fed back into `history` as `isError: true` observations).
 struct AgentLoop: Sendable {
     static let stepLimitMessagePrefix = "Stopped at the step limit"
+    static let continuePrompt = "Your reply was cut off at the length limit. Continue exactly where it stopped, without repeating anything."
+    static let cutCallResult = "Your reply was cut off, so this call did not run. Send it in smaller parts."
 
     var modelClient: AgentModelClient
     var registry: any ToolDispatching
@@ -1069,8 +1081,11 @@ struct AgentLoop: Sendable {
         var assistantTexts: [String] = []
         var stepsUsed = 0
         var modelTurnCount = 0
-        let maxModelTurns = maxSteps + 2
+        var maxModelTurns = maxSteps + 2
         var budget = AgentHistoryPruner.Budget.standard
+        // The text of replies cut at the token limit, while the model is asked for the rest.
+        var cutText = ""
+        var continuations = 0
 
         while true {
             if Task.isCancelled {
@@ -1105,9 +1120,13 @@ struct AgentLoop: Sendable {
                 // The recovery table's row (a) (design-agent-recovery.md): too long for the
                 // model, so prune harder, for the rest of the run, and resend once.
                 func send() async throws -> AgentModelTurnResponse {
-                    try await modelClient.completeToolTurn(
+                    var messages = AgentHistoryPruner.prune(history, budget: budget)
+                    if !cutText.isEmpty {
+                        messages += [.assistant(text: cutText, toolCalls: []), .user(Self.continuePrompt)]
+                    }
+                    return try await modelClient.completeToolTurn(
                         system: systemPrompt,
-                        messages: AgentHistoryPruner.prune(history, budget: budget),
+                        messages: messages,
                         tools: registry.definitions,
                         configuration: configuration,
                         provider: provider,
@@ -1131,6 +1150,12 @@ struct AgentLoop: Sendable {
                         assistantMessages: assistantTexts
                     )
                 }
+                // The rest never came: keep what did, marked as cut.
+                if !cutText.isEmpty {
+                    history.append(.assistant(text: cutText, toolCalls: []))
+                    await events.onHistoryUpdated(history)
+                    await events.onAssistantText(cutText + AgentModelTurnResponse.cutNotice)
+                }
                 throw error
             }
 
@@ -1140,20 +1165,29 @@ struct AgentLoop: Sendable {
                 await events.onTokenUsage(response.usage)
             }
 
-            let trimmedText = response.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isCut = AgentModelTurnResponse.isCut(response.stopReason)
+            let hasText = !response.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let text = cutText + response.text
+            let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
 
             if response.toolCalls.isEmpty {
-                let finalReply = trimmedText.isEmpty ? response.text : response.text
-                if !trimmedText.isEmpty {
-                    history.append(.assistant(text: finalReply, toolCalls: []))
-                    assistantTexts.append(finalReply)
-                    await events.onHistoryUpdated(history)
-                    await events.onAssistantText(finalReply)
+                guard !trimmedText.isEmpty else { throw AssistantError.emptyResponse }
+                if isCut, hasText, continuations < 2 {
+                    cutText = text
+                    continuations += 1
+                    maxModelTurns += 1
+                    continue
                 }
+                // Still cut, or the continuation brought nothing.
+                let reply = isCut || !hasText ? text + AgentModelTurnResponse.cutNotice : text
+                history.append(.assistant(text: text, toolCalls: []))
+                assistantTexts.append(reply)
+                await events.onHistoryUpdated(history)
+                await events.onAssistantText(reply)
                 return AgentLoopTurnResult(
                     history: history,
                     outcome: .completed(
-                        text: finalReply,
+                        text: reply,
                         steps: stepsUsed,
                         duration: Self.elapsed(since: started)
                     ),
@@ -1166,12 +1200,14 @@ struct AgentLoop: Sendable {
             // Record the assistant's tool_use turn in history. Every call ID in
             // `response.toolCalls` MUST receive a matching `tool_result` below,
             // even on step-limit termination or mid-batch cancellation.
-            history.append(.assistant(text: response.text, toolCalls: response.toolCalls))
+            history.append(.assistant(text: text, toolCalls: response.toolCalls))
             await events.onHistoryUpdated(history)
             if !trimmedText.isEmpty {
-                assistantTexts.append(response.text)
-                await events.onAssistantText(response.text)
+                assistantTexts.append(text)
+                await events.onAssistantText(text)
             }
+            cutText = ""
+            continuations = 0
 
             var turnToolResults: [AgentModelToolResult] = []
             var hitStepLimit = false
@@ -1242,7 +1278,15 @@ struct AgentLoop: Sendable {
 
                 do {
                     let dispatchResult: ToolDispatchResult
-                    if let malformedRaw = call.rawArgumentsJSON {
+                    // A cut reply ends inside its last call, whose arguments are incomplete.
+                    let wasCutOff = isCut && callIndex == response.toolCalls.count - 1
+                    if wasCutOff {
+                        dispatchResult = ToolDispatchResult(
+                            toolName: call.name, argumentSummary: argSummary, argumentsJSON: argsJSON,
+                            output: Self.cutCallResult, resultSummary: "Cut off", modelContent: Self.cutCallResult,
+                            isError: true, wasTruncated: false, totalCharacterCount: Self.cutCallResult.count, duration: 0
+                        )
+                    } else if let malformedRaw = call.rawArgumentsJSON {
                         dispatchResult = try await registry.dispatch(
                             toolName: call.name,
                             rawArgumentsJSON: malformedRaw,
@@ -1277,7 +1321,7 @@ struct AgentLoop: Sendable {
                     }
                     toolRows[rowIndex] = row
                     await events.onStepFinished(row)
-                    await events.onToolResult(call, row, true)
+                    await events.onToolResult(call, row, !wasCutOff)
 
                     turnToolResults.append(
                         AgentModelToolResult(
