@@ -534,7 +534,7 @@ or DEBUG-only symbol, or uses the private selectors of the DEBUG test helpers
 | `-dc-topic meta\|openai` | Which sample topic is open: on Discourse Meta, or on the OpenAI Developer Community. Default: `meta`, but `openai` with `-dc-assistant-mode agent`, so Ask the forum shows the run from the open forum. With `-dc-topic meta` in agent mode, the run on Discourse Meta is shown. |
 | `-dc-assistant-mode <mode>` | `summary`, `chat`, or `agent`. |
 | `-dc-open-history` | Opens History. |
-| `-dc-history-segment <segment>` | History segment: `all`, `summaries`, `asks`, `watching`. |
+| `-dc-history-file <path>` | Uses that file as `history.sqlite` (seeded files for UI tests and the 100k-page measures). Without it a `-dc-sample` launch reads and writes a throwaway `history-sample.sqlite`, never the real one. |
 | `-dc-no-provider` | Leaves AI providers unconfigured in memory (also works without `-dc-sample`; never writes empty keys to Keychain). |
 | `-dc-agent-model <provider>:<model>` | Gives Ask the forum its own model (for example `deepseek:deepseek-v4-flash`) with a placeholder key; the sample Ask the forum runs are labeled with it, and both models become favorites. |
 | `-dc-no-agent-key` | With `-dc-agent-model`: that provider has no key, so only Ask the forum shows the setup card. |
