@@ -400,14 +400,9 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         while list.rowCount == 0, ContinuousClock.now - listStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
         waits.list = ContinuousClock.now - listStart
         repeat {
-            let beforeHop = ContinuousClock.now
-            await history.warmUp()
-            let hop = ContinuousClock.now - beforeHop
             let beforeRecord = ContinuousClock.now
             await history.recordBatch([HistoryEvent(url: "https://\(tag).example.com/\(waits.recorded)", title: "\(tag) \(waits.recorded)", at: Date())])
-            let record = ContinuousClock.now - beforeRecord
-            if record > .milliseconds(100) || hop > .milliseconds(100) { print("HP6-PERF-STORE \(tag) hop \(hop), recorded visit \(record)") }
-            waits.record = max(waits.record, record)
+            waits.record = max(waits.record, ContinuousClock.now - beforeRecord)
             waits.recorded += 1
             let beforeLookup = ContinuousClock.now
             _ = await history.suggestions(prefix: "a", limit: 5)

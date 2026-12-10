@@ -119,7 +119,6 @@ actor HistoryStore: HistorySuggesting {
     func recordBatch(_ events: [HistoryEvent]) {
         let rows = events.compactMap { event in HistoryHost.of(event.url).map { (event, $0) } }
         guard !rows.isEmpty, let db = connection() else { return }
-        let start = ContinuousClock.now
         do {
             try exec(db, "BEGIN IMMEDIATE")
             do {
@@ -141,23 +140,13 @@ actor HistoryStore: HistorySuggesting {
                     guard try visit.step() == SQLITE_DONE else { throw Failure(db: db) }
                     try visit.reset()
                 }
-                let committing = ContinuousClock.now
                 try exec(db, "COMMIT")
-                Self.slow("record", start, committing)
             } catch {
                 sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
                 throw error
             }
         } catch {
             handle(error)
-        }
-    }
-
-    /// TEMPORARY diagnostic (F5c), removed before review.
-    private static func slow(_ what: String, _ start: ContinuousClock.Instant, _ committing: ContinuousClock.Instant) {
-        let now = ContinuousClock.now
-        if now - start > .milliseconds(100) {
-            print("HP6-PERF-STORE \(what) body \(committing - start), commit \(now - committing)")
         }
     }
 
@@ -432,13 +421,10 @@ actor HistoryStore: HistorySuggesting {
     }
 
     private func transaction(_ db: OpaquePointer, _ body: () throws -> Void) throws {
-        let start = ContinuousClock.now
         try exec(db, "BEGIN IMMEDIATE")
         do {
             try body()
-            let committing = ContinuousClock.now
             try exec(db, "COMMIT")
-            Self.slow("transaction", start, committing)
         } catch {
             sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
             throw error
