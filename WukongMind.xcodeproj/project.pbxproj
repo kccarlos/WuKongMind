@@ -916,6 +916,7 @@
 		FF8D0602CA1035D00E365A5AEB64E67B /* PagePDFTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A3AD5865896475DA15AE1353DE2FF3 /* PagePDFTests.swift */; };
 		FFA5547E7216B243545D8947696BD508 /* ProviderModelsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AA56C4EDD2605A29836F30E7ECA3405 /* ProviderModelsUITests.swift */; };
 		FFC8FD8814E5869A4AB3EBC7231B273A /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-e0952ae2b0e7.json in Resources */ = {isa = PBXBuildFile; fileRef = DB17A745D57043A5DDF4526431E0F0E7 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-e0952ae2b0e7.json */; };
+		FFED49178D5974510267AD665C0057C3 /* StateFileSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1DE8DC62D9BBC3D66F9841B2B83B5A4 /* StateFileSafetyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1482,6 +1483,7 @@
 		A0B93D0665BF0BADCB26214BA3CC9EDF /* discourse-meta-appinn-net-search-json-7ecd1e0cc7c7.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-7ecd1e0cc7c7.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-7ecd1e0cc7c7.json"; sourceTree = "<group>"; };
 		A1AC3213DB361D520352CC22D003DFB2 /* page-15.html */ = {isa = PBXFileReference; includeInIndex = 1; name = "page-15.html"; path = "Fixtures/CrawlForum/page-15.html"; sourceTree = "<group>"; };
 		A1C1E0A46FCF9CC597F6D8EA8864B21C /* DrawerPerformanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DrawerPerformanceTests.swift; sourceTree = "<group>"; };
+		A1DE8DC62D9BBC3D66F9841B2B83B5A4 /* StateFileSafetyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StateFileSafetyTests.swift; sourceTree = "<group>"; };
 		A1ECA22832CBAC2B715FAB9F2705EECE /* WukongMindShare.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = WukongMindShare.entitlements; sourceTree = "<group>"; };
 		A28BA2BCD352CD5BDC4F4DF2ADA247FA /* forum-discourse.html */ = {isa = PBXFileReference; includeInIndex = 1; name = "forum-discourse.html"; path = "Fixtures/LookLikeThread/forum-discourse.html"; sourceTree = "<group>"; };
 		A2FCE7C3A5B05670160C292FE41DCBF3 /* discourse-meta-appinn-net-t-87972-json-8a7f32b8b822.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-t-87972-json-8a7f32b8b822.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-t-87972-json-8a7f32b8b822.json"; sourceTree = "<group>"; };
@@ -2400,6 +2402,7 @@
 				3BB8A53AB3208A8C49BB119D017F7FCF /* WordPressRecognitionTests.swift */,
 				E89F8793D577530E9D44548AA5801926 /* WordPressToolsTests.swift */,
 				2B7B6A4E49A8BC2D2F4E29B4AFFFE684 /* SpotlightTests.swift */,
+				A1DE8DC62D9BBC3D66F9841B2B83B5A4 /* StateFileSafetyTests.swift */,
 				D033E2EDD22D4FE7525C2B6D9366FF65 /* StateTransitionTests.swift */,
 				977B891A3C6B18DDF0DA1A8E0BDA2E4A /* SuggestionRoutingTests.swift */,
 				1CFB1AE2FE165EE6C1B7E3DE4534AF9A /* SummaryPresentationTests.swift */,
@@ -3583,6 +3586,7 @@
 				5BCA0771B7C3BB369EEE6E4E1308FDC2 /* WordPressRecognitionTests.swift in Sources */,
 				C9D96FF9030E9D782AD80013BFAD1692 /* WordPressToolsTests.swift in Sources */,
 				BBFEBE37DB38D8C7D242ED94D5837994 /* SpotlightTests.swift in Sources */,
+				FFED49178D5974510267AD665C0057C3 /* StateFileSafetyTests.swift in Sources */,
 				60E5BB3F67176EDE44AE6BC70480A982 /* StateTransitionTests.swift in Sources */,
 				D5BFCC83BB35BD5E86A0AE77D65E8994 /* SuggestionRoutingTests.swift in Sources */,
 				657B251630A0929EEDC24710AC952B7C /* SummaryPresentationTests.swift in Sources */,
