@@ -150,6 +150,9 @@ final class HistoryClearResumeTests: XCTestCase {
         try await clearAndKill(from: .distantPast, to: to)
         XCTAssertEqual(PendingHistoryClear.all(beside: fileURL).first?.clear.plan.itemKeys.count, 4)
 
+        // As if the first pass was killed before it reached the archived one.
+        try await file(filed)
+
         // Summarized again: one still live, one already moved to the archive. `unsaved` is as it was, as when
         // state.json did not get the removal.
         let later = to.addingTimeInterval(1)

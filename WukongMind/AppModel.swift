@@ -3076,12 +3076,12 @@ final class AppModel: ObservableObject {
         if compacting { await store.compact() }
         // A cancelled or failed pass keeps its record.
         let left = plan.kinds.contains(.pages) ? await store.contents(from: plan.from, to: plan.to)?.visits : 0
+        historyClears += 1
         if left == 0, let record {
             // Not before state.json is without them: a kill would bring them back with nothing left to remove them.
             await self.store.flushed()
             try? FileManager.default.removeItem(at: record)
         }
-        historyClears += 1
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
