@@ -259,6 +259,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     private var agentJSCallDepth = 0
     private var savedCanOpenWindows = false
     private var pendingAgentPopupTabs: [OpenedBrowserTab] = []
+    private var pageDialogNotes: [String] = []
     /// True while the Agent's `run_js` tool is executing on this bridge.
     var isRunningAgentJS: Bool { agentJSCallDepth > 0 }
     /// Answers `wukong.fetch(url)` (the native HTTP client, with its cookie, pacing and site rules).
@@ -662,6 +663,17 @@ final class AgentBridge: NSObject, AgentPageDriving {
         timeout: TimeInterval = AgentBridge.defaultJSTimeout
     ) async throws -> JSExecutionResult {
         try await runJS(code: code, environment: environment, timeout: timeout, withHelpers: false)
+    }
+
+    /// A dialog the page opened in a driven tab, for the next tool result. A few are enough to say what happened.
+    func recordPageDialog(kind: String, message: String) {
+        guard pageDialogNotes.count < 3 else { return }
+        pageDialogNotes.append("The page opened a \(kind) dialog, answered Cancel: \(message.prefix(500))")
+    }
+
+    func takePageDialogNote() -> String? {
+        defer { pageDialogNotes.removeAll() }
+        return pageDialogNotes.isEmpty ? nil : pageDialogNotes.joined(separator: "\n")
     }
 
     func recordAgentPopupTab(id: String, url: String) {

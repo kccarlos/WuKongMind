@@ -523,6 +523,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     private var activeNavigationStarted = false
     /// The agent's `navigate` or `reload_page` waiting for its load to end.
     var agentNavigationWaiter: AgentNavigationWaiter?
+    /// Page dialogs (PageDialogs.swift).
+    var pageDialogAudience: () -> PageDialogAudience = { .person }
+    var pageDialogs = PageDialogState()
     /// The main document's HTTP status of the latest response.
     fileprivate var mainDocumentStatus: Int?
     /// Downloads (BrowserDownloads.swift): the running ones, where files and rows go, and when the Agent's
@@ -768,6 +771,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// `pageTitle`, `scrollPosition`, and `pageContext` so the tab reloads cleanly when shown.
     func unloadWebView() {
         guard let oldWebView = allocatedWebView else { return }
+        cancelPageDialog()
         refreshScrollPositionFromWebView()
         deferredLoad = nil
         activeNavigation = nil
@@ -908,6 +912,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             onUserScriptNavigation?(url)
             return
         }
+        // A page waiting on a dialog can't be left: its web process is blocked until it is answered.
+        cancelPageDialog()
         #if DEBUG
         activeSamplePage = nil
         #endif
@@ -1036,6 +1042,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     func goBack() {
         guard let webView = allocatedWebView, webView.canGoBack else { return }
         suppressLoadError = false
+        cancelPageDialog()
         activeNavigation = webView.goBack()
         activeNavigationStarted = false
     }
@@ -1072,6 +1079,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     func goForward() {
         guard let webView = allocatedWebView, webView.canGoForward else { return }
         suppressLoadError = false
+        cancelPageDialog()
         activeNavigation = webView.goForward()
         activeNavigationStarted = false
     }
@@ -1085,6 +1093,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
 
     func reload() {
         suppressLoadError = false
+        cancelPageDialog()
+        pageDialogs = PageDialogState()
         #if DEBUG
         if let sample = activeSamplePage, (allocatedWebView?.url ?? currentURL) == sample.url {
             activeNavigation = webView.loadHTMLString(sample.html, baseURL: sample.url)
@@ -1111,6 +1121,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// Clears delegate-facing callbacks when closing a tab so late WebKit IPC
     /// from the closed web view cannot update app state.
     func detachCallbacks() {
+        cancelPageDialog()
+        pageDialogAudience = { .nobody }
         onPageContextChanged = nil
         onPagePositionChanged = nil
         onNavigationFailed = nil
@@ -1636,6 +1648,7 @@ private final class ForumRouteMessageHandler: NSObject, WKScriptMessageHandler {
 extension ForumBrowserModel: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         Task { @MainActor in
+            self.cancelPageDialog()
             self.finishAgentNavigation(.failed("The page's web process quit."))
             self.handleWebContentTermination()
         }
@@ -1799,6 +1812,8 @@ extension ForumBrowserModel: WKNavigationDelegate {
         loadStartedFromForumsHome = false
         suppressLoadError = false
         appOpenPrompt = nil
+        cancelPageDialog()
+        if webView.url != pageDialogs.url { pageDialogs = PageDialogState() }
         if isPageFormInputFocused {
             isPageFormInputFocused = false
             syncPageKeyboardFreeze()

@@ -1962,6 +1962,7 @@ extension BrowserTabsTests {
     }
 
     func testAgentDrivenTabAnswersCancelAndTellsTheModel() async throws {
+        app.settings.agentConfirmBeforeWrites = false
         let tab = try await loadForDialogs()
         func call(_ id: String, _ name: String, _ arguments: [String: JSONValue]) -> Result<AgentModelTurnResponse, Error> {
             .success(AgentModelTurnResponse(
@@ -1975,11 +1976,11 @@ extension BrowserTabsTests {
         }
         asking.browser.unloadWebView()
         tab.agentSession.configureDebugModelClient(RecordedModelClient([
-            call("c1", "run_js", ["code": .string("return confirm('Delete this?');")]),
+            call("c1", "run_js", ["code": .string("return confirm('Proceed?');")]),
             call("c2", "tabs", ["action": .string("read"), "tab_id": .string(asking.id)]),
             .success(AgentModelTurnResponse(text: "Done."))
         ]))
-        tab.agentSession.send("Delete the post")
+        tab.agentSession.send("Check the page")
         try await waitUntil(timeout: 30, description: "the run ended") { !tab.agentSession.isRunning }
         XCTAssertTrue(tab.confirmations.pending.isEmpty, "waiting on: \(tab.confirmations.pending.map(\.tool))")
 
@@ -1987,7 +1988,7 @@ extension BrowserTabsTests {
         XCTAssertEqual(results.count, 2)
         guard results.count == 2 else { return tab.agentSession.stop() }
         XCTAssertTrue(results[0].contains("false"), results[0])
-        XCTAssertTrue(results[0].contains("Delete this?"), results[0])
+        XCTAssertTrue(results[0].contains("Proceed?"), results[0])
         XCTAssertTrue(results.dropFirst().joined().contains("Asked while loading"), results.joined(separator: "\n"))
         XCTAssertNil(shownDialog)
     }
