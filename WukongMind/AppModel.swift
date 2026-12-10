@@ -696,6 +696,7 @@ final class AppModel: ObservableObject {
 
         tabBrowser.onVisit = { [weak appBox] event in appBox?.value?.recordHistory(event) }
         tabBrowser.addressEditState.history = { [weak appBox] in appBox?.value?.historySuggestions() }
+        tabBrowser.addressEditState.bookmarks = { [weak appBox] in appBox?.value?.bookmarkSuggestions() }
         tabBrowser.knownForumLookup = { [weak appBox] url in
             guard let forum = appBox?.value?.directory.forum(containing: url), forum.hasReader else { return nil }
             return KnownForumSite(siteURL: forum.siteURL, name: forum.name, iconURL: forum.iconURL, kind: forum.kind)
@@ -742,6 +743,9 @@ final class AppModel: ObservableObject {
         agentSession.onConversationChanged = { [weak appBox, weak tab] in
             guard let app = appBox?.value, let tab else { return }
             app.persistTabConversation(tab)
+        }
+        agentSession.onConversationReadFailed = { [weak appBox] in
+            appBox?.value?.presentError(String(localized: "This tab's saved conversation couldn't be opened. Nothing was deleted.", comment: "Error when a restored tab's conversation file can't be read"))
         }
         agentSession.onWillResetConversation = { [weak appBox, weak tab] in
             guard let app = appBox?.value, let tab else { return }
@@ -941,7 +945,7 @@ final class AppModel: ObservableObject {
             initialBrowser: browser,
             restoredState: restoredTabsState,
             loadRestoredConversation: { conversationID in
-                tabStateStore.loadConversation(id: conversationID)
+                try tabStateStore.loadConversation(id: conversationID)
             },
             loadRestoredSnapshot: { tabID in
                 tabStateStore.loadSnapshot(tabID: tabID)
@@ -1052,11 +1056,9 @@ final class AppModel: ObservableObject {
             }
         }
         if restoredTabsFromSnapshot {
-            // Persist normalized conversation states (e.g. runs stopped on quit)
-            // and prune any sidecar files not referenced by the restored tabs.
-            for tab in self.tabs.tabs where tab.agentSession.hasConversation {
-                persistTabConversation(tab)
-            }
+            // Only the front tab's conversation is read now; the others on first use.
+            self.tabs.currentTab.agentSession.loadConversationIfNeeded()
+            // Prune any sidecar files not referenced by the restored tabs.
             pruneOrphanTabState()
         }
         self.lastPersistedTabsState = self.tabs.exportState()
@@ -1426,6 +1428,8 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if suppressesPersistence { return }
         #endif
+        // An unread session is empty, and saving empty deletes the file.
+        guard tab.agentSession.isConversationRead else { return }
         tabStateStore.saveConversation(tab.agentSession.exportConversation(), id: tab.conversationID)
     }
 
@@ -1533,6 +1537,7 @@ final class AppModel: ObservableObject {
     ) -> Bool {
         guard let closingIndex = tabs.index(of: id) else { return false }
         let closingTab = tabs.tabs[closingIndex]
+        closingTab.agentSession.loadConversationIfNeeded()
         if closingTab.agentSession.isRunning {
             closingTab.agentSession.stop()
         }
@@ -2898,6 +2903,15 @@ final class AppModel: ObservableObject {
         // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
         if let path = OnboardingDebug.value(after: "-dc-history-file") {
             file = URL(fileURLWithPath: path)
+        } else if let pages = OnboardingDebug.value(after: "-dc-seed-history").flatMap(Int.init) {
+            // `-dc-seed-history <pages>`: the same file built in the app's own temp directory (once), for a real device.
+            file = FileManager.default.temporaryDirectory.appendingPathComponent("seeded-history-\(pages).sqlite")
+            if !FileManager.default.fileExists(atPath: file.path) {
+                // Moved into place when complete: a launch killed mid-build leaves no half file to reuse.
+                let part = file.appendingPathExtension("partial")
+                try? HistorySeedGenerator.build(at: part, seed: 42, pages: pages)
+                try? FileManager.default.moveItem(at: part, to: file)
+            }
         } else if Self.loadsOnlySamplePage {
             // A sample launch lists History from a throwaway file, never the real one.
             file = FileManager.default.temporaryDirectory.appendingPathComponent("history-sample.sqlite")
@@ -2931,6 +2945,13 @@ final class AppModel: ObservableObject {
         #if DEBUG
         // `-dc-bookmarks-file <path>`: a seeded file for the 2,000-bookmark measures.
         if let path = OnboardingDebug.value(after: "-dc-bookmarks-file") { file = URL(fileURLWithPath: path) }
+        // `-dc-seed-bookmarks <n>`: writes n bookmarks (host0 … host<n-1>.example.test) into the app's own temp directory, so
+        // a real device can run the measure too (the test runner's files are not visible to the app there).
+        if let count = OnboardingDebug.value(after: "-dc-seed-bookmarks").flatMap(Int.init) {
+            file = FileManager.default.temporaryDirectory.appendingPathComponent("seeded-bookmarks.json")
+            let seeded = (0..<count).map { Bookmark(url: "https://host\($0).example.test/page", title: "Saved page \($0)", addedAt: Date(timeIntervalSinceReferenceDate: Double($0))) }
+            try? JSONEncoder().encode(seeded).write(to: file)
+        }
         #endif
         let created = BookmarkStore(url: file)
         bookmarkStoreInstance = created
@@ -3077,6 +3098,11 @@ final class AppModel: ObservableObject {
     /// For the address bar's suggestions; nil when nothing is recorded (sample-page mode).
     fileprivate func historySuggestions() -> (any HistorySuggesting)? {
         Self.loadsOnlySamplePage ? nil : historyStore()
+    }
+
+    /// For the address bar's suggestions; nil in sample-page mode. Creating the store opens nothing.
+    fileprivate func bookmarkSuggestions() -> (any BookmarkSuggesting)? {
+        Self.loadsOnlySamplePage ? nil : bookmarkStore()
     }
 
     /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread

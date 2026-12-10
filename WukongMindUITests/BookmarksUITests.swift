@@ -59,6 +59,31 @@ final class BookmarksUITests: DCUITestCase {
         XCTAssertGreaterThan(server.requestCount(forPath: "/threads/101"), before, "The tab did not load the bookmarked page.")
     }
 
+    /// BM4 (section 4.4, board frame 9): a saved page shows in the address suggestions with its mark, light and dark,
+    /// and Return runs it. The screenshots are attached for the PR.
+    func testSavedPageAppearsInAddressSuggestionsAndOpens() throws {
+        let server = FixtureSpaForumServer()
+        try server.start()
+        defer { server.stop() }
+        let file = try seededFile(server)
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        for style in ["Light", "Dark"] {
+            let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.thread101URL, "-dc-bookmarks-file", file, "-AppleInterfaceStyle", style])
+            let title = app.buttons["browserTitle"]
+            XCTAssertTrue(waitForBarItem(title, timeout: 15) && waitForHittable(title, timeout: 5), "browserTitle not ready")
+            tapBarItem(title)
+            let field = app.textFields["addressField"]
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.typeText("newest")
+            let row = app.buttons["addressSuggestion-bookmark-\(server.plainURL)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "The saved page is not in the suggestions (\(style)).")
+            capture("bm4-suggestions-\(isPhone ? "iphone" : "ipad")-\(style.lowercased())")
+            row.tap()
+            XCTAssertTrue(waitForGone(field, timeout: 10), "Tapping the row did not close the address bar (\(style)).")
+            app.terminate()
+        }
+    }
+
     func testDeleteAllAsksFirstThenEmptiesTheList() throws {
         let server = FixtureSpaForumServer()
         try server.start()

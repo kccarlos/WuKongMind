@@ -148,7 +148,15 @@ final class OneLoopComparisonTests: XCTestCase {
         let recordedResults = saved.document.turns.flatMap(\.toolResults)
         let snapshot = try set.snapshot(question.siteKind, mode: .replay)
         let client = RecordedModelClient(export: saved.document)
-        let responseCount = saved.document.turns.compactMap(\.response).count
+        var responseCount = saved.document.turns.compactMap(\.response).count
+        var answer = saved.document.turns.last?.response?.text
+        // W3's recorded answer stopped at max_tokens: it is now asked for the rest. The
+        // recording has none, so the replay ends with the cut notice.
+        if AgentModelTurnResponse.isCut(saved.document.turns.last?.response?.stopReason) {
+            client.append(.success(AgentModelTurnResponse(text: "", stopReason: "end_turn")))
+            responseCount += 1
+            answer = answer.map { $0 + AgentModelTurnResponse.cutNotice }
+        }
         let replayed = try await NewSideRun.run(
             question, snapshot: snapshot, ai: ComparisonAIService(replaySummaries: saved.summaries), modelClient: client,
             models: .offline, folder: folder, recordedTaskID: saved.taskID
@@ -158,7 +166,7 @@ final class OneLoopComparisonTests: XCTestCase {
         XCTAssertEqual(replayed.side.calls.map(\.tool), recordedResults.map(\.name), "\(question.id): tool sequence")
         XCTAssertEqual(replayed.calls.map(\.arguments), recordedResults.map(\.arguments), "\(question.id): tool arguments")
         XCTAssertEqual(replayed.side.calls.map(\.isError), recordedResults.map(\.isError), "\(question.id): tool errors")
-        XCTAssertEqual(replayed.side.answer, saved.document.turns.last?.response?.text, "\(question.id): final text")
+        XCTAssertEqual(replayed.side.answer, answer, "\(question.id): final text")
     }
 
     // MARK: Gate 2 fixes (WUKO-63), over the recorded snapshot

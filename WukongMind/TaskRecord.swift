@@ -136,17 +136,50 @@ struct WebKitTaskCookieSource: TaskCookieSource {
     }
 }
 
+/// A native byte search that tells the slow, Unicode-aware searches of the scrubbers when they cannot match. It never
+/// says no wrongly: Foundation treats three non-ASCII characters as equal to ASCII ones (the Kelvin sign as K), and a
+/// non-ASCII needle has several spellings, so both always go on to the real search.
+struct CookiePrefilter: Sendable {
+    private let lookalikes: Bool
+
+    /// `mayInsert`: what a replacement writes back (a cookie name). One that isn't ASCII turns the shortcut off.
+    init(_ text: String, mayInsert: [String] = []) {
+        lookalikes = mayInsert.contains { $0.utf8.count != $0.utf16.count } || ["\u{212A}", "\u{37E}", "\u{1FEF}"].contains { Self.bytes(of: text, contain: $0) }
+    }
+
+    func mayContain(_ needle: String, in text: String) -> Bool {
+        // (Unequal counts: not ASCII. Both are the standard library's own code, quick in a debug build too.)
+        lookalikes || needle.utf8.count != needle.utf16.count || Self.bytes(of: text, contain: needle)
+    }
+
+    private static func bytes(of text: String, contain needle: String) -> Bool {
+        var text = text, needle = needle
+        return text.withUTF8 { hay in
+            needle.withUTF8 { memmem(hay.baseAddress, hay.count, $0.baseAddress, $0.count) != nil }
+        }
+    }
+}
+
 /// Removes cookie values from a record line. Structured places are cleared whatever the value's
 /// length; values of 8 or more characters are replaced anywhere; shorter ones only in structured places.
 struct CookieScrubber: Sendable {
     static let marker = "[cookie]"
     static let longValueLength = 8
 
-    var cookies: Set<KnownCookie>
+    /// Built once: a record line has hundreds of strings, and each is checked against every cookie.
+    private let names: Set<String>
+    private let namePatterns: [(pair: String, regex: NSRegularExpression, template: String)]
+    private let longValues: [String]
+    private static let headerLine = try! NSRegularExpression(pattern: #"(?im)^(\s*)(set-cookie|cookie)\s*:.*$"#)
 
-    private var names: Set<String> { Set(cookies.map(\.name)) }
-    private var longValues: [String] {
-        cookies.map(\.value).filter { $0.count >= Self.longValueLength }.sorted { $0.count > $1.count }
+    init(cookies: Set<KnownCookie>) {
+        names = Set(cookies.map(\.name))
+        namePatterns = names.filter { !$0.isEmpty }.compactMap { name in
+            let escaped = NSRegularExpression.escapedPattern(for: name)
+            guard let regex = try? NSRegularExpression(pattern: #"(?<![\w-])"# + escaped + #"=[^;&\s"'<>,\\]+"#) else { return nil }
+            return (name + "=", regex, NSRegularExpression.escapedTemplate(for: name) + "=" + Self.marker)
+        }
+        longValues = cookies.map(\.value).filter { $0.count >= Self.longValueLength }.sorted { $0.count > $1.count }
     }
 
     func scrub(_ value: JSONValue) -> JSONValue {
@@ -188,16 +221,16 @@ struct CookieScrubber: Sendable {
                 current = string
             }
         }
-        current = Self.replace(#"(?im)^(\s*)(set-cookie|cookie)\s*:.*$"#, in: current, with: "$1$2: \(Self.marker)")
-        for name in names where !name.isEmpty {
-            let escaped = NSRegularExpression.escapedPattern(for: name)
-            current = Self.replace(
-                #"(?<![\w-])"# + escaped + #"=[^;&\s"'<>,\\]+"#, in: current,
-                with: NSRegularExpression.escapedTemplate(for: name) + "=" + Self.marker
-            )
+        current = Self.replace(Self.headerLine, in: current, with: "$1$2: \(Self.marker)")
+        current.makeContiguousUTF8()
+        let prefilter = CookiePrefilter(current)
+        for (pair, regex, template) in namePatterns where prefilter.mayContain(pair, in: current) {
+            current = Self.replace(regex, in: current, with: template)
+            current.makeContiguousUTF8()
         }
-        for value in longValues {
+        for value in longValues where prefilter.mayContain(value, in: current) {
             current = current.replacingOccurrences(of: value, with: Self.marker)
+            current.makeContiguousUTF8()
         }
         return current
     }
@@ -205,11 +238,15 @@ struct CookieScrubber: Sendable {
     /// Replaces long values in the serialized line, in their JSON-escaped form too (raw bodies).
     func scrubSerialized(_ line: String) -> String {
         var current = line
+        current.makeContiguousUTF8()
+        let prefilter = CookiePrefilter(current)
         for value in longValues {
-            if let escaped = Self.jsonEscaped(value), escaped != value {
-                current = current.replacingOccurrences(of: escaped, with: Self.marker)
+            var forms = [value]
+            if let escaped = Self.jsonEscaped(value), escaped != value { forms.insert(escaped, at: 0) }
+            for form in forms where prefilter.mayContain(form, in: current) {
+                current = current.replacingOccurrences(of: form, with: Self.marker)
+                current.makeContiguousUTF8()
             }
-            current = current.replacingOccurrences(of: value, with: Self.marker)
         }
         return current
     }
@@ -219,9 +256,8 @@ struct CookieScrubber: Sendable {
         return String(text.dropFirst().dropLast())
     }
 
-    private static func replace(_ pattern: String, in text: String, with template: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
-        return regex.stringByReplacingMatches(
+    private static func replace(_ regex: NSRegularExpression, in text: String, with template: String) -> String {
+        regex.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template
         )
     }
@@ -306,6 +342,11 @@ actor TaskRecordStore {
         write(line: line, taskID: taskID)
     }
 
+    /// The `history` line, built here and not by the caller: it encodes every earlier screenshot, off the main actor.
+    func appendHistory(taskID: String, turns: [AgentModelTurn], time: Date) async {
+        await append(taskID: taskID, .history(turns, time: time))
+    }
+
     /// Writes the `system` and `tools` lines when their hash is new for this task and returns the hashes.
     func appendRequest(
         taskID: String, turn: Int, historyCount: Int, system: String, tools: [AgentToolDefinition],
@@ -334,7 +375,9 @@ actor TaskRecordStore {
         ))
     }
 
+    /// A task's end also prunes, so the caps hold within a session; the task that just ended is spared.
     func finish(taskID: String) {
+        prune()
         hosts[taskID] = nil
         seen[taskID] = nil
         writtenHashes[taskID] = nil
@@ -411,7 +454,9 @@ actor TaskRecordStore {
     // MARK: Retention
 
     /// Keeps the newest tasks that fit both limits and deletes the rest with their `results/` folders.
+    /// A task still being written keeps both.
     func prune() {
+        let running = Set(hosts.keys).union(writtenHashes.keys)
         let files = recordFiles().sorted { $0.modified > $1.modified }
         var kept = 0
         var total = 0
@@ -419,7 +464,7 @@ actor TaskRecordStore {
             if kept < maxTasks, total + file.size <= maxBytes {
                 kept += 1
                 total += file.size
-            } else {
+            } else if !running.contains(file.id) {
                 delete(file)
             }
         }

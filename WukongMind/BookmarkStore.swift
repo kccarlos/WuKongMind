@@ -16,6 +16,27 @@ struct Bookmark: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
+/// One address-bar suggestion from the bookmarks (design-bookmarks.md section 4.4).
+struct BookmarkSuggestion: Sendable, Equatable, Identifiable {
+    let url: String
+    let title: String
+    let host: String
+    var id: String { url }
+
+    /// Whether the store would still match this row for `prefix`.
+    func matches(prefix: String) -> Bool {
+        let needle = BookmarkStore.needle(prefix)
+        return !needle.isEmpty && BookmarkStore.searchKey(host: host, url: url, title: title).contains { $0.hasPrefix(needle) }
+    }
+}
+
+/// What the address bar needs from the bookmarks; `BookmarkStore` is the app's one conformer.
+protocol BookmarkSuggesting: Sendable {
+    func suggestions(prefix: String, limit: Int) async -> [BookmarkSuggestion]
+    /// Reads the file so the first lookup after the bar gains focus does not pay for it.
+    func warmUp() async
+}
+
 enum BookmarkAddResult: Sendable, Equatable {
     case added
     case exists
@@ -29,12 +50,15 @@ enum BookmarkAddResult: Sendable, Equatable {
 /// at launch, and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
 /// `bookmarks.json.corrupt` and the store starts empty; a file that cannot be read is never overwritten, and
 /// `list()` answers nil until a read succeeds.
-actor BookmarkStore {
+actor BookmarkStore: BookmarkSuggesting {
     static let capacity = 2_000
     static let maximumTitleLength = 300
 
     private let url: URL
-    private var loaded: [Bookmark]?
+    private var loaded: [Bookmark]? { didSet { keys = nil } }
+    /// What a typed prefix is compared with, one entry per row of `loaded`: host, address without its scheme, title words.
+    /// Derived once, not per keystroke (parsing 2,000 addresses took 7 ms a lookup).
+    private var keys: [[String]]?
 
     init(url: URL) {
         self.url = url
@@ -71,13 +95,35 @@ actor BookmarkStore {
     /// Bookmarks whose title has a word, or whose host or address (without its scheme) starts with `prefix`,
     /// case-insensitively, newest first.
     func matches(prefix: String, limit: Int) -> [Bookmark] {
-        let needle = prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let needle = Self.needle(prefix)
         guard !needle.isEmpty, limit > 0, let current = loadIfNeeded() else { return [] }
-        return Array(current.lazy.filter { bookmark in
-            let address = bookmark.url.lowercased().drop { $0 != ":" }.dropFirst(3)
-            return bookmark.host.hasPrefix(needle) || address.hasPrefix(needle)
-                || bookmark.title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(needle) }
-        }.prefix(limit))
+        let hits = zip(current, searchKeys(current)).lazy.filter { $0.1.contains { $0.hasPrefix(needle) } }
+        return Array(hits.prefix(limit).map { $0.0 })
+    }
+
+    private func searchKeys(_ current: [Bookmark]) -> [[String]] {
+        if let keys { return keys }
+        let built = current.map { Self.searchKey(host: $0.host, url: $0.url, title: $0.title) }
+        keys = built
+        return built
+    }
+
+    static func needle(_ prefix: String) -> String {
+        prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// What one saved page matches by: host, address without its scheme, title words.
+    static func searchKey(host: String, url: String, title: String) -> [String] {
+        [host, String(url.lowercased().drop { $0 != ":" }.dropFirst(3))]
+            + title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
+    func suggestions(prefix: String, limit: Int) -> [BookmarkSuggestion] {
+        matches(prefix: prefix, limit: limit).map { BookmarkSuggestion(url: $0.url, title: $0.title, host: $0.host) }
+    }
+
+    func warmUp() {
+        if let current = loadIfNeeded() { _ = searchKeys(current) }
     }
 
     // MARK: File

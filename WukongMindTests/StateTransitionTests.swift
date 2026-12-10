@@ -2624,15 +2624,18 @@ private final class SectionAIStub: AIService, @unchecked Sendable {
 
     init() { super.init(session: .shared) }
 
-    override func streamText(
+    /// The section whose answer is cut at the token limit.
+    @MainActor var cutSection: Int?
+
+    override func streamReply(
         system: String, messages: [ChatMessage], configuration: ProviderConfiguration, provider: AIProvider,
         maxTokens: Int = 16_384, onDelta: @escaping @MainActor (String) -> Void
-    ) async throws -> String {
+    ) async throws -> (text: String, isCut: Bool) {
         let text = messages.last?.content ?? ""
         return try await MainActor.run {
             guard system == PromptBuilder.chunkPrompt(DiscourseAgent.discussion) else {
                 finals.append(text)
-                return "Final"
+                return ("Final", false)
             }
             let number = text.firstMatch(of: /marker-(\d+)/).flatMap { Int($0.1) } ?? 0
             sections.append(number)
@@ -2640,7 +2643,7 @@ private final class SectionAIStub: AIService, @unchecked Sendable {
                 atSectionFive = nil
                 try action()
             }
-            return "partial-\(number)"
+            return ("partial-\(number)", number == cutSection)
         }
     }
 }
@@ -2749,6 +2752,14 @@ final class SummarySectionCacheTests: XCTestCase {
         }
         XCTAssertEqual(app.activities.first?.status, .completed)
         XCTAssertEqual(ai.sections, [5, 6])
+    }
+
+    func testACutSectionIsAskedForAgain() async throws {
+        let (app, ai) = makeApp()
+        ai.cutSection = 3
+        try await fail(app, ai)
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(ai.sections, [3, 5, 6])
     }
 
     func testRegeneratingAFinishedSummaryAsksForEverySection() async throws {

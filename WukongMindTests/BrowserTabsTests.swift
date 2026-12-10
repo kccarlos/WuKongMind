@@ -900,6 +900,11 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(r1.title, "Tall Tab 1")
         XCTAssertEqual(r1.scrollPosition.y, 320, accuracy: 1)
         XCTAssertNotNil(r1.snapshot)
+        // Their conversations are read on first use, not at launch.
+        for tab in [r1, r2, r4, r5] {
+            XCTAssertFalse(tab.agentSession.hasConversation)
+            tab.agentSession.loadConversationIfNeeded()
+        }
         XCTAssertEqual(r1.agentSession.runs.first?.assistantText, "Reply on Tab 1.")
 
         XCTAssertNil(r2.url)
@@ -947,7 +952,7 @@ final class BrowserTabsTests: XCTestCase {
         r4.agentSession.resetConversation()
         XCTAssertNotEqual(r4.conversationID, oldConvID)
         app2.flushPendingSaves()
-        XCTAssertNil(app2.tabStateStore.loadConversation(id: oldConvID))
+        XCTAssertNil(try app2.tabStateStore.loadConversation(id: oldConvID))
     }
 
     func testThirtyFirstOpenIsRefusedForBothPersonAndTool() async throws {
@@ -1281,7 +1286,7 @@ final class BrowserTabsTests: XCTestCase {
         app.tabStateStore.saveSnapshot(orphanImage, tabID: "t99")
 
         await app.flushPendingSaves()
-        XCTAssertNotNil(app.tabStateStore.loadConversation(id: orphanConvID))
+        XCTAssertNotNil(try app.tabStateStore.loadConversation(id: orphanConvID))
         XCTAssertNotNil(app.tabStateStore.loadSnapshot(tabID: "t99"))
 
         tearDownApp(app)
@@ -1307,8 +1312,9 @@ final class BrowserTabsTests: XCTestCase {
         self.app = relaunched
         mountTabsWebHost(for: relaunched)
 
-        // Orphan sidecar files were pruned on launch restore.
-        XCTAssertNil(relaunched.tabStateStore.loadConversation(id: orphanConvID))
+        // Orphan sidecar files were pruned on launch restore (queued on the writer).
+        relaunched.tabStateStore.flush()
+        XCTAssertNil(try relaunched.tabStateStore.loadConversation(id: orphanConvID))
         XCTAssertNil(relaunched.tabStateStore.loadSnapshot(tabID: "t99"))
 
         // Automatic launch rule still shows Home on the day's first launch over the restored current tab.
@@ -1611,9 +1617,8 @@ final class BrowserTabsTests: XCTestCase {
         // Leave only the red card, or the red card between Home tabs.
         if otherTabs == 0 {
             XCTAssertTrue(app.tabs.closeTab(id: first.id))
-            // Now current, so it loads; a finished load must not replace the red snapshot mid-test.
-            try await waitUntil(description: "tab loaded") { !card.browser.isLoading && card.browser.pageTitle == "Tall Tab 1" }
-            try await Task.sleep(for: .milliseconds(300))
+            // Now current, so it loads; the capture that follows a load must not replace the red snapshot mid-test.
+            try await waitUntil(timeout: 60, description: "the loaded tab's own snapshot") { card.snapshot != nil }
         }
         card.snapshot = makeSolidImage(color: .red)
 
@@ -1715,6 +1720,11 @@ final class BrowserTabsTests: XCTestCase {
                 amounts.append(redOnScreen(frame < 40 ? String(format: "%02d", frame) : nil).amount)
                 frame += 1
             }
+            // A slow machine draws late (CI showed the dragged frame for over a second): wait, then assert.
+            try await waitUntil(timeout: 20, description: "the swiped card to leave the screen") {
+                amounts.append(redOnScreen().amount)
+                return amounts[amounts.count - 1] <= 50 && app.tabs.tab(id: card.id) == nil
+            }
             let rise = zip(amounts, amounts.dropFirst()).map { $1 - $0 }.max() ?? 0
             XCTAssertLessThan(
                 rise, resting.amount * 0.02,
@@ -1735,10 +1745,14 @@ final class BrowserTabsTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(800))
         // A tab restored as current reloads and takes a new snapshot; paint it red again to find the card.
-        try await waitUntil(description: "restored tab loaded") { !restored.browser.isLoading }
-        try await Task.sleep(for: .milliseconds(300))
+        if app.tabs.currentTab === restored {
+            try await waitUntil(timeout: 60, description: "the restored tab's new snapshot") { restored.snapshot !== card.snapshot }
+        }
         restored.snapshot = makeSolidImage(color: .red)
-        try await Task.sleep(for: .milliseconds(200))
+        try await waitUntil(timeout: 20, description: "the red card back in place") {
+            let now = redOnScreen()
+            return abs(now.amount - resting.amount) <= resting.amount * 0.02 && abs(now.centerX - resting.centerX) <= 1
+        }
         let undone = redOnScreen("undone")
         XCTAssertEqual(undone.amount, resting.amount, accuracy: resting.amount * 0.02, "Undo: not at full opacity.", file: file, line: line)
         XCTAssertEqual(undone.centerX, resting.centerX, accuracy: 1, "Undo: not back in place.", file: file, line: line)
@@ -1806,8 +1820,7 @@ final class BrowserTabsTests: XCTestCase {
     func testToastExpiryKeepsTheEntryAndUndoStillReopensIt() async throws {
         let tab = try openBackgroundTab()
         XCTAssertTrue(app.closeTabWithUndo(id: tab.id, toastDuration: .milliseconds(100)))
-        try await Task.sleep(for: .milliseconds(250))
-        XCTAssertNil(app.tabClosedToast)
+        try await waitUntil(timeout: 20, description: "the toast to end") { app.tabClosedToast == nil }
         XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [tab.id], "The toast ending must not clear the list.")
         XCTAssertEqual(app.undoCloseTab()?.id, tab.id)
         XCTAssertTrue(app.recentlyClosed.isEmpty, "Reopening removes the entry.")

@@ -138,6 +138,52 @@ final class AgentOverloadRetryTests: XCTestCase {
         XCTAssertEqual(waits.all, [2])
     }
 
+    // MARK: - Summaries cut at the token limit
+
+    private static func sse(_ text: String, stop: String) -> String {
+        """
+        data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"\(text)"}}
+        data: {"type":"message_delta","delta":{"stop_reason":"\(stop)"}}
+        """
+    }
+
+    @MainActor
+    private func summary(_ service: AIService, content: String = "A thread.") async throws -> (returned: String, streamed: String) {
+        var streamed = ""
+        let returned = try await service.generateSummary(
+            content: content, configuration: Self.configuration, provider: .anthropic,
+            customPrompt: "", discussion: .genericText, batchLimit: 20_000, onDelta: { streamed += $0 }
+        )
+        return (returned, streamed)
+    }
+
+    @MainActor
+    func testACutSummarySaysSo() async throws {
+        let result = try await summary(service([(200, [:], Self.sse("Half", stop: "max_tokens"))], waits: Waits()))
+        XCTAssertTrue(result.returned.hasPrefix("Half") && result.returned.contains("cut off"), result.returned)
+        XCTAssertEqual(result.streamed, result.returned)
+    }
+
+    @MainActor
+    func testASummaryWithACutSectionSaysSo() async throws {
+        let answers: [(Int, [String: String], String)] = [
+            (200, [:], Self.sse("one", stop: "max_tokens")),
+            (200, [:], Self.sse("two", stop: "end_turn")),
+            (200, [:], Self.sse("All", stop: "end_turn"))
+        ]
+        let result = try await summary(service(answers, waits: Waits()), content: String(repeating: "word ", count: 6_000))
+        XCTAssertEqual(Stub.requests, 3)
+        XCTAssertTrue(result.returned.contains("cut off"), result.returned)
+    }
+
+    func testAWholeSummaryAndOtherCompletionsAreUntouched() async throws {
+        let whole = try await summary(service([(200, [:], Self.sse("All", stop: "end_turn"))], waits: Waits()))
+        XCTAssertEqual(whole.returned, "All")
+        // GM_ai and scripts parse what `complete` returns: no notice there.
+        let raw = try await stream(service([(200, [:], Self.sse("{", stop: "max_tokens"))], waits: Waits()))
+        XCTAssertEqual(raw, "{")
+    }
+
     // MARK: - Stop
 
     func testStopDuringTheWaitCancelsIt() async throws {
