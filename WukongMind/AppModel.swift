@@ -360,6 +360,10 @@ final class AppModel: ObservableObject {
     private var summaryFeeds: [UUID: SummaryProgressFeed] = [:]
     /// Extra time to finish work after the app leaves the foreground.
     private let backgroundGrace: BackgroundGracing
+    /// The time asked of the system to finish writing once the app is in the background (tests inject one).
+    var saveGrace: BackgroundGracing = ApplicationBackgroundGrace()
+    /// Pages fetched by a read are written at most this often.
+    var pageSaveDelay: Duration = .seconds(10)
     /// The grace period, while the app is in the background with work
     /// running; at its end the work pauses (`pauseActiveWork`).
     private var backgroundWork: UIBackgroundTaskIdentifier?
@@ -3063,16 +3067,22 @@ final class AppModel: ObservableObject {
         Self.loadsOnlySamplePage ? nil : historyStore()
     }
 
-    /// The last page of a session must reach the disk before the app is suspended.
-    private func flushHistory() {
-        guard let recorder = historyRecorder else { return }
+    /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread
+    /// only asks the system for the time. Writes are atomic: if it runs out, the old file stays whole.
+    private func finishWritesInBackground() {
+        let grace = saveGrace, store = store, tabStateStore = tabStateStore, recorder = historyRecorder
         var task = UIBackgroundTaskIdentifier.invalid
-        task = UIApplication.shared.beginBackgroundTask(withName: "history-flush") {
-            UIApplication.shared.endBackgroundTask(task)
+        let end = { @MainActor in
+            guard task != .invalid else { return }
+            grace.end(task)
+            task = .invalid
         }
+        task = grace.begin(name: "flush") { MainActor.assumeIsolated(end) }
         Task {
-            await recorder.flush()
-            UIApplication.shared.endBackgroundTask(task)
+            await recorder?.flush()
+            await store.flushed()
+            await tabStateStore.flushed()
+            end()
         }
     }
 
@@ -3113,11 +3123,12 @@ final class AppModel: ObservableObject {
                 }
             }
         case .inactive:
-            // Coalesced edits must not be lost if the app is closed next.
-            flushPendingSaves()
+            // Coalesced edits must not be lost if the app is closed next. Only scheduled: Control Center
+            // and the app switcher must not wait for the disk.
+            savePendingChanges()
         case .background:
-            flushPendingSaves()
-            flushHistory()
+            savePendingChanges()
+            finishWritesInBackground()
             // Live voice holds the microphone and WebSocket open; end it when leaving the foreground.
             voice.end()
             watchTimer?.cancel()
@@ -3311,7 +3322,16 @@ final class AppModel: ObservableObject {
     /// or with the next data save — whichever comes first.
     func saveSettings() {
         settingsSaveTask?.cancel()
-        let delay = settingsSaveDelay
+        scheduleSave(after: settingsSaveDelay)
+    }
+
+    /// A page a read fetched: one write at most every `pageSaveDelay`. A pause, any other save and leaving
+    /// the app write it sooner.
+    private func saveFetchedPage() {
+        if settingsSaveTask == nil { scheduleSave(after: pageSaveDelay) }
+    }
+
+    private func scheduleSave(after delay: Duration) {
         settingsSaveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
@@ -3322,12 +3342,13 @@ final class AppModel: ObservableObject {
     /// Writes coalesced settings edits and waits until the snapshot is on
     /// disk (scene inactive/background, background tasks, tests).
     func flushPendingSaves() {
-        let currentTabsState = tabs.exportState()
-        if settingsSaveTask != nil || currentTabsState != lastPersistedTabsState {
-            save()
-        }
+        savePendingChanges()
         store.flush()
         tabStateStore.flush()
+    }
+
+    private func savePendingChanges() {
+        if settingsSaveTask != nil || tabs.exportState() != lastPersistedTabsState { save() }
     }
 
     /// Writes API keys that changed since the last write; returns false (and
@@ -4149,6 +4170,7 @@ final class AppModel: ObservableObject {
             sessionLookup: { [unowned self] key in self.sessions[key] },
             sessionWrite: { [unowned self] key, session in self.sessions[key] = session },
             persist: { [unowned self] in self.save() },
+            persistPage: { [unowned self] in self.saveFetchedPage() },
             makeNetwork: { [unowned self, weak targetBrowser] siteURL, pace, isPaced in
                 await self.network(for: siteURL, pace: pace, isPaced: isPaced, browser: targetBrowser)
             },
@@ -4254,7 +4276,7 @@ final class AppModel: ObservableObject {
         var session = sessions[template.topicKey] ?? template
         session.apply(page: page)
         sessions[template.topicKey] = session
-        save()
+        saveFetchedPage()
     }
 
     private func updateFetchProgress(recordID: UUID, progress: ForumFetchProgress) {

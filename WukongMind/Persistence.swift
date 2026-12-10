@@ -110,7 +110,7 @@ final class PersistentStore {
     /// coalesced); main thread only.
     private(set) var saveCount = 0
     /// Encodes and writes snapshots off the main thread, one at a time.
-    private let writeQueue = DispatchQueue(label: "WukongMind.snapshot-writer", qos: .utility)
+    private let writeQueue: DispatchQueue
     private let pendingLock = NSLock()
     /// The newest snapshot not written yet (an older one waiting is
     /// replaced: only the latest state matters), with who hears of a failure.
@@ -125,7 +125,12 @@ final class PersistentStore {
     }
     var stateFileURL: URL { fileURL }
 
-    init(fileURL: URL? = nil, keys: ProviderKeyStore? = nil) {
+    /// `writeQueue` is injected by tests that hold writes back.
+    init(
+        fileURL: URL? = nil, keys: ProviderKeyStore? = nil,
+        writeQueue: DispatchQueue = DispatchQueue(label: "WukongMind.snapshot-writer", qos: .utility)
+    ) {
+        self.writeQueue = writeQueue
         self.keys = keys ?? (fileURL == nil ? KeychainProviderKeyStore.shared : InMemoryProviderKeyStore())
         usesDefaultLocation = fileURL == nil
         if let fileURL {
@@ -223,6 +228,11 @@ final class PersistentStore {
     /// foreground, a background task ending, reading the file back).
     func flush() {
         writeQueue.sync { drainPendingWrite() }
+    }
+
+    /// Returns once every scheduled snapshot is on disk, without blocking the caller's thread.
+    func flushed() async {
+        await withCheckedContinuation { done in writeQueue.async { done.resume() } }
     }
 
     /// On `writeQueue`.
@@ -625,11 +635,17 @@ actor TaskLimiter {
 final class TabStateStore: @unchecked Sendable {
     private let conversationsDirectory: URL
     private let snapshotsDirectory: URL
-    private let writeQueue = DispatchQueue(label: "WukongMind.tab-state-writer", qos: .utility)
+    private let writeQueue: DispatchQueue
+    /// Conversation files encoded and written (tests check that saves coalesce).
+    private(set) var conversationWriteCount = 0
+    private let pendingLock = NSLock()
+    /// Conversations not written yet, newest only; nil deletes the file.
+    private var pending: [UUID: SavedAgentConversation?] = [:]
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    init(baseDirectory: URL) {
+    init(baseDirectory: URL, writeQueue: DispatchQueue = DispatchQueue(label: "WukongMind.tab-state-writer", qos: .utility)) {
+        self.writeQueue = writeQueue
         self.conversationsDirectory = baseDirectory.appendingPathComponent("TabConversations", isDirectory: true)
         self.snapshotsDirectory = baseDirectory.appendingPathComponent("TabSnapshots", isDirectory: true)
         let encoder = JSONEncoder()
@@ -641,22 +657,12 @@ final class TabStateStore: @unchecked Sendable {
     }
 
     func saveConversation(_ conversation: SavedAgentConversation, id: UUID) {
-        let fileURL = conversationFileURL(for: id)
-        let directory = conversationsDirectory
-        let isEmpty = conversation.isEmpty
-        let encoder = self.encoder
-        writeQueue.async {
-            if isEmpty {
-                try? FileManager.default.removeItem(at: fileURL)
-                return
-            }
-            guard let data = try? encoder.encode(conversation) else { return }
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? data.write(to: fileURL, options: .atomic)
-        }
+        setPending(conversation.isEmpty ? nil : conversation, id: id)
     }
 
+    /// The waiting value, so the caller does not wait for the disk.
     func loadConversation(id: UUID) -> SavedAgentConversation? {
+        if let waiting = pendingLock.withLock({ pending[id] }) { return waiting }
         flush()
         let fileURL = conversationFileURL(for: id)
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
@@ -664,10 +670,28 @@ final class TabStateStore: @unchecked Sendable {
     }
 
     func removeConversation(id: UUID) {
+        setPending(nil, id: id)
+    }
+
+    /// A value still waiting is replaced; one write per waiting file is queued.
+    private func setPending(_ conversation: SavedAgentConversation?, id: UUID) {
+        let idle = pendingLock.withLock { pending.updateValue(conversation, forKey: id) == nil }
+        guard idle else { return }
+        writeQueue.async { [self] in writePending(id: id) }
+    }
+
+    /// On `writeQueue`.
+    private func writePending(id: UUID) {
+        guard let waiting = pendingLock.withLock({ pending.removeValue(forKey: id) }) else { return }
         let fileURL = conversationFileURL(for: id)
-        writeQueue.async {
+        guard let conversation = waiting else {
             try? FileManager.default.removeItem(at: fileURL)
+            return
         }
+        guard let data = try? encoder.encode(conversation) else { return }
+        try? FileManager.default.createDirectory(at: conversationsDirectory, withIntermediateDirectories: true)
+        try? data.write(to: fileURL, options: .atomic)
+        conversationWriteCount += 1
     }
 
     func saveSnapshot(_ image: UIImage?, tabID: String) {
@@ -720,6 +744,7 @@ final class TabStateStore: @unchecked Sendable {
     func removeAll() {
         let convDir = conversationsDirectory
         let snapDir = snapshotsDirectory
+        pendingLock.withLock { pending.removeAll() }
         writeQueue.sync {
             try? FileManager.default.removeItem(at: convDir)
             try? FileManager.default.removeItem(at: snapDir)
@@ -728,6 +753,11 @@ final class TabStateStore: @unchecked Sendable {
 
     func flush() {
         writeQueue.sync {}
+    }
+
+    /// `flush` without blocking the caller's thread.
+    func flushed() async {
+        await withCheckedContinuation { done in writeQueue.async { done.resume() } }
     }
 
     private func conversationFileURL(for id: UUID) -> URL {

@@ -393,6 +393,8 @@ final class ForumToolService {
     private let sessionLookup: (String) -> TopicSession?
     private let sessionWrite: (String, TopicSession) -> Void
     private let persist: () -> Void
+    /// Called for each page a read fetches.
+    private let persistPage: () -> Void
     private let makeNetwork: (String, ForumRequestPace, Bool) async -> SiteNetwork
     private let watchTopic: (String, String, URL, String, Int) async -> Void
 
@@ -400,12 +402,14 @@ final class ForumToolService {
         sessionLookup: @escaping (String) -> TopicSession?,
         sessionWrite: @escaping (String, TopicSession) -> Void,
         persist: @escaping () -> Void = {},
+        persistPage: (() -> Void)? = nil,
         makeNetwork: @escaping (String, ForumRequestPace, Bool) async -> SiteNetwork,
         watchTopic: @escaping (String, String, URL, String, Int) async -> Void = { _, _, _, _, _ in }
     ) {
         self.sessionLookup = sessionLookup
         self.sessionWrite = sessionWrite
         self.persist = persist
+        self.persistPage = persistPage ?? persist
         self.makeNetwork = makeNetwork
         self.watchTopic = watchTopic
     }
@@ -514,7 +518,7 @@ final class ForumToolService {
                     var updated = self.sessionLookup(template.topicKey) ?? template
                     updated.apply(page: page)
                     self.sessionWrite(template.topicKey, updated)
-                    self.persist()
+                    self.persistPage()
                 }
             }
         }

@@ -116,11 +116,78 @@ final class SessionRetentionTests: XCTestCase {
         app.browser.onPageContextChanged = nil
         app.select(topic: ForumTopic(siteURL: site, topicID: "5", url: URL(string: "\(site)/t/five/5")!, title: "Five"))
         app.handleScenePhase(.background)
+        store.flush() // written off the main thread: wait for it as the background task does
         let relaunched = PersistentStore(fileURL: store.directoryURL.appendingPathComponent("state.json"))
         XCTAssertEqual(relaunched.load().sessions.map(\.topicID), ["5"])
     }
 
+    // MARK: Tab conversations
+
+    func testFiftyQuickConversationSavesCauseAtMostTwoWritesAndTheLastIsComplete() {
+        let (tabs, release) = heldTabStore()
+        let id = UUID()
+        for index in 0..<50 { tabs.saveConversation(conversation("\(index)"), id: id) }
+        release()
+        tabs.flush()
+        XCTAssertLessThanOrEqual(tabs.conversationWriteCount, 2)
+        XCTAssertEqual(tabs.loadConversation(id: id), conversation("49"))
+    }
+
+    func testAPendingConversationIsLoadedWithoutWaitingForTheDisk() {
+        let (tabs, release) = heldTabStore()
+        let id = UUID(), value = conversation("pending")
+        tabs.saveConversation(value, id: id)
+        let waited = ContinuousClock().measure { XCTAssertEqual(tabs.loadConversation(id: id), value) }
+        XCTAssertLessThan(waited, .seconds(1))
+        release()
+    }
+
+    func testADeleteCancelsThePendingWrite() {
+        let (tabs, release) = heldTabStore()
+        let closed = UUID(), emptied = UUID()
+        tabs.saveConversation(conversation("closed tab"), id: closed)
+        tabs.removeConversation(id: closed)
+        tabs.saveConversation(conversation("new conversation"), id: emptied)
+        tabs.saveConversation(SavedAgentConversation(messages: [], runs: [], tokenUsage: .zero, history: []), id: emptied)
+        let waited = ContinuousClock().measure {
+            XCTAssertNil(tabs.loadConversation(id: closed))
+            XCTAssertNil(tabs.loadConversation(id: emptied))
+        }
+        XCTAssertLessThan(waited, .seconds(1))
+        release()
+        tabs.flush()
+        XCTAssertEqual(tabs.conversationWriteCount, 0)
+        XCTAssertNil(tabs.loadConversation(id: closed))
+        XCTAssertNil(tabs.loadConversation(id: emptied))
+    }
+
+    func testASaveAfterADeleteIsKept() {
+        let (tabs, release) = heldTabStore()
+        let id = UUID()
+        tabs.saveConversation(conversation("old"), id: id)
+        tabs.removeConversation(id: id)
+        tabs.saveConversation(conversation("new"), id: id)
+        release()
+        tabs.flush()
+        XCTAssertEqual(tabs.loadConversation(id: id), conversation("new"))
+    }
+
     // MARK: Helpers
+
+    /// A tab store whose writer is busy until the returned closure runs (at most 3 s).
+    private func heldTabStore() -> (TabStateStore, () -> Void) {
+        let queue = DispatchQueue(label: "held-tab-writer"), gate = DispatchSemaphore(value: 0)
+        queue.async { _ = gate.wait(timeout: .now() + 3) }
+        return (TabStateStore(baseDirectory: makeStore().directoryURL, writeQueue: queue), { gate.signal() })
+    }
+
+    private func conversation(_ text: String) -> SavedAgentConversation {
+        SavedAgentConversation(
+            messages: [BrowserAgentMessage(id: Self.messageID, role: .user, text: text, createdAt: now)],
+            runs: [], tokenUsage: .zero, history: [])
+    }
+
+    private static let messageID = UUID()
 
     private func key(_ id: String) -> String { TopicIdentity.key(siteURL: site, topicID: id) }
 
