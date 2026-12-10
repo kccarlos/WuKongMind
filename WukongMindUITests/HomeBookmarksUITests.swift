@@ -78,12 +78,13 @@ final class HomeBookmarksUITests: DCUITestCase {
         XCTAssertTrue(wait(timeout: 15) { server.requestCount(forPath: "/threads/101") > before }, "The tap did not load the page.")
     }
 
-    /// A front page of a site with a tile is not repeated; with nothing to show there is no section; removing the last
-    /// row removes it.
+    /// A front page of a site with a tile is not repeated, so with nothing else to show there is no section; with no tile
+    /// it is shown, and removing the last row removes the section.
     func testNoRowsNoSectionAndTheLastRemovalRemovesIt() throws {
-        let empty = try seededFile([])
-        defer { try? FileManager.default.removeItem(atPath: empty) }
-        var app = openedHome(empty)
+        let hidden = try seededFile([("https://meta.discourse.org/", "A sample site's front page")])
+        defer { try? FileManager.default.removeItem(atPath: hidden) }
+        var app = openedHome(hidden)
+        XCTAssertTrue(app.buttons["siteTile-meta.discourse.org"].waitForExistence(timeout: 10), "The sample site has a tile.")
         XCTAssertFalse(app.buttons["homeAllBookmarks"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["Bookmarks"].exists)
         app.terminate()
