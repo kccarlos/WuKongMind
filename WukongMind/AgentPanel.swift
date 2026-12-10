@@ -1079,7 +1079,6 @@ extension EnvironmentValues {
 /// megabyte holds the main thread for most of a second each time it is laid out.
 struct UserPromptBubble: View {
     let text: String
-    @State private var showsAll = false
 
     static let previewLength = 2_000
 
@@ -1100,20 +1099,28 @@ struct UserPromptBubble: View {
                     .foregroundStyle(DCTheme.ink)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("agentUserMessage")
-                if preview != nil {
-                    Button { showsAll = true } label: {
-                        Text("Show all", comment: "Button under a long chat message that was cut short; opens the whole text")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(DCTheme.goldInk)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("agentUserMessageShowAll")
-                }
+                if preview != nil { ShowAllButton(text: text) }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(DCTheme.surfaceRaised, in: DCUserBubbleShape())
         }
+    }
+}
+
+/// Under a cut question: opens the whole of it.
+struct ShowAllButton: View {
+    let text: String
+    @State private var showsAll = false
+
+    var body: some View {
+        Button { showsAll = true } label: {
+            Text("Show all", comment: "Button under a long chat message that was cut short; opens the whole text")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(DCTheme.goldInk)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("agentUserMessageShowAll")
         .sheet(isPresented: $showsAll) { FullTextSheet(text: text) }
     }
 }

@@ -50,8 +50,8 @@ UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 
 # Never in CI. Run with scripts/remote-test.sh or scripts/device-check.sh.
 # DrawerPerformanceTests only prints numbers. PastedBookPerformanceTests and
-# HistoryRetentionTriggerPerfTests assert time limits that a busy shared runner breaks: it runs on a quiet Mac
-# mini before each release tag (docs/wukongmind/README.md, release steps).
+# HistoryRetentionTriggerPerfTests assert time limits that a busy shared runner breaks: run them on a quiet Mac.
+# HistoryRetentionTriggerPerfTests must pass before each release tag (docs/wukongmind/README.md, release steps).
 UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests PastedBookPerformanceTests)
 
 # The three long ScriptManager tests (~500 s together) form UI shard 1.

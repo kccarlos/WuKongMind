@@ -106,6 +106,26 @@ final class PastedBookPerformanceTests: XCTestCase {
         window.rootViewController = nil
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         step("\(name)_reopen", limit: limit) { _ = host(panel(), in: window) }
+        // The same question reopened from History: its row, then the saved answer.
+        var saved = AgentRun(siteURL: DrawerPerformanceTests.siteURL, goal: book, provider: .ollama, model: "llama3.1")
+        saved.loop = .agent
+        saved.result = .completed
+        saved.completedAt = Date()
+        saved.answer = "Done."
+        saved.followUps = [ChatMessage(role: .user, content: book)]
+        app.applyDebugSeed(AssistantDebugSeed(
+            forums: app.forums, sessions: [], activities: [], agentRuns: [saved], watchedTopics: [],
+            currentTopic: nil, currentForum: nil, pageContext: app.pageContext
+        ))
+        window.rootViewController = nil
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        step("\(name)_history", limit: limit) { _ = host(HistoryView(app: app), in: window) }
+        window.rootViewController = nil
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        step("\(name)_saved_answer", limit: limit) {
+            _ = host(SavedAnswerView(run: saved, siteName: "Meta", parse: app.linkParser(for: saved), onBack: {},
+                                     onOpenSource: { _, _ in }, onOpenLink: { _ in }), in: window)
+        }
         // The sheet opens over the panel; tearing the panel down is not part of it.
         window.rootViewController = nil
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
