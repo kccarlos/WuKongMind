@@ -2920,11 +2920,10 @@ final class AppModel: ObservableObject {
 
     /// The first use of the store finishes any Clear a kill cut short.
     private func finishPendingHistoryClears(beside file: URL) {
-        for pending in PendingHistoryClear.all(beside: file) {
-            Task {
-                await clearHistory(pending.clear.plan, compacting: pending.clear.compacting)
-                // Whatever was left over has a record of its own by now.
-                try? FileManager.default.removeItem(at: pending.file)
+        // Listed off the main thread: this is on the way to the first page record and address-bar lookup.
+        Task.detached(priority: .utility) { [weak self] in
+            for pending in PendingHistoryClear.all(beside: file) {
+                await self?.clearHistory(pending.clear.plan, compacting: pending.clear.compacting, record: pending.file)
             }
         }
     }
@@ -3012,14 +3011,17 @@ final class AppModel: ObservableObject {
     /// Deletes what `plan` counted: the live records in memory (one `save()`), then the visits, item rows and archive
     /// files behind earlier index writes, so no older diff brings a row back. Kept, open, followed and running topics
     /// are checked again here. `pruning` (the retention pass) tells sync the records left this device rather than
-    /// were deleted; `compacting` (Clear All) also vacuums the file.
-    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false) async {
+    /// were deleted; `compacting` (Clear All) also vacuums the file. `record` is the one a killed clear left.
+    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false, record: URL? = nil) async {
         let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
         // Nothing counted: no save, no index write.
-        guard plan.count > 0 else { return }
+        guard plan.count > 0 else {
+            record.map { try? FileManager.default.removeItem(at: $0) }
+            return
+        }
         let store = historyStore()
         // A retention pass needs no record: it runs again by itself.
-        let record = pruning ? nil : PendingHistoryClear(plan: plan, compacting: compacting).write(beside: store.url)
+        let record = record ?? (pruning ? nil : PendingHistoryClear(plan: plan, compacting: compacting).write(beside: store.url))
         let end = holdBackgroundTime(backgroundGrace, name: "clear history")
         defer { end() }
         var gone: [SyncKind: [String]] = [:]

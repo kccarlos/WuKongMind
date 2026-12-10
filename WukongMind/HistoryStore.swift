@@ -232,31 +232,36 @@ actor HistoryStore: HistorySuggesting {
     /// also deletes its AI items; with a prefix they stay, because an item records only its host.
     /// `chunk` pages per transaction, yielding between them, so lookups get in; a kill leaves the rest.
     func delete(host: String, pathPrefix: String? = nil) async {
+        guard let db = connection() else { return }
         let prefix = pathPrefix.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 } ?? ""
-        var last: Int64 = 0
-        var seen = 0
+        var pages: [(id: Int64, url: String)] = []
+        do {
+            let statement = try Statement(db, "SELECT id, url FROM page WHERE host = ?")
+            statement.bind(1, host)
+            while try statement.step() == SQLITE_ROW { pages.append((sqlite3_column_int64(statement.handle, 0), statement.text(1))) }
+        } catch {
+            handle(error)
+            return
+        }
+        var next = 0
         repeat {
+            let slice = pages[next..<min(next + Self.chunk, pages.count)]
+            next = slice.endIndex
             guard let db = connection() else { return }
             do {
                 try transaction(db) {
-                    // By id from where the last chunk ended; through the host index every chunk would sort the host again.
-                    let pages = try Statement(db, "SELECT id, url FROM page NOT INDEXED WHERE host = ?1 AND id > ?2 ORDER BY id LIMIT \(Self.chunk)")
-                    pages.bind(1, host); pages.bind(2, last)
-                    var doomed: [Int64] = []
-                    seen = 0
-                    while try pages.step() == SQLITE_ROW {
-                        seen += 1
-                        last = sqlite3_column_int64(pages.handle, 0)
-                        let path = URLComponents(string: pages.text(1))?.path ?? ""
-                        if prefix.isEmpty || path == prefix || path.hasPrefix(prefix + "/") { doomed.append(last) }
-                    }
-                    let delete = try Statement(db, "DELETE FROM page WHERE id = ?")
-                    for id in doomed {
-                        delete.bind(1, id)
+                    // The host again: another delete may have freed an id between chunks, and a new page taken it.
+                    let delete = try Statement(db, "DELETE FROM page WHERE id = ?1 AND host = ?2")
+                    for page in slice {
+                        if !prefix.isEmpty {
+                            let path = URLComponents(string: page.url)?.path ?? ""
+                            guard path == prefix || path.hasPrefix(prefix + "/") else { continue }
+                        }
+                        delete.bind(1, page.id); delete.bind(2, host)
                         _ = try delete.step()
                         try delete.reset()
                     }
-                    if prefix.isEmpty, seen < Self.chunk {
+                    if prefix.isEmpty, next == pages.count {
                         if let archive {
                             let files = try Statement(db, "SELECT key FROM item WHERE host = ? AND archived = 1")
                             files.bind(1, host)
@@ -272,7 +277,7 @@ actor HistoryStore: HistorySuggesting {
                 return
             }
             await Task.yield()
-        } while seen == Self.chunk
+        } while next < pages.count
     }
 
     /// One AI item's row (its archive file is the caller's).

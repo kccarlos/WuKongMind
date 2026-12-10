@@ -155,35 +155,41 @@ final class HistoryClearResumeTests: XCTestCase {
 }
 
 /// The 50 ms limit itself: wall-clock, so it runs by name on a quiet machine (UNIT_MANUAL in scripts/ci/run-tests.sh).
+/// The big site sits in a history of 100,000 other pages on 2,000 hosts, and a small one is forgotten first.
 final class HistoryForgetPerfTests: XCTestCase {
     func testSuggestionsAnswerWithin50msDuringA20000PageDelete() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("HistoryForgetPerfTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = HistoryStore(url: directory.appendingPathComponent("history.sqlite"))
-        await store.recordBatch((0..<20_000).map {
-            HistoryEvent(url: "https://big.example.com/\($0)", title: "Big \($0)", at: Date(timeIntervalSince1970: Double($0)))
-        } + [HistoryEvent(url: "https://needle.example.org/", title: "Needle", at: Date())])
+        let file = directory.appendingPathComponent("history.sqlite")
+        try HistorySeedGenerator.build(at: file, seed: 7, pages: 100_000)
+        let store = HistoryStore(url: file)
+        let event = { (url: String, at: Int) in HistoryEvent(url: url, title: "T \(at)", at: Date(timeIntervalSince1970: Double(at))) }
+        await store.recordBatch((0..<20_000).map { event("https://big.example.com/\($0)", $0) }
+            + (0..<3).map { event("https://small.example.net/\($0)", $0) } + [event("https://needle.example.org/", 1)])
         _ = await store.suggestions(prefix: "needle", limit: 5)
-        let deletion = Task.detached(priority: .utility) {
-            await store.delete(host: "big.example.com")
-            return ContinuousClock.now
+        for (host, floor) in [("small.example.net", 0), ("big.example.com", 5)] {
+            let deletion = Task.detached(priority: .utility) {
+                await store.delete(host: host)
+                return ContinuousClock.now
+            }
+            var waits: [(end: ContinuousClock.Instant, wait: Duration)] = []
+            let start = ContinuousClock.now
+            // Long enough to cover the delete on any machine that can pass; checked below.
+            while ContinuousClock.now - start < .seconds(host.hasPrefix("big") ? 8 : 1) {
+                let before = ContinuousClock.now
+                _ = await store.suggestions(prefix: "needle", limit: 5)
+                waits.append((ContinuousClock.now, ContinuousClock.now - before))
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let finished = await deletion.value
+            let during = waits.filter { $0.end <= finished }.count
+            let longest = waits.map(\.wait).max() ?? .zero
+            print("HD1-PERF delete of \(host) took \(finished - start); \(during) lookups during it, longest wait \(longest)")
+            XCTAssertLessThan(finished - start, .seconds(8))
+            XCTAssertGreaterThanOrEqual(during, floor)
+            XCTAssertLessThan(longest, .milliseconds(50))
         }
-        var waits: [(end: ContinuousClock.Instant, wait: Duration)] = []
-        let start = ContinuousClock.now
-        // Long enough to cover the delete on any machine that can pass; checked below.
-        while ContinuousClock.now - start < .seconds(8) {
-            let before = ContinuousClock.now
-            _ = await store.suggestions(prefix: "needle", limit: 5)
-            waits.append((ContinuousClock.now, ContinuousClock.now - before))
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        let finished = await deletion.value
-        let during = waits.filter { $0.end <= finished }.map(\.wait)
-        let longest = waits.map(\.wait).max() ?? .zero
-        print("HD1-PERF delete of 20000 pages took \(finished - start); \(during.count) lookups during it, longest wait \(longest)")
-        XCTAssertLessThan(finished - start, .seconds(8))
-        XCTAssertLessThan(longest, .milliseconds(50))
     }
 }
