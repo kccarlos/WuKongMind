@@ -1577,6 +1577,14 @@ final class BrowserTabsTests: XCTestCase {
         try await assertSwipeClose(direction: 1, otherTabs: 2, undoAfter: .milliseconds(60))
     }
 
+    func testSwipeClosesTheTabWhenTheOverviewIsHiddenAtOnce() async throws {
+        try await assertSwipeClose(direction: 1, otherTabs: 2, leave: { $0.isHidden = true })
+    }
+
+    func testSwipeClosesTheTabWhenTheOverviewIsDismissedAtOnce() async throws {
+        try await assertSwipeClose(direction: 1, otherTabs: 2, leave: { $0.rootViewController = nil })
+    }
+
     /// Mounts the real overview, swipes the one card with a red snapshot through its own pan handler, and
     /// measures the red on screen frame by frame: it follows the finger, then only ever goes away.
     private func assertSwipeClose(
@@ -1586,6 +1594,8 @@ final class BrowserTabsTests: XCTestCase {
         reduceMotion: Bool = false,
         /// Undo this long after the close instead of watching the card leave first.
         undoAfter: Duration? = nil,
+        /// Stops the overview drawing right after the swipe; the tab must close all the same.
+        leave: ((UIWindow) -> Void)? = nil,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async throws {
@@ -1680,6 +1690,12 @@ final class BrowserTabsTests: XCTestCase {
         }
         defer { closed.cancel() }
         send(.ended, dx: direction * 120)
+        if let leave {
+            leave(window)
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertNil(app.tabs.tab(id: card.id), "The swiped tab never closed.", file: file, line: line)
+            return
+        }
         // A second swipe while the card is leaving, the other way: neither brings it back nor closes twice.
         try await Task.sleep(for: .milliseconds(30))
         send(.changed, dx: -direction * 20)

@@ -915,9 +915,9 @@ private struct TabOverviewCard: View {
                     withAnimation(DCMotion.respecting(reduceMotion, .easeOut(duration: 0.16))) {
                         // Reduce Motion fades the card where the finger left it, without a slide.
                         swipedTo = reduceMotion ? swipeOffsetX : directionSign * 260
-                    } completion: {
-                        onClose()
                     }
+                    // Not the animation's completion: that never runs if the overview stops drawing.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { onClose() }
                 },
                 onSwipeCancel: {
                     withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
