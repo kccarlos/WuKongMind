@@ -106,6 +106,23 @@
         }
       }
     },
+    "%@ of %@" : {
+      "comment" : "Downloads row caption while a download runs: the first placeholder is the size so far (units dropped when the same as the total's), the second the total, e.g. 1.1 of 2.4 MB",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载 %1$@，共 %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下載 %1$@，共 %2$@"
+          }
+        }
+      }
+    },
     "%@ settings" : {
       "comment" : "Link to a provider's key and address. The placeholder is the provider's name.",
       "localizations" : {
@@ -119,6 +136,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 設定"
+          }
+        }
+      }
+    },
+    "%@ so far" : {
+      "comment" : "Downloads row caption while a download of unknown size runs; the placeholder is the size so far, e.g. 1.1 MB",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下載 %@"
           }
         }
       }
@@ -5038,6 +5072,23 @@
         }
       }
     },
+    "Cancel download" : {
+      "comment" : "Accessibility label of the button that stops a running download",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消下載"
+          }
+        }
+      }
+    },
     "CC BY-SA 3.0 license" : {
       "localizations" : {
         "zh-Hans" : {
@@ -5201,6 +5252,23 @@
         }
       }
     },
+    "Clear list" : {
+      "comment" : "Downloads sheet button that removes finished rows from the list but keeps the files",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除列表"
+          }
+        }
+      }
+    },
     "Clear Recently Closed" : {
       "comment" : "Recently Closed menu action that forgets every closed tab",
       "localizations" : {
@@ -5214,6 +5282,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除最近關閉"
+          }
+        }
+      }
+    },
+    "Couldn't download. Tap to try again." : {
+      "comment" : "Downloads row caption for a download that failed; tapping the row retries it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载。点按以重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法下載。輕點以重試。"
           }
         }
       }
@@ -5474,6 +5559,108 @@
         }
       }
     },
+    "Downloading" : {
+      "comment" : "VoiceOver state of a running download of unknown size",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下載"
+          }
+        }
+      }
+    },
+    "Downloading, %lld percent" : {
+      "comment" : "VoiceOver state of a running download; the placeholder is the percentage",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载，百分之 %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下載，百分之 %lld"
+          }
+        }
+      }
+    },
+    "Downloads" : {
+      "comment" : "Downloads sheet title and page menu row",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載"
+          }
+        }
+      }
+    },
+    "File no longer in Downloads" : {
+      "comment" : "Downloads row caption when the file was deleted in the Files app",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件已不在“下载”中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檔案已不在「下載」中"
+          }
+        }
+      }
+    },
+    "Files you download from a page are saved on this iPad, in Files, under WukongMind > Downloads." : {
+      "comment" : "Downloads sheet empty state (iPad); WukongMind > Downloads is the folder path in the Files app",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你从网页下载的文件会保存在这部 iPad 上，位于“文件”App 的“WukongMind > 下载”中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你從網頁下載的檔案會儲存在這部 iPad 上，位於「檔案」App 的「WukongMind > 下載」中。"
+          }
+        }
+      }
+    },
+    "Files you download from a page are saved on this iPhone, in Files, under WukongMind > Downloads." : {
+      "comment" : "Downloads sheet empty state (iPhone); WukongMind > Downloads is the folder path in the Files app",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你从网页下载的文件会保存在这部 iPhone 上，位于“文件”App 的“WukongMind > 下载”中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你從網頁下載的檔案會儲存在這部 iPhone 上，位於「檔案」App 的「WukongMind > 下載」中。"
+          }
+        }
+      }
+    },
     "Making PDF…" : {
       "comment" : "Pill over the page while a PDF is being made; also read aloud by VoiceOver",
       "localizations" : {
@@ -5551,6 +5738,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請求行動版網站"
+          }
+        }
+      }
+    },
+    "No downloads yet" : {
+      "comment" : "Downloads sheet empty state title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有下載"
+          }
+        }
+      }
+    },
+    "Not enough space on this iPad." : {
+      "comment" : "Downloads row caption when the device storage is full (iPad)",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPad 的存储空间不足。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPad 的儲存空間不足。"
+          }
+        }
+      }
+    },
+    "Not enough space on this iPhone." : {
+      "comment" : "Downloads row caption when the device storage is full (iPhone)",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone 的存储空间不足。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone 的儲存空間不足。"
           }
         }
       }
@@ -5686,6 +5924,23 @@
         }
       },
       "comment" : "The argument is a list such as 31 page visits and 7 AI items"
+    },
+    "Stopped. Tap to try again." : {
+      "comment" : "Downloads row caption for a download the system stopped, e.g. when the app went to the background; tapping the row retries it",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停止。点按以重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停止。輕點以重試。"
+          }
+        }
+      }
     },
     "This page couldn’t be turned into a PDF. Try again, or use Print and choose Save as PDF." : {
       "comment" : "Alert message when Save as PDF fails. Print and Save as PDF name the system print dialog's own choices.",
