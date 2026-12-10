@@ -73,6 +73,33 @@ final class StateFileSafetyTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: sidecar.path))
     }
 
+    func testAnUnreadableSessionKeepsTheSavedThumbnail() async throws {
+        _ = try savedState()
+        try permissions(0o000, file)
+        let app = AppModel(store: store())
+        let tabID = app.tabs.currentTabID
+        let thumbnail = directory.appendingPathComponent("TabSnapshots/\(tabID).jpg")
+        try FileManager.default.createDirectory(at: thumbnail.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("saved".utf8).write(to: thumbnail)
+        app.tabs.closeTab(id: tabID)
+        app.flushPendingSaves()
+        XCTAssertEqual(try? Data(contentsOf: thumbnail), Data("saved".utf8))
+    }
+
+    /// The holder swaps models: the one it drops must not stay alive beside the new one.
+    func testTheReplacedModelIsReleased() async throws {
+        _ = try savedState()
+        try permissions(0o000, file)
+        var app: AppModel? = AppModel(store: store())
+        try permissions(0o600, file)
+        let reloaded = app?.reloadedIfReadable()
+        XCTAssertNotNil(reloaded)
+        weak let old = app
+        app = nil
+        for _ in 0..<100 where old != nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(old)
+    }
+
     func testAnUnreadableSessionLeavesTheHistoryIndexAlone() async throws {
         _ = try savedState()
         let first = AppModel(store: store())
@@ -83,6 +110,8 @@ final class StateFileSafetyTests: XCTestCase {
 
         let app = AppModel(store: store())
         await use(app)
+        await app.makeHistoryListModel().start() // opening History catches the index up on its own
+        await app.flushHistoryIndex()
         let after = await app.historyStore().contents(from: .distantPast, to: .distantFuture)?.itemKeys
         XCTAssertEqual(after, before)
     }

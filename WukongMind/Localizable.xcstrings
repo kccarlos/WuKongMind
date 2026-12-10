@@ -27070,6 +27070,23 @@
         }
       }
     },
+    "Your saved data couldn't be opened or copied. Nothing was deleted. Changes made now are not saved." : {
+      "comment" : "Error at launch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开或复制你保存的数据。没有删除任何内容。现在所做的更改不会保存。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開或複製你儲存的資料。沒有刪除任何內容。現在所做的更改不會儲存。"
+          }
+        }
+      }
+    },
     "Your saved data couldn't be opened, so the app started empty. A copy was kept as %@." : {
       "comment" : "Error at launch; the placeholder is a file name",
       "localizations" : {

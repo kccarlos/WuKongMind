@@ -1082,8 +1082,10 @@ final class AppModel: ObservableObject {
         switch store.loadFailure {
         case .undecodable(let copy?):
             presentError(String(localized: "Your saved data couldn't be opened, so the app started empty. A copy was kept as \(copy).", comment: "Error at launch; the placeholder is a file name"))
-        case .unreadable, .undecodable(nil):
+        case .unreadable:
             presentError(String(localized: "Your saved data couldn't be read. Nothing was deleted. Changes made now are not saved and will be replaced by your saved data once it can be read.", comment: "Error at launch"))
+        case .undecodable(nil):
+            presentError(String(localized: "Your saved data couldn't be opened or copied. Nothing was deleted. Changes made now are not saved.", comment: "Error at launch"))
         case nil:
             break
         }
@@ -1425,6 +1427,8 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if suppressesPersistence { return }
         #endif
+        // A new tab reuses a saved tab's id: its thumbnail stays.
+        if store.refusesSaves { return }
         tabStateStore.saveSnapshot(tab.snapshot, tabID: tab.id)
     }
 
@@ -1432,6 +1436,7 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if suppressesPersistence { return }
         #endif
+        if store.refusesSaves { return }
         tabStateStore.removeSnapshot(tabID: tab.id)
         tabStateStore.removeConversation(id: tab.conversationID)
     }
@@ -2944,7 +2949,7 @@ final class AppModel: ObservableObject {
     /// The first call after launch writes the diff of the live records (a launch whose `save()` has not run yet has
     /// none), then waits for the queue.
     private func catchUpHistoryIndex() async {
-        if historyIndexTail == nil {
+        if historyIndexTail == nil, !store.refusesSaves {
             enqueueHistoryIndex { [sessions = Array(sessions.values), runs = agentRuns, records = activities] in
                 await $0.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
             }
