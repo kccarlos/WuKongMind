@@ -101,7 +101,7 @@ final class BrowsingPerfUITests: DCUITestCase {
     /// The app builds the history itself, so a real device has history rows too.
     private let historyTyping = ["-dc-seed-forums", "-dc-seed-history", "100000"]
 
-    /// design-bookmarks.md section 7, at most +1 ms a key: history-only and history with 2,000 bookmarks in turn,
+    /// design-bookmarks.md section 7, at most +5 ms a key (owner 2026-12-09): history-only and history with 2,000 bookmarks in turn,
     /// 40 samples each, printed as `TYPING-GATE |` lines.
     func testBookmarkTypingGate() throws {
         try skipUnlessPhone("Browsing perf targets the iPhone.")
@@ -150,7 +150,7 @@ final class BrowsingPerfUITests: DCUITestCase {
 
         // 2. Keystroke latency in the address bar: plain, then with the 100,000-page history file (each key also starts
         // one history lookup, design-page-history section 6), then with 2,000 saved pages as well (design-bookmarks.md
-        // section 7: the one lookup asks both, at most 1 ms a key over the history run, list bodies per key unchanged).
+        // section 7: the one lookup asks both, at most 5 ms a key over the history run, list bodies per key unchanged).
         // "host1" starts the seeded history hosts and the seeded bookmarks, so every key answers with rows.
         typing(["-dc-seed-forums"], word: "swift", metric: "keystroke.busyMsPerKey")
         typing(historyTyping, word: "host1", metric: "keystroke.busyMsPerKeyHistory100k", rows: ["history"])
