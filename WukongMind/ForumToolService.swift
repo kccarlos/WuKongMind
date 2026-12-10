@@ -443,7 +443,11 @@ final class ForumToolService {
             network: { @MainActor in await makeNetwork(siteURL, pace, isPaced) }
         )
         return TopicReadResult(
-            outcome: rendered.outcome, content: rendered.content, session: session, shape: ThreadShape(session: session)
+            outcome: rendered.outcome, content: rendered.content, session: session,
+            shape: ThreadShape(
+                id: session.topicID.isEmpty ? nil : session.topicID, title: session.title,
+                url: session.url.absoluteString, posts: [], totalPosts: session.totalPosts
+            )
         )
     }
 

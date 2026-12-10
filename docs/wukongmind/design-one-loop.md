@@ -59,7 +59,7 @@ The two shapes are the stable inputs that capabilities and suggestions read (roa
   - threads use `formatAgentTopicRead`'s header, page and match logic.
 
   Both move into `ForumRendering` (new) in task 1. JSON would cost more tokens, and the same rendering keeps the comparison fair.
-- **The shape travels beside the text.** `ToolExecutionOutput` and `ToolDispatchResult` gain an optional `shape: ForumShape?` (`.thread` or `.list`). It defaults to nil, so M3 records still decode. The capabilities, the sources list and the task record read it. Learn on ask's validator will check page tools against the same types.
+- **The shape travels beside the text.** `ToolExecutionOutput` and `ToolDispatchResult` gain an optional `shape: ForumShape?` (`.thread` or `.list`). It defaults to nil, so M3 records still decode. The capabilities, the sources list and the task record read it. A thread shape carried with a result has an empty `posts[]` (id, title, URL and `total_posts` only); posts live in the text and the workspace file, and older saved rows lose theirs on decode. Learn on ask's validator will check page tools against the same types.
 - **No shape registry**, no third shape and no site-state store in One loop (roadmap §5, §10). The site-state table belongs to Learn on ask.
 
 ## Long threads land in the workspace
