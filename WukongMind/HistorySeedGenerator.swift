@@ -63,8 +63,8 @@ enum HistorySeedGenerator {
             let host = "host\(rng.next(below: hostCount)).example.com"
             let word = words[rng.next(below: words.count)]
             let title = rng.next(below: 5) == 0 ? "关于\(word)的讨论 \(index)" : "Item \(index) \(word)"
-            let key = ["s:\(host)/t/\(index)", "a:00000000-0000-0000-0000-\(String(format: "%012d", index))", "f:00000000-0000-0000-0001-\(String(format: "%012d", index))"][kind]
-            let strings = [key, host, title, "\(word) body \(rng.next(below: 1_000_000)) " + String(repeating: "text ", count: 20), "https://\(host)/t/\(index)"]
+            let key = ["s:\(host)/p/\(index)", "a:00000000-0000-0000-0000-\(String(format: "%012d", index))", "f:00000000-0000-0000-0001-\(String(format: "%012d", index))"][kind]
+            let strings = [key, host, title, "\(word) body \(rng.next(below: 1_000_000)) " + String(repeating: "text ", count: 20), "https://\(host)/p/\(index)"]
             sqlite3_bind_text(item, 1, strings[0], -1, transient)
             sqlite3_bind_int64(item, 2, Int64(kind))
             sqlite3_bind_double(item, 3, epoch + Double(rng.next(below: yearSeconds)))
