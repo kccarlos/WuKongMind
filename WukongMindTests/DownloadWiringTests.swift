@@ -48,8 +48,11 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertEqual(record.size, 4096)
         XCTAssertNil(record.sourceURL, "The source URL is dropped once the download finishes")
         XCTAssertEqual(try Data(contentsOf: landed).count, 4096)
+        XCTAssertNotNil(record.fileCreated, "Delete needs it to know the file is this row's")
         XCTAssertTrue(browser.activeDownloads.isEmpty)
         print("DL2 landed: \(landed.path)")
+        await browser.deleteDownload(record)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: landed.path), "Delete kept the file of its own download")
     }
 
     func testSecondDownloadOfTheSameNameGetsANumber() async throws {
@@ -227,6 +230,86 @@ final class DownloadWiringTests: XCTestCase {
         // A new Agent navigation may download again.
         let outcome = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
         XCTAssertNotNil(outcome.interceptedMessage)
+    }
+
+    func testTryAgainRequestsTheSourceAgainWithoutMovingThePage() async throws {
+        var failed = DownloadRecord(
+            id: UUID(), name: "a.zip", sourceURL: server.url("/a.zip"), size: nil, date: Date(), state: .failed)
+        failed.host = "127.0.0.1"
+        try await browser.downloadStore.upsert(failed)
+        let pageBefore = browser.currentURL
+
+        await browser.retryDownload(failed)
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+        let rows = await records()
+        XCTAssertEqual(rows.count, 1, "The failed row is replaced, not kept beside the new one")
+        XCTAssertNotEqual(rows.first?.id, failed.id)
+        XCTAssertEqual(browser.currentURL, pageBefore)
+        XCTAssertEqual(try downloadedFiles(), ["a.zip"])
+    }
+
+    func testTryAgainWorksInATabWithoutAWebView() async throws {
+        let tab = ForumBrowserModel(contentRules: ContentRuleLibrary(store: nil, directory: nil), websiteDataStore: WKWebsiteDataStore.nonPersistent(), startsUnloaded: true)
+        tab.downloadFolder = browser.downloadFolder
+        tab.downloadStore = browser.downloadStore
+        XCTAssertNil(tab.existingWebView)
+        let failed = DownloadRecord(id: UUID(), name: "a.zip", sourceURL: server.url("/a.zip"), size: nil, date: Date(), state: .failed)
+        try await tab.downloadStore.upsert(failed)
+        await tab.retryDownload(failed)
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done, "Try again did nothing in a tab whose page was never loaded")
+    }
+
+    func testDeleteOnAnOldRowKeepsTheFileOfARunningDownload() async throws {
+        var old = DownloadRecord(id: UUID(), name: "slow.zip", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        old.fileCreated = old.date
+        try await browser.downloadStore.save([old])
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"])
+        let rows = await browser.downloadRows()
+        XCTAssertEqual(rows.map(\.status), [.downloading, .missing], "The old row must not claim the running download's file")
+        await browser.deleteDownload(old)
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "Delete on the old row removed the running download's file")
+        browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
+    }
+
+    /// Tabs share the folder and the list, not their running downloads.
+    func testDeleteInAnotherTabKeepsTheFileOfARunningDownload() async throws {
+        let tab = ForumBrowserModel(contentRules: ContentRuleLibrary(store: nil, directory: nil), websiteDataStore: WKWebsiteDataStore.nonPersistent(), startsUnloaded: true)
+        tab.downloadFolder = browser.downloadFolder
+        tab.downloadStore = browser.downloadStore
+        var old = DownloadRecord(id: UUID(), name: "slow.zip", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        old.fileCreated = old.date
+        try await browser.downloadStore.save([old])
+        browser.load(server.url("/slow.zip"))
+        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"])
+        await tab.deleteDownload(old)
+        XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "Delete in another tab removed the running download's file")
+        browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
+    }
+
+    /// A file deleted in Files and downloaded again keeps its name: only the newer row owns the file.
+    func testDeleteNeverRemovesAnotherDownloadsFile() async throws {
+        try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+        let file = downloadsDirectory.appendingPathComponent("report.pdf")
+        try Data("new".utf8).write(to: file)
+        var old = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(timeIntervalSinceNow: -600), state: .finished)
+        var new = DownloadRecord(id: UUID(), name: "report.pdf", sourceURL: nil, size: 3, date: Date(), state: .finished)
+        old.fileCreated = old.date
+        new.fileCreated = try file.resourceValues(forKeys: [.creationDateKey]).creationDate
+        try await browser.downloadStore.save([old, new])
+
+        let rows = await browser.downloadRows()
+        XCTAssertEqual(rows.map(\.status), [.done, .missing], "The older row's file is gone: it must not claim the new one")
+        await browser.deleteDownload(old)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "Delete on the old row removed the new download's file")
+        await browser.deleteDownload(new)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
     // MARK: - Fixture

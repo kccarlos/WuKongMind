@@ -185,6 +185,41 @@ enum LinkPolicy {
     }
 }
 
+// MARK: - Settings › Sites with their own setting
+
+extension AppSettings {
+    struct SiteSettingRow: Equatable {
+        var host: String
+        var summary: String
+    }
+
+    /// One row per host that has an app-link or a page-view override, sorted by host;
+    /// the summary joins the parts the site has ("Opens apps", "Desktop site", "Text 125%").
+    func siteSettingRows(isPad: Bool) -> [SiteSettingRow] {
+        Set(appLinkSiteOverrides.keys).union(siteViewOverrides.keys).sorted().compactMap { host in
+            var parts: [String] = []
+            if let opens = appLinkSiteOverrides[host] {
+                parts.append(opens ? String(localized: "Opens apps") : String(localized: "Stays in WukongMind"))
+            }
+            if let site = siteViewOverrides[host] {
+                if site.flipsContentMode {
+                    parts.append(isPad ? String(localized: "Mobile site") : String(localized: "Desktop site"))
+                }
+                if site.textPercent != 100 {
+                    parts.append(String(localized: "Text \(site.textPercent)%", comment: "Settings › Sites row: the site's own text size"))
+                }
+            }
+            return parts.isEmpty ? nil : SiteSettingRow(host: host, summary: parts.joined(separator: " · "))
+        }
+    }
+
+    /// Back to the defaults for the host: every override of it, in both dictionaries.
+    mutating func resetSiteSettings(forHost host: String) {
+        appLinkSiteOverrides[host] = nil
+        siteViewOverrides[host] = nil
+    }
+}
+
 // MARK: - AppModel API for the UI
 
 extension AppModel {

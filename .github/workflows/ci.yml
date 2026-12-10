@@ -58,6 +58,11 @@ jobs:
         run: |
           scripts/ci/check-browser-compliance.sh
           ! scripts/ci/check-browser-compliance.sh --plist scripts/ci/fixtures/bad-browser-Info.plist
+      - name: UI tests never return early on one device
+        # The bad fixture must fail, or the check proves nothing.
+        run: |
+          scripts/ci/check-ui-test-guards.sh
+          ! scripts/ci/check-ui-test-guards.sh scripts/ci/fixtures/bad-ui-test-guard
       - name: ShellCheck CI scripts
         run: shellcheck scripts/audit-release-binary.sh scripts/ci/*.sh scripts/adblock/*.sh
       - name: Fastfile syntax
@@ -204,6 +209,9 @@ jobs:
         # WebKit's first launch takes 1-2 min ("GPU process took 95 seconds").
         if: always()
         run: grep -m 8 -E "Command line invocation|Test Suite 'Selected tests' started|process .* took [0-9.]+ seconds to launch|\*\* TEST" tests.log || true
+      - name: Perf lines
+        if: always()
+        run: grep HP6-PERF tests.log || true
       - name: Flaky tests (passed on retry)
         # Never fails the job: a missing or unreadable result only gets a note.
         if: always()

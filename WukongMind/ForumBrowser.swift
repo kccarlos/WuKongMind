@@ -534,6 +534,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// The toast's moments, and the bytes so far (at most 4 a second, for the Downloads list).
     var onDownloadEvent: ((DownloadEvent) -> Void)?
     var onDownloadProgress: ((UUID, _ received: Int64, _ total: Int64?) -> Void)?
+    /// Bumped whenever the Downloads list changes, so an open sheet reloads.
+    @Published var downloadsRevision = 0
     var agentDownloadClaimedAt: Date?
     /// How long after the Agent's download any other download is refused (a page cannot flood the folder).
     var agentDownloadWindow: TimeInterval = 3
@@ -1072,6 +1074,13 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         suppressLoadError = false
         activeNavigation = webView.goForward()
         activeNavigationStarted = false
+    }
+
+    /// The menu changed this site's text size: the open page takes it at once, with no reload.
+    func applyPageZoom() {
+        guard let webView = allocatedWebView else { return }
+        let zoom = siteViewPolicy.view(forHost: webView.url?.host).pageZoom
+        if webView.pageZoom != zoom { webView.pageZoom = zoom }
     }
 
     func reload() {

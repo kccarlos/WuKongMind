@@ -112,6 +112,36 @@ final class BookmarkStoreTests: XCTestCase {
         XCTAssertEqual(recovered, [])
     }
 
+    func testRemoveAllEmptiesTheFileAndSurvivesAReload() async {
+        let store = BookmarkStore(url: fileURL)
+        _ = await store.add(url: page("https://a.example/one"), title: "One", at: at(1))
+        _ = await store.add(url: page("https://a.example/two"), title: "Two", at: at(2))
+        let removed = await store.removeAll()
+        XCTAssertTrue(removed)
+        let live = await store.list()
+        let reloaded = await BookmarkStore(url: fileURL).list()
+        XCTAssertEqual(live, [])
+        XCTAssertEqual(reloaded, [])
+    }
+
+    func testRemoveAllOnAnUnreadableFileOrAFailedWriteChangesNothing() async throws {
+        let store = BookmarkStore(url: fileURL)
+        _ = await store.add(url: page("https://a.example/one"), title: "One", at: at(1))
+        let before = try Data(contentsOf: fileURL)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        let removed = await store.removeAll()
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        XCTAssertFalse(removed)
+        XCTAssertEqual(try Data(contentsOf: fileURL), before)
+        let list = await store.list()
+        XCTAssertEqual(list?.map(\.title), ["One"])
+
+        let blocked = directory.appendingPathComponent("blocked.json")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        let unreadableRemoved = await BookmarkStore(url: blocked).removeAll()
+        XCTAssertFalse(unreadableRemoved)
+    }
+
     func testAFailedWriteLeavesTheOldFileAndTheStoredList() async throws {
         let store = BookmarkStore(url: fileURL)
         _ = await store.add(url: page("https://a.example/one"), title: "One", at: at(1))

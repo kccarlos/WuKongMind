@@ -30,7 +30,7 @@ enum HistoryIndex {
         guard session.hasSummary else { return nil }
         return HistoryItem(
             key: "s:" + session.topicKey, kind: .summary,
-            at: max(session.updatedAt, session.chatUpdatedAt ?? .distantPast).timeIntervalSince1970,
+            at: session.historyDate.timeIntervalSince1970,
             host: HistoryHost.of(session.siteURL) ?? "", title: session.title,
             body: String(session.summary.prefix(HistoryItem.bodyLimit)), ref: session.topicKey, kept: session.kept)
     }
@@ -38,10 +38,10 @@ enum HistoryIndex {
     static func item(_ run: AgentRun) -> HistoryItem? {
         guard run.isFinished else { return nil }
         return HistoryItem(
-            key: "a:" + run.id.uuidString, kind: .answer, at: run.updatedAt.timeIntervalSince1970,
+            key: "a:" + run.id.uuidString, kind: .answer, at: (run.completedAt ?? run.updatedAt).timeIntervalSince1970,
             host: HistoryHost.of(run.siteURL) ?? "", title: run.goal,
             body: String((run.answer.isEmpty ? run.error : run.answer).prefix(HistoryItem.bodyLimit)),
-            ref: run.id.uuidString, kept: false)
+            ref: run.id.uuidString, kept: run.kept)
     }
 
     static func item(_ record: WorkRecord) -> HistoryItem? {

@@ -312,10 +312,12 @@ struct BrowserTabsButton: UIViewRepresentable {
             configurationForMenuAtLocation location: CGPoint
         ) -> UIContextMenuConfiguration? {
             guard !UILargeContentViewerInteraction.isEnabled else { return nil }
-            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
                 guard let app = self?.app else { return UIMenu(children: []) }
                 return UIMenu(children: BrowserTabsButton.buildMenuElements(for: app))
             }
+            configuration.preferredMenuElementOrder = .fixed // the newest closed tab stays at the top
+            return configuration
         }
 
         override func contextMenuInteraction(
@@ -356,6 +358,39 @@ struct BrowserTabsButton: UIViewRepresentable {
             )
         }
         return subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · ")
+    }
+
+    /// The Recently Closed submenu, or nil while nothing can be reopened. Rows are disabled with the limit
+    /// message at 30 tabs, as New Tab is.
+    @MainActor
+    static func recentlyClosedMenu(for app: AppModel) -> UIMenu? {
+        let rows = app.recentlyClosedRows
+        guard !rows.isEmpty else { return nil }
+        let canOpen = app.tabs.canOpenTab
+        let reopenActions: [UIMenuElement] = rows.map { row in
+            UIAction(
+                title: row.title,
+                subtitle: canOpen ? row.subtitle : BrowserTabs.personTabLimitMessage,
+                image: UIImage(systemName: "clock.arrow.circlepath"),
+                attributes: canOpen ? [] : [.disabled]
+            ) { [weak app, id = row.id] _ in
+                DCHaptics.selection()
+                _ = app?.reopenClosedTabFromUI(id: id)
+            }
+        }
+        let clear = UIAction(
+            title: String(localized: "Clear Recently Closed", comment: "Recently Closed menu action that forgets every closed tab"),
+            image: UIImage(systemName: "trash"),
+            attributes: .destructive
+        ) { [weak app] _ in
+            DCHaptics.tap()
+            app?.clearRecentlyClosed()
+        }
+        return UIMenu(
+            title: String(localized: "Recently Closed", comment: "Tabs menu submenu and tab overview button for reopening recently closed tabs"),
+            image: UIImage(systemName: "clock.arrow.circlepath"),
+            children: reopenActions + [UIMenu(title: "", options: [.displayInline, .destructive], children: [clear])]
+        )
     }
 
     @MainActor
@@ -400,7 +435,7 @@ struct BrowserTabsButton: UIViewRepresentable {
             }
         }
         let openTabsSection = UIMenu(title: "", options: .displayInline, children: tabItems)
-        return [topSection, openTabsSection]
+        return [topSection] + (recentlyClosedMenu(for: app).map { [$0] } ?? []) + [openTabsSection]
     }
 }
 
@@ -626,6 +661,10 @@ struct TabOverviewView: View {
             }
             .accessibilityIdentifier("tabOverviewNewTab")
 
+            if !app.recentlyClosedRows.isEmpty {
+                recentlyClosedButton
+            }
+
             Spacer(minLength: 4)
 
             Text("\(count) tabs", comment: "Tab overview bar count of open tabs")
@@ -663,6 +702,56 @@ struct TabOverviewView: View {
             )
         )
         .accessibilityElement(children: .contain)
+    }
+
+    /// Required at accessibility sizes, where the Tabs long-press menu does not open (design-recently-closed.md §6).
+    private var recentlyClosedButton: some View {
+        let rows = app.recentlyClosedRows
+        let canOpen = tabs.canOpenTab
+        let title = Text("Recently Closed", comment: "Tabs menu submenu and tab overview button for reopening recently closed tabs")
+        return Menu {
+            ForEach(rows) { row in
+                Button {
+                    DCHaptics.selection()
+                    _ = app.reopenClosedTabFromUI(id: row.id)
+                } label: {
+                    Text(row.title)
+                    if let subtitle = canOpen ? row.subtitle : BrowserTabs.personTabLimitMessage {
+                        Text(subtitle)
+                    }
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .disabled(!canOpen)
+                .accessibilityIdentifier("recentlyClosedRow-\(row.id)")
+            }
+            Divider()
+            Button(role: .destructive) {
+                DCHaptics.tap()
+                app.clearRecentlyClosed()
+            } label: {
+                Label(
+                    String(localized: "Clear Recently Closed", comment: "Recently Closed menu action that forgets every closed tab"),
+                    systemImage: "trash"
+                )
+            }
+            .accessibilityIdentifier("recentlyClosedClear")
+        } label: {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(DCTheme.ink)
+                .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
+                .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel(title)
+        .accessibilityShowsLargeContentViewer {
+            Label {
+                title
+            } icon: {
+                Image(systemName: "clock.arrow.circlepath")
+            }
+        }
+        .accessibilityIdentifier("tabOverviewRecentlyClosed")
     }
 
     private var limitBanner: some View {

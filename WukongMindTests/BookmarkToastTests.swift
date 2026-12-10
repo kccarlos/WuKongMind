@@ -34,9 +34,33 @@ final class BookmarkToastTests: XCTestCase {
     func testANewPageIsSavedAndTheToastHasNoAction() async throws {
         await app.addBookmark(url: page, title: "Harbour towns")
         XCTAssertEqual(app.tabClosedToast?.message, "Bookmark added.")
-        XCTAssertNil(app.tabClosedToast?.action, "View arrives with BM3.")
+        XCTAssertEqual(app.tabClosedToast?.action?.title, "View")
         let list = await app.bookmarkStore().list()
         XCTAssertEqual(list?.map(\.title), ["Harbour towns"])
+    }
+
+    func testViewOpensTheListAndDismissesTheToast() async throws {
+        await app.addBookmark(url: page, title: "Harbour towns")
+        let view = try XCTUnwrap(app.tabClosedToast?.action)
+        view.run()
+        XCTAssertEqual(app.router.item, .bookmarks)
+        XCTAssertNil(app.tabClosedToast)
+    }
+
+    func testTheOtherResultsHaveNoView() async throws {
+        await app.addBookmark(url: page, title: "First")
+        await app.addBookmark(url: page, title: "Second")
+        XCTAssertNil(app.tabClosedToast?.action)
+    }
+
+    func testOpeningABookmarkClosesTheSheetInTheCurrentTab() async throws {
+        app.openBookmarks()
+        XCTAssertEqual(app.router.item, .bookmarks)
+        let tabID = app.tabs.currentTab.id
+        app.openBookmark(Bookmark(url: page.absoluteString, title: "Harbour towns", addedAt: Date()))
+        XCTAssertNil(app.router.item)
+        XCTAssertEqual(app.tabs.currentTab.id, tabID)
+        XCTAssertEqual(app.browser.currentURL, page, "The bookmark's page was loaded.")
     }
 
     func testAnAlreadySavedPageChangesNothing() async throws {
@@ -96,7 +120,9 @@ final class BookmarkToastTests: XCTestCase {
         let closed = app.recentlyClosed.map(\.savedTab.id)
         await app.addBookmark(url: page, title: "Newest")
         XCTAssertEqual(app.tabClosedToast?.message, "Bookmark added.")
-        XCTAssertNil(app.tabClosedToast?.action, "No Undo button, so the overview's copy cannot call undoCloseTab.")
+        let action = try XCTUnwrap(app.tabClosedToast?.action)
+        XCTAssertEqual(action.title, "View", "The overview's copy runs View, never undoCloseTab.")
+        action.run()
         XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), closed, "The closed tab stays closed.")
         XCTAssertNil(app.tabs.tab(id: second.id))
     }

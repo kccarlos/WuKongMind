@@ -215,11 +215,11 @@ final class HistoryIndexTests: XCTestCase {
 
     func testTheItemTableIsSchemaVersionTwoAndAV1FileUpgradesKeepingItsPages() async throws {
         try HistorySeedGenerator.build(at: fileURL, seed: 1, pages: 10)
-        try exec("DROP TABLE item_fts; DROP TABLE item; PRAGMA user_version = 1")   // a file written before HP2
+        try exec("DROP TABLE item_fts; DROP TABLE item; DROP INDEX visit_page; PRAGMA user_version = 1")   // a file written before HP2
         XCTAssertEqual(try scalar("PRAGMA user_version"), "1")
         let store = HistoryStore(url: fileURL)
         await store.apply(items([session(1)]))
-        XCTAssertEqual(try scalar("PRAGMA user_version"), "2")
+        XCTAssertEqual(try scalar("PRAGMA user_version"), "3")
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM page"), "10")
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM item"), "1")
     }
@@ -246,7 +246,7 @@ final class HistoryIndexTests: XCTestCase {
         XCTAssertEqual(try scalar("SELECT COUNT(DISTINCT key) FROM item"), "5000")
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM item_fts_docsize"), "5000")
         XCTAssertEqual(try scalar("SELECT COUNT(DISTINCT kind) FROM item"), "3")
-        XCTAssertEqual(try scalar("PRAGMA user_version"), "2")
+        XCTAssertEqual(try scalar("PRAGMA user_version"), "3")
         try integrityCheck()
         let before = try rawRows("SELECT key || at FROM item ORDER BY id")
         await HistoryStore(url: fileURL).apply([])        // opens the file as is; the generated rows are not live rows

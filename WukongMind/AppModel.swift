@@ -143,6 +143,8 @@ final class ReopenAvailability: ObservableObject {
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// Save as PDF from the page menu: the work, its pill and its share sheet.
+    let pdfExport = PagePDFExport()
     /// Edits apply at once: work that has not started yet uses them, work
     /// already running keeps the values it started with (`RunSettings`). Every
     /// change is persisted, coalesced (see `saveSettings()`).
@@ -324,6 +326,7 @@ final class AppModel: ObservableObject {
     private var bookmarkStoreInstance: BookmarkStore?
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
+    private var lastHistoryRetentionPass: Date?
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -435,6 +438,7 @@ final class AppModel: ObservableObject {
     static let recentlyClosedLimit = 10
     /// The entries a person can choose to reopen (a blank Home tab is kept only for the toast's Undo).
     var reopenableClosedTabs: [ClosedBrowserTabSnapshot] { recentlyClosed.filter(\.isReopenable) }
+    var recentlyClosedRows: [RecentlyClosedRow] { reopenableClosedTabs.map(RecentlyClosedRow.init) }
     private var tabClosedToastDismissTask: Task<Void, Never>?
     /// The short toast after ⋯ › Report a problem saved a report (`AppModel+Feedback.swift`).
     @Published var feedbackToast: FeedbackToastState?
@@ -1585,13 +1589,33 @@ final class AppModel: ObservableObject {
     /// Saves the page (the page menu's Add Bookmark) and shows what happened (design-bookmarks.md section 4.3).
     /// `title` is the page's title; empty when it has none.
     func addBookmark(url: URL, title: String, toastDuration: Duration = .seconds(5)) async {
-        let message: String = switch await bookmarkStore().add(url: url, title: title) {
+        let result = await bookmarkStore().add(url: url, title: title)
+        let message: String = switch result {
         case .added: String(localized: "Bookmark added.", comment: "Toast after Add Bookmark saved the page")
         case .exists: String(localized: "Already in Bookmarks.", comment: "Toast after Add Bookmark on a page that is already saved")
         case .full: String(localized: "Bookmarks are full. Delete one to add another.", comment: "Toast after Add Bookmark when 2,000 pages are saved")
         case .failed: String(localized: "Couldn't save the bookmark.", comment: "Toast after Add Bookmark when the page could not be saved")
         }
-        presentToast(TabClosedToastState(message: message), duration: toastDuration)
+        let view = result == .added ? TabClosedToastState.Action(
+            title: String(localized: "View", comment: "Toast action after Add Bookmark: open the Bookmarks list"),
+            run: { [weak self] in
+                self?.dismissTabClosedToast()
+                self?.openBookmarks()
+            }
+        ) : nil
+        presentToast(TabClosedToastState(message: message, action: view), duration: toastDuration)
+    }
+
+    /// The Bookmarks sheet (the page menu's Bookmarks, the toast's View).
+    func openBookmarks() {
+        browser.setEditingAddress(false)
+        router.item = .bookmarks
+    }
+
+    /// A tapped bookmark: closes the sheet and loads the page in the current tab.
+    func openBookmark(_ bookmark: Bookmark) {
+        router.item = nil
+        if let url = URL(string: bookmark.url) { browser.load(url) }
     }
 
     /// Restores the newest closed tab (the toast's Undo).
@@ -1642,6 +1666,18 @@ final class AppModel: ObservableObject {
         return restored
     }
 
+    /// Reopens from a menu row: the person asked for it and sees the page, so no toast; VoiceOver is told.
+    @discardableResult
+    func reopenClosedTabFromUI(id: String) -> BrowserTab? {
+        guard let tab = reopenClosedTab(id: id) else { return nil }
+        let title = tab.title
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: String(localized: "Reopened \(title).", comment: "VoiceOver announcement after a closed tab was reopened from Recently Closed; the argument is the tab title")
+        )
+        return tab
+    }
+
     func dismissTabClosedToast() {
         tabClosedToastDismissTask?.cancel()
         tabClosedToastDismissTask = nil
@@ -1649,6 +1685,7 @@ final class AppModel: ObservableObject {
     }
 
     func clearRecentlyClosed() {
+        objectWillChange.send() // recentlyClosed is not @Published (the ⌘⇧T menu watches reopenAvailability); the overview button must refresh
         recentlyClosed.removeAll()
     }
 
@@ -2456,14 +2493,14 @@ final class AppModel: ObservableObject {
 
     // MARK: Saved answers
 
-    /// The newest records kept in `agentRuns`, Research and Agent together.
+    /// The newest records kept in `agentRuns`, Research and Agent together. Kept answers are exempt and do not count.
     static let agentRunLimit = 50
 
     /// Puts a new record first and applies the shared cap and its sync prune.
     private func insertAgentRun(_ run: AgentRun) {
         agentRuns.insert(run, at: 0)
         // The oldest finished runs go to the archive first; one whose file cannot be written stays until the next cap.
-        let evicted = Array(agentRuns.dropFirst(Self.agentRunLimit))
+        let evicted = Array(agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit))
         let archived = Set(archive(evicted.compactMap(HistoryArchive.Entry.init)).map(\.item.ref))
         let dropped = evicted.filter { !$0.isFinished || archived.contains($0.id.uuidString) }
         agentRuns.removeAll { run in dropped.contains { $0.id == run.id } }
@@ -2553,6 +2590,34 @@ final class AppModel: ObservableObject {
     /// Agent record from an ordinary page must not become a forum.
     func isForumRecord(_ run: AgentRun) -> Bool {
         run.loop == .research || forum(for: run.siteURL) != nil || adapter(for: run.siteURL) != nil
+    }
+
+    func setKept(_ kept: Bool, runID: UUID) {
+        guard let index = agentRuns.firstIndex(where: { $0.id == runID }) else { return }
+        agentRuns[index].kept = kept
+        // The sync time of the change: a Keep made after another device's delete must win (a summary's Keep does too).
+        agentRuns[index].updatedAt = Date()
+        save()
+    }
+
+    /// What the read-only reader shows for an item the caps moved out of memory (nil: the file is gone or unreadable).
+    func archivedEntry(key: String) -> HistoryArchive.Entry? { historyArchive.read(key: key) }
+
+    /// Keep on an archived answer: it comes back live and Kept, so no cap takes it again. The next index diff finds
+    /// the live record, deletes the file and clears the archived flag (HistoryStore.apply).
+    func keepArchived(_ entry: HistoryArchive.Entry) {
+        guard entry.item.kind == .answer, !agentRuns.contains(where: { $0.id.uuidString == entry.item.ref }) else { return }
+        var run = AgentRun(archived: entry)
+        run.kept = true
+        run.completedAt = run.completedAt ?? run.updatedAt   // the History date stays where it was
+        run.updatedAt = Date()
+        agentRuns.insert(run, at: agentRuns.firstIndex { $0.createdAt < run.createdAt } ?? agentRuns.endIndex)
+        save()
+    }
+
+    func deleteArchived(key: String) {
+        historyArchive.delete(key: key)
+        enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
 
     func deleteAgentRun(id: UUID) {
@@ -2792,16 +2857,22 @@ final class AppModel: ObservableObject {
         let recorder = historyRecorder ?? HistoryRecorder(store: historyStore())
         historyRecorder = recorder
         recorder.record(event)
+        runHistoryRetentionIfDue()
     }
 
     /// The one store of this process (the recorder writes through it, the address bar reads from it); creating it
     /// opens nothing.
-    private func historyStore() -> HistoryStore {
+    func historyStore() -> HistoryStore {
         if let historyStoreInstance { return historyStoreInstance }
         var file = store.directoryURL.appendingPathComponent("history.sqlite")
         #if DEBUG
         // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
-        if let path = OnboardingDebug.value(after: "-dc-history-file") { file = URL(fileURLWithPath: path) }
+        if let path = OnboardingDebug.value(after: "-dc-history-file") {
+            file = URL(fileURLWithPath: path)
+        } else if Self.loadsOnlySamplePage {
+            // A sample launch lists History from a throwaway file, never the real one.
+            file = FileManager.default.temporaryDirectory.appendingPathComponent("history-sample.sqlite")
+        }
         #endif
         let created = HistoryStore(url: file, archive: historyArchive)
         historyStoreInstance = created
@@ -2839,13 +2910,108 @@ final class AppModel: ObservableObject {
 
     /// Queues `work` on the history store behind earlier index writes, off the main actor.
     private func enqueueHistoryIndex(_ work: @escaping @Sendable (HistoryStore) async -> Void) {
-        guard !Self.loadsOnlySamplePage else { return }
         let store = historyStore()
         let previous = historyIndexTail
         historyIndexTail = Task.detached(priority: .utility) {
             await previous?.value
             await work(store)
         }
+    }
+
+    /// The model of one History page. The first one after launch catches the index up with the live records
+    /// (a launch whose `save()` has not run yet has no diff), so the list never opens on a stale index.
+    func makeHistoryListModel() -> HistoryListModel {
+        HistoryListModel(store: historyStore(), prepare: { [weak self] in
+            guard let self else { return }
+            runHistoryRetentionIfDue()
+            await catchUpHistoryIndex()
+        })
+    }
+
+    /// The first call after launch writes the diff of the live records (a launch whose `save()` has not run yet has
+    /// none), then waits for the queue.
+    private func catchUpHistoryIndex() async {
+        if historyIndexTail == nil {
+            enqueueHistoryIndex { [sessions = Array(sessions.values), runs = agentRuns, records = activities] in
+                await $0.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
+            }
+        }
+        await flushHistoryIndex()
+    }
+
+    /// A history site by its host: the forum's name, else the host.
+    func historySiteName(_ host: String) -> String {
+        manageForums.first { HistoryHost.of($0.siteURL) == host }?.displayName ?? host
+    }
+
+    /// What Clear or the retention pass would delete in `from <= at < to`, counted on a current index: the recorder
+    /// and the index queue are flushed first. Nil when the count failed.
+    func historyClearPlan(from: Date, to: Date) async -> HistoryClearPlan? {
+        await historyRecorder?.flush()
+        await catchUpHistoryIndex()
+        return await HistoryClearPlan.make(from: from, to: to, protected: protectedItemKeys(), store: historyStore())
+    }
+
+    /// Deletes what `plan` counted: the live records in memory (one `save()`), then the visits, item rows and archive
+    /// files behind earlier index writes, so no older diff brings a row back. Kept, open, followed and running topics
+    /// are checked again here. `pruning` (the retention pass) tells sync the records left this device rather than
+    /// were deleted; `compacting` (Clear All) also vacuums the file.
+    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false) async {
+        let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
+        // Nothing counted: no save, no index write.
+        guard plan.count > 0 else { return }
+        var gone: [SyncKind: [String]] = [:]
+        var doomedRuns = Set<UUID>(), doomedRecords = Set<UUID>()
+        for key in plan.itemKeys {
+            let id = String(key.dropFirst(2))
+            switch key.prefix(2) {
+            case "s:": if sessions.removeValue(forKey: id) != nil { gone[.session, default: []].append(id) }
+            case "a:": UUID(uuidString: id).map { _ = doomedRuns.insert($0) }
+            case "f:": UUID(uuidString: id).map { _ = doomedRecords.insert($0) }
+            default: break
+            }
+        }
+        let runs = agentRuns.filter { doomedRuns.contains($0.id) && $0.isFinished }
+        gone[.run] = runs.map(\.id.uuidString)
+        agentRuns.removeAll { run in runs.contains { $0.id == run.id } }
+        activities.removeAll { doomedRecords.contains($0.id) && $0.status.isTerminal }
+        if pruning { for (kind, ids) in gone { cloudSync.notePruned(kind: kind, ids: ids) } }
+        save()
+        // Only the item rows need the index queue's order; the visits go beside it, so opening History during a long
+        // pass does not wait for them.
+        let store = historyStore()
+        enqueueHistoryIndex { await $0.deleteItems(keys: plan.itemKeys) }
+        _ = await plan.deleteVisits(on: store)
+        await flushHistoryIndex()
+        if compacting { await store.compact() }
+    }
+
+    /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
+    /// page record or History opening, never launch itself). Forever does nothing.
+    func runHistoryRetentionIfDue(now: Date = Date()) {
+        if let last = lastHistoryRetentionPass, now.timeIntervalSince(last) < 86_400 { return }
+        lastHistoryRetentionPass = now
+        guard let cutoff = HistoryRetention.current().cutoff(now: now) else { return }
+        // Background work: on a phone with few cores it must not compete with the main thread.
+        Task(priority: .utility) { [self] in
+            if let plan = await historyClearPlan(from: .distantPast, to: cutoff) { await clearHistory(plan, pruning: true) }
+        }
+    }
+
+    /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
+    /// queued or running work.
+    /// An unfinished run or record is no history yet: its row is never counted or deleted.
+    private func protectedItemKeys() -> Set<String> {
+        Set(protectedTopicKeys().map { "s:" + $0 }
+            + agentRuns.filter { !$0.isFinished }.map { "a:" + $0.id.uuidString }
+            + activities.filter { !$0.status.isTerminal }.map { "f:" + $0.id.uuidString })
+    }
+
+    private func protectedTopicKeys() -> Set<String> {
+        var protected = Set(watchedTopics.map(\.topicKey))
+        for record in activities where !record.status.isTerminal { protected.insert(record.topicKey) }
+        if let topicKey = currentTopic?.topicKey { protected.insert(topicKey) }
+        return protected
     }
 
     /// Waits for the index writes queued so far (tests).
@@ -3487,8 +3653,10 @@ final class AppModel: ObservableObject {
             provider: .openAI,
             model: "test-model"
         )
-        recent.status = .completed
-        recent.statusText = "Completed"
+        // A failed record is what History lists of finished work (completed ones are not history).
+        recent.status = .failed
+        recent.statusText = "Failed"
+        recent.error = "The model did not answer"
         recent.completedAt = now
 
         sessions = [
@@ -4093,12 +4261,9 @@ final class AppModel: ObservableObject {
     /// `archiving: false` (launch) leaves summaries past the cap for the first prune after a job: archive writes
     /// are not launch work.
     func pruneSessions(now: Date = Date(), archiving: Bool = true) {
-        var protected = Set(watchedTopics.map(\.topicKey))
-        for record in activities where !record.status.isTerminal { protected.insert(record.topicKey) }
-        if let topicKey = currentTopic?.topicKey { protected.insert(topicKey) }
         let plan = SessionRetention.plan(
             sessions: sessions,
-            protected: protected,
+            protected: protectedTopicKeys(),
             citedByRuns: SessionRetention.topicKeys(citedBy: agentRuns),
             retention: HistoryRetention.current(),
             now: now

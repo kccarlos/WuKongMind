@@ -578,6 +578,23 @@ final class CloudSyncTests: XCTestCase {
         XCTAssertEqual(a.app.sessions[two]?.summary, "S2")
     }
 
+    /// Keep on a saved answer is an edit with its own time: made after another device's delete, it brings the answer back.
+    func testKeepOnAnAnswerBeatsAnOlderDeleteOnAnotherDevice() async throws {
+        let answer = run(goal: "Which card?")
+        let a = try makeDevice(AppSnapshot(agentRuns: [answer]))
+        let b = try makeDevice()
+        await sync(a, b)
+        XCTAssertEqual(b.app.agentRuns.map(\.id), [answer.id])
+        a.sync.clock = { Date().addingTimeInterval(-600) }
+        a.app.deleteAgentRun(id: answer.id)
+        b.app.setKept(true, runID: answer.id)
+        await sync(b, a, b, a)
+        for device in [a, b] {
+            XCTAssertEqual(device.app.agentRuns.first?.kept, true)
+            XCTAssertEqual(device.app.agentRuns.first?.answer, "Answer to Which card?")
+        }
+    }
+
     func testLocalEditMadeDuringAPassIsNotClobbered() async throws {
         let key = topic("1").topicKey
         let a = try makeDevice(AppSnapshot(sessions: [session("1", summary: "S")]))
