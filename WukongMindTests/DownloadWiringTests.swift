@@ -70,7 +70,11 @@ final class DownloadWiringTests: XCTestCase {
         let tab = ForumBrowserModel(websiteDataStore: WKWebsiteDataStore.nonPersistent())
         tab.downloadFolder = browser.downloadFolder
         tab.downloadStore = browser.downloadStore
-        for model in [browser!, browser!, tab] { start("/late.zip", in: model) }
+        let models = [browser!, browser!, tab]
+        for model in models { start("/late.zip", in: model) }
+        let promised = await eventually { models.flatMap(\.activeDownloads.values).filter { $0.destination != nil }.count == 3 }
+        XCTAssertTrue(promised)
+        server.release()
         let done = await eventually { await self.records().filter { $0.state != .downloading }.count == 3 }
         XCTAssertTrue(done)
         let rows = await records()
@@ -105,6 +109,7 @@ final class DownloadWiringTests: XCTestCase {
         XCTAssertTrue(started)
         XCTAssertTrue(tabs.closeTab(id: id))
         XCTAssertNil(closed?.existingWebView, "The closed tab's page does not run on with its download")
+        server.release()
         let done = await eventually { await self.records().first?.state == .finished }
         XCTAssertTrue(done, "Closing the tab dropped its running download")
         let file = browser.downloadFolder.appendingPathComponent("late.zip")
@@ -428,6 +433,8 @@ private final class DownloadServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "DownloadWiringTests.server")
     private var held: [NWConnection] = []
+    /// `/late.zip` connections still owed this much of their body.
+    private var late: [(NWConnection, Int)] = []
     private(set) var port: UInt16 = 0
 
     init() throws {
@@ -457,6 +464,16 @@ private final class DownloadServer: @unchecked Sendable {
             }
             listener.newConnectionHandler = { [weak self] in self?.handle($0) }
             listener.start(queue: queue)
+        }
+    }
+
+    /// Sends every held `/late.zip` the rest of its body.
+    func release() {
+        queue.sync {
+            for (connection, rest) in late {
+                connection.send(content: Data(repeating: 0x41, count: rest), completion: .contentProcessed { _ in connection.cancel() })
+            }
+            late.removeAll()
         }
     }
 
@@ -502,12 +519,7 @@ private final class DownloadServer: @unchecked Sendable {
         response.append(Data(repeating: 0x41, count: sent))
         let closeQueue = queue
         if hold { held.append(connection) }
-        if path == "/late.zip" {
-            // The rest of the body arrives two seconds later.
-            closeQueue.asyncAfter(deadline: .now() + 2) {
-                connection.send(content: Data(repeating: 0x41, count: declared - sent), completion: .contentProcessed { _ in connection.cancel() })
-            }
-        }
+        if path == "/late.zip" { late.append((connection, declared - sent)) }
         connection.send(content: response, contentContext: .defaultMessage, isComplete: false, completion: .contentProcessed { _ in
             guard !hold else { return }
             closeQueue.asyncAfter(deadline: .now() + .milliseconds(250)) { connection.cancel() }
