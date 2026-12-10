@@ -40,7 +40,6 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
             // no keyboard comes up, so the bar (and its address) stays.
             XCTAssertTrue(app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 30))
             RunLoop.current.run(until: Date().addingTimeInterval(5))
-            attachTree(app, named: "Login page, settled")
             XCTAssertTrue(loginURL.exists, "The bar left a login page with no keyboard up.")
         }
     }

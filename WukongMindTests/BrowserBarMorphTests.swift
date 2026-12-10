@@ -233,6 +233,7 @@ final class BrowserBarMorphTests: XCTestCase {
 
         browser.setPageFormInputFocused(true)
         XCTAssertGreaterThan(clearance(), 0, "Focus alone keeps the bar.")
+        XCTAssertTrue(browser.barMorphState.isKeyboardFrozen, "p still freezes from focus on, before any keyboard report.")
         browser.setSystemKeyboardVisible(true)
         XCTAssertEqual(clearance(), 0, "Focus, then keyboard: the bar hides.")
         browser.setSystemKeyboardVisible(false)
