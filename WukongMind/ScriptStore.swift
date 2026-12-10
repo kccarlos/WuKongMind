@@ -4130,7 +4130,7 @@ final class ScriptWebController: ScriptLiveApplying {
         guard !isDetached else { return .notApplied }
 
         if script.hasCSS {
-            _ = try? await evalAsync(
+            let styled = await evalAsync(
                 script: """
                 if (typeof window.__wukongSetUserScriptCSS === "function") window.__wukongSetUserScriptCSS(scriptId, cssText);
                 if (window.__wukongDisabledScriptIDs) delete window.__wukongDisabledScriptIDs[scriptId];
@@ -4149,8 +4149,9 @@ final class ScriptWebController: ScriptLiveApplying {
                 arguments: ["scriptId": script.id, "cssText": script.css, "compiledRules": Self.compiledRulesArray(for: script)],
                 world: AgentBridge.isolatedWorld
             )
+            if styled == nil, !script.hasJS { return .notApplied }
         } else {
-            _ = try? await evalAsync(
+            _ = await evalAsync(
                 script: """
                 if (typeof window.__wukongRemoveUserScriptCSS === "function") window.__wukongRemoveUserScriptCSS(scriptId);
                 if (window.__wukongLiveCSSRouteHandlers) window.__wukongLiveCSSRouteHandlers.delete(scriptId);
@@ -4189,8 +4190,11 @@ final class ScriptWebController: ScriptLiveApplying {
                 pageToolBind: isPage ? nil : pageToolBridge?.enabledBindDescriptor,
                 executeImmediately: runJS
             )
-            if let dict = (try? await evalAsync(script: liveRunner, arguments: [:], world: world)) as? [String: Any],
-               let errMessage = dict["error"] as? String, !errMessage.isEmpty {
+            // The runner always answers an object: nil means the script was not seen to run.
+            guard let dict = await evalAsync(
+                script: liveRunner, arguments: [:], world: world, timeout: .seconds(AgentBridge.defaultJSTimeout)
+            ) as? [String: Any] else { return .notApplied }
+            if let errMessage = dict["error"] as? String, !errMessage.isEmpty {
                 capturedError = errMessage
                 if isPage {
                     handleReportedScriptError(
@@ -4212,7 +4216,7 @@ final class ScriptWebController: ScriptLiveApplying {
         gmBridge.clearMenuCommands(for: id)
         guard !isDetached, webView != nil else { return }
         await pageToolBridge?.clearScriptTools(scriptID: id)
-        _ = try? await evalAsync(
+        _ = await evalAsync(
             script: """
             if (!window.__wukongDisabledScriptIDs) window.__wukongDisabledScriptIDs = {};
             window.__wukongDisabledScriptIDs[scriptId] = true;
@@ -4233,17 +4237,17 @@ final class ScriptWebController: ScriptLiveApplying {
         guard !isDetached, webView != nil else { return }
         if !isEnabled {
             await pageToolBridge?.clearAllScriptTools()
-            _ = try? await evalAsync(
+            _ = await evalAsync(
                 script: "window.__wukongScriptsGlobalEnabled = false; if (typeof window.__wukongRemoveAllUserScriptCSS === \"function\") window.__wukongRemoveAllUserScriptCSS(); return true;",
                 arguments: [:], world: AgentBridge.isolatedWorld
             )
-            _ = try? await evalAsync(
+            _ = await evalAsync(
                 script: "window.__wukongScriptsGlobalEnabled = false; if (window.__wukongPageState) window.__wukongPageState.enabled = false; if (typeof window.__wukongClearAllPageScriptStyles === \"function\") window.__wukongClearAllPageScriptStyles(); return true;",
                 arguments: [:], world: .page
             )
             for world in activeScriptWorlds.values {
                 guard !isDetached else { return }
-                _ = try? await evalAsync(
+                _ = await evalAsync(
                     script: "window.__wukongScriptsGlobalEnabled = false; if (typeof window.__wukongClearGMStyles === \"function\") window.__wukongClearGMStyles(); if (typeof window.__wukongClearGMMenuCommands === \"function\") window.__wukongClearGMMenuCommands(); return true;",
                     arguments: [:], world: world
                 )
@@ -4252,14 +4256,14 @@ final class ScriptWebController: ScriptLiveApplying {
             await ensureBootstrapsInstalledOnCurrentPage()
             guard !isDetached else { return }
             let enableJS = "window.__wukongScriptsGlobalEnabled = true; return true;"
-            _ = try? await evalAsync(script: enableJS, arguments: [:], world: AgentBridge.isolatedWorld)
-            _ = try? await evalAsync(
+            _ = await evalAsync(script: enableJS, arguments: [:], world: AgentBridge.isolatedWorld)
+            _ = await evalAsync(
                 script: "window.__wukongScriptsGlobalEnabled = true; if (window.__wukongPageState) window.__wukongPageState.enabled = true; return true;",
                 arguments: [:], world: .page
             )
             for world in activeScriptWorlds.values {
                 guard !isDetached else { return }
-                _ = try? await evalAsync(script: enableJS, arguments: [:], world: world)
+                _ = await evalAsync(script: enableJS, arguments: [:], world: world)
             }
             if let currentURL = await currentLoadedURL(), !isDetached {
                 for script in store.scripts where script.isEnabled && script.matches(url: currentURL) && script.hasCSS {
@@ -4273,7 +4277,7 @@ final class ScriptWebController: ScriptLiveApplying {
     // MARK: Private Helpers
 
     private func cleanupPageWorldScript(id: String) async {
-        _ = try? await evalAsync(
+        _ = await evalAsync(
             script: """
             if (!window.__wukongDisabledScriptIDs) window.__wukongDisabledScriptIDs = {};
             window.__wukongDisabledScriptIDs[scriptId] = true;
@@ -4293,7 +4297,7 @@ final class ScriptWebController: ScriptLiveApplying {
     private func cleanupScriptWorldIfActive(id: String) async {
         gmBridge.clearMenuCommands(for: id)
         guard let world = activeScriptWorlds[id] else { return }
-        _ = try? await evalAsync(
+        _ = await evalAsync(
             script: """
             if (!window.__wukongDisabledScriptIDs) window.__wukongDisabledScriptIDs = {};
             window.__wukongDisabledScriptIDs[scriptId] = true;
@@ -4446,38 +4450,28 @@ final class ScriptWebController: ScriptLiveApplying {
     }
 
     private func ensureBootstrapsInstalledOnCurrentPage() async {
-        _ = try? await evalAsync(
+        _ = await evalAsync(
             script: Self.isolatedBootstrapSource() + "\nreturn true;",
             arguments: [:],
             world: AgentBridge.isolatedWorld
         )
-        _ = try? await evalAsync(
+        _ = await evalAsync(
             script: Self.pageBootstrapSource() + "\nreturn true;",
             arguments: [:],
             world: .page
         )
     }
 
+    /// Nil on error or after `timeout`; on a stuck page the call still runs later, in order.
     private func evalAsync(
         script: String,
         arguments: [String: Any],
-        world: WKContentWorld
-    ) async throws -> Any? {
+        world: WKContentWorld,
+        timeout: Duration = .seconds(2)
+    ) async -> Any? {
         guard let webView else { return nil }
-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
-            webView.callAsyncJavaScript(
-                script,
-                arguments: arguments,
-                in: nil,
-                in: world
-            ) { result in
-                switch result {
-                case .success(let value):
-                    continuation.resume(returning: value)
-                case .failure(let error):
-                    continuation.resume(throwing: error)
-                }
-            }
+        return await webView.bounded(timeout) {
+            webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world, completionHandler: $0)
         }
     }
 

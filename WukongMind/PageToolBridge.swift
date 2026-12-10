@@ -378,13 +378,9 @@ final class PageToolBridge {
         guard let webView else { return nil }
         let args: [String: Any] = ["slot": bridgeSlot, "secret": bridgeSecret, "op": op, "args": extraArgs]
         let js = "const fn = window[slot]; return typeof fn === 'function' ? await fn(secret, op, args) : { ok: false, code: 'not_found', tools: [] };"
-        return await withTaskGroup(of: [String: Any]??.self) { group in
-            group.addTask { @MainActor in (try? await webView.callAsyncJavaScript(js, arguments: args, in: nil, contentWorld: world)) as? [String: Any] }
-            group.addTask { try? await Task.sleep(nanoseconds: UInt64(max(0.05, timeout) * 1_000_000_000)); return .some(nil) }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first ?? nil
-        }
+        return await webView.bounded(.seconds(max(0.05, timeout))) {
+            webView.callAsyncJavaScript(js, arguments: args, in: nil, in: world, completionHandler: $0)
+        } as? [String: Any]
     }
 
     static func shimSource(
