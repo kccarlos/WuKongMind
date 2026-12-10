@@ -24,9 +24,14 @@ local_boot() { # boots $UDID unless it is up; only a simulator booted here is sh
   fi
 }
 
-local_cleanup() { # stop xcodebuild before calling this, or it writes DerivedData again
+local_cleanup() {
   [ "$BOOTED" = 1 ] && xcrun simctl shutdown "$UDID" 2>/dev/null
   BOOTED=0
-  [ -n "$DD" ] && rm -rf "$DD"
+  if [ -n "$DD" ]; then
+    # compilers outlive a killed xcodebuild and would write DerivedData again: stop whatever still names it
+    local _
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pkill -9 -f "$DD" || break; sleep 1; done
+    rm -rf "$DD"
+  fi
   local_unlock
 }
