@@ -87,6 +87,23 @@ final class StateFileSafetyTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 
+    func testOnceReadableTheSavedFileWinsWhole() async throws {
+        _ = try savedState()
+        try permissions(0o000, file)
+        let app = AppModel(store: store())
+        XCTAssertNil(app.reloadedIfReadable(), "still unreadable")
+        app.settings.hasCompletedOnboarding = true // done meanwhile, dropped
+        try permissions(0o600, file)
+
+        let reloaded = try XCTUnwrap(app.reloadedIfReadable())
+        XCTAssertEqual(reloaded.errorQueue.map(\.message), [])
+        XCTAssertEqual(reloaded.sessions.values.map(\.summary), ["Saved summary"])
+        XCTAssertFalse(reloaded.settings.hasCompletedOnboarding)
+        XCTAssertNil(reloaded.reloadedIfReadable())
+        await use(reloaded)
+        XCTAssertEqual(store().load().sessions.map(\.summary), ["Saved summary"])
+    }
+
     func testAnUndecodableFileIsCopiedAsideAndThePersonIsToldTheName() async throws {
         let bad = Data(#"{"sessions":[{"topicID":1}]}"#.utf8)
         try bad.write(to: file)

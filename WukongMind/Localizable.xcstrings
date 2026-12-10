@@ -27070,6 +27070,40 @@
         }
       }
     },
+    "Your saved data couldn't be opened, so the app started empty. A copy was kept as %@." : {
+      "comment" : "Error at launch; the placeholder is a file name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开你保存的数据，因此 App 以空白状态启动。副本已保留为 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開你儲存的資料，因此 App 以空白狀態啟動。副本已保留為 %@。"
+          }
+        }
+      }
+    },
+    "Your saved data couldn't be read. Nothing was deleted. Changes made now are not saved and will be replaced by your saved data once it can be read." : {
+      "comment" : "Error at launch",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取你保存的数据。没有删除任何内容。现在所做的更改不会保存，数据可读取后将以保存的数据为准。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法讀取你儲存的資料。沒有刪除任何內容。現在所做的更改不會儲存，資料可讀取後將以儲存的資料為準。"
+          }
+        }
+      }
+    },
     "Your sites" : {
       "comment" : "History site filter: the sites you use",
       "localizations" : {

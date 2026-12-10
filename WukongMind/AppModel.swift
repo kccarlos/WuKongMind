@@ -1079,6 +1079,14 @@ final class AppModel: ObservableObject {
             // On disk before the system suspends the app again.
             await self?.flushPendingSaves()
         }
+        switch store.loadFailure {
+        case .undecodable(let copy?):
+            presentError(String(localized: "Your saved data couldn't be opened, so the app started empty. A copy was kept as \(copy).", comment: "Error at launch; the placeholder is a file name"))
+        case .unreadable, .undecodable(nil):
+            presentError(String(localized: "Your saved data couldn't be read. Nothing was deleted. Changes made now are not saved and will be replaced by your saved data once it can be read.", comment: "Error at launch"))
+        case nil:
+            break
+        }
         // Prune old read-aloud audio and any legacy podcast folders.
         podcast.reconcile()
         localeChangeCancellable = NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
@@ -2405,6 +2413,10 @@ final class AppModel: ObservableObject {
             for record in activities where record.siteURL == siteURL && !record.status.isTerminal {
                 cancel(record: record)
             }
+            for key in sessions.values.filter({ $0.siteURL == siteURL }).map({ "s:" + $0.topicKey })
+                + agentRuns.filter({ $0.siteURL == siteURL }).map({ "a:" + $0.id.uuidString }) {
+                historyArchive.delete(key: key)
+            }
             sessions = sessions.filter { $0.value.siteURL != siteURL }
             activities.removeAll { $0.siteURL == siteURL }
             agentRuns.removeAll { $0.siteURL == siteURL }
@@ -2625,6 +2637,7 @@ final class AppModel: ObservableObject {
             return
         }
         agentRuns.removeAll { $0.id == id }
+        historyArchive.delete(key: "a:" + id.uuidString)
         save()
     }
 
@@ -3058,6 +3071,14 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The saved data could not be read before and can now: it wins whole, as a new model built from it, and this
+    /// one stops. Nil otherwise (one comparison when nothing failed).
+    func reloadedIfReadable() -> AppModel? {
+        guard let reopened = store.reopenedIfReadable() else { return nil }
+        pauseActiveWork()
+        return AppModel(store: reopened)
+    }
+
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
@@ -3274,6 +3295,7 @@ final class AppModel: ObservableObject {
             return
         }
         sessions.removeValue(forKey: topicKey)
+        historyArchive.delete(key: "s:" + topicKey)
         save()
     }
 
@@ -4316,6 +4338,8 @@ final class AppModel: ObservableObject {
         // and their placeholder or blanked keys stay in memory.
         if suppressesPersistence { return }
         #endif
+        // The saved data could not be read: what is in memory is not it, so neither the index nor the keys follow.
+        if store.refusesSaves { return }
         cloudSync.localDataDidChange()
         persistChangedAPIKeys()
         let tabsState = tabs.exportState()

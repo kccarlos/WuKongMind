@@ -67,7 +67,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 @MainActor
 private final class LiveAppHolder: ObservableObject {
-    lazy var model: AppModel = {
+    private(set) lazy var model: AppModel = {
         #if DEBUG
         let model = AppModel(websiteDataStore: Self.uiTestWebsiteDataStore())
         model.applyOnboardingDebugArguments()
@@ -76,6 +76,13 @@ private final class LiveAppHolder: ObservableObject {
         #endif
         return model
     }()
+
+    /// Each time the app becomes active (see `AppModel.reloadedIfReadable`).
+    func reloadSavedDataIfReadable() {
+        guard let reloaded = model.reloadedIfReadable() else { return }
+        objectWillChange.send()
+        model = reloaded
+    }
 
     #if DEBUG
     /// `-ui-test-website-data`: a non-persistent store holding one cookie for seeded.example.
@@ -105,10 +112,12 @@ struct WukongMindApp: App {
                 Color.clear
             } else {
                 RootView(app: holder.model)
+                    .id(ObjectIdentifier(holder.model))
             }
         }
         .onChange(of: scenePhase) {
             guard !AppModel.isRunningTests else { return }
+            if scenePhase == .active { holder.reloadSavedDataIfReadable() }
             holder.model.handleScenePhase(scenePhase)
         }
         .commands {
