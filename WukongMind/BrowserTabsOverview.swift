@@ -621,6 +621,8 @@ struct TabOverviewView: View {
                                 }
                             }
                         )
+                        // A tab that Undo brings back is a new object: its card starts over, never swiped away.
+                        .id(tab.viewID)
                         .id(tab.id)
                     }
                 }
@@ -927,14 +929,7 @@ private struct TabOverviewCard: View {
         }
         // The pan reports screen directions, and SwiftUI mirrors `offset` in right-to-left layouts.
         .offset(x: (swipedTo ?? swipeOffsetX) * (layoutDirection == .rightToLeft ? -1 : 1))
-        .opacity(draggingTabID == tab.id ? 0.55 : swipeOpacity)
-        // The grid keeps a card's state by tab id, so a tab that Undo brings back starts in place.
-        .onAppear {
-            guard swipedTo != nil else { return }
-            swipeOffsetX = 0
-            swipedTo = nil
-        }
-    }
+        .opacity(draggingTabID == tab.id ? 0.55 : swipeOpacity)    }
 
     private var closeDiscVisual: some View {
         let discFill: Color = if reduceTransparency || increasedContrast {

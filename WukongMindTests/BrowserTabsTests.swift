@@ -1569,6 +1569,14 @@ final class BrowserTabsTests: XCTestCase {
         try await assertSwipeClose(direction: -1, otherTabs: 2, reduceMotion: true)
     }
 
+    func testUndoRightAfterASwipeCloseShowsTheCard() async throws {
+        try await assertSwipeClose(direction: 1, otherTabs: 2, undoAfter: .zero)
+    }
+
+    func testUndoDuringTheRemovalAnimationShowsTheCard() async throws {
+        try await assertSwipeClose(direction: 1, otherTabs: 2, undoAfter: .milliseconds(60))
+    }
+
     /// Mounts the real overview, swipes the one card with a red snapshot through its own pan handler, and
     /// measures the red on screen frame by frame: it follows the finger, then only ever goes away.
     private func assertSwipeClose(
@@ -1576,6 +1584,8 @@ final class BrowserTabsTests: XCTestCase {
         otherTabs: Int,
         layoutDirection: LayoutDirection = .leftToRight,
         reduceMotion: Bool = false,
+        /// Undo this long after the close instead of watching the card leave first.
+        undoAfter: Duration? = nil,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async throws {
@@ -1662,31 +1672,47 @@ final class BrowserTabsTests: XCTestCase {
             (dragged.centerX - resting.centerX) * Double(direction), 10,
             "The card does not follow the finger.", file: file, line: line
         )
+        // Queued from inside the close itself, so an immediate Undo does not depend on how fast the machine is.
+        var restoredEarly: BrowserTab?
+        let closed = app.tabs.$tabs.first { !$0.contains { $0.id == card.id } }.sink { [app] _ in
+            guard let undoAfter else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + undoAfter / .seconds(1)) { restoredEarly = app!.undoCloseTab() }
+        }
+        defer { closed.cancel() }
         send(.ended, dx: direction * 120)
         // A second swipe while the card is leaving, the other way: neither brings it back nor closes twice.
         try await Task.sleep(for: .milliseconds(30))
         send(.changed, dx: -direction * 20)
         send(.ended, dx: -direction * 120)
 
-        var amounts = [dragged.amount]
-        let clock = ContinuousClock()
-        let deadline = clock.now + .milliseconds(1_200)
-        var frame = 2
-        while clock.now < deadline {
-            try await Task.sleep(for: .milliseconds(8))
-            amounts.append(redOnScreen(frame < 40 ? String(format: "%02d", frame) : nil).amount)
-            frame += 1
-        }
-        let rise = zip(amounts, amounts.dropFirst()).map { $1 - $0 }.max() ?? 0
-        XCTAssertLessThan(
-            rise, resting.amount * 0.02,
-            "The swiped card came back: \(amounts.map { Int($0) })", file: file, line: line
-        )
-        XCTAssertEqual(amounts.last ?? .infinity, 0, accuracy: 50, "The card is still there.", file: file, line: line)
-        XCTAssertNil(app.tabs.tab(id: card.id), file: file, line: line)
+        func watchItLeaveThenUndo() async throws -> BrowserTab {
+            var amounts = [dragged.amount]
+            let clock = ContinuousClock()
+            let deadline = clock.now + .milliseconds(1_200)
+            var frame = 2
+            while clock.now < deadline {
+                try await Task.sleep(for: .milliseconds(8))
+                amounts.append(redOnScreen(frame < 40 ? String(format: "%02d", frame) : nil).amount)
+                frame += 1
+            }
+            let rise = zip(amounts, amounts.dropFirst()).map { $1 - $0 }.max() ?? 0
+            XCTAssertLessThan(
+                rise, resting.amount * 0.02,
+                "The swiped card came back: \(amounts.map { Int($0) })", file: file, line: line
+            )
+            XCTAssertEqual(amounts.last ?? .infinity, 0, accuracy: 50, "The card is still there.", file: file, line: line)
+            XCTAssertNil(app.tabs.tab(id: card.id), file: file, line: line)
 
-        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [card.id], file: file, line: line)
-        let restored = try XCTUnwrap(app.undoCloseTab(), file: file, line: line)
+            XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [card.id], file: file, line: line)
+            return try XCTUnwrap(app.undoCloseTab(), file: file, line: line)
+        }
+        let restored: BrowserTab
+        if undoAfter == nil {
+            restored = try await watchItLeaveThenUndo()
+        } else {
+            try await waitUntil(description: "undone") { restoredEarly != nil }
+            restored = try XCTUnwrap(restoredEarly)
+        }
         try await Task.sleep(for: .milliseconds(800))
         // A tab restored as current reloads and takes a new snapshot; paint it red again to find the card.
         try await waitUntil(description: "restored tab loaded") { !restored.browser.isLoading }
