@@ -160,8 +160,12 @@ final class HistoryWritePathTests: XCTestCase {
         recorder.record(HistoryEvent(url: "https://a.example/x", title: "X", at: t0))
         recorder.record(HistoryEvent(url: "https://a.example/x", title: "X", at: t0.addingTimeInterval(29)))
         recorder.record(HistoryEvent(url: "https://a.example/x", title: "X", at: t0.addingTimeInterval(31)))
-        try await Task.sleep(for: .milliseconds(600))
-        let row = await page(store, "https://a.example/x")
+        // The write runs at utility priority after the window: a busy machine takes seconds.
+        var row = await page(store, "https://a.example/x")
+        for _ in 0..<200 where row?.visits != 2 {
+            try await Task.sleep(for: .milliseconds(100))
+            row = await page(store, "https://a.example/x")
+        }
         XCTAssertEqual(row?.visits, 2, "29 s later is the same visit, 31 s later is a new one")
     }
 
