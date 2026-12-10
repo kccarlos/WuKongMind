@@ -130,6 +130,13 @@ extension AppModel {
 
     // MARK: Home's tiles
 
+    /// Whether Home lights the tile for the page at `pageURL`.
+    func isCurrent(_ site: HomeSite, pageURL: URL?) -> Bool {
+        guard pageURL != nil else { return false }
+        if let forum = site.forum, forum.hasReader { return site.isAt(pageContext.siteURL ?? currentForum?.siteURL) }
+        return site.isAt(HomeSites.originOf(pageURL))
+    }
+
     /// Home's Pin and Unpin, on every record behind the tile.
     func setSitePinned(_ pinned: Bool, _ site: HomeSite) {
         let key = HomeSites.tileKey(site.siteURL)

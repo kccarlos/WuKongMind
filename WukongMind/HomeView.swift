@@ -238,9 +238,7 @@ private struct HomeList: View {
     }
 
     private func isCurrent(_ site: HomeSite) -> Bool {
-        guard currentURL != nil else { return false }
-        if let forum = site.forum, forum.hasReader { return site.isAt(app.pageContext.siteURL ?? app.currentForum?.siteURL) }
-        return site.isAt(HomeSites.originOf(currentURL))
+        app.isCurrent(site, pageURL: currentURL)
     }
 
     private func togglePin(_ site: HomeSite) {

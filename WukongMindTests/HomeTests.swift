@@ -354,6 +354,28 @@ final class HomeTests: XCTestCase {
         }
     }
 
+    /// A twin's page is no forum page, so only its address says which tile it is.
+    func testAForumTileIsCurrentOnATwinsPageThoughItsForumIsNotCurrent() {
+        let app = makeApp()
+        app.pin(Forum(siteURL: "https://example.com", kind: .discourse, name: "Example"))
+        XCTAssertNotEqual(app.currentForum?.siteURL, "https://example.com")
+        let tile = tiles([], forums: app.forums)[0]
+        XCTAssertTrue(app.isCurrent(tile, pageURL: URL(string: "http://www.example.com/about")))
+        XCTAssertFalse(app.isCurrent(tile, pageURL: URL(string: "https://m.example.com/")))
+        XCTAssertFalse(app.isCurrent(tile, pageURL: nil))
+    }
+
+    func testAPinnedVisitBesideAnUnpinnedForumLeavesThePinToTheForum() {
+        let twin = record("https://www.example.com", pinned: true)
+        XCTAssertEqual(HomeSites.tiles(forums: [forum("example.com")], visits: [twin]).map(\.isPinned), [false])
+        let (app, tiles) = appWithTwins(forum: true)
+        for forum in app.forums { app.unpin(forum) }
+        XCTAssertEqual(tiles().map(\.isPinned), [false], "a visit's old pin does not count")
+        app.setSitePinned(true, tiles()[0])
+        app.setSitePinned(false, tiles()[0])
+        XCTAssertFalse(app.siteVisits.visits.contains { $0.siteURL.hasSuffix(tiles()[0].host) && $0.isPinned })
+    }
+
     func testRemoveOfAMergedTileRemovesEveryRecord() {
         for isForum in [true, false] {
             let (app, tiles) = appWithTwins(forum: isForum)
