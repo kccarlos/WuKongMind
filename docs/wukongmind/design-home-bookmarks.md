@@ -84,7 +84,7 @@ If a gate is missed, the build does not merge; the fallback is a three-row snaps
 ## Build (one task, about 100 production lines, tests first)
 
 1. Unit: the Home rows (newest 3; front page of a shown site left out; other pages of that host kept; none gives an empty result).
-2. `AppModel`: published list, refresh points, remove, open in new tab. `HomeView`: the section.
+2. The small observable object with its refresh points, remove, open in new tab. `HomeView`: the section.
 3. UI test: add a bookmark, see it on Home, open it, remove it from the long-press menu, the section goes; AX5 reachability.
 4. Shots light and dark, iPhone and iPad; the gates above.
 
