@@ -707,7 +707,7 @@ final class TabStateStore: @unchecked Sendable {
         let fileURL = conversationFileURL(for: id)
         if pendingLock.withLock({ unreadable.contains(id) }) {
             // A file that can't be kept is not written over or deleted.
-            let copy = unreadableDirectory.appendingPathComponent("\(id.uuidString).json")
+            let copy = unreadableDirectory.appendingPathComponent("\(id.uuidString)-\(UUID().uuidString).json")
             try? FileManager.default.createDirectory(at: unreadableDirectory, withIntermediateDirectories: true)
             guard (try? FileManager.default.moveItem(at: fileURL, to: copy)) != nil else { return }
             _ = pendingLock.withLock { unreadable.remove(id) }
