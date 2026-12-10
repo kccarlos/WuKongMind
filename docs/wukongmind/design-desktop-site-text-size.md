@@ -59,7 +59,7 @@ The page menu does not change. Only the **site submenu** (the host row) grows by
 |---|---|
 | Ordinary https or http page | both rows |
 | No host (blank page, `about:`, Home) | the host row is not shown today (`ForumMenuHeader.plainHost`), so neither are the rows |
-| Forum page (`headerForum != nil`) | the forum's own menu has "Block Ads on This Site" in its account menu (`PhoneBrowserBar.swift:2290-2301`) but not `AppLinkMenuItems`. The two rows go **in the same place for both menus**: a small `SiteViewMenuItems` view next to `AppLinkMenuItems`, used in the ordinary menu and in the forum menu |
+| Forum page (`headerForum != nil`) | the same site row as an ordinary page, with the same rows (plus the forum's home): one place on every page ([design-page-menu.md](design-page-menu.md), which replaces the forum account submenu drawn in frame 6) |
 | **Another open tab on the same site** | the change applies to the tab where it was made (reload for desktop, `pageZoom` at once for size). Other tabs of that host keep their layout and zoom **until their next navigation or reload**, then load with the setting. Chosen because re-zooming or reloading a tab the person is not looking at can lose its scroll or a typed form; a test pins it (DS3) |
 | Setting on, page loading | the checkmark is on at once; the reload starts; the page arrives in the new mode |
 | Page that ignores desktop mode (a responsive site that looks the same) | nothing special: the checkmark stays.  We do not detect it |
