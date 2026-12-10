@@ -57,10 +57,12 @@ final class DownloadWiringTests: XCTestCase {
 
     func testSecondDownloadOfTheSameNameGetsANumber() async throws {
         browser.load(server.url("/a.zip"))
-        _ = await eventually { await self.records().count == 1 }
+        // A second load before the first one has become a download replaces it, so wait for that, however slow.
+        let first = await eventually(timeout: 60) { await self.records().count == 1 }
+        XCTAssertTrue(first, "The first download never started")
         browser.load(server.url("/a.zip"))
-        let done = await eventually { await self.records().count == 2 }
-        XCTAssertTrue(done)
+        let done = await eventually(timeout: 60) { await self.records().count == 2 }
+        XCTAssertTrue(done, "The second download never started")
         let names = Set(await records().map(\.name))
         XCTAssertEqual(names, ["a.zip", "a 2.zip"])
     }

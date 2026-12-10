@@ -1611,9 +1611,8 @@ final class BrowserTabsTests: XCTestCase {
         // Leave only the red card, or the red card between Home tabs.
         if otherTabs == 0 {
             XCTAssertTrue(app.tabs.closeTab(id: first.id))
-            // Now current, so it loads; a finished load must not replace the red snapshot mid-test.
-            try await waitUntil(description: "tab loaded") { !card.browser.isLoading && card.browser.pageTitle == "Tall Tab 1" }
-            try await Task.sleep(for: .milliseconds(300))
+            // Now current, so it loads; the capture that follows a load must not replace the red snapshot mid-test.
+            try await waitUntil(timeout: 60, description: "the loaded tab's own snapshot") { card.snapshot != nil }
         }
         card.snapshot = makeSolidImage(color: .red)
 
@@ -1715,6 +1714,11 @@ final class BrowserTabsTests: XCTestCase {
                 amounts.append(redOnScreen(frame < 40 ? String(format: "%02d", frame) : nil).amount)
                 frame += 1
             }
+            // A slow machine draws late (CI showed the dragged frame for over a second): wait, then assert.
+            try await waitUntil(timeout: 20, description: "the swiped card to leave the screen") {
+                amounts.append(redOnScreen().amount)
+                return amounts[amounts.count - 1] <= 50 && app.tabs.tab(id: card.id) == nil
+            }
             let rise = zip(amounts, amounts.dropFirst()).map { $1 - $0 }.max() ?? 0
             XCTAssertLessThan(
                 rise, resting.amount * 0.02,
@@ -1735,10 +1739,14 @@ final class BrowserTabsTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(800))
         // A tab restored as current reloads and takes a new snapshot; paint it red again to find the card.
-        try await waitUntil(description: "restored tab loaded") { !restored.browser.isLoading }
-        try await Task.sleep(for: .milliseconds(300))
+        if app.tabs.currentTab === restored {
+            try await waitUntil(timeout: 60, description: "the restored tab's new snapshot") { restored.snapshot !== card.snapshot }
+        }
         restored.snapshot = makeSolidImage(color: .red)
-        try await Task.sleep(for: .milliseconds(200))
+        try await waitUntil(timeout: 20, description: "the red card back in place") {
+            let now = redOnScreen()
+            return abs(now.amount - resting.amount) <= resting.amount * 0.02 && abs(now.centerX - resting.centerX) <= 1
+        }
         let undone = redOnScreen("undone")
         XCTAssertEqual(undone.amount, resting.amount, accuracy: resting.amount * 0.02, "Undo: not at full opacity.", file: file, line: line)
         XCTAssertEqual(undone.centerX, resting.centerX, accuracy: 1, "Undo: not back in place.", file: file, line: line)
