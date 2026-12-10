@@ -4834,6 +4834,23 @@
         }
       }
     },
+    "Block dialogs on this page" : {
+      "comment" : "Button in a web page's alert, shown once the page keeps opening dialogs",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻止此页面弹出对话框"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阻擋此頁面彈出對話框"
+          }
+        }
+      }
+    },
     "Block trackers" : {
       "localizations" : {
         "zh-Hans" : {
