@@ -925,7 +925,8 @@ final class VoiceSessionTests: XCTestCase {
             "<html><head><title>Tariff Talks</title></head><body><h1>Tariff Talks</h1><p>Markets held steady today.</p></body></html>",
             baseURL: ordinaryURL
         )
-        try await waitUntil(timeout: 20) { app.browser.webView.title == "Tariff Talks" && !app.browser.webView.isLoading }
+        // A hosted CI runner has taken more than 20 seconds to load it.
+        try await waitUntil(timeout: 60, for: "the ordinary page to load") { app.browser.webView.title == "Tariff Talks" && !app.browser.webView.isLoading }
         let ordinaryPage = PageContext(url: ordinaryURL, state: .notForum)
         let forumPage = PageContext(
             url: URL(string: "https://forum.example/latest")!, site: .discourse,
