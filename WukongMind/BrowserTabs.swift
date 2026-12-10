@@ -161,6 +161,7 @@ final class BrowserTab: ObservableObject, Identifiable {
     }
 
     func loadIfNeeded() {
+        agentSession.loadConversationIfNeeded()
         browser.loadIfNeeded()
     }
 
@@ -260,7 +261,7 @@ final class BrowserTabs: ObservableObject {
     init(
         initialBrowser: ForumBrowserModel? = nil,
         restoredState: SavedBrowserTabsState? = nil,
-        loadRestoredConversation: ((UUID) -> SavedAgentConversation?)? = nil,
+        loadRestoredConversation: ((UUID) throws -> SavedAgentConversation?)? = nil,
         loadRestoredSnapshot: ((String) -> UIImage?)? = nil,
         sites: SiteRegistry = .standard,
         contentRules: ContentRuleLibrary? = nil,
@@ -308,8 +309,9 @@ final class BrowserTabs: ObservableObject {
                 )
                 let snapshot = loadRestoredSnapshot?(saved.id)
                 let tab = makeTab(saved.id, saved.conversationID, snapshot, browser)
-                if let savedConversation = loadRestoredConversation?(saved.conversationID) {
-                    tab.agentSession.restoreConversation(savedConversation)
+                if let loadRestoredConversation {
+                    let conversationID = saved.conversationID
+                    tab.agentSession.unreadConversation = { try loadRestoredConversation(conversationID) }
                 }
                 restoredTabs.append(tab)
             }
@@ -456,6 +458,8 @@ final class BrowserTabs: ObservableObject {
     func closeTab(id: String) -> Bool {
         guard let closingIndex = index(of: id) else { return false }
         let closingTab = tabs[closingIndex]
+        // A file that can't be read is found out here, so closing keeps a copy.
+        closingTab.agentSession.loadConversationIfNeeded()
         tearDown(closingTab)
         onTabClosed?(closingTab)
 
@@ -632,6 +636,7 @@ final class BrowserTabs: ObservableObject {
     }
 
     func beginAgentBackgroundAttachment(tabID: String) {
+        tab(id: tabID)?.agentSession.loadConversationIfNeeded()
         let next = (agentAttachedRefCounts[tabID] ?? 0) + 1
         agentAttachedRefCounts[tabID] = next
         agentAttachedTabIDs.insert(tabID)

@@ -487,6 +487,7 @@ private struct AddressEditBar: View {
                 context: app.addressInputContext(for: browser),
                 tiles: tiles
             ),
+            bookmarks: editState.bookmarkRows,
             history: editState.historyRows
         )
     }

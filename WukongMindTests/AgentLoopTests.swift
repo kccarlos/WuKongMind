@@ -172,6 +172,152 @@ final class AgentLoopTests: XCTestCase {
         }
     }
 
+    // MARK: - Cut and empty replies (design-agent-recovery.md, row (b))
+
+    @MainActor
+    private func replySession(
+        _ client: RecordedModelClient, driver: StubDriver = StubDriver()
+    ) -> BrowserAgentSession {
+        BrowserAgentSession(
+            pageDriver: driver,
+            modelClient: client,
+            configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"),
+                    configuration: ProviderConfiguration(
+                        model: "claude-haiku-5-5", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake-key"
+                    ),
+                    maxSteps: 3, truncationLimit: 20_000, customInstructions: "", redactedSecrets: []
+                )
+            }
+        )
+    }
+
+    private func reply(
+        _ text: String, _ stopReason: String, calls: [AgentModelToolCall] = []
+    ) -> Result<AgentModelTurnResponse, Error> {
+        .success(AgentModelTurnResponse(text: text, toolCalls: calls, stopReason: stopReason))
+    }
+
+    private func assistantTurns(_ history: [AgentModelTurn]) -> [String] {
+        history.compactMap { if case .assistant(let text, _) = $0 { text } else { nil } }
+    }
+
+    @MainActor
+    func testCutAnswerIsContinuedAndJoined() async {
+        let client = RecordedModelClient([reply("The ferry leaves ", "max_tokens"), reply("at noon.", "end_turn")])
+        let session = replySession(client)
+        var saved: [String] = []
+        session.onAnswer = { saved.append($0.text) }
+        await session.sendAndWait("When?")
+
+        XCTAssertEqual(client.recordedRequests.count, 2)
+        guard client.recordedRequests.count == 2,
+              case .user(let ask)? = client.recordedRequests[1].messages.last else { return XCTFail("no continuation request") }
+        XCTAssertTrue(ask.contains("cut off"))
+        XCTAssertEqual(assistantTurns(client.recordedRequests[1].messages), ["The ferry leaves "])
+        XCTAssertEqual(session.messages.filter { $0.role == .assistant }.map(\.text), ["The ferry leaves at noon."])
+        XCTAssertEqual(saved, ["The ferry leaves at noon."])
+        XCTAssertEqual(assistantTurns(session.history), ["The ferry leaves at noon."])
+        XCTAssertEqual(session.history.count, 2, "the request to continue is not stored")
+    }
+
+    @MainActor
+    func testAnswerStillCutAfterTwoContinuationsSaysSo() async {
+        for reason in ["max_tokens", "MAX_TOKENS", "length"] {
+            let client = RecordedModelClient([reply("a", reason), reply("b", reason), reply("c", reason), reply("d", reason)])
+            let session = replySession(client)
+            await session.sendAndWait("Write a lot")
+
+            XCTAssertEqual(client.recordedRequests.count, 3, reason)
+            let answer = session.messages.last?.text ?? ""
+            XCTAssertTrue(answer.hasPrefix("abc"), answer)
+            XCTAssertTrue(answer.contains("cut off"), answer)
+            XCTAssertEqual(assistantTurns(session.history), ["abc"], "the notice is not the model's words")
+        }
+    }
+
+    @MainActor
+    func testEmptyContinuationKeepsTheTextAndSaysItWasCut() async {
+        let session = replySession(RecordedModelClient([reply("Half", "length"), reply("", "stop")]))
+        await session.sendAndWait("Go")
+        XCTAssertTrue(session.messages.last?.text.hasPrefix("Half") == true)
+        XCTAssertTrue(session.messages.last?.text.contains("cut off") == true)
+        guard case .completed = session.runState else { return XCTFail("\(session.runState)") }
+    }
+
+    @MainActor
+    func testFailedContinuationKeepsTheTextAndFails() async {
+        let session = replySession(RecordedModelClient([
+            reply("Half", "length"), .failure(AssistantError.http(500, "boom"))
+        ]))
+        await session.sendAndWait("Go")
+        guard case .failed = session.runState else { return XCTFail("\(session.runState)") }
+        XCTAssertTrue(session.messages.contains { $0.role == .assistant && $0.text.hasPrefix("Half") && $0.text.contains("cut off") })
+        XCTAssertEqual(assistantTurns(session.history), ["Half"])
+    }
+
+    @MainActor
+    func testCutToolCallIsNotRunAndTheModelIsToldWhy() async {
+        let driver = StubDriver()
+        let ran = LockedStrings()
+        driver.onRunJS = { code, _, _ in
+            ran.add(code)
+            return JSExecutionResult(valueJSON: "1", consoleOutput: [], error: nil)
+        }
+        let client = RecordedModelClient([
+            reply("", "max_tokens", calls: [
+                AgentModelToolCall(id: "whole", name: "run_js", arguments: ["code": .string("1")]),
+                AgentModelToolCall(id: "cut", name: "run_js", arguments: ["code": .string("document.body.rem")])
+            ]),
+            reply("Done.", "end_turn")
+        ])
+        let session = replySession(client, driver: driver)
+        await session.sendAndWait("Clean up")
+
+        XCTAssertEqual(ran.all, ["1"])
+        guard client.recordedRequests.count == 2,
+              case .toolResults(let results)? = client.recordedRequests[1].messages.last else { return XCTFail("no results") }
+        XCTAssertEqual(results.map(\.toolCallID), ["whole", "cut"])
+        XCTAssertEqual(results.map(\.isError), [false, true])
+        XCTAssertTrue(results.last?.content.contains("smaller parts") == true)
+    }
+
+    @MainActor
+    func testCutTextContinuedWithAToolCall() async {
+        let client = RecordedModelClient([
+            reply("Let me ", "max_tokens"),
+            reply("look.", "tool_use", calls: [AgentModelToolCall(id: "c", name: "read_page", arguments: ["mode": .string("text")])]),
+            reply("Done.", "end_turn")
+        ])
+        let session = replySession(client)
+        await session.sendAndWait("Look")
+        XCTAssertEqual(assistantTurns(session.history), ["Let me look.", "Done."])
+        XCTAssertEqual(session.messages.filter { $0.role == .assistant }.map(\.text), ["Let me look.", "Done."])
+    }
+
+    @MainActor
+    func testEmptyReplyWithNoCallFailsAndRetryWorks() async {
+        for reason in ["MAX_TOKENS", "end_turn"] {
+            let client = RecordedModelClient([reply("  \n", reason), reply("Here.", "end_turn")])
+            let session = replySession(client)
+            await session.sendAndWait("Hello")
+            guard case .failed = session.runState else { return XCTFail("\(reason): \(session.runState)") }
+            XCTAssertEqual(session.messages.last?.text, AssistantError.emptyResponse.localizedDescription)
+
+            await session.retryLastTurnAndWait()
+            XCTAssertEqual(session.messages.last?.text, "Here.")
+            XCTAssertEqual(client.recordedRequests.last?.messages.count, 1, "no second user turn")
+        }
+    }
+
+    private final class LockedStrings: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [String] = []
+        func add(_ value: String) { lock.withLock { values.append(value) } }
+        var all: [String] { lock.withLock { values } }
+    }
+
     // MARK: - Stop Conditions
 
     func testPlainTextReplyEndsLoopImmediatelyWithoutToolSteps() async throws {

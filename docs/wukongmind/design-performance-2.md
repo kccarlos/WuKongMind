@@ -153,7 +153,7 @@ Runs on the phone: three thread sizes at the large drawer height (each twice or 
 | `DCResultCard` is a plain `VStack` | **Confirmed** | `ConversationViews.swift:275`: its content is a `VStack`; all 41 blocks of the card are built on each open |
 | `MarkdownInline.attributed`, `ForumSourcesCache`, `timelineCache` are recomputed on every open | **Rejected as a cost** | `matchingPageScripts`, `timeline`, `forumSources`, `parsed`, `strippedSummary` each under 1 ms per open; `MarkdownInline.attributed` 1.8 ms |
 | `savedScriptEntries`' JSON is parsed again on every open | **Unmeasured** | No probe on it, and the fixtures have no saved scripts |
-| Cold start reads `state.json` and every tab's conversation on the main thread | **Confirmed by reading; cost measured on generated state** | `AppModel.swift:713`, `BrowserTabs.init`; 7 ms per long thread, 72 ms per heavy conversation |
+| Cold start reads `state.json` and every tab's conversation on the main thread (conversations fixed: only the front tab's is read, the others on first use) | **Confirmed by reading; cost measured on generated state** | `AppModel.swift:713`, `BrowserTabs.init`; 7 ms per long thread, 72 ms per heavy conversation |
 | Large text is kept in memory and in `state.json`; SQLite would help | **Confirmed in size; SQLite not needed yet** | 3.1 MB per long thread; see decision 5 |
 | A very long exported text overwhelms the system | **Confirmed for the receiving app (Messages); not seen in the app's own share sheet or the Files picker; Export .txt's blank screen not reproduced** | Symptom 2 |
 | TestFlight is much faster than the Debug numbers | **Rejected for the hosted panel; the whole-app open was not run unoptimized** | Hosted numbers within 0 to 25 % of Debug |
