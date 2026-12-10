@@ -70,16 +70,10 @@ enum BrowserBarMorphMetrics {
         }
         let leadingWidth: CGFloat = isAgentWorking ? 16 : 13
         let leadingGap: CGFloat = 6
-        let sealWidth: CGFloat
-        if isAgentWorking, scriptCount > 0 {
-            let digits = CGFloat(String(scriptCount).count)
-            sealWidth = 6 + max(18, 10 + digits * 7)
-        } else {
-            sealWidth = 0
-        }
+        let sealSpace = isAgentWorking && scriptCount > 0 ? 6 + sealWidth(scriptCount: scriptCount) : 0
         // Outer capsule padding (3 + 3) + inner address padding (12 + 12) + comfortable breathing room.
         let chromePadding: CGFloat = 44
-        let raw = ceil(leadingWidth + leadingGap + domainWidth + sealWidth + chromePadding)
+        let raw = ceil(leadingWidth + leadingGap + domainWidth + sealSpace + chromePadding)
         return min(maxCollapsedWidth, max(minCollapsedWidth, raw))
     }
 
@@ -131,6 +125,54 @@ enum BrowserBarMorphMetrics {
     static func addressFieldFillOpacity(progress: CGFloat, isDark: Bool) -> CGFloat {
         let base: CGFloat = isDark ? 0.08 : 0.06
         return base * sideButtonOpacity(progress: progress)
+    }
+
+    /// Width of the pill's scripts seal, without its 6 pt gap.
+    static func sealWidth(scriptCount: Int) -> CGFloat {
+        max(18, 10 + CGFloat(String(scriptCount).count) * 7)
+    }
+
+    /// Width of the solved-answer chip: 16 pt padding, 3 pt gap, the seal symbol and "#post". Arithmetic, so the
+    /// address line is the same before and after the chip first lays out. `fontSize` is the caption size.
+    static func answerChipWidth(postNumber: Int, fontSize: CGFloat) -> CGFloat {
+        ceil(19 + fontSize * (1.35 + 0.68 * CGFloat(String(postNumber).count + 1)))
+    }
+
+    /// Where the address text sits at progress `p`: its centre from the bar's centre (positive is trailing) and the
+    /// widest it may be before it truncates. One straight line from the full bar (left-aligned after the menu button)
+    /// to the pill (lock, text and seal centred together), so it never jumps or turns back.
+    static func addressText(
+        progress p: CGFloat,
+        expandedWidth: CGFloat,
+        collapsedWidth: CGFloat,
+        expandedTextWidth: CGFloat,
+        isSplit: Bool,
+        showsSplitVoice: Bool = false,
+        answerChipWidth: CGFloat = 0,
+        leadingIconWidth: CGFloat = 13,
+        sealWidth: CGFloat = 0
+    ) -> (centerX: CGFloat, maxWidth: CGFloat) {
+        // Full bar: 6 pt padding, 44 pt buttons, 2 pt gaps; the field holds menu, 2 pt inset, text, chip, reload.
+        let button = DCTheme.controlHeight
+        let leading = CGFloat(isSplit ? 2 : 1) * (button + 2)
+        let trailing = CGFloat(isSplit && showsSplitVoice ? 3 : 2) * (button + 2)
+        let space = expandedWidth - 12 - leading - trailing
+        let field = isSplit ? min(space, maxBarWidth) : space
+        let fullRoom = field - 2 * button - 4
+        let fieldLeft = -expandedWidth / 2 + 6 + leading + (space - field) / 2
+        let fullCenter = fieldLeft + button + 2 + min(fullRoom - answerChipWidth, expandedTextWidth) / 2
+
+        // Pill: 3 pt capsule and 9 pt inner padding, a 6 pt gap beside the icon and beside the seal.
+        let lead = leadingIconWidth + 6
+        let trail = sealWidth > 0 ? sealWidth + 6 : 0
+        let center = lerp(fullCenter, (lead - trail) / 2, p)
+
+        // The room opens as fast as the side buttons shrink; the chip keeps its share while it is on screen.
+        // The pill's room is what fits around this centre with the icon and seal still inside the bar.
+        let half = lerp(expandedWidth, collapsedWidth, p) / 2 - 12
+        let pillRoom = 2 * min(center + half - lead, half - trail - center)
+        let chip = sideButtonOpacity(progress: p) > 0.05 ? answerChipWidth : 0
+        return (center, max(0, lerp(fullRoom, pillRoom, 1 - sideButtonOpacity(progress: p)) - chip))
     }
 
     /// Closed-form critically damped spring position (`response = 0.24`, `dampingFraction = 1.0`).
