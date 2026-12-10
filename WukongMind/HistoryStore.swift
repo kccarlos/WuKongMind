@@ -95,7 +95,7 @@ enum HistoryHost {
 /// History is convenience data: a file that is corrupt or newer than this app understands is moved aside
 /// and the store starts empty; any other failure drops the work and the app carries on.
 actor HistoryStore: HistorySuggesting {
-    private let url: URL
+    nonisolated let url: URL
     /// Where evicted items live (HistoryArchive.swift); nil for a store without one (page visits only).
     private let archive: HistoryArchive?
     private var db: OpaquePointer?
@@ -230,38 +230,54 @@ actor HistoryStore: HistorySuggesting {
     /// their visits and index entries. With `pathPrefix` only pages whose path is that prefix or below it go
     /// (a forum at `/forum` leaves `/forums` and the rest of the host alone). Forgetting the whole host (no prefix)
     /// also deletes its AI items; with a prefix they stay, because an item records only its host.
-    func delete(host: String, pathPrefix: String? = nil) {
+    /// `chunk` pages per transaction, yielding between them, so lookups get in; a kill leaves the rest.
+    func delete(host: String, pathPrefix: String? = nil) async {
         guard let db = connection() else { return }
+        let prefix = pathPrefix.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 } ?? ""
+        var pages: [(id: Int64, url: String)] = []
         do {
-            let prefix = pathPrefix.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 } ?? ""
-            let pages = try Statement(db, "SELECT id, url FROM page WHERE host = ?")
-            pages.bind(1, host)
-            var doomed: [Int64] = []
-            while try pages.step() == SQLITE_ROW {
-                let path = URLComponents(string: pages.text(1))?.path ?? ""
-                if prefix.isEmpty || path == prefix || path.hasPrefix(prefix + "/") { doomed.append(sqlite3_column_int64(pages.handle, 0)) }
-            }
-            try transaction(db) {
-                let delete = try Statement(db, "DELETE FROM page WHERE id = ?")
-                for id in doomed {
-                    delete.bind(1, id)
-                    _ = try delete.step()
-                    try delete.reset()
-                }
-                if prefix.isEmpty {
-                    if let archive {
-                        let files = try Statement(db, "SELECT key FROM item WHERE host = ? AND archived = 1")
-                        files.bind(1, host)
-                        while try files.step() == SQLITE_ROW { archive.delete(key: files.text(0)) }
-                    }
-                    let items = try Statement(db, "DELETE FROM item WHERE host = ?")
-                    items.bind(1, host)
-                    _ = try items.step()
-                }
-            }
+            let statement = try Statement(db, "SELECT id, url FROM page WHERE host = ?")
+            statement.bind(1, host)
+            while try statement.step() == SQLITE_ROW { pages.append((sqlite3_column_int64(statement.handle, 0), statement.text(1))) }
         } catch {
             handle(error)
+            return
         }
+        var next = 0
+        repeat {
+            let slice = pages[next..<min(next + Self.chunk, pages.count)]
+            next = slice.endIndex
+            guard let db = connection() else { return }
+            do {
+                try transaction(db) {
+                    // The host again: another delete may have freed an id between chunks, and a new page taken it.
+                    let delete = try Statement(db, "DELETE FROM page WHERE id = ?1 AND host = ?2")
+                    for page in slice {
+                        if !prefix.isEmpty {
+                            let path = URLComponents(string: page.url)?.path ?? ""
+                            guard path == prefix || path.hasPrefix(prefix + "/") else { continue }
+                        }
+                        delete.bind(1, page.id); delete.bind(2, host)
+                        _ = try delete.step()
+                        try delete.reset()
+                    }
+                    if prefix.isEmpty, next == pages.count {
+                        if let archive {
+                            let files = try Statement(db, "SELECT key FROM item WHERE host = ? AND archived = 1")
+                            files.bind(1, host)
+                            while try files.step() == SQLITE_ROW { archive.delete(key: files.text(0)) }
+                        }
+                        let items = try Statement(db, "DELETE FROM item WHERE host = ?")
+                        items.bind(1, host)
+                        _ = try items.step()
+                    }
+                }
+            } catch {
+                handle(error)
+                return
+            }
+            await Task.yield()
+        } while next < pages.count
     }
 
     /// One AI item's row (its archive file is the caller's).
