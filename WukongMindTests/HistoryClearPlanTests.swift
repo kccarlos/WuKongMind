@@ -386,7 +386,7 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
     // accepted, since it cannot be told from a slow pass.
 
     private struct Waits {
-        var record = Duration.zero, lookup = Duration.zero, list = Duration.zero
+        var record = Duration.zero, lookup = Duration.zero, list = Duration.zero, held = Duration.zero
         var recorded = 0
     }
 
@@ -399,6 +399,18 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         await list.start()
         while list.rowCount == 0, ContinuousClock.now - listStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
         waits.list = ContinuousClock.now - listStart
+        // Beside the steps, off the main actor: the longest anything held the store (a no-op call's wait). Printed only.
+        let probe = Task.detached(priority: .userInitiated) {
+            var longest = Duration.zero
+            while !Task.isCancelled {
+                let before = ContinuousClock.now
+                await history.warmUp()
+                longest = max(longest, ContinuousClock.now - before)
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return longest
+        }
+        defer { probe.cancel() }
         repeat {
             let beforeRecord = ContinuousClock.now
             await history.recordBatch([HistoryEvent(url: "https://\(tag).example.com/\(waits.recorded)", title: "\(tag) \(waits.recorded)", at: Date())])
@@ -411,7 +423,31 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
             if done(expired) { break }
             try await Task.sleep(for: .milliseconds(20))
         } while true
+        probe.cancel()
+        waits.held = await probe.value
         return waits
+    }
+
+    /// What one transaction of the pass costs on this machine: every 200-visit delete, its COMMIT included, of the same
+    /// seeded history, run alone at the pass's priority. Printed only.
+    private func printChunkTimes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-retention-chunks-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("history.sqlite")
+        try HistorySeedGenerator.build(at: file, seed: 7, pages: 20_000, items: 1_000)
+        let store = HistoryStore(url: file)
+        let times = await Task.detached(priority: .utility) {
+            var times: [Duration] = []
+            var removed = 0
+            repeat {
+                let before = ContinuousClock.now
+                removed = await store.deleteChunk(from: .distantPast, to: .distantFuture)
+                times.append(ContinuousClock.now - before)
+            } while removed == HistoryStore.chunk
+            return times.sorted()
+        }.value
+        print("HP6-PERF store alone: \(times.count) deletes of \(HistoryStore.chunk) visits with COMMIT, median \(times[times.count / 2]), 95th percentile \(times[times.count * 95 / 100]), longest \(times[times.count - 1])")
     }
 
     /// One round (the protocol above). A valid round returns what the pass adds to the longest wall gap (against the
@@ -462,9 +498,9 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
                 && $0.gap < .milliseconds(50) && $0.cpu < .milliseconds(50)
         }
         func line(_ c: (waits: Waits, gap: Duration, cpu: Duration)) -> String {
-            "recorded visit \(c.waits.record), lookup \(c.waits.lookup), main-actor gap \(c.gap), CPU \(c.cpu)"
+            "recorded visit \(c.waits.record), lookup \(c.waits.lookup), store held \(c.waits.held), main-actor gap \(c.gap), CPU \(c.cpu)"
         }
-        print("HP6-PERF round \(number) \(valid ? "VALID" : "DISCARDED") pass on 20k pages: first trigger call on the main thread \(first); took \(took)\(finished ? "" : " (cancelled)"); longest main-actor gap \(passGap), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(waits.record) and of an address-bar lookup \(waits.lookup) (\(waits.recorded) visits recorded meanwhile); History's first rows after \(waits.list); control before: \(line(before)); control after: \(line(after))")
+        print("HP6-PERF round \(number) \(valid ? "VALID" : "DISCARDED") pass on 20k pages: first trigger call on the main thread \(first); took \(took)\(finished ? "" : " (cancelled)"); longest main-actor gap \(passGap), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(waits.record) and of an address-bar lookup \(waits.lookup) (\(waits.recorded) visits recorded meanwhile), store held \(waits.held); History's first rows after \(waits.list); control before: \(line(before)); control after: \(line(after))")
         guard valid else { return nil }
         XCTAssertNotNil(pass, "the trigger started the pass")
         XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
@@ -480,6 +516,7 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
     /// rounds, so one hiccup does not decide.
     func testThePassEndsAndLeavesTheMainActorTheRecorderAndTheAddressBarFree() async throws {
         continueAfterFailure = false
+        try await printChunkTimes()
         var rounds: [(added: Duration, cpu: Duration)] = []
         for number in 1...5 where rounds.count < 3 {
             if let result = try await round(number) { rounds.append(result) }
