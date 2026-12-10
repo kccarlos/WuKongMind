@@ -239,21 +239,13 @@ private struct HomeList: View {
 
     private func isCurrent(_ site: HomeSite) -> Bool {
         guard currentURL != nil else { return false }
-        if let forum = site.forum, forum.hasReader { return app.isCurrent(forum) }
-        return HomeSites.originOf(currentURL) == site.siteURL
+        if let forum = site.forum, forum.hasReader { return site.isAt(app.pageContext.siteURL ?? app.currentForum?.siteURL) }
+        return site.isAt(HomeSites.originOf(currentURL))
     }
 
     private func togglePin(_ site: HomeSite) {
         DCHaptics.tap()
-        if let forum = site.forum {
-            site.isPinned ? app.unpin(forum) : app.pin(forum)
-        } else if !site.isPinned {
-            // One kind of pin: pinning a visited site adds it to the synced directory as `.web`.
-            app.pin(Forum(siteURL: site.siteURL, kind: .web, name: site.name))
-            siteVisits.setPinned(false, siteURL: site.siteURL)
-        } else {
-            siteVisits.setPinned(false, siteURL: site.siteURL)
-        }
+        app.setSitePinned(!site.isPinned, site)
     }
 
     /// A forum asks what happens to its saved data; another site is just forgotten.
@@ -262,7 +254,7 @@ private struct HomeList: View {
     /// binding resets, so "Remove Forum" never appears.
     private func confirmRemoval(_ site: HomeSite) {
         guard let forum = site.forum else {
-            app.forgetSite(siteURL: site.siteURL)
+            app.removeSite(siteURL: site.siteURL, deleteData: false)
             return
         }
         Task { @MainActor in

@@ -41,6 +41,8 @@ struct HomeSite: Identifiable, Equatable {
     var isForum: Bool { forum?.hasReader == true }
     var host: String { ForumSite.host(of: siteURL) }
     var url: URL? { URL(string: siteURL) }
+    /// Whether a page of `siteURL` belongs to this tile.
+    func isAt(_ siteURL: String?) -> Bool { siteURL == self.siteURL }
 }
 
 enum HomeSites {

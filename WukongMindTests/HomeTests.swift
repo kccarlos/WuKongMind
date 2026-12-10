@@ -242,6 +242,123 @@ final class HomeTests: XCTestCase {
         XCTAssertNil(store.visit(for: "https://b.example"))
     }
 
+    // MARK: One site, one tile
+
+    private func record(_ url: String, count: Int = 1, at time: TimeInterval = 1, name: String? = nil, pinned: Bool = false, isForum: Bool = false) -> SiteVisit {
+        SiteVisit(
+            siteURL: url, name: name ?? url, isForum: isForum, visitCount: count,
+            lastVisitedAt: Date(timeIntervalSince1970: time), isPinned: pinned
+        )
+    }
+
+    private func tiles(_ visits: [SiteVisit], forums: [Forum] = []) -> [HomeSite] {
+        HomeSites.tiles(forums: forums, visits: visits)
+    }
+
+    func testWwwAndBareHostAreOneTile() {
+        let merged = tiles([
+            record("https://example.com", count: 2, at: 10, name: "old"),
+            record("https://www.example.com", count: 3, at: 20, name: "new")
+        ])
+        XCTAssertEqual(merged.map(\.siteURL), ["https://www.example.com"], "the most recently visited address")
+        XCTAssertEqual(merged.first?.visitCount, 5)
+        XCTAssertEqual(merged.first?.name, "new")
+        XCTAssertEqual(merged.first?.lastVisitedAt, Date(timeIntervalSince1970: 20))
+    }
+
+    func testHttpAndHttpsAreOneTile() {
+        XCTAssertEqual(tiles([record("http://example.com"), record("https://example.com", at: 2)]).map(\.siteURL), ["https://example.com"])
+        XCTAssertEqual(tiles([record("http://example.com:80"), record("https://example.com:443")]).count, 1, "a default port is dropped")
+    }
+
+    func testAForumAndItsWebVisitsAreOneTile() {
+        let merged = tiles(
+            [
+                record("https://example.com", count: 2, at: 10, isForum: true),
+                record("http://www.example.com", count: 4, at: 90, name: "web")
+            ],
+            forums: [forum("example.com", visited: 10)]
+        )
+        XCTAssertEqual(merged.map(\.siteURL), ["https://example.com"], "the directory's address")
+        XCTAssertEqual(merged.first?.name, "example.com")
+        XCTAssertEqual(merged.first?.visitCount, 6)
+        XCTAssertEqual(merged.first?.lastVisitedAt, Date(timeIntervalSince1970: 90))
+    }
+
+    func testTwoDirectoryEntriesOfOneSiteAreOneTile() {
+        var web = forum("www.example.com", pinned: true)
+        web.kind = .web
+        let merged = tiles([], forums: [web, forum("example.com", visited: 5)])
+        XCTAssertEqual(merged.map(\.siteURL), ["https://example.com"], "the entry with a reader")
+        XCTAssertEqual(merged.first?.isPinned, true)
+        var slash = forum("example.com")
+        slash.siteURL = "https://Example.com/"
+        XCTAssertEqual(tiles([record("https://example.com")], forums: [slash]).count, 1, "case and a trailing slash")
+    }
+
+    func testAPinnedVisitAndItsUnpinnedTwinAreOnePinnedTile() {
+        let merged = tiles([record("https://example.com", at: 9), record("https://www.example.com", pinned: true)])
+        XCTAssertEqual(merged.map(\.isPinned), [true])
+    }
+
+    func testOtherPortsSubdomainsAndBasePathsStayTheirOwnSites() {
+        let urls = [
+            "https://example.com", "https://example.com:8080", "http://example.com:443",
+            "https://m.example.com", "https://example.com/forum"
+        ]
+        XCTAssertEqual(tiles(urls.map { record($0) }).count, urls.count)
+        XCTAssertEqual(tiles([record("https://example.com:8080"), record("http://www.example.com:8080")]).count, 1)
+        XCTAssertTrue(tiles([record("https://example.com", isForum: true)]).isEmpty, "a forum visit alone has no tile")
+    }
+
+    func testAMergedTileIsCurrentOnEitherAddress() {
+        let tile = tiles([record("https://example.com", at: 2), record("http://www.example.com")])[0]
+        XCTAssertTrue(tile.isAt("https://example.com"))
+        XCTAssertTrue(tile.isAt("http://www.example.com"))
+        XCTAssertFalse(tile.isAt("https://m.example.com"))
+        XCTAssertFalse(tile.isAt(nil))
+    }
+
+    /// An app holding one site in four records, and the tiles of just that site.
+    private func appWithTwins(forum: Bool) -> (app: AppModel, tiles: () -> [HomeSite]) {
+        let host = "twin-\(UUID().uuidString.lowercased()).example"
+        let app = makeApp()
+        if forum {
+            app.pin(Forum(siteURL: "https://\(host)", kind: .discourse, name: "Twin"))
+            app.pin(Forum(siteURL: "https://www.\(host)", kind: .web, name: "Twin web"))
+        }
+        let urls = ["https://\(host)", "https://www.\(host)", "http://\(host)"]
+        for url in urls { app.siteVisits.noteVisit(siteURL: url, name: "Twin", isForum: false) }
+        app.siteVisits.setPinned(true, siteURL: "http://\(host)")
+        // The app's visits are the standard defaults: leave none behind.
+        addTeardownBlock { @MainActor in
+            for url in urls { app.siteVisits.remove(siteURL: url) }
+        }
+        return (app, {
+            HomeSites.tiles(forums: app.forums, visits: app.siteVisits.visits.filter { $0.siteURL.hasSuffix(host) }, limit: .max)
+                .filter { $0.siteURL.hasSuffix(host) }
+        })
+    }
+
+    func testPinAndUnpinOfAMergedTileActOnEveryRecord() {
+        for isForum in [true, false] {
+            let (app, tiles) = appWithTwins(forum: isForum)
+            XCTAssertEqual(tiles().map(\.isPinned), [true], "forum: \(isForum)")
+            app.setSitePinned(false, tiles()[0])
+            XCTAssertEqual(tiles().map(\.isPinned), [false], "forum: \(isForum)")
+            app.setSitePinned(true, tiles()[0])
+            XCTAssertEqual(tiles().map(\.isPinned), [true], "forum: \(isForum)")
+        }
+    }
+
+    func testRemoveOfAMergedTileRemovesEveryRecord() {
+        for isForum in [true, false] {
+            let (app, tiles) = appWithTwins(forum: isForum)
+            app.removeSite(siteURL: tiles()[0].siteURL, deleteData: false)
+            XCTAssertEqual(tiles().map(\.siteURL), [], "forum: \(isForum)")
+        }
+    }
+
     func testRecentIsTheNewestThreeHistoryItems() {
         func session(_ id: String, at time: TimeInterval) -> TopicSession {
             var session = TopicSession(siteURL: "https://forum.example", topicID: id, url: URL(string: "https://forum.example/t/\(id)")!, title: "Topic \(id)")

@@ -128,6 +128,28 @@ extension AppModel {
         if !isProviderReady(for: .browserAgent) { needsProviderSetup = .browserAgent }
     }
 
+    // MARK: Home's tiles
+
+    /// Home's Pin and Unpin.
+    func setSitePinned(_ pinned: Bool, _ site: HomeSite) {
+        if let forum = site.forum {
+            pinned ? pin(forum) : unpin(forum)
+        } else {
+            // One kind of pin: pinning a visited site adds it to the synced directory as `.web`.
+            if pinned { pin(Forum(siteURL: site.siteURL, kind: .web, name: site.name)) }
+            siteVisits.setPinned(false, siteURL: site.siteURL)
+        }
+    }
+
+    /// Home's Remove.
+    func removeSite(siteURL: String, deleteData: Bool) {
+        if let forum = forum(for: siteURL) {
+            removeForum(forum, deleteData: deleteData)
+        } else {
+            forgetSite(siteURL: siteURL)
+        }
+    }
+
     /// The forum of the current page (or, off-forum, the current forum).
     func isCurrent(_ forum: Forum) -> Bool {
         (pageContext.siteURL ?? currentForum?.siteURL) == forum.siteURL
