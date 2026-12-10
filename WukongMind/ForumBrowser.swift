@@ -815,7 +815,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
 
     /// Captures a lightweight thumbnail snapshot of the loaded page when available.
-    func captureTabSnapshot(width: CGFloat = 360) async -> UIImage? {
+    func captureTabSnapshot() async -> UIImage? {
         guard let webView = allocatedWebView,
               !showsForumsHome,
               currentURL != nil,
@@ -824,8 +824,13 @@ final class ForumBrowserModel: NSObject, ObservableObject {
               webView.bounds.height > 1 else {
             return nil
         }
+        // A portrait iPhone page is shown in a card at most 197 pt wide; every other layout has wider cards.
+        let traits = webView.traitCollection
+        let isSmallCard = traits.userInterfaceIdiom == .phone
+            && webView.bounds.height > webView.bounds.width
+            && !traits.preferredContentSizeCategory.isAccessibilityCategory
         let config = WKSnapshotConfiguration()
-        config.snapshotWidth = NSNumber(value: Double(width))
+        config.snapshotWidth = isSmallCard ? 200 : 360
         return try? await webView.takeSnapshot(configuration: config)
     }
 

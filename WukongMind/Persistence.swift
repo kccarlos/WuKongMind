@@ -725,9 +725,8 @@ final class TabStateStore: @unchecked Sendable {
     func saveSnapshot(_ image: UIImage?, tabID: String) {
         let fileURL = snapshotFileURL(for: tabID)
         let directory = snapshotsDirectory
-        let jpegData = image?.jpegData(compressionQuality: 0.7)
         writeQueue.async {
-            guard let jpegData else {
+            guard let jpegData = image?.jpegData(compressionQuality: 0.7) else {
                 try? FileManager.default.removeItem(at: fileURL)
                 return
             }
