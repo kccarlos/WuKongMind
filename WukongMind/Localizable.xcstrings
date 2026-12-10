@@ -2630,6 +2630,23 @@
         }
       }
     },
+    "All Bookmarks" : {
+      "comment" : "Home Bookmarks: the link to the whole list",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有書籤"
+          }
+        }
+      }
+    },
     "All time" : {
       "localizations" : {
         "zh-Hans" : {
@@ -14750,6 +14767,23 @@
         }
       }
     },
+    "Open in New Tab" : {
+      "comment" : "Menu on a Home bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在新标签页中打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在新分頁中打開"
+          }
+        }
+      }
+    },
     "Open Location" : {
       "localizations" : {
         "zh-Hans" : {
@@ -17434,6 +17468,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要移除 %@ 嗎？"
+          }
+        }
+      }
+    },
+    "Remove Bookmark" : {
+      "comment" : "Menu on a Home bookmark",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除书签"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除書籤"
           }
         }
       }

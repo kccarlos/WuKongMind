@@ -251,7 +251,8 @@ final class SiteVisitStore: ObservableObject {
 
 // MARK: - Bookmarks
 
-/// The bookmarks behind Home's section (docs/wukongmind/design-home-bookmarks.md).
+/// The bookmarks behind Home's section (docs/wukongmind/design-home-bookmarks.md): read once for the first Home, then
+/// again only after an add or a delete. Keeps no more than Home can need: the rows, plus one hidden front page per tile.
 @MainActor
 final class HomeBookmarks: ObservableObject {
     nonisolated static let limit = 3
@@ -259,13 +260,44 @@ final class HomeBookmarks: ObservableObject {
     @Published private(set) var newest: [Bookmark] = []
     @Published private(set) var failedRemove: String?
 
-    init(store: BookmarkStore) {}
+    private let store: BookmarkStore
+    private var hasRead = false
 
-    func loadOnce() async {}
-    func refresh() async {}
-    func remove(_ key: String) async {}
+    init(store: BookmarkStore) {
+        self.store = store
+    }
 
-    nonisolated static func rows(_ newest: [Bookmark], tiles: [HomeSite]) -> [Bookmark] { [] }
+    func loadOnce() async {
+        if !hasRead { await refresh() }
+    }
+
+    /// Publishes only a change, so Home without bookmarks is not drawn again.
+    func refresh() async {
+        let list = await store.list()
+        hasRead = list != nil
+        let next = Array((list ?? []).prefix(Self.limit + HomeSites.limit))
+        if next != newest { newest = next }
+    }
+
+    func remove(_ key: String) async {
+        if failedRemove != nil { failedRemove = nil }
+        if await store.remove(url: key) {
+            await refresh()
+        } else {
+            failedRemove = key
+        }
+    }
+
+    /// The newest `limit`, leaving out the front page of a site that already has a tile.
+    nonisolated static func rows(_ newest: [Bookmark], tiles: [HomeSite]) -> [Bookmark] {
+        let sites = Set(tiles.compactMap { HomeSites.originOf($0.url) })
+        let rows = newest.lazy.filter { bookmark in
+            guard let url = URL(string: bookmark.url), url.query == nil, url.path == "/" || url.path.isEmpty,
+                  let origin = HomeSites.originOf(url) else { return true }
+            return !sites.contains(origin)
+        }
+        return Array(rows.prefix(limit))
+    }
 }
 
 // MARK: - Recent

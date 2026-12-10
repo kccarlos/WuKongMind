@@ -28,7 +28,7 @@ final class HomeBookmarksUITests: DCUITestCase {
         defer { server.stop() }
         let file = try seededFile([
             (server.thread101URL, "Quiet closet server"), ("https://recipes.example.org/roast", ""),
-            ("https://blog.example.com/allocator", "How the allocator works"), (server.plainURL, "Plain page"),
+            ("https://blog.example.com/allocator", "How the allocator works"), (server.thread102URL, "Fourth page"),
         ])
         defer { try? FileManager.default.removeItem(atPath: file) }
         let app = openedHome(file)
@@ -39,7 +39,7 @@ final class HomeBookmarksUITests: DCUITestCase {
         let untitled = row(app, "https://recipes.example.org/roast")
         XCTAssertEqual(untitled.label, "recipes.example.org", "A page with no title shows its host.")
         XCTAssertEqual(untitled.value as? String, "recipes.example.org")
-        XCTAssertFalse(row(app, server.plainURL).exists, "Only three rows.")
+        XCTAssertFalse(row(app, server.thread102URL).exists, "Only three rows.")
 
         let all = app.buttons["homeAllBookmarks"]
         XCTAssertTrue(reveal(all, in: app))
@@ -49,7 +49,7 @@ final class HomeBookmarksUITests: DCUITestCase {
         app.buttons["Delete"].tap()
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(waitForGone(row(app, "https://blog.example.com/allocator"), timeout: 5), "Home kept a row the sheet deleted.")
-        XCTAssertTrue(row(app, server.plainURL).waitForExistence(timeout: 5), "The next newest takes its place.")
+        XCTAssertTrue(row(app, server.thread102URL).waitForExistence(timeout: 5), "The next newest takes its place.")
 
         XCTAssertTrue(reveal(untitled, in: app))
         untitled.press(forDuration: 1.0)
@@ -59,14 +59,14 @@ final class HomeBookmarksUITests: DCUITestCase {
         remove.tap()
         XCTAssertTrue(waitForGone(untitled, timeout: 5))
 
-        let plain = row(app, server.plainURL)
-        XCTAssertTrue(reveal(plain, in: app))
-        plain.press(forDuration: 1.0)
+        let fourth = row(app, server.thread102URL)
+        XCTAssertTrue(reveal(fourth, in: app))
+        fourth.press(forDuration: 1.0)
         let newTab = app.buttons["Open in New Tab"]
         XCTAssertTrue(newTab.waitForExistence(timeout: 5))
-        let plainBefore = server.requestCount(forPath: "/plain")
+        let fourthBefore = server.requestCount(forPath: "/threads/102")
         newTab.tap()
-        XCTAssertTrue(wait(timeout: 15) { server.requestCount(forPath: URL(string: server.plainURL)!.path) > plainBefore },
+        XCTAssertTrue(wait(timeout: 15) { server.requestCount(forPath: "/threads/102") > fourthBefore },
                       "The new tab did not load the page.")
 
         openForumsHomeFromSwitcher(in: app)

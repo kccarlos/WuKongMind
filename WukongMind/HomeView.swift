@@ -62,6 +62,7 @@ private struct HomeOrSuggestions: View {
                 app: app,
                 browser: browser,
                 siteVisits: app.siteVisits,
+                bookmarks: app.homeBookmarks,
                 isEditingAddress: isEditingAddress,
                 currentURL: currentURL,
                 actions: actions
@@ -74,12 +75,15 @@ private struct HomeList: View {
     @ObservedObject var app: AppModel
     let browser: ForumBrowserModel
     @ObservedObject var siteVisits: SiteVisitStore
+    @ObservedObject var bookmarks: HomeBookmarks
     let isEditingAddress: Bool
     let currentURL: URL?
     let actions: BrowserActions
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var forumToRemove: Forum?
+    /// A bookmark's address, or "" for the Sites title.
+    @AccessibilityFocusState private var focusedBookmark: String?
 
     private var tiles: [HomeSite] {
         PerfProbe.time("HomeSites.tiles") {
@@ -100,6 +104,7 @@ private struct HomeList: View {
                 } else {
                     sitesSection(tiles)
                 }
+                bookmarksSection(tiles)
                 recentSection
                 continueReadingSection
                 followingSection
@@ -115,6 +120,7 @@ private struct HomeList: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DCTheme.pageBackground.ignoresSafeArea())
         .accessibilityIdentifier("home")
+        .task { await bookmarks.loadOnce() }
     }
 
     // MARK: Header
@@ -166,6 +172,7 @@ private struct HomeList: View {
     private func sitesSection(_ tiles: [HomeSite]) -> some View {
         VStack(alignment: .leading, spacing: DCTheme.spacingS) {
             sectionTitle("Sites", comment: "Home section: pinned and most visited sites")
+                .accessibilityFocused($focusedBookmark, equals: "")
                 .padding(.horizontal, 16)
             LazyVGrid(columns: columns, alignment: .center, spacing: DCTheme.spacingL) {
                 ForEach(tiles) { site in
@@ -307,6 +314,100 @@ private struct HomeList: View {
         }
     }
 
+    // MARK: Bookmarks
+
+    @ViewBuilder
+    private func bookmarksSection(_ tiles: [HomeSite]) -> some View {
+        let rows = HomeBookmarks.rows(bookmarks.newest, tiles: tiles)
+        if !rows.isEmpty {
+            // At accessibility sizes the link moves under the title.
+            let header = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            VStack(alignment: .leading, spacing: DCTheme.spacingS) {
+                header {
+                    sectionTitle("Bookmarks", comment: "Home section: the pages saved last")
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                    sectionLink(
+                        Text("All Bookmarks", comment: "Home Bookmarks: the link to the whole list"),
+                        id: "homeAllBookmarks",
+                        action: app.openBookmarks
+                    )
+                }
+                .padding(.horizontal, 16)
+                homeCard(rows) { bookmark in
+                    bookmarkRow(bookmark, in: rows)
+                }
+            }
+        }
+    }
+
+    private func bookmarkRow(_ bookmark: Bookmark, in rows: [Bookmark]) -> some View {
+        let name = bookmark.title.isEmpty ? bookmark.host : bookmark.title
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { open(bookmark) } label: {
+                HomeRow(title: name, detail: bookmark.host, stacked: stacked) {
+                    Image(systemName: "bookmark.fill")
+                        .font(.body)
+                        .foregroundStyle(DCTheme.ink)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .contextMenu {
+                Button { openInNewTab(bookmark) } label: {
+                    Label("Open in New Tab", systemImage: "plus.square.on.square")
+                }
+                .disabled(!app.tabs.canOpenTab)
+                Divider()
+                Button(role: .destructive) { remove(bookmark, in: rows) } label: {
+                    Label("Remove Bookmark", systemImage: "trash")
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: name))
+            .accessibilityValue(Text(verbatim: bookmark.host))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Open in New Tab") { openInNewTab(bookmark) }
+            .accessibilityAction(named: "Remove Bookmark") { remove(bookmark, in: rows) }
+            .accessibilityIdentifier("homeBookmark-\(bookmark.url)")
+            .accessibilityFocused($focusedBookmark, equals: bookmark.url)
+            if bookmarks.failedRemove == bookmark.url {
+                Text("Couldn't delete the bookmark.")
+                    .font(.footnote)
+                    .foregroundStyle(DCTheme.danger)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, DCTheme.spacingS)
+            }
+        }
+    }
+
+    private func open(_ bookmark: Bookmark) {
+        DCHaptics.tap()
+        browser.setEditingAddress(false)
+        app.openBookmark(bookmark)
+    }
+
+    private func openInNewTab(_ bookmark: Bookmark) {
+        DCHaptics.tap()
+        browser.setEditingAddress(false)
+        app.tabs.openTab(url: URL(string: bookmark.url))
+    }
+
+    /// VoiceOver focus then moves to the next row, else the one before, else the Sites title.
+    private func remove(_ bookmark: Bookmark, in rows: [Bookmark]) {
+        DCHaptics.tap()
+        let index = rows.firstIndex(of: bookmark) ?? 0
+        let next = rows.indices.contains(index + 1) ? rows[index + 1].url : (index > 0 ? rows[index - 1].url : "")
+        Task {
+            await bookmarks.remove(bookmark.url)
+            focusedBookmark = bookmarks.failedRemove ?? next
+        }
+    }
+
     // MARK: Recent
 
     /// The newest History items: saved summaries, chats and answers.
@@ -324,18 +425,11 @@ private struct HomeList: View {
                 HStack(alignment: .firstTextBaseline) {
                     sectionTitle("Recent", comment: "Home section: the newest conversations and results")
                     Spacer()
-                    Button {
-                        DCHaptics.tap()
-                        actions.openHistory()
-                    } label: {
-                        Text("History", comment: "Home Recent: the link to all of History")
-                            .font(.body)
-                            .foregroundStyle(DCTheme.goldInk)
-                            .textCase(nil)
-                            .frame(minHeight: DCTheme.controlHeight)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("recentHistoryLink")
+                    sectionLink(
+                        Text("History", comment: "Home Recent: the link to all of History"),
+                        id: "recentHistoryLink",
+                        action: actions.openHistory
+                    )
                 }
                 .padding(.horizontal, 16)
                 homeCard(items) { item in
@@ -444,6 +538,22 @@ private struct HomeList: View {
         .background(DCTheme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
+    /// The gold link at the end of a section's title.
+    private func sectionLink(_ label: Text, id: String, action: @escaping () -> Void) -> some View {
+        Button {
+            DCHaptics.tap()
+            action()
+        } label: {
+            label
+                .font(.body)
+                .foregroundStyle(DCTheme.goldInk)
+                .textCase(nil)
+                .frame(minHeight: DCTheme.controlHeight)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
     private func sectionTitle(_ key: LocalizedStringKey, comment: StaticString) -> some View {
         Text(key, comment: comment)
             .font(.title3.weight(.semibold))
@@ -537,6 +647,38 @@ private struct ForumBadge: View {
 }
 
 /// A row of Recent: icon, the first words, then kind · host · time.
+/// A row of Home's cards: a 28 pt glyph column, then a title and a detail line. `stacked` (accessibility sizes) puts the
+/// glyph above the text and lets the lines wrap.
+private struct HomeRow<Icon: View>: View {
+    let title: String
+    let detail: String
+    var stacked = false
+    @ViewBuilder let icon: Icon
+
+    var body: some View {
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DCTheme.spacingS))
+            : AnyLayout(HStackLayout(spacing: DCTheme.spacingM))
+        layout {
+            icon
+                .frame(width: stacked ? nil : 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(.subheadline)
+                    .foregroundStyle(DCTheme.ink)
+                    .lineLimit(stacked ? 3 : 1)
+                Text(verbatim: detail)
+                    .font(.footnote)
+                    .foregroundStyle(DCTheme.inkMuted)
+                    .lineLimit(stacked ? 2 : 1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct RecentRow: View {
     let item: HomeRecentItem
 
@@ -556,31 +698,15 @@ private struct RecentRow: View {
     }
 
     var body: some View {
-        HStack(spacing: DCTheme.spacingM) {
-            Group {
-                if item.isAgent {
-                    DCAgentRing(size: 20, lineWidth: DCTheme.ringWidth)
-                } else {
-                    Image(systemName: "doc.text")
-                        .font(.body)
-                        .foregroundStyle(DCTheme.ink)
-                }
-            }
-            .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: item.title)
-                    .font(.subheadline)
+        HomeRow(title: item.title, detail: detail) {
+            if item.isAgent {
+                DCAgentRing(size: 20, lineWidth: DCTheme.ringWidth)
+            } else {
+                Image(systemName: "doc.text")
+                    .font(.body)
                     .foregroundStyle(DCTheme.ink)
-                    .lineLimit(1)
-                Text(verbatim: detail)
-                    .font(.footnote)
-                    .foregroundStyle(DCTheme.inkMuted)
-                    .lineLimit(1)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 2)
-        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

@@ -324,6 +324,7 @@ final class AppModel: ObservableObject {
     private var historyStoreInstance: HistoryStore?
     /// Saved pages (BookmarkStore.swift); created on first use, so launch does nothing for it.
     private var bookmarkStoreInstance: BookmarkStore?
+    /// Home's newest bookmarks; refreshed after every add and delete.
     private(set) lazy var homeBookmarks = HomeBookmarks(store: bookmarkStore())
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
@@ -1615,6 +1616,7 @@ final class AppModel: ObservableObject {
     /// `title` is the page's title; empty when it has none.
     func addBookmark(url: URL, title: String, toastDuration: Duration = .seconds(5)) async {
         let result = await bookmarkStore().add(url: url, title: title)
+        if result == .added { await homeBookmarks.refresh() }
         let message: String = switch result {
         case .added: String(localized: "Bookmark added.", comment: "Toast after Add Bookmark saved the page")
         case .exists: String(localized: "Already in Bookmarks.", comment: "Toast after Add Bookmark on a page that is already saved")
