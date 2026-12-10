@@ -15,16 +15,18 @@ final class AddressEditState: ObservableObject {
         }
     }
 
-    /// Cancel and replace: one task per draft change asks history and bookmarks together and publishes each only if
+    /// Cancel and replace: one task per draft change asks history and bookmarks together and publishes them only if
     /// the draft is still the one it asked for.
     private func lookUpHistory() {
         historyLookup?.cancel()
         historyLookup = nil
+        heldBookmarks = nil
         clearRows()
         guard showsSuggestions else { return }
         let historySource = history?()
         let bookmarkSource = bookmarks?()
         guard historySource != nil || bookmarkSource != nil else { return }
+        awaitingHistory = historySource != nil
         let asked = draft
         historyLookup = Task { [weak self] in
             guard !Task.isCancelled, let self else { return }
@@ -34,15 +36,30 @@ final class AddressEditState: ObservableObject {
         }
     }
 
-    // Each list is shown as soon as it answers, so neither waits for the other; a stale answer is dropped.
+    // Lists that answer together are published in one update, so the list's body runs once for them: bookmarks that
+    // answer first are held for history, at most a frame. History never waits. A stale answer is dropped.
     private func publishHistory(_ source: (any HistorySuggesting)?, _ asked: String) async {
         let rows = await source?.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.historyLimit) ?? []
-        if !Task.isCancelled, draft == asked, historyRows != rows { historyRows = rows }
+        guard !Task.isCancelled, draft == asked else { return }
+        awaitingHistory = false
+        if historyRows != rows { historyRows = rows }
+        showHeldBookmarks()
     }
 
     private func publishBookmarks(_ source: (any BookmarkSuggesting)?, _ asked: String) async {
         let rows = await source?.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.bookmarkLimit) ?? []
-        if !Task.isCancelled, draft == asked, bookmarkRows != rows { bookmarkRows = rows }
+        // An empty answer shows nothing: the key press already cleared the rows.
+        guard !rows.isEmpty, !Task.isCancelled, draft == asked else { return }
+        heldBookmarks = rows
+        if awaitingHistory { try? await Task.sleep(for: .milliseconds(16)) }
+        guard !Task.isCancelled else { return }
+        showHeldBookmarks()
+    }
+
+    private func showHeldBookmarks() {
+        guard let rows = heldBookmarks else { return }
+        heldBookmarks = nil
+        bookmarkRows = rows
     }
 
     private func clearRows() {
@@ -65,6 +82,8 @@ final class AddressEditState: ObservableObject {
     @Published private(set) var bookmarkRows: [BookmarkSuggestion] = []
     var bookmarks: (@MainActor () -> (any BookmarkSuggesting)?)?
     private var historyLookup: Task<Void, Never>?
+    private var awaitingHistory = false
+    private var heldBookmarks: [BookmarkSuggestion]?
     /// The page URL string when editing began (empty on an empty tab).
     /// Suggestions show only once `draft` is non-empty and differs from this.
     var initialText: String = ""
@@ -97,6 +116,7 @@ final class AddressEditState: ObservableObject {
         selectedSuggestionIndex = nil
         historyLookup?.cancel()
         historyLookup = nil
+        heldBookmarks = nil
         clearRows()
         if !draft.isEmpty {
             draft = ""

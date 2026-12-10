@@ -102,6 +102,25 @@ final class BookmarkSuggestionTests: XCTestCase {
     }
 
     @MainActor
+    func testListsThatAnswerTogetherArePublishedInOneUpdate() async {
+        let history = FakeSource<HistorySuggestion>()
+        let bookmarks = FakeSource<BookmarkSuggestion>()
+        history.answers = ["a": [page("https://a.com/")]]
+        bookmarks.answers = ["a": [mark("https://a.com/saved")]]
+        history.delays = ["a": 1]
+        let state = AddressEditState()
+        state.history = { history }
+        state.bookmarks = { bookmarks }
+        state.begin(initialText: "")
+        var historyShownWithBookmarks: [Bool] = []
+        let watch = state.$bookmarkRows.sink { if !$0.isEmpty { historyShownWithBookmarks.append(!state.historyRows.isEmpty) } }
+        state.draft = "a"
+        await state.settleHistory()
+        watch.cancel()
+        XCTAssertEqual(historyShownWithBookmarks, [true], "bookmarks that answer first wait for the history in the same frame")
+    }
+
+    @MainActor
     func testBothListsAreAskedTogetherAndAStaleAnswerIsDropped() async {
         let history = FakeSource<HistorySuggestion>()
         let bookmarks = FakeSource<BookmarkSuggestion>()
