@@ -2182,8 +2182,8 @@ struct NewRepliesDot: View {
 
 // MARK: - Forum menu
 
-/// The forum avatar; its menu (spec §4.3): the forum and account, page
-/// navigation, page actions, ad blocking, other forums and Home.
+/// The forum avatar; its menu (design-page-menu.md): this site, the forum
+/// account, page navigation with the one Home, page actions and the library.
 struct ForumMenuButton: View {
     @ObservedObject var app: AppModel
     @ObservedObject var browser: ForumBrowserModel
@@ -2203,12 +2203,6 @@ struct ForumMenuButton: View {
 
     var body: some View {
         Menu {
-            Section {
-                Button(action: actions.showForumsHome) {
-                    Label("Home", systemImage: "square.grid.2x2")
-                }
-                .accessibilityIdentifier("switcherAllForums")
-            }
             headerSection
             ControlGroup {
                 Button(action: goBack) { Label("Back", systemImage: "chevron.backward") }
@@ -2221,7 +2215,7 @@ struct ForumMenuButton: View {
                     Button(action: browser.reload) { Label("Reload", systemImage: "arrow.clockwise") }
                         .disabled(pageURL == nil)
                 }
-                Button(action: goHome) { Label(homeLabel, systemImage: "house") }
+                Button(action: actions.showForumsHome) { Label("Home", systemImage: "house") }
                     .accessibilityIdentifier("browserHome")
             }
             // Four icons in one row (the default size wraps Home to its own).
@@ -2326,61 +2320,42 @@ struct ForumMenuButton: View {
     @ViewBuilder
     private var headerSection: some View {
         Section {
-            if headerForum == nil, let host = ForumMenuHeader.plainHost(pageURL) {
-                // An ordinary page: its host, no sign-in part (design-unified is silent).
-                if let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
-                    Menu {
+            // This site: the same row on forum and ordinary pages.
+            if let host = ForumMenuHeader.plainHost(pageURL) {
+                Menu {
+                    if let forum = headerForum {
+                        Section {
+                            Button(action: app.goHome) {
+                                Label(String(localized: "\(forum.displayName) home", comment: "Button label: the site's home page (site name)"), systemImage: "bubble.left.and.bubble.right")
+                            }
+                        }
+                    }
+                    if let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
                         Toggle(isOn: blocks) {
                             Label("Block Ads on This Site", systemImage: "shield.lefthalf.filled")
                         }
                         .accessibilityIdentifier("menuToggleAdsOnSite")
-                        AppLinkMenuItems(app: app, browser: browser, url: pageURL)
-                        SiteViewMenuItems(app: app, browser: browser, url: pageURL)
-                    } label: {
-                        Text(host)
-                        Image(systemName: "globe")
                     }
-                    .accessibilityIdentifier("forumMenuSite")
-                } else {
-                    Menu {
-                        AppLinkMenuItems(app: app, browser: browser, url: pageURL)
-                        SiteViewMenuItems(app: app, browser: browser, url: pageURL)
-                    } label: {
-                        Text(host)
-                        Image(systemName: "globe")
-                    }
-                    .accessibilityIdentifier("forumMenuSite")
-                }
-            }
-            if let forum = headerForum {
-                Menu {
-                    // A site without a sign-in page offers no sign-in entry.
-                    if browser.isAuthenticated ? app.accountURL != nil : app.loginURL != nil {
-                        Button(action: openAccount) {
-                            if browser.isAuthenticated {
-                                Label("Open account", systemImage: "person.crop.circle")
-                            } else {
-                                Label("Sign in", systemImage: "person.badge.key")
-                            }
-                        }
-                        .accessibilityIdentifier("forumMenuAccountOpen")
-                    }
-                    // Per-site settings live with the forum, not in the root menu.
-                    if pageURL != nil, let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
-                        Section {
-                            Toggle(isOn: blocks) {
-                                Label("Block Ads on This Site", systemImage: "shield.lefthalf.filled")
-                            }
-                            .accessibilityIdentifier("menuToggleAdsOnSite")
-                        }
-                    }
+                    AppLinkMenuItems(app: app, browser: browser, url: pageURL)
                     SiteViewMenuItems(app: app, browser: browser, url: pageURL)
                 } label: {
-                    Text(forum.displayName)
+                    Text(host)
+                    Image(systemName: "globe")
+                }
+                .accessibilityIdentifier("forumMenuSite")
+            }
+            // A site without a sign-in page offers no sign-in entry.
+            if let forum = headerForum, browser.isAuthenticated ? app.accountURL != nil : app.loginURL != nil {
+                Button(action: openAccount) {
+                    if browser.isAuthenticated {
+                        Text("Open account")
+                    } else {
+                        Text("Sign in")
+                    }
                     Text(accountLine(for: forum))
                     Image(systemName: browser.isAuthenticated ? "person.crop.circle.fill" : "person.badge.key")
                 }
-                .accessibilityIdentifier("forumMenuAccount")
+                .accessibilityIdentifier("forumMenuAccountOpen")
             }
         }
     }
@@ -2408,11 +2383,6 @@ struct ForumMenuButton: View {
 
     // MARK: Actions
 
-    private var homeLabel: String {
-        forum.map { String(localized: "\($0.displayName) home", comment: "Button label: the site's home page (site name)") }
-            ?? String(localized: "Sites")
-    }
-
     private func accountLine(for forum: Forum) -> String {
         guard browser.isAuthenticated else {
             return String(localized: "\(forum.host) · Not signed in", comment: "Forum menu header; the placeholder is the forum's host")
@@ -2425,10 +2395,6 @@ struct ForumMenuButton: View {
 
     private func goBack() {
         browser.navigateBack()
-    }
-
-    private func goHome() {
-        app.goHome()
     }
 
     /// Signed in: the user's account page; otherwise the forum's sign-in page.
