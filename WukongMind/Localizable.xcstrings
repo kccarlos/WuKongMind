@@ -4488,23 +4488,6 @@
         }
       }
     },
-    "Asks" : {
-      "comment" : "History segment: Ask the forum runs",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提问"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "提問"
-          }
-        }
-      }
-    },
     "Asks first" : {
       "comment" : "Settings › Data & privacy: the consent page shows before the first request",
       "localizations" : {
@@ -6607,23 +6590,6 @@
         }
       }
     },
-    "Cancel and delete" : {
-      "comment" : "History: swipe action on work in progress",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消并删除"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消並刪除"
-          }
-        }
-      }
-    },
     "Cancel this topic’s active tasks before deleting it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7183,23 +7149,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在下載%@"
-          }
-        }
-      }
-    },
-    "Swipe to keep or delete." : {
-      "comment" : "History footnote under Summaries & chats",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "滑动即可保留或删除。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "滑動即可保留或刪除。"
           }
         }
       }
@@ -8844,22 +8793,6 @@
         }
       }
     },
-    "Delete agent run" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除问论坛记录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪除問論壇記錄"
-          }
-        }
-      }
-    },
     "Delete iCloud Data…" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8904,38 +8837,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要刪除 iCloud 資料嗎？"
-          }
-        }
-      }
-    },
-    "Delete recent activity" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除最近活动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪除最近活動"
-          }
-        }
-      }
-    },
-    "Delete saved summary" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "删除已保存的摘要"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪除已儲存的摘要"
           }
         }
       }
@@ -10386,22 +10287,6 @@
         }
       }
     },
-    "Follow a discussion from the Assistant menu, or let the agent follow one." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "从助手菜单中关注讨论，或让代理帮你关注。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從助手選單中追蹤討論，或讓代理幫你追蹤。"
-          }
-        }
-      }
-    },
     "Follow this discussion" : {
       "comment" : "Suggestion above the Agent composer on a discussion page: follows it",
       "localizations" : {
@@ -11848,22 +11733,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "繼續編輯"
-          }
-        }
-      }
-    },
-    "Keep saved summary" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保留已保存的摘要"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "保留已儲存的摘要"
           }
         }
       }
@@ -13900,22 +13769,6 @@
         }
       }
     },
-    "No recent tasks." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近没有任务。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近沒有任務。"
-          }
-        }
-      }
-    },
     "No record of this task was found." : {
       "comment" : "Task export: record missing",
       "localizations" : {
@@ -14062,22 +13915,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此頁面沒有工具。"
-          }
-        }
-      }
-    },
-    "No work is currently running." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前没有正在运行的任务。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前沒有正在執行的任務。"
           }
         }
       }
@@ -15531,23 +15368,6 @@
         }
       }
     },
-    "Other sites" : {
-      "comment" : "History: the group of saved answers from pages that are not forums",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他网站"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他網站"
-          }
-        }
-      }
-    },
     "Other sites you visited" : {
       "comment" : "Settings › Sites › Pinned sites section header for unpinned sites",
       "localizations" : {
@@ -16529,39 +16349,6 @@
         }
       }
     },
-    "Questions you ask a site will appear here." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你向网站提出的问题会显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你向網站提出的問題會顯示在這裡。"
-          }
-        }
-      }
-    },
-    "Queued" : {
-      "comment" : "Work status",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排队中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排隊中"
-          }
-        }
-      }
-    },
     "Ran %@ · %@" : {
       "comment" : "Popover subtitle showing when the script last ran and in which execution world",
       "localizations" : {
@@ -17479,22 +17266,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近"
-          }
-        }
-      }
-    },
-    "Recent activity" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近活动"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近活動"
           }
         }
       }
@@ -18745,23 +18516,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "執行此網站自己的工具？"
-          }
-        }
-      }
-    },
-    "Running" : {
-      "comment" : "Work status",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "运行中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "執行中"
           }
         }
       }
@@ -21843,23 +21597,6 @@
         }
       }
     },
-    "Summaries & chats" : {
-      "comment" : "History segment",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "摘要与聊天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "摘要與聊天"
-          }
-        }
-      }
-    },
     "Summaries and answers are written in this language." : {
       "localizations" : {
         "zh-Hans" : {
@@ -21889,22 +21626,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "摘要和回答來自你選擇的 AI 提供方，可能會出錯。請在頁面上核實重要細節。"
-          }
-        }
-      }
-    },
-    "Summaries and chats you create will appear here." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你创建的摘要和聊天会显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你建立的摘要和聊天會顯示在這裡。"
           }
         }
       }
@@ -24831,22 +24552,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消保留"
-          }
-        }
-      }
-    },
-    "Unkeep saved summary" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消保留已保存的摘要"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消保留已儲存的摘要"
           }
         }
       }
