@@ -209,7 +209,7 @@ final class FixtureWordPressServer: @unchecked Sendable {
         case (_, "/report.txt"):
             return (200, "text/plain", ["Content-Disposition": "attachment"], Data("Q3 rack power audit\nUPS notes: runtime 14 minutes.\n".utf8))
         case (_, "/power-budget.xlsx"):
-            return (500, "application/octet-stream", [:], Data("no".utf8))
+            return (500, "application/octet-stream", ["Content-Disposition": "attachment"], Data("no".utf8))
         case (_, "/checkout/"):
             return (200, "text/html; charset=utf-8", [:], Data(checkoutPage.utf8))
         case (_, "/wp-json/"), (_, "/wp-json"):
