@@ -130,23 +130,29 @@ extension AppModel {
 
     // MARK: Home's tiles
 
-    /// Home's Pin and Unpin.
+    /// Home's Pin and Unpin, on every record behind the tile.
     func setSitePinned(_ pinned: Bool, _ site: HomeSite) {
-        if let forum = site.forum {
-            pinned ? pin(forum) : unpin(forum)
-        } else {
+        let key = HomeSites.tileKey(site.siteURL)
+        let visited = siteVisits.visits.map(\.siteURL).filter { HomeSites.tileKey($0) == key }
+        if pinned {
             // One kind of pin: pinning a visited site adds it to the synced directory as `.web`.
-            if pinned { pin(Forum(siteURL: site.siteURL, kind: .web, name: site.name)) }
-            siteVisits.setPinned(false, siteURL: site.siteURL)
+            // The directory takes no `http` address, so a twin's `https` one stands in.
+            let address = ([site.siteURL] + visited).first { ForumSite.normalizeSiteURL($0) != nil } ?? site.siteURL
+            pin(site.forum ?? Forum(siteURL: address, kind: .web, name: site.name))
+        } else {
+            for forum in forums where forum.isPinned && HomeSites.tileKey(forum.siteURL) == key { unpin(forum) }
         }
+        for url in visited { siteVisits.setPinned(false, siteURL: url) }
     }
 
-    /// Home's Remove.
+    /// Home's Remove, on every record behind the tile, or a twin would take its place.
     func removeSite(siteURL: String, deleteData: Bool) {
-        if let forum = forum(for: siteURL) {
+        let key = HomeSites.tileKey(siteURL)
+        for forum in forums where HomeSites.tileKey(forum.siteURL) == key {
             removeForum(forum, deleteData: deleteData)
-        } else {
-            forgetSite(siteURL: siteURL)
+        }
+        for visit in siteVisits.visits where HomeSites.tileKey(visit.siteURL) == key {
+            forgetSite(siteURL: visit.siteURL)
         }
     }
 
