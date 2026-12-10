@@ -145,7 +145,6 @@ enum SiteGoldens {
             line("latestURL json", DiscourseRoutes.latestURL(siteURL: s, json: true)),
             line("topURL", DiscourseRoutes.topURL(siteURL: s)),
             line("topURL weekly", DiscourseRoutes.topURL(siteURL: s, period: "weekly")),
-            line("loginURL", DiscourseRoutes.loginURL(siteURL: s)),
             line("basicInfoURL", DiscourseRoutes.basicInfoURL(siteURL: s)),
             line("aboutURL", DiscourseRoutes.aboutURL(siteURL: s)),
             line("postURL", DiscourseRoutes.postURL(topicURL: slugged, number: 9)),
@@ -1070,7 +1069,6 @@ latestURL = https://example.com/forum/latest
 latestURL json = https://example.com/forum/latest.json
 topURL = https://example.com/forum/top.json?period=daily
 topURL weekly = https://example.com/forum/top.json?period=weekly
-loginURL = https://example.com/forum/login
 basicInfoURL = https://example.com/forum/site/basic-info.json
 aboutURL = https://example.com/forum/about.json
 postURL = https://example.com/forum/t/my-topic/123/9

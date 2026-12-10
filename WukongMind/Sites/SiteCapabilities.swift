@@ -13,14 +13,8 @@ struct SiteCapabilities: Sendable {
     var topicFilters: (any TopicFilterSource)?
     /// The in-page bridge and anchor navigation.
     var pageBridge: PageBridgeProfile?
-    /// The site's sign-in page.
-    var loginURL: (@Sendable (_ siteURL: String) -> URL?)?
-    /// The signed-in user's account page.
-    var accountURL: (@Sendable (_ siteURL: String, _ username: String?) -> URL?)? = nil
     /// The site's own search page for typed words.
     var searchPageURL: (@Sendable (_ siteURL: String, _ query: String) -> URL?)?
-    /// The browser reads signed-in state and username from page facts.
-    var session: (any SessionReader)?
     /// First-party paths the content blocker must never block.
     var firstPartyPathPatterns: [String]
 }
@@ -52,11 +46,6 @@ protocol TopicFilterSource: Sendable {
     func isFiltered(_ url: URL) -> Bool
     /// The filtered topic's overview (the posts the filter shows).
     func overview(_ topic: TopicRef, filter: TopicFilter, net: SiteNetwork) async throws -> ForumTopicOverview
-}
-
-protocol SessionReader: Sendable {
-    /// Signed-in state and the user's name from the page's facts.
-    func session(from facts: PageFacts) -> (authenticated: Bool, username: String?)
 }
 
 /// What the page DOM scripts need.

@@ -3,7 +3,6 @@ import SwiftUI
 
 // MARK: - Browsing and Home (UI engineer A)
 //
-// - `goHome()`                     current forum's /latest, else Home
 // - `showForumsHome()`             Home over the current page (HomeView.swift)
 // - `showsTodayPage`               the Today page pushed over Home
 // - `todayModuleState`             the Today module's state (HomeState.swift)
@@ -12,13 +11,6 @@ import SwiftUI
 // - `isCurrent(_:)`                forum of the current page (or the current forum)
 
 extension AppModel {
-    /// The page menu's "<forum> home": the current forum's /latest; with no forum, the Forums home.
-    func goHome() {
-        if !loadHome() {
-            browser.showForumsHome()
-        }
-    }
-
     /// Loads the current forum's home through its adapter; false with none.
     @discardableResult
     func loadHome(silentOnFailure: Bool = false) -> Bool {
@@ -26,34 +18,6 @@ extension AppModel {
             adapter: browser.homeSiteURL.flatMap { adapter(for: $0) },
             silentOnFailure: silentOnFailure
         )
-    }
-
-    /// The current forum's sign-in page; nil with no forum or a site that has none.
-    var loginURL: URL? {
-        guard let siteURL = browser.homeSiteURL else { return nil }
-        return adapter(for: siteURL)?.capabilities.loginURL?(siteURL)
-    }
-
-    /// Loads the current forum's sign-in page; false when there is none.
-    @discardableResult
-    func loadLogin() -> Bool {
-        guard let url = loginURL else { return false }
-        browser.load(url)
-        return true
-    }
-
-    /// The signed-in user's account page on the current forum; nil with no forum or a site that has none.
-    var accountURL: URL? {
-        guard let siteURL = browser.homeSiteURL else { return nil }
-        return adapter(for: siteURL)?.capabilities.accountURL?(siteURL, browser.signedInUsername)
-    }
-
-    /// Loads the signed-in user's account page on the current forum; false when there is none.
-    @discardableResult
-    func loadAccount() -> Bool {
-        guard let url = accountURL else { return false }
-        browser.load(url)
-        return true
     }
 
     /// The current forum's own search page for typed words; nil with no forum or

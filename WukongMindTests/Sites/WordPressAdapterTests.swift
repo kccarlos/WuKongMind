@@ -494,8 +494,6 @@ final class WordPressAdapterTests: XCTestCase {
         let capabilities = adapter.capabilities
         XCTAssertNil(capabilities.topicFilters)
         XCTAssertNotNil(capabilities.pageBridge)
-        XCTAssertNil(capabilities.loginURL)
-        XCTAssertNil(capabilities.session)
         XCTAssertEqual(
             capabilities.searchPageURL?("https://example.com/blog", "sapphire bonus")?.absoluteString,
             "https://example.com/blog/?s=sapphire%20bonus"
