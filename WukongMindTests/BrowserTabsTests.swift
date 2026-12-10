@@ -117,6 +117,14 @@ final class BrowserTabsTests: XCTestCase {
                 </body>
                 </html>
                 """
+            case "/asks":
+                body = """
+                <!doctype html>
+                <html>
+                <head><meta charset="utf-8"><title>Asking Page</title></head>
+                <body><h1>Asking Page</h1><script>alert("Asked while loading");</script></body>
+                </html>
+                """
             case "/tab-a":
                 body = """
                 <!doctype html>
@@ -1786,5 +1794,201 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(app.recentlyClosed.count, 1)
         app.clearSavedData(forSiteURL: runSite)
         XCTAssertTrue(app.recentlyClosed.isEmpty)
+    }
+}
+
+// MARK: - Page dialogs (alert, confirm, prompt)
+
+/// Edge cases: each of the three answers both ways; the tab closes, unloads, navigates or goes to the background
+/// while a dialog is open; the alert goes away without a tap; a page that keeps asking; a tab an Agent run drives
+/// (also one it only opened); a very long message.
+extension BrowserTabsTests {
+    private var shownDialog: UIAlertController? {
+        var top = hostWindow.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top as? UIAlertController
+    }
+
+    private func loadForDialogs() async throws -> BrowserTab {
+        let tab = app.tabs.currentTab
+        tab.browser.load(server.url("/tab-a"))
+        try await waitUntil(description: "page loaded") {
+            tab.browser.pageTitle == "Alpha Page" && !tab.browser.isLoading
+        }
+        return tab
+    }
+
+    /// Runs `expression` after the caller returns and keeps its value in `window.answer`.
+    private func ask(_ webView: WKWebView, _ expression: String) async throws {
+        _ = try await webView.evaluateJavaScript(
+            "window.answer = 'waiting'; setTimeout(() => { window.answer = String(\(expression)); }, 0); 1"
+        )
+    }
+
+    private func answer(_ webView: WKWebView) async throws -> String {
+        try await waitUntil(timeout: 5, description: "the page got its answer") {
+            try await webView.evaluateJavaScript("window.answer") as? String != "waiting"
+        }
+        return try await webView.evaluateJavaScript("window.answer") as? String ?? ""
+    }
+
+    private func waitForDialog() async throws -> UIAlertController {
+        try await waitUntil(timeout: 5, description: "a dialog is shown") { shownDialog != nil }
+        return try XCTUnwrap(shownDialog)
+    }
+
+    /// What a tap does: UIKit takes the alert down, then runs the action's handler.
+    private func tap(_ title: String, in alert: UIAlertController) async throws {
+        let action = try XCTUnwrap(alert.actions.first { $0.title == title }, "no \(title) button")
+        await withCheckedContinuation { done in alert.dismiss(animated: false) { done.resume() } }
+        typealias Handler = @convention(block) (UIAlertAction) -> Void
+        let block = try XCTUnwrap(action.value(forKey: "handler"))
+        unsafeBitCast(block as AnyObject, to: Handler.self)(action)
+    }
+
+    func testPageDialogsReturnWhatThePersonChose() async throws {
+        let webView = try await loadForDialogs().browser.webView
+
+        for (button, expected) in [("OK", "true"), ("Cancel", "false")] {
+            try await ask(webView, "confirm('Delete this?')")
+            let alert = try await waitForDialog()
+            XCTAssertEqual(alert.title, "127.0.0.1")
+            XCTAssertEqual(alert.message, "Delete this?")
+            try await tap(button, in: alert)
+            let result = try await answer(webView)
+            XCTAssertEqual(result, expected)
+        }
+
+        try await ask(webView, "alert('x'.repeat(100000))")
+        let long = try await waitForDialog()
+        XCTAssertLessThanOrEqual(long.message?.count ?? 0, 2_001)
+        XCTAssertEqual(long.actions.map(\.title), ["OK", "Block dialogs on this page"], "third dialog of this page load")
+        try await tap("OK", in: long)
+        var result = try await answer(webView)
+        XCTAssertEqual(result, "undefined")
+
+        for (button, expected) in [("OK", "typed"), ("Cancel", "null")] {
+            try await ask(webView, "prompt('Name?', 'Ada')")
+            let alert = try await waitForDialog()
+            XCTAssertEqual(alert.textFields?.first?.text, "Ada")
+            alert.textFields?.first?.text = "typed"
+            try await tap(button, in: alert)
+            result = try await answer(webView)
+            XCTAssertEqual(result, expected)
+        }
+    }
+
+    func testDialogIsAnsweredCancelWhenItGoesAwayWithoutATap() async throws {
+        let tab = try await loadForDialogs()
+        let webView = tab.browser.webView
+
+        // Another presentation takes the alert down.
+        try await ask(webView, "confirm('one')")
+        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        shownDialog?.dismiss(animated: false)
+        var result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+
+        // The tab goes to the background, which then asks again.
+        try await ask(webView, "confirm('two')")
+        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        let other = try XCTUnwrap(app.tabs.openTab(url: server.url("/tab-b"), inFront: false))
+        XCTAssertTrue(app.tabs.switchToTab(id: other.id))
+        result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+        try await waitUntil(timeout: 5, description: "dialog gone") { shownDialog == nil }
+        try await ask(webView, "confirm('from the background')")
+        result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+        XCTAssertNil(shownDialog)
+
+        // Closing the tab mid-dialog.
+        XCTAssertTrue(app.tabs.switchToTab(id: tab.id))
+        try await ask(webView, "confirm('three')")
+        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        XCTAssertTrue(app.tabs.closeTab(id: tab.id))
+        result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+        try await waitUntil(timeout: 5, description: "dialog gone") { shownDialog == nil }
+    }
+
+    func testUnloadingOrLeavingThePageMidDialogDoesNotCrash() async throws {
+        let tab = try await loadForDialogs()
+
+        try await ask(tab.browser.webView, "confirm('navigating')")
+        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        tab.browser.load(server.url("/tab-b"))
+        try await waitUntil(timeout: 10, description: "left the page") {
+            tab.browser.pageTitle == "Beta Page" && shownDialog == nil
+        }
+
+        try await ask(tab.browser.webView, "confirm('unloading')")
+        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        tab.browser.unloadWebView()
+        try await waitUntil(timeout: 5, description: "dialog gone") { shownDialog == nil }
+    }
+
+    func testAPageThatKeepsAskingCanBeBlockedUntilItIsLeft() async throws {
+        let tab = try await loadForDialogs()
+        let webView = tab.browser.webView
+        for number in 1...2 {
+            try await ask(webView, "confirm('\(number)')")
+            let alert = try await waitForDialog()
+            XCTAssertEqual(alert.actions.count, 2)
+            try await tap("OK", in: alert)
+            _ = try await answer(webView)
+        }
+        try await ask(webView, "confirm('3')")
+        let third = try await waitForDialog()
+        try await tap("Block dialogs on this page", in: third)
+        var result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+
+        try await ask(webView, "confirm('4')")
+        result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+        XCTAssertNil(shownDialog)
+
+        tab.browser.load(server.url("/tab-b"))
+        try await waitUntil(description: "next page") {
+            tab.browser.pageTitle == "Beta Page" && !tab.browser.isLoading
+        }
+        try await ask(webView, "confirm('new page')")
+        let fresh = try await waitForDialog()
+        XCTAssertEqual(fresh.actions.count, 2)
+        try await tap("OK", in: fresh)
+        result = try await answer(webView)
+        XCTAssertEqual(result, "true")
+    }
+
+    func testAgentDrivenTabAnswersCancelAndTellsTheModel() async throws {
+        let tab = try await loadForDialogs()
+        func call(_ id: String, _ name: String, _ arguments: [String: JSONValue]) -> Result<AgentModelTurnResponse, Error> {
+            .success(AgentModelTurnResponse(
+                text: "", toolCalls: [AgentModelToolCall(id: id, name: name, arguments: arguments)], stopReason: "tool_use"
+            ))
+        }
+        // A tab restored unloaded: reading it loads it, and its alert runs while the run drives it.
+        let asking = try XCTUnwrap(app.tabs.openTab(url: server.url("/asks"), inFront: false))
+        try await waitUntil(description: "asking tab loaded") {
+            asking.browser.pageTitle == "Asking Page" && !asking.browser.isLoading
+        }
+        asking.browser.unloadWebView()
+        tab.agentSession.configureDebugModelClient(RecordedModelClient([
+            call("c1", "run_js", ["code": .string("return confirm('Delete this?');")]),
+            call("c2", "tabs", ["action": .string("read"), "tab_id": .string(asking.id)]),
+            .success(AgentModelTurnResponse(text: "Done."))
+        ]))
+        tab.agentSession.send("Delete the post")
+        try await waitUntil(timeout: 30, description: "the run ended") { !tab.agentSession.isRunning }
+        XCTAssertTrue(tab.confirmations.pending.isEmpty, "waiting on: \(tab.confirmations.pending.map(\.tool))")
+
+        let results = tab.agentSession.toolCalls.map(\.resultText)
+        XCTAssertEqual(results.count, 2)
+        guard results.count == 2 else { return tab.agentSession.stop() }
+        XCTAssertTrue(results[0].contains("false"), results[0])
+        XCTAssertTrue(results[0].contains("Delete this?"), results[0])
+        XCTAssertTrue(results.dropFirst().joined().contains("Asked while loading"), results.joined(separator: "\n"))
+        XCTAssertNil(shownDialog)
     }
 }
