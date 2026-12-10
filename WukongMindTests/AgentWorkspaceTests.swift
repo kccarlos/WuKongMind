@@ -177,6 +177,131 @@ final class AgentWorkspaceTests: XCTestCase {
         }
     }
 
+    /// Refuses a request over `limit` bytes of text as a provider does, else asks for the next `read_page`.
+    private final class LimitedContextClient: AgentModelClient, @unchecked Sendable {
+        private let lock = NSLock()
+        private let limit: Int
+        private let steps: Int
+        private let error: AssistantError
+        private(set) var accepted: [[AgentModelTurn]] = []
+        private(set) var refusals = 0
+
+        init(limit: Int, steps: Int, error: AssistantError = .http(400, #"{"error":{"message":"prompt is too long"}}"#)) {
+            self.limit = limit
+            self.steps = steps
+            self.error = error
+        }
+
+        func completeToolTurn(
+            system: String, messages: [AgentModelTurn], tools: [AgentToolDefinition],
+            configuration: ProviderConfiguration, provider: AIProvider, maxTokens: Int
+        ) async throws -> AgentModelTurnResponse {
+            try lock.withLock {
+                let size = messages.reduce(0) { total, turn in
+                    switch turn {
+                    case .user(let text), .assistant(let text, _): total + text.utf8.count
+                    case .toolResults(let results): total + results.reduce(0) { $0 + $1.content.utf8.count }
+                    }
+                }
+                guard size <= limit else {
+                    refusals += 1
+                    throw error
+                }
+                accepted.append(messages)
+                guard accepted.count <= steps else { return AgentModelTurnResponse(text: "Done.") }
+                return AgentModelTurnResponse(text: "", toolCalls: [
+                    AgentModelToolCall(id: "call-\(accepted.count)", name: "read_page", arguments: [:])
+                ])
+            }
+        }
+    }
+
+    /// Every `read_page` answers 20,000 characters, saved to a file.
+    private struct LongPageDispatcher: ToolDispatching {
+        let redactedSecrets: [String] = []
+        let definitions: [AgentToolDefinition] = []
+        func argumentSummary(for toolName: String, arguments: [String: JSONValue]) -> String { "" }
+        func dispatch(toolName: String, rawArgumentsJSON: String, step: Int?) async throws -> ToolDispatchResult {
+            try await dispatch(toolName: toolName, arguments: [:], step: step)
+        }
+        func dispatch(toolName: String, arguments: [String: JSONValue], step: Int?) async throws -> ToolDispatchResult {
+            let notice = "Saved to results/t/\(step ?? 0)-read_page.txt (90,000 characters)."
+            let output = notice + String(repeating: "p", count: 20_000 - notice.count)
+            return ToolDispatchResult(
+                toolName: toolName, argumentSummary: "", argumentsJSON: "{}", output: output, resultSummary: "",
+                modelContent: UntrustedWebContent.wrap(output, toolName: toolName), isError: false,
+                wasTruncated: false, totalCharacterCount: output.count, duration: 0
+            )
+        }
+    }
+
+    private func runLimited(_ client: LimitedContextClient, prompt: String = "Read it all") async throws -> AgentLoopTurnResult {
+        try await AgentLoop(modelClient: client, registry: LongPageDispatcher(), maxSteps: 100).run(
+            systemPrompt: "sys",
+            initialHistory: [.user(prompt)],
+            configuration: ProviderConfiguration(model: "test", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake"),
+            provider: .anthropic
+        )
+    }
+
+    private static func results(_ turns: [AgentModelTurn]) -> [AgentModelToolResult] {
+        turns.flatMap { turn -> [AgentModelToolResult] in
+            if case .toolResults(let results) = turn { results } else { [] }
+        }
+    }
+
+    func testSixtyLongResultsAndOneContextErrorStillCompleteTheRun() async throws {
+        let client = LimitedContextClient(limit: 250_000, steps: 60)
+        let result = try await runLimited(client)
+
+        guard case .completed = result.outcome else { return XCTFail("\(result.outcome)") }
+        XCTAssertEqual(client.refusals, 1)
+        XCTAssertEqual(client.accepted.count, 61)
+        // Stored history stays whole; every call in every request keeps its result.
+        XCTAssertEqual(Self.results(result.history).filter { $0.content.utf8.count > 20_000 }.count, 60)
+        for (index, request) in client.accepted.enumerated() {
+            XCTAssertEqual(Self.results(request).map(\.toolCallID), (0..<index).map { "call-\($0 + 1)" })
+        }
+        let last = Self.results(try XCTUnwrap(client.accepted.last))
+        XCTAssertEqual(last.first?.content, "[read_page result omitted to save room, saved at results/t/1-read_page.txt: read it with file_read]")
+        XCTAssertEqual(last.last, Self.results(result.history).last)
+        // The cached prefix holds: older turns are rewritten in batches, not on every request.
+        let rewrites = zip(client.accepted, client.accepted.dropFirst()).filter { Array($1.prefix($0.count)) != $0 }.count
+        XCTAssertLessThanOrEqual(rewrites, 20)
+        XCTAssertEqual(AgentHistoryPruner.prune(result.history), AgentHistoryPruner.prune(result.history))
+    }
+
+    func testAHugePromptIsCutInTheRequestOnly() async throws {
+        let prompt = "HEAD " + String(repeating: "长", count: 400_000) + " TAIL"
+        let client = LimitedContextClient(limit: 250_000, steps: 0)
+        let result = try await runLimited(client, prompt: prompt)
+
+        guard case .completed = result.outcome else { return XCTFail("\(result.outcome)") }
+        XCTAssertEqual(result.history.first, .user(prompt))
+        guard case .user(let sent) = try XCTUnwrap(client.accepted.first?.first) else { return XCTFail("no prompt") }
+        XCTAssertTrue(sent.hasPrefix("HEAD 长"))
+        XCTAssertTrue(sent.hasSuffix("长 TAIL"))
+        XCTAssertLessThan(sent.utf8.count, 210_000)
+    }
+
+    func testOnlyAContextErrorIsResentAndOnlyOnce() async throws {
+        let cases: [(AssistantError, Int)] = [
+            (.http(413, "Request Entity Too Large"), 2),
+            (.http(400, "This model's maximum context length is 128000 tokens."), 2),
+            (.http(400, "The input token count (1200000) exceeds the maximum number of tokens allowed."), 2),
+            (.http(400, "messages.1: tool_use ids must be unique"), 1),
+            (.http(401, "invalid x-api-key"), 1)
+        ]
+        for (error, attempts) in cases {
+            let client = LimitedContextClient(limit: -1, steps: 0, error: error)
+            do {
+                _ = try await runLimited(client)
+                XCTFail("\(error) should end the run")
+            } catch {}
+            XCTAssertEqual(client.refusals, attempts, "\(error)")
+        }
+    }
+
     private static func fileReadContents(_ turns: [AgentModelTurn]) -> [String] {
         turns.flatMap { turn -> [String] in
             guard case .toolResults(let results) = turn else { return [] }
