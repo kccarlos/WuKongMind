@@ -43,8 +43,8 @@ Modes:
           args (e.g. -only-testing:WukongMindTests) go straight to xcodebuild.
           Runs with -parallel-testing-enabled NO and CODE_SIGNING_ALLOWED=NO.
           When -only-testing:WukongMindTests is the only selection, it skips the
-          suites CI skips (UNIT_MANUAL in scripts/ci/run-tests.sh): they only
-          measure. Name one with -only-testing to run it.
+          measurement and timing suites CI skips (UNIT_MANUAL in
+          scripts/ci/run-tests.sh). Name one with -only-testing to run it.
   build   `xcodebuild build` for a generic simulator under the build lock.
 
 Options:
@@ -359,7 +359,7 @@ mode_demo_flow() { # _demo-flow <build-secs> <test-secs> [timeout]: exercise bui
 # ---------- selection ----------
 
 # The whole unit suite, and no other selection, means CI's unit shard: the
-# suites that only measure (UNIT_MANUAL in ci/run-tests.sh) run only when named.
+# measurement and timing suites in UNIT_MANUAL (ci/run-tests.sh) run only when named.
 skip_manual_suites() {
   local a selection="" skips
   for a in "${EXTRA[@]+"${EXTRA[@]}"}"; do
