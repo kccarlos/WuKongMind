@@ -114,6 +114,15 @@ final class SettingsNavigationUITests: DCUITestCase {
         )
     }
 
+    /// Clear browsing data replaced "Clear All Saved Data…". Form rows are lazy:
+    /// look once its old neighbour, Reset, is on screen.
+    func testDataPageHasNoClearAllRow() throws {
+        let app = launch(["-dc-sample", "-dc-show-settings", "data"])
+        XCTAssertTrue(app.navigationBars["Data & privacy"].waitForExistence(timeout: 20))
+        XCTAssertTrue(reveal(any(app, "resetSettings"), in: app, swipes: 6))
+        XCTAssertFalse(any(app, "clearAllData").exists, "The old clear-all row is still there.")
+    }
+
     func testStandaloneSettingsOpensEveryPage() throws {
         // `-dc-show-settings root` presents Settings full screen (no assistant).
         let app = launch(["-dc-sample", "-dc-show-settings", "root"])
@@ -748,12 +757,6 @@ final class SettingsNavigationUITests: DCUITestCase {
         }
         guard let expected else { return }
         XCTAssertTrue(reveal(expected, in: app, swipes: 4), "The \(row) page is missing its main control.")
-        // Clear browsing data replaced "Clear All Saved Data…". Form rows are lazy:
-        // look once its old neighbour, Reset, is on screen.
-        if row == "data" {
-            XCTAssertTrue(reveal(any(app, "resetSettings"), in: app, swipes: 6))
-            XCTAssertFalse(any(app, "clearAllData").exists, "The old clear-all row is still there.")
-        }
         // iPad: the bar position doesn't apply side by side; the footer says so.
         if row == "browser", !isPhone {
             XCTAssertTrue(reveal(any(app, "browserBarSplitNote"), in: app, swipes: 2), "No side-by-side note on iPad.")
