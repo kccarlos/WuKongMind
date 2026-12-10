@@ -182,7 +182,7 @@ class AIService: @unchecked Sendable {
         let chunks = PromptBuilder.splitForHierarchicalSummary(content, limit: batchLimit)
         if chunks.count == 1 {
             await onProgress(.finalStarted(combining: false))
-            return try await streamText(
+            return try await markedStreamText(
                 system: PromptBuilder.summarySystem(custom: customPrompt, discussion: discussion),
                 messages: [ChatMessage(role: .user, content: content)],
                 configuration: configuration,
@@ -193,8 +193,10 @@ class AIService: @unchecked Sendable {
 
         // Summarize each batch, then keep folding the batch summaries until they
         // fit a single request; very long discussions need more than one level.
+        var sectionWasCut = false
         var partials = try await summarizeBatches(
             chunks,
+            wasCut: &sectionWasCut,
             level: 1,
             discussion: discussion,
             configuration: configuration,
@@ -213,6 +215,7 @@ class AIService: @unchecked Sendable {
             )
             partials = try await summarizeBatches(
                 regrouped,
+                wasCut: &sectionWasCut,
                 level: level,
                 discussion: discussion,
                 configuration: configuration,
@@ -226,7 +229,7 @@ class AIService: @unchecked Sendable {
         let combining = String(localized: "Combining section summaries…", comment: "Shown in a long summary while the section summaries are merged")
         await onDelta("\n\n_\(combining)_\n")
         await onProgress(.finalStarted(combining: true))
-        return try await streamText(
+        return try await markedStreamText(
             system: PromptBuilder.summarySystem(custom: customPrompt, discussion: discussion),
             messages: [
                 ChatMessage(
@@ -237,6 +240,7 @@ class AIService: @unchecked Sendable {
             ],
             configuration: configuration,
             provider: provider,
+            alreadyCut: sectionWasCut,
             onDelta: Self.counting(onDelta, onProgress: onProgress)
         )
     }
@@ -256,6 +260,7 @@ class AIService: @unchecked Sendable {
 
     private func summarizeBatches(
         _ chunks: [String],
+        wasCut: inout Bool,
         level: Int,
         discussion: DiscussionProfile,
         configuration: ProviderConfiguration,
@@ -272,7 +277,7 @@ class AIService: @unchecked Sendable {
                 : String(localized: "Reading level \(level) section \(index + 1) of \(chunks.count)…", comment: "Shown in a very long summary while section summaries are condensed again; level is 2, 3, …")
             await onDelta("\n\n_\(reading)_\n")
             await onProgress(.batchStarted(level: level, index: index, count: chunks.count))
-            let partial = try await streamText(
+            let partial = try await streamReply(
                 system: PromptBuilder.chunkPrompt(discussion),
                 messages: [ChatMessage(role: .user, content: chunk)],
                 configuration: configuration,
@@ -280,7 +285,8 @@ class AIService: @unchecked Sendable {
                 // Batch text is not shown; its length still moves the bar.
                 onDelta: Self.counting({ _ in }, onProgress: onProgress)
             )
-            partials.append(partial)
+            partials.append(partial.text)
+            wasCut = wasCut || partial.isCut
             await onProgress(.batchFinished(level: level, index: index, count: chunks.count))
         }
         return partials
@@ -312,7 +318,7 @@ class AIService: @unchecked Sendable {
             )
         }
         let boundedSource = PromptBuilder.boundedForumContext(source, limit: contextLimit)
-        return try await streamText(
+        return try await markedStreamText(
             system: PromptBuilder.chatSystem(
                 custom: customPrompt,
                 source: boundedSource,
@@ -546,14 +552,48 @@ class AIService: @unchecked Sendable {
         maxTokens: Int = 16_384,
         onDelta: @escaping @MainActor (String) -> Void
     ) async throws -> String {
+        try await streamReply(
+            system: system, messages: messages, configuration: configuration,
+            provider: provider, maxTokens: maxTokens, onDelta: onDelta
+        ).text
+    }
+
+    /// `streamText` for text a person reads: a reply cut at the token limit says so.
+    private func markedStreamText(
+        system: String,
+        messages: [ChatMessage],
+        configuration: ProviderConfiguration,
+        provider: AIProvider,
+        maxTokens: Int = 16_384,
+        alreadyCut: Bool = false,
+        onDelta: @escaping @MainActor (String) -> Void
+    ) async throws -> String {
+        let reply = try await streamReply(
+            system: system, messages: messages, configuration: configuration,
+            provider: provider, maxTokens: maxTokens, onDelta: onDelta
+        )
+        guard reply.isCut || alreadyCut else { return reply.text }
+        await onDelta(AgentModelTurnResponse.cutNotice)
+        return reply.text + AgentModelTurnResponse.cutNotice
+    }
+
+    private func streamReply(
+        system: String,
+        messages: [ChatMessage],
+        configuration: ProviderConfiguration,
+        provider: AIProvider,
+        maxTokens: Int = 16_384,
+        onDelta: @escaping @MainActor (String) -> Void
+    ) async throws -> (text: String, isCut: Bool) {
         if provider == .appleIntelligence {
             TokenUsageSink.current?.record(nil)
-            return try await appleIntelligenceText(
+            let text = try await appleIntelligenceText(
                 system: system,
                 messages: messages,
                 maxTokens: maxTokens,
                 onDelta: onDelta
             )
+            return (text, false)
         }
         // Every streamed/completed third-party request (summaries, GM_ai, podcast scripts) comes here.
         try await authorizeAndCheckConsent(provider: provider, configuration: configuration)
@@ -569,7 +609,7 @@ class AIService: @unchecked Sendable {
         }
         var budgetIndex = 0
 
-        return try await retryingOverload { () async throws -> String in
+        return try await retryingOverload { () async throws -> (text: String, isCut: Bool) in
         while true {
             let requestedMaxTokens = tokenBudgets[budgetIndex]
             let request = try makeRequest(
@@ -605,6 +645,7 @@ class AIService: @unchecked Sendable {
             }
 
             var result = ""
+            var isCut = false
             let sink = TokenUsageSink.current
             var usage = AgentTokenUsage.zero
             for try await line in bytes.lines {
@@ -615,7 +656,9 @@ class AIService: @unchecked Sendable {
                 if sink != nil, TokenUsageSink.covers(provider) {
                     Self.parseStreamUsage(line: line, into: &usage)
                 }
-                guard let delta = parseDelta(line: line, provider: provider), !delta.isEmpty else {
+                let parsed = parseDelta(line: line, provider: provider)
+                isCut = isCut || AgentModelTurnResponse.isCut(parsed.stopReason)
+                guard let delta = parsed.text, !delta.isEmpty else {
                     continue
                 }
                 result += delta
@@ -625,7 +668,7 @@ class AIService: @unchecked Sendable {
                 throw AssistantError.emptyResponse
             }
             sink?.record(TokenUsageSink.covers(provider) ? usage : nil)
-            return result
+            return (result, isCut)
         }
         }
     }
@@ -801,7 +844,7 @@ class AIService: @unchecked Sendable {
         return result
     }
 
-    private func parseDelta(line: String, provider: AIProvider) -> String? {
+    private func parseDelta(line: String, provider: AIProvider) -> (text: String?, stopReason: String?) {
         var payload = line
         if payload.hasPrefix("data:") {
             payload = String(payload.dropFirst(5)).trimmingCharacters(in: .whitespaces)
@@ -810,23 +853,24 @@ class AIService: @unchecked Sendable {
               let data = payload.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else {
-            return nil
+            return (nil, nil)
         }
 
         switch provider {
         case .anthropic:
-            return ((json["delta"] as? [String: Any])?["text"] as? String)
+            let delta = json["delta"] as? [String: Any]
+            return (delta?["text"] as? String, delta?["stop_reason"] as? String)
         case .gemini, .vertexAI:
-            let candidates = json["candidates"] as? [[String: Any]]
-            let content = candidates?.first?["content"] as? [String: Any]
+            let candidate = (json["candidates"] as? [[String: Any]])?.first
+            let content = candidate?["content"] as? [String: Any]
             let parts = content?["parts"] as? [[String: Any]]
-            return parts?.compactMap { $0["text"] as? String }.joined()
+            return (parts?.compactMap { $0["text"] as? String }.joined(), candidate?["finishReason"] as? String)
         case .ollama:
-            return ((json["message"] as? [String: Any])?["content"] as? String)
+            return ((json["message"] as? [String: Any])?["content"] as? String, json["done_reason"] as? String)
         default:
-            let choices = json["choices"] as? [[String: Any]]
-            let delta = choices?.first?["delta"] as? [String: Any]
-            return delta?["content"] as? String
+            let choice = (json["choices"] as? [[String: Any]])?.first
+            let delta = choice?["delta"] as? [String: Any]
+            return (delta?["content"] as? String, choice?["finish_reason"] as? String)
         }
     }
 
