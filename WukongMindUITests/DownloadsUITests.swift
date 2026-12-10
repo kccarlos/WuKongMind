@@ -140,7 +140,7 @@ final class DownloadsUITests: DCUITestCase {
     }
 
     /// DL4's frames: the three toasts (2-4), live progress in the list, the row menu (8), Open (9), Share (10) and
-    /// Show in Files (11), which also proves `shareddocuments://` on this simulator.
+    /// Show in Files (11).
     private func toastsAndRowMenu(dark: Bool) throws {
         let tag = (isPhone ? "iphone-" : "ipad-") + (dark ? "dark" : "light")
         XCUIDevice.shared.appearance = dark ? .dark : .light
@@ -187,14 +187,12 @@ final class DownloadsUITests: DCUITestCase {
         close.tap()
 
         menu("report", "Show in Files", app)
-        let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
-        XCTAssertTrue(files.wait(for: .runningForeground, timeout: 20), "Files did not open.")
-        Thread.sleep(forTimeInterval: 3)
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "DL4-frame-11-files-\(tag)"
-        shot.lifetime = .keepAlways
-        add(shot)
-        files.terminate()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 20), "No Files picker.")
+        Thread.sleep(forTimeInterval: 3) // the picker is another process and fills in after its bar
+        snap(app, "DL4-frame-11-files-\(tag)")
+        cancel.tap()
+        XCTAssertTrue(app.buttons["downloadsDone"].waitForExistence(timeout: 10), "Cancel did not return to Downloads.")
     }
 
     func testToastsAndRowMenu() throws { try toastsAndRowMenu(dark: false) }

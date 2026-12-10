@@ -444,8 +444,6 @@ final class AppModel: ObservableObject {
     @Published var feedbackToast: FeedbackToastState?
     /// Posts a VoiceOver announcement; a test replaces it to count them.
     var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
-    /// Opens a URL outside the app (Show in Files); a test replaces it.
-    var openExternalURL: (URL, @escaping (Bool) -> Void) -> Void = { UIApplication.shared.open($0, completionHandler: $1) }
     var feedbackToastDismissTask: Task<Void, Never>?
     /// Set to open the audit log (optionally at one task and step) from the panel.
     @Published var auditLogRequest: AuditLogRequest?

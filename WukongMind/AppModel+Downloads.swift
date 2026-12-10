@@ -10,7 +10,7 @@ enum DownloadPresentation: Hashable, Identifiable {
 
     case quickLook(URL)
     case share(URL)
-    /// The Files picker at the folder (Show in Files, when `shareddocuments://` is refused).
+    /// The Files picker at the folder (Show in Files).
     case folder(URL)
 }
 
@@ -28,11 +28,6 @@ enum DownloadOpen {
         let isCode = type.map { $0.conforms(to: .html) || $0.conforms(to: .sourceCode) || $0.conforms(to: .executable) } ?? false
         if shareOnly.contains(file.pathExtension.lowercased()) || isCode { return .share(file) }
         return canPreview(file) ? .quickLook(file) : .share(file)
-    }
-
-    /// `shareddocuments://<path>`, which opens the Files app at that folder.
-    static func filesURL(for folder: URL) -> URL? {
-        URL(string: "shareddocuments://" + (folder.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""))
     }
 }
 
@@ -93,14 +88,6 @@ extension AppModel {
     func openDownload(_ file: URL) {
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         router.item = .download(DownloadOpen.presentation(for: file))
-    }
-
-    /// Show in Files: the Files app at the folder, or the picker at it when the system refuses.
-    func showDownloadInFiles(folder: URL = DownloadFileName.folder, refused: @escaping (DownloadPresentation) -> Void) {
-        guard let url = DownloadOpen.filesURL(for: folder) else { return }
-        openExternalURL(url) { opened in
-            if !opened { refused(.folder(folder)) }
-        }
     }
 }
 

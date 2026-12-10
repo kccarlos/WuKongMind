@@ -2,7 +2,6 @@ import SwiftUI
 
 /// The Downloads sheet (design-downloads.md, section 4.2): rows, empty state, swipe Delete, accessibility actions.
 struct DownloadsSheet: View {
-    let app: AppModel
     @ObservedObject var browser: ForumBrowserModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -120,7 +119,7 @@ struct DownloadsSheet: View {
         switch action {
         case .open: presented = DownloadOpen.presentation(for: file)
         case .share: presented = .share(file)
-        case .showInFiles: app.showDownloadInFiles(folder: browser.downloadFolder) { presented = $0 }
+        case .showInFiles: presented = .folder(browser.downloadFolder)
         case .cancel: browser.cancelDownload(id: row.id)
         case .retry: Task { await browser.retryDownload(row.record) }
         case .delete: Task { await browser.deleteDownload(row.record) }

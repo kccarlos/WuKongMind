@@ -142,17 +142,17 @@ final class DownloadToastTests: XCTestCase {
         }
     }
 
-    func testShowInFilesOpensTheSchemeAndFallsBackToThePicker() throws {
-        let folder = URL(fileURLWithPath: "/var/mobile/Containers/Data/Application/A B/Documents/Downloads")
-        var opened: [URL] = []
-        app.openExternalURL = { url, done in opened.append(url); done(true) }
-        var fallback: [DownloadPresentation] = []
-        app.showDownloadInFiles(folder: folder) { fallback.append($0) }
-        XCTAssertEqual(opened.first?.absoluteString, "shareddocuments:///var/mobile/Containers/Data/Application/A%20B/Documents/Downloads")
-        XCTAssertEqual(fallback, [])
-
-        app.openExternalURL = { _, done in done(false) }
-        app.showDownloadInFiles(folder: folder) { fallback.append($0) }
-        XCTAssertEqual(fallback, [.folder(folder)])
+    /// Show in Files is the system picker: the Files app's URL scheme is undocumented (guideline 2.5.1).
+    func testNoSourceUsesTheFilesURLScheme() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        var scanned = 0
+        for folder in ["WukongMind", "WukongMindShare"] {
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" {
+                scanned += 1
+                XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("shared" + "documents"), file.lastPathComponent)
+            }
+        }
+        XCTAssertGreaterThan(scanned, 100, "The sources were not found.")
     }
 }

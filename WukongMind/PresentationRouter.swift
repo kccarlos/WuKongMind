@@ -600,7 +600,7 @@ struct RouterHost: ViewModifier {
         case .bookmarks:
             BookmarksView(app: app)
         case .downloads:
-            DownloadsSheet(app: app, browser: app.browser).presentationDetents([.medium, .large])
+            DownloadsSheet(browser: app.browser).presentationDetents([.medium, .large])
         case .shareHowTo:
             ShareHowToSheet(onDone: { router.item = nil })
         case .addForum:
