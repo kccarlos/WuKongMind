@@ -2170,6 +2170,8 @@ final class BrowserTabsWebHostView: UIView {
         }
 
         let isCurrentVisible = showsCurrentWebViewOverride ?? !currentTab.showsHome
+        // Unloaded while there was no host to be in (its process died): load it, not a blank view.
+        currentTab.loadIfNeeded()
         let currentWebView = currentTab.browser.webView
         var backgroundRunningWebViews: [WKWebView] = []
         for tab in allTabs where tab.id != currentTab.id && runningTabIDs.contains(tab.id) {
