@@ -1015,6 +1015,9 @@ final class AppModel: ObservableObject {
         self.tabs.onTabsMutated = { [weak self] in
             self?.saveSettings()
         }
+        self.tabs.onRunningTabsChanged = { [weak self] in
+            self?.endBackgroundWorkIfIdle()
+        }
         self.tabs.onTabClosed = { [weak self] closedTab in
             self?.handleTabClosed(closedTab)
         }
@@ -3814,7 +3817,7 @@ final class AppModel: ObservableObject {
         if isCurrentLaunch(recordID, token: token) { runningTasks.removeValue(forKey: recordID) }
         // Nothing runs any more (finished or paused): the grace period is
         // not needed.
-        if backgroundWork != nil, runningTasks.isEmpty { endBackgroundWork() }
+        endBackgroundWorkIfIdle()
         let current = activities.first { $0.id == recordID }
         if current == nil || current?.status.isTerminal == true {
             resumeRecordWaiters(recordID, with: current)
@@ -3823,10 +3826,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Background
 
-    /// The app left the foreground: running work goes on for the grace
-    /// period the system gives, then pauses (`pauseActiveWork`).
+    /// The app left the foreground: running work and Agent runs go on for the
+    /// grace period the system gives, then queued work pauses (`pauseActiveWork`)
+    /// and a run's cut request is sent again on return.
     private func workEnteredBackground() {
-        guard !runningTasks.isEmpty, backgroundWork == nil else { return }
+        guard !runningTasks.isEmpty || !tabs.runningTabIDs.isEmpty, backgroundWork == nil else { return }
         let id = backgroundGrace.begin(name: "WukongMind work") { [weak self] in
             // On the main thread; the task must end before the handler returns.
             MainActor.assumeIsolated {
@@ -3850,6 +3854,10 @@ final class AppModel: ObservableObject {
             mutateRecord(record.id) { $0.statusText = WorkRecord.waitingStatusText }
             launch(recordID: record.id)
         }
+    }
+
+    private func endBackgroundWorkIfIdle() {
+        if runningTasks.isEmpty, tabs.runningTabIDs.isEmpty { endBackgroundWork() }
     }
 
     private func endBackgroundWork() {

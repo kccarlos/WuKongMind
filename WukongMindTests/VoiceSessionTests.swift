@@ -13,12 +13,15 @@ final class VoiceSessionTests: XCTestCase {
     private var transports: [FakeLiveTransport] = []
     private var audio = FakeVoiceAudio()
     private var clock = ManualVoiceClock()
+    /// How many of the next connections fail to open.
+    private var refusedConnections = 0
     private var navigator = FakeVoiceNavigator()
 
     override func setUp() async throws {
         transports = []
         audio = FakeVoiceAudio()
         clock = ManualVoiceClock()
+        refusedConnections = 0
         navigator = FakeVoiceNavigator()
     }
 
@@ -395,6 +398,30 @@ final class VoiceSessionTests: XCTestCase {
         session.tick()
         XCTAssertEqual(navigator.calls.filter { $0.hasPrefix("read") }, ["read 6"])
         XCTAssertTrue(sent().compactMap(\.noteText).last?.contains("full text of Post 6") ?? false)
+    }
+
+    // MARK: Network gaps
+
+    func testAShortNetworkGapIsWaitedOutBetweenReconnects() async throws {
+        let session = try await started()
+        refusedConnections = 2
+        transports[0].drop()
+        try await waitForTransports(4)
+        XCTAssertEqual(clock.sleeps, [0.5, 2, 5])
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        XCTAssertEqual(session.state, .listening)
+    }
+
+    func testStopEndsTheWaitBeforeAReconnect() async throws {
+        let session = try await started()
+        clock.holdsSleeps = true
+        transports[0].drop()
+        try await waitUntil { self.clock.sleeps.count == 1 }
+        session.stop()
+        await settle()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(session.state, .ended(.user))
+        XCTAssertEqual(transports.count, 1, "No connection after Stop")
     }
 
     // MARK: Resumption
@@ -1303,6 +1330,10 @@ final class VoiceSessionTests: XCTestCase {
             configuration: .init(endpoint: endpoint, apiKey: key, settings: settings),
             transport: { [unowned self] in
                 let transport = FakeLiveTransport()
+                if self.refusedConnections > 0 {
+                    self.refusedConnections -= 1
+                    transport.connectError = URLError(.notConnectedToInternet)
+                }
                 self.transports.append(transport)
                 return transport
             },

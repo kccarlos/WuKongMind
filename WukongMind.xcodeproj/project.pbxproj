@@ -546,6 +546,7 @@
 		9E094565B97F596EE0F70667EF7B06A1 /* session.json in Resources */ = {isa = PBXBuildFile; fileRef = C8A193E982A774A48205C2A38317353A /* session.json */; };
 		9EC8C8AD1E13829181C7516CE74BCFAA /* HistoryRetention.swift in Sources */ = {isa = PBXBuildFile; fileRef = F268ECEB1F616001564A6FD7BC12112E /* HistoryRetention.swift */; };
 		9F09EC16AE0FEE37065A9DD096F426E0 /* SessionRetention.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29B15E6D4721C2DB4EFE5D6F0AAC1B09 /* SessionRetention.swift */; };
+		9F669B688D0C21A828E3F625556DB399 /* AgentRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30C8A0FC6211390F7672D037759A67A /* AgentRecoveryTests.swift */; };
 		9F94651632F77653D4ED02020507D217 /* AddressSuggestionsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C89B2B4E4390D39C0632121ED635CA86 /* AddressSuggestionsUITests.swift */; };
 		9FA96A5BBACE3969CE7C8720ACDBD642 /* HomeSites.swift in Sources */ = {isa = PBXBuildFile; fileRef = 810FA0FC3DA41956AC1B5F0108F8B0AB /* HomeSites.swift */; };
 		9FAA80EADDE784BA75E1393377F354C3 /* DownloadsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD786D6194DA479BC0AC1B39F6B7AFB /* DownloadsSheet.swift */; };
@@ -1728,6 +1729,7 @@
 		E29726907E2DBA16FF7BCE2744048840 /* AddressInput.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AddressInput.swift; sourceTree = "<group>"; };
 		E2C0949923EE6ADDC4896892245CEFA6 /* DrawerUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DrawerUITests.swift; sourceTree = "<group>"; };
 		E2C3E34687355B0A85F48E1B17AF18D1 /* hackernews-hn-algolia-com-api-v1-items-41389931-e8cc3118534f.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "hackernews-hn-algolia-com-api-v1-items-41389931-e8cc3118534f.json"; path = "Fixtures/Comparison/hackernews/hackernews-hn-algolia-com-api-v1-items-41389931-e8cc3118534f.json"; sourceTree = "<group>"; };
+		E30C8A0FC6211390F7672D037759A67A /* AgentRecoveryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentRecoveryTests.swift; sourceTree = "<group>"; };
 		E33A48EEE5CEB1A68D1C9E4982EEFDA9 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-fcae25521e5d.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-fcae25521e5d.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-fcae25521e5d.json"; sourceTree = "<group>"; };
 		E3F24BEE4FE0F3DED2FB06D98AA02C43 /* AgentNetworkToolsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentNetworkToolsTests.swift; sourceTree = "<group>"; };
 		E45AECA8E410D4976291D7892109E65D /* SiteToolState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SiteToolState.swift; sourceTree = "<group>"; };
@@ -2281,6 +2283,7 @@
 				84A7D9CFC86411E59207727ECA91067F /* AgentOverloadRetryTests.swift */,
 				D684E83D5E2AF7774033B51AB099CF73 /* AgentPageCaptureTests.swift */,
 				EA490DA8F5D7183056A1E21253453D12 /* AgentPromptPrefixTests.swift */,
+				E30C8A0FC6211390F7672D037759A67A /* AgentRecoveryTests.swift */,
 				68CCEE1E27142B17D239B3C96A1CD1C3 /* AgentRingStateTests.swift */,
 				5A814CD287A2DF89533AA5EE4A9677BB /* AgentRunCrossSiteStateTests.swift */,
 				1EAF177A93E1A47E353DB58E3CA870D2 /* AgentRunKeepTests.swift */,
@@ -3467,6 +3470,7 @@
 				87D857D10E7690E7F300B88F682DE40A /* AgentOverloadRetryTests.swift in Sources */,
 				D97A7C5D775BC246F0E577E8980342F1 /* AgentPageCaptureTests.swift in Sources */,
 				BD84DA9EB10CD01AFC3BA601281D5CF8 /* AgentPromptPrefixTests.swift in Sources */,
+				9F669B688D0C21A828E3F625556DB399 /* AgentRecoveryTests.swift in Sources */,
 				0E6D09695E0E23C5538FE010453E8219 /* AgentRingStateTests.swift in Sources */,
 				F510E1BF71E1D2094CD51F0BF61B49DE /* AgentRunCrossSiteStateTests.swift in Sources */,
 				6F845FA82DFB7216C594E581AF228D50 /* AgentRunKeepTests.swift in Sources */,

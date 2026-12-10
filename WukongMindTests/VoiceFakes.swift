@@ -149,6 +149,15 @@ final class ManualVoiceClock: VoiceClock {
     func advance(_ seconds: TimeInterval) {
         now = now.addingTimeInterval(seconds)
     }
+
+    /// Every wait asked for; each ends at once, or only by cancellation when `holdsSleeps`.
+    private(set) var sleeps: [TimeInterval] = []
+    var holdsSleeps = false
+
+    func sleep(for seconds: TimeInterval) async throws {
+        sleeps.append(seconds)
+        while holdsSleeps { try await Task.sleep(for: .milliseconds(10)) }
+    }
 }
 
 /// The navigation layer, scripted: each call is logged and answers with
