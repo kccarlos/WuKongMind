@@ -30,7 +30,8 @@ enum AgentNextSteps {
     /// they offered and skip the cross-site card, and a request to send data as one they made.
     static func filter(_ items: [String]) -> [String] {
         var seen: Set<String> = []
-        return Array(items.lazy
+        // Not lazy: the duplicate check must see each item once.
+        return Array(items
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { item in
                 !item.isEmpty && item.count <= maxCharacters
