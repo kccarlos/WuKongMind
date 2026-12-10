@@ -2610,3 +2610,104 @@ private final class ChatPayloadInspectorStub: URLProtocol {
 
     override func stopLoading() {}
 }
+
+
+// MARK: - Finished sections of a long summary
+
+/// The real `AIService` with only the provider request faked: six sections, each answered by its post number.
+private final class SectionAIStub: AIService, @unchecked Sendable {
+    @MainActor var sections: [Int] = []
+    @MainActor var finals: [String] = []
+    /// The section request that fails, once.
+    @MainActor var failingSection: Int?
+
+    init() { super.init(session: .shared) }
+
+    override func streamText(
+        system: String, messages: [ChatMessage], configuration: ProviderConfiguration, provider: AIProvider,
+        maxTokens: Int = 16_384, onDelta: @escaping @MainActor (String) -> Void
+    ) async throws -> String {
+        let text = messages.last?.content ?? ""
+        return try await MainActor.run {
+            guard system == PromptBuilder.chunkPrompt(DiscourseAgent.discussion) else {
+                finals.append(text)
+                return "Final"
+            }
+            let number = text.firstMatch(of: /marker-(\d+)/).flatMap { Int($0.1) } ?? 0
+            sections.append(number)
+            if failingSection == number {
+                failingSection = nil
+                throw AssistantError.http(502, "Bad gateway")
+            }
+            return "partial-\(number)"
+        }
+    }
+}
+
+@MainActor
+final class SummarySectionCacheTests: XCTestCase {
+    private let site = "https://forum.example.com"
+
+    private func makeApp() -> (app: AppModel, ai: SectionAIStub) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        var seeded = AppSnapshot()
+        seeded.ensureForum(site)
+        try? store.save(seeded)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StateForumStub.self]
+        let session = URLSession(configuration: configuration)
+        let ai = SectionAIStub()
+        let app = AppModel(
+            store: store,
+            forumService: ForumService(session: session, pacer: ForumRequestPacer(clock: InstantPacingClock())),
+            aiService: ai
+        )
+        app.usesDirectForumRequests = true
+        app.allowAllAIProviders()
+        app.browser.stopLoading()
+        app.browser.onPageContextChanged = nil
+        app.selectModel(ModelSelection(provider: .ollama, model: "model-a"), for: .role(.assistant))
+        app.settings.summaryBatchLimit = SummaryBatchLimit.minimum
+        StateForumStub.postCounts = ["1": 6]
+        StateForumStub.lists = ["forum.example.com/raw/1": (1...6).map {
+            "alice | 2026-10-20 12:00:00 UTC | #\($0)\n\nmarker-\($0) " + String(repeating: "word ", count: 3_800)
+                + "\n\n-------------------------\n\n"
+        }.joined()]
+        addTeardownBlock { @MainActor in
+            app.browser.stopLoading()
+            session.invalidateAndCancel()
+            StateForumStub.reset()
+        }
+        return (app, ai)
+    }
+
+    private var topic: ForumTopic {
+        ForumTopic(siteURL: site, topicID: "1", url: URL(string: "\(site)/t/topic-1/1")!, title: "Topic 1")
+    }
+
+    /// One summary run to its end. `regenerate` is what Retry passes.
+    private func summarize(_ app: AppModel, regenerate: Bool = false) async throws {
+        XCTAssertTrue(app.enqueueSummary(for: topic, regenerate: regenerate))
+        let deadline = Date().addingTimeInterval(30)
+        while app.activities.contains(where: { !$0.status.isTerminal }) {
+            if Date() > deadline { return XCTFail("The summary never ended") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testRetryAfterAFailureAsksOnlyForTheSectionsNotYetRead() async throws {
+        let (app, ai) = makeApp()
+        ai.failingSection = 5
+        try await summarize(app)
+        XCTAssertEqual(app.activities.first?.status, .failed)
+        XCTAssertEqual(ai.sections, [1, 2, 3, 4, 5])
+
+        ai.sections = []
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(app.activities.first?.status, .completed)
+        XCTAssertEqual(ai.sections, [5, 6], "the first four sections are reused")
+        XCTAssertEqual(ai.finals.map { $0.matches(of: /partial-\d+/).map { String($0.0) } },
+                       [(1...6).map { "partial-\($0)" }])
+    }
+}
