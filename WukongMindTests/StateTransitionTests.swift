@@ -2053,7 +2053,7 @@ final class StateTransitionTests: XCTestCase {
 
         // Render WorkspaceView at Split View width: AssistantPanel must NOT mount beside WKWebView while the compact drawer is .shown.
         let actions = BrowserActions(
-            showLoginInfo: {}, addForum: {}, translatePosts: {},
+            addForum: {}, translatePosts: {},
             openAssistant: {}, openPanel: { _ in }, openForum: { _ in }, showForumsHome: {},
             openHistory: {}, openSettings: {}, showShareHowTo: {}
         )

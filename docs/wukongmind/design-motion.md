@@ -147,7 +147,7 @@ What changes against today's rule ("the turning ring is the only continuous anim
 | Recent, Continue reading, Following | Stay |
 | Pushed pages (History, Settings, Today, digest settings) | A push ends editing; going back returns to the page (or to Home on an empty tab) |
 | Empty state: field plus three suggested sites | The three suggested sites; the field is the bar's |
-| Page menu › Home | Kept in this plan. It is now a second way to the same place and a candidate to delete: **owner's call** (removing a control needs approval) |
+| Page menu › Home | The root row is deleted (owner, 2026-12-09); the house in the icon row opens the start page ([design-page-menu.md](design-page-menu.md)) |
 | Settings › "When WukongMind opens: Home" | Unchanged: opens an empty tab |
 | Onboarding step 2's own address field | Stays (the bar isn't on screen there); it uses the shared classifier |
 | The bar's ring or mic while Home shows | Unchanged |
@@ -193,7 +193,7 @@ Ordered by felt value per effort. Each is one pull request with its own check. S
 
 **Order with the App Store work.** Tasks 1 to 6 do not touch onboarding's flow and can run beside App Store tasks 2, 4 and 5. Task 7 waits for them, because they decide when "saved" and "verified" really happen. If App Store task 2 or 5 is in flight, task 3 leaves `Onboarding.swift`'s `openSite` to whichever merges second (a three-line change).
 
-**Not planned** (deferred above): the page outline and its API, live rings in Recent, the Agent from an empty tab, deleting Page menu › Home.
+**Not planned** (deferred above): the page outline and its API, live rings in Recent, the Agent from an empty tab.
 
 ## 5. Design files to update
 
