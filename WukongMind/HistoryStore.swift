@@ -285,6 +285,12 @@ actor HistoryStore: HistorySuggesting {
         compact()
     }
 
+    /// Returns when no checkpoint is under way; the store stays free meanwhile. A pass waits here between chunks:
+    /// writing on beside a checkpoint never lets the log rewind, and it grows for as long as the pass runs.
+    nonisolated func checkpointed() async {
+        await checkpointer.finished()
+    }
+
     /// `VACUUM` and a truncating checkpoint, so the file keeps no deleted text.
     func compact() {
         guard let db = connection() else { return }
@@ -1006,13 +1012,15 @@ private final class HistoryCheckpointer: Sendable {
             var db: OpaquePointer?
             if sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK {
                 // The pragma, not the C call: that one does nothing on a connection that has read nothing yet.
-                sqlite3_exec(db, "PRAGMA wal_checkpoint(PASSIVE)", nil, nil, nil)
+                // Twice: the second copies what was written during the first's syncs, so the next write can rewind.
+                for _ in 0..<2 { sqlite3_exec(db, "PRAGMA wal_checkpoint(PASSIVE)", nil, nil, nil) }
             }
             sqlite3_close_v2(db)
             running.withLock { $0 = false }
         }
     }
 
-    /// Returns when no checkpoint is under way.
+    /// Both return when no checkpoint is under way.
     func wait() { queue.sync {} }
+    func finished() async { await withCheckedContinuation { done in queue.async { done.resume() } } }
 }

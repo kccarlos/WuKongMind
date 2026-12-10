@@ -87,6 +87,17 @@ final class HistoryClearPlanTests: XCTestCase {
         return result
     }
 
+    /// A pass writes without pause; unless it waits for the checkpoint beside the store, the log never rewinds and
+    /// grows with the whole backlog (hundreds of MB here).
+    func testALongDeleteKeepsTheLogSmall() async throws {
+        try HistorySeedGenerator.build(at: fileURL, seed: 7, pages: 20_000, items: 0)
+        let store = HistoryStore(url: fileURL)
+        let plan = HistoryClearPlan(from: .distantPast, to: .distantFuture, visits: 0, itemKeys: [])
+        _ = await plan.deleteVisits(on: store)
+        let log = try FileManager.default.attributesOfItem(atPath: fileURL.path + "-wal")[.size] as? Int
+        XCTAssertLessThan(try XCTUnwrap(log), 64_000_000)
+    }
+
     func testTheLastHourCountsVisitsAndItemsExceptKeptAndProtectedOnes() async throws {
         let store = try await seed()
         let plan = try await made(from: date(now - hour), to: date(now), protected: ["s:watched"], store: store)

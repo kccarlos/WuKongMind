@@ -24,7 +24,7 @@ struct HistoryClearPlan: Sendable, Equatable {
         HistoryClearPlan(from: from, to: to, visits: visits, itemKeys: itemKeys.filter { !keys.contains($0) })
     }
 
-    /// The store's half: the visits (`HistoryStore.chunk` per transaction, yielding between chunks), then the item rows and their
+    /// The store's half: the visits (`HistoryStore.chunk` per transaction, waiting for the log's checkpoint between chunks), then the item rows and their
     /// archive files. Returns how many visits and items went.
     func execute(on store: HistoryStore) async -> Int {
         let removed = await deleteVisits(on: store)
@@ -40,7 +40,7 @@ struct HistoryClearPlan: Sendable, Equatable {
             let chunk = await store.deleteChunk(from: from, to: to)
             removed += chunk
             if chunk < HistoryStore.chunk || Task.isCancelled { return removed }
-            await Task.yield()
+            await store.checkpointed()
         }
     }
 }
