@@ -146,6 +146,20 @@ final class SessionRetentionTests: XCTestCase {
         release()
     }
 
+    /// A file nothing wrote this launch has no write in flight: first showing its tab doesn't wait behind another's.
+    func testAnUnwrittenConversationIsReadWithoutWaitingForTheDisk() throws {
+        let queue = DispatchQueue(label: "held-reader"), gate = DispatchSemaphore(value: 0)
+        let directory = makeStore().directoryURL, id = UUID()
+        let writer = TabStateStore(baseDirectory: directory)
+        writer.saveConversation(conversation("on disk"), id: id)
+        writer.flush()
+        let tabs = TabStateStore(baseDirectory: directory, writeQueue: queue)
+        queue.async { _ = gate.wait(timeout: .now() + 3) }
+        let waited = try ContinuousClock().measure { XCTAssertEqual(try tabs.loadConversation(id: id), conversation("on disk")) }
+        XCTAssertLessThan(waited, .seconds(1))
+        gate.signal()
+    }
+
     func testADeleteCancelsThePendingWrite() throws {
         let closed = UUID(), emptied = UUID()
         let (tabs, release) = heldTabStore(onDisk: [closed, emptied])
