@@ -241,11 +241,6 @@ final class HistoryRouteObserverTests: XCTestCase {
     /// A title WebKit reports after `didFinish` is a title-only update of the same visit, not another visit.
     private var visits: [HistoryEvent] { events.filter { !$0.titleOnly } }
 
-    private func run(_ script: String) async throws {
-        _ = try await browser.webView.evaluateJavaScript(script)
-        try await Task.sleep(for: .milliseconds(400))
-    }
-
     /// A page WebKit gives no title (here a text file) is still one visit, written untitled, with no extra script read.
     func testUntitledFinishedLoadIsOneUntitledVisit() async throws {
         let base = "http://127.0.0.1:\(server.port)"
@@ -255,23 +250,40 @@ final class HistoryRouteObserverTests: XCTestCase {
         XCTAssertEqual(events.last?.title, "")
     }
 
+    /// Runs `script` and returns once the app has the route message it caused: the observer's zero-delay timer
+    /// is queued before this one, and WebKit delivers its message before this reply.
+    private func runAndAwaitRouteMessage(_ script: String) async throws {
+        _ = try await browser.webView.callAsyncJavaScript(
+            script + "; await new Promise(done => setTimeout(done, 0))", contentWorld: .page
+        )
+    }
+
+    private func waitFor(_ what: String, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(20)
+        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), "Timed out waiting for \(what): \(events.map(\.url))")
+    }
+
     func testFinishedLoadIsOneVisitAndOnlyPushedRoutesAreMore() async throws {
         let base = "http://127.0.0.1:\(server.port)"
         _ = try await browser.agentLoad(URL(string: base + "/page?id=1")!, wait: true, timeout: 20)
-        try await Task.sleep(for: .milliseconds(400))
+        try await waitFor("the page's title") { events.last?.title == "Fixture" }
+        try await runAndAwaitRouteMessage("")
         XCTAssertEqual(visits.map(\.url), [base + "/page?id=1"], "one visit for the load")
         XCTAssertEqual(events.last?.title, "Fixture", "the title, early or late, is the page's final one")
 
         // Scrolling, panning and type-ahead rewrite the address with replaceState: nothing.
-        try await run("history.replaceState(null, '', '/page?id=1&q=a'); history.replaceState(null, '', '/page?id=1&q=ab')")
+        try await runAndAwaitRouteMessage("history.replaceState(null, '', '/page?id=1&q=a'); history.replaceState(null, '', '/page?id=1&q=ab')")
         XCTAssertEqual(visits.count, 1)
 
         // A pushState then a replaceState in one task is one push, at the final address.
-        try await run("history.pushState(null, '', '/page?id=2'); history.replaceState(null, '', '/page?id=3')")
+        try await runAndAwaitRouteMessage("history.pushState(null, '', '/page?id=2'); history.replaceState(null, '', '/page?id=3')")
         XCTAssertEqual(visits.map(\.url), [base + "/page?id=1", base + "/page?id=3"])
 
         // Going back is a visit to the page it lands on.
-        try await run("history.back()")
+        // The traversal and its popstate come later than the script's reply.
+        try await runAndAwaitRouteMessage("history.back()")
+        try await waitFor("the visit for going back") { visits.count >= 3 }
         XCTAssertEqual(visits.last?.url, base + "/page?id=1&q=ab")
         XCTAssertEqual(visits.count, 3)
     }

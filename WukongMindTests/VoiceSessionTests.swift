@@ -925,7 +925,8 @@ final class VoiceSessionTests: XCTestCase {
             "<html><head><title>Tariff Talks</title></head><body><h1>Tariff Talks</h1><p>Markets held steady today.</p></body></html>",
             baseURL: ordinaryURL
         )
-        try await waitUntil(timeout: 20) { app.browser.webView.title == "Tariff Talks" && !app.browser.webView.isLoading }
+        // A hosted CI runner has taken more than 20 seconds to load it.
+        try await waitUntil(timeout: 60, for: "the ordinary page to load") { app.browser.webView.title == "Tariff Talks" && !app.browser.webView.isLoading }
         let ordinaryPage = PageContext(url: ordinaryURL, state: .notForum)
         let forumPage = PageContext(
             url: URL(string: "https://forum.example/latest")!, site: .discourse,
@@ -944,14 +945,21 @@ final class VoiceSessionTests: XCTestCase {
             return s
         }
 
+        // A tool runs on its own task: end turns until its answer is on the wire.
+        func waitForToolResponses(_ count: Int, in session: VoiceSession) async throws {
+            try await waitUntil(timeout: 20, for: "\(count) tool responses") {
+                session.receive(self.frame(#"{"serverContent":{"turnComplete":true}}"#))
+                return appTransports[0].sent.filter { $0.contains("toolResponse") }.count >= count
+            }
+        }
+
         // 1. Start on an ordinary page, then move to a forum and search it.
         let session1 = try await startAppSession(on: ordinaryPage)
         XCTAssertEqual(appTransports[0].messages.compactMap(\.noteText), [
             "[Screen: the user is on \"Tariff Talks\" at bbc.example, an ordinary web page. Forum tools don't work here.]"
         ])
         session1.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c1","name":"search_forum","args":{"query":"badges"}}]}}"#))
-        await settle()
-        session1.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        try await waitForToolResponses(1, in: session1)
         XCTAssertEqual(try decodeLastResponse(in: appTransports[0])["shown"] as? String, VoiceToolBridge.notForumMessage)
         session1.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
 
@@ -959,13 +967,11 @@ final class VoiceSessionTests: XCTestCase {
         session1.pageChanged(forumPage)
         await settle()
         XCTAssertEqual(appTransports.count, 1, "No reconnect when switching page kinds")
-        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("Forum tools work here.") == true)
+        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("Forum tools work here.") == true,
+                      "\(appTransports[0].messages.compactMap(\.noteText))")
 
         session1.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c2","name":"search_forum","args":{"query":"badges"}}]}}"#))
-        try await waitUntil {
-            session1.receive(self.frame(#"{"serverContent":{"turnComplete":true}}"#))
-            return appTransports[0].sent.filter { $0.contains("toolResponse") }.count >= 2
-        }
+        try await waitForToolResponses(2, in: session1)
         let searchedOnForum = try decodeLastResponse(in: appTransports[0])
         XCTAssertEqual(searchedOnForum["status"] as? String, "found")
         XCTAssertEqual((searchedOnForum["hits"] as? [[String: Any]])?.count, 4)
@@ -978,21 +984,18 @@ final class VoiceSessionTests: XCTestCase {
         session2.pageChanged(ordinaryPage)
         await settle()
         XCTAssertEqual(appTransports.count, 1, "No reconnect when moving from forum to ordinary page")
-        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("Forum tools don't work here.") == true)
+        XCTAssertTrue(appTransports[0].messages.compactMap(\.noteText).last?.contains("Forum tools don't work here.") == true,
+                      "\(appTransports[0].messages.compactMap(\.noteText))")
 
         session2.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c3","name":"read_page","args":{}}]}}"#))
-        try await waitUntil(timeout: 15) {
-            session2.receive(self.frame(#"{"serverContent":{"turnComplete":true}}"#))
-            return !appTransports[0].sent.filter { $0.contains("toolResponse") }.isEmpty
-        }
+        try await waitForToolResponses(1, in: session2)
         let pageRead = try decodeLastResponse(in: appTransports[0])
         XCTAssertEqual(pageRead["status"] as? String, "done")
         let readResult = pageRead["result"] as? String ?? ""
         XCTAssertTrue(readResult.contains("Tariff Talks") && readResult.contains("Markets held steady today."), readResult)
 
         session2.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"c4","name":"search_forum","args":{"query":"badges"}}]}}"#))
-        await settle()
-        session2.receive(frame(#"{"serverContent":{"turnComplete":true}}"#))
+        try await waitForToolResponses(2, in: session2)
         XCTAssertEqual(try decodeLastResponse(in: appTransports[0])["shown"] as? String, VoiceToolBridge.notForumMessage)
         session2.stop()
         app.voiceSessionEnded()
@@ -1388,11 +1391,11 @@ final class VoiceSessionTests: XCTestCase {
         _ = try XCTUnwrap(transports.count >= count ? true : nil, "No connection \(count)")
     }
 
-    private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
+    private func waitUntil(timeout: TimeInterval = 5, for what: String = "the condition", _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline, !condition() {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertTrue(condition(), "Timed out")
+        XCTAssertTrue(condition(), "Timed out waiting for \(what)")
     }
 }
