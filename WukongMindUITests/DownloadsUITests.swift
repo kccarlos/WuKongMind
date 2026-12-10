@@ -167,6 +167,11 @@ final class DownloadsUITests: DCUITestCase {
         tapLink("textDownload", app)
         XCTAssertTrue(toastButton(app, "Open").waitForExistence(timeout: 20), "No finished toast.")
         snap(app, "DL4-frame-3-finished-\(tag)")
+        // Swipe down dismisses it, well before its 5 seconds are up.
+        let message = app.staticTexts["tabClosedToast"]
+        let centre = message.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centre.press(forDuration: 0.05, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: 80)))
+        XCTAssertTrue(message.waitForNonExistence(timeout: 1), "Swipe down did not dismiss the toast.")
 
         tapLink("brokenDownload", app)
         XCTAssertTrue(toastButton(app, "Downloads").waitForExistence(timeout: 20), "No failed toast.")
@@ -186,7 +191,7 @@ final class DownloadsUITests: DCUITestCase {
         snap(app, "DL4-frame-10-share-\(tag)")
         close.tap()
 
-        // Right after an install the system picker has not indexed the folder and opens at the root, so a second
+        // The system picker has been seen to open above Downloads (the root, or an empty app folder), so a second
         // presentation is allowed; it must be in Downloads. Inside a folder an iPhone has no Cancel: swipe it down.
         let inDownloads = app.buttons["Downloads, Actions Menu"]
         for attempt in 1...2 where !inDownloads.exists {

@@ -19275,7 +19275,7 @@
       }
     },
     "Show in Files" : {
-      "comment" : "Downloads row menu: opens the Files app at the Downloads folder",
+      "comment" : "Downloads row menu: opens the system Files picker at the Downloads folder",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
