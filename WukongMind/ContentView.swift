@@ -736,7 +736,7 @@ struct AddressError: Identifiable {
 /// Thin page-load progress line along the bar's edge next to the page. It
 /// fades out when loading ends, so the bar never changes height.
 struct LoadingLine: View {
-    let progress: Double
+    @ObservedObject var model: PageLoadProgressModel
     let isLoading: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -745,8 +745,8 @@ struct LoadingLine: View {
         GeometryReader { proxy in
             Capsule()
                 .fill(DCTheme.gold)
-                .frame(width: proxy.size.width * max(0.06, min(1, progress)))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: progress)
+                .frame(width: proxy.size.width * max(0.06, min(1, model.progress)))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.progress)
         }
         .frame(height: 2.5)
         .opacity(isLoading ? 1 : 0)

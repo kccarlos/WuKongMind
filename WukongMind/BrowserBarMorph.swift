@@ -242,6 +242,13 @@ final class BrowserBarProgressModel: ObservableObject {
     @Published var progress: CGFloat = 0
 }
 
+/// Page load progress (0…1), observed only by `LoadingLine`: on `ForumBrowserModel` each of a
+/// load's ~50 steps redrew every view that observes the browser.
+@MainActor
+final class PageLoadProgressModel: ObservableObject {
+    @Published var progress: Double = 0
+}
+
 /// Pure, unit-testable state machine for `p`, settle/flick/page-end rules, hysteresis, freeze guards, and rest inset.
 struct BrowserBarMorphState: Equatable {
     private(set) var progress: CGFloat = 0
