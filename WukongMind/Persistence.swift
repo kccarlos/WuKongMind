@@ -89,6 +89,16 @@ struct AppSnapshot: Codable {
 }
 
 final class PersistentStore {
+    /// Why the last `load` did not return what the file holds. `copy` is the name the undecodable file was
+    /// copied to, nil when no copy could be written.
+    enum LoadFailure: Equatable {
+        case unreadable
+        case undecodable(copy: String?)
+    }
+    private(set) var loadFailure: LoadFailure?
+    /// The file holds data nothing else has a copy of: nothing may replace it.
+    var refusesSaves: Bool { loadFailure == .unreadable || loadFailure == .undecodable(copy: nil) }
+
     private let fileURL: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -140,33 +150,53 @@ final class PersistentStore {
     func load() -> AppSnapshot {
         flush()
         let snapshot = decodeSnapshot()
-        // The key store follows "Sync API keys" before any key is read.
-        (keys as? KeychainProviderKeyStore)?.configure(synchronizes: snapshot.settings.syncAPIKeys)
+        // The key store follows "Sync API keys" before any key is read. Without
+        // the saved setting no key is moved.
+        if loadFailure == nil {
+            (keys as? KeychainProviderKeyStore)?.configure(synchronizes: snapshot.settings.syncAPIKeys)
+        }
         return snapshot
     }
 
     private func decodeSnapshot() -> AppSnapshot {
-        guard let data = try? Data(contentsOf: fileURL) else { return AppSnapshot() }
+        loadFailure = nil
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            return AppSnapshot()
+        } catch {
+            loadFailure = .unreadable
+            return AppSnapshot()
+        }
         do {
             return try decoder.decode(AppSnapshot.self, from: data)
         } catch {
-            // The next save would overwrite the unreadable file with an empty
+            // The next save would overwrite the undecodable file with an empty
             // snapshot; keep a copy so the user's history can be recovered.
-            preserveUnreadableSnapshot(data)
+            loadFailure = .undecodable(copy: preserveUndecodableSnapshot(data))
             return AppSnapshot()
         }
     }
 
-    /// `state.unreadable-<timestamp>.json` next to the snapshot.
-    private func preserveUnreadableSnapshot(_ data: Data) {
+    /// `state.unreadable-<timestamp>.json` next to the snapshot; its name, nil when it could not be written.
+    private func preserveUndecodableSnapshot(_ data: Data) -> String? {
         let stamp = Int(Date().timeIntervalSince1970)
         let copy = fileURL.deletingLastPathComponent()
             .appendingPathComponent("state.unreadable-\(stamp).json")
-        try? data.write(to: copy, options: .atomic)
+        guard (try? data.write(to: copy, options: .atomic)) != nil else { return nil }
+        return copy.lastPathComponent
+    }
+
+    /// A new store over the same file once a read that failed works again; nil until then.
+    func reopenedIfReadable() -> PersistentStore? {
+        guard loadFailure == .unreadable, (try? Data(contentsOf: fileURL)) != nil else { return nil }
+        return PersistentStore(fileURL: usesDefaultLocation ? nil : fileURL, keys: keys)
     }
 
     /// Writes now, after any scheduled write (seeding, tests).
     func save(_ snapshot: AppSnapshot) throws {
+        guard !refusesSaves else { return }
         saveCount += 1
         try writeQueue.sync {
             drainPendingWrite()
@@ -178,6 +208,7 @@ final class PersistentStore {
     /// written are coalesced into one write of the newest snapshot, so writes
     /// land in order and never fall behind. `onError` runs on the main thread.
     func scheduleSave(_ snapshot: AppSnapshot, onError: @escaping (Error) -> Void) {
+        guard !refusesSaves else { return }
         saveCount += 1
         let startsWrite: Bool = pendingLock.withLock {
             let idle = pendingWrite == nil
