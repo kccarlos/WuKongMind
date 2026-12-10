@@ -1,11 +1,12 @@
 import Foundation
 
-// MARK: - Home's Sites grid and Recent list (design-unified.md §3): the decisions, no views
+// MARK: - Home's Sites grid, Bookmarks and Recent list (design-unified.md §3): the decisions, no views
 //
 // - `SiteVisit`        a site the user visited, kept on this device only
 // - `SiteVisitStore`   the visits, pinned web sites and counts (UserDefaults)
 // - `HomeSite`         one tile: a forum from the directory, or any other site
 // - `HomeSites`        which tiles show and in what order (pinned first, then most visited)
+// - `HomeBookmarks`    the saved pages Home lists
 // - `HomeRecent`       the newest History items Home lists
 
 /// A site the user visited. Forums keep their name, icon and pin in the forum

@@ -15,7 +15,9 @@ final class HomeBookmarksUITests: DCUITestCase {
     private func row(_ app: XCUIApplication, _ url: String) -> XCUIElement { app.buttons["homeBookmark-\(url)"] }
 
     private func openedHome(_ file: String, _ extra: [String] = []) -> XCUIApplication {
-        let app = launch(["-dc-sample", "-dc-forums-home", "-dc-no-forum-icons", "-dc-bookmarks-file", file] + extra)
+        // The iPad board is landscape.
+        let app = launch(["-dc-sample", "-dc-forums-home", "-dc-no-forum-icons", "-dc-bookmarks-file", file] + extra,
+                         orientation: isPhone ? .portrait : .landscapeLeft)
         openHome(in: app)
         return app
     }

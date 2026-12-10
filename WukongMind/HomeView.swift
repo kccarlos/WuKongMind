@@ -3,7 +3,8 @@ import SwiftUI
 // MARK: - Home, the start page (design-unified.md §3)
 //
 // Fixed order: the address field, Sites (pinned first, then most visited;
-// forums are just sites, with the grey badge only here), Recent (the newest
+// forums are just sites, with the grey badge only here), Bookmarks (the newest
+// saved pages, design-home-bookmarks.md), Recent (the newest
 // History items), Continue reading and Following. With no sites yet: the
 // address field and a card of three suggested sites. Shown over the web view
 // (BrowserContent), which stays loaded under it.

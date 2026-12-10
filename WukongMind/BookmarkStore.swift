@@ -46,8 +46,8 @@ enum BookmarkAddResult: Sendable, Equatable {
     case failed
 }
 
-/// Saved pages in one JSON file, `bookmarks.json` (design-bookmarks.md section 8). The file is read on first use, never
-/// at launch, and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
+/// Saved pages in one JSON file, `bookmarks.json` (design-bookmarks.md section 8). The file is read on first use (the first
+/// Home's, off the main thread) and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
 /// `bookmarks.json.corrupt` and the store starts empty; a file that cannot be read is never overwritten, and
 /// `list()` answers nil until a read succeeds.
 actor BookmarkStore: BookmarkSuggesting {
