@@ -2861,6 +2861,12 @@ final class AppModel: ObservableObject {
         // `-dc-history-file <path>`: a seeded file for the 100k-page launch measure (BrowsingPerfUITests).
         if let path = OnboardingDebug.value(after: "-dc-history-file") {
             file = URL(fileURLWithPath: path)
+        } else if let pages = OnboardingDebug.value(after: "-dc-seed-history").flatMap(Int.init) {
+            // `-dc-seed-history <pages>`: the same file built in the app's own temp directory (once), for a real device.
+            file = FileManager.default.temporaryDirectory.appendingPathComponent("seeded-history-\(pages).sqlite")
+            if !FileManager.default.fileExists(atPath: file.path) {
+                try? HistorySeedGenerator.build(at: file, seed: 42, pages: pages)
+            }
         } else if Self.loadsOnlySamplePage {
             // A sample launch lists History from a throwaway file, never the real one.
             file = FileManager.default.temporaryDirectory.appendingPathComponent("history-sample.sqlite")

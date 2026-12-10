@@ -1,7 +1,8 @@
+#if DEBUG
 import Foundation
 import SQLite3
 
-/// Builds a deterministic `history.sqlite` fixture for tests: the `page` and `visit` tables of
+/// Builds a deterministic `history.sqlite` fixture for tests and for `-dc-seed-history`: the `page` and `visit` tables of
 /// docs/wukongmind/design-page-history.md section 3 (with FTS), with `visit.host` and its index from
 /// design-history-page.md section 11, and the `item` table with its trigram FTS (section 4; `items` rows,
 /// none by default). The file is a complete schema version 2 file, so `HistoryStore`
@@ -185,3 +186,4 @@ private struct SplitMix64 {
     }
     mutating func next(below bound: Int) -> Int { Int(next() % UInt64(bound)) }
 }
+#endif

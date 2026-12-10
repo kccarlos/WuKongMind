@@ -15,7 +15,7 @@ final class AddressEditState: ObservableObject {
         }
     }
 
-    /// Cancel and replace: one task per draft change asks history and bookmarks together and publishes both only if
+    /// Cancel and replace: one task per draft change asks history and bookmarks together and publishes each only if
     /// the draft is still the one it asked for.
     private func lookUpHistory() {
         historyLookup?.cancel()
@@ -27,14 +27,22 @@ final class AddressEditState: ObservableObject {
         guard historySource != nil || bookmarkSource != nil else { return }
         let asked = draft
         historyLookup = Task { [weak self] in
-            guard !Task.isCancelled else { return }
-            async let pages = historySource?.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.historyLimit)
-            async let marks = bookmarkSource?.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.bookmarkLimit)
-            let (pageRows, markRows) = await (pages ?? [], marks ?? [])
-            guard !Task.isCancelled, let self, self.draft == asked else { return }
-            if self.historyRows != pageRows { self.historyRows = pageRows }
-            if self.bookmarkRows != markRows { self.bookmarkRows = markRows }
+            guard !Task.isCancelled, let self else { return }
+            async let pages: Void = self.publishHistory(historySource, asked)
+            async let marks: Void = self.publishBookmarks(bookmarkSource, asked)
+            _ = await (pages, marks)
         }
+    }
+
+    // Each list is shown as soon as it answers, so neither waits for the other; a stale answer is dropped.
+    private func publishHistory(_ source: (any HistorySuggesting)?, _ asked: String) async {
+        let rows = await source?.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.historyLimit) ?? []
+        if !Task.isCancelled, draft == asked, historyRows != rows { historyRows = rows }
+    }
+
+    private func publishBookmarks(_ source: (any BookmarkSuggesting)?, _ asked: String) async {
+        let rows = await source?.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.bookmarkLimit) ?? []
+        if !Task.isCancelled, draft == asked, bookmarkRows != rows { bookmarkRows = rows }
     }
 
     private func clearRows() {

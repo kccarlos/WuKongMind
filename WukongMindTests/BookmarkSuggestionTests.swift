@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import WukongMind
 
@@ -77,7 +78,31 @@ final class BookmarkSuggestionTests: XCTestCase {
     }
 
     @MainActor
-    func testBothListsPublishTogetherAndAStaleAnswerIsDropped() async {
+    func testNeitherListWaitsForTheOtherToBePublished() async {
+        let history = FakeSource<HistorySuggestion>()
+        let bookmarks = FakeSource<BookmarkSuggestion>()
+        history.answers = ["a": [page("https://a.com/")], "ab": [page("https://ab.com/")]]
+        bookmarks.answers = ["a": [mark("https://a.com/saved")], "ab": [mark("https://ab.com/saved")]]
+        bookmarks.delays = ["a": 300]
+        history.delays = ["ab": 300]
+        let state = AddressEditState()
+        state.history = { history }
+        state.bookmarks = { bookmarks }
+        state.begin(initialText: "")
+        state.draft = "a"
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(state.historyRows.map(\.url), ["https://a.com/"], "history does not wait for the bookmarks")
+        XCTAssertEqual(state.bookmarkRows, [])
+        state.draft = "ab"
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(state.bookmarkRows.map(\.url), ["https://ab.com/saved"], "bookmarks do not wait for history")
+        XCTAssertEqual(state.historyRows, [])
+        await state.settleHistory()
+        XCTAssertEqual(state.historyRows.map(\.url), ["https://ab.com/"])
+    }
+
+    @MainActor
+    func testBothListsAreAskedTogetherAndAStaleAnswerIsDropped() async {
         let history = FakeSource<HistorySuggestion>()
         let bookmarks = FakeSource<BookmarkSuggestion>()
         history.answers = ["a": [page("https://a.com/")], "ab": [page("https://ab.com/")]]
@@ -147,10 +172,9 @@ final class BookmarkSuggestionTests: XCTestCase {
         XCTAssertLessThan(millis.sorted()[8], 5, "lookup p95 (design-bookmarks.md section 7): \(millis)")
     }
 
-    /// design-bookmarks.md section 7, first history row: one lookup publishes both lists, so history waits for the
-    /// bookmarks. Real stores, 100,000 visits, 2,000 bookmarks none of which match (a full scan for every key).
+    /// design-bookmarks.md section 7: the first history row appears no later than without bookmarks. Real stores, 100,000 visits, 2,000 bookmarks none of which match (a full scan for every key).
     @MainActor
-    func testTheFirstHistoryRowDoesNotWaitNoticeablyForTheBookmarks() async throws {
+    func testTheFirstHistoryRowIsNoLaterWithBookmarks() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("BookmarkSuggestionTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -174,11 +198,14 @@ final class BookmarkSuggestionTests: XCTestCase {
         for _ in 0..<50 {
             for prefix in ["h", "ho", "host", "host1"] {
                 for (index, state) in states.enumerated() {
+                    var shown: UInt64?
                     let start = DispatchTime.now().uptimeNanoseconds
                     state.draft = prefix
+                    let watch = state.$historyRows.sink { if !$0.isEmpty, shown == nil { shown = DispatchTime.now().uptimeNanoseconds } }
                     await state.settleHistory()
-                    millis[index].append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
-                    XCTAssertFalse(state.historyRows.isEmpty, "no history row for \(prefix)")
+                    watch.cancel()
+                    let first = try XCTUnwrap(shown, "no history row for \(prefix)")
+                    millis[index].append(Double(first - start) / 1_000_000)
                 }
             }
         }
@@ -187,7 +214,7 @@ final class BookmarkSuggestionTests: XCTestCase {
             print(String(format: "FIRST-HISTORY-ROW | %@ lookups=%d p50_ms=%.2f p95_ms=%.2f", name, values.count,
                          values[values.count / 2], values[values.count * 95 / 100]))
         }
-        XCTAssertLessThan(sorted[1][sorted[1].count / 2] - sorted[0][sorted[0].count / 2], 5)
+        XCTAssertLessThan(sorted[1][sorted[1].count / 2] - sorted[0][sorted[0].count / 2], 0.25)
     }
 
     // MARK: Commit in both callers

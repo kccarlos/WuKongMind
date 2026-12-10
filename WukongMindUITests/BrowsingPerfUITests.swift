@@ -61,16 +61,17 @@ final class BrowsingPerfUITests: DCUITestCase {
         Double(fields[key] ?? "") ?? .nan
     }
 
-    /// Types `word` + round number `runs` times into the address bar of a fresh launch; records main-thread busy ms and
+    /// Types `word` + round number `rounds` times into the address bar of a fresh launch; records main-thread busy ms and
     /// `AddressSuggestionsList` body evaluations per key under `metric` and `metric` + "Bodies".
-    private func typing(_ arguments: [String], word: String, metric: String, expectsBookmarkRow: Bool = false) {
+    private func typing(_ arguments: [String], word: String, metric: String, rows: [String] = [], rounds: Int? = nil) {
         let app = launch(["-dc-perf-probe", "-dc-forums-home"] + arguments)
         let title = app.buttons["browserTitle"]
         XCTAssertTrue(waitForBarItem(title, timeout: 15) && waitForHittable(title, timeout: 5), "browserTitle not ready")
         tapBarItem(title)
         let field = app.textFields["addressField"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "addressField did not appear")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "Keyboard did not appear")
+        // The first focus builds the `-dc-seed-history` file, once per install: seconds on a phone.
+        XCTAssertTrue(field.waitForExistence(timeout: 90), "addressField did not appear")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 90), "Keyboard did not appear")
         func probe(_ key: String) -> Int {
             let element = any(app, "perfAddressProbeState")
             XCTAssertTrue(element.waitForExistence(timeout: 10), "perfAddressProbeState is missing (-dc-perf-probe)")
@@ -78,23 +79,40 @@ final class BrowsingPerfUITests: DCUITestCase {
         }
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         // `scripts/device-check.sh --xctrace <template>` starts recording at this line (the bookmarks run only).
-        if expectsBookmarkRow { print("XCTRACE-START \(metric)") }
-        for round in 0..<runs {
+        if rows.contains("bookmark") { print("XCTRACE-START \(metric)") }
+        for round in 0..<(rounds ?? runs) {
             let (busy, bodies) = (probe("busy_ms"), probe("n:AddressSuggestionsList.body"))
             let text = "\(word)\(round)"
             for ch in text { field.typeText(String(ch)) }
             RunLoop.current.run(until: Date().addingTimeInterval(1.5))
             record(metric, Double(probe("busy_ms") - busy) / Double(text.count))
             record(metric + "Bodies", Double(probe("n:AddressSuggestionsList.body") - bodies) / Double(text.count))
-            if expectsBookmarkRow {
-                let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'addressSuggestion-bookmark-'")).firstMatch
-                XCTAssertTrue(row.exists, "No bookmark row after \(text): the timed keys did not show the seeded bookmarks")
+            for kind in rows {
+                let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "addressSuggestion-\(kind)-")).firstMatch
+                XCTAssertTrue(row.exists, "No \(kind) row after \(text): the timed keys did not show the seeded rows")
             }
             // Every round types into an empty field: appended words would match nothing after the first.
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
             RunLoop.current.run(until: Date().addingTimeInterval(1))
         }
         app.terminate()
+    }
+
+    /// The app builds the history itself, so a real device has history rows too.
+    private let historyTyping = ["-dc-seed-forums", "-dc-seed-history", "100000"]
+
+    /// design-bookmarks.md section 7, at most +1 ms a key: history-only and history with 2,000 bookmarks in turn,
+    /// 40 samples each, printed as `TYPING-GATE |` lines.
+    func testBookmarkTypingGate() throws {
+        try skipUnlessPhone("Browsing perf targets the iPhone.")
+        for _ in 0..<4 {
+            typing(historyTyping, word: "host1", metric: "history", rows: ["history"], rounds: 10)
+            typing(historyTyping + ["-dc-seed-bookmarks", "2000"], word: "host1", metric: "bookmarks",
+                   rows: ["history", "bookmark"], rounds: 10)
+        }
+        for name in ["history", "historyBodies", "bookmarks", "bookmarksBodies"] {
+            print("TYPING-GATE | \(name)=" + (samples[name] ?? []).map { String(format: "%.2f", $0) }.joined(separator: ","))
+        }
     }
 
     func testBrowsingPerfJSON() throws {
@@ -135,9 +153,9 @@ final class BrowsingPerfUITests: DCUITestCase {
         // section 7: the one lookup asks both, at most 1 ms a key over the history run, list bodies per key unchanged).
         // "host1" starts the seeded history hosts and the seeded bookmarks, so every key answers with rows.
         typing(["-dc-seed-forums"], word: "swift", metric: "keystroke.busyMsPerKey")
-        typing(["-dc-seed-forums", "-dc-history-file", historyFile.path], word: "host1", metric: "keystroke.busyMsPerKeyHistory100k")
-        typing(["-dc-seed-forums", "-dc-history-file", historyFile.path, "-dc-seed-bookmarks", "2000"],
-               word: "host1", metric: "keystroke.busyMsPerKeyBookmarks2k", expectsBookmarkRow: true)
+        typing(historyTyping, word: "host1", metric: "keystroke.busyMsPerKeyHistory100k", rows: ["history"])
+        typing(historyTyping + ["-dc-seed-bookmarks", "2000"], word: "host1", metric: "keystroke.busyMsPerKeyBookmarks2k",
+               rows: ["history", "bookmark"])
 
         // 3. Link open, tab switch and scroll on local long pages.
         // -dc-seed-open-tabs: a sample launch, so no tabs are restored from earlier runs (the cards are t1, t2).
