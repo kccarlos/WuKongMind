@@ -215,6 +215,38 @@ final class BrowserBarMorphTests: XCTestCase {
         XCTAssertEqual(state.displayProgress(reduceMotion: true), 0)
     }
 
+    /// A page can focus a field by itself (a login page) with no keyboard on screen: the bar stays.
+    /// It hides only while a keyboard is up, whichever of focus and the keyboard report arrives first.
+    func testBottomBarHidesOnlyWhileAKeyboardIsOnScreen() {
+        let app = AppModel(store: PersistentStore(
+            fileURL: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                .appendingPathComponent("state.json")
+        ))
+        let browser = app.browser
+        func clearance() -> CGFloat {
+            BrowserBarFontMetrics.bottomDockClearance(
+                app: app, browser: browser, voice: app.voice, isSplit: false, position: .bottom,
+                safeAreaBottom: 34, isLandscape: false, dynamicTypeSize: .large
+            )
+        }
+
+        // A page on screen: Home never freezes `p`.
+        browser.simulatePageUpdateForTesting(url: URL(string: "https://example.com/login")!, title: "Sign in")
+        browser.setPageFormInputFocused(true)
+        XCTAssertGreaterThan(clearance(), 0, "Focus alone keeps the bar.")
+        XCTAssertTrue(browser.barMorphState.isKeyboardFrozen, "p still freezes from focus on, before any keyboard report.")
+        browser.setSystemKeyboardVisible(true)
+        XCTAssertEqual(clearance(), 0, "Focus, then keyboard: the bar hides.")
+        browser.setSystemKeyboardVisible(false)
+        XCTAssertGreaterThan(clearance(), 0, "The keyboard went with the field still focused: the bar returns.")
+
+        browser.setPageFormInputFocused(false)
+        browser.setSystemKeyboardVisible(true)
+        browser.setPageFormInputFocused(true)
+        XCTAssertEqual(clearance(), 0, "Keyboard, then focus: the bar hides.")
+    }
+
     func testKeyboardFreezePreservesProgressDuringPageFormEditing() {
         var state = BrowserBarMorphState()
         state.willBeginDragging(sample: sample(offsetY: 100, isTracking: true))

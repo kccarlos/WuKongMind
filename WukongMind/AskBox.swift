@@ -29,9 +29,8 @@ struct AssistantComposer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listeningPulse = false
 
-    private var trimmedDraft: String {
-        draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    /// Not trimmed: that copies the whole draft on every body pass.
+    private var hasText: Bool { draft.contains { !$0.isWhitespace } }
 
     private var placeholder: String {
         if isListening {
@@ -96,16 +95,18 @@ struct AssistantComposer: View {
         .onChange(of: draft) { oldValue, newValue in
             guard focused,
                   !isRunning,
+                  // A huge draft is not recounted on every key: Return stays a new line there.
+                  newValue.utf8.count <= 50_000,
                   newValue.count == oldValue.count + 1,
                   newValue.filter({ $0 == "\n" }).count == oldValue.filter({ $0 == "\n" }).count + 1
             else { return }
             draft = oldValue
-            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if hasText {
                 onSend()
             }
         }
         .onSubmit {
-            if !isRunning, !trimmedDraft.isEmpty {
+            if !isRunning, hasText {
                 onSend()
             }
         }
@@ -192,7 +193,7 @@ struct AssistantComposer: View {
             .hoverEffect(.highlight)
             .accessibilityLabel(Text("End voice", comment: "Composer button label while a voice session is on; tapping ends it"))
             .accessibilityIdentifier("composerVoiceEnd")
-        } else if !trimmedDraft.isEmpty {
+        } else if hasText {
             Button {
                 onSend()
             } label: {

@@ -383,6 +383,7 @@ extension AppModel {
             clearSavedData(forSiteURL: siteURL)
         }
         podcast.deleteAll()
+        aiService.summarySections.removeAll()
         clearRecentlyClosed() // tab numbering restarts below: an old entry's id would clash with a new tab
         tabs.resetToSingleHomeTab()
         tabStateStore.removeAll()

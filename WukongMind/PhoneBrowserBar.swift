@@ -555,10 +555,7 @@ enum BrowserBarFontMetrics {
         guard !isSplit, position == .bottom, !browser.isEditingAddress else {
             return 0
         }
-        if voice.showsBar || browser.isPageFormInputFocused {
-            return 0
-        }
-        if browser.isSystemKeyboardVisible && !app.isAIViewShown && app.rootPresentation == nil {
+        if hidesBottomBar(app: app, browser: browser, voice: voice) {
             return 0
         }
         let effectiveP: CGFloat = browser.isChromeMinimized ? 1 : 0
@@ -573,6 +570,15 @@ enum BrowserBarFontMetrics {
             progress: effectiveP
         )
         return max(0, barHeight + bottomEdge - safeAreaBottom)
+    }
+
+    /// The bottom bar gives way to the voice Dock, and to a keyboard that is really on screen over the
+    /// page. Focus alone doesn't count: a login page focuses its field with no keyboard up.
+    @MainActor
+    static func hidesBottomBar(app: AppModel, browser: ForumBrowserModel, voice: VoiceController) -> Bool {
+        if voice.showsBar { return true }
+        return browser.isSystemKeyboardVisible
+            && (browser.isPageFormInputFocused || (!app.isAIViewShown && app.rootPresentation == nil))
     }
 
     private static func cappedCategory(for dynamicTypeSize: DynamicTypeSize) -> UIContentSizeCategory {
@@ -628,16 +634,8 @@ private struct PhoneOnlyMorphingBarHost: View {
         app.settings.browserBarPosition.resolved(isSplit: false)
     }
 
-    private var isAnyKeyboardVisible: Bool {
-        browser.isSystemKeyboardVisible || browser.isPageFormInputFocused
-    }
-
     private var hidesBottomBar: Bool {
-        guard resolvedPosition == .bottom else { return false }
-        if voice.showsBar || browser.isPageFormInputFocused {
-            return true
-        }
-        return isAnyKeyboardVisible && !app.isAIViewShown && app.rootPresentation == nil
+        resolvedPosition == .bottom && BrowserBarFontMetrics.hidesBottomBar(app: app, browser: browser, voice: voice)
     }
 
     var body: some View {
@@ -753,16 +751,9 @@ private struct PhoneMorphingBarHost: View {
         )
     }
 
-    private var isAnyKeyboardVisible: Bool {
-        browser.isSystemKeyboardVisible || browser.isPageFormInputFocused
-    }
-
     private var hidesBottomBar: Bool {
-        guard resolvedPosition == .bottom, !browser.isEditingAddress else { return false }
-        if voice.showsBar || browser.isPageFormInputFocused {
-            return true
-        }
-        return isAnyKeyboardVisible && !app.isAIViewShown && app.rootPresentation == nil
+        resolvedPosition == .bottom && !browser.isEditingAddress
+            && BrowserBarFontMetrics.hidesBottomBar(app: app, browser: browser, voice: voice)
     }
 
     @ViewBuilder

@@ -320,6 +320,26 @@ final class BrowserBarMorphUITests: DCUITestCase {
         capture("b1-phone-collapsed-agent-working")
     }
 
+    func testAutofocusedFieldKeepsTheBarUntilAKeyboardIsOnScreen() throws {
+        try skipUnlessPhone("Covers the iPhone bottom bar on a page that focuses a field by itself.")
+
+        let app = launch(["-dc-bar-morph-fixture", "autofocus", "-dc-bar", "automatic"])
+        let field = app.webViews.firstMatch.textFields["Filter notes"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        // Give the page's focus report time to reach the app.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Autofocus alone raises no keyboard.")
+        let title = app.buttons["browserTitle"]
+        XCTAssertTrue(title.exists, "With no keyboard up the bar stays.")
+
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "Tapping the field raises the keyboard.")
+        XCTAssertTrue(waitForGone(title, timeout: 3), "The bar hides under the keyboard.")
+
+        app.typeText("\n")
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "The bar returns when the keyboard goes.")
+    }
+
     func testPageFormKeyboardFreezesProgressAndKeepsRestBottomInset() throws {
         try skipUnlessPhone("Covers iPhone page-form keyboard safe-area isolation and progress freeze.")
 
