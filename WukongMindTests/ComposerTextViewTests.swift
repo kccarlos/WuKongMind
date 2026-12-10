@@ -38,8 +38,11 @@ final class ComposerTextViewTests: XCTestCase {
     }
 
     /// What the keyboard's Return does: the delegate is asked, and the line goes in if it agrees.
+    /// `insertText` alone does not ask it.
     private func pressReturn(_ editor: UITextView) {
-        editor.insertText("\n")
+        if editor.delegate?.textView?(editor, shouldChangeTextIn: editor.selectedRange, replacementText: "\n") != false {
+            editor.insertText("\n")
+        }
         settle()
     }
 
@@ -47,16 +50,17 @@ final class ComposerTextViewTests: XCTestCase {
         let draft = ComposerDraft()
         let editor = try host(draft)
         let one = editor.bounds.height
-        let line = try XCTUnwrap(editor.font).lineHeight
-        XCTAssertEqual(one, line, accuracy: 1)
+        let font = try XCTUnwrap(editor.font)
+        func tall(_ lines: CGFloat) -> CGFloat { lines * font.lineHeight + (lines - 1) * font.leading }
+        XCTAssertEqual(one, tall(1), accuracy: 1)
         editor.insertText("a\nb\nc".replacingOccurrences(of: "\n", with: "\u{2028}"))
         settle()
-        XCTAssertEqual(editor.bounds.height, 3 * line, accuracy: 3)
+        XCTAssertEqual(editor.bounds.height, tall(3), accuracy: 1)
         XCTAssertEqual(editor.contentOffset.y, 0, "The first line must stay in view")
         draft.set(Array(repeating: "line", count: 12).joined(separator: "\n"))
         settle()
         let five = editor.bounds.height
-        XCTAssertEqual(five, 5 * line, accuracy: 3)
+        XCTAssertEqual(five, tall(5), accuracy: 1)
         draft.set(String(repeating: "a long book ", count: 20_000))
         settle()
         XCTAssertEqual(editor.bounds.height, five, accuracy: 1)

@@ -93,7 +93,6 @@ final class ComposerUITextView: UITextView {
     private static let longestMeasured = 2_000
     private static let maxLines: CGFloat = 5
     var wantsFocus = false
-    private(set) var isPasting = false
 
     func applyFocus() {
         guard window != nil, wantsFocus != isFirstResponder else { return }
@@ -110,11 +109,12 @@ final class ComposerUITextView: UITextView {
     }
 
     func height(for width: CGFloat) -> CGFloat {
-        let line = font?.lineHeight ?? 0
-        let tallest = (line * Self.maxLines).rounded(.up)
+        // As tall as a SwiftUI field: no leading under the last line.
+        let line = font?.lineHeight ?? 0, leading = font?.leading ?? 0
+        let tallest = (line * Self.maxLines + leading * (Self.maxLines - 1)).rounded(.up)
         guard textStorage.length <= Self.longestMeasured else { return tallest }
         let fits = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return min(tallest, max(fits, line).rounded(.up))
+        return min(tallest, max(fits - leading, line).rounded(.up))
     }
 
     func textChanged() {
@@ -126,15 +126,15 @@ final class ComposerUITextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         // A box that just grew has scrolled to the caret already: show its first line again.
-        if textStorage.length <= Self.longestMeasured, contentOffset.y > 0, contentSize.height <= bounds.height + 0.5 {
+        if textStorage.length <= Self.longestMeasured, contentOffset.y > 0, contentSize.height - (font?.leading ?? 0) <= bounds.height + 0.5 {
             contentOffset.y = 0
         }
     }
 
+    /// Plain text, put in without asking the delegate: UIKit's own paste asks it later, and a
+    /// pasted new line would read as Return.
     override func paste(_ sender: Any?) {
-        isPasting = true
-        defer { isPasting = false }
-        super.paste(sender)
+        if let string = UIPasteboard.general.string { insertText(string) }
     }
 }
 
@@ -194,9 +194,7 @@ struct ComposerTextView: UIViewRepresentable {
         /// Return sends. While a run is going it is a new line, and so is a pasted one;
         /// with marked text it belongs to the input method.
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            guard text == "\n", textView.markedTextRange == nil, !parent.isRunning,
-                  (textView as? ComposerUITextView)?.isPasting != true
-            else { return true }
+            guard text == "\n", textView.markedTextRange == nil, !parent.isRunning else { return true }
             if parent.draft.hasText { parent.onSend() }
             return false
         }
