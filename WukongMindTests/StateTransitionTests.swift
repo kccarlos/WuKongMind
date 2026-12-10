@@ -2770,6 +2770,11 @@ final class SummarySectionCacheTests: XCTestCase {
             ("archived summary", { $0.deleteArchived(key: "s:" + key) }),
             ("history clear", { await $0.clearHistory(HistoryClearPlan(
                 from: .distantPast, to: Date(), kinds: .ai, visits: 0, itemKeys: ["s:" + key])) }),
+            ("deleted on another device", { app in
+                let session = try XCTUnwrap(app.sessions[key])
+                app.applyRemote(SyncChanges(sessions: [.init(id: key, expected: session, value: nil)]))
+                XCTAssertNil(app.sessions[key])
+            }),
             ("forum with its data", { app in
                 app.removeForum(try XCTUnwrap(app.forum(for: "https://forum.example.com")), deleteData: true)
                 app.recordVisit(siteURL: "https://forum.example.com", kind: .discourse, name: nil, iconURL: nil)
