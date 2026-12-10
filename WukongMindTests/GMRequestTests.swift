@@ -301,6 +301,7 @@ final class GMRequestTests: XCTestCase {
         }
         // All four are in flight, and stay there until released.
         try await waitUntil(timeout: 20) { StubURLProtocol.seen.count == 4 }
+        XCTAssertEqual(StubURLProtocol.seen.count, 4, "The four slow requests did not all reach the network")
         await XCTAssertThrowsErrorAsync(try await client.sendScriptRequest(ScriptHTTPRequest(scriptID: "busy", url: URL(string: "https://forum.example.org/fifth")!, connect: ["self"])))
         let otherRes = try await client.sendScriptRequest(ScriptHTTPRequest(scriptID: "other", url: URL(string: "https://forum.example.org/ok")!, connect: ["self"]))
         XCTAssertEqual(otherRes.status, 200)

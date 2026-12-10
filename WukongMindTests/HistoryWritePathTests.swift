@@ -237,11 +237,6 @@ final class HistoryRouteObserverTests: XCTestCase {
     /// A title WebKit reports after `didFinish` is a title-only update of the same visit, not another visit.
     private var visits: [HistoryEvent] { events.filter { !$0.titleOnly } }
 
-    private func run(_ script: String) async throws {
-        _ = try await browser.webView.evaluateJavaScript(script)
-        try await Task.sleep(for: .milliseconds(400))
-    }
-
     /// A page WebKit gives no title (here a text file) is still one visit, written untitled, with no extra script read.
     func testUntitledFinishedLoadIsOneUntitledVisit() async throws {
         let base = "http://127.0.0.1:\(server.port)"
