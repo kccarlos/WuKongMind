@@ -55,7 +55,9 @@ enum BrowserAgentPanelView {
         let base: String
         switch runState {
         case .running(let step, _):
-            if step <= 0 {
+            if let retry {
+                base = String(localized: "Reconnecting, \(retry.attempt) of \(retry.of)", comment: "Agent status line while a model request is sent again after a network or server error; the numbers are the try and the most tries")
+            } else if step <= 0 {
                 base = String(localized: "Thinking…", comment: "Agent status line while waiting on the first model step")
             } else {
                 base = String(localized: "Working · step \(step)", comment: "Agent status line while executing a step")
@@ -98,7 +100,8 @@ struct AgentStatusLine: View {
             : BrowserAgentPanelView.statusText(
                 runState: state,
                 developerMode: developerMode,
-                totalTokens: session.tokenUsage.totalTokens
+                totalTokens: session.tokenUsage.totalTokens,
+                retry: session.retry
             ) {
             let singleLineLimit: Int? = dynamicTypeSize.isAccessibilitySize ? nil : 1
             let isCompleted: Bool = {
