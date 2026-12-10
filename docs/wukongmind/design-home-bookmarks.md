@@ -1,6 +1,6 @@
 # Bookmarks on Home: design
 
-Status: design for agent review, then build (owner, 2026-12-09: "我们新加的书签能不能也能放在主页呢"). No app code here. It replaces the "not on Home" lines of [design-bookmarks.md](design-bookmarks.md) (non-goals, section 3, open question 7); everything else there stands.
+Status: design for agent review, then build (owner, 2026-12-09: "我们新加的书签能不能也能放在主页呢"). No app code here. It replaces the "not on Home" lines of [design-bookmarks.md](design-bookmarks.md) (non-goals, section 3, open question 7) and the launch rule of section 7 ("Launch: none", "nothing runs until the person asks"); everything else there stands.
 
 Boards in the [design canvas](https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK), bottom section: **PhoneHomeBookmarks** (Home, long press, AX5), **PhoneHomeBookmarksDark** and **PadHomeBookmarks**. A reviewer opens the canvas, not only this text.
 
@@ -43,7 +43,7 @@ The row deliberately has **no site icon**: the same icon twice on one screen is 
 |---|---|
 | Tap | opens the page in the current tab (`openBookmark`), ends address editing |
 | Long press (pointer: secondary click) | native menu: **Open in New Tab**, divider, **Remove Bookmark** (destructive) |
-| Open in New Tab | `tabs.openTab(url:)`, in front. With 30 tabs open nothing opens (`openTab` returns nil) |
+| Open in New Tab | `tabs.openTab(url:)`, in front. Disabled with 30 tabs open (`canOpenTab`), as the tab overview's new-tab button is |
 | Remove Bookmark | deletes at once: **no confirmation, no Undo** (section 4.2 of the list's design). The next newest fills the place; the last one removes the section |
 | Remove fails | the row stays, "Couldn't delete the bookmark." under it, cleared by the next removal |
 
@@ -65,9 +65,9 @@ The list itself has no such menu yet (swipe Delete only); this design does not a
 Home is the launch screen and today the bookmark file is never read at launch. This changes that, so it is gated.
 
 - **Read:** `bookmarkStore().list()`, the whole file (about 400 KB at the 2,000 cap), decoded once per process on the store's actor, off the main thread. Started by the first Home's `.task`; Home never waits for it.
-- **Kept:** `AppModel` publishes the array (shared storage with the actor's, about 1 MB at the cap). Later Home appearances, including the address-editing overlay, read nothing: no per-focus, per-keystroke or per-scroll work.
-- **Refreshed:** only after Add Bookmark, Remove Bookmark, and when the Bookmarks sheet closes.
-- **Drawn:** the view walks the array only until it has 3 rows. With 2,000 bookmarks Home still draws 3.
+- **Kept:** a small observable object, observed only by `HomeList`, publishes the newest **14** (3 rows, plus at most 11 hidden front pages, one per tile), and only when they change. Not an `@Published` of `AppModel`: its arrival would re-run every view that observes it. Later Home appearances, including the address-editing overlay, read nothing: no per-focus, per-keystroke or per-scroll work.
+- **Refreshed:** after every add and delete, from the page menu, Home or the Bookmarks sheet, so Home behind the half-height sheet is not stale.
+- **Drawn:** with 2,000 bookmarks Home still looks at 14 and draws 3.
 - **Late arrival:** on the first Home after launch the section appears a few milliseconds after the first frame and pushes Recent down once. Accepted: a reserved gap would be wrong for people with no bookmarks, and a synchronous read would delay launch.
 
 Gates, with a seeded 2,000-bookmark file (`-dc-bookmarks-file`) against baseline:
