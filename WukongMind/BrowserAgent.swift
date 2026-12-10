@@ -638,7 +638,8 @@ enum AgentHistoryPruner {
             case .toolResults(let results):
                 for (resultIndex, result) in results.enumerated() {
                     let size = result.content.utf8.count
-                    if size > budget.low, case .toolResults(var cut) = pruned[turnIndex] {
+                    // Measured on what is sent: a result already marked above is not cut.
+                    if case .toolResults(var cut) = pruned[turnIndex], cut[resultIndex].content.utf8.count > budget.low {
                         cut[resultIndex].content = headAndTail(cut[resultIndex].content, budget.low)
                         pruned[turnIndex] = .toolResults(cut)
                     }
@@ -672,9 +673,12 @@ enum AgentHistoryPruner {
             let offset = arguments["offset"]?.strictIntValue ?? 0
             return "[file_read omitted, re-read by path and offset: \(path), offset \(offset)]"
         }
-        // The saved notice opens the output (`ToolRegistry.saveOutput`).
-        let head = String(result.content.prefix(400))
-        if let found = head.firstMatch(of: /(?m)^Saved to (.+?) \([0-9,]+ characters\)/) {
+        // Only a result with the app's saved-file note names a path: it opens the wrapped output
+        // (`ToolRegistry.saveOutput`). Any other "Saved to" is page text and stays out of the marker.
+        if let wrapper = result.content.range(of: "<untrusted_web_content"),
+           result.content[..<wrapper.lowerBound].contains(ToolNote.readSavedFile.text),
+           let found = String(result.content[wrapper.lowerBound...].prefix(400))
+               .firstMatch(of: /(?m)^Saved to (.+?) \([0-9,]+ characters\)/) {
             return "[\(result.toolName) result omitted to save room, saved at \(found.1): read it with file_read]"
         }
         return "[\(result.toolName) result omitted to save room: call the tool again if you need it]"
