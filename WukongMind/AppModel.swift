@@ -2428,6 +2428,10 @@ final class AppModel: ObservableObject {
                 + agentRuns.filter({ $0.siteURL == siteURL }).map({ "a:" + $0.id.uuidString }) {
                 historyArchive.delete(key: key)
             }
+            for key in sessions.values.filter({ $0.siteURL == siteURL }).map(\.topicKey)
+                + activities.filter({ $0.siteURL == siteURL }).map(\.topicKey) {
+                aiService.summarySections.drop(job: key)
+            }
             sessions = sessions.filter { $0.value.siteURL != siteURL }
             activities.removeAll { $0.siteURL == siteURL }
             agentRuns.removeAll { $0.siteURL == siteURL }
@@ -2639,6 +2643,7 @@ final class AppModel: ObservableObject {
     }
 
     func deleteArchived(key: String) {
+        if key.hasPrefix("s:") { aiService.summarySections.drop(job: String(key.dropFirst(2))) }
         historyArchive.delete(key: key)
         enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
@@ -2989,7 +2994,9 @@ final class AppModel: ObservableObject {
         for key in plan.itemKeys {
             let id = String(key.dropFirst(2))
             switch key.prefix(2) {
-            case "s:": if sessions.removeValue(forKey: id) != nil { gone[.session, default: []].append(id) }
+            case "s:":
+                aiService.summarySections.drop(job: id)
+                if sessions.removeValue(forKey: id) != nil { gone[.session, default: []].append(id) }
             case "a:": UUID(uuidString: id).map { _ = doomedRuns.insert($0) }
             case "f:": UUID(uuidString: id).map { _ = doomedRecords.insert($0) }
             default: break
@@ -2998,6 +3005,9 @@ final class AppModel: ObservableObject {
         let runs = agentRuns.filter { doomedRuns.contains($0.id) && $0.isFinished }
         gone[.run] = runs.map(\.id.uuidString)
         agentRuns.removeAll { run in runs.contains { $0.id == run.id } }
+        for record in activities where doomedRecords.contains(record.id) && record.type == .summary {
+            aiService.summarySections.drop(job: record.topicKey)
+        }
         activities.removeAll { doomedRecords.contains($0.id) && $0.status.isTerminal }
         if pruning { for (kind, ids) in gone { cloudSync.notePruned(kind: kind, ids: ids) } }
         save()
@@ -3224,6 +3234,7 @@ final class AppModel: ObservableObject {
         summaryFeeds.removeValue(forKey: record.id)?.cancel()
         streams.remove(record.id)
         progress.remove(record.id)
+        if record.type == .summary { aiService.summarySections.drop(job: record.topicKey) }
         Task {
             await limiter.cancel(workID: record.id)
         }
@@ -3250,6 +3261,7 @@ final class AppModel: ObservableObject {
         else {
             return
         }
+        if record.type == .summary { aiService.summarySections.drop(job: record.topicKey) }
         activities.removeAll { $0.id == id }
         save()
     }
@@ -3312,6 +3324,7 @@ final class AppModel: ObservableObject {
             presentError(String(localized: "Cancel this topic’s active tasks before deleting it."))
             return
         }
+        aiService.summarySections.drop(job: topicKey)
         sessions.removeValue(forKey: topicKey)
         historyArchive.delete(key: "s:" + topicKey)
         save()
@@ -3964,6 +3977,7 @@ final class AppModel: ObservableObject {
                 $0.statusText = String(localized: "Completed", comment: "Status of finished AI work")
                 $0.completedAt = Date()
             }
+            if record.type == .summary { aiService.summarySections.drop(job: record.topicKey) }
         } catch is CancellationError {
             // A paused job is back in the queue (or already running again):
             // it stays there. `cancel(record:)` wrote its own status.
@@ -4098,20 +4112,22 @@ final class AppModel: ObservableObject {
         let content = fetch.content
         feed.setInputCharacters(content.count)
         streams.start(recordID)
-        let summary = try await aiService.generateSummary(
-            content: content,
-            configuration: context.configuration,
-            provider: context.provider,
-            customPrompt: context.topicInstructions,
-            discussion: adapter.discussion,
-            batchLimit: context.batchLimit,
-            onDelta: { delta in
-                // Deltas of a cancelled job must not recreate its stream.
-                guard self.isLive(recordID) else { return }
-                self.streams.append(delta, to: recordID)
-            },
-            onProgress: { feed.handle($0) }
-        )
+        let summary = try await SummarySectionCache.$job.withValue(record.topicKey) {
+            try await aiService.generateSummary(
+                content: content,
+                configuration: context.configuration,
+                provider: context.provider,
+                customPrompt: context.topicInstructions,
+                discussion: adapter.discussion,
+                batchLimit: context.batchLimit,
+                onDelta: { delta in
+                    // Deltas of a cancelled job must not recreate its stream.
+                    guard self.isLive(recordID) else { return }
+                    self.streams.append(delta, to: recordID)
+                },
+                onProgress: { feed.handle($0) }
+            )
+        }
 
         try ensureLive(recordID)
         feed.finish()

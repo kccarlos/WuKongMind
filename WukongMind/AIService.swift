@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Token use of streamed completions (`streamText`, so `complete` and `generateSummary`), for the
@@ -38,6 +39,40 @@ final class TokenUsageSink: @unchecked Sendable {
     }
 }
 
+/// Finished section texts of long summaries, in memory only (gone on quit), so that a summary made
+/// again after a pause or a failure does not ask for them again. `AppModel` drops a topic's sections
+/// when its summary completes, is cancelled or is deleted.
+final class SummarySectionCache {
+    /// The topic whose summary is being made; nil keeps and reuses nothing.
+    @TaskLocal static var job: String?
+    static let maxSections = 60
+    static let maxBytes = 1_000_000
+
+    /// Oldest first.
+    @MainActor private var kept: [(key: SHA256.Digest, job: String, text: String)] = []
+
+    static func key(provider: AIProvider, model: String, prompt: String, section: String) -> SHA256.Digest {
+        SHA256.hash(data: Data([provider.rawValue, model, prompt, section].joined(separator: "\0").utf8))
+    }
+
+    @MainActor func text(for key: SHA256.Digest) -> String? {
+        kept.first { $0.key == key }?.text
+    }
+
+    @MainActor func store(_ text: String, for key: SHA256.Digest, job: String) {
+        // A cancelled or paused job's late (maybe cut off) answer is not a finished section.
+        guard !Task.isCancelled else { return }
+        kept.append((key, job, text))
+        while kept.count > Self.maxSections || kept.reduce(0, { $0 + $1.text.utf8.count }) > Self.maxBytes {
+            kept.removeFirst()
+        }
+    }
+
+    @MainActor func drop(job: String) { kept.removeAll { $0.job == job } }
+
+    @MainActor func removeAll() { kept = [] }
+}
+
 /// An overloaded answer that is still safe to retry, carrying the error to show if retrying ends.
 struct OverloadedResponse: Error {
     let error: AssistantError
@@ -68,6 +103,7 @@ struct OverloadedResponse: Error {
 /// Not final so tests can stand in for the provider (streams, gated answers).
 class AIService: @unchecked Sendable {
     private let session: URLSession
+    let summarySections = SummarySectionCache()
     /// How the overload retry waits; tests pass a recorder. Cancelling the task ends the wait at once.
     var overloadWait: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
@@ -272,15 +308,23 @@ class AIService: @unchecked Sendable {
                 : String(localized: "Reading level \(level) section \(index + 1) of \(chunks.count)…", comment: "Shown in a very long summary while section summaries are condensed again; level is 2, 3, …")
             await onDelta("\n\n_\(reading)_\n")
             await onProgress(.batchStarted(level: level, index: index, count: chunks.count))
-            let partial = try await streamText(
-                system: PromptBuilder.chunkPrompt(discussion),
-                messages: [ChatMessage(role: .user, content: chunk)],
-                configuration: configuration,
-                provider: provider,
-                // Batch text is not shown; its length still moves the bar.
-                onDelta: Self.counting({ _ in }, onProgress: onProgress)
-            )
-            partials.append(partial)
+            let system = PromptBuilder.chunkPrompt(discussion)
+            let job = SummarySectionCache.job
+            let key = SummarySectionCache.key(provider: provider, model: configuration.model, prompt: system, section: chunk)
+            if job != nil, let kept = await summarySections.text(for: key) {
+                partials.append(kept)
+            } else {
+                let partial = try await streamText(
+                    system: system,
+                    messages: [ChatMessage(role: .user, content: chunk)],
+                    configuration: configuration,
+                    provider: provider,
+                    // Batch text is not shown; its length still moves the bar.
+                    onDelta: Self.counting({ _ in }, onProgress: onProgress)
+                )
+                if let job { await summarySections.store(partial, for: key, job: job) }
+                partials.append(partial)
+            }
             await onProgress(.batchFinished(level: level, index: index, count: chunks.count))
         }
         return partials
