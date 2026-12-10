@@ -152,7 +152,7 @@ final class DownloadsUITests: DCUITestCase {
         app.buttons["downloadsDone"].tap()
 
         tapLink("slowDownload", app)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Downloading rack-photos")).firstMatch.waitForExistence(timeout: 20), "No started toast.")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Downloading rack-photos")).firstMatch.waitForExistence(timeout: 20), "No started toast.")
         Thread.sleep(forTimeInterval: 0.6) // past the slide in
         snap(app, "DL4-frame-2-started-\(tag)")
         openDownloads(app)
@@ -168,7 +168,7 @@ final class DownloadsUITests: DCUITestCase {
         XCTAssertTrue(toastButton(app, "Open").waitForExistence(timeout: 20), "No finished toast.")
         snap(app, "DL4-frame-3-finished-\(tag)")
         // Swipe down dismisses it, well before its 5 seconds are up.
-        let message = app.staticTexts["tabClosedToast"]
+        let message = app.buttons["tabClosedToast"]
         let centre = message.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         centre.press(forDuration: 0.05, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: 80)))
         XCTAssertTrue(message.waitForNonExistence(timeout: 1), "Swipe down did not dismiss the toast.")
