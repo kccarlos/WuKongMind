@@ -184,8 +184,7 @@ final class PastedBookPerformanceTests: XCTestCase {
         let panel = { AssistantPanel(app: app, onExpand: { _ in }).environment(\.colorScheme, .light) }
         _ = host(panel(), in: window)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        // The composer's own send. Putting the book into the box is not timed: its `TextField`
-        // stalls on its own (task LT3).
+        // The composer's own send; putting the book into the box is timed by `testComposerWithABook`.
         step("\(name)_send", limit: limit, until: { !app.browserAgent.isRunning }) {
             app.drafts.perform(.send(book, attachedBlock: nil))
         }

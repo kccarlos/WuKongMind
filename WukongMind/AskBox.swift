@@ -9,8 +9,7 @@ extension EnvironmentValues {
 /// and one 44 pt round button (open gold ring + `mic.fill` to dictate when
 /// empty, filled gold + `arrow.up` to send, filled cinnabar + `stop.fill` to stop).
 struct AssistantComposer: View {
-    @Binding var draft: String
-    @FocusState.Binding var focused: Bool
+    @ObservedObject var draft: ComposerDraft
     let isRunning: Bool
     let onSend: () -> Void
     let onStop: () -> Void
@@ -28,9 +27,6 @@ struct AssistantComposer: View {
     @Environment(\.composerFocusChanged) private var composerFocusChanged
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listeningPulse = false
-
-    /// Not trimmed: that copies the whole draft on every body pass.
-    private var hasText: Bool { draft.contains { !$0.isWhitespace } }
 
     private var placeholder: String {
         if isListening {
@@ -51,83 +47,57 @@ struct AssistantComposer: View {
     }
 
     private var inputField: some View {
-        TextField(text: $draft, prompt: Text(verbatim: ""), axis: .vertical) {
-            Text(verbatim: placeholder)
-        }
-        .font(.subheadline)
-        .foregroundStyle(DCTheme.ink)
-        .lineLimit(1...5)
-        .padding(.horizontal, DCTheme.space3)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, minHeight: DCTheme.controlHeight, alignment: .leading)
-        .background(alignment: .topLeading) {
-            // Footer transitions (suggestions/status appearing when a run ends)
-            // animate the parent VStack; switch the placeholder without cross-fading
-            // the running prompt over the idle one.
-            Group {
-                if draft.isEmpty {
-                    Text(verbatim: placeholder)
-                        .font(.subheadline)
-                        .foregroundStyle(DCTheme.inkFaint)
-                        .lineLimit(1)
-                        .padding(.horizontal, DCTheme.space3)
-                        .padding(.vertical, 11)
-                        .allowsHitTesting(false)
+        ComposerTextView(draft: draft, isFocused: draft.isFocused, isRunning: isRunning, label: placeholder, onSend: onSend)
+            .padding(.horizontal, DCTheme.space3)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: DCTheme.controlHeight, alignment: .leading)
+            .background(alignment: .topLeading) {
+                // Footer transitions (suggestions/status appearing when a run ends)
+                // animate the parent VStack; switch the placeholder without cross-fading
+                // the running prompt over the idle one.
+                Group {
+                    if draft.isEmpty {
+                        Text(verbatim: placeholder)
+                            .font(.subheadline)
+                            .foregroundStyle(DCTheme.inkFaint)
+                            .lineLimit(1)
+                            .padding(.horizontal, DCTheme.space3)
+                            .padding(.vertical, 11)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .transaction { $0.animation = nil }
+            }
+            .background(
+                DCTheme.surface,
+                in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
+                    .strokeBorder(isListening ? DCTheme.cinnabar : DCTheme.borderStrong, lineWidth: isListening ? DCTheme.ringWidth : 1)
+            }
+            .dcFocusRing(draft.isFocused, cornerRadius: DCTheme.radiusMd)
+            .onChange(of: draft.isFocused) {
+                composerFocusChanged(draft.isFocused)
+            }
+            .background {
+                if draft.isFocused {
+                    Button { draft.isFocused = false } label: { EmptyView() }
+                        .keyboardShortcut(.cancelAction)
+                        .opacity(0)
+                        .frame(width: 0, height: 0)
                         .accessibilityHidden(true)
                 }
             }
-            .transaction { $0.animation = nil }
-        }
-        .background(
-            DCTheme.surface,
-            in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous)
-                .strokeBorder(isListening ? DCTheme.cinnabar : DCTheme.borderStrong, lineWidth: isListening ? DCTheme.ringWidth : 1)
-        }
-        .dcFocusRing(focused, cornerRadius: DCTheme.radiusMd)
-        .focused($focused)
-        .submitLabel(.send)
-        .onChange(of: focused) {
-            composerFocusChanged(focused)
-        }
-        .onChange(of: draft) { oldValue, newValue in
-            guard focused,
-                  !isRunning,
-                  // A huge draft is not recounted on every key: Return stays a new line there.
-                  newValue.utf8.count <= 50_000,
-                  newValue.count == oldValue.count + 1,
-                  newValue.filter({ $0 == "\n" }).count == oldValue.filter({ $0 == "\n" }).count + 1
-            else { return }
-            draft = oldValue
-            if hasText {
-                onSend()
+            #if DEBUG
+            .task {
+                if AssistantDebug.has("-dc-focus-chat") {
+                    try? await Task.sleep(for: .milliseconds(900))
+                    draft.isFocused = true
+                }
             }
-        }
-        .onSubmit {
-            if !isRunning, hasText {
-                onSend()
-            }
-        }
-        .background {
-            if focused {
-                Button { focused = false } label: { EmptyView() }
-                    .keyboardShortcut(.cancelAction)
-                    .opacity(0)
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            }
-        }
-        #if DEBUG
-        .task {
-            if AssistantDebug.has("-dc-focus-chat") {
-                try? await Task.sleep(for: .milliseconds(900))
-                focused = true
-            }
-        }
-        #endif
-        .accessibilityIdentifier("agentPromptInput")
+            #endif
     }
 
     @ViewBuilder
@@ -193,7 +163,7 @@ struct AssistantComposer: View {
             .hoverEffect(.highlight)
             .accessibilityLabel(Text("End voice", comment: "Composer button label while a voice session is on; tapping ends it"))
             .accessibilityIdentifier("composerVoiceEnd")
-        } else if hasText {
+        } else if draft.hasText {
             Button {
                 onSend()
             } label: {

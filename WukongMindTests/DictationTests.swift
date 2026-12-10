@@ -327,13 +327,12 @@ final class DictationTests: XCTestCase {
 
 @MainActor
 private final class ComposerHarnessModel: ObservableObject {
-    @Published var draft = ""
     @Published var isRunning = false
 }
 
 private struct ComposerHarnessView: View {
     @ObservedObject var model: ComposerHarnessModel
-    @FocusState private var focused: Bool
+    @StateObject private var draft = ComposerDraft()
 
     var body: some View {
         VStack(alignment: .leading, spacing: DCTheme.space2) {
@@ -342,7 +341,7 @@ private struct ComposerHarnessView: View {
             } else {
                 Text(verbatim: "Summarize this page").transition(.opacity)
             }
-            AssistantComposer(draft: $model.draft, focused: $focused, isRunning: model.isRunning, onSend: {}, onStop: {})
+            AssistantComposer(draft: draft, isRunning: model.isRunning, onSend: {}, onStop: {})
         }
         .padding(14)
         .frame(width: 390)

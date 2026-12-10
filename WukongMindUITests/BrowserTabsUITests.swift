@@ -174,11 +174,8 @@ final class BrowserTabsUITests: DCUITestCase {
             )
             showAssistant(in: app)
 
-            let textField = app.textFields["agentPromptInput"].firstMatch
-            let input = textField.waitForExistence(timeout: 15)
-                ? textField
-                : app.textViews["agentPromptInput"].firstMatch
-            XCTAssertTrue(waitOrDump(input, timeout: 5, in: app), "Agent composer input missing (\(style)).")
+            let input = app.textViews["agentPromptInput"].firstMatch
+            XCTAssertTrue(waitOrDump(input, timeout: 20, in: app), "Agent composer input missing (\(style)).")
             input.tap()
             input.typeText("Summarize the main points")
 

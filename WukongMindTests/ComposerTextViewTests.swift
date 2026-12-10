@@ -1,0 +1,158 @@
+import SwiftUI
+import XCTest
+@testable import WukongMind
+
+/// The composer's box (task LT4): its height, its Return key and its focus.
+@MainActor
+final class ComposerTextViewTests: XCTestCase {
+    private var window: UIWindow!
+    private var sent = 0
+
+    override func setUp() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window = UIWindow(windowScene: scene)
+        sent = 0
+    }
+
+    override func tearDown() async throws {
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    private func settle() {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    }
+
+    private func host(_ draft: ComposerDraft, isRunning: Bool = false) throws -> UITextView {
+        let box = VStack {
+            Spacer()
+            AssistantComposer(draft: draft, isRunning: isRunning, onSend: { [weak self] in self?.sent += 1 }, onStop: {})
+                .padding(14)
+        }
+        let host = UIHostingController(rootView: box)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        settle()
+        return try XCTUnwrap(DrawerPerformanceTests.descendants(of: host.view, as: UITextView.self).first)
+    }
+
+    /// What the keyboard's Return does: the delegate is asked, and the line goes in if it agrees.
+    private func pressReturn(_ editor: UITextView) {
+        editor.insertText("\n")
+        settle()
+    }
+
+    func testTheBoxGrowsFromOneToFiveLinesAndShrinksBack() throws {
+        let draft = ComposerDraft()
+        let editor = try host(draft)
+        let one = editor.bounds.height
+        let line = try XCTUnwrap(editor.font).lineHeight
+        XCTAssertEqual(one, line, accuracy: 1)
+        editor.insertText("a\nb\nc".replacingOccurrences(of: "\n", with: "\u{2028}"))
+        settle()
+        XCTAssertEqual(editor.bounds.height, 3 * line, accuracy: 3)
+        XCTAssertEqual(editor.contentOffset.y, 0, "The first line must stay in view")
+        draft.set(Array(repeating: "line", count: 12).joined(separator: "\n"))
+        settle()
+        let five = editor.bounds.height
+        XCTAssertEqual(five, 5 * line, accuracy: 3)
+        draft.set(String(repeating: "a long book ", count: 20_000))
+        settle()
+        XCTAssertEqual(editor.bounds.height, five, accuracy: 1)
+        draft.set("")
+        settle()
+        XCTAssertEqual(editor.bounds.height, one, accuracy: 1)
+    }
+
+    func testReturnSendsWhateverTheSize() throws {
+        for text in ["hello", String(repeating: "a", count: 200_000)] {
+            let draft = ComposerDraft()
+            let editor = try host(draft)
+            draft.set(text)
+            pressReturn(editor)
+            XCTAssertEqual(editor.textStorage.length, text.utf16.count, "Return must not add a line")
+        }
+        XCTAssertEqual(sent, 2)
+    }
+
+    func testReturnWithOnlySpacesDoesNothing() throws {
+        let draft = ComposerDraft()
+        let editor = try host(draft)
+        editor.insertText("  ")
+        pressReturn(editor)
+        XCTAssertEqual(editor.text, "  ")
+        XCTAssertEqual(sent, 0)
+        XCTAssertFalse(draft.hasText)
+        XCTAssertFalse(draft.isEmpty)
+    }
+
+    func testReturnAddsALineWhileARunIsGoing() throws {
+        let editor = try host(ComposerDraft(), isRunning: true)
+        editor.insertText("next")
+        pressReturn(editor)
+        XCTAssertEqual(editor.text, "next\n")
+        XCTAssertEqual(sent, 0)
+    }
+
+    func testReturnThatCommitsMarkedTextDoesNotSend() throws {
+        let editor = try host(ComposerDraft())
+        editor.becomeFirstResponder()
+        editor.setMarkedText("pin", selectedRange: NSRange(location: 3, length: 0))
+        XCTAssertNotNil(editor.markedTextRange)
+        let allowed = editor.delegate?.textView?(editor, shouldChangeTextIn: editor.selectedRange, replacementText: "\n")
+        XCTAssertEqual(allowed, true, "The input method keeps its Return")
+        XCTAssertEqual(sent, 0)
+    }
+
+    func testAPastedNewLineNeverSends() throws {
+        let editor = try host(ComposerDraft())
+        editor.becomeFirstResponder()
+        editor.insertText("question")
+        for pasted in ["\n", "one\ntwo\n"] {
+            UIPasteboard.general.string = pasted
+            editor.paste(nil)
+            settle()
+        }
+        XCTAssertEqual(editor.text, "question\none\ntwo\n")
+        XCTAssertEqual(sent, 0)
+    }
+
+    func testFocusAskedBeforeTheViewExistsIsApplied() throws {
+        let draft = ComposerDraft()
+        draft.set("kept")
+        draft.isFocused = true
+        let editor = try host(draft)
+        XCTAssertTrue(editor.isFirstResponder)
+        XCTAssertTrue(draft.isFocused)
+        XCTAssertEqual(editor.text, "kept")
+    }
+
+    func testFocusAndFirstResponderFollowEachOther() throws {
+        let draft = ComposerDraft()
+        let editor = try host(draft)
+        XCTAssertFalse(editor.isFirstResponder)
+        draft.isFocused = true
+        settle()
+        XCTAssertTrue(editor.isFirstResponder)
+        draft.isFocused = false
+        settle()
+        XCTAssertFalse(editor.isFirstResponder)
+        editor.becomeFirstResponder()
+        settle()
+        XCTAssertTrue(draft.isFocused)
+        editor.resignFirstResponder()
+        settle()
+        XCTAssertFalse(draft.isFocused)
+        XCTAssertFalse(editor.isFirstResponder)
+    }
+
+    func testTheBoxKeepsItsNameAndKeyboard() throws {
+        let editor = try host(ComposerDraft())
+        XCTAssertEqual(editor.accessibilityIdentifier, "agentPromptInput")
+        XCTAssertEqual(editor.accessibilityLabel, "Ask the Agent…")
+        XCTAssertEqual(editor.returnKeyType, .send)
+        XCTAssertTrue(editor.adjustsFontForContentSizeCategory)
+        XCTAssertEqual(editor.font, .preferredFont(forTextStyle: .subheadline))
+    }
+}
