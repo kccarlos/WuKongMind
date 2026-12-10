@@ -29,7 +29,7 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
             let signInButton = app.buttons.matching(label(contains: "Not signed in")).firstMatch
             XCTAssertTrue(signInButton.waitForExistence(timeout: 10))
             signInButton.tap()
-            // iPhone: the account row is a submenu (Sign in, Sign-in help).
+            // iPhone: the account row is a submenu (Sign in).
             let signIn = app.buttons["Sign in"]
             if signIn.waitForExistence(timeout: 5) { signIn.tap() }
 
@@ -40,31 +40,6 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
                 return
             }
         }
-
-        // Sign-in help.
-        let menu = app.buttons["forumSwitcher"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        tapBarItem(menu)
-        // Sign-in help is a submenu of the account row. Menu items lose
-        // their identifiers on iOS 27: find the row by its host line.
-        let account = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@", "Signed in", "Not signed in", "Logged in as")
-        ).firstMatch
-        XCTAssertTrue(account.waitForExistence(timeout: 10))
-        account.tap()
-        let help = app.buttons["Sign-in help"]
-        XCTAssertTrue(help.waitForExistence(timeout: 10))
-        help.tap()
-
-        XCTAssertTrue(app.navigationBars["Site Login"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Site session"].waitForExistence(timeout: 10))
-        let openSignIn = app.buttons["Open site sign in"]
-        // List rows below the fold are not realized until scrolled into view.
-        for _ in 0..<4 where !openSignIn.exists {
-            app.swipeUp()
-        }
-        XCTAssertTrue(openSignIn.waitForExistence(timeout: 10))
-        app.buttons["Done"].tap()
     }
 
     func testExpandedWorkspacesRenderMarkdownAndKeepChatComposerVisible() throws {
@@ -513,20 +488,16 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         XCTAssertTrue(menu.buttons["Home"].exists)
         XCTAssertTrue(menu.buttons["History"].exists)
 
-        // Sign-in help and the per-site ad switch are in the account row's submenu.
+        // The per-site ad switch is in the account row's submenu.
         // Menu items lose their identifiers on iOS 27: find the account row by its host line.
         menu.buttons.matching(
             NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@", "Signed in", "Not signed in", "Logged in as")
         ).firstMatch.tap()
-        let help = app.buttons["Sign-in help"]
-        XCTAssertTrue(help.waitForExistence(timeout: 5))
         XCTAssertTrue(
-            app.descendants(matching: .any).matching(label(contains: "Block Ads on This Site")).firstMatch.exists,
+            app.descendants(matching: .any).matching(label(contains: "Block Ads on This Site")).firstMatch.waitForExistence(timeout: 5),
             "Block Ads on This Site is missing from the account submenu."
         )
-        help.tap()
-        XCTAssertTrue(app.navigationBars["Site Login"].waitForExistence(timeout: 10))
-        app.buttons["Done"].tap()
+        dismissMenu(in: app)
 
         // Long-pressing Back lists the history.
         XCTAssertTrue(waitForBarItem(backButton))
