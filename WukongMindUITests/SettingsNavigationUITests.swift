@@ -741,13 +741,19 @@ final class SettingsNavigationUITests: DCUITestCase {
         case "agent": expected = any(app, "browserAgentMaxSteps")
         case "scripts": expected = any(app, "scriptsGlobalToggle")
         case "browser": expected = any(app, "searchEnginePicker")
-        case "data": expected = any(app, "clearAllData")
+        case "data": expected = any(app, "websiteDataRow")
         case "help": expected = any(app, "replayOnboarding")
         case "voice": expected = any(app, "voiceSessionLimit")
         default: expected = nil
         }
         guard let expected else { return }
         XCTAssertTrue(reveal(expected, in: app, swipes: 4), "The \(row) page is missing its main control.")
+        // Clear browsing data replaced "Clear All Saved Data…". Form rows are lazy:
+        // look once its old neighbour, Reset, is on screen.
+        if row == "data" {
+            XCTAssertTrue(reveal(any(app, "resetSettings"), in: app, swipes: 6))
+            XCTAssertFalse(any(app, "clearAllData").exists, "The old clear-all row is still there.")
+        }
         // iPad: the bar position doesn't apply side by side; the footer says so.
         if row == "browser", !isPhone {
             XCTAssertTrue(reveal(any(app, "browserBarSplitNote"), in: app, swipes: 2), "No side-by-side note on iPad.")
