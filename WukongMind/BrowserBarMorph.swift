@@ -132,6 +132,12 @@ enum BrowserBarMorphMetrics {
         max(18, 10 + CGFloat(String(scriptCount).count) * 7)
     }
 
+    /// Width of the solved-answer chip: 16 pt padding, 3 pt gap, the seal symbol and "#post". Arithmetic, so the
+    /// address line is the same before and after the chip first lays out. `fontSize` is the caption size.
+    static func answerChipWidth(postNumber: Int, fontSize: CGFloat) -> CGFloat {
+        ceil(19 + fontSize * (1.35 + 0.68 * CGFloat(String(postNumber).count + 1)))
+    }
+
     /// Where the address text sits at progress `p`: its centre from the bar's centre (positive is trailing) and the
     /// widest it may be before it truncates. One straight line from the full bar (left-aligned after the menu button)
     /// to the pill (lock, text and seal centred together), so it never jumps or turns back.

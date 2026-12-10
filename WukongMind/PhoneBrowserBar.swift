@@ -840,8 +840,6 @@ struct PhoneMorphingBar: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Set once when the solved-answer chip lays out, so the address truncates before it.
-    @State private var answerChipWidth: CGFloat = 0
 
     private var isSplit: Bool {
         split != nil
@@ -939,15 +937,16 @@ struct PhoneMorphingBar: View {
         let extraHit = isCollapsedHalf ? max(0, BrowserBarMorphMetrics.minHitTargetHeight - barHeight) : 0
         let capsuleAlignment: Alignment = position == .bottom ? .bottom : .top
 
-        // Keep `expandedMorphItems` permanently mounted inside a single `ZStack` over one
-        // continuous glass capsule so UIKit-backed controls (`Menu`, `PhoneAddressTitleButton`)
-        // never tear down and recreate mid-spring across `p = 0.5`.
         // One label for the whole morph: it is never swapped, so a spring across `p = 0.5` carries it along too.
         let textFont = snapsGeometry ? (isCollapsedHalf ? collapsedFont : expandedFont) : fontSize
         let iconWidth: CGFloat = isAgentWorking ? 16 : 13
         let sealWidth = isAgentWorking && scriptBadge.isVisible
             ? BrowserBarMorphMetrics.sealWidth(scriptCount: scriptBadge.count)
             : 0
+        // The caption size is 1 pt under footnote at every Dynamic Type size up to the chip's XXXL cap.
+        let chipWidth = answerPost.map {
+            BrowserBarMorphMetrics.answerChipWidth(postNumber: $0, fontSize: collapsedFont - 1)
+        } ?? 0
         let address = BrowserBarMorphMetrics.addressText(
             progress: p,
             expandedWidth: expandedW,
@@ -955,11 +954,14 @@ struct PhoneMorphingBar: View {
             expandedTextWidth: domainWidth * expandedFont / collapsedFont,
             isSplit: isSplit,
             showsSplitVoice: app.showsVoiceButton,
-            answerChipWidth: answerPost == nil ? 0 : answerChipWidth,
+            answerChipWidth: chipWidth,
             leadingIconWidth: iconWidth,
             sealWidth: sealWidth
         )
 
+        // Keep `expandedMorphItems` permanently mounted inside a single `ZStack` over one
+        // continuous glass capsule so UIKit-backed controls (`Menu`, `PhoneAddressTitleButton`)
+        // never tear down and recreate mid-spring across `p = 0.5`.
         ZStack(alignment: capsuleAlignment) {
             if browser.showsForumsHome {
                 HStack(spacing: itemGap) {
@@ -976,6 +978,7 @@ struct PhoneMorphingBar: View {
                         p: snapsGeometry ? 0 : p,
                         barHeight: barHeight,
                         collapsedW: collapsedW,
+                        chipWidth: chipWidth,
                         fontSize: snapsGeometry ? expandedFont : fontSize,
                         isExpandedHalf: !isCollapsedHalf,
                         sideButtonsHitTarget: !isCollapsedHalf && (snapsGeometry || p < 0.35)
@@ -1116,6 +1119,7 @@ struct PhoneMorphingBar: View {
         p: CGFloat,
         barHeight: CGFloat,
         collapsedW: CGFloat,
+        chipWidth: CGFloat,
         fontSize: CGFloat,
         isExpandedHalf: Bool,
         sideButtonsHitTarget: Bool
@@ -1181,7 +1185,7 @@ struct PhoneMorphingBar: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .opacity(btnOpacity)
                 .scaleEffect(btnScale)
-                .onGeometryChange(for: CGFloat.self, of: \.size.width) { answerChipWidth = $0 }
+                .frame(width: chipWidth)
             }
 
             if isExpandedHalf {

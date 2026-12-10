@@ -420,6 +420,23 @@ final class BrowserBarMorphTests: XCTestCase {
         }
     }
 
+    func testAnswerChipWidthIsKnownBeforeLayoutAndHoldsItsContent() {
+        for size in [DynamicTypeSize.xSmall, .large, .xxxLarge, .accessibility5] {
+            let fontSize = BrowserBarFontMetrics.collapsedFontSize(for: size) - 1
+            let symbol = UIImage(
+                systemName: "checkmark.seal.fill",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: fontSize, weight: .semibold)
+            )!
+            for post in [2, 12, 123, 12345] {
+                let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold)
+                let natural = 16 + 3 + symbol.size.width + ("#\(post)" as NSString).size(withAttributes: [.font: font]).width
+                let width = BrowserBarMorphMetrics.answerChipWidth(postNumber: post, fontSize: fontSize)
+                XCTAssertGreaterThanOrEqual(width, natural, "\(size) #\(post): clipped")
+                XCTAssertLessThan(width - natural, 14, "\(size) #\(post): padded")
+            }
+        }
+    }
+
     func testSafeAreaAndLandscapeGeometryMatchesDesignTable() {
         // Portrait 390 pt width, 34 pt bottom safe area.
         XCTAssertEqual(BrowserBarMorphMetrics.expandedWidth(containerWidth: 390), 366)
