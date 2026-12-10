@@ -87,7 +87,8 @@ final class ForumShapesTests: XCTestCase {
         XCTAssertEqual(thread.id, "1")
         XCTAssertFalse(thread.title.isEmpty)
         XCTAssertEqual(thread.url, "https://news.ycombinator.com/item?id=1")
-        XCTAssertNotNil(thread.totalPosts)
+        XCTAssertEqual(sessions.count, 1)
+        XCTAssertEqual(thread.totalPosts, sessions.values.first.map { RawTopicFormat.postBlocks($0.source).count })
         XCTAssertEqual(thread.posts, [])
 
         // A learned reader's posts still code with their snake_case keys.

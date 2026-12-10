@@ -344,7 +344,8 @@ final class ForumToolsTests: XCTestCase {
         if case .thread(let thread)? = story.shape {
             XCTAssertEqual(thread.id, "1")
             XCTAssertEqual(thread.posts, [])
-            XCTAssertNotNil(thread.totalPosts)
+            XCTAssertEqual(sessions.count, 1)
+            XCTAssertEqual(thread.totalPosts, sessions.values.first.map { RawTopicFormat.postBlocks($0.source).count })
         } else {
             XCTFail("Expected .thread")
         }
