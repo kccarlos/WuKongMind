@@ -718,7 +718,6 @@ final class DrawerPerformanceTests: XCTestCase {
     /// comparison when Home changes (docs/wukongmind/app-store-review.md tasks 11 and 12).
     func testHomeFirstFramePerformance() {
         let actions = BrowserActions(
-            showLoginInfo: {},
             addForum: {},
             openForum: { _ in },
             showForumsHome: {}

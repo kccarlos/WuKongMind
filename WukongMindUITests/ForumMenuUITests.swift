@@ -23,6 +23,20 @@ final class ForumMenuUITests: DCUITestCase {
         XCTAssertFalse(app.buttons["forumMenuAccount"].exists, "A forum row appeared on an ordinary page.")
     }
 
+    /// A forum with a sign-in page, signed out (the offline sample): its menu
+    /// signs in and has no separate help for it.
+    func testSignedOutForumRowOffersSignInAndNoSignInHelp() {
+        let app = launch(["-dc-sample", "-dc-page-state", "topic"])
+        showBrowser(in: app)
+        openForumMenu(in: app)
+        let account = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'forumMenuAccount' OR label CONTAINS 'Not signed in'")).firstMatch
+        XCTAssertTrue(waitOrDump(account, timeout: 10, in: app), "No forum account row in the page menu.")
+        account.tap()
+        XCTAssertTrue(waitOrDump(app.buttons["Sign in"].firstMatch, timeout: 10, in: app), "No Sign in row.")
+        capture("mn1-forum-submenu")
+        XCTAssertFalse(app.buttons["Sign-in help"].exists, "Sign-in help is still in the menu.")
+    }
+
     func testAddBookmarkShowsTheToastAndASecondTapSaysAlreadySaved() throws {
         let server = FixtureSpaForumServer()
         try server.start()

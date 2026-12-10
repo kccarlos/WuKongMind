@@ -412,8 +412,14 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         let meter = StallMeter()
         meter.start()
         defer { meter.stop() }
-        // The app's start-up work settles first.
-        try await Task.sleep(for: .milliseconds(500))
+        // The app's start-up work settles first: 500 ms in a row with no gap over 10 ms, or 10 s on a busy machine.
+        let settleStart = ContinuousClock.now
+        var quietSince = settleStart
+        meter.reset()
+        while ContinuousClock.now - quietSince < .milliseconds(500), ContinuousClock.now - settleStart < .seconds(10) {
+            try await Task.sleep(for: .milliseconds(10))
+            if meter.wall > .milliseconds(10) { quietSince = .now; meter.reset() }
+        }
         meter.reset()
         let start = ContinuousClock.now
         app.runHistoryRetentionIfDue()
@@ -440,24 +446,23 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         }
         let took = ContinuousClock.now - start
         let passGap = meter.wall, passCPU = meter.cpu
-        // The control: the same steps for as long as the pass took, with no pass (a gap grows with time on a busy machine).
+        // The control: the same steps, opening History included, for as long as the pass took, with no pass (a gap
+        // grows with time on a busy machine).
         meter.reset()
         let controlStart = ContinuousClock.now
+        let controlList = app.makeHistoryListModel()
+        await controlList.start()
+        while controlList.rowCount == 0, ContinuousClock.now - controlStart < .seconds(30) { try await Task.sleep(for: .milliseconds(5)) }
         var control = 0
-        var controlRecord = Duration.zero, controlLookup = Duration.zero
         while ContinuousClock.now - controlStart < took {
-            let beforeRecord = ContinuousClock.now
             await history.recordBatch([HistoryEvent(url: "https://control.example.com/\(control)", title: "Control \(control)", at: Date())])
-            controlRecord = max(controlRecord, ContinuousClock.now - beforeRecord)
-            let beforeLookup = ContinuousClock.now
             _ = await history.suggestions(prefix: "a", limit: 5)
-            controlLookup = max(controlLookup, ContinuousClock.now - beforeLookup)
             _ = await history.count(from: .distantPast, to: cutoff)
             control += 1
             try await Task.sleep(for: .milliseconds(20))
         }
         let controlGap = meter.wall
-        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor gap \(passGap) (\(controlGap) in the same time with no pass running), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile; \(controlRecord) and \(controlLookup) with no pass running); History's first rows after \(listWait)")
+        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor gap \(passGap) (\(controlGap) in the same time with no pass running), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile); History's first rows after \(listWait)")
         XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
         XCTAssertLessThan(first, .milliseconds(5))
         XCTAssertLessThan(longestRecord, .milliseconds(500))

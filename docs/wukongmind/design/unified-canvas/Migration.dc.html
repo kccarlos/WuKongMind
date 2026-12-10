@@ -67,7 +67,7 @@ renderVals() {
       ['BottomLayer .barWithAnswerReady', 'KEEP', 'Any panel result'],
       ['DrawerHint .summarize .checkNew .setUpAI', 'KEEP', 'New words; "Choose a model"'],
       ['DrawerHint .allowAI', 'CLEANUP', 'Goes with AI data consent'],
-      ['WebContentCrashBanner, LoadingLine, LoginReadinessView', 'KEEP', 'Unchanged']
+      ['WebContentCrashBanner, LoadingLine', 'KEEP', 'Unchanged']
     ]),
     g('Assistant panel', [
       ['AssistantMode (4 modes), SummaryPanel, AskBox, AIDrawer views', 'MERGE', 'One conversation view + one suggestion row (One panel)'],
