@@ -190,6 +190,69 @@ final class AuditLogTests: XCTestCase {
         XCTAssertEqual(results.first?.savedPath, "results/T/01-read_page.txt")
     }
 
+    /// Retention holds within a session too: a task's end prunes, but never a task that is still running.
+    func testFinishingATaskPrunesRecordsAndSparesRunningOnes() async throws {
+        let (store, _) = makeStore("finish", maxTasks: 2)
+        for (index, id) in ["running", "older", "old"].enumerated() {
+            await store.append(taskID: id, .history([.user("hi")], time: Date()))
+            if id == "running" { await store.touch(taskID: id, url: "https://forum.example/") }
+            else { await store.finish(taskID: id) }
+            try FileManager.default.setAttributes(
+                [.modificationDate: date("2026-11-1\(index)T00:00:00Z")],
+                ofItemAtPath: store.directory.appendingPathComponent("\(id).jsonl").path
+            )
+        }
+        await store.append(taskID: "last", .history([.user("hi")], time: Date()))
+        await store.finish(taskID: "last")
+        let ids = await store.taskIDs()
+        XCTAssertEqual(Set(ids), ["running", "old", "last"])
+    }
+
+    /// The history a run starts from is encoded for the record off the main actor: Send must not stall the screen.
+    @MainActor
+    func testSendWithTwentyScreenshotsInHistoryKeepsTheMainActorResponsive() async throws {
+        // 1.2 MB of base64 each: a full-page screenshot (1280 x 8000 at most).
+        let image = AgentImage(data: String(repeating: "QUJDREVGR0hJSktM", count: 75_000))
+        let history: [AgentModelTurn] = (0..<20).flatMap { index -> [AgentModelTurn] in [
+            .assistant(text: "", toolCalls: [AgentModelToolCall(id: "s\(index)", name: "screenshot", arguments: [:])]),
+            .toolResults([AgentModelToolResult(toolCallID: "s\(index)", toolName: "screenshot", content: "shot", isError: false, images: [image])])
+        ] }
+        let (store, _) = makeStore("heartbeat")
+        let session = BrowserAgentSession(
+            pageDriver: FixturePageDriver(page: .init(url: "https://news.example/", title: "News")),
+            modelClient: ScriptedClient([AgentModelTurnResponse(text: "Done.")]),
+            configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"),
+                    configuration: ProviderConfiguration(model: "claude-haiku-5-5", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake"),
+                    maxSteps: 5, truncationLimit: 20_000, customInstructions: "", redactedSecrets: ["fake"]
+                )
+            },
+            taskRecords: store
+        )
+        session.restoreConversation(SavedAgentConversation(messages: [], runs: [], tokenUsage: .zero, history: history))
+
+        var worst = Duration.zero
+        let heartbeat = Task { @MainActor in
+            var last = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2))
+                worst = max(worst, last.duration(to: .now))
+                last = .now
+            }
+        }
+        await Task.yield()
+        await session.sendAndWait("next")
+        heartbeat.cancel()
+        await heartbeat.value
+        print("AG5-SEND worst main-actor gap \(worst)")
+        XCTAssertLessThan(worst, .milliseconds(50))
+        let id = try XCTUnwrap(session.currentTaskID)
+        let events = await store.events(taskID: id)
+        XCTAssertEqual(events.filter { $0.type == "history" }.count, 1)
+        XCTAssertEqual(session.runState.isRunning, false)
+    }
+
     func testRecordsSurviveReopeningTheStore() async {
         let (store, _) = makeStore("reopen")
         await store.append(taskID: "T", .history([.user("Find posts")], time: date("2026-11-13T10:00:00Z")))

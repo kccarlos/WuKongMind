@@ -143,5 +143,296 @@ final class ToolResultScrubPropertyTests: XCTestCase {
         print("SCRUB-TIMING page=\(page.count) chars before=\(String(format: "%.2f", before)) ms after=\(String(format: "%.2f", after)) ms")
         XCTAssertFalse(UntrustedWebContent.scrubToolText(page, secrets: secrets, cookies: cookies).contains("tok3nValue"))
     }
+
+    // MARK: - Speed with byte-identical output (AG5)
+
+    /// Strings that make order, overlap and Unicode equivalence matter; cookies drawn from the same alphabet.
+    private let pieces = [
+        "abcdefgh", "bcdefghij", "cdefgh", "abcdefghabcd", "[cookie]", "cookie]ab", "ookie]abcd", "sid", "x.sid", "sid2", "a$1b",
+        "(group)", "=", "; ", "&", " ", "\n", "\"", "\\", "\\/", "/", ",", "<", "{", "}", "[", "]", ":", "Cookie: ", "set-cookie : ",
+        "KKKKKKKK", "\u{212A}KKKKKKK", ";;;;;;;;", "\u{37E};;;;;;;", "\u{1FEF}````````", "e\u{301}clair-secret", "\u{E9}clair-secret",
+        "\u{301}", "\u{200D}", "\r\n", "中文内容", "🎉", "value", "name", "VALUE1234", "tok/en+va=lue==", "abcd1234efgh", ""
+    ]
+
+    private func randomText(_ rng: inout SeededRandom, upTo count: Int) -> String {
+        (0..<Int.random(in: 0...count, using: &rng)).map { _ in pieces.randomElement(using: &rng)! }.joined()
+    }
+
+    /// Cookie names as sites write them (no delimiter): a name holding one matches differently by the order names run
+    /// in, which a Set already picks at random.
+    private let cookieNames = ["sid", "x.sid", "sid2", "a$1b", "(group)", "name", "value", "KKKKKKKK", "e\u{301}clair-secret", "中文内容", ""]
+
+    private func randomCookies(_ rng: inout SeededRandom) -> [KnownCookie] {
+        var cookies = (0..<Int.random(in: 0...6, using: &rng)).map { _ in
+            KnownCookie(name: cookieNames.randomElement(using: &rng)!, value: randomText(&rng, upTo: 3))
+        }
+        // No two values of one length: their order is already random today (a Set), so nothing to compare.
+        var lengths = Set<Int>()
+        cookies = cookies.filter { lengths.insert($0.value.count).inserted }
+        return cookies
+    }
+
+    private func randomJSON(_ rng: inout SeededRandom, depth: Int) -> JSONValue {
+        switch Int.random(in: 0...(depth > 2 ? 1 : 4), using: &rng) {
+        case 0: return .string(randomText(&rng, upTo: 8))
+        case 1: return .int(Int64.random(in: -5...5, using: &rng))
+        case 2: return .array((0..<Int.random(in: 0...3, using: &rng)).map { _ in randomJSON(&rng, depth: depth + 1) })
+        case 3:
+            let data = (try? JSONEncoder().encode(randomJSON(&rng, depth: depth + 1))) ?? Data()
+            return .string(String(decoding: data, as: UTF8.self))
+        default:
+            var object: [String: JSONValue] = [:]
+            for _ in 0..<Int.random(in: 0...4, using: &rng) {
+                let key = ["name", "value", "Cookie", "set-cookie", "body", "k"].randomElement(using: &rng)!
+                object[key] = randomJSON(&rng, depth: depth + 1)
+            }
+            return .object(object)
+        }
+    }
+
+    /// JSON-in-a-string is re-encoded in a key order Swift picks at random, today too: compare with keys sorted.
+    private func canonical(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{") || trimmed.hasPrefix("["),
+              let value = try? JSONDecoder().decode(JSONValue.self, from: Data(trimmed.utf8)) else { return text }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return String(decoding: (try? encoder.encode(canonical(value))) ?? Data(), as: UTF8.self)
+    }
+
+    private func canonical(_ value: JSONValue) -> JSONValue {
+        switch value {
+        case .string(let text): return .string(canonical(text))
+        case .array(let items): return .array(items.map { canonical($0) })
+        case .object(let object): return .object(object.mapValues { canonical($0) })
+        default: return value
+        }
+    }
+
+    private func assertSameBytes(_ new: String, _ old: String, _ context: @autoclosure () -> String, line: UInt = #line) -> Bool {
+        let same = Data(new.utf8) == Data(old.utf8)
+        if !same { XCTFail("differs for \(context().debugDescription): \(new.debugDescription) vs \(old.debugDescription)", line: line) }
+        return same
+    }
+
+    func testScrubbersMatchTheReferenceByteForByte() {
+        var rng = SeededRandom(state: 5)
+        for _ in 0..<6_000 {
+            let cookies = randomCookies(&rng)
+            let new = CookieScrubber(cookies: Set(cookies)), old = ReferenceScrubber(cookies: Set(cookies))
+            // Real cookies are planted so replacements happen, not only misses.
+            var text = randomText(&rng, upTo: 12)
+            for cookie in cookies where Bool.random(using: &rng) {
+                text += [cookie.value, "\(cookie.name)=\(cookie.value)", cookie.name + "=x"].randomElement(using: &rng)! + randomText(&rng, upTo: 2)
+            }
+            // Likewise for two overlapping names: compare the passes that use names only when no name contains another.
+            let names = cookies.map(\.name).filter { !$0.isEmpty }
+            let ambiguous = names.contains { a in names.contains { $0 != a && $0.contains(a) } }
+            if !ambiguous {
+                guard assertSameBytes(canonical(new.scrubString(text)), canonical(old.scrubString(text)), text) else { return }
+                let json = randomJSON(&rng, depth: 0)
+                guard assertSameBytes(canonical("[" + encoded(new.scrub(json)) + "]"), canonical("[" + encoded(old.scrub(json)) + "]"), encoded(json)) else { return }
+            }
+            guard assertSameBytes(new.scrubSerialized(text), old.scrubSerialized(text), text),
+                  assertSameBytes(UntrustedWebContent.redactCookieValues(in: text, cookies: cookies),
+                                  referenceRedactCookieValues(in: text, cookies: cookies), text) else { return }
+        }
+    }
+
+    private func encoded(_ value: JSONValue) -> String {
+        String(decoding: (try? JSONEncoder().encode(value)) ?? Data(), as: UTF8.self)
+    }
+
+    private let thirtyCookies = (0..<30).map {
+        KnownCookie(name: "cookie_name_\($0)", value: String(format: "%02d-Zm9vYmFy/YmF6+cXV4cXV1eA==%02d", $0, $0) + String(repeating: "v", count: $0))
+    }
+
+    /// An agent request: 60 tool schemas and a history of text and two screenshots, 600 KB in all.
+    private func requestBody() -> String {
+        let schemas = (0..<60).map { index -> [String: Any] in
+            ["name": "tool_\(index)", "description": "Does thing \(index) on the page. " + String(repeating: "More words about it. ", count: 8),
+             "input_schema": ["type": "object", "properties": ["path": ["type": "string", "description": "Where to look"],
+                                                              "limit": ["type": "integer", "description": "How many"]], "required": ["path"]]]
+        }
+        var messages: [[String: Any]] = [["role": "user", "content": "Cookie: \(thirtyCookies[0].name)=\(thirtyCookies[0].value)"],
+                                         ["role": "user", "content": "token \(thirtyCookies[7].value) in a page"]]
+        let image = String(repeating: "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0", count: 3_000)
+        messages += (0..<2).map { _ in ["role": "user", "content": [["type": "image", "data": image]]] }
+        let paragraph = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Read https://news.example/a/b?id=7 for more. \n"
+        var body = ""
+        while body.utf8.count < 600_000 {
+            messages.append(["role": "user", "content": "<untrusted_web_content tool=\"read_page\">\n" + String(repeating: paragraph, count: 20)])
+            let data = try! JSONSerialization.data(withJSONObject: ["model": "m", "system": "You are an agent.", "tools": schemas, "messages": messages])
+            body = String(decoding: data, as: UTF8.self)
+        }
+        return body
+    }
+
+    private struct FixedCookies: TaskCookieSource {
+        let list: [KnownCookie]
+        func cookies(forHosts hosts: Set<String>) async -> [KnownCookie]? { list }
+    }
+
+    private func milliseconds(_ body: () async -> Void) async -> Double {
+        let start = ContinuousClock.now
+        await body()
+        let spent = start.duration(to: .now).components
+        return Double(spent.seconds) * 1000 + Double(spent.attoseconds) / 1e15
+    }
+
+    /// The step waits for this: both bodies of one turn written to the task record.
+    func testRecordingA600KBRequestWithThirtyCookiesIsFastAndScrubbed() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("scrub-speed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = TaskRecordStore(directory: directory, cookieSource: FixedCookies(list: thirtyCookies))
+        await store.touch(taskID: "T", url: "https://news.example/")
+        let body = requestBody()
+        let recorder = TaskWireRecorder(taskID: "T", store: store, secrets: [apiKey])
+        let exchange = AgentWireExchange(url: "https://api.example/v1", method: "POST", requestBody: body, status: 200, responseBody: "{}")
+        var best = Double.infinity
+        for _ in 0..<5 { best = min(best, await milliseconds { await recorder.record(exchange) }) }
+        print("AG5-SCRUB record body=\(body.utf8.count) bytes cookies=30 best=\(Int(best)) ms")
+        XCTAssertLessThan(best, 100)
+
+        let lines = try String(contentsOf: directory.appendingPathComponent("T.jsonl"), encoding: .utf8)
+        for cookie in thirtyCookies { XCTAssertFalse(lines.contains(cookie.value), cookie.name) }
+        let events = await store.events(taskID: "T")
+        let written = try XCTUnwrap(events.first { $0.type == "raw_request" }?.fields["body"]?.stringValue)
+        let old = ReferenceScrubber(cookies: Set(thirtyCookies))
+        let line = encoded(.object(["body": old.scrub(.string(body))]))
+        let expected = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(old.scrubSerialized(line).utf8)).objectValue?["body"]?.stringValue)
+        XCTAssertEqual(canonical(written), canonical(expected))
+        XCTAssertEqual(written.utf8.count, expected.utf8.count)
+    }
+
+    /// read_page of a long article: the tool-output scrub with the same cookies.
+    func testToolScrubOf600KBWithThirtyCookiesIsFast() async {
+        let page = String(repeating: "Lorem ipsum dolor sit amet, consectetur adipiscing elit, 中文内容 value. ", count: 8_000)
+            + thirtyCookies[3].value
+        XCTAssertGreaterThan(page.utf8.count, 600_000)
+        var best = Double.infinity, out = ""
+        for _ in 0..<5 { best = min(best, await milliseconds { out = UntrustedWebContent.scrubToolText(page, secrets: [], cookies: thirtyCookies) }) }
+        print("AG5-SCRUB tool text=\(page.utf8.count) bytes cookies=30 best=\(Int(best)) ms")
+        XCTAssertLessThan(best, 100)
+        XCTAssertFalse(out.contains(thirtyCookies[3].value))
+    }
     #endif
 }
+
+#if canImport(WukongMind)
+// The scrubbers as they were before AG5, copied verbatim: the output the faster ones must reproduce.
+private struct ReferenceScrubber {
+    var cookies: Set<KnownCookie>
+
+    private var names: Set<String> { Set(cookies.map(\.name)) }
+    private var longValues: [String] {
+        cookies.map(\.value).filter { $0.count >= CookieScrubber.longValueLength }.sorted { $0.count > $1.count }
+    }
+
+    func scrub(_ value: JSONValue) -> JSONValue {
+        switch value {
+        case .string(let text):
+            return .string(scrubString(text))
+        case .array(let items):
+            return .array(items.map(scrub))
+        case .object(let object):
+            var result: [String: JSONValue] = [:]
+            let isCookieRecord: Bool = {
+                if case .string(let name)? = object["name"], names.contains(name) { return true }
+                return false
+            }()
+            for (key, item) in object {
+                let lowered = key.lowercased()
+                if lowered == "cookie" || lowered == "set-cookie" { continue }
+                if isCookieRecord, key == "value" {
+                    result[key] = .string(CookieScrubber.marker)
+                } else {
+                    result[key] = scrub(item)
+                }
+            }
+            return .object(result)
+        default:
+            return value
+        }
+    }
+
+    func scrubString(_ text: String) -> String {
+        var current = text
+        // A string that is itself JSON (a `cookies_get` result) is scrubbed as a tree.
+        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("["),
+           let data = trimmed.data(using: .utf8),
+           let parsed = try? JSONDecoder().decode(JSONValue.self, from: data) {
+            let scrubbed = scrub(parsed)
+            if let out = try? JSONEncoder().encode(scrubbed), let string = String(data: out, encoding: .utf8) {
+                current = string
+            }
+        }
+        current = Self.replace(#"(?im)^(\s*)(set-cookie|cookie)\s*:.*$"#, in: current, with: "$1$2: \(CookieScrubber.marker)")
+        for name in names where !name.isEmpty {
+            let escaped = NSRegularExpression.escapedPattern(for: name)
+            current = Self.replace(
+                #"(?<![\w-])"# + escaped + #"=[^;&\s"'<>,\\]+"#, in: current,
+                with: NSRegularExpression.escapedTemplate(for: name) + "=" + CookieScrubber.marker
+            )
+        }
+        for value in longValues {
+            current = current.replacingOccurrences(of: value, with: CookieScrubber.marker)
+        }
+        return current
+    }
+
+    /// Replaces long values in the serialized line, in their JSON-escaped form too (raw bodies).
+    func scrubSerialized(_ line: String) -> String {
+        var current = line
+        for value in longValues {
+            if let escaped = Self.jsonEscaped(value), escaped != value {
+                current = current.replacingOccurrences(of: escaped, with: CookieScrubber.marker)
+            }
+            current = current.replacingOccurrences(of: value, with: CookieScrubber.marker)
+        }
+        return current
+    }
+
+    private static func jsonEscaped(_ value: String) -> String? {
+        guard let data = try? JSONEncoder().encode(value), let text = String(data: data, encoding: .utf8) else { return nil }
+        return String(text.dropFirst().dropLast())
+    }
+
+    private static func replace(_ pattern: String, in text: String, with template: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        return regex.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template
+        )
+    }
+}
+
+private func referenceRedactCookieValues(in text: String, cookies: [KnownCookie]) -> String {
+    guard !text.isEmpty, !cookies.isEmpty else { return text }
+    var scrubbed = text
+    let sortedByValueLength = cookies
+        .filter { !$0.value.isEmpty }
+        .sorted { $0.value.count > $1.value.count }
+    for cookie in sortedByValueLength where !cookie.name.isEmpty {
+        let pair = "\(cookie.name)=\(cookie.value)"
+        if scrubbed.contains(pair) {
+            scrubbed = scrubbed.replacingOccurrences(of: pair, with: "\(cookie.name)=\(CookieScrubber.marker)")
+        }
+    }
+    var seenLong = Set<String>()
+    for cookie in sortedByValueLength where cookie.value.count >= CookieScrubber.longValueLength {
+        guard seenLong.insert(cookie.value).inserted else { continue }
+        if let data = try? JSONEncoder().encode(cookie.value),
+           let encoded = String(data: data, encoding: .utf8) {
+            let escaped = String(encoded.dropFirst().dropLast())
+            if escaped != cookie.value, scrubbed.contains(escaped) {
+                scrubbed = scrubbed.replacingOccurrences(of: escaped, with: CookieScrubber.marker)
+            }
+        }
+        if scrubbed.contains(cookie.value) {
+            scrubbed = scrubbed.replacingOccurrences(of: cookie.value, with: CookieScrubber.marker)
+        }
+    }
+    return scrubbed
+}
+#endif
