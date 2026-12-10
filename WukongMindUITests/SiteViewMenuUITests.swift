@@ -5,20 +5,12 @@ final class SiteViewMenuUITests: DCUITestCase {
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var requestTitle: String { isPad ? "Request Mobile Site" : "Request Desktop Site" }
 
-    private func openSiteMenu(in app: XCUIApplication) {
-        _ = width(in: app) // the page is loaded: its host is known
+    private func openSiteMenu(in app: XCUIApplication, host: String = "127.0.0.1") {
+        if host == "127.0.0.1" { _ = width(in: app) } // the page is loaded: its host is known
         openForumMenu(in: app)
-        let site = app.buttons["127.0.0.1"].firstMatch
+        let site = app.buttons[host].firstMatch
         XCTAssertTrue(waitOrDump(site, timeout: 10, in: app), "No site row in the page menu.")
         site.tap()
-    }
-
-    /// Opens the forum's own menu (the account row), which holds the same rows.
-    private func openForumAccountMenu(in app: XCUIApplication) {
-        openForumMenu(in: app)
-        let account = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'forumMenuAccount' OR label CONTAINS[c] 'sign'")).firstMatch
-        XCTAssertTrue(waitOrDump(account, timeout: 10, in: app), "No forum account row in the page menu.")
-        account.tap()
     }
 
     /// A menu row by identifier, else by its label (menu rows may not carry identifiers).
@@ -67,9 +59,9 @@ final class SiteViewMenuUITests: DCUITestCase {
 
     func testRowsOnAForumPage() throws {
         let app = try launchOnForum()
-        openForumAccountMenu(in: app)
-        XCTAssertTrue(waitOrDump(row("menuToggleDesktopSite", requestTitle, in: app), timeout: 10, in: app), "No \(requestTitle) row in the forum menu.")
-        XCTAssertTrue(row("menuTextSize", "Text Size", in: app).exists, "No Text Size row in the forum menu.")
+        openSiteMenu(in: app, host: DCUITestCase.forumHost)
+        XCTAssertTrue(waitOrDump(row("menuToggleDesktopSite", requestTitle, in: app), timeout: 10, in: app), "No \(requestTitle) row in the forum's site menu.")
+        XCTAssertTrue(row("menuTextSize", "Text Size", in: app).exists, "No Text Size row in the forum's site menu.")
         capture("ds3-frame6-forum-menu")
     }
 

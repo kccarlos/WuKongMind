@@ -12,7 +12,7 @@ import SwiftUI
 // - `isCurrent(_:)`                forum of the current page (or the current forum)
 
 extension AppModel {
-    /// Home button: the current forum's /latest; with no forum, the Forums home.
+    /// The page menu's "<forum> home": the current forum's /latest; with no forum, the Forums home.
     func goHome() {
         if !loadHome() {
             browser.showForumsHome()

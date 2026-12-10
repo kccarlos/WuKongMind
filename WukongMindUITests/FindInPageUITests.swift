@@ -26,7 +26,8 @@ final class FindInPageUITests: DCUITestCase {
     }
 
     func testFindOnPageIsHiddenOnHome() throws {
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons"])
+        // On Home even when an earlier run left a page to restore.
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-forums-home"])
         openForumMenu(in: app)
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10), "The page menu did not open.")
         XCTAssertFalse(app.buttons["forumMenuFind"].exists, "Home has no page to search.")
