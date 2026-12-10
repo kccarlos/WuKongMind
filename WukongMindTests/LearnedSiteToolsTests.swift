@@ -252,7 +252,8 @@ final class LearnedSiteToolsTests: XCTestCase {
         XCTAssertTrue(shortRead.output.contains("anonymous | 2026-11-15 10:05:00 UTC | #2\nCheck the BIOS curve first."))
         XCTAssertTrue(shortRead.modelContent.contains("<untrusted_web_content tool=\"read_topic\">"))
         guard case .thread(let threadShape)? = shortRead.shape else { return XCTFail("expected ThreadShape") }
-        XCTAssertTrue(threadShape.posts.count == 3 && threadShape.posts[1].author.isEmpty)
+        XCTAssertEqual(threadShape.posts, [])
+        XCTAssertEqual(threadShape.totalPosts, 3)
 
         let queried = try await registry.dispatch(toolName: "read_topic", arguments: ["url": .string(threadURL), "query": .string("thermal paste"), "topic_id": .string("ignored")], step: 2)
         XCTAssertTrue(!queried.isError && queried.output.contains("Showing: 1 matching post for \"thermal paste\" (of 3 posts), best matches first"))
