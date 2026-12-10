@@ -100,11 +100,13 @@ actor HistoryStore: HistorySuggesting {
     private let archive: HistoryArchive?
     private var db: OpaquePointer?
     private var unavailable = false
+    private let checkpointer: HistoryCheckpointer
     private static let log = Logger(subsystem: AppIdentity.identifierPrefix, category: "history")
 
     init(url: URL, archive: HistoryArchive? = nil) {
         self.url = url
         self.archive = archive
+        checkpointer = HistoryCheckpointer(path: url.path)
     }
 
     deinit {
@@ -288,6 +290,8 @@ actor HistoryStore: HistorySuggesting {
         guard let db = connection() else { return }
         do {
             try exec(db, "VACUUM")
+            // A checkpoint running beside this one would turn the truncate away and leave the deleted text.
+            checkpointer.wait()
             try exec(db, "PRAGMA wal_checkpoint(TRUNCATE)")
         } catch {
             handle(error)
@@ -884,6 +888,11 @@ actor HistoryStore: HistorySuggesting {
                     throw error
                 }
             }
+            // In place of the automatic checkpoint, which runs inside a COMMIT.
+            sqlite3_wal_hook(db, { context, _, _, pages in
+                if pages >= 1000, let context { Unmanaged<HistoryCheckpointer>.fromOpaque(context).takeUnretainedValue().start() }
+                return SQLITE_OK
+            }, Unmanaged.passUnretained(checkpointer).toOpaque())
             if current == 0 { try restoreArchivedRows(db) }
             return db
         } catch {
@@ -905,6 +914,7 @@ actor HistoryStore: HistorySuggesting {
         guard let failure = error as? Failure, failure.recoverable else { return }
         sqlite3_close_v2(db)
         db = nil
+        checkpointer.wait()
         moveAside()
     }
 
@@ -973,4 +983,36 @@ actor HistoryStore: HistorySuggesting {
             guard sqlite3_reset(handle) == SQLITE_OK else { throw Failure(db: db) }
         }
     }
+}
+
+/// Copies the write-ahead log into the database beside the store, never inside one of its transactions: the
+/// checkpoint's disk syncs can take seconds on a busy disk, and everything queued on the store would wait for them.
+/// A passive checkpoint on its own connection blocks neither readers nor the writer.
+private final class HistoryCheckpointer: Sendable {
+    private let path: String
+    private let queue = DispatchQueue(label: AppIdentity.identifierPrefix + ".history-checkpoint", qos: .utility)
+    private let running = OSAllocatedUnfairLock(initialState: false)
+
+    init(path: String) { self.path = path }
+
+    /// Does nothing while one is already under way.
+    func start() {
+        let idle = running.withLock { running in
+            defer { running = true }
+            return !running
+        }
+        guard idle else { return }
+        queue.async { [path, running] in
+            var db: OpaquePointer?
+            if sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK {
+                // The pragma, not the C call: that one does nothing on a connection that has read nothing yet.
+                sqlite3_exec(db, "PRAGMA wal_checkpoint(PASSIVE)", nil, nil, nil)
+            }
+            sqlite3_close_v2(db)
+            running.withLock { $0 = false }
+        }
+    }
+
+    /// Returns when no checkpoint is under way.
+    func wait() { queue.sync {} }
 }
