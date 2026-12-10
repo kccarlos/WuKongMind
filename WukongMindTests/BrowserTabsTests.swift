@@ -3,6 +3,7 @@ import Foundation
 import Network
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 import XCTest
 @testable import WukongMind
@@ -1551,6 +1552,177 @@ final class BrowserTabsTests: XCTestCase {
             TabCardAccessibilityInspector.invokeCustomAction(named: "Close", forCardID: t2.id, in: hostedRoot)
         )
         XCTAssertEqual(app.tabs.tabs.map(\.id), [t1.id, t3.id])
+    }
+
+    // MARK: - Swipe to close
+
+    func testSwipedAwayCardNeverReturnsAndUndoBringsItBackInPlace() async throws {
+        try await assertSwipeClose(direction: 1, otherTabs: 2)
+    }
+
+    func testSwipingTheLastTabAwayNeverShowsItsCardAgain() async throws {
+        try await assertSwipeClose(direction: -1, otherTabs: 0)
+    }
+
+    func testSwipedAwayCardInRightToLeftAndReduceMotionNeverReturns() async throws {
+        try await assertSwipeClose(direction: 1, otherTabs: 2, layoutDirection: .rightToLeft)
+        try await assertSwipeClose(direction: -1, otherTabs: 2, reduceMotion: true)
+    }
+
+    /// Mounts the real overview, swipes the one card with a red snapshot through its own pan handler, and
+    /// measures the red on screen frame by frame: it follows the finger, then only ever goes away.
+    private func assertSwipeClose(
+        direction: CGFloat,
+        otherTabs: Int,
+        layoutDirection: LayoutDirection = .leftToRight,
+        reduceMotion: Bool = false,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        let tag = "swipe-\(otherTabs)-\(direction > 0 ? "right" : "left")"
+            + (layoutDirection == .rightToLeft ? "-rtl" : "") + (reduceMotion ? "-reducemotion" : "")
+        let first = app.tabs.currentTab
+        let card = try openBackgroundTab()
+        for _ in 1..<max(1, otherTabs) { _ = app.tabs.openTab(inFront: false) }
+        // Leave only the red card, or the red card between Home tabs.
+        if otherTabs == 0 {
+            XCTAssertTrue(app.tabs.closeTab(id: first.id))
+            // Now current, so it loads; a finished load must not replace the red snapshot mid-test.
+            try await waitUntil(description: "tab loaded") { !card.browser.isLoading && card.browser.pageTitle == "Tall Tab 1" }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        card.snapshot = makeSolidImage(color: .red)
+
+        let host = UIHostingController(
+            rootView: TabOverviewView(app: app, tabs: app.tabs, containerWidth: 390, safeAreaBottom: 34)
+                .environment(\.layoutDirection, layoutDirection)
+                .environment(\._accessibilityReduceMotion, reduceMotion)
+        )
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = UIWindow(windowScene: try XCTUnwrap(scene))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await Task.sleep(for: .milliseconds(500))
+
+        func redOnScreen(_ label: String? = nil) -> (amount: Double, centerX: Double) {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+            }
+            if let label {
+                let attachment = XCTAttachment(image: image)
+                attachment.name = "\(tag)-\(label)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            let width = Int(window.bounds.width), height = Int(window.bounds.height)
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            let context = CGContext(
+                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+            context?.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: width, height: height))
+            var amount = 0.0, weightedX = 0.0
+            for index in stride(from: 0, to: pixels.count, by: 4) {
+                // More red than green than paper, ink or gold have (even faded to the swipe's 0.25 floor), so
+                // only the snapshot counts.
+                let red = Double(max(0, Int(pixels[index]) - Int(pixels[index + 1]) - 50)) / 205
+                amount += red
+                weightedX += red * Double((index / 4) % width)
+            }
+            return (amount, amount > 0 ? weightedX / amount : 0)
+        }
+
+        let resting = redOnScreen("0-resting")
+        XCTAssertGreaterThan(resting.amount, 5_000, "The red card is not on screen.", file: file, line: line)
+
+        let touch = try XCTUnwrap(Self.cardTouchView(card.id, in: host.view), file: file, line: line)
+        let pan = try XCTUnwrap(touch.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer }.first)
+        let handler = try XCTUnwrap(pan.delegate as? NSObject)
+        let finger = FakePan(view: touch)
+        func send(_ state: UIGestureRecognizer.State, dx: CGFloat) {
+            finger.fakeState = state
+            finger.dx = dx
+            handler.perform(NSSelectorFromString("handlePan:"), with: finger)
+        }
+
+        send(.changed, dx: direction * 120)
+        try await Task.sleep(for: .milliseconds(100))
+        let dragged = redOnScreen("1-dragged")
+        // A card pushed past the screen edge loses red on that side, which moves the center only that way.
+        XCTAssertGreaterThan(
+            (dragged.centerX - resting.centerX) * Double(direction), 10,
+            "The card does not follow the finger.", file: file, line: line
+        )
+        send(.ended, dx: direction * 120)
+        // A second swipe while the card is leaving, the other way: neither brings it back nor closes twice.
+        try await Task.sleep(for: .milliseconds(30))
+        send(.changed, dx: -direction * 20)
+        send(.ended, dx: -direction * 120)
+
+        var amounts = [dragged.amount]
+        let clock = ContinuousClock()
+        let deadline = clock.now + .milliseconds(1_200)
+        var frame = 2
+        while clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(8))
+            amounts.append(redOnScreen(frame < 40 ? String(format: "%02d", frame) : nil).amount)
+            frame += 1
+        }
+        let rise = zip(amounts, amounts.dropFirst()).map { $1 - $0 }.max() ?? 0
+        XCTAssertLessThan(
+            rise, resting.amount * 0.02,
+            "The swiped card came back: \(amounts.map { Int($0) })", file: file, line: line
+        )
+        XCTAssertEqual(amounts.last ?? .infinity, 0, accuracy: 50, "The card is still there.", file: file, line: line)
+        XCTAssertNil(app.tabs.tab(id: card.id), file: file, line: line)
+
+        XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [card.id], file: file, line: line)
+        let restored = try XCTUnwrap(app.undoCloseTab(), file: file, line: line)
+        try await Task.sleep(for: .milliseconds(800))
+        // A tab restored as current reloads and takes a new snapshot; paint it red again to find the card.
+        restored.snapshot = makeSolidImage(color: .red)
+        try await Task.sleep(for: .milliseconds(200))
+        let undone = redOnScreen("undone")
+        XCTAssertEqual(undone.amount, resting.amount, accuracy: resting.amount * 0.02, "Undo: not at full opacity.", file: file, line: line)
+        XCTAssertEqual(undone.centerX, resting.centerX, accuracy: 1, "Undo: not back in place.", file: file, line: line)
+
+        for tab in app.tabs.tabs { _ = app.tabs.closeTab(id: tab.id) }
+        app.clearRecentlyClosed()
+    }
+
+    private static func cardTouchView(_ id: String, in view: UIView) -> UIView? {
+        if view.accessibilityIdentifier == "tabOverviewCard-\(id)", view.gestureRecognizers?.isEmpty == false {
+            return view
+        }
+        return view.subviews.lazy.compactMap { cardTouchView(id, in: $0) }.first
+    }
+
+    /// A pan the test can move: `TabCardTouchLayer` reads only its view, state, translation and velocity.
+    private final class FakePan: UIPanGestureRecognizer {
+        private let target: UIView
+        var fakeState = UIGestureRecognizer.State.possible
+        var dx: CGFloat = 0
+
+        init(view: UIView) {
+            target = view
+            super.init(target: nil, action: nil)
+        }
+
+        override var view: UIView? { target }
+        override var state: UIGestureRecognizer.State {
+            get { fakeState }
+            set { fakeState = newValue }
+        }
+
+        override func translation(in view: UIView?) -> CGPoint { CGPoint(x: dx, y: 0) }
+        override func velocity(in view: UIView?) -> CGPoint { .zero }
     }
 
     // MARK: - Recently closed list (RC1)
