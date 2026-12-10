@@ -1954,9 +1954,12 @@ extension BrowserTabsTests {
         // The page can't lift the block by changing its address without a new document.
         _ = try await webView.evaluateJavaScript("location.hash = 'again'; history.pushState({}, '', '/elsewhere'); 1")
         try await ask(webView, "confirm('4')")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(shownDialog, "the page lifted the block by itself")
+        // Left up it would hang the next line; taking it down answers Cancel.
+        shownDialog?.dismiss(animated: false)
         result = try await answer(webView)
         XCTAssertEqual(result, "false")
-        XCTAssertNil(shownDialog)
 
         // Another page, here one the page itself goes to, may ask again.
         _ = try await webView.evaluateJavaScript("location.assign('/tab-b'); 1")
