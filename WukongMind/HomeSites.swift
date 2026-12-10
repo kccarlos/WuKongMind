@@ -89,17 +89,15 @@ enum HomeSites {
     /// without one the most recently visited address does. Counts add up and the
     /// newest visit dates the tile. A forum visit alone is no tile.
     private static func merged(_ forums: [Forum], _ visits: [SiteVisit]) -> (HomeSite, Int)? {
-        let entry = forums.count < 2 ? forums.first : forums.max {
+        let entry = forums.max {
             ($0.hasReader ? 1 : 0, $0.isPinned ? 1 : 0, $0.lastVisitedAt ?? .distantPast)
                 < ($1.hasReader ? 1 : 0, $1.isPinned ? 1 : 0, $1.lastVisitedAt ?? .distantPast)
         }
         let web = entry == nil ? visits.filter { !$0.isForum } : visits
-        guard let latest = web.max(by: { $0.lastVisitedAt < $1.lastVisitedAt }) else {
-            // A directory entry nobody has visited.
-            return entry.map { forumTile($0, forums, count: 0, visited: nil) }
-        }
+        let latest = web.max { $0.lastVisitedAt < $1.lastVisitedAt }
         var count = web.reduce(0) { $0 + $1.visitCount }
         guard let entry else {
+            guard let latest else { return nil }
             let pins = web.filter(\.isPinned).map(\.pinOrder)
             let tile = HomeSite(
                 siteURL: latest.siteURL, name: latest.name, iconURL: nil, forum: nil,
@@ -109,20 +107,15 @@ enum HomeSites {
         }
         // A forum visited before counts were kept has been visited once at least.
         count += forums.filter { forum in forum.lastVisitedAt != nil && !web.contains { $0.siteURL == forum.siteURL } }.count
-        return forumTile(entry, forums, count: count, visited: latest.lastVisitedAt)
-    }
-
-    private static func forumTile(_ entry: Forum, _ forums: [Forum], count: Int, visited: Date?) -> (HomeSite, Int) {
         let pins = forums.filter(\.isPinned).map(\.pinOrder)
-        let dates = forums.compactMap(\.lastVisitedAt)
         let tile = HomeSite(
             siteURL: entry.siteURL,
             name: entry.displayName,
             iconURL: entry.iconURL,
             forum: entry,
             isPinned: !pins.isEmpty,
-            visitCount: max(count, dates.isEmpty ? 0 : 1),
-            lastVisitedAt: (dates + [visited].compactMap { $0 }).max()
+            visitCount: count,
+            lastVisitedAt: (forums.compactMap(\.lastVisitedAt) + [latest?.lastVisitedAt].compactMap { $0 }).max()
         )
         return (tile, pins.min() ?? 0)
     }

@@ -291,6 +291,9 @@ final class HomeTests: XCTestCase {
         let merged = tiles([], forums: [web, forum("example.com", visited: 5)])
         XCTAssertEqual(merged.map(\.siteURL), ["https://example.com"], "the entry with a reader")
         XCTAssertEqual(merged.first?.isPinned, true)
+        let old = tiles([], forums: [forum("example.com", visited: 5), forum("www.example.com", visited: 7)])
+        XCTAssertEqual(old.map(\.visitCount), [2], "visits from before counts were kept add up too")
+        XCTAssertEqual(old.first?.lastVisitedAt, Date(timeIntervalSince1970: 7))
         var slash = forum("example.com")
         slash.siteURL = "https://Example.com/"
         XCTAssertEqual(tiles([record("https://example.com")], forums: [slash]).count, 1, "case and a trailing slash")
