@@ -73,19 +73,23 @@ struct AgentModelToolResult: Codable, Equatable, Sendable {
     var content: String
     var isError: Bool
     var images: [AgentImage]
+    /// The workspace file the app saved the full output to, for `AgentHistoryPruner`'s marker.
+    var savedPath: String?
 
     init(
         toolCallID: String,
         toolName: String,
         content: String,
         isError: Bool,
-        images: [AgentImage] = []
+        images: [AgentImage] = [],
+        savedPath: String? = nil
     ) {
         self.toolCallID = toolCallID
         self.toolName = toolName
         self.content = content
         self.isError = isError
         self.images = images
+        self.savedPath = savedPath
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -94,6 +98,7 @@ struct AgentModelToolResult: Codable, Equatable, Sendable {
         case content
         case isError
         case images
+        case savedPath
     }
 
     init(from decoder: Decoder) throws {
@@ -103,6 +108,7 @@ struct AgentModelToolResult: Codable, Equatable, Sendable {
         content = try container.decode(String.self, forKey: .content)
         isError = try container.decode(Bool.self, forKey: .isError)
         images = try container.decodeIfPresent([AgentImage].self, forKey: .images) ?? []
+        savedPath = try container.decodeIfPresent(String.self, forKey: .savedPath)
     }
 }
 
@@ -664,6 +670,7 @@ enum AgentHistoryPruner {
         }
     }
 
+    /// The path is the app's own record of the save, never read from the result's text: that holds page text.
     private static func marker(
         for result: AgentModelToolResult, _ callArguments: [String: [String: JSONValue]]
     ) -> String {
@@ -673,15 +680,11 @@ enum AgentHistoryPruner {
             let offset = arguments["offset"]?.strictIntValue ?? 0
             return "[file_read omitted, re-read by path and offset: \(path), offset \(offset)]"
         }
-        // Only a result with the app's saved-file note names a path: it opens the wrapped output
-        // (`ToolRegistry.saveOutput`). Any other "Saved to" is page text and stays out of the marker.
-        if let wrapper = result.content.range(of: "<untrusted_web_content"),
-           result.content[..<wrapper.lowerBound].contains(ToolNote.readSavedFile.text),
-           let found = String(result.content[wrapper.lowerBound...].prefix(400))
-               .firstMatch(of: /(?m)^Saved to (.+?) \([0-9,]+ characters\)/) {
-            return "[\(result.toolName) result omitted to save room, saved at \(found.1): read it with file_read]"
+        if let path = result.savedPath {
+            return "[\(result.toolName) result omitted to save room, saved at \(path): read it with file_read]"
         }
-        return "[\(result.toolName) result omitted to save room: call the tool again if you need it]"
+        // No "call it again": the call may have changed something (a POST, a script).
+        return "[\(result.toolName) result omitted to save room]"
     }
 
     private static func headAndTail(_ text: String, _ limit: Int) -> String {
@@ -1282,7 +1285,8 @@ struct AgentLoop: Sendable {
                             toolName: call.name,
                             content: dispatchResult.modelContent,
                             isError: dispatchResult.isError,
-                            images: dispatchResult.images
+                            images: dispatchResult.images,
+                            savedPath: dispatchResult.savedPath
                         )
                     )
                 } catch {

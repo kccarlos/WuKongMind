@@ -20,7 +20,7 @@ Stop cancels the wait and the request at once, and the run is stopped. While it 
 - Sizes are UTF-8 bytes. Above 300,000 the oldest tool results become a one-line marker (the tool, its saved path if it has one) until 200,000, a batch at a time so the cached prefix holds. Every tool call keeps its result, and the newest results turn is never replaced.
 - A prompt, new or stored, or a single result over the low mark keeps its head and tail.
 - No remote model's context window is known to the app, so these are constants; row (a) covers a smaller model.
-- A marker names a saved file only when the app's saved-file note is on the result, so page text cannot get into it.
+- A marker's path is the one the app recorded when it saved the result, never read from the result's text, so page text cannot get into it. A history stored before this field has markers without a path.
 
 Edge cases the budget does not cover:
 

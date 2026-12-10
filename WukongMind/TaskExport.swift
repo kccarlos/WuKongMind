@@ -281,7 +281,7 @@ enum TaskExport {
                     AgentModelToolResult(
                         toolCallID: $0.callID, toolName: $0.name,
                         content: UntrustedWebContent.modelContent($0.output, toolName: $0.name, notes: $0.notes ?? []),
-                        isError: $0.isError, images: $0.images
+                        isError: $0.isError, images: $0.images, savedPath: $0.savedPath
                     )
                 }))
             }

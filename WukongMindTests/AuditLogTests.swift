@@ -179,6 +179,17 @@ final class AuditLogTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: results.appendingPathComponent("a").path))
     }
 
+    func testRebuiltTurnsKeepTheSavedPathForTheHistoryMarker() async {
+        let (store, _) = makeStore("saved-path")
+        await store.append(taskID: "T", .toolResult(
+            call: AgentModelToolCall(id: "c1", name: "read_page", arguments: [:]), output: "page", isError: false,
+            duration: 0, wasTruncated: false, totalCharacterCount: 4, savedPath: "results/T/01-read_page.txt",
+            resultSummary: "", notes: [], time: date("2026-11-13T10:00:00Z")
+        ))
+        guard case .toolResults(let results)? = await store.turns(taskID: "T").last else { return XCTFail("no results") }
+        XCTAssertEqual(results.first?.savedPath, "results/T/01-read_page.txt")
+    }
+
     func testRecordsSurviveReopeningTheStore() async {
         let (store, _) = makeStore("reopen")
         await store.append(taskID: "T", .history([.user("Find posts")], time: date("2026-11-13T10:00:00Z")))
