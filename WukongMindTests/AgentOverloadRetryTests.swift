@@ -72,12 +72,12 @@ final class AgentOverloadRetryTests: XCTestCase {
         XCTAssertEqual(Stub.requests, 2)
     }
 
-    func testRepeated529EndsInTheErrorAfterThreeRetries() async {
+    func testRepeated529EndsInTheErrorAfterThreeTries() async {
         let waits = Waits()
         let service = service([(529, [:], Self.overloadedBody)], waits: waits)
         do { _ = try await toolTurn(service); XCTFail("Expected the error") } catch { assertHTTP(error, 529) }
-        XCTAssertEqual(waits.all, [1, 2, 4])
-        XCTAssertEqual(Stub.requests, 4)
+        XCTAssertEqual(waits.all, [2, 6])
+        XCTAssertEqual(Stub.requests, 3)
     }
 
     func testRetryAfterOverTheCapGivesTheErrorAtOnce() async {
@@ -95,17 +95,17 @@ final class AgentOverloadRetryTests: XCTestCase {
         XCTAssertEqual(waits.all, [20])
     }
 
-    func test503SaysOverloadedRetriesButPlain503And500DoNot() async throws {
+    func testStreams503SaysOverloadedRetriesButPlain503And500DoNot() async throws {
         let waits = Waits()
-        let overloaded = service([(503, [:], "The model is overloaded."), (200, [:], Self.okBody)], waits: waits)
-        _ = try await toolTurn(overloaded)
-        XCTAssertEqual(waits.all, [1])
+        let overloaded = service([(503, [:], "The model is overloaded."), (200, [:], Self.deltaLine)], waits: waits)
+        _ = try await stream(overloaded)
+        XCTAssertEqual(waits.all, [2])
 
         for status in [503, 500, 429] {
             let waits = Waits()
             let other = service([(status, [:], "no capacity")], waits: waits)
-            do { _ = try await toolTurn(other); XCTFail("Expected the error") } catch { assertHTTP(error, status) }
-            XCTAssertEqual(waits.all, [], "HTTP \(status) must not retry")
+            do { _ = try await stream(other); XCTFail("Expected the error") } catch { assertHTTP(error, status) }
+            XCTAssertEqual(waits.all, [], "HTTP \(status) must not retry a stream")
             XCTAssertEqual(Stub.requests, 1)
         }
     }
@@ -120,7 +120,7 @@ final class AgentOverloadRetryTests: XCTestCase {
         let service = service([(200, [:], Self.errorLine), (200, [:], Self.deltaLine)], waits: waits)
         let text = try await stream(service)
         XCTAssertEqual(text, "Hi")
-        XCTAssertEqual(waits.all, [1])
+        XCTAssertEqual(waits.all, [2])
     }
 
     func testStreamedOverloadedEventAfterADeltaDoesNotRetry() async {

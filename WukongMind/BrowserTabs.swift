@@ -234,6 +234,8 @@ final class BrowserTabs: ObservableObject {
 
     /// Notifies `AppModel` after the active tab changes `(newTab, oldTab)`.
     var onActiveTabChanged: ((BrowserTab, BrowserTab?) -> Void)?
+    /// Notifies `AppModel` when a tab's Agent run starts or ends.
+    var onRunningTabsChanged: (() -> Void)?
     /// Notifies `AppModel` whenever tab order, selection, or open tabs change.
     var onTabsMutated: (() -> Void)?
     /// Notifies `AppModel` when a tab is closed so its snapshot/conversation files are cleaned up.
@@ -741,6 +743,7 @@ final class BrowserTabs: ObservableObject {
                 }
             }
         }
+        onRunningTabsChanged?()
     }
 
     private func installPopupHandler(on tab: BrowserTab) {

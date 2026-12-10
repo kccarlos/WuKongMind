@@ -6367,6 +6367,28 @@
         }
       }
     },
+    "Reconnecting, %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reconnecting, %1$lld of %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新连接（第 %1$lld 次，共 %2$lld 次）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重新連線（第 %1$lld 次，共 %2$lld 次）"
+          }
+        }
+      }
+    },
     "The reply was cut off at the length limit." : {
       "localizations" : {
         "zh-Hans" : {
