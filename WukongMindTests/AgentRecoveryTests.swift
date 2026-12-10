@@ -51,11 +51,12 @@ final class AgentRecoveryTests: XCTestCase {
         var departures = 0
         var asked = 0
         private var away = 0
-        var isActive: Bool {
-            guard away > 0 else { return true }
+        nonisolated init() {}
+        var isInBackground: Bool {
+            guard away > 0 else { return false }
             asked += 1
             away -= 1
-            return false
+            return true
         }
         func leave(returnsAfter: Int) {
             departures += 1
@@ -82,6 +83,8 @@ final class AgentRecoveryTests: XCTestCase {
         let service = AIService.allowingAll(session: URLSession(configuration: config))
         let waits = waits
         service.overloadWait = { waits.add($0) }
+        // Not the test host's own state, which may not be in front yet.
+        service.foreground = FakeForeground()
         return service
     }
 
@@ -169,7 +172,7 @@ final class AgentRecoveryTests: XCTestCase {
         }
         await assertCompletes(service)
         XCTAssertEqual(Stub.requests, 2)
-        XCTAssertEqual(foreground.asked, 2, "waited until active")
+        XCTAssertEqual(foreground.asked, 2, "waited for the app to come back")
         XCTAssertEqual(waits.all, [], "no back-off on top of the wait for the app")
     }
 

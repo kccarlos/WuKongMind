@@ -102,14 +102,14 @@ final class ModelTurnTries: @unchecked Sendable {
 protocol AppForeground: AnyObject, Sendable {
     /// How often the app has gone to the background.
     var departures: Int { get }
-    var isActive: Bool { get }
+    var isInBackground: Bool { get }
 }
 
 @MainActor
 private final class SystemForeground: AppForeground {
     static let shared = SystemForeground()
     private(set) var departures = 0
-    var isActive: Bool { UIApplication.shared.applicationState == .active }
+    var isInBackground: Bool { UIApplication.shared.applicationState == .background }
 
     private init() {
         _ = NotificationCenter.default.addObserver(
@@ -149,10 +149,10 @@ class AIService: @unchecked Sendable {
                 guard turn.requests < ModelTurnTries.requestLimit else { throw failed.error }
                 if let transport = failed.transport {
                     let left = await app.departures != departures
-                    let away = await !app.isActive
+                    let away = await app.isInBackground
                     if left || away, !turn.resentAfterBackground {
                         turn.resentAfterBackground = true
-                        while await !app.isActive { try await Task.sleep(for: .milliseconds(500)) }
+                        while await app.isInBackground { try await Task.sleep(for: .milliseconds(500)) }
                         continue
                     }
                     if transport.code == .timedOut {
