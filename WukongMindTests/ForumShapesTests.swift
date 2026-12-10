@@ -51,12 +51,7 @@ final class ForumShapesTests: XCTestCase {
         XCTAssertEqual(thread.title, "How can I hide the Badges link in the sidebar?")
         XCTAssertEqual(thread.url, "https://meta.discourse.org/t/how-can-i-hide-the-badges-link-in-the-sidebar/240488")
         XCTAssertEqual(thread.totalPosts, 14)
-        XCTAssertEqual(thread.posts.map(\.number), [1, 2, 5])
-        XCTAssertEqual(thread.posts.map(\.author), ["alice", "dave", "bob"])
-        XCTAssertEqual(thread.posts[0].date, "2022-10-04T08:15:00Z")
-        XCTAssertTrue(thread.posts[2].body.contains(".sidebar-section-link-badges"))
-        XCTAssertNil(thread.posts[0].score)
-        XCTAssertNil(thread.posts[0].replyTo)
+        XCTAssertEqual(thread.posts, [])
 
         let encoded = try JSONEncoder().encode(ForumShape.thread(thread))
         XCTAssertTrue(String(decoding: encoded, as: UTF8.self).contains("\"total_posts\":14"))
@@ -92,15 +87,14 @@ final class ForumShapesTests: XCTestCase {
         XCTAssertEqual(thread.id, "1")
         XCTAssertFalse(thread.title.isEmpty)
         XCTAssertEqual(thread.url, "https://news.ycombinator.com/item?id=1")
-        XCTAssertEqual(thread.totalPosts, thread.posts.count)
-        XCTAssertFalse(thread.posts.isEmpty)
-        XCTAssertTrue(thread.posts.allSatisfy { $0.number >= 1 && !$0.author.isEmpty && !$0.body.isEmpty })
-        XCTAssertNotNil(thread.posts.first?.score)
-        XCTAssertTrue(thread.posts.contains { $0.replyTo != nil })
+        XCTAssertNotNil(thread.totalPosts)
+        XCTAssertEqual(thread.posts, [])
 
-        let encoded = try JSONEncoder().encode(thread)
+        // A learned reader's posts still code with their snake_case keys.
+        let reply = ThreadShape(title: "T", url: "u", posts: [.init(number: 2, author: "a", body: "b", replyTo: 1)])
+        let encoded = try JSONEncoder().encode(reply)
         XCTAssertTrue(String(decoding: encoded, as: UTF8.self).contains("\"reply_to\":"))
-        XCTAssertEqual(try JSONDecoder().decode(ThreadShape.self, from: encoded), thread)
+        XCTAssertEqual(try JSONDecoder().decode(ThreadShape.self, from: encoded), reply)
     }
 
     func testWordPressListCommentAndThreadShapesBudgetAndFollow() async throws {
@@ -133,12 +127,7 @@ final class ForumShapesTests: XCTestCase {
         XCTAssertEqual(thread.title, "(Update) Sample Cards & Notes – Part 1")
         XCTAssertEqual(thread.url, "https://example.com/2026/05/sample-cards-and-notes/")
         XCTAssertEqual(thread.totalPosts, 3)
-        XCTAssertEqual(thread.posts.map(\.number), [1, 2, 3])
-        XCTAssertEqual(thread.posts.map(\.author), ["alice", "Pat", "Sam"])
-        XCTAssertTrue(thread.posts[0].body.contains("Opening post: the card is offering 10x"))
-        XCTAssertNil(thread.posts[1].replyTo)
-        XCTAssertEqual(thread.posts[2].replyTo, 2)
-        XCTAssertEqual(thread.posts[0].date, "2026-05-14T16:00:00Z")
+        XCTAssertEqual(thread.posts, [])
 
         // Cached re-read skips the network and budget; reading a second topic hits the budget.
         let countAfterFirstRead = site.requests.count

@@ -343,7 +343,8 @@ final class ForumToolsTests: XCTestCase {
         XCTAssertFalse(story.isError, story.output)
         if case .thread(let thread)? = story.shape {
             XCTAssertEqual(thread.id, "1")
-            XCTAssertEqual(thread.posts.count, thread.totalPosts)
+            XCTAssertEqual(thread.posts, [])
+            XCTAssertNotNil(thread.totalPosts)
         } else {
             XCTFail("Expected .thread")
         }
@@ -447,6 +448,36 @@ final class ForumToolsTests: XCTestCase {
 
     // MARK: - Long Threads in Workspace & Fallback
 
+    func testReadTopicRowOnTenThousandPostsStoresNoPosts() async throws {
+        let wp = WordPressFixtureSite(commentCount: 9_999)
+        var sessions: [String: TopicSession] = [:]
+        let service = ForumToolService(
+            sessionLookup: { sessions[$0] }, sessionWrite: { sessions[$0] = $1 }, makeNetwork: { _, _, _ in wp.network() }
+        )
+        let scope = ForumRunScope(adapter: WordPressAdapter(), siteURL: WordPressFixtureSite.siteURL)
+        let registry = try makeRegistry(forum: ForumToolContext(service: service, scope: scope, forumName: "Example Blog"))
+
+        for arguments: [String: JSONValue] in [["topic_id": .string("1001")], ["topic_id": .string("1001"), "page": .int(2)]] {
+            let read = try await registry.dispatch(toolName: "read_topic", arguments: arguments)
+            XCTAssertFalse(read.isError, read.output)
+            guard case .thread(let thread)? = read.shape else { return XCTFail("Expected .thread") }
+            XCTAssertEqual(thread.posts.count, 0)
+            XCTAssertEqual(thread.id, "1001")
+            XCTAssertEqual(thread.title, "(Update) Sample Cards & Notes – Part 1")
+            XCTAssertEqual(thread.url, "https://example.com/2026/05/sample-cards-and-notes/")
+            XCTAssertEqual(thread.totalPosts, 10_000)
+            XCTAssertLessThan(try JSONEncoder().encode(read.shape).count, 1_000)
+        }
+    }
+
+    func testSavedThreadShapeDropsItsPostsOnDecode() throws {
+        let old = #"{"thread":{"id":"1","title":"T","url":"https://example.com/t","total_posts":1,"posts":[{"number":1,"author":"a","body":"b"}]}}"#
+        XCTAssertEqual(
+            try JSONDecoder().decode(ForumShape.self, from: Data(old.utf8)),
+            .thread(ThreadShape(id: "1", title: "T", url: "https://example.com/t", posts: [], totalPosts: 1))
+        )
+    }
+
     func testLongThreadSavesToWorkspaceAndFallsBackWithoutWorkspace() async throws {
         let secret = "sk-live-secret-999"
         let wp = WordPressFixtureSite(comments: (1...30).map { index -> [String: Any] in
@@ -488,7 +519,7 @@ final class ForumToolsTests: XCTestCase {
         XCTAssertEqual(savedRead.notes, [.readSavedFile])
         XCTAssertFalse(savedRead.output.contains("file_read"))
         XCTAssertFalse(savedRead.output.contains(secret))
-        if case .thread(let thread)? = savedRead.shape { XCTAssertEqual(thread.posts.count, 31) } else { XCTFail("Expected .thread") }
+        if case .thread(let thread)? = savedRead.shape { XCTAssertEqual(thread.posts, []); XCTAssertEqual(thread.totalPosts, 31) } else { XCTFail("Expected .thread") }
 
         let diskText = try String(contentsOf: wsDir.appendingPathComponent("results/task-42/07-read_topic.txt"), encoding: .utf8)
         XCTAssertEqual(RawTopicFormat.postBlocks(diskText).count, 31)
