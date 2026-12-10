@@ -455,7 +455,8 @@ extension ToolRegistry {
                         )
                     }
                 }
-                content = try await bridge.readPage(mode: mode, selector: selector, maxLength: maxLength)
+                let page = try await bridge.readPage(mode: mode, selector: selector, maxLength: maxLength)
+                content = await [bridge.takePageDialogNote(), page].compactMap { $0 }.joined(separator: "\n\n")
                 await MainActor.run {
                     context.tabs.endAgentBackgroundAttachment(tabID: tabID)
                 }
