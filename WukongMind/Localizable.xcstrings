@@ -3466,22 +3466,6 @@
         }
       }
     },
-    "All saved data cleared." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已清除所有保存的数据。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已清除所有儲存的資料。"
-          }
-        }
-      }
-    },
     "All scripts are off. Nothing below runs." : {
       "comment" : "Banner in Scripts on this page popover while the global script switch is off",
       "localizations" : {
@@ -7538,22 +7522,6 @@
         }
       }
     },
-    "Clear All Saved Data…" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除所有已保存的数据…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除所有已儲存的資料…"
-          }
-        }
-      }
-    },
     "Clear address" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7566,38 +7534,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除網址"
-          }
-        }
-      }
-    },
-    "Clear all saved data" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除所有保存的数据"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除所有儲存的資料"
-          }
-        }
-      }
-    },
-    "Clear all saved data?" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要清除所有保存的数据吗？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要清除所有儲存的資料嗎？"
           }
         }
       }
@@ -9851,22 +9787,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "每一分鐘的連線都會計入你的金鑰費用。達到限制時，語音會說完目前的回答後結束。分鐘數在本裝置上計算。"
-          }
-        }
-      }
-    },
-    "Every saved summary, chat, answer, and followed discussion will be deleted. Your sites and settings stay." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有已保存的摘要、聊天、回答和关注的讨论都将被删除。你的网站和设置会保留。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所有已儲存的摘要、聊天、回答和追蹤的討論都將被刪除。你的網站和設定會保留。"
           }
         }
       }
