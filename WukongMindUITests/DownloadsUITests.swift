@@ -228,6 +228,7 @@ final class DownloadsUITests: DCUITestCase {
         let open = toastButton(app, "Open")
         XCTAssertTrue(open.waitForExistence(timeout: 20), "No finished toast.")
         XCTAssertTrue(open.isHittable, "Open is clipped.")
+        Thread.sleep(forTimeInterval: 0.6) // past the cross-fade from the started toast
         snap(app, "DL4-frame-13-finished-AX5-\(tag)")
     }
 
