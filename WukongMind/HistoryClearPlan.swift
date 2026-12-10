@@ -38,7 +38,7 @@ struct HistoryClearPlan: Sendable, Equatable {
         while true {
             let chunk = await store.deleteChunk(from: from, to: to)
             removed += chunk
-            if chunk < HistoryStore.chunk { return removed }
+            if chunk < HistoryStore.chunk || Task.isCancelled { return removed }
             await Task.yield()
         }
     }
