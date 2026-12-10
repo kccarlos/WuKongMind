@@ -2865,7 +2865,10 @@ final class AppModel: ObservableObject {
             // `-dc-seed-history <pages>`: the same file built in the app's own temp directory (once), for a real device.
             file = FileManager.default.temporaryDirectory.appendingPathComponent("seeded-history-\(pages).sqlite")
             if !FileManager.default.fileExists(atPath: file.path) {
-                try? HistorySeedGenerator.build(at: file, seed: 42, pages: pages)
+                // Moved into place when complete: a launch killed mid-build leaves no half file to reuse.
+                let part = file.appendingPathExtension("partial")
+                try? HistorySeedGenerator.build(at: part, seed: 42, pages: pages)
+                try? FileManager.default.moveItem(at: part, to: file)
             }
         } else if Self.loadsOnlySamplePage {
             // A sample launch lists History from a throwaway file, never the real one.
