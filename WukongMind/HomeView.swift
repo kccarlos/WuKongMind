@@ -646,7 +646,6 @@ private struct ForumBadge: View {
     }
 }
 
-/// A row of Recent: icon, the first words, then kind · host · time.
 /// A row of Home's cards: a 28 pt glyph column, then a title and a detail line. `stacked` (accessibility sizes) puts the
 /// glyph above the text and lets the lines wrap.
 private struct HomeRow<Icon: View>: View {
@@ -679,6 +678,7 @@ private struct HomeRow<Icon: View>: View {
     }
 }
 
+/// A row of Recent: icon, the first words, then kind · host · time.
 private struct RecentRow: View {
     let item: HomeRecentItem
 
