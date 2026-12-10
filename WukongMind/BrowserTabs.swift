@@ -69,6 +69,8 @@ struct RecentlyClosedRow: Equatable, Identifiable {
 final class BrowserTab: ObservableObject, Identifiable {
     /// Short stable identifier (`"t1"`, `"t2"`, …).
     let id: String
+    /// New for every object, unlike `id`, which a restored tab keeps.
+    let viewID = UUID()
     /// Stable UUID linking this tab to its on-disk Agent conversation file.
     private(set) var conversationID: UUID
     /// Last captured thumbnail of the page (kept across lazy restore and memory unload).
@@ -432,6 +434,7 @@ final class BrowserTabs: ObservableObject {
             return id == currentTabID
         }
         let previousTab = currentTab
+        previousTab.browser.cancelPageDialog()
         if previousTab.isWebViewLoaded {
             previousTab.browser.refreshScrollPositionFromWebView()
             Task { @MainActor [weak previousTab] in
@@ -594,7 +597,7 @@ final class BrowserTabs: ObservableObject {
         return restored
     }
 
-    /// Resets all tabs back to a single fresh `"t1"` Home tab (used by "Clear all data").
+    /// Resets all tabs back to a single fresh `"t1"` Home tab (used by `clearAllSavedData()`).
     func resetToSingleHomeTab() {
         let oldCurrent = currentTab
         let previousTabs = tabs
@@ -709,10 +712,20 @@ final class BrowserTabs: ObservableObject {
             }
         }
         installPopupHandler(on: tab)
+        tab.browser.pageDialogAudience = { [weak self, weak tab] in
+            guard let self, let tab else { return .nobody }
+            // During a Your step the person is the one acting in the page.
+            let isDriven = tab.agentSession.isRunning && !tab.confirmations.pending.contains { $0.kind != nil }
+            if isDriven || self.agentAttachedTabIDs.contains(tabID) { return .agent }
+            // Home only hides the web view: a page nobody can see doesn't ask over it.
+            return self.currentTabID == tabID && !tab.browser.showsForumsHome ? .person : .nobody
+        }
     }
 
     private func tabRunStateDidChange(tabID: String, isRunning: Bool) {
         if isRunning {
+            // A dialog after the last run's last result is old news.
+            _ = tab(id: tabID)?.browser.agentBridge.takePageDialogNote()
             tab(id: tabID)?.loadIfNeeded()
             runningTabIDs.insert(tabID)
         } else {
@@ -789,5 +802,7 @@ final class BrowserTabs: ObservableObject {
         tab.browser.detachCallbacks()
         tab.scriptWebController.detach()
         tab.pageToolBridge.detach()
+        // A running download keeps the closed tab's browser alive: its page must not run on with it.
+        if !tab.browser.activeDownloads.isEmpty { tab.browser.unloadWebView() }
     }
 }

@@ -110,6 +110,142 @@ final class DownloadsUITests: DCUITestCase {
 
     func testDownloadThenListThenDeleteDark() throws { try downloadThenListThenDelete(dark: true) }
 
+    private func toastButton(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+        app.buttons.matching(identifier: "tabClosedUndoButton").matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+    }
+
+    private func row(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        rows(app).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
+    private func tapLink(_ link: String, _ app: XCUIApplication) {
+        let element = app.webViews.firstMatch.links[link]
+        XCTAssertTrue(element.waitForExistence(timeout: 30), "The fixture page has no \(link) link.")
+        element.tap()
+    }
+
+    private func percent(_ element: XCUIElement) -> Int {
+        Int(element.label.split(separator: " ").dropLast().last ?? "") ?? -1
+    }
+
+    private func menu(_ name: String, _ item: String, _ app: XCUIApplication, snapshot: String? = nil) {
+        let target = row(app, name)
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "No \(name) row.")
+        target.press(forDuration: 1)
+        for title in ["Open", "Share", "Show in Files", "Delete"] {
+            XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), "The row menu has no \(title).")
+        }
+        if let snapshot { snap(app, snapshot) }
+        app.buttons[item].tap()
+    }
+
+    /// DL4's frames: the three toasts (2-4), live progress in the list, the row menu (8), Open (9), Share (10) and
+    /// Show in Files (11).
+    private func toastsAndRowMenu(dark: Bool) throws {
+        let tag = (isPhone ? "iphone-" : "ipad-") + (dark ? "dark" : "light")
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-dc-open", server.baseURL + "/zoom"])
+        openDownloads(app)
+        app.buttons["downloadsDone"].tap()
+
+        tapLink("slowDownload", app)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Downloading rack-photos")).firstMatch.waitForExistence(timeout: 20), "No started toast.")
+        Thread.sleep(forTimeInterval: 0.6) // past the slide in
+        snap(app, "DL4-frame-2-started-\(tag)")
+        openDownloads(app)
+        let slow = row(app, "rack-photos")
+        XCTAssertTrue(slow.waitForExistence(timeout: 15), "The running download has no row.")
+        let first = percent(slow)
+        XCTAssertTrue(wait(timeout: 15) { self.percent(slow) > first }, "The row's progress did not move: \(slow.label)")
+        snap(app, "DL4-frame-6-progress-\(tag)")
+        app.buttons["Cancel download"].firstMatch.tap()
+        app.buttons["downloadsDone"].tap()
+
+        tapLink("textDownload", app)
+        XCTAssertTrue(toastButton(app, "Open").waitForExistence(timeout: 20), "No finished toast.")
+        snap(app, "DL4-frame-3-finished-\(tag)")
+        // Swipe down dismisses it, well before its 5 seconds are up.
+        let message = app.buttons["tabClosedToast"]
+        let centre = message.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        centre.press(forDuration: 0.05, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: 80)))
+        XCTAssertTrue(message.waitForNonExistence(timeout: 1), "Swipe down did not dismiss the toast.")
+
+        // A tap on the toast's body opens the list, where a tap on a finished row opens the file.
+        tapLink("textDownload", app)
+        XCTAssertTrue(toastButton(app, "Open").waitForExistence(timeout: 20), "No finished toast.")
+        message.tap()
+        XCTAssertTrue(app.buttons["downloadsDone"].waitForExistence(timeout: 10), "The toast's body did not open Downloads.")
+        row(app, "report").tap()
+        XCTAssertTrue(app.buttons["quickLookDone"].waitForExistence(timeout: 15), "A tap on a finished row did not open it.")
+        app.buttons["quickLookDone"].tap()
+        app.buttons["downloadsDone"].tap()
+
+        tapLink("brokenDownload", app)
+        XCTAssertTrue(toastButton(app, "Downloads").waitForExistence(timeout: 20), "No failed toast.")
+        snap(app, "DL4-frame-4-failed-\(tag)")
+        toastButton(app, "Downloads").tap()
+        XCTAssertTrue(app.buttons["downloadsDone"].waitForExistence(timeout: 15), "The toast's button did not open Downloads.")
+
+        menu("report", "Open", app, snapshot: "DL4-frame-8-row-menu-\(tag)")
+        let text = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", "UPS notes", "UPS notes")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 20), "Quick Look does not show the file.")
+        snap(app, "DL4-frame-9-quick-look-\(tag)")
+        app.buttons["quickLookDone"].tap()
+
+        menu("report", "Share", app)
+        let close = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label == 'Close'")).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 20) && wait(timeout: 10) { close.isHittable }, "No share sheet.")
+        snap(app, "DL4-frame-10-share-\(tag)")
+        close.tap()
+
+        // The system picker has been seen to open above Downloads (the root, or an empty app folder), so a second
+        // presentation is allowed; it must be in Downloads. Inside a folder an iPhone has no Cancel: swipe it down.
+        let inDownloads = app.buttons["Downloads, Actions Menu"]
+        for attempt in 1...2 where !inDownloads.exists {
+            if attempt == 2 {
+                let cancel = app.buttons["Cancel"].firstMatch
+                if cancel.exists { cancel.tap() } else { swipeSheetDown(app) }
+            }
+            menu("report", "Show in Files", app)
+            _ = inDownloads.waitForExistence(timeout: 15)
+        }
+        XCTAssertTrue(inDownloads.exists, "The Files picker is not at Downloads.")
+        snap(app, "DL4-frame-11-files-\(tag)")
+    }
+
+    private func swipeSheetDown(_ app: XCUIApplication) {
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+        top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+    }
+
+    func testToastsAndRowMenu() throws { try toastsAndRowMenu(dark: false) }
+
+    func testToastsAndRowMenuDark() throws { try toastsAndRowMenu(dark: true) }
+
+    private func finishedToastAtAX5(dark: Bool) throws {
+        let tag = (isPhone ? "iphone-" : "ipad-") + (dark ? "dark" : "light")
+        XCUIDevice.shared.appearance = dark ? .dark : .light
+        let server = FixtureWordPressServer()
+        try server.start()
+        defer { server.stop() }
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.baseURL + "/zoom",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(waitForBarItem(app.buttons["forumSwitcher"], timeout: 20), "The browser never appeared.")
+        tapLink("textDownload", app)
+        let open = toastButton(app, "Open")
+        XCTAssertTrue(open.waitForExistence(timeout: 20), "No finished toast.")
+        XCTAssertTrue(open.isHittable, "Open is clipped.")
+        Thread.sleep(forTimeInterval: 0.6) // past the cross-fade from the started toast
+        snap(app, "DL4-frame-13-finished-AX5-\(tag)")
+    }
+
+    func testFinishedToastAtAX5() throws { try finishedToastAtAX5(dark: false) }
+
+    func testFinishedToastAtAX5Dark() throws { try finishedToastAtAX5(dark: true) }
+
     /// One row per state (downloading, finished, missing file, failed, stopped, disk full) at the large detent.
     private func everyRowState(dark: Bool, extra: [String] = [], name: String) {
         XCUIDevice.shared.appearance = dark ? .dark : .light

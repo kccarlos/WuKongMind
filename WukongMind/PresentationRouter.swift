@@ -44,10 +44,14 @@ enum RootPresentation: Identifiable, Equatable {
     case addForum
     /// The Bookmarks list (`BookmarksView.swift`).
     case bookmarks
+    /// The Downloads list (`DownloadsSheet.swift`).
+    case downloads
     /// "Share from Safari or Chrome" (Home card).
     case shareHowTo
     /// M4 userscript import & update review sheet (`ScriptImportViews.swift`).
     case scriptImport
+    /// A finished download: Quick Look, the share sheet, or the Files picker at its folder (`DownloadPresentation`).
+    case download(DownloadPresentation)
     /// Before the first request that sends web page content to a third-party AI provider (`AIDataConsent.swift`).
     case aiConsent(AIProvider)
     /// Before the first live voice session sending microphone audio to Google (`AIDataConsent.swift`).
@@ -74,8 +78,10 @@ enum RootPresentation: Identifiable, Equatable {
         case .exportOptions: "exportOptions"
         case .addForum: "addForum"
         case .bookmarks: "bookmarks"
+        case .downloads: "downloads"
         case .shareHowTo: "shareHowTo"
         case .scriptImport: "scriptImport"
+        case .download(let presentation): "download-\(presentation)"
         case .aiConsent(let provider): "aiConsent-\(provider.rawValue)"
         case .voiceConsent(let provider): "voiceConsent-\(provider.rawValue)"
         case .termsGate: "termsGate"
@@ -589,12 +595,16 @@ struct RouterHost: ViewModifier {
             ExportOptionsSheet(payload: app.currentExportPayload, options: $app.exportOptions)
         case .bookmarks:
             BookmarksView(app: app)
+        case .downloads:
+            DownloadsSheet(browser: app.browser).presentationDetents([.medium, .large])
         case .shareHowTo:
             ShareHowToSheet(onDone: { router.item = nil })
         case .addForum:
             AddForumSheet(app: app, onAdded: onForumAdded)
         case .scriptImport:
             ScriptImportSheet(app: app)
+        case .download(let presentation):
+            DownloadPresentationView(presentation: presentation) { router.item = nil }
         case .aiConsent(let provider):
             AIDataConsentPage(
                 provider: provider,

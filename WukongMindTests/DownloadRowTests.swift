@@ -38,7 +38,7 @@ final class DownloadRowTests: XCTestCase {
         let row = DownloadRow(record: record())
         XCTAssertEqual(row.status, .done)
         XCTAssertTrue(row.caption.hasPrefix("\(bytes(2_400_000)) · example.com · "), row.caption)
-        XCTAssertEqual(row.actions, [.delete])
+        XCTAssertEqual(row.actions, [.open, .share, .showInFiles, .delete], "Delete is last")
         XCTAssertFalse(row.canRetry)
         XCTAssertTrue(row.accessibilityLabel.hasPrefix("report.pdf, "), "The label starts with the full name")
         XCTAssertFalse(row.isError)
@@ -90,6 +90,19 @@ final class DownloadRowTests: XCTestCase {
     func testLongNamesAreNeverTruncatedInTheLabel() {
         let name = String(repeating: "long-name-", count: 11) + ".pdf"
         XCTAssertTrue(DownloadRow(record: record(name)).accessibilityLabel.hasPrefix(name + ", "))
+    }
+
+    func testProgressMovesOnlyItsOwnRow() {
+        let first = record("a.zip", state: .downloading, size: nil)
+        let other = record("b.zip", state: .downloading, size: nil)
+        var rows = [DownloadRow(record: first), DownloadRow(record: other)]
+        rows.apply(progressOf: first.id, received: 1_200_000, total: 2_400_000)
+        XCTAssertEqual(rows.map(\.fraction), [0.5, nil])
+        rows.apply(progressOf: first.id, received: 1_300_000, total: nil)
+        XCTAssertNil(rows[0].fraction, "An unknown total is indeterminate")
+        XCTAssertEqual(rows[0].received, 1_300_000)
+        rows.apply(progressOf: UUID(), received: 5, total: 10)
+        XCTAssertEqual(rows.map(\.received), [1_300_000, 0])
     }
 
     // MARK: List operations

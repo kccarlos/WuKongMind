@@ -71,6 +71,7 @@ The limits below are the defaults. "Limit" means the truncation limit, `settings
 - Only the images of the 2 newest image-bearing results stay. Each older image becomes "[screenshot omitted, taken at step N]".
 - Only the 3 newest `file_read` results stay whole (see [Workspace](#workspace)).
 - The session's history and the task record keep everything; only the request is trimmed. Replay applies the same pruner, which is deterministic.
+- The whole request is also held to a character budget ([design-agent-recovery.md](design-agent-recovery.md)).
 
 ### `network_log` (in the page)
 
@@ -241,7 +242,7 @@ Today's `SettingsAuditLogPage` (`SettingsAssistantPages.swift:358`) lists `brows
   - Each task is a ListRow that pushes the task's steps. It shows the prompt's first line, then "host · N steps · time", and an error Seal when a step failed.
   - A step row shows the done label, then the argument summary and result summary in `caption` style, then the time and duration. In developer mode it also shows the code name and the arguments JSON (today's behaviour).
   - At the bottom, **Clear audit log** is a destructive Button with one confirmation, because it can't be undone.
-- **Workspace row:** Settings › Agent › Records › **Workspace** shows the folder's size and opens the Files app at it (`shareddocuments://` plus the folder path). If that URL can't open, the footer reads "In the Files app: On My iPhone › WukongMind".
+- **Workspace row:** Settings › Agent › Records › **Workspace** shows the folder's size and opens the system Files picker at it (`WorkspaceFilesPicker`; the Files app's URL scheme is undocumented, [app-store-code-audit.md](app-store-code-audit.md), task D).
 - **Code:** `AuditLog` (new, `AuditLog.swift`). `BrowserAgentSession` feeds it from `AgentLoopEvents.onStepFinished` and the run's start and end.
 
 ## Task records

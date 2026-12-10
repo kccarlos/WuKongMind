@@ -938,6 +938,28 @@ struct PhoneMorphingBar: View {
         let extraHit = isCollapsedHalf ? max(0, BrowserBarMorphMetrics.minHitTargetHeight - barHeight) : 0
         let capsuleAlignment: Alignment = position == .bottom ? .bottom : .top
 
+        // One label for the whole morph: it is never swapped, so a spring across `p = 0.5` carries it along too.
+        let textFont = snapsGeometry ? (isCollapsedHalf ? collapsedFont : expandedFont) : fontSize
+        let iconWidth: CGFloat = isAgentWorking ? 16 : 13
+        let sealWidth = isAgentWorking && scriptBadge.isVisible
+            ? BrowserBarMorphMetrics.sealWidth(scriptCount: scriptBadge.count)
+            : 0
+        // The caption size is 1 pt under footnote at every Dynamic Type size up to the chip's XXXL cap.
+        let chipWidth = answerPost.map {
+            BrowserBarMorphMetrics.answerChipWidth(postNumber: $0, fontSize: collapsedFont - 1)
+        } ?? 0
+        let address = BrowserBarMorphMetrics.addressText(
+            progress: p,
+            expandedWidth: expandedW,
+            collapsedWidth: collapsedW,
+            expandedTextWidth: domainWidth * expandedFont / collapsedFont,
+            isSplit: isSplit,
+            showsSplitVoice: app.showsVoiceButton,
+            answerChipWidth: chipWidth,
+            leadingIconWidth: iconWidth,
+            sealWidth: sealWidth
+        )
+
         // Keep `expandedMorphItems` permanently mounted inside a single `ZStack` over one
         // continuous glass capsule so UIKit-backed controls (`Menu`, `PhoneAddressTitleButton`)
         // never tear down and recreate mid-spring across `p = 0.5`.
@@ -957,6 +979,7 @@ struct PhoneMorphingBar: View {
                         p: snapsGeometry ? 0 : p,
                         barHeight: barHeight,
                         collapsedW: collapsedW,
+                        chipWidth: chipWidth,
                         fontSize: snapsGeometry ? expandedFont : fontSize,
                         isExpandedHalf: !isCollapsedHalf,
                         sideButtonsHitTarget: !isCollapsedHalf && (snapsGeometry || p < 0.35)
@@ -976,7 +999,7 @@ struct PhoneMorphingBar: View {
                         DCHaptics.tap()
                         browser.expandChrome(deferIfTracking: false)
                     } label: {
-                        collapsedPillInner(fontSize: snapsGeometry ? collapsedFont : fontSize)
+                        collapsedLoadingLine
                             .padding(.horizontal, outerHPad)
                             .frame(width: barWidth, height: barHeight)
                             .padding(position == .bottom ? .top : .bottom, extraHit)
@@ -988,6 +1011,20 @@ struct PhoneMorphingBar: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("browserChromeStrip")
                 }
+
+                addressLabel(
+                    fontSize: textFont,
+                    isCollapsed: isCollapsedHalf,
+                    iconWidth: iconWidth,
+                    sealWidth: sealWidth
+                )
+                .frame(width: address.maxWidth)
+                .offset(x: address.centerX)
+                .frame(width: barWidth, height: barHeight)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                // Reduce Motion cross-fades the two end states instead of sliding between them.
+                .id(snapsGeometry && isCollapsedHalf)
             }
         }
         .background(alignment: capsuleAlignment) {
@@ -1083,6 +1120,7 @@ struct PhoneMorphingBar: View {
         p: CGFloat,
         barHeight: CGFloat,
         collapsedW: CGFloat,
+        chipWidth: CGFloat,
         fontSize: CGFloat,
         isExpandedHalf: Bool,
         sideButtonsHitTarget: Bool
@@ -1148,6 +1186,7 @@ struct PhoneMorphingBar: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .opacity(btnOpacity)
                 .scaleEffect(btnScale)
+                .frame(width: chipWidth)
             }
 
             if isExpandedHalf {
@@ -1213,34 +1252,42 @@ struct PhoneMorphingBar: View {
         }
     }
 
-    @ViewBuilder
-    private func collapsedPillInner(fontSize: CGFloat) -> some View {
-        HStack(spacing: 6) {
-            if isAgentWorking {
-                DCAgentRing(state: .working, size: 16, lineWidth: 2.5)
-            } else {
-                Image(systemName: isSecurePage ? "lock.fill" : "globe")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DCTheme.inkMuted)
-                    .accessibilityHidden(true)
+    /// The address text, with the lock, globe or Agent ring and the scripts seal hanging off it in the pill.
+    private func addressLabel(fontSize: CGFloat, isCollapsed: Bool, iconWidth: CGFloat, sealWidth: CGFloat) -> some View {
+        Text(verbatim: domainText)
+            .font(.system(size: fontSize, weight: .semibold))
+            .foregroundStyle(DCTheme.ink)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .overlay(alignment: .leading) {
+                if isCollapsed {
+                    Group {
+                        if isAgentWorking {
+                            DCAgentRing(state: .working, size: 16, lineWidth: 2.5)
+                        } else {
+                            Image(systemName: isSecurePage ? "lock.fill" : "globe")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DCTheme.inkMuted)
+                        }
+                    }
+                    .frame(width: iconWidth)
+                    .offset(x: -(iconWidth + 6))
+                }
             }
-            Text(verbatim: domainText)
-                .font(.system(size: fontSize, weight: .semibold))
-                .foregroundStyle(DCTheme.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .accessibilityHidden(true)
-            if isAgentWorking, scriptBadge.isVisible {
-                CollapsedScriptsSeal(summary: scriptBadge)
+            .overlay(alignment: .trailing) {
+                if isCollapsed, sealWidth > 0 {
+                    CollapsedScriptsSeal(summary: scriptBadge)
+                        .frame(width: sealWidth)
+                        .offset(x: sealWidth + 6)
+                }
             }
-        }
-        .padding(.horizontal, 9)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-        .overlay(alignment: .bottom) {
-            LoadingLine(progress: browser.estimatedProgress, isLoading: browser.isLoading)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 1)
-        }
+    }
+
+    private var collapsedLoadingLine: some View {
+        LoadingLine(progress: browser.estimatedProgress, isLoading: browser.isLoading)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
     private var collapsedAccessibilityLabel: Text {
@@ -1685,7 +1732,8 @@ private struct CollapsedScriptsSeal: View {
     }
 }
 
-/// Domain button inside the expanded address field: single-line middle-truncated domain text,
+/// Address button inside the expanded address field. It draws only Home's placeholder (the page's domain is
+/// `PhoneMorphingBar.addressLabel`, above it):
 /// tap (or VoiceOver activate) to edit the full address, and Large Content Viewer at
 /// accessibility Dynamic Type sizes.
 private struct PhoneAddressTitleButton: View {
@@ -1720,12 +1768,6 @@ private struct PhoneAddressTitleButton: View {
                         .font(.system(size: fontSize, weight: .regular))
                         .foregroundStyle(DCTheme.inkFaint)
                         .lineLimit(1)
-                } else {
-                    Text(verbatim: domainText)
-                        .font(.system(size: fontSize, weight: .semibold))
-                        .foregroundStyle(DCTheme.ink)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
             }
@@ -2183,8 +2225,8 @@ struct NewRepliesDot: View {
 
 // MARK: - Forum menu
 
-/// The forum avatar; its menu (spec §4.3): the forum and account, page
-/// navigation, page actions, ad blocking, other forums and Home.
+/// The forum avatar; its menu (design-page-menu.md): this site, the forum
+/// account, page navigation with the one Home, page actions and the library.
 struct ForumMenuButton: View {
     @ObservedObject var app: AppModel
     @ObservedObject var browser: ForumBrowserModel
@@ -2197,19 +2239,12 @@ struct ForumMenuButton: View {
         ForumMenuHeader.forum(barForum: forum, pageIsForum: browser.pageContext.isForum, showsHome: showsHome)
     }
     @State private var showsShare = false
-    @State private var showsDownloads = false
     private var showsHome: Bool { browser.showsForumsHome }
     private var pageURL: URL? { showsHome ? nil : browser.currentURL }
     private var topic: ForumTopic? { showsHome ? nil : browser.pageContext.topic }
 
     var body: some View {
         Menu {
-            Section {
-                Button(action: actions.showForumsHome) {
-                    Label("Home", systemImage: "square.grid.2x2")
-                }
-                .accessibilityIdentifier("switcherAllForums")
-            }
             headerSection
             ControlGroup {
                 Button(action: goBack) { Label("Back", systemImage: "chevron.backward") }
@@ -2222,7 +2257,7 @@ struct ForumMenuButton: View {
                     Button(action: browser.reload) { Label("Reload", systemImage: "arrow.clockwise") }
                         .disabled(pageURL == nil)
                 }
-                Button(action: goHome) { Label(homeLabel, systemImage: "house") }
+                Button(action: actions.showForumsHome) { Label("Home", systemImage: "house") }
                     .accessibilityIdentifier("browserHome")
             }
             // Four icons in one row (the default size wraps Home to its own).
@@ -2263,7 +2298,7 @@ struct ForumMenuButton: View {
                 Button(action: app.openBookmarks) {
                     Label("Bookmarks", systemImage: "book")
                 }
-                Button { showsDownloads = true } label: {
+                Button(action: app.openDownloads) {
                     Label("Downloads", systemImage: "arrow.down.circle")
                 }
                 Button { actions.openPanel(.history) } label: {
@@ -2282,9 +2317,6 @@ struct ForumMenuButton: View {
                 PageShareSheet(items: PageShareItems.make(url: pageURL, title: browser.pageTitle, webView: browser.existingWebView))
                     .presentationDetents([.medium, .large])
             }
-        }
-        .sheet(isPresented: $showsDownloads) {
-            DownloadsSheet(browser: browser).presentationDetents([.medium, .large])
         }
         .pagePDFExport(app.pdfExport)
         .accessibilityLabel(Text("Page menu", comment: "Browser bar button opening the page and site menu"))
@@ -2327,61 +2359,42 @@ struct ForumMenuButton: View {
     @ViewBuilder
     private var headerSection: some View {
         Section {
-            if headerForum == nil, let host = ForumMenuHeader.plainHost(pageURL) {
-                // An ordinary page: its host, no sign-in part (design-unified is silent).
-                if let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
-                    Menu {
+            // This site: the same row on forum and ordinary pages.
+            if let host = ForumMenuHeader.plainHost(pageURL) {
+                Menu {
+                    if let forum = headerForum {
+                        Section {
+                            Button(action: app.goHome) {
+                                Label(String(localized: "\(forum.displayName) home", comment: "Button label: the site's home page (site name)"), systemImage: "bubble.left.and.bubble.right")
+                            }
+                        }
+                    }
+                    if let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
                         Toggle(isOn: blocks) {
                             Label("Block Ads on This Site", systemImage: "shield.lefthalf.filled")
                         }
                         .accessibilityIdentifier("menuToggleAdsOnSite")
-                        AppLinkMenuItems(app: app, browser: browser, url: pageURL)
-                        SiteViewMenuItems(app: app, browser: browser, url: pageURL)
-                    } label: {
-                        Text(host)
-                        Image(systemName: "globe")
                     }
-                    .accessibilityIdentifier("forumMenuSite")
-                } else {
-                    Menu {
-                        AppLinkMenuItems(app: app, browser: browser, url: pageURL)
-                        SiteViewMenuItems(app: app, browser: browser, url: pageURL)
-                    } label: {
-                        Text(host)
-                        Image(systemName: "globe")
-                    }
-                    .accessibilityIdentifier("forumMenuSite")
-                }
-            }
-            if let forum = headerForum {
-                Menu {
-                    // A site without a sign-in page offers no sign-in entry.
-                    if browser.isAuthenticated ? app.accountURL != nil : app.loginURL != nil {
-                        Button(action: openAccount) {
-                            if browser.isAuthenticated {
-                                Label("Open account", systemImage: "person.crop.circle")
-                            } else {
-                                Label("Sign in", systemImage: "person.badge.key")
-                            }
-                        }
-                        .accessibilityIdentifier("forumMenuAccountOpen")
-                    }
-                    // Per-site settings live with the forum, not in the root menu.
-                    if pageURL != nil, let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
-                        Section {
-                            Toggle(isOn: blocks) {
-                                Label("Block Ads on This Site", systemImage: "shield.lefthalf.filled")
-                            }
-                            .accessibilityIdentifier("menuToggleAdsOnSite")
-                        }
-                    }
+                    AppLinkMenuItems(app: app, browser: browser, url: pageURL)
                     SiteViewMenuItems(app: app, browser: browser, url: pageURL)
                 } label: {
-                    Text(forum.displayName)
+                    Text(host)
+                    Image(systemName: "globe")
+                }
+                .accessibilityIdentifier("forumMenuSite")
+            }
+            // A site without a sign-in page offers no sign-in entry.
+            if let forum = headerForum, browser.isAuthenticated ? app.accountURL != nil : app.loginURL != nil {
+                Button(action: openAccount) {
+                    if browser.isAuthenticated {
+                        Text("Open account")
+                    } else {
+                        Text("Sign in")
+                    }
                     Text(accountLine(for: forum))
                     Image(systemName: browser.isAuthenticated ? "person.crop.circle.fill" : "person.badge.key")
                 }
-                .accessibilityIdentifier("forumMenuAccount")
+                .accessibilityIdentifier("forumMenuAccountOpen")
             }
         }
     }
@@ -2409,11 +2422,6 @@ struct ForumMenuButton: View {
 
     // MARK: Actions
 
-    private var homeLabel: String {
-        forum.map { String(localized: "\($0.displayName) home", comment: "Button label: the site's home page (site name)") }
-            ?? String(localized: "Sites")
-    }
-
     private func accountLine(for forum: Forum) -> String {
         guard browser.isAuthenticated else {
             return String(localized: "\(forum.host) · Not signed in", comment: "Forum menu header; the placeholder is the forum's host")
@@ -2426,10 +2434,6 @@ struct ForumMenuButton: View {
 
     private func goBack() {
         browser.navigateBack()
-    }
-
-    private func goHome() {
-        app.goHome()
     }
 
     /// Signed in: the user's account page; otherwise the forum's sign-in page.

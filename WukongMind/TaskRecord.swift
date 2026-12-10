@@ -382,10 +382,12 @@ actor TaskRecordStore {
                 if case .bool(let flag)? = event.fields["isError"] { isError = flag }
                 let images = event.fields["images"]?.decoded(as: [AgentImage].self) ?? []
                 let notes = event.fields["notes"]?.decoded(as: [ToolNote].self) ?? []
+                var savedPath: String?
+                if case .string(let path)? = event.fields["savedPath"] { savedPath = path }
                 pending.append(AgentModelToolResult(
                     toolCallID: id, toolName: name,
                     content: UntrustedWebContent.modelContent(output, toolName: name, notes: notes), isError: isError,
-                    images: images
+                    images: images, savedPath: savedPath
                 ))
             case "history":
                 flush()

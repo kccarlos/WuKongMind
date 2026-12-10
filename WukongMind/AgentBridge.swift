@@ -259,6 +259,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     private var agentJSCallDepth = 0
     private var savedCanOpenWindows = false
     private var pendingAgentPopupTabs: [OpenedBrowserTab] = []
+    private var pageDialogNotes: [String] = []
     /// True while the Agent's `run_js` tool is executing on this bridge.
     var isRunningAgentJS: Bool { agentJSCallDepth > 0 }
     /// Answers `wukong.fetch(url)` (the native HTTP client, with its cookie, pacing and site rules).
@@ -347,11 +348,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
                 timeout: 2
             )
         } else {
-            raw = try? await webView.evaluateJavaScript(
-                AgentPageCapture.readNetworkScript,
-                in: nil,
-                contentWorld: .page
-            )
+            raw = await evaluate(AgentPageCapture.readNetworkScript, in: webView, world: .page)
         }
         return AgentPageCapture.decodeNetwork(
             from: raw,
@@ -364,11 +361,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     func consoleLog() async throws -> [AgentConsoleEntry] {
         try Task.checkCancellation()
         guard let webView else { throw AgentBridgeError.webViewUnavailable }
-        let raw = try? await webView.evaluateJavaScript(
-            AgentPageCapture.readConsoleScript,
-            in: nil,
-            contentWorld: .page
-        )
+        let raw = await evaluate(AgentPageCapture.readConsoleScript, in: webView, world: .page)
         return AgentPageCapture.decodeConsole(from: raw)
     }
 
@@ -426,10 +419,9 @@ final class AgentBridge: NSObject, AgentPageDriving {
             throw error
         }
         webView.scrollView.setContentOffset(savedOffset, animated: false)
-        _ = try? await webView.evaluateJavaScript(
+        _ = await evaluate(
             "window.scrollTo(\(Int(max(0, savedOffset.x).rounded())), \(Int(max(0, savedOffset.y + topInset).rounded())));",
-            in: nil,
-            contentWorld: Self.isolatedWorld
+            in: webView, world: Self.isolatedWorld
         )
 
         let nativeScale = max(1.0, webView.window?.screen.scale ?? UITraitCollection.current.displayScale)
@@ -494,7 +486,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     /// it reads no value and does nothing when the page has no such field.
     func revealPrivateField() async {
         guard let webView else { return }
-        _ = try? await webView.evaluateJavaScript(
+        _ = await evaluate(
             """
             (() => {
               const words = /pass|card|cc-|cvv|cvc|otp|one-time|code|pin/i;
@@ -505,18 +497,16 @@ final class AgentBridge: NSObject, AgentPageDriving {
               if (box.top < 0 || box.bottom > innerHeight * 0.4) window.scrollBy(0, box.top - innerHeight * 0.15);
             })();
             """,
-            in: nil,
-            contentWorld: Self.isolatedWorld
+            in: webView, world: Self.isolatedWorld
         )
     }
 
     private func scrollDocument(_ webView: WKWebView, docX: CGFloat, docY: CGFloat, topInset: CGFloat) async -> CGFloat {
         webView.scrollView.setContentOffset(CGPoint(x: docX, y: docY - topInset), animated: false)
         webView.layoutIfNeeded()
-        _ = try? await webView.evaluateJavaScript(
+        _ = await evaluate(
             "window.scrollTo(\(Int(docX.rounded())), \(Int(docY.rounded()))); window.scrollY;",
-            in: nil,
-            contentWorld: Self.isolatedWorld
+            in: webView, world: Self.isolatedWorld
         )
         try? await Task.sleep(for: .milliseconds(15))
         return webView.scrollView.contentOffset.y
@@ -593,11 +583,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
             world: Self.isolatedWorld,
             timeout: 3
         ) else { return nil }
-        let errors = (try? await webView.evaluateJavaScript(
-            PageFeedbackScripts.errorCounterRead,
-            in: nil,
-            contentWorld: .page
-        )) as? Int ?? 0
+        let errors = await evaluate(PageFeedbackScripts.errorCounterRead, in: webView, world: .page) as? Int ?? 0
         return PageFeedbackScripts.snapshot(from: raw, pageErrorCount: errors)
     }
 
@@ -617,7 +603,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     private func withSettledTitle(_ outcome: AgentNavigationOutcome) async -> AgentNavigationOutcome {
         guard outcome.title.isEmpty, outcome.failure == nil, let webView else { return outcome }
         var settled = outcome
-        if let title = try? await webView.evaluateJavaScript("document.title", in: nil, contentWorld: Self.isolatedWorld) as? String {
+        if let title = await evaluate("document.title", in: webView, world: Self.isolatedWorld) as? String {
             settled.title = title
         }
         return settled
@@ -662,6 +648,17 @@ final class AgentBridge: NSObject, AgentPageDriving {
         timeout: TimeInterval = AgentBridge.defaultJSTimeout
     ) async throws -> JSExecutionResult {
         try await runJS(code: code, environment: environment, timeout: timeout, withHelpers: false)
+    }
+
+    /// A dialog the page opened in a driven tab, for the next tool result. A few are enough to say what happened.
+    func recordPageDialog(kind: String, message: String) {
+        guard pageDialogNotes.count < 3 else { return }
+        pageDialogNotes.append("The page called \(kind)(), answered Cancel: \(message.prefix(500))")
+    }
+
+    func takePageDialogNote() -> String? {
+        defer { pageDialogNotes.removeAll() }
+        return pageDialogNotes.isEmpty ? nil : pageDialogNotes.joined(separator: "\n")
     }
 
     func recordAgentPopupTab(id: String, url: String) {
@@ -1038,6 +1035,13 @@ final class AgentBridge: NSObject, AgentPageDriving {
     }
 
     // MARK: - Low-level cancellable / timed callAsyncJavaScript
+
+    /// A short read or scroll: nil after 2 s while the page's JavaScript is stuck.
+    private func evaluate(_ script: String, in webView: WKWebView, world: WKContentWorld) async -> Any? {
+        await webView.bounded(.seconds(2)) {
+            webView.evaluateJavaScript(script, in: nil, in: world, completionHandler: $0)
+        }
+    }
 
     private func callAsyncJS(
         script: String,

@@ -313,10 +313,10 @@ extension View {
             presenting: forum.wrappedValue
         ) { target in
             Button("Remove Site", role: .destructive) {
-                app.removeForum(target, deleteData: false)
+                app.removeSite(siteURL: target.siteURL, deleteData: false)
             }
             Button("Remove and Delete Its Data", role: .destructive) {
-                app.removeForum(target, deleteData: true)
+                app.removeSite(siteURL: target.siteURL, deleteData: true)
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in

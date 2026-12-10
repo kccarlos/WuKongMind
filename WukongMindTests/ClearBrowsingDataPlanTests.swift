@@ -15,7 +15,8 @@ final class ClearBrowsingDataPlanTests: XCTestCase {
     }
 
     private let site = "https://forum.example.com"
-    private let now = Date()
+    /// Yesterday noon: the seeds reach 30 minutes back, so "today" holds them whatever the clock says.
+    private let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-12 * 3_600)
     private let app_bundle = Bundle(for: AppModel.self)
 
     private func session(_ id: String, kept: Bool = false, age: TimeInterval = 600) -> TopicSession {

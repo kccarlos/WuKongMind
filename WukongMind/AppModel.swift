@@ -360,6 +360,10 @@ final class AppModel: ObservableObject {
     private var summaryFeeds: [UUID: SummaryProgressFeed] = [:]
     /// Extra time to finish work after the app leaves the foreground.
     private let backgroundGrace: BackgroundGracing
+    /// The time asked of the system to finish writing once the app is in the background (tests inject one).
+    var saveGrace: BackgroundGracing = ApplicationBackgroundGrace()
+    /// Pages fetched by a read are written at most this often.
+    var pageSaveDelay: Duration = .seconds(10)
     /// The grace period, while the app is in the background with work
     /// running; at its end the work pauses (`pauseActiveWork`).
     private var backgroundWork: UIBackgroundTaskIdentifier?
@@ -444,6 +448,8 @@ final class AppModel: ObservableObject {
     private var tabClosedToastDismissTask: Task<Void, Never>?
     /// The short toast after ⋯ › Report a problem saved a report (`AppModel+Feedback.swift`).
     @Published var feedbackToast: FeedbackToastState?
+    /// Posts a VoiceOver announcement; a test replaces it to count them.
+    var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
     var feedbackToastDismissTask: Task<Void, Never>?
     /// Set to open the audit log (optionally at one task and step) from the panel.
     @Published var auditLogRequest: AuditLogRequest?
@@ -579,7 +585,7 @@ final class AppModel: ObservableObject {
                     return ToolRegistry.m1(bridge: bridge, truncationLimit: limit, redactedSecrets: secrets)
                 }
                 let forum = tabBrowser.flatMap { app.makeForumToolContext(for: $0) }
-                return ToolRegistry.m3(context: AgentToolContext(
+                var registry = ToolRegistry.m3(context: AgentToolContext(
                     bridge: bridge,
                     workspace: app.agentWorkspace,
                     scriptStore: app.scriptStore,
@@ -638,6 +644,8 @@ final class AppModel: ObservableObject {
                         sessionBox?.value?.crossSite?.readBeyondPage(pageURL: pageURL) ?? false
                     }
                 ))
+                registry.pageNote = { [weak tabBrowser] in tabBrowser?.agentBridge.takePageDialogNote() }
+                return registry
             },
             auditLog: auditLog,
             taskRecords: taskRecordStore
@@ -707,6 +715,9 @@ final class AppModel: ObservableObject {
         }
         tabBrowser.topicFactsLookup = { [weak appBox] topic in
             appBox?.value?.topicOverviews[topic.topicKey]?.facts
+        }
+        tabBrowser.onDownloadEvent = { [weak appBox] event in
+            appBox?.value?.showDownloadToast(event)
         }
         tabBrowser.onUserScriptNavigation = { [weak appBox] url in
             appBox?.value?.openScriptImportFromBrowser(url)
@@ -1075,6 +1086,16 @@ final class AppModel: ObservableObject {
             // On disk before the system suspends the app again.
             await self?.flushPendingSaves()
         }
+        switch store.loadFailure {
+        case .undecodable(let copy?):
+            presentError(String(localized: "Your saved data couldn't be opened, so the app started empty. A copy was kept as \(copy).", comment: "Error at launch; the placeholder is a file name"))
+        case .unreadable:
+            presentError(String(localized: "Your saved data couldn't be read. Nothing was deleted. Changes made now are not saved and will be replaced by your saved data once it can be read.", comment: "Error at launch"))
+        case .undecodable(nil):
+            presentError(String(localized: "Your saved data couldn't be opened or copied. Nothing was deleted. Changes made now are not saved.", comment: "Error at launch"))
+        case nil:
+            break
+        }
         // Prune old read-aloud audio and any legacy podcast folders.
         podcast.reconcile()
         localeChangeCancellable = NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
@@ -1413,6 +1434,8 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if suppressesPersistence { return }
         #endif
+        // A new tab reuses a saved tab's id: its thumbnail stays.
+        if store.refusesSaves { return }
         tabStateStore.saveSnapshot(tab.snapshot, tabID: tab.id)
     }
 
@@ -1420,6 +1443,7 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if suppressesPersistence { return }
         #endif
+        if store.refusesSaves { return }
         tabStateStore.removeSnapshot(tabID: tab.id)
         tabStateStore.removeConversation(id: tab.conversationID)
     }
@@ -1564,13 +1588,15 @@ final class AppModel: ObservableObject {
 
     /// Shows `toast` in the one toast slot (the newest wins, so a pending Undo it replaces is lost), announces it, and
     /// ends it after 5 seconds (8 with VoiceOver).
-    private func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
+    func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
         tabClosedToastDismissTask?.cancel()
+        feedbackToastDismissTask?.cancel()
+        feedbackToast = nil
         tabClosedToast = toast
-        UIAccessibility.post(notification: .announcement, argument: toast.message)
+        announce(toast.message)
 
         let toastID = toast.id
-        let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration == .seconds(5)
+        let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration <= .seconds(5)
             ? Duration.seconds(8)
             : duration
         tabClosedToastDismissTask = Task { @MainActor [weak self] in
@@ -1672,7 +1698,7 @@ final class AppModel: ObservableObject {
         return tab
     }
 
-    private func dismissTabClosedToast() {
+    func dismissTabClosedToast() {
         tabClosedToastDismissTask?.cancel()
         tabClosedToastDismissTask = nil
         tabClosedToast = nil
@@ -2399,6 +2425,10 @@ final class AppModel: ObservableObject {
             for record in activities where record.siteURL == siteURL && !record.status.isTerminal {
                 cancel(record: record)
             }
+            for key in sessions.values.filter({ $0.siteURL == siteURL }).map({ "s:" + $0.topicKey })
+                + agentRuns.filter({ $0.siteURL == siteURL }).map({ "a:" + $0.id.uuidString }) {
+                historyArchive.delete(key: key)
+            }
             sessions = sessions.filter { $0.value.siteURL != siteURL }
             activities.removeAll { $0.siteURL == siteURL }
             agentRuns.removeAll { $0.siteURL == siteURL }
@@ -2619,6 +2649,7 @@ final class AppModel: ObservableObject {
             return
         }
         agentRuns.removeAll { $0.id == id }
+        historyArchive.delete(key: "a:" + id.uuidString)
         save()
     }
 
@@ -2941,7 +2972,7 @@ final class AppModel: ObservableObject {
     /// The first call after launch writes the diff of the live records (a launch whose `save()` has not run yet has
     /// none), then waits for the queue.
     private func catchUpHistoryIndex() async {
-        if historyIndexTail == nil {
+        if historyIndexTail == nil, !store.refusesSaves {
             enqueueHistoryIndex { [sessions = Array(sessions.values), runs = agentRuns, records = activities] in
                 await $0.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
             }
@@ -2998,13 +3029,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
-    /// page record or History opening, never launch itself). Forever does nothing.
-    func runHistoryRetentionIfDue(now: Date = Date()) {
-        if let last = lastHistoryRetentionPass, now.timeIntervalSince(last) < 86_400 { return }
+    /// page record or History opening, never launch itself). Forever does nothing. Returns the pass it started.
+    @discardableResult
+    func runHistoryRetentionIfDue(now: Date = Date()) -> Task<Void, Never>? {
+        if let last = lastHistoryRetentionPass, now.timeIntervalSince(last) < 86_400 { return nil }
         lastHistoryRetentionPass = now
-        guard let cutoff = HistoryRetention.current().cutoff(now: now) else { return }
+        guard let cutoff = HistoryRetention.current().cutoff(now: now) else { return nil }
         // Background work: on a phone with few cores it must not compete with the main thread.
-        Task(priority: .utility) { [self] in
+        return Task(priority: .utility) { [self] in
             if let plan = await historyClearPlan(from: .distantPast, to: cutoff) { await clearHistory(plan, pruning: true) }
         }
     }
@@ -3059,17 +3091,31 @@ final class AppModel: ObservableObject {
         Self.loadsOnlySamplePage ? nil : bookmarkStore()
     }
 
-    /// The last page of a session must reach the disk before the app is suspended.
-    private func flushHistory() {
-        guard let recorder = historyRecorder else { return }
+    /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread
+    /// only asks the system for the time. Writes are atomic: if it runs out, the old file stays whole.
+    private func finishWritesInBackground() {
+        let grace = saveGrace, store = store, tabStateStore = tabStateStore, recorder = historyRecorder
         var task = UIBackgroundTaskIdentifier.invalid
-        task = UIApplication.shared.beginBackgroundTask(withName: "history-flush") {
-            UIApplication.shared.endBackgroundTask(task)
+        let end = { @MainActor in
+            guard task != .invalid else { return }
+            grace.end(task)
+            task = .invalid
         }
+        task = grace.begin(name: "flush") { MainActor.assumeIsolated(end) }
         Task {
-            await recorder.flush()
-            UIApplication.shared.endBackgroundTask(task)
+            await recorder?.flush()
+            await store.flushed()
+            await tabStateStore.flushed()
+            end()
         }
+    }
+
+    /// The saved data could not be read before and can now: it wins whole, as a new model built from it, and this
+    /// one stops. Nil otherwise (one comparison when nothing failed).
+    func reloadedIfReadable() -> AppModel? {
+        guard let reopened = store.reopenedIfReadable() else { return nil }
+        pauseActiveWork()
+        return AppModel(store: reopened)
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
@@ -3101,11 +3147,12 @@ final class AppModel: ObservableObject {
                 }
             }
         case .inactive:
-            // Coalesced edits must not be lost if the app is closed next.
-            flushPendingSaves()
+            // Coalesced edits must not be lost if the app is closed next. Only scheduled: Control Center
+            // and the app switcher must not wait for the disk.
+            savePendingChanges()
         case .background:
-            flushPendingSaves()
-            flushHistory()
+            savePendingChanges()
+            finishWritesInBackground()
             // Live voice holds the microphone and WebSocket open; end it when leaving the foreground.
             voice.end()
             watchTimer?.cancel()
@@ -3288,6 +3335,7 @@ final class AppModel: ObservableObject {
             return
         }
         sessions.removeValue(forKey: topicKey)
+        historyArchive.delete(key: "s:" + topicKey)
         save()
     }
 
@@ -3298,7 +3346,16 @@ final class AppModel: ObservableObject {
     /// or with the next data save — whichever comes first.
     func saveSettings() {
         settingsSaveTask?.cancel()
-        let delay = settingsSaveDelay
+        scheduleSave(after: settingsSaveDelay)
+    }
+
+    /// A page a read fetched: one write at most every `pageSaveDelay`. A pause, any other save and leaving
+    /// the app write it sooner.
+    private func saveFetchedPage() {
+        if settingsSaveTask == nil { scheduleSave(after: pageSaveDelay) }
+    }
+
+    private func scheduleSave(after delay: Duration) {
         settingsSaveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
@@ -3307,14 +3364,15 @@ final class AppModel: ObservableObject {
     }
 
     /// Writes coalesced settings edits and waits until the snapshot is on
-    /// disk (scene inactive/background, background tasks, tests).
+    /// disk (background tasks, a settings form closing, tests).
     func flushPendingSaves() {
-        let currentTabsState = tabs.exportState()
-        if settingsSaveTask != nil || currentTabsState != lastPersistedTabsState {
-            save()
-        }
+        savePendingChanges()
         store.flush()
         tabStateStore.flush()
+    }
+
+    private func savePendingChanges() {
+        if settingsSaveTask != nil || tabs.exportState() != lastPersistedTabsState { save() }
     }
 
     /// Writes API keys that changed since the last write; returns false (and
@@ -4136,6 +4194,7 @@ final class AppModel: ObservableObject {
             sessionLookup: { [unowned self] key in self.sessions[key] },
             sessionWrite: { [unowned self] key, session in self.sessions[key] = session },
             persist: { [unowned self] in self.save() },
+            persistPage: { [unowned self] in self.saveFetchedPage() },
             makeNetwork: { [unowned self, weak targetBrowser] siteURL, pace, isPaced in
                 await self.network(for: siteURL, pace: pace, isPaced: isPaced, browser: targetBrowser)
             },
@@ -4241,7 +4300,7 @@ final class AppModel: ObservableObject {
         var session = sessions[template.topicKey] ?? template
         session.apply(page: page)
         sessions[template.topicKey] = session
-        save()
+        saveFetchedPage()
     }
 
     private func updateFetchProgress(recordID: UUID, progress: ForumFetchProgress) {
@@ -4330,6 +4389,8 @@ final class AppModel: ObservableObject {
         // and their placeholder or blanked keys stay in memory.
         if suppressesPersistence { return }
         #endif
+        // The saved data could not be read: what is in memory is not it, so neither the index nor the keys follow.
+        if store.refusesSaves { return }
         cloudSync.localDataDidChange()
         persistChangedAPIKeys()
         let tabsState = tabs.exportState()

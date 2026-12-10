@@ -307,7 +307,7 @@ final class ToolRegistryTests: XCTestCase {
     func testAnExportRebuildsTheNoteBeforeTheWrapper() {
         let result = TaskExportDocument.ToolResult(
             callID: "c1", name: "list_latest", arguments: [:], rawArgumentsJSON: nil, output: "page", isError: false,
-            durationMs: nil, wasTruncated: false, totalCharacterCount: 4, savedPath: nil, resultSummary: "",
+            durationMs: nil, wasTruncated: false, totalCharacterCount: 4, savedPath: "results/t/01.txt", resultSummary: "",
             images: [], shape: nil, notes: [.latestList(topic: "topic")]
         )
         let turn = TaskExportDocument.Turn(
@@ -318,6 +318,7 @@ final class ToolRegistryTests: XCTestCase {
         guard case .toolResults(let rebuilt)? = TaskExport.history(start: [], turns: [turn]).last else { return XCTFail("no results") }
         XCTAssertEqual(rebuilt.first?.content, UntrustedWebContent.modelContent("page", toolName: "list_latest", notes: [.latestList(topic: "topic")]))
         XCTAssertTrue(rebuilt.first?.content.hasPrefix(ToolNote.label) == true)
+        XCTAssertEqual(rebuilt.first?.savedPath, "results/t/01.txt")
     }
 
     func testANoteIsOneLineAndNoNotesMeansThePlainWrapper() {

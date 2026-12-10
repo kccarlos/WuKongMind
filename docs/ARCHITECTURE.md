@@ -154,8 +154,9 @@ The page menu's **Save as PDF** row (`forumMenuSavePDF`) calls `PagePDFExport.st
 
 **Work queue.** Summaries, chats, and agent runs are `WorkRecord`s. Two run at
 once (`TaskLimiter`), with per-topic ordering, up to 50 queued, progress and
-cancellation, and restore after relaunch. Finished activity is kept for 24
-hours. Removing a forum together with its data cancels its work first.
+cancellation, and restore after relaunch. The newest 100 work records are
+kept; a failed or cancelled one pushed out stays listed in History. Removing
+a forum together with its data cancels its work first.
 Cancelling frees a job's worker slot at once. When the app leaves the
 foreground, running work goes on for the background time the system gives;
 when it runs out (or a request fails because the app is in the background)
@@ -684,6 +685,10 @@ when it is older than 7 days. Delete All Digests and removing a forum's
 cards delete episodes too, and a deleted episode stops playing. If iOS
 purges the cache, a chapter whose file is missing is spoken again.
 
+### Downloads
+
+A main-frame response WebKit cannot show, or one sent with `Content-Disposition: attachment`, or a link with the `download` attribute, becomes a `WKDownload` (`DownloadPolicy`, `BrowserDownloads.swift`). `ForumBrowserModel` is its delegate: the file goes to `Documents/Downloads` with a unique name (`DownloadFileName`), the row to `downloads.json` (`DownloadStore`, written when a download ends), and the Agent's wait ends with a message instead of a timeout. The Agent workspace never reads, lists or counts `Downloads/`. The model reports three moments (`DownloadEvent`: started, finished, failed) and progress (at most 4 a second, `DownloadProgressThrottle`); `AppModel.showDownloadToast` puts them in the one toast slot shared with the tab-closed and feedback toasts (newest wins). **Open** (`DownloadOpen`) shows Quick Look for what it can preview and the share sheet for the rest, always for `.ipa`, `.mobileconfig`, scripts and HTML; **Show in Files** presents the Files picker at the folder. Design: [design-downloads.md](wukongmind/design-downloads.md).
+
 ### Share extension and incoming links
 
 | File | Role |
@@ -849,15 +854,43 @@ available:
 `WukongMindApp.swift`'s app delegate registers for remote notifications in
 CloudKit builds. Details: [SYNC.md](SYNC.md).
 
+### Website data and Clear browsing data
+
+Settings › Data & privacy › **Browsing data** (design:
+[design-website-data.md](wukongmind/design-website-data.md)).
+
+- `WebsiteDataClient.swift`: what sites stored in the shared
+  `WKWebsiteDataStore`, as sites with cookies, site storage and cache; remove
+  by site or by kind since a date. WebKit owns the data and the app keeps no
+  copy.
+- `WebsiteDataPage.swift`: **Website data**, the per-site list. It reads the
+  store only when it opens.
+- `ClearBrowsingDataSheet.swift` and `ClearBrowsingDataPlan.swift`: **Clear
+  browsing data…**, a time range and boxes for history, AI conversations,
+  cookies and site data, and cache. History and AI items go through
+  `HistoryClearPlan`, so Kept items, followed topics and running work stay, and
+  clearing history never signs the person out.
+
+Nothing here runs at launch. `AppModel.clearAllSavedData()`, the older full
+reset, has no Settings row: only the DEBUG `clear-all` action and tests call it.
+
 ### Persistence and Keychain
 
 `Persistence.swift`:
 
 - `PersistentStore` saves one `AppSnapshot` as `state.json` in Application
   Support (saves are coalesced; the snapshot is encoded and written on a
-  background queue, newest wins, and flushed when the app leaves the
-  foreground or a background task ends). If a snapshot can't be decoded, it is copied
-  aside as `state.unreadable-<timestamp>.json` before the app starts empty.
+  background queue, newest wins). Leaving the foreground only schedules the
+  write; in the background a background task waits for it off the main thread,
+  and a background work task flushes as it ends. Tab conversations
+  (`TabStateStore`) are written the same way, one waiting value per file, so a
+  delete cancels a waiting write. Pages a read fetches are saved at most every
+  10 s. Only a missing file is a plain empty start.
+  A file whose read fails starts the app empty, says so, and is never written (the
+  history index is left alone too); each activation reads it again, and once that
+  works a new `AppModel` replaces the one in memory. A snapshot that can't be
+  decoded is copied aside as `state.unreadable-<timestamp>.json` before the app
+  starts empty, and the alert names the copy (no copy: nothing is saved over it).
 - `KeychainProviderKeyStore` keeps API keys out of the snapshot, as generic
   password items (synchronizable while **Sync API keys** is on).
 - `KeychainSyncProbe.swift` is a DEBUG check that synchronizable Keychain
@@ -867,12 +900,37 @@ Bookmarks: `BookmarkStore` (an actor) keeps saved pages in `bookmarks.json`, rea
 address bar asks it through `BookmarkSuggesting` in the same cancel-and-replace lookup as history
 (`AddressEditState`); a saved page's row that still matches the new text stays on screen, so a key does not rebuild it; `AddressSuggestionsBuilder.merging` puts at most 2 bookmarks, then 3 history rows, after the sites.
 
-History limits: chats and activity you haven't kept are cleared after a day;
-the 40 most recent unkept summaries are kept, plus everything marked **Keep**;
-the 50 most recent agent runs are kept. Topics opened without a summary: the
-60 most recent. Topics only the agent read stay while a saved run cites them,
-and lose their fetched pages after a day (`SessionRetention.swift`; applied
-on launch and after each job).
+### History
+
+Design: [design-history-page.md](wukongmind/design-history-page.md) (the
+page) and [design-page-history.md](wukongmind/design-page-history.md) (page
+visits).
+
+| File | Role |
+| --- | --- |
+| `HistoryStore.swift` | The actor over `history.sqlite`: page visits, the AI item index, the paged timeline and search, deletes. |
+| `HistoryRecording.swift` | Which navigations count as a visit, and the batched writer. |
+| `HistoryIndex.swift` | The rows the live records should have: summaries, finished runs, and failed or cancelled work (not the agent's). |
+| `HistoryArchive.swift` | One file per summary or answer the caps evicted, in `HistoryArchive/` next to `state.json`; never synced. |
+| `HistoryView.swift`, `HistoryListModel.swift`, `HistoryDayGroups.swift`, `HistorySiteSheet.swift` | The page: All / Pages / AI, site filter, search, day groups, 50 rows at a time, running work and Following. |
+| `HistoryClearPlan.swift`, `HistoryClearMenu.swift` | Clear (last hour, today, all): the count shown is the plan that is deleted. |
+| `HistoryRetention.swift`, `SettingsHistoryPage.swift` | Settings › Keep history: Forever (default), 7, 30 or 90 days. |
+
+The records in `state.json` stay the source of truth for AI items: `save()`
+hands them to a background diff of the index. The store is opened on first
+use, never at launch.
+
+**Limits.** Keep history is per device (`UserDefaults`). At Forever nothing
+is removed by age. With a limit, page visits and AI items older than it are
+deleted by a background pass at most once a day, first when a page is
+recorded or History opens; `SessionRetention.swift` also applies the limit
+to sessions at launch and after each job. Clear and the pass never delete
+Kept items, the open topic, followed topics or running work. `state.json`
+holds the 40 newest unkept summaries and 50 newest unkept answers, plus
+everything marked **Keep**; older ones are archived (the summaries after a
+job, not at launch), not deleted. Topics opened without a summary: the 60
+most recent. Topics only the agent read stay while a saved run cites them,
+and lose their fetched pages after a day.
 
 ## Tests
 

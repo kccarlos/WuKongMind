@@ -100,7 +100,7 @@ It follows roadmap v2, "Just ask" ([next-phase.md](next-phase.md), which v2 repl
   - The forum-search limits (search steps, topics to read, read size) move to Agent › Forum search.
   - Summary batching and summary instructions move to Models › Summaries.
   - Chat context goes with Topic chat.
-- **History segments become All, Conversations, Following**, and Home's Recent rows show conversations. Until M3 saves conversations, the Conversations segment lists today's saved summaries and forum answers, each as a conversation of one result.
+- **History is one paged timeline** with an All / Pages / AI filter ([design-history-page.md](design-history-page.md)), and Home's Recent rows show conversations.
 - **The old Research loop's model in One panel** has no row of its own. It follows the Agent model, and with no Agent model it falls back to the Summaries model (section 4).
 - **"Browser" stays a settings group of its own.** The bar position and what opens at launch fit no other group.
 - **The iPhone bar's forum menu (`ForumMenuButton`) becomes the browser menu.** It shows the site's icon. "Home" (the house, [design-page-menu.md](design-page-menu.md)) opens the start page, and the forum-only items move (migration list).
@@ -337,7 +337,7 @@ HomeView (List, .insetGrouped, listSectionSpacing(.compact))
 
 - **One concept: History (owner point 9).**
   - **What it holds.** History holds all conversations and their results (roadmap section 4). Summaries, forum answers and topic chats saved before this design stay in History as they are.
-  - **Recent.** Home's **Recent** is not a separate list: it is the newest History items, with a link to all of History. `HistoryView`'s segments become All, Conversations, Following (decided). Until M3, Conversations lists today's saved summaries and forum answers, each as a conversation of one result.
+  - **Recent.** Home's **Recent** is not a separate list: it is the newest History items, with a link to all of History. `HistoryView` lists page visits and AI items in one timeline filtered All / Pages / AI, with Following one row above it ([design-history-page.md](design-history-page.md)).
   - **Conversations.** They live in memory today (`BrowserAgentSession`). They join History once they are saved, which comes with M3's workspace (`tasks/`). Until then, Recent also shows this launch's current conversation, and the summaries in it are saved as today.
 - **The empty state** (no sites yet) is a card of three suggested ordinary web pages (no forums, no explanatory text and no forum badge); address entry lives in the browser bar. This replaces the forum-centred empty state and the suggested-forums list.
 - **Home in two places, one view** ([design-motion.md](design-motion.md) section 3; built for iPhone in Motion tasks 4 and 5).
@@ -374,7 +374,8 @@ SettingsRootView (Form .grouped)
 | **Scripts & tools** (`.scripts`) | M2's `ScriptManagerView`, unchanged. Learn on ask adds a "Tools" section |
 | **Sites** (a new page) | Section "Saved": Pinned sites › (any address can be pinned to Home; a pinned site with no built-in reader is a `.web` favourite and nothing more; no Suggested forums list), Following › (the existing Watched topics page). Section "Reading pace": the rate-limit switch (cleanup task 1) and the existing pace picker. Section "Ads & trackers": `ContentBlockingSettingsSections` (moved from Browser). There are no separate Research or Summaries & chat pages |
 | **Browser** (`.browser`) | **Search engine** (new, owner point 7): a `Picker` with Google, DuckDuckGo, Bing and Ecosia, default Google. It is used by the address field on Home, in the bar and in onboarding step 2, wherever text isn't an address. Today's search runs only inside the current forum (`searchPageURL`). Then Browser bar position and Open at launch |
-| **Voice**, **iCloud Sync**, **Data & privacy** | Unchanged pages (the Daily digest & podcast page was removed on 2026-11-19, WUKO-182) |
+| **Voice**, **iCloud Sync** | Unchanged pages (the Daily digest & podcast page was removed on 2026-11-19, WUKO-182) |
+| **Data & privacy** | Section "Browsing data": **Website data** › and **Clear browsing data…**, above "Saved data by site". "Clear All Saved Data…" is gone; "Reset Settings to Defaults…" stays ([design-website-data.md](design-website-data.md)) |
 | **Help & about** (`.help`) | The existing page, which already links Licences (`.acknowledgements`), plus a row to Share from Safari or Chrome (`.sharing`, today on the root) |
 
 ### 5. Onboarding (`OnboardingFlow`, three steps)
@@ -435,7 +436,7 @@ Kinds: **keep** (same place, maybe new words), **move** (same view, new place), 
 | `ResearchRing` | merge | Replaced by the turning gold Agent ring (section 6) |
 | `VoiceBarButton`, `VoiceDock`, `VoiceSessionBar`, `VoiceBarCloseButton`, `VoiceLevelBars`, `VoiceDisclosure` | keep | One panel: the forum voice entry stays where it is, and the composer's mic only dictates. One loop: the mic opens the session, which shares the Agent's tools. Controls stay in the Dock |
 | `AdShieldMenu` | move | This page › This site › Block ads here; the same setting is "Block Ads on This Site" in the page menu's "this site" row ([design-page-menu.md](design-page-menu.md)) |
-| `ForumMenuButton` (iPhone bar menu) | keep | Renamed browser menu, showing the site icon. One **Home**, the house in the icon row, opens the start page; a forum's own home is in the "this site" row ([design-page-menu.md](design-page-menu.md)). Back, Forward, Stop/Reload, Share page, Copy link, History and Settings stay; Report or block goes with the cleanup. *owner* |
+| `ForumMenuButton` (iPhone bar menu) | keep | Renamed browser menu, showing the site icon. One **Home**, the house in the icon row, opens the start page; a forum's own home is in the "this site" row ([design-page-menu.md](design-page-menu.md)). Back, Forward, Stop/Reload, Share page, Copy link, Downloads (above History), History and Settings stay; Report or block goes with the cleanup. *owner* |
 | `ForumSwitcherPanel` | delete | Not used by any view today. Home's Sites grid covers pinned and recent sites |
 | `SplitNavigationButtons` | keep | Unchanged |
 | `SplitMoreMenu` (iPad ⋯) | keep | Items: All forums → **Home**; Add forum… → **Add site…**; History, Settings, Translate posts on screen stay; Report or block goes with the cleanup. No longer in the code: iPad shows the same page menu as iPhone ([design-page-menu.md](design-page-menu.md)) |
@@ -487,7 +488,7 @@ Per roadmap section 6: the four modes and their views become one conversation vi
 | Share card | move | Help & about › Share from Safari or Chrome |
 | `.pinnedForums` (all forums sheet), `ForumDirectory` | move | Settings › Sites › Forums |
 | `.shareHowTo` (`ShareHowToSheet`) | keep | Opened from Help & about |
-| `HistoryView` | keep | Holds all conversations and results. Segments: All, **Conversations**, **Following** (was Watching). Older summaries and forum answers stay as they are. Home's Recent shows its newest items |
+| `HistoryView` | keep | One paged timeline of page visits, summaries, answers and failed work: **All / Pages / AI**, a site filter and search; **Following** is a row above it ([design-history-page.md](design-history-page.md)). Home's Recent shows its newest items |
 | `TodayPage`, `DigestHistoryPage`, `DigestCardView` | delete | Removed with the daily digest (2026-11-19, WUKO-182) |
 | `NowPlayingView` (`.nowPlaying`) | delete | Removed with the daily digest (2026-11-19, WUKO-182) |
 
@@ -555,7 +556,7 @@ One word per thing, the same in the UI and the docs. The code column shows today
 | **This page** | What is saved for the current page and site: Following, scripts, tools, site switches. Its seal shows the host and script count | page info | new `PageCapabilitiesView` |
 | **Script** | Saved JavaScript/CSS in ScriptStore that runs on matching pages. It changes the page (M2) or registers tools (Learn on ask) | userscript (only in export/import), extension | `ScriptStore` |
 | **Tool** | A function the Agent can call. It comes from the app (built-in), a built-in adapter, a capability (summary, read aloud, notify, follow), a script, or the site (WebMCP) | action, command | `ToolRegistry`; source prefixes per roadmap section 5 |
-| **History** | All conversations and results. Home's **Recent** shows its newest items | recent tasks | `HistoryView` |
+| **History** | Pages visited, conversations and results. Home's **Recent** shows its newest items | recent tasks | `HistoryView` |
 | **Home** | The browser's start page | | `HomeView` |
 | **Workspace** (M3) | The Agent's file folder, visible in Files | | — |
 | **Audit log** (M3) | The record of every tool call | history | — |

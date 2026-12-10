@@ -36,6 +36,7 @@
 		06E57EFE2CB7392423BC292178DCE194 /* PerfProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C76218D3854BDD91D56ECF052F1CB62 /* PerfProbe.swift */; };
 		06EA158EA777010B5C62E0656ECB7C4E /* discourse-meta-appinn-net-raw-88526-8828c614ad81.json in Resources */ = {isa = PBXBuildFile; fileRef = CA618A9FA7061005CE9952FE99C2C3B6 /* discourse-meta-appinn-net-raw-88526-8828c614ad81.json */; };
 		06F3712668034BF66426C561F469DF0A /* LinkPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02A7BC31BF159410EE9863B6EAA47A0F /* LinkPolicyTests.swift */; };
+		070137C0F5A97EB3822B5533CF21006A /* AppModel+Downloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE954A8AB41EB8E7520F0F5CD8DD0BB3 /* AppModel+Downloads.swift */; };
 		071A0CE5C2CFE25393663103019F8884 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-33f336326049.json in Resources */ = {isa = PBXBuildFile; fileRef = 24CF7518CBB3BE3ED7A44959E4C9C0B7 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-33f336326049.json */; };
 		0734151DAB787C21102B9DD799716D19 /* run-W2.summaries.json in Resources */ = {isa = PBXBuildFile; fileRef = 7BE5C439AD2BD2EFB6025E6C71DB9070 /* run-W2.summaries.json */; };
 		073A9106011544DC2D075C9D0DD0AC8F /* RawTopicFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7D858C05961889E900E81D2577209B6 /* RawTopicFormat.swift */; };
@@ -259,6 +260,7 @@
 		446F1AE31C691AD26A05DF476EC982BD /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-0a3217c0db3a.json in Resources */ = {isa = PBXBuildFile; fileRef = 51938116BE7DFEA91608179DB3E40F33 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-0a3217c0db3a.json */; };
 		44F4B4022D982BD3A6FFB82462AF3A05 /* TranscriptFollow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29F58A6930BD4C1142ECF61B0AA3207B /* TranscriptFollow.swift */; };
 		45330E2F229C6267138608E002C37913 /* discourse-meta-appinn-net-search-json-e3ea1500d129.json in Resources */ = {isa = PBXBuildFile; fileRef = FD73157C2614D72878254CF5736E2A15 /* discourse-meta-appinn-net-search-json-e3ea1500d129.json */; };
+		45E539A2E744B0B1601B0E936639F78F /* DownloadToastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D742CEB720D219CA64998CA8573C278C /* DownloadToastTests.swift */; };
 		46127C5482FA61B2FF27B731AAC7F3F0 /* ScriptStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 631A00951BD9A89EAF5F5B1B1474EF8A /* ScriptStore.swift */; };
 		461E9B28DCF42133C8F4FFC6E8533B17 /* LearnOnAskVoiceLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78BAB0FA690B9B07B8BF865EA8CB7FA9 /* LearnOnAskVoiceLiveTests.swift */; };
 		46662DDBC2EAF6819C38C5BE1D01D720 /* PageFactsProbe.js in Resources */ = {isa = PBXBuildFile; fileRef = 6DB62B52E30088BF4E7CEA7B3F6B1B7C /* PageFactsProbe.js */; };
@@ -809,6 +811,7 @@
 		DCDAA38C686ECD49B73F4EF0E816775E /* page-08.html in Resources */ = {isa = PBXBuildFile; fileRef = 8F779B4016851EBB308EEF760DE7779D /* page-08.html */; };
 		DCFEDC95B00992AEB88D075F6985016A /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-ca88601e7353.json in Resources */ = {isa = PBXBuildFile; fileRef = F1C654A619F6FAD7D879E7D57150A85D /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-ca88601e7353.json */; };
 		DD1DE24D90EEEE5830677748BD7D6226 /* NetworkFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 788BFB36EB704BBDA3C18F3A823BC730 /* NetworkFailure.swift */; };
+		DDEAA778C05BDAD264F24835CFC65990 /* PageDialogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 433F321A219A09640F78C1D74B9D6EAF /* PageDialogs.swift */; };
 		DDED24474EDC464FE1B23EC36CA70AB2 /* HistoryForgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33498B2840A8EB376B3851D330374B3F /* HistoryForgetTests.swift */; };
 		DE1D266BB0838BDA32347EDF8F7C56B1 /* discourse-meta-appinn-net-raw-95798-c81301965b35.json in Resources */ = {isa = PBXBuildFile; fileRef = 090C4C733E9B1B7265D4755E740E65C9 /* discourse-meta-appinn-net-raw-95798-c81301965b35.json */; };
 		DE9D9056298B8F9EAABC29490E0335B3 /* SharedPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069671F1B18DD7D0849D3EDDC3631F32 /* SharedPageTests.swift */; };
@@ -915,6 +918,7 @@
 		FF8D0602CA1035D00E365A5AEB64E67B /* PagePDFTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A3AD5865896475DA15AE1353DE2FF3 /* PagePDFTests.swift */; };
 		FFA5547E7216B243545D8947696BD508 /* ProviderModelsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AA56C4EDD2605A29836F30E7ECA3405 /* ProviderModelsUITests.swift */; };
 		FFC8FD8814E5869A4AB3EBC7231B273A /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-e0952ae2b0e7.json in Resources */ = {isa = PBXBuildFile; fileRef = DB17A745D57043A5DDF4526431E0F0E7 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-e0952ae2b0e7.json */; };
+		FFED49178D5974510267AD665C0057C3 /* StateFileSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1DE8DC62D9BBC3D66F9841B2B83B5A4 /* StateFileSafetyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1181,6 +1185,7 @@
 		41A3BEA53671D4C6A0FB46FC44280F0B /* ToolRegistry+LearningCap.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "ToolRegistry+LearningCap.swift"; sourceTree = "<group>"; };
 		42B44508A2AFBB701C6F905BFAA60698 /* MarkdownView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
 		42E7F87CC093D2F7EFD1ADA1611E4BB2 /* ScriptStoreCoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ScriptStoreCoreTests.swift; sourceTree = "<group>"; };
+		433F321A219A09640F78C1D74B9D6EAF /* PageDialogs.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PageDialogs.swift; sourceTree = "<group>"; };
 		43594C451C15F733D6E072A2EA223DA5 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-5512100618b4.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-5512100618b4.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-5512100618b4.json"; sourceTree = "<group>"; };
 		436555E124BE40093F637350D2C5BE8D /* HistoryIndexTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryIndexTests.swift; sourceTree = "<group>"; };
 		440B273B67CF09B0A8E4D88A72770EF9 /* discourse-meta-appinn-net-search-json-2b0054e34891.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-2b0054e34891.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-2b0054e34891.json"; sourceTree = "<group>"; };
@@ -1483,6 +1488,7 @@
 		A0B93D0665BF0BADCB26214BA3CC9EDF /* discourse-meta-appinn-net-search-json-7ecd1e0cc7c7.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-7ecd1e0cc7c7.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-7ecd1e0cc7c7.json"; sourceTree = "<group>"; };
 		A1AC3213DB361D520352CC22D003DFB2 /* page-15.html */ = {isa = PBXFileReference; includeInIndex = 1; name = "page-15.html"; path = "Fixtures/CrawlForum/page-15.html"; sourceTree = "<group>"; };
 		A1C1E0A46FCF9CC597F6D8EA8864B21C /* DrawerPerformanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DrawerPerformanceTests.swift; sourceTree = "<group>"; };
+		A1DE8DC62D9BBC3D66F9841B2B83B5A4 /* StateFileSafetyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StateFileSafetyTests.swift; sourceTree = "<group>"; };
 		A1ECA22832CBAC2B715FAB9F2705EECE /* WukongMindShare.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = WukongMindShare.entitlements; sourceTree = "<group>"; };
 		A28BA2BCD352CD5BDC4F4DF2ADA247FA /* forum-discourse.html */ = {isa = PBXFileReference; includeInIndex = 1; name = "forum-discourse.html"; path = "Fixtures/LookLikeThread/forum-discourse.html"; sourceTree = "<group>"; };
 		A2FCE7C3A5B05670160C292FE41DCBF3 /* discourse-meta-appinn-net-t-87972-json-8a7f32b8b822.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-t-87972-json-8a7f32b8b822.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-t-87972-json-8a7f32b8b822.json"; sourceTree = "<group>"; };
@@ -1663,6 +1669,7 @@
 		D684E83D5E2AF7774033B51AB099CF73 /* AgentPageCaptureTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentPageCaptureTests.swift; sourceTree = "<group>"; };
 		D688287AABABF4E6759ACD7CC0039C25 /* TermsAndReportUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TermsAndReportUITests.swift; sourceTree = "<group>"; };
 		D6AFED5F4B830E86D37F6A8E3A091297 /* AgentNetworkTools.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgentNetworkTools.swift; sourceTree = "<group>"; };
+		D742CEB720D219CA64998CA8573C278C /* DownloadToastTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DownloadToastTests.swift; sourceTree = "<group>"; };
 		D83AD552802594136E0191D5C7021ACB /* GMBridgeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GMBridgeTests.swift; sourceTree = "<group>"; };
 		D8482EF9E5F4E293723AA653CF598B2B /* CrawlAcceptanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CrawlAcceptanceTests.swift; sourceTree = "<group>"; };
 		D854481EB5902320681532FEDCCED0FA /* run-W1.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-W1.json"; path = "Fixtures/Comparison/runs/run-W1.json"; sourceTree = "<group>"; };
@@ -1756,6 +1763,7 @@
 		EE3262F1127DCFEBDA01A20368FA8E26 /* request-02.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "request-02.json"; path = "Fixtures/AgentPromptPrefix/request-02.json"; sourceTree = "<group>"; };
 		EE5A61D63FA896123633B78ADF9B8716 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-cf1e7ac34453.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-cf1e7ac34453.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-cf1e7ac34453.json"; sourceTree = "<group>"; };
 		EE6EDC7420A93DC0F94B655EBDD766A8 /* SettingsProviderPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsProviderPage.swift; sourceTree = "<group>"; };
+		EE954A8AB41EB8E7520F0F5CD8DD0BB3 /* AppModel+Downloads.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AppModel+Downloads.swift"; sourceTree = "<group>"; };
 		EEF8E2CE992B7C57DE4AF80E53787E97 /* SyncRecords.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SyncRecords.swift; sourceTree = "<group>"; };
 		EF22C445015EB4DDFC7F340F94415068 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-b43f02fc11fe.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-b43f02fc11fe.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-b43f02fc11fe.json"; sourceTree = "<group>"; };
 		EF2C5E9AAE2DB3821ED4C9D0CB17E40C /* YourStepLabelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = YourStepLabelTests.swift; sourceTree = "<group>"; };
@@ -1990,6 +1998,7 @@
 				00AC43F30AEF01C5FBF6A680B4FA91E7 /* AppModel+Browse.swift */,
 				6DFD4744959405B0B94EE13F13C59048 /* AppModel+CloudSync.swift */,
 				2B892A1CC00AA97DC2125ECD5CDFA9D5 /* AppModel+ContentBlocking.swift */,
+				EE954A8AB41EB8E7520F0F5CD8DD0BB3 /* AppModel+Downloads.swift */,
 				F4C88F196B4858A9A5FE9528FDB1C5B7 /* AppModel+Feedback.swift */,
 				C3AD53391B5D1F60F206B82633889BD9 /* AppModel+Models.swift */,
 				ED8EAAAF4F7F20AA48A899C470F0AA21 /* AppModel+Navigation.swift */,
@@ -2079,6 +2088,7 @@
 				0BB9ED976AA730F8669BBE591B47FC4B /* OnboardingSteps.swift */,
 				F54B25AD6ECEA7DE424023984039172D /* OnboardingTry.swift */,
 				D8C48FCA743BC8206BC5656C40FA0B35 /* PageContext.swift */,
+				433F321A219A09640F78C1D74B9D6EAF /* PageDialogs.swift */,
 				D59256ED4B84352DE57124694030422C /* PageFeedback.swift */,
 				A964A9FABECE4D462C08123B14F6568A /* PagePDF.swift */,
 				1138DB37C3435E5028C6FD2F6AA3FC2D /* PageShare.swift */,
@@ -2303,6 +2313,7 @@
 				0A32D911D7E4F1FD1FC69098F7E38990 /* DockTests.swift */,
 				2F417446A7200DC831BFC954ECA0C66B /* DownloadRowTests.swift */,
 				7B1E3335A0BFA1CFEB2D7CD8E3D22150 /* DownloadStoreTests.swift */,
+				D742CEB720D219CA64998CA8573C278C /* DownloadToastTests.swift */,
 				D1569DEB52F8B026A5E60A7DFA30790E /* DownloadWiringTests.swift */,
 				1AB1FA48F16565B6E252AD4FBDBF97DE /* DownloadsWorkspaceTests.swift */,
 				85C9C9EC36859C1AF34EBDD88FFD3E5A /* DrawerHintTests.swift */,
@@ -2397,6 +2408,7 @@
 				3BB8A53AB3208A8C49BB119D017F7FCF /* WordPressRecognitionTests.swift */,
 				E89F8793D577530E9D44548AA5801926 /* WordPressToolsTests.swift */,
 				2B7B6A4E49A8BC2D2F4E29B4AFFFE684 /* SpotlightTests.swift */,
+				A1DE8DC62D9BBC3D66F9841B2B83B5A4 /* StateFileSafetyTests.swift */,
 				D033E2EDD22D4FE7525C2B6D9366FF65 /* StateTransitionTests.swift */,
 				977B891A3C6B18DDF0DA1A8E0BDA2E4A /* SuggestionRoutingTests.swift */,
 				1CFB1AE2FE165EE6C1B7E3DE4534AF9A /* SummaryPresentationTests.swift */,
@@ -3485,6 +3497,7 @@
 				C4FE3BF6FF7B6A3DEC818A2C46F63FA0 /* DockTests.swift in Sources */,
 				8C8D5D339D9A1C0CA90ADD166508BC97 /* DownloadRowTests.swift in Sources */,
 				D90929FAD451D70D9052D0DDD4E033AF /* DownloadStoreTests.swift in Sources */,
+				45E539A2E744B0B1601B0E936639F78F /* DownloadToastTests.swift in Sources */,
 				40E8B7D5D8348D891C545FB6F281FC92 /* DownloadWiringTests.swift in Sources */,
 				3E36514E18275C3ABE7DAC70C756F112 /* DownloadsWorkspaceTests.swift in Sources */,
 				81BC5508009C60389E8EB6D6F168C87C /* DrawerHintTests.swift in Sources */,
@@ -3579,6 +3592,7 @@
 				5BCA0771B7C3BB369EEE6E4E1308FDC2 /* WordPressRecognitionTests.swift in Sources */,
 				C9D96FF9030E9D782AD80013BFAD1692 /* WordPressToolsTests.swift in Sources */,
 				BBFEBE37DB38D8C7D242ED94D5837994 /* SpotlightTests.swift in Sources */,
+				FFED49178D5974510267AD665C0057C3 /* StateFileSafetyTests.swift in Sources */,
 				60E5BB3F67176EDE44AE6BC70480A982 /* StateTransitionTests.swift in Sources */,
 				D5BFCC83BB35BD5E86A0AE77D65E8994 /* SuggestionRoutingTests.swift in Sources */,
 				657B251630A0929EEDC24710AC952B7C /* SummaryPresentationTests.swift in Sources */,
@@ -3642,6 +3656,7 @@
 				6E706316C6F8A7B62626295DFDF734DA /* AppModel+Browse.swift in Sources */,
 				4AB80485F25E85FBAD68A4AFDC9C2BE2 /* AppModel+CloudSync.swift in Sources */,
 				4EDA8560CE4F7DEF10E65E1CF899F7E5 /* AppModel+ContentBlocking.swift in Sources */,
+				070137C0F5A97EB3822B5533CF21006A /* AppModel+Downloads.swift in Sources */,
 				66BEA2CC3009CCC92998CF66CEDAFC16 /* AppModel+Feedback.swift in Sources */,
 				684D1574C6CE0F425B451F5C4AC56582 /* AppModel+Models.swift in Sources */,
 				929077B5279937A863AD55649A8C7805 /* AppModel+Navigation.swift in Sources */,
@@ -3731,6 +3746,7 @@
 				1B50FD246E9685CC18F84A7E74F492BA /* OnboardingSteps.swift in Sources */,
 				6338A07405B23F667A43798A6F4D9EA8 /* OnboardingTry.swift in Sources */,
 				CAFD4C5DD8DC46797D14360723990220 /* PageContext.swift in Sources */,
+				DDEAA778C05BDAD264F24835CFC65990 /* PageDialogs.swift in Sources */,
 				A66348F48A1B7CB3992BA1A9B35BC947 /* PageFeedback.swift in Sources */,
 				34FEFD70A310EDD0AB4B5EEF753D6E9A /* PagePDF.swift in Sources */,
 				A0E4BD89A243EADB4C8C9127EF5F954F /* PageShare.swift in Sources */,

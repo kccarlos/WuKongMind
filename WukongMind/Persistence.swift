@@ -89,6 +89,16 @@ struct AppSnapshot: Codable {
 }
 
 final class PersistentStore {
+    /// Why the last `load` did not return what the file holds. `copy` is the name the undecodable file was
+    /// copied to, nil when no copy could be written.
+    enum LoadFailure: Equatable {
+        case unreadable
+        case undecodable(copy: String?)
+    }
+    private(set) var loadFailure: LoadFailure?
+    /// The file holds data nothing else has a copy of: nothing may replace it.
+    var refusesSaves: Bool { loadFailure == .unreadable || loadFailure == .undecodable(copy: nil) }
+
     private let fileURL: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -100,7 +110,7 @@ final class PersistentStore {
     /// coalesced); main thread only.
     private(set) var saveCount = 0
     /// Encodes and writes snapshots off the main thread, one at a time.
-    private let writeQueue = DispatchQueue(label: "WukongMind.snapshot-writer", qos: .utility)
+    private let writeQueue: DispatchQueue
     private let pendingLock = NSLock()
     /// The newest snapshot not written yet (an older one waiting is
     /// replaced: only the latest state matters), with who hears of a failure.
@@ -115,7 +125,12 @@ final class PersistentStore {
     }
     var stateFileURL: URL { fileURL }
 
-    init(fileURL: URL? = nil, keys: ProviderKeyStore? = nil) {
+    /// `writeQueue` is injected by tests that hold writes back.
+    init(
+        fileURL: URL? = nil, keys: ProviderKeyStore? = nil,
+        writeQueue: DispatchQueue = DispatchQueue(label: "WukongMind.snapshot-writer", qos: .utility)
+    ) {
+        self.writeQueue = writeQueue
         self.keys = keys ?? (fileURL == nil ? KeychainProviderKeyStore.shared : InMemoryProviderKeyStore())
         usesDefaultLocation = fileURL == nil
         if let fileURL {
@@ -140,33 +155,53 @@ final class PersistentStore {
     func load() -> AppSnapshot {
         flush()
         let snapshot = decodeSnapshot()
-        // The key store follows "Sync API keys" before any key is read.
-        (keys as? KeychainProviderKeyStore)?.configure(synchronizes: snapshot.settings.syncAPIKeys)
+        // The key store follows "Sync API keys" before any key is read. Without
+        // the saved setting no key is moved.
+        if loadFailure == nil {
+            (keys as? KeychainProviderKeyStore)?.configure(synchronizes: snapshot.settings.syncAPIKeys)
+        }
         return snapshot
     }
 
     private func decodeSnapshot() -> AppSnapshot {
-        guard let data = try? Data(contentsOf: fileURL) else { return AppSnapshot() }
+        loadFailure = nil
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
+            return AppSnapshot()
+        } catch {
+            loadFailure = .unreadable
+            return AppSnapshot()
+        }
         do {
             return try decoder.decode(AppSnapshot.self, from: data)
         } catch {
-            // The next save would overwrite the unreadable file with an empty
+            // The next save would overwrite the undecodable file with an empty
             // snapshot; keep a copy so the user's history can be recovered.
-            preserveUnreadableSnapshot(data)
+            loadFailure = .undecodable(copy: preserveUndecodableSnapshot(data))
             return AppSnapshot()
         }
     }
 
-    /// `state.unreadable-<timestamp>.json` next to the snapshot.
-    private func preserveUnreadableSnapshot(_ data: Data) {
+    /// `state.unreadable-<timestamp>.json` next to the snapshot; its name, nil when it could not be written.
+    private func preserveUndecodableSnapshot(_ data: Data) -> String? {
         let stamp = Int(Date().timeIntervalSince1970)
         let copy = fileURL.deletingLastPathComponent()
             .appendingPathComponent("state.unreadable-\(stamp).json")
-        try? data.write(to: copy, options: .atomic)
+        guard (try? data.write(to: copy, options: .atomic)) != nil else { return nil }
+        return copy.lastPathComponent
+    }
+
+    /// A new store over the same file once a read that failed works again; nil until then.
+    func reopenedIfReadable() -> PersistentStore? {
+        guard loadFailure == .unreadable, (try? Data(contentsOf: fileURL)) != nil else { return nil }
+        return PersistentStore(fileURL: usesDefaultLocation ? nil : fileURL, keys: keys)
     }
 
     /// Writes now, after any scheduled write (seeding, tests).
     func save(_ snapshot: AppSnapshot) throws {
+        guard !refusesSaves else { return }
         saveCount += 1
         try writeQueue.sync {
             drainPendingWrite()
@@ -178,6 +213,7 @@ final class PersistentStore {
     /// written are coalesced into one write of the newest snapshot, so writes
     /// land in order and never fall behind. `onError` runs on the main thread.
     func scheduleSave(_ snapshot: AppSnapshot, onError: @escaping (Error) -> Void) {
+        guard !refusesSaves else { return }
         saveCount += 1
         let startsWrite: Bool = pendingLock.withLock {
             let idle = pendingWrite == nil
@@ -192,6 +228,11 @@ final class PersistentStore {
     /// foreground, a background task ending, reading the file back).
     func flush() {
         writeQueue.sync { drainPendingWrite() }
+    }
+
+    /// Returns once every scheduled snapshot is on disk, without blocking the caller's thread.
+    func flushed() async {
+        await withCheckedContinuation { done in writeQueue.async { done.resume() } }
     }
 
     /// On `writeQueue`.
@@ -594,11 +635,17 @@ actor TaskLimiter {
 final class TabStateStore: @unchecked Sendable {
     private let conversationsDirectory: URL
     private let snapshotsDirectory: URL
-    private let writeQueue = DispatchQueue(label: "WukongMind.tab-state-writer", qos: .utility)
+    private let writeQueue: DispatchQueue
+    /// Conversation files encoded and written (tests check that saves coalesce).
+    private(set) var conversationWriteCount = 0
+    private let pendingLock = NSLock()
+    /// Conversations not written yet, newest only; nil deletes the file.
+    private var pending: [UUID: SavedAgentConversation?] = [:]
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    init(baseDirectory: URL) {
+    init(baseDirectory: URL, writeQueue: DispatchQueue = DispatchQueue(label: "WukongMind.tab-state-writer", qos: .utility)) {
+        self.writeQueue = writeQueue
         self.conversationsDirectory = baseDirectory.appendingPathComponent("TabConversations", isDirectory: true)
         self.snapshotsDirectory = baseDirectory.appendingPathComponent("TabSnapshots", isDirectory: true)
         let encoder = JSONEncoder()
@@ -610,22 +657,12 @@ final class TabStateStore: @unchecked Sendable {
     }
 
     func saveConversation(_ conversation: SavedAgentConversation, id: UUID) {
-        let fileURL = conversationFileURL(for: id)
-        let directory = conversationsDirectory
-        let isEmpty = conversation.isEmpty
-        let encoder = self.encoder
-        writeQueue.async {
-            if isEmpty {
-                try? FileManager.default.removeItem(at: fileURL)
-                return
-            }
-            guard let data = try? encoder.encode(conversation) else { return }
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try? data.write(to: fileURL, options: .atomic)
-        }
+        setPending(conversation.isEmpty ? nil : conversation, id: id)
     }
 
+    /// The waiting value, so the caller does not wait for the disk.
     func loadConversation(id: UUID) -> SavedAgentConversation? {
+        if let waiting = pendingLock.withLock({ pending[id] }) { return waiting }
         flush()
         let fileURL = conversationFileURL(for: id)
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
@@ -633,10 +670,28 @@ final class TabStateStore: @unchecked Sendable {
     }
 
     func removeConversation(id: UUID) {
+        setPending(nil, id: id)
+    }
+
+    /// A value still waiting is replaced; one write per waiting file is queued.
+    private func setPending(_ conversation: SavedAgentConversation?, id: UUID) {
+        let idle = pendingLock.withLock { pending.updateValue(conversation, forKey: id) == nil }
+        guard idle else { return }
+        writeQueue.async { [self] in writePending(id: id) }
+    }
+
+    /// On `writeQueue`.
+    private func writePending(id: UUID) {
+        guard let waiting = pendingLock.withLock({ pending.removeValue(forKey: id) }) else { return }
         let fileURL = conversationFileURL(for: id)
-        writeQueue.async {
+        guard let conversation = waiting else {
             try? FileManager.default.removeItem(at: fileURL)
+            return
         }
+        guard let data = try? encoder.encode(conversation) else { return }
+        try? FileManager.default.createDirectory(at: conversationsDirectory, withIntermediateDirectories: true)
+        try? data.write(to: fileURL, options: .atomic)
+        conversationWriteCount += 1
     }
 
     func saveSnapshot(_ image: UIImage?, tabID: String) {
@@ -689,6 +744,7 @@ final class TabStateStore: @unchecked Sendable {
     func removeAll() {
         let convDir = conversationsDirectory
         let snapDir = snapshotsDirectory
+        pendingLock.withLock { pending.removeAll() }
         writeQueue.sync {
             try? FileManager.default.removeItem(at: convDir)
             try? FileManager.default.removeItem(at: snapDir)
@@ -697,6 +753,11 @@ final class TabStateStore: @unchecked Sendable {
 
     func flush() {
         writeQueue.sync {}
+    }
+
+    /// `flush` without blocking the caller's thread.
+    func flushed() async {
+        await withCheckedContinuation { done in writeQueue.async { done.resume() } }
     }
 
     private func conversationFileURL(for id: UUID) -> URL {

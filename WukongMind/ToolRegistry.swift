@@ -104,9 +104,8 @@ extension JSONValue {
         switch self {
         case .int(let value):
             return Int(exactly: value)
-        case .double(let value) where value.isFinite && value.rounded(.towardZero) == value
-            && value >= Double(Int.min) && value <= Double(Int.max):
-            return Int(value)
+        case .double(let value):
+            return Int(exactly: value)
         default:
             return nil
         }
@@ -706,6 +705,8 @@ struct ToolRegistry: Sendable {
     /// Returns cookies whose values must be redacted from tool results while
     /// "Give cookie values to the model" is off.
     var cookieRedactionSource: (@Sendable () async -> [KnownCookie])?
+    /// What the page did to a call that its output doesn't show (a dialog it opened).
+    var pageNote: (@MainActor @Sendable () -> String?)?
     /// Where output over the limit is saved (`results/<task-id>/`). Without a
     /// workspace or a task ID, output is truncated and marked instead.
     var workspace: AgentWorkspace?
@@ -932,12 +933,7 @@ struct ToolRegistry: Sendable {
     }
 
     private static func formatBound(_ value: Double) -> String {
-        if value.rounded(.towardZero) == value,
-           value >= Double(Int.min),
-           value <= Double(Int.max) {
-            return String(Int(value))
-        }
-        return String(value)
+        Int(exactly: value).map { String($0) } ?? String(value)
     }
 
     /// Truncates `text` when it exceeds `limit`, marking `"truncated, N characters in total"`.
@@ -1173,7 +1169,9 @@ struct ToolRegistry: Sendable {
         }
         let secrets = redactedSecrets
         let scrub = { (text: String) in UntrustedWebContent.scrubToolText(text, secrets: secrets, cookies: cookiesToRedact) }
-        let scrubbedOutput = scrub(rawOutput)
+        // Ahead of the output, inside the untrusted wrapper: the page wrote it, and truncation keeps the head.
+        let note = await pageNote?()
+        let scrubbedOutput = scrub(note.map { "\($0)\n\n\(rawOutput)" } ?? rawOutput)
         let scrubbedSummary = scrub(summary)
         var finalOutput = scrubbedOutput
         var wasTruncated = false

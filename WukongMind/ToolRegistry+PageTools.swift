@@ -209,8 +209,7 @@ enum PageToolSchema {
     }
 
     private static func formatNumber(_ value: Double) -> String {
-        if value.rounded(.towardZero) == value, value >= Double(Int64.min), value <= Double(Int64.max) { return String(Int64(value)) }
-        return String(value)
+        Int64(exactly: value).map { String($0) } ?? String(value)
     }
 
     private static func renderScalar(_ value: JSONValue) -> String {

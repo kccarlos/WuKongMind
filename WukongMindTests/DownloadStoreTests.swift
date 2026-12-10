@@ -30,6 +30,13 @@ final class DownloadStoreTests: XCTestCase {
 
     // MARK: Names
 
+    /// A running download's path has no file yet; the next one of that name must not get it.
+    func testATakenDestinationIsNotGivenAgain() {
+        let first = destination("invoice.pdf")
+        let second = DownloadFileName.destination(for: "invoice.pdf", in: folder, taken: [first])
+        XCTAssertEqual(second.lastPathComponent, "invoice 2.pdf")
+    }
+
     func testPathTraversalKeepsOnlyTheLastComponent() {
         XCTAssertEqual(destination("../../state.json").lastPathComponent, "state.json")
         XCTAssertEqual(destination("..\\..\\state.json").lastPathComponent, "state.json")

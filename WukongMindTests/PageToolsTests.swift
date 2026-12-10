@@ -170,8 +170,9 @@ final class PageToolsTests: XCTestCase {
     }
 
     private func autoResolveNext(_ gate: AgentConfirmationGate, allow: Bool) -> Task<AgentConfirmation?, Never> {
+        // Longer than the page tool pulls can take: giving up early leaves `gate.ask` waiting for ever.
         Task { @MainActor in
-            for _ in 0..<200 {
+            for _ in 0..<3_000 {
                 if let first = gate.pending.first { gate.resolve(first.id, allow: allow); return first }
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
@@ -222,6 +223,23 @@ final class PageToolsTests: XCTestCase {
         for forbidden in ["shipping_quote", "export_csv", "evil.example", "Harbor Reader", "SECRET_SLOT_DESC"] {
             XCTAssertFalse(pageCtx.contains(forbidden), "page context leaked \(forbidden)")
         }
+    }
+
+    /// 2^63 is what JavaScript sends for Long.MAX_VALUE: it is no Int, and must not trap one.
+    func testNumbersOutsideIntFromPagesAndModelsDoNotTrap() throws {
+        let huge = try JSONDecoder().decode(JSONValue.self, from: Data("9223372036854776000".utf8))
+        XCTAssertNil(huge.strictIntValue)
+        XCTAssertNil(JSONValue.double(1e19).intValue)
+        XCTAssertEqual(JSONValue.double(1e19).textValue, "1e+19")
+        func schema(_ key: String, type: String) -> JSONValue {
+            .object(["type": "object", "properties": .object(["v": .object(["type": .string(type), key: huge])])])
+        }
+        XCTAssertEqual(PageToolSchema.inspect(schema("maxLength", type: "string")), .checkedInPart)
+        XCTAssertNil(PageToolSchema.validate(arguments: .object(["v": "a"]), schema: schema("maxLength", type: "string")))
+        XCTAssertNotNil(PageToolSchema.validate(arguments: .object(["v": 1]), schema: schema("minimum", type: "integer")))
+        let counts = PageFeedbackScripts.snapshot(from: ["text": 1e19, "height": -1e19, "links": 2.0], pageErrorCount: 0)
+        XCTAssertEqual(counts?.linkCount, 2)
+        XCTAssertEqual(counts?.documentHeight, 0)
     }
 
     func testSchemaCheckerRefusesInvalidArgumentsWithoutCallingPageAndMarksCoverage() async throws {
@@ -328,7 +346,7 @@ final class PageToolsTests: XCTestCase {
 
         // Consent is bound to the page on the card: navigating to a second origin while pending must refuse and call nothing there.
         let pendingCall = Task { @MainActor in try await regOff.dispatch(toolName: "page_tool_call", arguments: quoteArgs) }
-        for _ in 0..<200 where gate.pending.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<3_000 where gate.pending.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         let navCard = try XCTUnwrap(gate.pending.first)
         XCTAssertTrue(navCard.question.contains("shop.example.org"))
         let secondOriginHTML = """
