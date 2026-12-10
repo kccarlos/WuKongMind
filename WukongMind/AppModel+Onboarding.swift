@@ -345,7 +345,7 @@ extension AppModel {
         return all.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
-    /// Whether Clear All Saved Data has any saved items, sessions, or activity to clear.
+    /// Whether there are any saved items, sessions, or activity.
     var hasAnySavedData: Bool {
         !siteURLsWithSavedData.isEmpty || !activities.isEmpty || !sessions.isEmpty
     }

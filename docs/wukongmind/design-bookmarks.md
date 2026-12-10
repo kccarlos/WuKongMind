@@ -214,7 +214,7 @@ Order: BM1 first; BM2, BM3, BM4 side by side (they touch different files, except
 4. **Cap of 2,000.** Recommended: 2,000 with the "full" toast; a hard cap keeps the actor array and the file small. Raise it only with a measured number.
 5. **Folders.** Recommended: no. A flat, newest-first list, with the address bar as search, is the smallest complete version.
 6. **Should the Agent see bookmarks** ("open my saved recipe")? Recommended: no in v1; a new tool is a new thing the person sees and needs its own safety design.
-7. **Show bookmarks on Home?** Recommended: no; Home stays sites only (section 3). The list is one tap away in the page menu, also on Home.
+7. **Show bookmarks on Home?** Recommended: no; Home stays sites only (section 3). The list is one tap away in the page menu, also on Home. *Changed by the owner on 2026-12-09: see [design-home-bookmarks.md](design-home-bookmarks.md).*
 8. **Left out of v1 to keep builds small (each is a later task if people ask):** search inside the list, Open in New Tab and Copy Link on a row (a context menu), keyboard shortcuts (⌘D, ⌘⌥B; a `keyboardShortcut` inside a `Menu` is unverified), bookmarking a link by long-press. Recommended: ship without; add search first, since a list of hundreds needs it. (Delete All is in v1.)
 9. **A forum topic at two post positions is two bookmarks** (the key drops only the fragment). Recommended: accept in v1. Using the site adapter's `topicPageURL` (as history does) would need the tab's site links at add time; not worth the lines until someone asks.
 10. **Should Clear browsing data delete `bookmarks.json.corrupt`?** Recommended: no; it is not browsing data. It is one file, replaced by the next corruption.

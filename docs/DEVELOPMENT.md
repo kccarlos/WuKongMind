@@ -534,7 +534,7 @@ or DEBUG-only symbol, or uses the private selectors of the DEBUG test helpers
 | `-dc-topic meta\|openai` | Which sample topic is open: on Discourse Meta, or on the OpenAI Developer Community. Default: `meta`, but `openai` with `-dc-assistant-mode agent`, so Ask the forum shows the run from the open forum. With `-dc-topic meta` in agent mode, the run on Discourse Meta is shown. |
 | `-dc-assistant-mode <mode>` | `summary`, `chat`, or `agent`. |
 | `-dc-open-history` | Opens History. |
-| `-dc-history-segment <segment>` | History segment: `all`, `summaries`, `asks`, `watching`. |
+| `-dc-history-file <path>` | Uses that file as `history.sqlite` (seeded files for UI tests and the 100k-page measures; also works without `-dc-sample`). Without it, `-dc-sample` and browser-agent demo or live launches record no visits and use a throwaway `history-sample.sqlite`, never the real one. |
 | `-dc-no-provider` | Leaves AI providers unconfigured in memory (also works without `-dc-sample`; never writes empty keys to Keychain). |
 | `-dc-agent-model <provider>:<model>` | Gives Ask the forum its own model (for example `deepseek:deepseek-v4-flash`) with a placeholder key; the sample Ask the forum runs are labeled with it, and both models become favorites. |
 | `-dc-no-agent-key` | With `-dc-agent-model`: that provider has no key, so only Ask the forum shows the setup card. |
@@ -544,7 +544,7 @@ or DEBUG-only symbol, or uses the private selectors of the DEBUG test helpers
 | `-dc-stale-summary` | The `openai` sample topic's summary is behind the topic (stale notice). |
 | `-dc-scroll-sources` | Ask the forum: scrolls to the answer's sources. |
 | `-dc-focus-chat` | Raises the keyboard in the chat composer. |
-| `-dc-script <action>-after:<seconds>` | Changes state mid-use: `switch-provider` (the current mode's model), `delete-key` (of the current mode's provider), `remove-forum`, `unpin-forum`, `clear-all`, `reset-settings`. |
+| `-dc-script <action>-after:<seconds>` | Changes state mid-use: `switch-provider` (the current mode's model), `delete-key` (of the current mode's provider), `remove-forum`, `unpin-forum`, `clear-all` (the full reset, which no Settings row offers), `reset-settings`. |
 
 With `-dc-page-state topic` (the default), the browser shows the sample's
 own topic page at the topic's real address: a small Discourse-style page

@@ -24,7 +24,7 @@
 ## Withdrawing consent and deleting data
 
 - **Stop using an AI provider:** Remove or replace a provider's API key at any time in **Settings › Models**, or remove all keys via **Settings › Data & privacy › Reset Settings to Defaults…**.
-- **Delete saved app data:** Clear saved summaries, chats, and site data per site or all at once in **Settings › Data & privacy**. View, turn off, or delete saved userscripts in **Settings › Scripts & tools**.
+- **Delete saved app data:** In **Settings › Data & privacy**, **Clear browsing data…** deletes browsing history, AI conversations, cookies and site data, or cache for the time range you pick (items you marked Keep and followed discussions stay); **Website data** removes what one site or every site stored; and **Saved data by site** deletes a site's summaries, chats, answers, and followed discussions. View, turn off, or delete saved userscripts in **Settings › Scripts & tools**.
 - **Delete everything locally:** Uninstalling WukongMind deletes all local app data from your device.
 
 ## Security

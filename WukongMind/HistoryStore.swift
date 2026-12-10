@@ -181,10 +181,15 @@ actor HistoryStore: HistorySuggesting {
             try transaction(db) {
                 try upsert(db, changed, archived: false)
                 let delete = try Statement(db, "DELETE FROM item WHERE key = ? AND archived = 0")
+                // A file but no `archived = 1`: the app was killed before `archive` landed, or it failed.
+                // Deleting a record on purpose removes its file first.
+                let keep = try Statement(db, "UPDATE item SET archived = 1 WHERE key = ?")
                 for key in stored.keys {
-                    delete.bind(1, key)
-                    _ = try delete.step()
-                    try delete.reset()
+                    let filed = archive.map { FileManager.default.fileExists(atPath: $0.fileURL(key: key).path) } ?? false
+                    let statement = filed ? keep : delete
+                    statement.bind(1, key)
+                    _ = try statement.step()
+                    try statement.reset()
                 }
             }
         } catch {
