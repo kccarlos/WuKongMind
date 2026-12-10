@@ -929,7 +929,8 @@ private struct TabOverviewCard: View {
         }
         // The pan reports screen directions, and SwiftUI mirrors `offset` in right-to-left layouts.
         .offset(x: (swipedTo ?? swipeOffsetX) * (layoutDirection == .rightToLeft ? -1 : 1))
-        .opacity(draggingTabID == tab.id ? 0.55 : swipeOpacity)    }
+        .opacity(draggingTabID == tab.id ? 0.55 : swipeOpacity)
+    }
 
     private var closeDiscVisual: some View {
         let discFill: Color = if reduceTransparency || increasedContrast {
