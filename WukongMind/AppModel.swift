@@ -327,6 +327,8 @@ final class AppModel: ObservableObject {
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
     private var lastHistoryRetentionPass: Date?
+    /// Bumped after a Clear or retention pass, so an open History reads its list again.
+    @Published private(set) var historyClears = 0
     /// First-run step 3 over the browser (OnboardingTry.swift); nil when it is not running.
     @Published var firstRun: FirstRunStage?
     /// iCloud (CloudKit) sync (see CloudSyncController.swift).
@@ -2975,6 +2977,7 @@ final class AppModel: ObservableObject {
         _ = await plan.deleteVisits(on: store)
         await flushHistoryIndex()
         if compacting { await store.compact() }
+        historyClears += 1
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
@@ -2987,6 +2990,25 @@ final class AppModel: ObservableObject {
         Task(priority: .utility) { [self] in
             if let plan = await historyClearPlan(from: .distantPast, to: cutoff) { await clearHistory(plan, pruning: true) }
         }
+    }
+
+    /// Settings › Keep history: stores the choice. With `deleting` (the person confirmed the alert) it also deletes
+    /// what the limit covers: `counted` is the plan the alert showed, else (the count had failed) it is made again
+    /// here. A failed or empty count says so; the choice is stored either way.
+    func setHistoryRetention(_ retention: HistoryRetention, deleting: Bool = false, counted: HistoryClearPlan? = nil) async {
+        UserDefaults.standard.set(retention.rawValue, forKey: HistoryRetention.defaultsKey)
+        lastHistoryRetentionPass = Date()
+        guard deleting, let cutoff = retention.cutoff(now: Date()) else { return }
+        let fresh = counted == nil ? await historyClearPlan(from: .distantPast, to: cutoff) : nil
+        guard let plan = counted ?? fresh else {
+            presentError(String(localized: "History could not be read, so nothing was deleted."))
+            return
+        }
+        if plan.count == 0 {
+            presentError(String(localized: "Nothing is older than \(retention.rawValue) days, so nothing was deleted.", comment: "Keep history; the placeholder is the limit in days"))
+            return
+        }
+        await clearHistory(plan, pruning: true)
     }
 
     /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
