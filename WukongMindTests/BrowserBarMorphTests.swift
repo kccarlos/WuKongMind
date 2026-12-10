@@ -391,7 +391,7 @@ final class BrowserBarMorphTests: XCTestCase {
             let frames = (0...200).map { step in
                 M.addressText(
                     progress: CGFloat(step) / 200, expandedWidth: expandedWidth, collapsedWidth: collapsedWidth,
-                    expandedTextWidth: collapsedText * 15 / 13, collapsedTextWidth: collapsedText,
+                    expandedTextWidth: collapsedText * 15 / 13,
                     isSplit: split, showsSplitVoice: voice, answerChipWidth: chip,
                     leadingIconWidth: icon, sealWidth: seal
                 )
@@ -404,6 +404,10 @@ final class BrowserBarMorphTests: XCTestCase {
             }
             let sealSpace = seal > 0 ? 6 + seal : 0
             XCTAssertEqual(centres[200], (icon + 6 - sealSpace) / 2, accuracy: 0.001, "\(name): pill centre")
+            // Once the side buttons are gone, a host that fits the bar is not truncated.
+            if collapsedText * 15 / 13 < 250 {
+                XCTAssertGreaterThanOrEqual(frames[100].maxWidth, collapsedText, "\(name): truncated at 0.5")
+            }
             // The text and what hangs off it stay inside the bar.
             for (step, frame) in frames.enumerated() {
                 let p = CGFloat(step) / 200
