@@ -133,6 +133,45 @@ enum BrowserBarMorphMetrics {
         return base * sideButtonOpacity(progress: progress)
     }
 
+    /// Width of the pill's scripts seal, without its 6 pt gap.
+    static func sealWidth(scriptCount: Int) -> CGFloat {
+        max(18, 10 + CGFloat(String(scriptCount).count) * 7)
+    }
+
+    /// Where the address text sits at progress `p`: its centre from the bar's centre (positive is trailing) and the
+    /// widest it may be before it truncates.
+    static func addressText(
+        progress p: CGFloat,
+        expandedWidth: CGFloat,
+        collapsedWidth: CGFloat,
+        expandedTextWidth: CGFloat,
+        collapsedTextWidth: CGFloat,
+        isSplit: Bool,
+        showsSplitVoice: Bool = false,
+        answerChipWidth: CGFloat = 0,
+        leadingIconWidth: CGFloat = 13,
+        sealWidth: CGFloat = 0
+    ) -> (centerX: CGFloat, maxWidth: CGFloat) {
+        let button = DCTheme.controlHeight
+        let slot = sideButtonSlotWidth(progress: p)
+        let gap = lerp(2, 0, p)
+        let pad = lerp(6, 3, p)
+        let barWidth = lerp(expandedWidth, collapsedWidth, p)
+        let seal = sealWidth > 0 ? 6 + sealWidth : 0
+        if p >= 0.5 {
+            let maxWidth = barWidth - 2 * pad - 18 - (leadingIconWidth + 6) - seal
+            return ((leadingIconWidth + 6 - seal) / 2, maxWidth)
+        }
+        let leading = CGFloat(isSplit ? 2 : 1) * (slot + gap)
+        let trailing = CGFloat(isSplit ? (showsSplitVoice ? 3 : 2) : 2) * (slot + gap)
+        let space = barWidth - 2 * pad - leading - trailing
+        let field = isSplit ? min(space, lerp(maxBarWidth, collapsedWidth, p)) : space
+        let fieldLeft = -barWidth / 2 + pad + leading + (space - field) / 2
+        let maxWidth = field - 2 * slot - 4 - answerChipWidth
+        let width = min(max(0, maxWidth), lerp(expandedTextWidth, collapsedTextWidth, p))
+        return (fieldLeft + slot + 2 + width / 2, maxWidth)
+    }
+
     /// Closed-form critically damped spring position (`response = 0.24`, `dampingFraction = 1.0`).
     static func criticallyDampedSpringValue(
         from start: CGFloat,
