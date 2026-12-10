@@ -210,3 +210,244 @@ final class SessionRetentionTests: XCTestCase {
         return PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
     }
 }
+
+/// Launch reads only the front tab's conversation; every other one is read on
+/// its tab's first use, and a file that wasn't read is never written over.
+@MainActor
+final class LazyConversationTests: XCTestCase {
+    private var directory = URL(fileURLWithPath: "/")
+    private var app: AppModel!
+
+    override func setUp() {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
+    override func tearDown() {
+        app?.tabs.tabs.forEach { $0.agentSession.stop() }
+        app = nil
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func testLaunchWithThirtyHeavyTabsReadsOneConversationAndWritesNone() throws {
+        let heavy = try encoded(conversation(prompt: String(repeating: "word ", count: 500_000)))
+        let ids = try seed((0..<30).map { _ in heavy })
+        let before = try ids.map(stamp)
+
+        let elapsed = ContinuousClock().measure { launch() }
+        app.flushPendingSaves()
+        print("LAUNCH 30 x \(heavy.count) bytes: \(elapsed), reads \(app.tabStateStore.conversationReadCount), writes \(app.tabStateStore.conversationWriteCount)")
+
+        XCTAssertEqual(app.tabStateStore.conversationReadCount, 1)
+        XCTAssertEqual(app.tabStateStore.conversationWriteCount, 0)
+        XCTAssertEqual(try ids.map(stamp), before)
+
+        let firstShow = ContinuousClock().measure { app.tabs.switchToTab(id: "t2") }
+        print("FIRST SHOW of a \(heavy.count) byte conversation: \(firstShow)")
+        XCTAssertEqual(app.browserAgent.runs.count, 1)
+    }
+
+    func testShowingATabReadsItsConversationOnce() throws {
+        try seedThree()
+        launch()
+        app.tabs.switchToTab(id: "t2")
+        XCTAssertEqual(app.browserAgent.runs.first?.prompt, "tab 2")
+        app.tabs.switchToTab(id: "t1")
+        app.tabs.switchToTab(id: "t2")
+        XCTAssertEqual(app.tabStateStore.conversationReadCount, 2)
+    }
+
+    func testClosingTheFrontTabReadsTheConversationOfTheTabItLandsOn() throws {
+        try seedThree()
+        launch()
+        app.tabs.closeTab(id: "t1")
+        XCTAssertEqual(app.browserAgent.runs.first?.prompt, "tab 2")
+    }
+
+    func testStartingARunInAnUnshownTabKeepsItsEarlierTurns() async throws {
+        let ids = try seedThree()
+        launch()
+        let tab = try XCTUnwrap(app.tabs.tab(id: "t2"))
+        let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Reply."))])
+        tab.agentSession.configureDebugModelClient(client)
+        await tab.agentSession.sendAndWait("next question")
+        app.flushPendingSaves()
+        XCTAssertEqual(client.recordedRequests.first?.messages.first, .user("tab 2"))
+        XCTAssertEqual(try saved(ids[1]).runs.map(\.prompt), ["tab 2", "next question"])
+    }
+
+    func testAnAgentDrivingAnUnshownTabReadsItFirst() throws {
+        try seedThree()
+        launch()
+        app.tabs.beginAgentBackgroundAttachment(tabID: "t2")
+        XCTAssertEqual(app.tabs.tab(id: "t2")?.agentSession.runs.first?.prompt, "tab 2")
+        app.tabs.endAgentBackgroundAttachment(tabID: "t2")
+    }
+
+    func testClosingAnUnshownTabArchivesItAndUndoBringsItBack() throws {
+        let ids = try seedThree()
+        launch()
+        XCTAssertTrue(app.closeTabWithUndo(id: "t2"))
+        XCTAssertEqual(app.agentRuns.map(\.goal), ["tab 2"])
+        let restored = try XCTUnwrap(app.undoCloseTab())
+        app.flushPendingSaves()
+        XCTAssertEqual(restored.agentSession.runs.first?.prompt, "tab 2")
+        XCTAssertEqual(try saved(ids[1]).runs.first?.prompt, "tab 2")
+    }
+
+    func testExportingAnUnshownTabReadsItFirst() throws {
+        try seedThree()
+        launch()
+        let session = try XCTUnwrap(app.tabs.tab(id: "t3")).agentSession
+        XCTAssertEqual(session.exportConversation().runs.first?.prompt, "tab 3")
+    }
+
+    func testLeavingTheAppAndRelaunchingLeavesUnshownFilesAlone() throws {
+        let ids = try seedThree()
+        launch()
+        let before = try ids.map(stamp)
+        app.tabs.moveTab(id: "t3", to: 0)
+        app.handleScenePhase(.inactive)
+        app.handleScenePhase(.background)
+        app.flushPendingSaves()
+        launch()
+        app.flushPendingSaves()
+        XCTAssertEqual(try ids.map(stamp), before)
+    }
+
+    func testClearingAllDataDeletesUnshownConversationsWithoutReadingThem() throws {
+        let ids = try seedThree()
+        launch()
+        let readAtLaunch = app.tabStateStore.conversationReadCount
+        app.clearAllSavedData()
+        app.flushPendingSaves()
+        XCTAssertEqual(app.tabStateStore.conversationReadCount, readAtLaunch)
+        XCTAssertEqual(ids.filter { FileManager.default.fileExists(atPath: file($0).path) }, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: aside.path))
+    }
+
+    func testAnInterruptedBackgroundRunIsMarkedStoppedAndSavedOnFirstUse() throws {
+        let ids = try seed([
+            encoded(conversation(prompt: "tab 1")),
+            encoded(conversation(prompt: "tab 2", state: .running(step: 1, maxSteps: 30))),
+        ])
+        let before = try stamp(ids[1])
+        launch()
+        app.flushPendingSaves()
+        XCTAssertEqual(try stamp(ids[1]), before, "not touched at launch")
+        app.tabs.switchToTab(id: "t2")
+        app.flushPendingSaves()
+        XCTAssertEqual(app.browserAgent.runState, .stopped(step: 1))
+        XCTAssertEqual(try saved(ids[1]).runs.first?.state, .stopped(step: 1))
+    }
+
+    func testAnInterruptedFrontRunIsMarkedStoppedAndSavedAtLaunch() throws {
+        let ids = try seed([encoded(conversation(prompt: "tab 1", state: .running(step: 1, maxSteps: 30)))])
+        launch()
+        app.flushPendingSaves()
+        XCTAssertEqual(try saved(ids[0]).runs.first?.state, .stopped(step: 1))
+    }
+
+    func testAnUnreadableFileShowsAnEmptyChatAndAnErrorAndStaysUntilThePersonSends() async throws {
+        let bad = Data("not json".utf8)
+        let ids = try seed([encoded(conversation(prompt: "tab 1")), bad])
+        launch()
+        app.tabs.switchToTab(id: "t2")
+        XCTAssertFalse(app.browserAgent.hasConversation)
+        XCTAssertFalse(app.errorQueue.isEmpty)
+        app.browserAgent.appendVoiceTurn(.voiceReply, text: "not the person")
+        app.handleScenePhase(.background)
+        app.flushPendingSaves()
+        XCTAssertEqual(try Data(contentsOf: file(ids[1])), bad)
+
+        app.browserAgent.configureDebugModelClient(RecordedModelClient([.success(AgentModelTurnResponse(text: "Reply."))]))
+        await app.browserAgent.sendAndWait("start again")
+        app.flushPendingSaves()
+        XCTAssertEqual(try copiesAside(), [bad])
+        XCTAssertEqual(try saved(ids[1]).runs.map(\.prompt), ["start again"])
+    }
+
+    func testClosingATabWithAnUnreadableFileKeepsACopy() throws {
+        let bad = Data("not json".utf8)
+        let ids = try seed([encoded(conversation(prompt: "tab 1")), bad, bad])
+        launch()
+        XCTAssertTrue(app.closeTabWithUndo(id: "t2"))
+        app.tabs.closeTab(id: "t3")
+        app.flushPendingSaves()
+        XCTAssertEqual(try copiesAside(), [bad, bad])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file(ids[1]).path))
+    }
+
+    // MARK: Helpers
+
+    private var aside: URL { directory.appendingPathComponent("TabConversationsUnreadable", isDirectory: true) }
+
+    private func file(_ id: UUID) -> URL { directory.appendingPathComponent("TabConversations/\(id.uuidString).json") }
+
+    private func copiesAside() throws -> [Data] {
+        try FileManager.default.contentsOfDirectory(at: aside, includingPropertiesForKeys: nil).map { try Data(contentsOf: $0) }
+    }
+
+    /// Bytes' size and write time: a rewrite changes the time even when the content is the same.
+    private func stamp(_ id: UUID) throws -> String {
+        let values = try FileManager.default.attributesOfItem(atPath: file(id).path)
+        return "\(values[.size] ?? 0) \((values[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0)"
+    }
+
+    private func saved(_ id: UUID) throws -> SavedAgentConversation {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(SavedAgentConversation.self, from: Data(contentsOf: file(id)))
+    }
+
+    private func encoded(_ conversation: SavedAgentConversation) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(conversation)
+    }
+
+    private func conversation(prompt: String, state: BrowserAgentRunState = .completed(steps: 0, duration: 0)) -> SavedAgentConversation {
+        let run = BrowserAgentRun(
+            id: UUID(), prompt: prompt, toolCalls: [], assistantText: "answer",
+            state: state, tokenUsage: .zero, startedAt: Date(), duration: 0)
+        return SavedAgentConversation(messages: [], runs: [run], tokenUsage: .zero, history: [.user(prompt)])
+    }
+
+    @discardableResult
+    private func seedThree() throws -> [UUID] {
+        try seed((1...3).map { try encoded(conversation(prompt: "tab \($0)")) })
+    }
+
+    /// Home tabs `t1`, `t2`, … with these conversation files; `t1` is in front.
+    private func seed(_ files: [Data]) throws -> [UUID] {
+        let ids = files.map { _ in UUID() }
+        try FileManager.default.createDirectory(
+            at: directory.appendingPathComponent("TabConversations"), withIntermediateDirectories: true)
+        for (id, data) in zip(ids, files) { try data.write(to: file(id)) }
+        let tabs = ids.enumerated().map { index, id in
+            SavedBrowserTab(id: "t\(index + 1)", url: nil, title: "", scrollPosition: .zero, conversationID: id)
+        }
+        let store = makeStore()
+        store.scheduleSave(AppSnapshot(browserTabs: SavedBrowserTabsState(
+            tabs: tabs, currentTabID: "t1", nextTabNumber: files.count + 1))) { XCTFail("\($0)") }
+        store.flush()
+        return ids
+    }
+
+    private func makeStore() -> PersistentStore {
+        PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore([.anthropic: "test-key"]))
+    }
+
+    private func launch() {
+        app = AppModel(
+            store: makeStore(),
+            cloudSync: CloudSyncController(transport: nil, files: nil, defaults: nil, schedulesAutomatically: false),
+            podcastDirectory: directory.appendingPathComponent("Podcasts", isDirectory: true),
+            workspaceDirectory: directory.appendingPathComponent("Workspace", isDirectory: true),
+            spotlightIndex: FakeSpotlightIndex(),
+            topicActivityDonor: FakeTopicActivityDonor(),
+            backgroundGrace: FakeBackgroundGrace()
+        )
+        app.allowAllAIProviders()
+        app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"), for: .browserAgent)
+    }
+}

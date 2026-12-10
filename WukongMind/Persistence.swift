@@ -638,6 +638,8 @@ final class TabStateStore: @unchecked Sendable {
     private let writeQueue: DispatchQueue
     /// Conversation files encoded and written (tests check that saves coalesce).
     private(set) var conversationWriteCount = 0
+    /// Conversation files read (tests check that launch reads only the front tab's).
+    private(set) var conversationReadCount = 0
     private let pendingLock = NSLock()
     /// Conversations not written yet, newest only; nil deletes the file.
     private var pending: [UUID: SavedAgentConversation?] = [:]
@@ -664,6 +666,7 @@ final class TabStateStore: @unchecked Sendable {
     func loadConversation(id: UUID) -> SavedAgentConversation? {
         if let waiting = pendingLock.withLock({ pending[id] }) { return waiting }
         flush()
+        conversationReadCount += 1
         let fileURL = conversationFileURL(for: id)
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         return try? decoder.decode(SavedAgentConversation.self, from: data)
