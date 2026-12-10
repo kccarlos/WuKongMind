@@ -77,7 +77,8 @@ final class HistoryClearResumeTests: XCTestCase {
         await seed(visitsAt: 0..<1_000)
         try await clearAndKill(from: Date(timeIntervalSince1970: 300), to: Date(timeIntervalSince1970: 900))
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM visit"), 800)
-        _ = makeApp().historyStore()
+        let relaunched = makeApp()
+        _ = relaunched.historyStore()
         try await wait(forVisits: 400)
     }
 
@@ -88,9 +89,11 @@ final class HistoryClearResumeTests: XCTestCase {
         await app.clearHistory(try XCTUnwrap(counted), compacting: true)
         // Written after the clear but dated inside it: a clear still on record would take it.
         await app.historyStore().recordBatch([HistoryEvent(url: "https://example.com/late", title: "L", at: Date(timeIntervalSince1970: 5))])
-        _ = makeApp().historyStore()
+        let relaunched = makeApp()
+        _ = relaunched.historyStore()
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM visit"), 1)
+        withExtendedLifetime(relaunched) {}
     }
 
     func testAClearHoldsABackgroundTask() async throws {
