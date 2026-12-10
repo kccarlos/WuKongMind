@@ -1889,6 +1889,19 @@ extension BrowserTabsTests {
         var result = try await answer(webView)
         XCTAssertEqual(result, "false")
 
+        // Home covers the page (as at launch): a page nobody can see doesn't ask over it.
+        tab.browser.showForumsHome()
+        try await ask(webView, "confirm('under Home')")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertNil(shownDialog, "asked over Home")
+        shownDialog?.dismiss(animated: false)
+        result = try await answer(webView)
+        XCTAssertEqual(result, "false")
+        tab.browser.load(server.url("/tab-a"))
+        try await waitUntil(description: "page back") {
+            !tab.browser.showsForumsHome && !tab.browser.isLoading
+        }
+
         // The tab goes to the background, which then asks again.
         try await ask(webView, "confirm('two')")
         try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }

@@ -715,7 +715,8 @@ final class BrowserTabs: ObservableObject {
             // During a Your step the person is the one acting in the page.
             let isDriven = tab.agentSession.isRunning && !tab.confirmations.pending.contains { $0.kind != nil }
             if isDriven || self.agentAttachedTabIDs.contains(tabID) { return .agent }
-            return self.currentTabID == tabID ? .person : .nobody
+            // Home only hides the web view: a page nobody can see doesn't ask over it.
+            return self.currentTabID == tabID && !tab.browser.showsForumsHome ? .person : .nobody
         }
     }
 
