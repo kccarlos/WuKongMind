@@ -14134,38 +14134,6 @@
         }
       }
     },
-    "Open sign in in Safari" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Safari 浏览器中打开登录页"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 Safari 中打開登入頁面"
-          }
-        }
-      }
-    },
-    "Open site sign in" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开网站登录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟網站登入"
-          }
-        }
-      }
-    },
     "Open the Settings app" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19654,22 +19622,6 @@
         }
       }
     },
-    "Sign in on the site’s page with your username and password, email link, or single sign-on. Your session stays in this app’s browser, so summaries and Ask this site can read pages you can see." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在网站页面上用用户名和密码、邮件链接或单点登录进行登录。你的登录状态会保留在此 App 的浏览器中，因此摘要和“问这个网站”可以读取你有权查看的页面。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在網站頁面上用使用者名稱和密碼、郵件連結或單一登入進行登入。你的登入狀態會保留在此 App 的瀏覽器中，因此摘要和「問這個網站」可以讀取你有權查看的頁面。"
-          }
-        }
-      }
-    },
     "Sign in to iCloud in the Settings app to sync across your devices." : {
       "localizations" : {
         "zh-Hans" : {
@@ -19703,22 +19655,6 @@
         }
       }
     },
-    "Sign-in help" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登录帮助"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登入說明"
-          }
-        }
-      }
-    },
     "Sign-in pages are never blocked." : {
       "localizations" : {
         "zh-Hans" : {
@@ -19731,38 +19667,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入頁面永遠不會被攔截。"
-          }
-        }
-      }
-    },
-    "Signed in" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已登录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已登入"
-          }
-        }
-      }
-    },
-    "Signing in" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登入"
           }
         }
       }
@@ -19795,22 +19699,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網站"
-          }
-        }
-      }
-    },
-    "Site Login" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网站登录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "網站登入"
           }
         }
       }
@@ -19861,22 +19749,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "網站筆記"
-          }
-        }
-      }
-    },
-    "Site session" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "网站会话"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "網站會話"
           }
         }
       }
@@ -26979,22 +26851,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "任務記錄"
-          }
-        }
-      }
-    },
-    "the site" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "该网站"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "該網站"
           }
         }
       }

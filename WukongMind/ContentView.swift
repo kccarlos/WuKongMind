@@ -170,7 +170,6 @@ struct ContentView: View {
 
     private var actions: BrowserActions {
         BrowserActions(
-            showLoginInfo: { app.router.item = .loginInfo },
             addForum: { app.router.item = .addForum },
             translatePosts: { app.router.item = .translatePosts },
             openAssistant: openAssistant,
@@ -359,7 +358,6 @@ private struct ContentWorkspaceStage: View {
 
 /// Callbacks the browser bar needs from the screen that owns sheets.
 struct BrowserActions {
-    var showLoginInfo: () -> Void
     var addForum: () -> Void
     /// Translate the posts on screen into the reading language.
     var translatePosts: () -> Void = {}
@@ -754,90 +752,6 @@ struct LoadingLine: View {
         .animation(.easeOut(duration: isLoading ? 0.1 : 0.45), value: isLoading)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-struct LoginReadinessView: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var app: AppModel
-    @ObservedObject private var browser: ForumBrowserModel
-
-    init(app: AppModel) {
-        self.app = app
-        _browser = ObservedObject(wrappedValue: app.browser)
-    }
-
-    /// Nil on a site without a sign-in page: the entries below are then hidden.
-    private var loginURL: URL? { app.loginURL }
-
-    private var forumHost: String {
-        browser.homeSiteURL.map { ForumSite.host(of: $0) } ?? String(localized: "the site")
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    // Explicit rows: LabeledContent stretches these rows to
-                    // several hundred points on compact (iPhone) widths.
-                    statusRow("Site session") {
-                        Label(
-                            browser.isAuthenticated ? "Signed in" : "Not signed in",
-                            systemImage: browser.isAuthenticated
-                                ? "checkmark.circle.fill"
-                                : "person.crop.circle.badge.questionmark"
-                        )
-                        .foregroundStyle(browser.isAuthenticated ? DCTheme.success : .secondary)
-                    }
-                } header: {
-                    Text("Status")
-                } footer: {
-                    Text(forumHost)
-                }
-
-                Section("Signing in") {
-                    Text("Sign in on the site’s page with your username and password, email link, or single sign-on. Your session stays in this app’s browser, so summaries and Ask this site can read pages you can see.")
-                    .foregroundStyle(.secondary)
-                }
-
-                if let loginURL {
-                    Section {
-                        Button {
-                            app.loadLogin()
-                            dismiss()
-                        } label: {
-                            Label("Open site sign in", systemImage: "person.badge.key")
-                        }
-
-                        Link(destination: loginURL) {
-                            Label("Open sign in in Safari", systemImage: "safari")
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Site Login")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .keyboardShortcut(.cancelAction)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .dcFormSheet()
-    }
-
-    private func statusRow<Value: View>(
-        _ title: LocalizedStringKey,
-        @ViewBuilder value: () -> Value
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title)
-            Spacer(minLength: 12)
-            value()
-                .multilineTextAlignment(.trailing)
-        }
     }
 }
 

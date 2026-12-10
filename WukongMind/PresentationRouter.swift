@@ -36,7 +36,6 @@ enum RootPresentation: Identifiable, Equatable {
     case providerSetup(ModelRole)
     case settings(SettingsPage)
     case expanded(ExpandedPanelRoute)
-    case loginInfo
     case translatePosts
     case translateText(title: String, text: String, target: String)
     case pinnedForums
@@ -72,7 +71,6 @@ enum RootPresentation: Identifiable, Equatable {
         case .providerSetup(let role): "providerSetup-\(role.rawValue)"
         case .settings(let page): "settings-\(page.rawValue)"
         case .expanded(let route): "expanded-\(route.rawValue)"
-        case .loginInfo: "loginInfo"
         case .translatePosts: "translatePosts"
         case .translateText(let title, let text, let target): "translateText-\(target)-\(title.hashValue)-\(text.hashValue)"
         case .pinnedForums: "pinnedForums"
@@ -581,8 +579,6 @@ struct RouterHost: ViewModifier {
             }
         case .expanded(let route):
             ExpandedPanel(app: app, route: route)
-        case .loginInfo:
-            LoginReadinessView(app: app)
         case .translatePosts:
             PostsTranslationSheet(app: app)
         case .translateText(let title, let text, let target):

@@ -596,7 +596,6 @@ final class BrowserBarMorphTests: XCTestCase {
         app.browser.setPageContext(PageContext(url: pageURL, state: .notForum))
 
         let actions = BrowserActions(
-            showLoginInfo: {},
             addForum: {},
             openForum: { _ in },
             showForumsHome: {}

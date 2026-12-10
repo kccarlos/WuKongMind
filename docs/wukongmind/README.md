@@ -74,5 +74,6 @@ Marketing versions follow milestones on the `1.x` line (see [section 7 of next-p
 - **Release steps per milestone:**
   1. The milestone's acceptance task bumps `marketing_version` in `scripts/generate_project.rb`, regenerates `WukongMind.xcodeproj`, and lands on `main`.
   2. After milestone acceptance, the acceptance task asks the owner on an approval card before pushing the tag (for example `v1.1.0`).
-  3. Once approved, push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
-  4. `release.yml` checks that `vX.Y.Z` matches `MARKETING_VERSION`, archives with the next automatic build number, uploads to TestFlight and distributes to group `Myself` (`vars.TESTFLIGHT_GROUPS`), and creates the GitHub Release.
+  3. Before tagging, `scripts/remote-test.sh test -only-testing:WukongMindTests/HistoryRetentionTriggerPerfTests` must pass on a quiet Mac mini (load under 8, see `ssh kechengs-mac-mini-2 uptime`). CI does not run this test, so CI no longer catches a slower history cleanup.
+  4. Once approved, push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+  5. `release.yml` checks that `vX.Y.Z` matches `MARKETING_VERSION`, archives with the next automatic build number, uploads to TestFlight and distributes to group `Myself` (`vars.TESTFLIGHT_GROUPS`), and creates the GitHub Release.

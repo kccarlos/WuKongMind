@@ -76,8 +76,11 @@ always runs somewhere:
 
 Only `SuggestionRowUITests` and `ScriptManagerUITests` run in CI; the longer
 multi-launch, perf and live suites stay local, and the unit shards skip the
-measurement-only `DrawerPerformanceTests` (`UNIT_MANUAL` in `run-tests.sh`)
-([DEVELOPMENT.md](DEVELOPMENT.md#ui-tests)). Rebalance the shards from real
+measurement-only `DrawerPerformanceTests` and the timed
+`HistoryRetentionTriggerPerfTests` (`UNIT_MANUAL` in `run-tests.sh`)
+([DEVELOPMENT.md](DEVELOPMENT.md#ui-tests)). CI no longer catches a slower
+history cleanup; the [release steps](wukongmind/README.md#versions-and-releases)
+require that test before a tag. Rebalance the shards from real
 timings (`gh run view <id> --json jobs`) when one drifts past about half its
 timeout.
 
@@ -209,7 +212,8 @@ GitHub Release, and the signed job is skipped with a notice.
 ### Cutting a release
 
 Bump `marketing_version` in `scripts/generate_project.rb`, regenerate
-`WukongMind.xcodeproj`, and merge to `main`. Then tag `main` to build, upload to
+`WukongMind.xcodeproj`, and merge to `main`. Pass the history cleanup speed test
+([release steps](wukongmind/README.md#versions-and-releases), step 3). Then tag `main` to build, upload to
 TestFlight, and publish a GitHub Release (or trigger `workflow_dispatch` for a
 manual build):
 
