@@ -27,7 +27,7 @@ extension JSONValue {
         switch self {
         case .string(let value): value
         case .int(let value): String(value)
-        case .double(let value): value.rounded() == value ? String(Int64(value)) : String(value)
+        case .double(let value): Int64(exactly: value).map { String($0) } ?? String(value)
         case .bool(let value): value ? "true" : "false"
         default: nil
         }
@@ -37,7 +37,7 @@ extension JSONValue {
     var intValue: Int? {
         switch self {
         case .int(let value): Int(value)
-        case .double(let value): value.rounded() == value ? Int(value) : nil
+        case .double(let value): Int(exactly: value)
         case .string(let value): Int(value.trimmingCharacters(in: .whitespaces))
         default: nil
         }

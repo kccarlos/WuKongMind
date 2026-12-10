@@ -95,14 +95,15 @@ enum DownloadFileName {
         AgentWorkspace.defaultRoot.appendingPathComponent(folderName, isDirectory: true)
     }
 
-    /// `name.ext`, or `name 2.ext`, `name 3.ext` when that exists in `folder`; never an existing file.
-    static func destination(for suggested: String, in folder: URL = DownloadFileName.folder) -> URL {
+    /// `name.ext`, or `name 2.ext`, `name 3.ext` when that exists in `folder` or is `taken` (promised to a download
+    /// that has no file yet); never an existing file.
+    static func destination(for suggested: String, in folder: URL = DownloadFileName.folder, taken: Set<URL> = []) -> URL {
         let name = sanitized(suggested)
         let ext = (name as NSString).pathExtension
         let stem = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
         var candidate = folder.appendingPathComponent(name)
         var number = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
+        while taken.contains(candidate) || FileManager.default.fileExists(atPath: candidate.path) {
             candidate = folder.appendingPathComponent(ext.isEmpty ? "\(stem) \(number)" : "\(stem) \(number).\(ext)")
             number += 1
         }

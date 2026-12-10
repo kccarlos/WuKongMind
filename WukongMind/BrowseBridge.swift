@@ -122,7 +122,9 @@ extension ForumBrowserModel {
         else {
             return []
         }
-        return posts
+        // One post per number: the page chooses them, and lists key on them.
+        var seen = Set<Int>()
+        return posts.filter { seen.insert($0.number).inserted }
     }
 
     /// The plain text of a rendered post; nil when it is not rendered, cloaked

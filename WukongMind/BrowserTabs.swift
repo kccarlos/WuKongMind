@@ -789,5 +789,7 @@ final class BrowserTabs: ObservableObject {
         tab.browser.detachCallbacks()
         tab.scriptWebController.detach()
         tab.pageToolBridge.detach()
+        // A running download keeps the closed tab's browser alive: its page must not run on with it.
+        if !tab.browser.activeDownloads.isEmpty { tab.browser.unloadWebView() }
     }
 }

@@ -276,12 +276,8 @@ enum PageFeedbackScripts {
     /// Builds a snapshot from the snapshot function's reply.
     static func snapshot(from raw: Any?, pageErrorCount: Int) -> PageStateSnapshot? {
         guard let dict = raw as? [String: Any] else { return nil }
-        func int(_ key: String) -> Int {
-            if let value = dict[key] as? Int { return value }
-            if let value = dict[key] as? Double, value.isFinite { return Int(value) }
-            if let value = dict[key] as? NSNumber { return value.intValue }
-            return 0
-        }
+        // NSNumber never traps on a page's out-of-range number.
+        func int(_ key: String) -> Int { (dict[key] as? NSNumber)?.intValue ?? 0 }
         return PageStateSnapshot(
             url: (dict["url"] as? String) ?? "",
             textLength: int("text"),

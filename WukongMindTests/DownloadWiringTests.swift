@@ -104,6 +104,7 @@ final class DownloadWiringTests: XCTestCase {
         let started = await eventually { (try? self.downloadedFiles()) == ["late.zip"] }
         XCTAssertTrue(started)
         XCTAssertTrue(tabs.closeTab(id: id))
+        XCTAssertNil(closed?.existingWebView, "The closed tab's page does not run on with its download")
         let done = await eventually { await self.records().first?.state == .finished }
         XCTAssertTrue(done, "Closing the tab dropped its running download")
         let file = browser.downloadFolder.appendingPathComponent("late.zip")
