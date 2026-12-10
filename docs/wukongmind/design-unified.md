@@ -50,8 +50,8 @@ It follows roadmap v2, "Just ask" ([next-phase.md](next-phase.md), which v2 repl
 - **Menus are native menus only.** A SwiftUI `Menu` (`UIMenu`) holds only these: buttons (a title, an SF Symbol and an optional subtitle), checkmark or toggle state, submenus, inline sections and dividers, the destructive role, and the small or medium palette sizes. It never holds custom views, switches, sliders, chips, badges or text fields. Here is where each of this design's menus stands:
   - The panel's ⋯ menu holds model choice: a "Model" submenu of the Agent's models with a checkmark on the current one, plus "Models…".
   - The panel's ⋯ and the summary card's ⋯ hold buttons only. Export options… opens its sheet.
-  - The iPhone browser menu and the iPad More menu hold buttons only.
-  - Following, the script switches and "Block ads here" are real `Toggle`s, so they live in the This page **popover**, never in a menu.
+  - The iPhone browser menu and the iPad More menu hold buttons only, except the page menu's "this site" row, whose switches are native menu `Toggle`s ([design-page-menu.md](design-page-menu.md)).
+  - Following and the script switches are real `Toggle`s, so they live in the This page **popover**, never in a menu. "Block ads here" is there too, and is also a `Toggle` in the page menu's "this site" row ([design-page-menu.md](design-page-menu.md)).
   - The tile actions on Home (Pin, Unpin, Remove) are a `contextMenu` of buttons.
   - Suggestions are plain buttons in a row, not a menu.
 - **The UI explains itself.** Labels stay short. Layout, icons and state carry the meaning. No line of copy explains how the screen works:
@@ -103,7 +103,7 @@ It follows roadmap v2, "Just ask" ([next-phase.md](next-phase.md), which v2 repl
 - **History segments become All, Conversations, Following**, and Home's Recent rows show conversations. Until M3 saves conversations, the Conversations segment lists today's saved summaries and forum answers, each as a conversation of one result.
 - **The old Research loop's model in One panel** has no row of its own. It follows the Agent model, and with no Agent model it falls back to the Summaries model (section 4).
 - **"Browser" stays a settings group of its own.** The bar position and what opens at launch fit no other group.
-- **The iPhone bar's forum menu (`ForumMenuButton`) becomes the browser menu.** It shows the site's icon. "Home" opens the start page, and the forum-only items move (migration list).
+- **The iPhone bar's forum menu (`ForumMenuButton`) becomes the browser menu.** It shows the site's icon. "Home" (the house, [design-page-menu.md](design-page-menu.md)) opens the start page, and the forum-only items move (migration list).
 - **The ad shield moves from the title capsule into This page.**
 - **"Watch" is renamed "Follow".** The suggestion reads "Notify me of new replies". The Agent's confirmation after it and the switch in This page both say **Following** ("Following. I'll tell you when new replies come in.").
 - **On iPad, onboarding steps 1 and 2 are a form sheet** instead of today's full-screen cover.
@@ -434,11 +434,11 @@ Kinds: **keep** (same place, maybe new words), **move** (same view, new place), 
 | `PhoneAIButton`, `SplitPanelToggle` | keep (restyled) | The Agent ring: opens the one panel, with the M1/M2 script count as an ink seal |
 | `ResearchRing` | merge | Replaced by the turning gold Agent ring (section 6) |
 | `VoiceBarButton`, `VoiceDock`, `VoiceSessionBar`, `VoiceBarCloseButton`, `VoiceLevelBars`, `VoiceDisclosure` | keep | One panel: the forum voice entry stays where it is, and the composer's mic only dictates. One loop: the mic opens the session, which shares the Agent's tools. Controls stay in the Dock |
-| `AdShieldMenu` | move | This page › This site › Block ads here |
-| `ForumMenuButton` (iPhone bar menu) | keep | Renamed browser menu, showing the site icon. Items: **Home** (was "Home", the forums home) opens the start page; the site's own home, Back, Forward, Stop/Reload, Share page, Copy link, History and Settings stay; Report or block goes with the cleanup. *owner* |
+| `AdShieldMenu` | move | This page › This site › Block ads here; the same setting is "Block Ads on This Site" in the page menu's "this site" row ([design-page-menu.md](design-page-menu.md)) |
+| `ForumMenuButton` (iPhone bar menu) | keep | Renamed browser menu, showing the site icon. One **Home**, the house in the icon row, opens the start page; a forum's own home is in the "this site" row ([design-page-menu.md](design-page-menu.md)). Back, Forward, Stop/Reload, Share page, Copy link, History and Settings stay; Report or block goes with the cleanup. *owner* |
 | `ForumSwitcherPanel` | delete | Not used by any view today. Home's Sites grid covers pinned and recent sites |
 | `SplitNavigationButtons` | keep | Unchanged |
-| `SplitMoreMenu` (iPad ⋯) | keep | Items: All forums → **Home**; Add forum… → **Add site…**; History, Settings, Translate posts on screen stay; Report or block goes with the cleanup |
+| `SplitMoreMenu` (iPad ⋯) | keep | Items: All forums → **Home**; Add forum… → **Add site…**; History, Settings, Translate posts on screen stay; Report or block goes with the cleanup. No longer in the code: iPad shows the same page menu as iPhone ([design-page-menu.md](design-page-menu.md)) |
 | `DockLayer`, `HomeRouteDockModifier` (`Dock.swift`) | keep | The bottom layer's views, unchanged |
 | `BottomLayer` `.bar`, `.dock` (voice), `.barWithPodcast`, `.drawer` | keep | Unchanged |
 | `BottomLayer.barWithAnswerReady` | keep | Says "Answer ready" for any panel result |
