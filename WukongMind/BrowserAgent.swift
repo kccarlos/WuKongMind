@@ -2050,7 +2050,7 @@ final class BrowserAgentSession {
                     truncationLimit: truncationLimit, pageURL: pageMeta.url, time: Date()
                 ))
                 await taskRecords.touch(taskID: taskID, url: pageMeta.url)
-                await taskRecords.append(taskID: taskID, .history(startingHistory, time: Date()))
+                await taskRecords.appendHistory(taskID: taskID, turns: startingHistory, time: Date())
             }
             if self.activeGeneration == generation {
                 self.activeAuditTaskID = taskID

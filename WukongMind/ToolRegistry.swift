@@ -347,14 +347,20 @@ enum UntrustedWebContent {
     static func redactCookieValues(in text: String, cookies: [KnownCookie]) -> String {
         guard !text.isEmpty, !cookies.isEmpty else { return text }
         var scrubbed = text
+        scrubbed.makeContiguousUTF8()
+        let prefilter = CookiePrefilter(scrubbed)
+        // A long page has few of the cookies, mostly none: only those go on to the slow `contains`.
+        func found(_ needle: String) -> Bool { prefilter.mayContain(needle, in: scrubbed) && scrubbed.contains(needle) }
+        func replace(_ needle: String, with replacement: String) {
+            scrubbed = scrubbed.replacingOccurrences(of: needle, with: replacement)
+            scrubbed.makeContiguousUTF8()
+        }
         let sortedByValueLength = cookies
             .filter { !$0.value.isEmpty }
             .sorted { $0.value.count > $1.value.count }
         for cookie in sortedByValueLength where !cookie.name.isEmpty {
             let pair = "\(cookie.name)=\(cookie.value)"
-            if scrubbed.contains(pair) {
-                scrubbed = scrubbed.replacingOccurrences(of: pair, with: "\(cookie.name)=\(CookieScrubber.marker)")
-            }
+            if found(pair) { replace(pair, with: "\(cookie.name)=\(CookieScrubber.marker)") }
         }
         var seenLong = Set<String>()
         for cookie in sortedByValueLength where cookie.value.count >= CookieScrubber.longValueLength {
@@ -362,13 +368,9 @@ enum UntrustedWebContent {
             if let data = try? JSONEncoder().encode(cookie.value),
                let encoded = String(data: data, encoding: .utf8) {
                 let escaped = String(encoded.dropFirst().dropLast())
-                if escaped != cookie.value, scrubbed.contains(escaped) {
-                    scrubbed = scrubbed.replacingOccurrences(of: escaped, with: CookieScrubber.marker)
-                }
+                if escaped != cookie.value, found(escaped) { replace(escaped, with: CookieScrubber.marker) }
             }
-            if scrubbed.contains(cookie.value) {
-                scrubbed = scrubbed.replacingOccurrences(of: cookie.value, with: CookieScrubber.marker)
-            }
+            if found(cookie.value) { replace(cookie.value, with: CookieScrubber.marker) }
         }
         return scrubbed
     }
