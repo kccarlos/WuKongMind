@@ -1437,8 +1437,6 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         // process leaves `webView.url` on the last full load.
         guard let page = allocatedWebView else { return }
         let url = currentURL ?? page.url
-        // The dead page reports no more scrolling; hold the place for the reload.
-        if scrollPosition != .zero { pendingScrollRestore = scrollPosition }
         let reloads = contentTerminations.count == 1 && url.map(Self.isBrowsableURL) == true
         Self.log.notice(
             "Web content process ended (\(self.contentTerminations.count, privacy: .public) in \(Int(Self.crashReloadWindow), privacy: .public) s); \(reloads ? "reloading" : "showing notice", privacy: .public)"
@@ -1448,6 +1446,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             // issued inside this callback can fail to launch a new one and
             // report a second termination straight away.
             let generation = contentTerminations.count
+            // The dead page's offset is no longer read; hold the saved one for the reload.
+            if scrollPosition != .zero { pendingScrollRestore = scrollPosition }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(600))
                 guard let self, self.contentTerminations.count == generation,
