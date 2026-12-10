@@ -324,6 +324,7 @@ final class AppModel: ObservableObject {
     private var historyStoreInstance: HistoryStore?
     /// Saved pages (BookmarkStore.swift); created on first use, so launch does nothing for it.
     private var bookmarkStoreInstance: BookmarkStore?
+    private(set) lazy var homeBookmarks = HomeBookmarks(store: bookmarkStore())
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
     private var lastHistoryRetentionPass: Date?

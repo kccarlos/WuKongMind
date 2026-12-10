@@ -249,6 +249,25 @@ final class SiteVisitStore: ObservableObject {
     }
 }
 
+// MARK: - Bookmarks
+
+/// The bookmarks behind Home's section (docs/wukongmind/design-home-bookmarks.md).
+@MainActor
+final class HomeBookmarks: ObservableObject {
+    nonisolated static let limit = 3
+
+    @Published private(set) var newest: [Bookmark] = []
+    @Published private(set) var failedRemove: String?
+
+    init(store: BookmarkStore) {}
+
+    func loadOnce() async {}
+    func refresh() async {}
+    func remove(_ key: String) async {}
+
+    nonisolated static func rows(_ newest: [Bookmark], tiles: [HomeSite]) -> [Bookmark] { [] }
+}
+
 // MARK: - Recent
 
 /// One row of Home's Recent: an item of History (design-unified.md §3). Its
