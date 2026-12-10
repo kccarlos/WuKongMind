@@ -2988,13 +2988,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
-    /// page record or History opening, never launch itself). Forever does nothing.
-    func runHistoryRetentionIfDue(now: Date = Date()) {
-        if let last = lastHistoryRetentionPass, now.timeIntervalSince(last) < 86_400 { return }
+    /// page record or History opening, never launch itself). Forever does nothing. Returns the pass it started.
+    @discardableResult
+    func runHistoryRetentionIfDue(now: Date = Date()) -> Task<Void, Never>? {
+        if let last = lastHistoryRetentionPass, now.timeIntervalSince(last) < 86_400 { return nil }
         lastHistoryRetentionPass = now
-        guard let cutoff = HistoryRetention.current().cutoff(now: now) else { return }
+        guard let cutoff = HistoryRetention.current().cutoff(now: now) else { return nil }
         // Background work: on a phone with few cores it must not compete with the main thread.
-        Task(priority: .utility) { [self] in
+        return Task(priority: .utility) { [self] in
             if let plan = await historyClearPlan(from: .distantPast, to: cutoff) { await clearHistory(plan, pruning: true) }
         }
     }
