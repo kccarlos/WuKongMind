@@ -5397,6 +5397,23 @@
         }
       }
     },
+    "Couldn't download %@" : {
+      "comment" : "Toast when a file download failed; the argument is the file name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法下載%@"
+          }
+        }
+      }
+    },
     "Couldn't save the bookmark." : {
       "comment" : "Toast after Add Bookmark when the page could not be saved",
       "localizations" : {
@@ -7116,6 +7133,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "摘要與聊天"
+          }
+        }
+      }
+    },
+    "Downloaded %@" : {
+      "comment" : "Toast when a file download finishes; the argument is the file name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下載%@"
+          }
+        }
+      }
+    },
+    "Downloading %@" : {
+      "comment" : "Toast when a file download starts; the argument is the file name",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下載%@"
           }
         }
       }
@@ -14796,6 +14847,7 @@
       }
     },
     "Open %@" : {
+      "comment" : "VoiceOver label of a button or suggestion that opens the named page or file",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -20255,6 +20307,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示 AI 面板"
+          }
+        }
+      }
+    },
+    "Show in Files" : {
+      "comment" : "Downloads row menu: opens the system Files picker at the Downloads folder",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“文件”中显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「檔案」中顯示"
           }
         }
       }
