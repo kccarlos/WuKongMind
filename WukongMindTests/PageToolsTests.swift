@@ -236,7 +236,9 @@ final class PageToolsTests: XCTestCase {
         XCTAssertEqual(PageToolSchema.inspect(schema("maxLength", type: "string")), .checkedInPart)
         XCTAssertNil(PageToolSchema.validate(arguments: .object(["v": "a"]), schema: schema("maxLength", type: "string")))
         XCTAssertNotNil(PageToolSchema.validate(arguments: .object(["v": 1]), schema: schema("minimum", type: "integer")))
-        XCTAssertEqual(PageFeedbackScripts.snapshot(from: ["text": 1e19, "links": 2.0], pageErrorCount: 0)?.linkCount, 2)
+        let counts = PageFeedbackScripts.snapshot(from: ["text": 1e19, "height": -1e19, "links": 2.0], pageErrorCount: 0)
+        XCTAssertEqual(counts?.linkCount, 2)
+        XCTAssertEqual(counts?.documentHeight, 0)
     }
 
     func testSchemaCheckerRefusesInvalidArgumentsWithoutCallingPageAndMarksCoverage() async throws {

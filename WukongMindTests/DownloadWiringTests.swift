@@ -97,7 +97,7 @@ final class DownloadWiringTests: XCTestCase {
             let tab = try XCTUnwrap(tabs.openTab())
             tab.browser.downloadFolder = browser.downloadFolder
             tab.browser.downloadStore = browser.downloadStore
-            start("/late.zip", in: tab.browser)
+            tab.browser.load(server.url("/late.zip"))
             closed = tab.browser
             id = tab.id
         }
