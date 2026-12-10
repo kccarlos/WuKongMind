@@ -1053,7 +1053,7 @@ extension AppModel {
         }
     }
 
-    /// Loads deterministic in-memory HTML fixtures (`-dc-bar-morph-fixture long|short|agent-running|result-cards`)
+    /// Loads deterministic in-memory HTML fixtures (`-dc-bar-morph-fixture long|short|agent-running|result-cards|autofocus`)
     /// without touching saved settings, forums, or scripts on disk.
     func applyBarMorphDebugArguments() {
         guard let mode = AssistantDebug.value("-dc-bar-morph-fixture") else { return }
@@ -1074,7 +1074,9 @@ extension AppModel {
         default:
             URL(string: "https://news.example.org/story/bar-morph")!
         }
-        let html = mode == "short" ? Self.barMorphShortFixtureHTML : Self.barMorphLongFixtureHTML
+        var html = mode == "short" ? Self.barMorphShortFixtureHTML : Self.barMorphLongFixtureHTML
+        // A page that focuses its field by itself, like a login page.
+        if mode == "autofocus" { html = html.replacingOccurrences(of: #"id="page-field""#, with: #"id="page-field" autofocus"#) }
         let context = PageContext(
             url: url,
             siteURL: mode == "result-cards" ? "https://news.example.org" : nil,
