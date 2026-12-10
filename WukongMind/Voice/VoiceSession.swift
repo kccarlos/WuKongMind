@@ -153,8 +153,8 @@ final class VoiceSession: ObservableObject {
         var dwell: TimeInterval = 2
         /// After `end`, the goodbye's turn and playback get this long.
         var goodbyeLimit: TimeInterval = 8
-        /// Reconnect attempts in a row before the session fails.
-        var reconnectAttempts = 3
+        /// The wait before each reconnect attempt in a row; after the last the session fails.
+        var reconnectDelays: [TimeInterval] = [0.5, 2, 5]
         var tickInterval: Duration = .milliseconds(100)
     }
 
@@ -194,6 +194,7 @@ final class VoiceSession: ObservableObject {
     /// When the current model session was opened fresh (AI Studio's limit).
     private(set) var freshAt: Date?
     private var reconnectFailures = 0
+    private var reconnectWait: Task<Void, Never>?
     private var isReconnecting = false
     private var pendingReconnect: (reason: ReconnectReason, deadline: Date)?
 
@@ -386,6 +387,7 @@ final class VoiceSession: ObservableObject {
         audio.flushPlayback()
         audio.stop()
         loopTask?.cancel()
+        reconnectWait?.cancel()
         contextTasks.forEach { $0.cancel() }
         contextTasks = []
         state = final
@@ -520,9 +522,17 @@ final class VoiceSession: ObservableObject {
         resetTurn()
         while !state.isOver {
             reconnectFailures += 1
-            guard reconnectFailures <= timing.reconnectAttempts else {
+            guard reconnectFailures <= timing.reconnectDelays.count else {
                 fail(.connectionLost)
                 return
+            }
+            // A planned reconnect starts at once; after a drop or a failed attempt the network gets a moment.
+            if reconnectFailures > 1 || reason == .dropped {
+                let delay = timing.reconnectDelays[reconnectFailures - 1]
+                let wait = Task { [clock] in _ = try? await clock.sleep(for: delay) }
+                reconnectWait = wait
+                await wait.value
+                if state.isOver { return }
             }
             let handle = handleForReconnect(reason)
             await connect(handle: handle)

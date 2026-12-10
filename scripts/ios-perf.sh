@@ -8,8 +8,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$ROOT/scripts/local-xcodebuild.sh"
 SIM_NAME="iPhone 18 Pro"
-LOCK=/tmp/wukongmind-local-xcodebuild.lock
 OUT="" BASELINE=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -26,29 +26,17 @@ WORK="$(mktemp -d)"
 DD="/Volumes/Ext/DerivedData/ios-perf-$$"
 UDID="$(xcrun simctl list devices available | grep -F "    $SIM_NAME (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
 [ -n "$UDID" ] || { echo "ios-perf: no simulator named $SIM_NAME" >&2; exit 2; }
-HAVE_LOCK=0 BOOTED=0
 cleanup() {
-  [ "$BOOTED" = 1 ] && xcrun simctl shutdown "$UDID" 2>/dev/null
-  [ "$HAVE_LOCK" = 1 ] && rmdir "$LOCK"
-  rm -rf "$WORK" "$DD"
+  local_cleanup
+  rm -rf "$WORK"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-until mkdir "$LOCK" 2>/dev/null; do echo "ios-perf: another xcodebuild holds $LOCK, waiting"; sleep 30; done
-HAVE_LOCK=1
-while :; do
-  free="$(memory_pressure | tail -1 | grep -oE '[0-9]+%' | tr -d %)"
-  load="$(uptime | sed -E 's/.*load averages?: *([0-9]+).*/\1/')"
-  disk="$(df -g / | awk 'NR==2 {print $4}')"
-  [ "${free:-0}" -ge 25 ] && [ "${load:-99}" -lt 8 ] && [ "${disk:-0}" -ge 20 ] && break
-  echo "ios-perf: busy (free memory ${free}%, load $load, ${disk} GB free), waiting 5 minutes"; sleep 300
-done
+until local_lock; do echo "ios-perf: another xcodebuild holds $LOCAL_LOCK, waiting"; sleep 30; done
+until local_guard; do echo "ios-perf: busy ($GUARD), waiting 5 minutes"; sleep 300; done
 
-if ! xcrun simctl list devices | grep -F "$UDID" | grep -q Booted; then
-  xcrun simctl boot "$UDID" && BOOTED=1
-  xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1
-fi
+local_boot
 cd "$ROOT" || exit 2
 xcodebuild test -project WukongMind.xcodeproj -scheme WukongMind -destination "id=$UDID" -derivedDataPath "$DD" \
   -parallel-testing-enabled NO -only-testing:WukongMindUITests/BrowsingPerfUITests CODE_SIGNING_ALLOWED=NO \
