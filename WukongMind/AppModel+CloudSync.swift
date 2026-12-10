@@ -63,6 +63,7 @@ extension AppModel {
             } else if hasActiveWork(topicKey: change.id) {
                 skipped.insert(key)
             } else {
+                aiService.summarySections.drop(job: change.id)
                 newSessions.removeValue(forKey: change.id)
             }
         }

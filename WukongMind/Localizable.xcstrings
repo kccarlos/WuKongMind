@@ -20188,6 +20188,23 @@
         }
       }
     },
+    "Show all" : {
+      "comment" : "Button under a long chat message that was cut short; opens the whole text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示全部"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示全部"
+          }
+        }
+      }
+    },
     "Show all %lld" : {
       "comment" : "Provider settings › Models: expands the truncated model list; placeholder is the total model count",
       "localizations" : {

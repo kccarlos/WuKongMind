@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import XCTest
 @testable import WukongMind
@@ -2626,4 +2627,231 @@ private final class ChatPayloadInspectorStub: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+
+// MARK: - Finished sections of a long summary
+
+/// The real `AIService` with only the provider request faked: six sections, each answered by its post number.
+private final class SectionAIStub: AIService, @unchecked Sendable {
+    @MainActor var sections: [Int] = []
+    @MainActor var finals: [String] = []
+    /// Runs once while section 5 is being answered: what happens to the job there.
+    @MainActor var atSectionFive: (@MainActor () throws -> Void)?
+
+    init() { super.init(session: .shared) }
+
+    /// The section whose answer is cut at the token limit.
+    @MainActor var cutSection: Int?
+
+    override func streamReply(
+        system: String, messages: [ChatMessage], configuration: ProviderConfiguration, provider: AIProvider,
+        maxTokens: Int = 16_384, onDelta: @escaping @MainActor (String) -> Void
+    ) async throws -> (text: String, isCut: Bool) {
+        let text = messages.last?.content ?? ""
+        return try await MainActor.run {
+            guard system == PromptBuilder.chunkPrompt(DiscourseAgent.discussion) else {
+                finals.append(text)
+                return ("Final", false)
+            }
+            let number = text.firstMatch(of: /marker-(\d+)/).flatMap { Int($0.1) } ?? 0
+            sections.append(number)
+            if number == 5, let action = atSectionFive {
+                atSectionFive = nil
+                try action()
+            }
+            return ("partial-\(number)", number == cutSection)
+        }
+    }
+}
+
+@MainActor
+final class SummarySectionCacheTests: XCTestCase {
+    private let site = "https://forum.example.com"
+
+    private func makeApp() -> (app: AppModel, ai: SectionAIStub) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        var seeded = AppSnapshot()
+        seeded.ensureForum(site)
+        try? store.save(seeded)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StateForumStub.self]
+        let session = URLSession(configuration: configuration)
+        let ai = SectionAIStub()
+        let app = AppModel(
+            store: store,
+            forumService: ForumService(session: session, pacer: ForumRequestPacer(clock: InstantPacingClock())),
+            aiService: ai
+        )
+        app.usesDirectForumRequests = true
+        app.allowAllAIProviders()
+        app.browser.stopLoading()
+        app.browser.onPageContextChanged = nil
+        app.selectModel(ModelSelection(provider: .ollama, model: "model-a"), for: .role(.assistant))
+        app.settings.summaryBatchLimit = SummaryBatchLimit.minimum
+        StateForumStub.postCounts = ["1": 6]
+        StateForumStub.lists = ["forum.example.com/raw/1": (1...6).map {
+            "alice | 2026-10-20 12:00:00 UTC | #\($0)\n\nmarker-\($0) " + String(repeating: "word ", count: 3_800)
+                + "\n\n-------------------------\n\n"
+        }.joined()]
+        addTeardownBlock { @MainActor in
+            app.browser.stopLoading()
+            session.invalidateAndCancel()
+            StateForumStub.reset()
+        }
+        return (app, ai)
+    }
+
+    private var topic: ForumTopic {
+        ForumTopic(siteURL: site, topicID: "1", url: URL(string: "\(site)/t/topic-1/1")!, title: "Topic 1")
+    }
+
+    /// One summary run to its end. `regenerate` is what Retry passes.
+    private func summarize(_ app: AppModel, regenerate: Bool = false) async throws {
+        XCTAssertTrue(app.enqueueSummary(for: topic, regenerate: regenerate))
+        let deadline = Date().addingTimeInterval(30)
+        while app.activities.contains(where: { !$0.status.isTerminal }) {
+            if Date() > deadline { return XCTFail("The summary never ended") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testRetryAfterAFailureAsksOnlyForTheSectionsNotYetRead() async throws {
+        let (app, ai) = makeApp()
+        try await fail(app, ai)
+
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(app.activities.first?.status, .completed)
+        XCTAssertEqual(ai.sections, [5, 6], "the first four sections are reused")
+        XCTAssertEqual(ai.finals.map { $0.matches(of: /partial-\d+/).map { String($0.0) } },
+                       [(1...6).map { "partial-\($0)" }])
+    }
+
+    /// A thread with a saved summary, deleted by sync while a later run's sections are kept.
+    func testDeletingOnAnotherDeviceDropsTheSections() async throws {
+        let (app, ai) = makeApp()
+        try await summarize(app)
+        ai.sections = []
+        try await fail(app, ai, regenerate: true)
+        let session = try XCTUnwrap(app.sessions[topic.topicKey])
+        app.applyRemote(SyncChanges(sessions: [.init(id: topic.topicKey, expected: session, value: nil)]))
+        XCTAssertNil(app.sessions[topic.topicKey])
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(ai.sections, Array(1...6))
+    }
+
+    /// A summary that stops with sections 1-4 read; `ai.sections` is cleared for the next run.
+    private func fail(_ app: AppModel, _ ai: SectionAIStub, regenerate: Bool = false) async throws {
+        ai.atSectionFive = { throw AssistantError.http(502, "Bad gateway") }
+        try await summarize(app, regenerate: regenerate)
+        XCTAssertEqual(app.activities.first?.status, .failed)
+        XCTAssertEqual(ai.sections, [1, 2, 3, 4, 5])
+        ai.sections = []
+    }
+
+    /// Paused (the app left): the sections read stay. The answer that arrives after the pause is not
+    /// kept: a stream that was cut off may look finished.
+    func testAPausedSummaryKeepsTheSectionsItRead() async throws {
+        let (app, ai) = makeApp()
+        app.restorePendingTasksIfNeeded()
+        ai.atSectionFive = { app.pauseActiveWork() }
+        XCTAssertTrue(app.enqueueSummary(for: topic))
+        let deadline = Date().addingTimeInterval(30)
+        while ai.atSectionFive != nil, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(app.activities.first?.status, .queued)
+        XCTAssertEqual(ai.sections, [1, 2, 3, 4, 5])
+
+        ai.sections = []
+        app.handleScenePhase(.active)
+        while app.activities.contains(where: { !$0.status.isTerminal }), Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(app.activities.first?.status, .completed)
+        XCTAssertEqual(ai.sections, [5, 6])
+    }
+
+    func testACutSectionIsAskedForAgain() async throws {
+        let (app, ai) = makeApp()
+        ai.cutSection = 3
+        try await fail(app, ai)
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(ai.sections, [3, 5, 6])
+    }
+
+    func testRegeneratingAFinishedSummaryAsksForEverySection() async throws {
+        let (app, ai) = makeApp()
+        try await summarize(app)
+        ai.sections = []
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(ai.sections, Array(1...6))
+    }
+
+    func testCancellingDropsTheSections() async throws {
+        let (app, ai) = makeApp()
+        ai.atSectionFive = { app.cancel(record: try XCTUnwrap(app.activities.first)) }
+        try await summarize(app)
+        XCTAssertEqual(app.activities.first?.status, .cancelled)
+        // The cancelled task unwinds after its record is already terminal.
+        try await Task.sleep(for: .milliseconds(200))
+        ai.sections = []
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(ai.sections, Array(1...6))
+    }
+
+    func testDeletingOrClearingDropsTheSections() async throws {
+        let key = topic.topicKey
+        let removals: [(String, @MainActor (AppModel) async throws -> Void)] = [
+            ("failed record", { $0.removeActivity(id: try XCTUnwrap($0.activities.first).id) }),
+            ("saved summary", { app in
+                app.removeActivity(id: try XCTUnwrap(app.activities.first).id)
+                app.deleteSession(topicKey: key)
+            }),
+            ("session only", { $0.deleteSession(topicKey: key) }),
+            ("archived summary", { $0.deleteArchived(key: "s:" + key) }),
+            ("history clear", { await $0.clearHistory(HistoryClearPlan(
+                from: .distantPast, to: Date(), kinds: .ai, visits: 0, itemKeys: ["s:" + key])) }),
+            ("forum with its data", { app in
+                app.removeForum(try XCTUnwrap(app.forum(for: "https://forum.example.com")), deleteData: true)
+                app.recordVisit(siteURL: "https://forum.example.com", kind: .discourse, name: nil, iconURL: nil)
+            }),
+            ("all saved data", { $0.clearAllSavedData() })
+        ]
+        for (name, remove) in removals {
+            let (app, ai) = makeApp()
+            try await fail(app, ai)
+            try await remove(app)
+            try await summarize(app)
+            XCTAssertEqual(ai.sections, Array(1...6), name)
+        }
+    }
+
+    func testAnotherModelAsksForItsOwnSections() async throws {
+        let (app, ai) = makeApp()
+        try await fail(app, ai)
+        app.selectModel(ModelSelection(provider: .ollama, model: "model-b"), for: .role(.assistant))
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(ai.sections, Array(1...6))
+    }
+
+    func testTheCacheHoldsAtMostSixtySectionsAndOneMegabyteOldestDroppedFirst() {
+        let cache = SummarySectionCache()
+        func key(_ section: String) -> SHA256.Digest {
+            SummarySectionCache.key(provider: .ollama, model: "m", prompt: "p", section: section)
+        }
+        for index in 0...SummarySectionCache.maxSections {
+            cache.store("text \(index)", for: key("\(index)"), job: "a")
+        }
+        XCTAssertNil(cache.text(for: key("0")))
+        XCTAssertEqual(cache.text(for: key("1")), "text 1")
+        XCTAssertEqual(cache.text(for: key("60")), "text 60")
+
+        cache.removeAll()
+        for section in ["x", "y", "z"] {
+            cache.store(String(repeating: section, count: 400_000), for: key(section), job: "a")
+        }
+        XCTAssertNil(cache.text(for: key("x")))
+        XCTAssertNotNil(cache.text(for: key("y")))
+        XCTAssertNotNil(cache.text(for: key("z")))
+    }
 }
