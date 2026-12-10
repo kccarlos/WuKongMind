@@ -184,6 +184,8 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return (200, "text/html; charset=utf-8", [:], Data(zoomPage.utf8))
         case (_, "/redirect"):
             return (302, "text/plain", ["Location": baseURL + "/zoom"], Data())
+        case (_, "/file2"):
+            return (200, "application/octet-stream", [:], Data("bytes".utf8))
         case (_, "/file"):
             return (200, "application/octet-stream", [:], Data("bytes".utf8))
         case (_, "/checkout/"):
@@ -230,7 +232,7 @@ final class FixtureWordPressServer: @unchecked Sendable {
         <body style="font: 17px -apple-system"><p id="w"></p>
         <script>function report() { document.getElementById('w').textContent = 'width=' + innerWidth }
         report(); addEventListener('resize', report)</script>
-        <p><a href="http://localhost:\(port)/zoom">otherSite</a></p><p><a href="/zoom" target="_blank">sameSiteTab</a></p><p><a href="http://localhost:\(port)/file">downloadFile</a></p>
+        <p><a href="http://localhost:\(port)/zoom">otherSite</a></p><p><a href="/zoom" target="_blank">sameSiteTab</a></p><p><a href="http://localhost:\(port)/file">downloadFile</a></p><p><a href="http://localhost:\(port)/file2">downloadFile2</a></p>
         </body></html>
         """
     }
