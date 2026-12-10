@@ -531,6 +531,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     var downloadFolder = DownloadFileName.folder
     var downloadStore = DownloadStore()
     var backgroundObserver: NSObjectProtocol?
+    /// The toast's moments, and the bytes so far (at most 4 a second, for the Downloads list).
+    var onDownloadEvent: ((DownloadEvent) -> Void)?
+    var onDownloadProgress: ((UUID, _ received: Int64, _ total: Int64?) -> Void)?
     /// Bumped whenever the Downloads list changes, so an open sheet reloads.
     @Published var downloadsRevision = 0
     var agentDownloadClaimedAt: Date?

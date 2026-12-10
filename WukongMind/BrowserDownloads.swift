@@ -24,11 +24,37 @@ enum DownloadPolicy {
     }
 }
 
+/// What a download's life tells the app: the toast's three moments (design-downloads.md, 4.1). A stopped or cancelled
+/// download tells nothing; its row says it.
+enum DownloadEvent: Equatable {
+    case started(name: String)
+    case finished(DownloadRecord, file: URL)
+    case failed(name: String)
+}
+
+/// Lets progress through at most `perSecond` times a second. KVO calls it from WebKit's threads, so it holds a lock.
+final class DownloadProgressThrottle: @unchecked Sendable {
+    private let minimumGap: TimeInterval
+    private var last: TimeInterval?
+    private let lock = NSLock()
+
+    init(perSecond: Double = 4) { minimumGap = 1 / perSecond }
+
+    func accept(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if let last, now - last < minimumGap { return false }
+        last = now
+        return true
+    }
+}
+
 /// A download WebKit is writing; the model holds it until it ends or the person cancels it.
 struct ActiveDownload {
     let download: WKDownload
     var record: DownloadRecord
     var destination: URL?
+    var progressObservation: NSKeyValueObservation?
 }
 
 extension ForumBrowserModel: WKDownloadDelegate {
@@ -42,7 +68,16 @@ extension ForumBrowserModel: WKDownloadDelegate {
             id: UUID(), name: suggestedName ?? "download", sourceURL: isGET ? request?.url : nil,
             size: nil, date: Date(), state: .downloading, host: request?.url?.host
         )
-        activeDownloads[ObjectIdentifier(download)] = ActiveDownload(download: download, record: record, destination: nil)
+        let throttle = DownloadProgressThrottle()
+        let observation = download.progress.observe(\.completedUnitCount) { [weak self] progress, _ in
+            guard throttle.accept() else { return }
+            let received = progress.completedUnitCount
+            let total = progress.totalUnitCount > 0 ? progress.totalUnitCount : nil
+            Task { @MainActor in self?.onDownloadProgress?(record.id, received, total) }
+        }
+        activeDownloads[ObjectIdentifier(download)] = ActiveDownload(
+            download: download, record: record, destination: nil, progressObservation: observation
+        )
         downloadsRevision += 1
         if backgroundObserver == nil {
             // Registered with the first download, never at launch.
@@ -95,8 +130,10 @@ extension ForumBrowserModel: WKDownloadDelegate {
             activeDownloads[key]?.destination = destination
             activeDownloads[key]?.record.name = destination.lastPathComponent
             completionHandler(destination)
+            onDownloadEvent?(.started(name: destination.lastPathComponent))
         } catch {
             completionHandler(nil)
+            activeDownloads[key]?.record.name = DownloadFileName.sanitized(suggestedFilename)
             end(key, as: .failed)
         }
     }
@@ -123,6 +160,12 @@ extension ForumBrowserModel: WKDownloadDelegate {
         if state == .finished { entry.record.sourceURL = nil } else { removePartialFile(entry) }
         let store = downloadStore
         let record = entry.record
+        switch state {
+        case .finished:
+            onDownloadEvent?(.finished(record, file: entry.destination ?? downloadFolder.appendingPathComponent(record.name)))
+        case .failed: onDownloadEvent?(.failed(name: record.name))
+        case .stopped, .downloading: break
+        }
         Task {
             try? await store.upsert(record)
             downloadsRevision += 1
