@@ -12,7 +12,7 @@ import WebKit
 /// - `pageContext` — current page (url, site, siteURL, forumName,
 ///   iconURL, topic?, state: loading/notForum/maybe/forumHome/topic).
 /// - `homeSiteURL` — the current forum (last forum shown).
-/// - `load(_:)`, `open(address:)`, `loadHome(adapter:)` (false with no forum),
+/// - `load(_:)`, `open(address:)`, `loadHome(adapter:)`,
 ///   back/forward/reload/stop.
 /// - `contentBlocker` — built-in ad/tracker blocking (ContentBlocker.swift);
 ///   its lists follow each main-frame navigation.
@@ -904,16 +904,11 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
     }
 
-    /// Loads the current forum's home, as `adapter` (the forum's) addresses it.
-    /// Returns false (and does nothing) when there is no current forum or
-    /// adapter; the UI then shows the Forums home.
-    @discardableResult
-    func loadHome(adapter: (any SiteAdapter)?, silentOnFailure: Bool = false) -> Bool {
-        guard let homeSiteURL, let url = adapter?.links.homeURL(siteURL: homeSiteURL) else {
-            return false
-        }
+    /// Loads the current forum's home, as `adapter` (the forum's) addresses it;
+    /// does nothing without a current forum or adapter.
+    func loadHome(adapter: (any SiteAdapter)?, silentOnFailure: Bool = false) {
+        guard let homeSiteURL, let url = adapter?.links.homeURL(siteURL: homeSiteURL) else { return }
         load(url, silentOnFailure: silentOnFailure)
-        return true
     }
 
     func load(_ url: URL, silentOnFailure: Bool = false, restoringScroll: CGPoint? = nil, history: Any? = nil) {

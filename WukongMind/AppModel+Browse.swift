@@ -11,13 +11,9 @@ import SwiftUI
 // - `isCurrent(_:)`                forum of the current page (or the current forum)
 
 extension AppModel {
-    /// Loads the current forum's home through its adapter; false with none.
-    @discardableResult
-    func loadHome(silentOnFailure: Bool = false) -> Bool {
-        browser.loadHome(
-            adapter: browser.homeSiteURL.flatMap { adapter(for: $0) },
-            silentOnFailure: silentOnFailure
-        )
+    /// Loads the current forum's home through its adapter at launch; a failure is silent.
+    func loadHome() {
+        browser.loadHome(adapter: browser.homeSiteURL.flatMap { adapter(for: $0) }, silentOnFailure: true)
     }
 
     /// The current forum's own search page for typed words; nil with no forum or

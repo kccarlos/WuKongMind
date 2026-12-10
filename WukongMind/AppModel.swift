@@ -1071,7 +1071,7 @@ final class AppModel: ObservableObject {
            self.browser.existingWebView?.url == nil,
            !Self.loadsOnlySamplePage,
            !Self.isRunningTests {
-            self.loadHome(silentOnFailure: true)
+            self.loadHome()
         }
         openURLObserver = NotificationCenter.default.addObserver(
             forName: WatchNotifier.openURLNotification,
