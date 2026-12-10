@@ -110,17 +110,91 @@ final class SessionRetentionTests: XCTestCase {
     }
 
     /// The app's saves are on disk once it leaves the foreground.
-    func testLeavingTheForegroundFlushesTheSnapshot() throws {
+    func testLeavingTheForegroundFlushesTheSnapshot() async throws {
         let store = makeStore()
         let app = AppModel(store: store)
+        let grace = FakeBackgroundGrace()
+        app.saveGrace = grace
         app.browser.onPageContextChanged = nil
         app.select(topic: ForumTopic(siteURL: site, topicID: "5", url: URL(string: "\(site)/t/five/5")!, title: "Five"))
         app.handleScenePhase(.background)
+        // Written off the main thread; the app's background task ends once it is on disk.
+        for _ in 0..<500 where grace.ended == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(grace.ended, 1)
         let relaunched = PersistentStore(fileURL: store.directoryURL.appendingPathComponent("state.json"))
         XCTAssertEqual(relaunched.load().sessions.map(\.topicID), ["5"])
     }
 
+    // MARK: Tab conversations
+
+    func testFiftyQuickConversationSavesCauseAtMostTwoWritesAndTheLastIsComplete() {
+        let (tabs, release) = heldTabStore()
+        let id = UUID()
+        for index in 0..<50 { tabs.saveConversation(conversation("\(index)"), id: id) }
+        release()
+        tabs.flush()
+        XCTAssertLessThanOrEqual(tabs.conversationWriteCount, 2)
+        XCTAssertEqual(tabs.loadConversation(id: id), conversation("49"))
+    }
+
+    func testAPendingConversationIsLoadedWithoutWaitingForTheDisk() {
+        let (tabs, release) = heldTabStore()
+        let id = UUID(), value = conversation("pending")
+        tabs.saveConversation(value, id: id)
+        let waited = ContinuousClock().measure { XCTAssertEqual(tabs.loadConversation(id: id), value) }
+        XCTAssertLessThan(waited, .seconds(1))
+        release()
+    }
+
+    func testADeleteCancelsThePendingWrite() {
+        let closed = UUID(), emptied = UUID()
+        let (tabs, release) = heldTabStore(onDisk: [closed, emptied])
+        tabs.saveConversation(conversation("closed tab"), id: closed)
+        tabs.removeConversation(id: closed)
+        tabs.saveConversation(conversation("new conversation"), id: emptied)
+        tabs.saveConversation(SavedAgentConversation(messages: [], runs: [], tokenUsage: .zero, history: []), id: emptied)
+        let waited = ContinuousClock().measure {
+            XCTAssertNil(tabs.loadConversation(id: closed))
+            XCTAssertNil(tabs.loadConversation(id: emptied))
+        }
+        XCTAssertLessThan(waited, .seconds(1))
+        release()
+        tabs.flush()
+        XCTAssertEqual(tabs.conversationWriteCount, 2, "only the two files written before")
+        XCTAssertNil(tabs.loadConversation(id: closed))
+        XCTAssertNil(tabs.loadConversation(id: emptied))
+    }
+
+    func testASaveAfterADeleteIsKept() {
+        let (tabs, release) = heldTabStore()
+        let id = UUID()
+        tabs.saveConversation(conversation("old"), id: id)
+        tabs.removeConversation(id: id)
+        tabs.saveConversation(conversation("new"), id: id)
+        release()
+        tabs.flush()
+        XCTAssertEqual(tabs.loadConversation(id: id), conversation("new"))
+    }
+
     // MARK: Helpers
+
+    /// A tab store whose writer is busy until the returned closure runs (at most 3 s).
+    private func heldTabStore(onDisk ids: [UUID] = []) -> (TabStateStore, () -> Void) {
+        let queue = DispatchQueue(label: "held-tab-writer"), gate = DispatchSemaphore(value: 0)
+        let tabs = TabStateStore(baseDirectory: makeStore().directoryURL, writeQueue: queue)
+        for id in ids { tabs.saveConversation(conversation("on disk"), id: id) }
+        tabs.flush()
+        queue.async { _ = gate.wait(timeout: .now() + 3) }
+        return (tabs, { gate.signal() })
+    }
+
+    private func conversation(_ text: String) -> SavedAgentConversation {
+        SavedAgentConversation(
+            messages: [BrowserAgentMessage(id: Self.messageID, role: .user, text: text, createdAt: now)],
+            runs: [], tokenUsage: .zero, history: [])
+    }
+
+    private static let messageID = UUID()
 
     private func key(_ id: String) -> String { TopicIdentity.key(siteURL: site, topicID: id) }
 

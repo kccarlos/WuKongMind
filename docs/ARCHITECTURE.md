@@ -880,8 +880,12 @@ reset, has no Settings row: only the DEBUG `clear-all` action and tests call it.
 
 - `PersistentStore` saves one `AppSnapshot` as `state.json` in Application
   Support (saves are coalesced; the snapshot is encoded and written on a
-  background queue, newest wins, and flushed when the app leaves the
-  foreground or a background task ends). Only a missing file is a plain empty start.
+  background queue, newest wins). Leaving the foreground only schedules the
+  write; in the background a background task waits for it off the main thread,
+  and a background work task flushes as it ends. Tab conversations
+  (`TabStateStore`) are written the same way, one waiting value per file, so a
+  delete cancels a waiting write. Pages a read fetches are saved at most every
+  10 s. Only a missing file is a plain empty start.
   A file whose read fails starts the app empty, says so, and is never written (the
   history index is left alone too); each activation reads it again, and once that
   works a new `AppModel` replaces the one in memory. A snapshot that can't be

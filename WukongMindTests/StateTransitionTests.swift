@@ -1048,6 +1048,124 @@ final class StateTransitionTests: XCTestCase {
         XCTAssertEqual(app.voice.session?.state, .ended(.user))
     }
 
+    // MARK: 11b. Leaving the app does not wait for the disk
+
+    func testInactiveDoesNotBlockMainWithTwentyLongThreadsAndBackgroundWritesTheWholeFile() async throws {
+        let source = DrawerPerformanceTests.source(posts: 6_000)
+        var snapshot = AppSnapshot()
+        snapshot.sessions = (0..<20).map { index in
+            var session = TopicSession(siteURL: site, topicID: "\(index)", url: topic("\(index)").url, title: "Thread \(index)")
+            session.seedSource(source)
+            session.summary = DrawerPerformanceTests.summary(sections: 8, posts: 6_000) // an empty one is not kept
+            return session
+        }
+        let harness = makeHarness(snapshot: snapshot)
+        let app = harness.app
+        let grace = FakeBackgroundGrace()
+        app.saveGrace = grace
+        app.settingsSaveDelay = .seconds(60)
+        app.settings.systemPrompt = "Typed just before leaving"
+
+        XCTAssertEqual(app.sessions.count, 20)
+        let clock = ContinuousClock()
+        let blocked = clock.measure { app.handleScenePhase(.inactive) }
+        print("PZ3 inactive_main_ms=\(blocked / .milliseconds(1))")
+        XCTAssertLessThan(blocked, .milliseconds(16))
+        // Killed from the switcher now: the write is already running.
+        try await waitUntil { self.onDisk(harness).settings.systemPrompt == "Typed just before leaving" }
+
+        app.settingsSaveDelay = .seconds(60)
+        app.settings.systemPrompt = "Changed before the background"
+        let background = clock.measure { app.handleScenePhase(.background) }
+        print("PZ3 background_main_ms=\(background / .milliseconds(1))")
+        try await waitUntil { grace.ended == 1 }
+        let written = onDisk(harness)
+        XCTAssertEqual(written.settings.systemPrompt, "Changed before the background")
+        XCTAssertEqual(written.sessions.count, 20)
+        XCTAssertTrue(written.sessions.allSatisfy { $0.source == source })
+    }
+
+    func testBackgroundTimeRunningOutEndsTheTaskAndKeepsTheOldFileWhole() async throws {
+        let queue = DispatchQueue(label: "held-writer")
+        let harness = makeHarness(writeQueue: queue)
+        let app = harness.app
+        let grace = FakeBackgroundGrace()
+        app.saveGrace = grace
+        app.flushPendingSaves()
+        let old = try Data(contentsOf: harness.store.stateFileURL)
+        let gate = DispatchSemaphore(value: 0)
+        queue.async { _ = gate.wait(timeout: .now() + 3) }
+        app.settingsSaveDelay = .seconds(60)
+        app.settings.systemPrompt = "Not written yet"
+
+        let blocked = ContinuousClock().measure { app.handleScenePhase(.background) }
+        XCTAssertLessThan(blocked, .seconds(1), "main must not wait for the writer")
+        XCTAssertEqual(grace.begun, 1)
+        grace.expire()
+        XCTAssertEqual(grace.ended, 1)
+        XCTAssertEqual(try Data(contentsOf: harness.store.stateFileURL), old, "the old file stays whole")
+
+        gate.signal()
+        try await waitUntil { self.onDisk(harness).settings.systemPrompt == "Not written yet" }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(grace.ended, 1, "an expired task is not ended twice")
+    }
+
+    func testLeavingMidReadSavesThePagesFetchedSoFar() async throws {
+        let harness = makeHarness()
+        let app = harness.app
+        select(app, .ollama, model: "model-a")
+        StateForumStub.postCounts["1"] = 250
+        StateForumStub.gate(path: "/raw/1?page=2")
+        XCTAssertTrue(app.enqueueSummary(for: topic("1")))
+        try await waitUntil { StateForumStub.isWaiting }
+        app.handleScenePhase(.inactive)
+        try await waitUntil { self.onDisk(harness).sessions.first?.rawPages.map(\.page) == [1] }
+    }
+
+    func testAJobsTwentyPageReadAsksForAtMostThreeSaves() async throws {
+        let harness = makeHarness()
+        let app = harness.app
+        select(app, .ollama, model: "model-a")
+        StateForumStub.postCounts["1"] = 2_000
+        StateForumStub.gate(path: "/raw/1?page=2")
+        XCTAssertTrue(app.enqueueSummary(for: topic("1")))
+        try await waitUntil { StateForumStub.isWaiting }
+        let before = harness.store.saveCount
+        StateForumStub.release()
+        try await waitUntil { harness.ai.waiting == 1 }
+        XCTAssertEqual(app.sessions[topic("1").topicKey]?.rawPages.count, 20)
+        XCTAssertLessThanOrEqual(harness.store.saveCount - before, 3)
+    }
+
+    func testAnAgentsTwentyPageReadSavesAtMostOncePerDelay() async throws {
+        let harness = makeHarness()
+        let app = harness.app
+        StateForumStub.postCounts["1"] = 2_000
+        StateForumStub.postCounts["2"] = 200
+        let scope = ForumRunScope(
+            adapter: try XCTUnwrap(app.sites.adapter(for: .discourse)), siteURL: site,
+            readBudget: { 5 }, readLimit: app.settings.agentReadLimit, pace: app.settings.forumRequestPace, isPaced: false
+        )
+        let before = harness.store.saveCount
+        _ = try await app.forumToolService(for: app.browser).pullTopic(
+            arguments: ["topic_id": "1"], validatePageArgument: false, persistsOnComplete: false, scope: scope)
+        XCTAssertLessThanOrEqual(harness.store.saveCount - before, 3)
+        app.handleScenePhase(.inactive)
+        try await waitUntil { self.onDisk(harness).sessions.first?.rawPages.count == 20 }
+
+        // Without leaving or finishing, the pages are written once the delay passes.
+        app.pageSaveDelay = .milliseconds(50)
+        _ = try await app.forumToolService(for: app.browser).pullTopic(
+            arguments: ["topic_id": "2"], validatePageArgument: false, persistsOnComplete: false, scope: scope)
+        try await waitUntil { self.onDisk(harness).sessions.first { $0.topicID == "2" }?.rawPages.count == 2 }
+    }
+
+    /// What a launch would read now; waits for no writer.
+    private func onDisk(_ harness: Harness) -> AppSnapshot {
+        PersistentStore(fileURL: harness.store.stateFileURL, keys: harness.keys).load()
+    }
+
     // MARK: 12. Progress
 
     /// The fetch and each summary step reported by the provider move
@@ -1734,12 +1852,13 @@ final class StateTransitionTests: XCTestCase {
     private func makeHarness(
         snapshot: AppSnapshot? = nil,
         backgroundGrace: BackgroundGracing? = nil,
-        seedsForum: Bool = true
+        seedsForum: Bool = true,
+        writeQueue: DispatchQueue = DispatchQueue(label: "test-writer")
     ) -> Harness {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let keys = InMemoryProviderKeyStore()
-        let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: keys)
+        let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: keys, writeQueue: writeQueue)
         var seeded = snapshot ?? AppSnapshot()
         if seedsForum { seeded.ensureForum(site) }
         try? store.save(seeded)
