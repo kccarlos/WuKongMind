@@ -5,12 +5,13 @@ import UniformTypeIdentifiers
 /// One row of the Downloads sheet (design-downloads.md, 4.2 and 9).
 struct DownloadRow: Identifiable, Equatable {
     enum Status: Equatable { case downloading, done, failed, stopped, missing, noSpace }
-    enum Action: Hashable { case cancel, retry, delete }
+    /// In the order the row's menu and VoiceOver list them: Delete is last.
+    enum Action: Hashable { case cancel, open, share, showInFiles, retry, delete }
 
     let record: DownloadRecord
     let status: Status
-    let received: Int64
-    let total: Int64
+    var received: Int64
+    var total: Int64
 
     var id: UUID { record.id }
 
@@ -33,7 +34,8 @@ struct DownloadRow: Identifiable, Equatable {
     var actions: [Action] {
         switch status {
         case .downloading: [.cancel]
-        case .done, .missing: [.delete]
+        case .done: [.open, .share, .showInFiles, .delete]
+        case .missing: [.delete]
         case .failed, .stopped, .noSpace: (canRetry ? [.retry] : []) + [.delete]
         }
     }
@@ -88,6 +90,15 @@ struct DownloadRow: Identifiable, Equatable {
         formatter.doesRelativeDateFormatting = true
         return formatter
     }()
+}
+
+extension [DownloadRow] {
+    /// Live bytes for one running row (`onDownloadProgress`); nil total is a size the server did not say.
+    mutating func apply(progressOf id: UUID, received: Int64, total: Int64?) {
+        guard let index = firstIndex(where: { $0.id == id }) else { return }
+        self[index].received = received
+        self[index].total = total ?? 0
+    }
 }
 
 extension ForumBrowserModel {

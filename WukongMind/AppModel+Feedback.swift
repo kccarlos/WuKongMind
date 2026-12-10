@@ -49,8 +49,9 @@ extension AppModel {
     func showFeedbackToast(_ location: FeedbackReportLocation, duration: Duration = .seconds(4)) {
         let toast = FeedbackToastState(message: Self.feedbackToastMessage(location), location: location)
         feedbackToastDismissTask?.cancel()
+        dismissTabClosedToast()
         feedbackToast = toast
-        UIAccessibility.post(notification: .announcement, argument: toast.message)
+        announce(toast.message)
         let effective = UIAccessibility.isVoiceOverRunning ? max(duration, .seconds(8)) : duration
         feedbackToastDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: effective)
