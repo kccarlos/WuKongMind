@@ -209,17 +209,9 @@ extension ForumBrowserModel {
         scriptSpy?(script)
         #endif
         guard webView.url.map(Self.isBrowsableURL) == true else { return nil }
-        return await withCheckedContinuation { continuation in
-            let once = ResumeOnce(continuation)
-            webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world) { result in
-                let value = (try? result.get()) as? String
-                MainActor.assumeIsolated { once.resume(value) }
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: BrowseScript.timeout)
-                once.resume(nil)
-            }
-        }
+        return await webView.bounded(BrowseScript.timeout) {
+            webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: world, completionHandler: $0)
+        } as? String
     }
 
     /// Decodes a `wukongmindBrowse` message (pure, for tests).
@@ -244,18 +236,22 @@ struct PendingHighlight: Equatable {
     var anchor: String? = nil
 }
 
-/// Resumes a continuation once: the bridge's answer or the timeout.
-@MainActor
-private final class ResumeOnce {
-    private var continuation: CheckedContinuation<String?, Never>?
-
-    init(_ continuation: CheckedContinuation<String?, Never>) {
-        self.continuation = continuation
-    }
-
-    func resume(_ value: String?) {
-        continuation?.resume(returning: value)
-        continuation = nil
+extension WKWebView {
+    /// A WebKit JavaScript call that returns within `timeout`: nil then or on error. WebKit cannot stop the
+    /// call, so while the page's JavaScript is stuck a task group would wait for it; the late answer is dropped.
+    @MainActor
+    func bounded(
+        _ timeout: Duration, _ start: (@escaping @MainActor @Sendable (Result<Any, Error>) -> Void) -> Void
+    ) async -> Any? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
+            var pending: CheckedContinuation<Any?, Never>? = continuation
+            let finish: @MainActor (Any?) -> Void = { pending?.resume(returning: $0); pending = nil }
+            start { finish(try? $0.get()) }
+            Task { @MainActor in
+                try? await Task.sleep(for: timeout)
+                finish(nil)
+            }
+        }
     }
 }
 

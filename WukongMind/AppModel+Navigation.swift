@@ -671,7 +671,9 @@ extension AppModel {
         let host = (committed ?? url).host?.lowercased() ?? fallbackHost
         var rawTitle = (outcome.timedOut && committed == nil) ? "" : outcome.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !outcome.timedOut, rawTitle.isEmpty,
-           let docTitle = (try? await browser.webView.evaluateJavaScript("document.title", in: nil, contentWorld: AgentBridge.isolatedWorld)) as? String {
+           let docTitle = await browser.webView.bounded(.seconds(2), {
+               browser.webView.evaluateJavaScript("document.title", in: nil, in: AgentBridge.isolatedWorld, completionHandler: $0)
+           }) as? String {
             rawTitle = docTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         rawTitle = rawTitle.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -691,10 +693,12 @@ extension AppModel {
         var viewport = fallbackViewport > 0 ? fallbackViewport : 600
         var docHeight = max(scrollView.contentSize.height, viewport)
 
-        if let metrics = (try? await browser.webView.callAsyncJavaScript(
-            "const d=document.documentElement,b=document.body;return{y:window.scrollY||0,vh:window.innerHeight||0,h:Math.max(d?d.scrollHeight:0,d?d.offsetHeight:0,b?b.scrollHeight:0,b?b.offsetHeight:0)};",
-            arguments: [:], in: nil, contentWorld: .defaultClient
-        )) as? [String: Any] {
+        if let metrics = await browser.webView.bounded(.seconds(2), {
+            browser.webView.callAsyncJavaScript(
+                "const d=document.documentElement,b=document.body;return{y:window.scrollY||0,vh:window.innerHeight||0,h:Math.max(d?d.scrollHeight:0,d?d.offsetHeight:0,b?b.scrollHeight:0,b?b.offsetHeight:0)};",
+                arguments: [:], in: nil, in: .defaultClient, completionHandler: $0
+            )
+        }) as? [String: Any] {
             if let y = (metrics["y"] as? NSNumber)?.doubleValue, y.isFinite { currentY = max(0, CGFloat(y)) }
             if let vh = (metrics["vh"] as? NSNumber)?.doubleValue, vh.isFinite, vh > 0 { viewport = CGFloat(vh) }
             if let h = (metrics["h"] as? NSNumber)?.doubleValue, h.isFinite, h > 0 { docHeight = max(CGFloat(h), viewport) }
@@ -716,10 +720,12 @@ extension AppModel {
 
         scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: targetY - topInset), animated: false)
         browser.webView.layoutIfNeeded()
-        _ = try? await browser.webView.callAsyncJavaScript(
-            "window.scrollTo({top:y,behavior:'instant'});for(let i=0;i<20&&Math.abs((window.scrollY||0)-y)>2;i++)await new Promise(r=>setTimeout(r,10));return window.scrollY;",
-            arguments: ["y": Double(targetY.rounded())], in: nil, contentWorld: .defaultClient
-        )
+        _ = await browser.webView.bounded(.seconds(2)) {
+            browser.webView.callAsyncJavaScript(
+                "window.scrollTo({top:y,behavior:'instant'});for(let i=0;i<20&&Math.abs((window.scrollY||0)-y)>2;i++)await new Promise(r=>setTimeout(r,10));return window.scrollY;",
+                arguments: ["y": Double(targetY.rounded())], in: nil, in: .defaultClient, completionHandler: $0
+            )
+        }
         let shown: String = switch direction {
         case .top: currentY <= 1 ? "At the top of the page." : "Scrolled to the top."
         case .bottom: currentY >= maxY - 1 ? "At the bottom of the page." : "Scrolled to the bottom."

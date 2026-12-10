@@ -97,7 +97,8 @@ final class AppStateDigestTests: XCTestCase {
     // MARK: - 2. Legacy conversation decoding and single-array encoding size
 
     func testOldSavedConversationDecodesAndNewEncodingWritesOneCopyAtHalfSize() throws {
-        let base = DrawerPerformanceTests.conversation(runs: 2, shapePosts: 200)
+        // No thread shapes: decode drops their posts (ForumToolsTests), which would skew the size comparison.
+        let base = DrawerPerformanceTests.conversation(runs: 2, shapePosts: 0)
         let encoder = JSONEncoder(), decoder = JSONDecoder()
         var legacyObject = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(base)) as? [String: Any])
         legacyObject["toolCalls"] = try JSONSerialization.jsonObject(with: encoder.encode(base.toolCalls))

@@ -170,8 +170,9 @@ final class PageToolsTests: XCTestCase {
     }
 
     private func autoResolveNext(_ gate: AgentConfirmationGate, allow: Bool) -> Task<AgentConfirmation?, Never> {
+        // Longer than the page tool pulls can take: giving up early leaves `gate.ask` waiting for ever.
         Task { @MainActor in
-            for _ in 0..<200 {
+            for _ in 0..<3_000 {
                 if let first = gate.pending.first { gate.resolve(first.id, allow: allow); return first }
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
@@ -345,7 +346,7 @@ final class PageToolsTests: XCTestCase {
 
         // Consent is bound to the page on the card: navigating to a second origin while pending must refuse and call nothing there.
         let pendingCall = Task { @MainActor in try await regOff.dispatch(toolName: "page_tool_call", arguments: quoteArgs) }
-        for _ in 0..<200 where gate.pending.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<3_000 where gate.pending.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         let navCard = try XCTUnwrap(gate.pending.first)
         XCTAssertTrue(navCard.question.contains("shop.example.org"))
         let secondOriginHTML = """

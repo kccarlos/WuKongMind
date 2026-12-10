@@ -26,63 +26,6 @@ struct ThreadShape: Codable, Equatable, Sendable {
         case id, title, url, posts
         case totalPosts = "total_posts"
     }
-
-    init(id: String? = nil, title: String, url: String, posts: [Post], totalPosts: Int? = nil) {
-        self.id = id
-        self.title = title
-        self.url = url
-        self.posts = posts
-        self.totalPosts = totalPosts
-    }
-
-    init(session: TopicSession) {
-        let posts: [Post]
-        if !session.rawPages.isEmpty {
-            posts = session.rawPages.sorted { $0.page < $1.page }
-                .flatMap { Self.posts(in: $0.content, blocks: $0.blocks, dropEpochDates: false) }
-        } else {
-            posts = Self.posts(
-                in: session.source, blocks: RawTopicFormat.blocks(in: session.source), dropEpochDates: true
-            )
-        }
-        self.init(
-            id: session.topicID.isEmpty ? nil : session.topicID,
-            title: session.title,
-            url: session.url.absoluteString,
-            posts: posts,
-            totalPosts: session.totalPosts
-        )
-    }
-
-    private static let utcISO8601 = Date.ISO8601FormatStyle(timeZone: TimeZone(secondsFromGMT: 0)!)
-    private static let replyToPattern = try! NSRegularExpression(pattern: #"^\[Reply to #(\d+)(?:;[^\]]*)?\]"#)
-
-    private static func posts(in content: String, blocks: [PostBlock], dropEpochDates: Bool) -> [Post] {
-        let chunks = RawTopicFormat.postBlocks(content)
-        let resolved = blocks.count == chunks.count ? blocks : RawTopicFormat.blocks(in: content)
-        guard resolved.count == chunks.count else { return [] }
-        return zip(resolved, chunks).map { block, chunk in
-            let body = chunk.firstIndex(of: "\n").map { String(chunk[chunk.index(after: $0)...]) } ?? ""
-            let formattedDate: String?
-            if let date = block.date, !(dropEpochDates && date.timeIntervalSince1970 == 0) {
-                formattedDate = date.formatted(utcISO8601)
-            } else {
-                formattedDate = nil
-            }
-            return Post(
-                number: block.number, author: block.author, body: body,
-                date: formattedDate, score: block.score, replyTo: parseReplyTo(in: body)
-            )
-        }
-    }
-
-    private static func parseReplyTo(in body: String) -> Int? {
-        let nsBody = body as NSString
-        guard let match = replyToPattern.firstMatch(in: body, range: NSRange(location: 0, length: nsBody.length)) else {
-            return nil
-        }
-        return Int(nsBody.substring(with: match.range(at: 1)))
-    }
 }
 
 /// Structured topic or search list carried beside rendered forum text (`design-one-loop.md` "The two shapes").
@@ -148,7 +91,8 @@ enum ForumShape: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let thread = try container.decodeIfPresent(ThreadShape.self, forKey: .thread) {
+        if var thread = try container.decodeIfPresent(ThreadShape.self, forKey: .thread) {
+            thread.posts = []  // rows saved by earlier versions kept the whole thread
             self = .thread(thread)
         } else {
             self = .list(try container.decode(ListShape.self, forKey: .list))
