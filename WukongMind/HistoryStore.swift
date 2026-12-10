@@ -355,7 +355,7 @@ actor HistoryStore: HistorySuggesting {
         return delete(from: .distantPast, to: now.addingTimeInterval(-Double(retentionDays) * 86_400))
     }
 
-    /// Deletes the visits with `from <= at < to` (exactly what `count(from:to:)` reports), 1,000 visits per
+    /// Deletes the visits with `from <= at < to` (exactly what `count(from:to:)` reports), `chunk` visits per
     /// transaction so the writer is never held long; pages left with no visits go and the rest are recomputed.
     /// Returns how many visits went.
     @discardableResult
@@ -368,7 +368,8 @@ actor HistoryStore: HistorySuggesting {
         }
     }
 
-    private static let chunk = 1_000
+    /// Visits per delete transaction: what a recorded visit or a lookup can wait behind.
+    static let chunk = 200
 
     /// One transaction of at most `chunk` visits. A pass that awaits between chunks lets the recorder, History reads
     /// and suggestions (the same actor) in.

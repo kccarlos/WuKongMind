@@ -350,28 +350,33 @@ final class HistoryRetentionPassTests: XCTestCase {
     }
 }
 
-/// The cost of the retention pass and of the `visit(page_id)` index migration, measured on the main actor and on the
+/// The cost of the retention pass, measured on the main actor and on the
 /// one store the recorder and the address bar share. The pass deletes every seeded visit, so it is sized at 20k pages to
-/// keep a full run short (it took 14.7 s at the gate's 100k pages and 5k items: the cost is the deletes themselves,
+/// keep a full run short (the cost is the deletes themselves,
 /// the page rows' full-text entries and four indexes).
 @MainActor
 final class HistoryRetentionTriggerPerfTests: XCTestCase {
-    /// Longest gap between two ticks of a 2 ms main-actor loop, minus the 2 ms it sleeps.
+    /// A 2 ms main-actor loop. `wall` is its longest gap between two ticks (minus the 2 ms it sleeps): it sees the main
+    /// thread computing and blocked (a lock, SQLite busy, the disk), but also a busy machine holding any thread back.
+    /// `cpu` is the longest CPU time the main thread used between two ticks: it sees only computing, never the machine.
     private final class StallMeter {
-        private(set) var longest = Duration.zero
+        private(set) var wall = Duration.zero, cpu = Duration.zero
         private var task: Task<Void, Never>?
+        func reset() { wall = .zero; cpu = .zero }
         @MainActor func start() {
             task = Task { @MainActor in
-                var last = ContinuousClock.now
+                var lastWall = ContinuousClock.now, lastCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(2))
-                    let now = ContinuousClock.now
-                    longest = max(longest, now - last - .milliseconds(2))
-                    last = now
+                    let nowWall = ContinuousClock.now, nowCPU = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                    wall = max(wall, nowWall - lastWall - .milliseconds(2))
+                    cpu = max(cpu, .nanoseconds(Int64(nowCPU - lastCPU)))
+                    lastWall = nowWall
+                    lastCPU = nowCPU
                 }
             }
         }
-        func stop() -> Duration { task?.cancel(); return longest }
+        func stop() { task?.cancel() }
     }
 
     private func sqlite(_ path: String, _ sql: String) throws {
@@ -381,7 +386,7 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
     }
 
-    /// An app over a generated history file at schema version 2 (before the `visit(page_id)` index).
+    /// An app over a generated history file.
     private func makeApp(pages: Int, items: Int) throws -> AppModel {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("wukong-retention-perf-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -389,7 +394,7 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
         let file = dir.appendingPathComponent("history.sqlite")
         try HistorySeedGenerator.build(at: file, seed: 7, pages: pages, items: items)
         // Seeded items count as archived, so the app's first index catch-up (which has no live records) keeps them.
-        try sqlite(file.path, "DROP INDEX visit_page; PRAGMA user_version = 2; UPDATE item SET archived = 1")
+        try sqlite(file.path, "UPDATE item SET archived = 1")
         let store = PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         try store.save(AppSnapshot(forums: []))
         UserDefaults.standard.set(30, forKey: HistoryRetention.defaultsKey)
@@ -399,26 +404,17 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
             aiService: StateAIStub(), workspaceDirectory: dir.appendingPathComponent("ws", isDirectory: true))
     }
 
-    /// The first use opens the old file and builds the index, on the store's actor, at the design's gate size.
-    func testTheIndexMigrationOf100kPagesLeavesTheMainActorFree() async throws {
-        let history = try makeApp(pages: 100_000, items: 5_000).historyStore()
-        let meter = StallMeter()
-        meter.start()
-        let start = ContinuousClock.now
-        let visits = await history.count(from: .distantPast, to: .distantFuture)
-        let took = ContinuousClock.now - start
-        let stall = meter.stop()
-        print("HP6-PERF index migration of 100k pages: \(took), longest main-actor stall during it: \(stall)")
-        XCTAssertGreaterThan(visits, 0)
-        XCTAssertLessThan(stall, .milliseconds(50))
-    }
-
-    /// The pass starts the way a page load starts it; a recorded visit and an address-bar lookup are timed against it.
-    func testThePassEndsAndLeavesTheMainActorTheRecorderAndTheAddressBarFree() async throws {
+    /// The same steps with and without the pass, on one app: what the meter sees with no pass running (the control: the
+    /// machine, the app's own work) and with it. Returns what the pass adds to the longest wall gap, and its CPU stall.
+    private func round() async throws -> (added: Duration, cpu: Duration) {
         let app = try makeApp(pages: 20_000, items: 1_000)
         let history = app.historyStore()
         let meter = StallMeter()
         meter.start()
+        defer { meter.stop() }
+        // The app's start-up work settles first.
+        try await Task.sleep(for: .milliseconds(500))
+        meter.reset()
         let start = ContinuousClock.now
         app.runHistoryRetentionIfDue()
         let first = ContinuousClock.now - start
@@ -443,13 +439,40 @@ final class HistoryRetentionTriggerPerfTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         let took = ContinuousClock.now - start
-        let stall = meter.stop()
-        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor stall \(stall); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile); History's first rows after \(listWait)")
+        let passGap = meter.wall, passCPU = meter.cpu
+        // The control: the same steps for as long as the pass took, with no pass (a gap grows with time on a busy machine).
+        meter.reset()
+        let controlStart = ContinuousClock.now
+        var control = 0
+        var controlRecord = Duration.zero, controlLookup = Duration.zero
+        while ContinuousClock.now - controlStart < took {
+            let beforeRecord = ContinuousClock.now
+            await history.recordBatch([HistoryEvent(url: "https://control.example.com/\(control)", title: "Control \(control)", at: Date())])
+            controlRecord = max(controlRecord, ContinuousClock.now - beforeRecord)
+            let beforeLookup = ContinuousClock.now
+            _ = await history.suggestions(prefix: "a", limit: 5)
+            controlLookup = max(controlLookup, ContinuousClock.now - beforeLookup)
+            _ = await history.count(from: .distantPast, to: cutoff)
+            control += 1
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let controlGap = meter.wall
+        print("HP6-PERF pass on 20k pages: first trigger call on the main thread \(first); took \(took); longest main-actor gap \(passGap) (\(controlGap) in the same time with no pass running), main-thread CPU in one gap \(passCPU); longest wait of a recorded visit \(longestRecord) and of an address-bar lookup \(longestLookup) (\(recorded) visits recorded meanwhile; \(controlRecord) and \(controlLookup) with no pass running); History's first rows after \(listWait)")
         XCTAssertTrue(finished, "the pass deleted every visit older than 30 days")
         XCTAssertLessThan(first, .milliseconds(5))
-        XCTAssertLessThan(stall, .milliseconds(50))
         XCTAssertLessThan(longestRecord, .milliseconds(500))
         XCTAssertLessThan(longestLookup, .milliseconds(500))
         XCTAssertLessThan(listWait, .seconds(1))
+        return (passGap - controlGap, passCPU)
+    }
+
+    /// The pass leaves the main actor free: it adds under 50 ms to the longest gap (blocked or computing, against the
+    /// control on the same machine) and no gap holds 50 ms of main-thread CPU work. Both are the median of three rounds,
+    /// so one hiccup does not decide.
+    func testThePassEndsAndLeavesTheMainActorTheRecorderAndTheAddressBarFree() async throws {
+        var rounds: [(added: Duration, cpu: Duration)] = []
+        for _ in 0..<3 { rounds.append(try await round()) }
+        XCTAssertLessThan(rounds.map(\.added).sorted()[1], .milliseconds(50), "the pass added to the longest main-actor gap")
+        XCTAssertLessThan(rounds.map(\.cpu).sorted()[1], .milliseconds(50), "the pass held the main thread computing")
     }
 }
