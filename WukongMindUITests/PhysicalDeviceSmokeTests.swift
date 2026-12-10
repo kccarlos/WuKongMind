@@ -29,9 +29,6 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
             let signInButton = app.buttons.matching(label(contains: "Not signed in")).firstMatch
             XCTAssertTrue(signInButton.waitForExistence(timeout: 10))
             signInButton.tap()
-            // iPhone: the account row is a submenu (Sign in).
-            let signIn = app.buttons["Sign in"]
-            if signIn.waitForExistence(timeout: 5) { signIn.tap() }
 
             let loginURL = address(containing: "\(Self.forumHost)/login", in: app)
             if !loginURL.waitForExistence(timeout: 30) {
@@ -475,28 +472,19 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
                 NSPredicate(format: "label == %@ OR label == %@", "Reload", "Stop loading")
             ).firstMatch.exists
         )
-        XCTAssertTrue(menu.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " home")).firstMatch.exists, "Forum home is missing.")
-        XCTAssertTrue(
-            menu.buttons.matching(
-                NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "signed in", "Logged in as")
-            ).firstMatch.exists
-            || menu.buttons.matching(label(contains: "Signed in")).firstMatch.exists,
-            "The account row is missing."
-        )
+        XCTAssertTrue(forumAccountRow(in: app).exists, "The account row is missing.")
         XCTAssertTrue(menu.buttons["Settings"].exists)
         XCTAssertTrue(menu.buttons["Share"].exists, "The Share submenu is missing.")
         XCTAssertTrue(menu.buttons["Home"].exists)
         XCTAssertTrue(menu.buttons["History"].exists)
 
-        // The per-site ad switch is in the account row's submenu.
-        // Menu items lose their identifiers on iOS 27: find the account row by its host line.
-        menu.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@ OR label CONTAINS %@", "Signed in", "Not signed in", "Logged in as")
-        ).firstMatch.tap()
+        // The forum's home and the per-site ad switch are in the site row's submenu.
+        menu.buttons[Self.forumHost].tap()
         XCTAssertTrue(
             app.descendants(matching: .any).matching(label(contains: "Block Ads on This Site")).firstMatch.waitForExistence(timeout: 5),
-            "Block Ads on This Site is missing from the account submenu."
+            "Block Ads on This Site is missing from the site submenu."
         )
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " home")).firstMatch.exists, "Forum home is missing.")
         dismissMenu(in: app)
 
         // Long-pressing Back lists the history.

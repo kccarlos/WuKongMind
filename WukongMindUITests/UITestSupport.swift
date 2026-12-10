@@ -252,7 +252,13 @@ class DCUITestCase: XCTestCase {
         if !waitForBarItem(avatar, timeout: 15) { attachTree(app) }
         XCTAssertTrue(avatar.exists, "The bar has no forum avatar.")
         tapBarItem(avatar)
-        _ = app.buttons["switcherAllForums"].waitForExistence(timeout: 5)
+        _ = app.buttons["Downloads"].waitForExistence(timeout: 5)
+    }
+
+    /// The page menu's "Sign in" / "Open account" button (forum pages only);
+    /// menu rows can lose their identifiers, so the label counts too.
+    func forumAccountRow(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'forumMenuAccountOpen' OR label BEGINSWITH 'Sign in' OR label BEGINSWITH 'Open account'")).firstMatch
     }
 
     /// The Forums home: on iPhone the forum menu's Home item; on iPad the
