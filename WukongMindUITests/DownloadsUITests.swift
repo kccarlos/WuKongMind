@@ -153,6 +153,7 @@ final class DownloadsUITests: DCUITestCase {
 
         tapLink("slowDownload", app)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Downloading rack-photos")).firstMatch.waitForExistence(timeout: 20), "No started toast.")
+        Thread.sleep(forTimeInterval: 0.6) // past the slide in
         snap(app, "DL4-frame-2-started-\(tag)")
         openDownloads(app)
         let slow = row(app, "rack-photos")
@@ -177,12 +178,13 @@ final class DownloadsUITests: DCUITestCase {
         let text = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", "UPS notes", "UPS notes")).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 20), "Quick Look does not show the file.")
         snap(app, "DL4-frame-9-quick-look-\(tag)")
-        app.swipeDown(velocity: .fast)
+        app.buttons["quickLookDone"].tap()
 
         menu("report", "Share", app)
-        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 20), "No share sheet.")
+        let close = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label == 'Close'")).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 20) && wait(timeout: 10) { close.isHittable }, "No share sheet.")
         snap(app, "DL4-frame-10-share-\(tag)")
-        if isPhone { app.swipeDown(velocity: .fast) } else { app.otherElements["PopoverDismissRegion"].firstMatch.tap() }
+        close.tap()
 
         menu("report", "Show in Files", app)
         let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")

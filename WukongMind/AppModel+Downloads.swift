@@ -122,23 +122,23 @@ private struct QuickLookSheet: UIViewControllerRepresentable {
     let file: URL
     let onDismiss: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(file: file, onDismiss: onDismiss) }
+    func makeCoordinator() -> Coordinator { Coordinator(file: file) }
 
-    func makeUIViewController(context: Context) -> QLPreviewController {
+    /// In a navigation controller, which gives Quick Look its Share and Markup bar; a sheet has no Done of its own.
+    func makeUIViewController(context: Context) -> UINavigationController {
         let controller = QLPreviewController()
         controller.dataSource = context.coordinator
-        controller.delegate = context.coordinator
-        return controller
+        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { _ in onDismiss() })
+        controller.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "quickLookDone"
+        return UINavigationController(rootViewController: controller)
     }
 
-    func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
 
-    final class Coordinator: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
         let file: URL
-        let onDismiss: () -> Void
-        init(file: URL, onDismiss: @escaping () -> Void) { self.file = file; self.onDismiss = onDismiss }
+        init(file: URL) { self.file = file }
         func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { file as NSURL }
-        func previewControllerDidDismiss(_ controller: QLPreviewController) { onDismiss() }
     }
 }
