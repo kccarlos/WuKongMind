@@ -83,7 +83,8 @@ struct PendingHistoryClear: Codable {
     static func all(beside history: URL) -> [(file: URL, clear: PendingHistoryClear)] {
         let folder = folder(beside: history)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.compactMap { name in
+        // Only whole names: an atomic write in progress sits beside them under a longer one.
+        return names.filter { UUID(uuidString: $0) != nil }.compactMap { name in
             let file = folder.appendingPathComponent(name)
             guard let data = try? Data(contentsOf: file), let clear = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
             return (file, clear)

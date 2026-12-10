@@ -119,6 +119,13 @@ final class HistoryClearResumeTests: XCTestCase {
         }
     }
 
+    func testAWriteInProgressIsNotARecord() throws {
+        let plan = HistoryClearPlan(from: .distantPast, to: Date(), kinds: .all, visits: 1, itemKeys: [])
+        let file = try XCTUnwrap(PendingHistoryClear(plan: plan, compacting: false).write(beside: fileURL))
+        try FileManager.default.copyItem(at: file, to: file.appendingPathExtension("sb-0000-abc"))
+        XCTAssertEqual(PendingHistoryClear.all(beside: fileURL).map(\.file.lastPathComponent), [file.lastPathComponent])
+    }
+
     // MARK: Removing a big site
 
     private func seedBigSite() async -> HistoryStore {
