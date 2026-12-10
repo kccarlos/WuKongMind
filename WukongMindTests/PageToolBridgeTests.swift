@@ -311,6 +311,69 @@ final class PageToolBridgeTests: XCTestCase {
         XCTAssertTrue(afterRemove.scriptTools.isEmpty)
     }
 
+    /// Every page call returns within its own limit while the page's JavaScript is stuck for 8 s. The calls start
+    /// together, so one block covers them all. Edges: a late WebKit reply after the timer, a tool that blocks the
+    /// thread itself, and the bridges working again once the page is free.
+    func testEveryPageCallReturnsWithinItsLimitWhileThePageIsStuck() async throws {
+        let base = try await startFixtureServer()
+        let (webView, waiter, agent, _, bridge, controller) = makeHarness()
+        defer { controller.detach(); bridge.detach() }
+        controller.syncUserScripts()
+        try await waiter.load(webView, url: base.appendingPathComponent("tools"))
+        try await Task.sleep(for: .milliseconds(80))
+
+        func block(_ milliseconds: Int) async throws {
+            webView.evaluateJavaScript("setTimeout(() => { const end = Date.now() + \(milliseconds); while (Date.now() < end) {} }, 0); true", completionHandler: nil)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        func seconds(_ call: () async throws -> Void) async rethrows -> Double {
+            let start = ContinuousClock.now
+            try await call()
+            return Double((ContinuousClock.now - start).components.seconds) + Double((ContinuousClock.now - start).components.attoseconds) / 1e18
+        }
+
+        try await block(8_000)
+        // Two worlds, 0.3 s each.
+        async let list = seconds { _ = await bridge.collectTools(pullTimeout: 0.3) }
+        // The tool's 0.2 s plus the bridge's 1.5 s.
+        async let call = seconds {
+            let result = await bridge.callSiteTool(name: "echo_order", argumentsJSON: #"{"qty":1}"#, timeout: 0.2)
+            guard case .failure(let failure) = result else { return XCTFail("A stuck page cannot answer") }
+            XCTAssertEqual(failure.code, .timedOut)
+        }
+        // Two worlds, 1 s each.
+        async let clear = seconds { await bridge.clearAllScriptTools() }
+        async let console = seconds { _ = try? await agent.consoleLog() }
+        async let network = seconds { _ = try? await agent.networkLog(urlFilter: nil, limit: 10, includeBodies: false) }
+        async let reveal = seconds { await agent.revealPrivateField() }
+        async let snapshot = seconds { _ = await agent.pageSnapshot() }
+        let timed = try await [
+            ("collectTools", list, 0.6), ("callSiteTool", call, 1.7), ("clearAllScriptTools", clear, 2.0),
+            ("consoleLog", console, 2.0), ("networkLog", network, 2.0), ("revealPrivateField", reveal, 2.0),
+            ("pageSnapshot", snapshot, 3.0),
+        ]
+        for (name, elapsed, limit) in timed {
+            print("stuck page: \(name) returned after \(String(format: "%.2f", elapsed)) s (limit \(limit) s)")
+            XCTAssertLessThan(elapsed, limit + 1.5, name)
+        }
+
+        // Once the page is free the late replies are dropped and calls work again.
+        _ = try await webView.evaluateJavaScript("1")
+        let after = await bridge.collectTools()
+        XCTAssertTrue(after.siteTools.contains { $0.name == "echo_order" })
+        await agent.revealPrivateField()
+
+        // A tool that blocks the thread itself: neither its own limit nor the in-page timer can run.
+        _ = try await webView.evaluateJavaScript("document.modelContext.registerTool({ name: 'spin', execute: () => { const end = Date.now() + 8000; while (Date.now() < end) {} return {}; } }); true")
+        let spin = await seconds {
+            let result = await bridge.callSiteTool(name: "spin", timeout: 0.2)
+            guard case .failure(let failure) = result else { return XCTFail("Expected spin to time out") }
+            XCTAssertEqual(failure.code, .timedOut)
+        }
+        print("stuck page: spin returned after \(String(format: "%.2f", spin)) s (limit 1.7 s)")
+        XCTAssertLessThan(spin, 3.2, "spin")
+    }
+
     func testHostilePageCannotReplaceShimEscapePageWorldOrEvictScriptTools() async throws {
         let base = try await startFixtureServer()
         let (webView, waiter, _, store, bridge, controller) = makeHarness()
