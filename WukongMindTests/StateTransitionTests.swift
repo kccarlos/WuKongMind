@@ -2708,10 +2708,23 @@ final class SummarySectionCacheTests: XCTestCase {
                        [(1...6).map { "partial-\($0)" }])
     }
 
-    /// A summary that stops with sections 1-4 read; `ai.sections` is cleared for the next run.
-    private func fail(_ app: AppModel, _ ai: SectionAIStub) async throws {
-        ai.atSectionFive = { throw AssistantError.http(502, "Bad gateway") }
+    /// A thread with a saved summary, deleted by sync while a later run's sections are kept.
+    func testDeletingOnAnotherDeviceDropsTheSections() async throws {
+        let (app, ai) = makeApp()
         try await summarize(app)
+        ai.sections = []
+        try await fail(app, ai, regenerate: true)
+        let session = try XCTUnwrap(app.sessions[topic.topicKey])
+        app.applyRemote(SyncChanges(sessions: [.init(id: topic.topicKey, expected: session, value: nil)]))
+        XCTAssertNil(app.sessions[topic.topicKey])
+        try await summarize(app, regenerate: true)
+        XCTAssertEqual(ai.sections, Array(1...6))
+    }
+
+    /// A summary that stops with sections 1-4 read; `ai.sections` is cleared for the next run.
+    private func fail(_ app: AppModel, _ ai: SectionAIStub, regenerate: Bool = false) async throws {
+        ai.atSectionFive = { throw AssistantError.http(502, "Bad gateway") }
+        try await summarize(app, regenerate: regenerate)
         XCTAssertEqual(app.activities.first?.status, .failed)
         XCTAssertEqual(ai.sections, [1, 2, 3, 4, 5])
         ai.sections = []
@@ -2770,11 +2783,6 @@ final class SummarySectionCacheTests: XCTestCase {
             ("archived summary", { $0.deleteArchived(key: "s:" + key) }),
             ("history clear", { await $0.clearHistory(HistoryClearPlan(
                 from: .distantPast, to: Date(), kinds: .ai, visits: 0, itemKeys: ["s:" + key])) }),
-            ("deleted on another device", { app in
-                let session = try XCTUnwrap(app.sessions[key])
-                app.applyRemote(SyncChanges(sessions: [.init(id: key, expected: session, value: nil)]))
-                XCTAssertNil(app.sessions[key])
-            }),
             ("forum with its data", { app in
                 app.removeForum(try XCTUnwrap(app.forum(for: "https://forum.example.com")), deleteData: true)
                 app.recordVisit(siteURL: "https://forum.example.com", kind: .discourse, name: nil, iconURL: nil)
