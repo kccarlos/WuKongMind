@@ -231,6 +231,8 @@ final class BrowserBarMorphTests: XCTestCase {
             )
         }
 
+        // A page on screen: Home never freezes `p`.
+        browser.simulatePageUpdateForTesting(url: URL(string: "https://example.com/login")!, title: "Sign in")
         browser.setPageFormInputFocused(true)
         XCTAssertGreaterThan(clearance(), 0, "Focus alone keeps the bar.")
         XCTAssertTrue(browser.barMorphState.isKeyboardFrozen, "p still freezes from focus on, before any keyboard report.")
