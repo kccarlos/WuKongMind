@@ -73,7 +73,8 @@ final class HistoryListModel: ObservableObject {
         publish()
     }
 
-    private func reload(debounced: Bool = false) {
+    /// Reads the list again from the top (after a Clear).
+    func reload(debounced: Bool = false) {
         fetching?.cancel()
         fetching = Task {
             if debounced { try? await Task.sleep(for: debounce) }

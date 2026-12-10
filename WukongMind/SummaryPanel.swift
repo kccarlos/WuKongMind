@@ -1109,10 +1109,11 @@ private struct TopicPanelBody: View, Equatable {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            // Balance the back button so the title stays centered.
+            // As wide as the back button, so the title stays centered.
             Label("Agent", systemImage: "chevron.left")
                 .font(.body.weight(.medium))
                 .hidden()
+                .overlay(alignment: .trailing) { HistoryClearButton(app: app).font(.body.weight(.medium)) }
         }
         .padding(.horizontal, 14)
         .frame(minHeight: DCTheme.controlHeight + 8)

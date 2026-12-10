@@ -16,6 +16,15 @@ enum HistoryRetention: Int, CaseIterable {
         HistoryRetention(rawValue: defaults.integer(forKey: defaultsKey)) ?? .forever
     }
 
+    var title: String {
+        self == .forever ? String(localized: "Forever", comment: "Keep history option") : String(localized: "\(rawValue) days", comment: "Keep history option; the placeholder is 7, 30 or 90")
+    }
+
+    /// Forever is the longest limit.
+    func isShorter(than other: HistoryRetention) -> Bool {
+        (self == .forever ? Int.max : rawValue) < (other == .forever ? Int.max : other.rawValue)
+    }
+
     /// Items older than this go; nil at Forever.
     func cutoff(now: Date) -> Date? {
         self == .forever ? nil : now.addingTimeInterval(-TimeInterval(rawValue) * 24 * 60 * 60)
