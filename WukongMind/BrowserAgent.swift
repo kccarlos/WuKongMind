@@ -526,9 +526,30 @@ enum BrowserAgentPrompt {
 /// holds between them: nothing is pruned until `file_read` results exceed
 /// `maxFileReads` (image-bearing results, `maxImageResults`); then the oldest are
 /// pruned down to `minFileReads` (`minImageResults`) in one step, and the pruned set
-/// only grows again a full batch later. Deterministic from the stored history, so
-/// replay rebuilds the same request.
+/// only grows again a full batch later. The whole request is also held to a character
+/// `Budget`. Deterministic from the stored history and budget, so replay rebuilds the
+/// same request (a run that hit a context-length error used `Budget.halved`).
 enum AgentHistoryPruner {
+    /// UTF-8 bytes of history text, so Chinese counts about as many per token as English.
+    /// Above `high` the oldest tool results become one-line markers until `low`. A single
+    /// prompt or result over `low` keeps only its head and tail. No remote model's context
+    /// window is known to the app, hence a constant.
+    struct Budget: Equatable, Sendable {
+        var high: Int
+        var low: Int
+        static let standard = Budget(high: 300_000, low: 200_000)
+        var halved: Budget { Budget(high: high / 2, low: low / 2) }
+    }
+
+    /// Whether the provider refused the request as too long for the model.
+    static func isContextOverflow(_ error: Error) -> Bool {
+        guard case AssistantError.http(let status, let body) = error else { return false }
+        return status == 413 || status == 400 && body.range(
+            of: #"context[_ -]?(length|limit|window|size)|too[_ ](long|large)|too many tokens|(number of|maximum|input) tokens|token count"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }
+
     static let maxFileReads = 5
     static let minFileReads = 2
     static let maxImageResults = 3
@@ -540,7 +561,7 @@ enum AgentHistoryPruner {
         let batch = high - low + 1
         return max(0, (count - low) / batch) * batch
     }
-    static func prune(_ history: [AgentModelTurn]) -> [AgentModelTurn] {
+    static func prune(_ history: [AgentModelTurn], budget: Budget = .standard) -> [AgentModelTurn] {
         var callArguments: [String: [String: JSONValue]] = [:]
         var fileReads: [(turn: Int, result: Int)] = []
         var imageResults: [(turn: Int, result: Int, step: Int)] = []
@@ -565,16 +586,11 @@ enum AgentHistoryPruner {
         }
         let filePruneCount = prunedCount(of: fileReads.count, high: maxFileReads, low: minFileReads)
         let imagePruneCount = prunedCount(of: imageResults.count, high: maxImageResults, low: minImageResults)
-        guard filePruneCount > 0 || imagePruneCount > 0 else { return history }
-
         var pruned = history
         if filePruneCount > 0 {
             for (turnIndex, resultIndex) in fileReads.prefix(filePruneCount) {
                 guard case .toolResults(var results) = pruned[turnIndex] else { continue }
-                let arguments = callArguments[results[resultIndex].toolCallID] ?? [:]
-                let path = arguments["path"]?.stringValue ?? "?"
-                let offset = arguments["offset"]?.strictIntValue ?? 0
-                results[resultIndex].content = "[file_read omitted, re-read by path and offset: \(path), offset \(offset)]"
+                results[resultIndex].content = marker(for: results[resultIndex], callArguments)
                 pruned[turnIndex] = .toolResults(results)
             }
         }
@@ -595,7 +611,78 @@ enum AgentHistoryPruner {
                 pruned[turnIndex] = .toolResults(results)
             }
         }
+        fit(&pruned, stored: history, budget: budget, callArguments)
         return pruned
+    }
+
+    /// Walks the stored history once, so the cut moves only when the total crosses `high`:
+    /// the same prefix of history always gives the same request prefix. The newest results
+    /// turn is never replaced by markers.
+    private static func fit(
+        _ pruned: inout [AgentModelTurn], stored: [AgentModelTurn], budget: Budget,
+        _ callArguments: [String: [String: JSONValue]]
+    ) {
+        var total = 0
+        var older: [(turn: Int, result: Int, size: Int)] = []
+        var next = 0
+        for (turnIndex, turn) in stored.enumerated() {
+            var current: [(turn: Int, result: Int, size: Int)] = []
+            switch turn {
+            case .user(let text):
+                if text.utf8.count > budget.low { pruned[turnIndex] = .user(headAndTail(text, budget.low)) }
+                total += min(text.utf8.count, budget.low)
+            case .assistant(let text, let calls):
+                total += calls.reduce(text.utf8.count) {
+                    $0 + ($1.rawArgumentsJSON ?? JSONValue.encodeCompactJSON($1.arguments)).utf8.count
+                }
+            case .toolResults(let results):
+                for (resultIndex, result) in results.enumerated() {
+                    let size = result.content.utf8.count
+                    if size > budget.low, case .toolResults(var cut) = pruned[turnIndex] {
+                        cut[resultIndex].content = headAndTail(cut[resultIndex].content, budget.low)
+                        pruned[turnIndex] = .toolResults(cut)
+                    }
+                    total += min(size, budget.low)
+                    current.append((turnIndex, resultIndex, min(size, budget.low)))
+                }
+            }
+            if total > budget.high {
+                while total > budget.low, next < older.count {
+                    let old = older[next]
+                    next += 1
+                    guard case .toolResults(var results) = pruned[old.turn] else { continue }
+                    // Short results, and ones already marked above, stay as they are.
+                    if results[old.result].content.utf8.count > 300 {
+                        results[old.result].content = marker(for: results[old.result], callArguments)
+                        pruned[old.turn] = .toolResults(results)
+                    }
+                    total -= max(0, old.size - results[old.result].content.utf8.count)
+                }
+            }
+            older += current
+        }
+    }
+
+    private static func marker(
+        for result: AgentModelToolResult, _ callArguments: [String: [String: JSONValue]]
+    ) -> String {
+        if result.toolName == "file_read", !result.isError {
+            let arguments = callArguments[result.toolCallID] ?? [:]
+            let path = arguments["path"]?.stringValue ?? "?"
+            let offset = arguments["offset"]?.strictIntValue ?? 0
+            return "[file_read omitted, re-read by path and offset: \(path), offset \(offset)]"
+        }
+        // The saved notice opens the output (`ToolRegistry.saveOutput`).
+        let head = String(result.content.prefix(400))
+        if let found = head.firstMatch(of: /(?m)^Saved to (.+?) \([0-9,]+ characters\)/) {
+            return "[\(result.toolName) result omitted to save room, saved at \(found.1): read it with file_read]"
+        }
+        return "[\(result.toolName) result omitted to save room: call the tool again if you need it]"
+    }
+
+    private static func headAndTail(_ text: String, _ limit: Int) -> String {
+        let keep = text.count * (limit / 2) / text.utf8.count
+        return "\(text.prefix(keep))\n[… the middle was left out to save room …]\n\(text.suffix(keep))"
     }
 }
 
@@ -976,6 +1063,7 @@ struct AgentLoop: Sendable {
         var stepsUsed = 0
         var modelTurnCount = 0
         let maxModelTurns = maxSteps + 2
+        var budget = AgentHistoryPruner.Budget.standard
 
         while true {
             if Task.isCancelled {
@@ -1007,15 +1095,25 @@ struct AgentLoop: Sendable {
             let response: AgentModelTurnResponse
             await events.onModelRequest(modelTurnCount, systemPrompt, history, registry.definitions)
             do {
-                response = try await modelClient.completeToolTurn(
-                    system: systemPrompt,
-                    messages: AgentHistoryPruner.prune(history),
-                    tools: registry.definitions,
-                    configuration: configuration,
-                    provider: provider,
-                    maxTokens: maxTokensPerTurn,
-                    recorder: wireRecorder
-                )
+                // The recovery table's row (a) (design-agent-recovery.md): too long for the
+                // model, so prune harder, for the rest of the run, and resend once.
+                func send() async throws -> AgentModelTurnResponse {
+                    try await modelClient.completeToolTurn(
+                        system: systemPrompt,
+                        messages: AgentHistoryPruner.prune(history, budget: budget),
+                        tools: registry.definitions,
+                        configuration: configuration,
+                        provider: provider,
+                        maxTokens: maxTokensPerTurn,
+                        recorder: wireRecorder
+                    )
+                }
+                do {
+                    response = try await send()
+                } catch where AgentHistoryPruner.isContextOverflow(error) {
+                    budget = budget.halved
+                    response = try await send()
+                }
             } catch {
                 if Self.isCancellation(error) || Task.isCancelled {
                     return AgentLoopTurnResult(
