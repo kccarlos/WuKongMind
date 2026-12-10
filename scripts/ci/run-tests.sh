@@ -53,6 +53,7 @@ UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 # asserts time limits that a busy shared runner breaks: it runs on a quiet Mac
 # mini before each release tag (docs/wukongmind/README.md, release steps).
 # AgentSpeedTests likewise: run it on a quiet Mac mini after changing the scrubbers or what Send does.
+# HistoryForgetPerfTests too: after changing how HistoryStore deletes a site.
 UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests AgentSpeedTests HistoryForgetPerfTests)
 
 # The three long ScriptManager tests (~500 s together) form UI shard 1.
