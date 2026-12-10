@@ -321,7 +321,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         SiteViewPolicy(overrides: linkSettings.siteViewOverrides, isPad: UIDevice.current.userInterfaceIdiom == .pad)
     }
     /// When the web content process last quit (auto-reload once per window).
-    private var contentTerminations: [Date] = []
+    private(set) var contentTerminations: [Date] = []
     /// One automatic reload per this many seconds; a second crash inside it
     /// shows the banner instead (no reload loop).
     nonisolated static let crashReloadWindow: TimeInterval = 30
@@ -483,6 +483,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// non-`@Published` so KVO scroll ticks do not republish `ForumBrowserModel` every frame).
     private(set) var scrollPosition: CGPoint = .zero
     private var pendingScrollRestore: CGPoint?
+    /// The unloaded web view's back/forward list, kept in memory for `loadIfNeeded`.
+    private var unloadedHistory: Any?
 
     /// Existing `WKWebView` without allocating one when unloaded.
     var existingWebView: WKWebView? { allocatedWebView }
@@ -749,8 +751,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         guard !isWebViewLoaded else { return }
         _ = ensureWebView()
         if let url = currentURL, !isForumsHomeRequested, Self.isBrowsableURL(url) {
-            load(url, silentOnFailure: true, restoringScroll: scrollPosition)
+            load(url, silentOnFailure: true, restoringScroll: scrollPosition, history: unloadedHistory)
         }
+        unloadedHistory = nil
     }
 
     /// Updates `scrollPosition` (for tests or before saving when scrolled via JS).
@@ -773,6 +776,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         guard let oldWebView = allocatedWebView else { return }
         cancelPageDialog()
         refreshScrollPositionFromWebView()
+        // Only a list that is on the page to reload: a load still under way is not in it.
+        unloadedHistory = oldWebView.backForwardList.currentItem?.url == currentURL ? oldWebView.interactionState : nil
         deferredLoad = nil
         activeNavigation = nil
         activeNavigationStarted = false
@@ -906,7 +911,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         return true
     }
 
-    func load(_ url: URL, silentOnFailure: Bool = false, restoringScroll: CGPoint? = nil) {
+    func load(_ url: URL, silentOnFailure: Bool = false, restoringScroll: CGPoint? = nil, history: Any? = nil) {
         guard Self.isBrowsableURL(url) else { return }
         if ScriptImporter.isUserScriptURL(url) {
             onUserScriptNavigation?(url)
@@ -954,7 +959,13 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             return
         }
         deferredLoad = nil
-        activeNavigation = webView.load(URLRequest(url: url))
+        if let history {
+            // Loads the list's current page; WebKit names no navigation for it.
+            activeNavigation = nil
+            webView.interactionState = history
+        } else {
+            activeNavigation = webView.load(URLRequest(url: url))
+        }
         activeNavigationStarted = false
     }
 
@@ -1413,7 +1424,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
                 lastFacts = PageFacts(probe: result, fallbackURL: url)
             }
         } catch {
-            guard allocatedWebView === webView else { return }
+            // A killed process fails the probe too, and its view has no address
+            // left: reading it would replace the saved one before the reload.
+            guard allocatedWebView === webView, webView.url != nil else { return }
             // No document to inspect (error page, download): not a forum.
             lastFacts = PageFacts(url: url)
         }
@@ -1436,7 +1449,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         contentTerminations.append(now)
         // The address the user saw: after an in-page (SPA) route change the dead
         // process leaves `webView.url` on the last full load.
-        let url = currentURL ?? webView.url
+        guard let page = allocatedWebView else { return }
+        let url = currentURL ?? page.url
         let reloads = contentTerminations.count == 1 && url.map(Self.isBrowsableURL) == true
         Self.log.notice(
             "Web content process ended (\(self.contentTerminations.count, privacy: .public) in \(Int(Self.crashReloadWindow), privacy: .public) s); \(reloads ? "reloading" : "showing notice", privacy: .public)"
@@ -1446,16 +1460,20 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             // issued inside this callback can fail to launch a new one and
             // report a second termination straight away.
             let generation = contentTerminations.count
+            // The dead page's offset is no longer read; hold the saved one for the reload.
+            if scrollPosition != .zero { pendingScrollRestore = scrollPosition }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(600))
-                guard let self, self.contentTerminations.count == generation else { return }
-                self.webView.load(URLRequest(url: url))
+                guard let self, self.contentTerminations.count == generation,
+                      self.allocatedWebView === page else { return }
+                self.activeNavigation = page.url == url ? page.reload() : page.load(URLRequest(url: url))
+                self.activeNavigationStarted = false
             }
         } else {
-            webView.stopLoading()
+            page.stopLoading()
         }
         // A dead page reports no title; keep the one the user saw.
-        updateNavigationState(url: url, title: webView.title?.nonEmpty ?? pageTitle)
+        updateNavigationState(url: url, title: page.title?.nonEmpty ?? pageTitle)
         // WebKit can still report the dead load; the bar shows Reload, not Stop.
         if !reloads { isLoading = false }
         estimatedProgress = 0
@@ -1467,7 +1485,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         contentTerminations.removeAll()
         showsCrashNotice = false
         if let url = currentURL ?? webView.url {
-            load(url)
+            load(url, restoringScroll: scrollPosition)
         }
     }
 
@@ -1648,8 +1666,16 @@ private final class ForumRouteMessageHandler: NSObject, WKScriptMessageHandler {
 extension ForumBrowserModel: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         Task { @MainActor in
+            // Queued behind an unload, there is no page left to bring back.
+            guard webView === self.existingWebView else { return }
             self.cancelPageDialog()
             self.finishAgentNavigation(.failed("The page's web process quit."))
+            // A hidden tab is not in the web host: it reloads when shown, not
+            // now, when the system is short of memory.
+            guard webView.superview != nil else {
+                self.unloadWebView()
+                return
+            }
             self.handleWebContentTermination()
         }
     }
@@ -2135,12 +2161,9 @@ final class BrowserTabsWebHostView: UIView {
         currentTabID: String,
         runningTabIDs: Set<String>
     ) {
-        guard let currentTab = allTabs.first(where: { $0.id == currentTabID }) ?? allTabs.first else {
-            currentBrowserHomeCancellable = nil
-            observedBrowser = nil
-            for subview in subviews { subview.removeFromSuperview() }
-            return
-        }
+        // Closing or moving the current tab publishes the list before it holds the
+        // current tab again: standing in another tab would build and show its web view.
+        guard let currentTab = allTabs.first(where: { $0.id == currentTabID }) else { return }
 
         if observedBrowser !== currentTab.browser {
             observedBrowser = currentTab.browser
@@ -2164,6 +2187,8 @@ final class BrowserTabsWebHostView: UIView {
         }
 
         let isCurrentVisible = showsCurrentWebViewOverride ?? !currentTab.showsHome
+        // Unloaded while there was no host to be in (its process died): load it, not a blank view.
+        currentTab.loadIfNeeded()
         let currentWebView = currentTab.browser.webView
         var backgroundRunningWebViews: [WKWebView] = []
         for tab in allTabs where tab.id != currentTab.id && runningTabIDs.contains(tab.id) {

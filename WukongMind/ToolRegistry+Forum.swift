@@ -382,7 +382,8 @@ extension ToolRegistry {
                 header: ForumRendering.topicHeader(thread: envelope.shape),
                 postCount: postCount, totalPages: totalPages, readLimit: readLimit,
                 hasPage: requestedPage != nil, hasQuery: !query.isEmpty, topicNoun: "thread",
-                shape: envelope.shape, callContext: callContext
+                shape: ThreadShape(id: envelope.shape.id, title: envelope.shape.title, url: envelope.shape.url, posts: [], totalPosts: postCount),
+                callContext: callContext
             )
 
         case .listLatest:
