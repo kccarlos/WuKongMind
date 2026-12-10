@@ -108,6 +108,8 @@ final class HomeBookmarksUITests: DCUITestCase {
         let all = app.buttons["homeAllBookmarks"]
         XCTAssertTrue(all.exists)
         XCTAssertLessThan(all.frame.minX, app.frame.width / 3, "The link moves under the title.")
+        // The phone's first screen holds little more than the title at AX5.
+        if isPhone { app.swipeUp(velocity: .slow) }
         capture("hb2-home-ax5-\(isPhone ? "iphone" : "ipad")")
     }
 
