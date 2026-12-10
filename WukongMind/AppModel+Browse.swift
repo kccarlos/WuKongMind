@@ -133,8 +133,9 @@ extension AppModel {
     /// Whether Home lights the tile for the page at `pageURL`.
     func isCurrent(_ site: HomeSite, pageURL: URL?) -> Bool {
         guard pageURL != nil else { return false }
-        if let forum = site.forum, forum.hasReader { return site.isAt(pageContext.siteURL ?? currentForum?.siteURL) }
-        return site.isAt(HomeSites.originOf(pageURL))
+        if let forum = site.forum, forum.hasReader, site.isAt(pageContext.siteURL ?? currentForum?.siteURL) { return true }
+        // A twin's page is no forum page: only its address says which tile it is.
+        return pageContext.siteURL == nil && site.isAt(HomeSites.originOf(pageURL))
     }
 
     /// Home's Pin and Unpin, on every record behind the tile.
