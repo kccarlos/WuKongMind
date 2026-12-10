@@ -573,6 +573,7 @@ enum BrowserBarFontMetrics {
 
     /// The bottom bar gives way to the voice Dock, and to a keyboard that is really on screen over the
     /// page. Focus alone doesn't count: a login page focuses its field with no keyboard up.
+    @MainActor
     static func hidesBottomBar(app: AppModel, browser: ForumBrowserModel, voice: VoiceController) -> Bool {
         if voice.showsBar { return true }
         return browser.isSystemKeyboardVisible
