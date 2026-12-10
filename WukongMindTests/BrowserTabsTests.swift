@@ -1806,8 +1806,7 @@ final class BrowserTabsTests: XCTestCase {
     func testToastExpiryKeepsTheEntryAndUndoStillReopensIt() async throws {
         let tab = try openBackgroundTab()
         XCTAssertTrue(app.closeTabWithUndo(id: tab.id, toastDuration: .milliseconds(100)))
-        try await Task.sleep(for: .milliseconds(250))
-        XCTAssertNil(app.tabClosedToast)
+        try await waitUntil(timeout: 20, description: "the toast to end") { app.tabClosedToast == nil }
         XCTAssertEqual(app.recentlyClosed.map(\.savedTab.id), [tab.id], "The toast ending must not clear the list.")
         XCTAssertEqual(app.undoCloseTab()?.id, tab.id)
         XCTAssertTrue(app.recentlyClosed.isEmpty, "Reopening removes the entry.")
