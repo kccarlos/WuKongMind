@@ -41,6 +41,8 @@ struct HomeSite: Identifiable, Equatable {
     var isForum: Bool { forum?.hasReader == true }
     var host: String { ForumSite.host(of: siteURL) }
     var url: URL? { URL(string: siteURL) }
+    /// Whether a page of `siteURL` belongs to this tile.
+    func isAt(_ siteURL: String?) -> Bool { siteURL.map(HomeSites.tileKey) == HomeSites.tileKey(self.siteURL) }
 }
 
 enum HomeSites {
@@ -50,43 +52,90 @@ enum HomeSites {
     static let visitDebounce: TimeInterval = 60
 
     /// Pinned first (forums in their order, then web sites in theirs), then by
-    /// visit count, newest visit breaking ties.
+    /// visit count, newest visit breaking ties. Records of one site (`tileKey`)
+    /// are one tile.
     static func tiles(forums: [Forum], visits: [SiteVisit], limit: Int = limit) -> [HomeSite] {
-        let visitsByURL = Dictionary(visits.map { ($0.siteURL, $0) }, uniquingKeysWith: { first, _ in first })
-        let forumTiles: [HomeSite] = forums.map { forum in
-            let visit = visitsByURL[forum.siteURL]
-            let visited = forum.lastVisitedAt ?? visit?.lastVisitedAt
-            return HomeSite(
-                siteURL: forum.siteURL,
-                name: forum.displayName,
-                iconURL: forum.iconURL,
-                forum: forum,
-                isPinned: forum.isPinned,
-                // A forum visited before counts were kept has been visited once at least.
-                visitCount: max(visit?.visitCount ?? 0, visited == nil ? 0 : 1),
-                lastVisitedAt: visited
+        var records: [String: (forums: [Forum], visits: [SiteVisit])] = [:]
+        var keys: [String] = []
+        for forum in forums {
+            let key = tileKey(forum.siteURL)
+            if records[key] == nil { keys.append(key) }
+            records[key, default: ([], [])].forums.append(forum)
+        }
+        for visit in visits {
+            let key = tileKey(visit.siteURL)
+            if records[key] == nil { keys.append(key) }
+            records[key, default: ([], [])].visits.append(visit)
+        }
+        var pinnedForums: [(order: Int, tile: HomeSite)] = []
+        var pinnedWeb: [(order: Int, tile: HomeSite)] = []
+        var others: [HomeSite] = []
+        for key in keys {
+            guard let record = records[key], let (tile, pinOrder) = merged(record.forums, record.visits) else { continue }
+            if !tile.isPinned {
+                others.append(tile)
+            } else if tile.forum != nil {
+                pinnedForums.append((pinOrder, tile))
+            } else {
+                pinnedWeb.append((pinOrder, tile))
+            }
+        }
+        let pinned = pinnedForums.sorted { $0.order < $1.order } + pinnedWeb.sorted { $0.order < $1.order }
+        return Array((pinned.map(\.tile) + others.sorted(by: frequentFirst)).prefix(limit))
+    }
+
+    /// One site's records as its tile and pin order. The directory entry wins for
+    /// name, icon, pin and address (one with a reader first, then a pinned one);
+    /// without one the most recently visited address does. Counts add up and the
+    /// newest visit dates the tile. A forum visit alone is no tile.
+    private static func merged(_ forums: [Forum], _ visits: [SiteVisit]) -> (HomeSite, Int)? {
+        let entry = forums.max {
+            ($0.hasReader ? 1 : 0, $0.isPinned ? 1 : 0, $0.lastVisitedAt ?? .distantPast)
+                < ($1.hasReader ? 1 : 0, $1.isPinned ? 1 : 0, $1.lastVisitedAt ?? .distantPast)
+        }
+        let web = entry == nil ? visits.filter { !$0.isForum } : visits
+        let latest = web.max { $0.lastVisitedAt < $1.lastVisitedAt }
+        var count = web.reduce(0) { $0 + $1.visitCount }
+        guard let entry else {
+            guard let latest else { return nil }
+            let pins = web.filter(\.isPinned).map(\.pinOrder)
+            let tile = HomeSite(
+                siteURL: latest.siteURL, name: latest.name, iconURL: nil, forum: nil,
+                isPinned: !pins.isEmpty, visitCount: count, lastVisitedAt: latest.lastVisitedAt
             )
+            return (tile, pins.min() ?? 0)
         }
-        let forumURLs = Set(forums.map(\.siteURL))
-        let webTiles: [HomeSite] = visits.filter { !$0.isForum && !forumURLs.contains($0.siteURL) }.map { visit in
-            HomeSite(
-                siteURL: visit.siteURL,
-                name: visit.name,
-                iconURL: nil,
-                forum: nil,
-                isPinned: visit.isPinned,
-                visitCount: visit.visitCount,
-                lastVisitedAt: visit.lastVisitedAt
-            )
+        // A forum visited before counts were kept has been visited once at least.
+        count += forums.filter { forum in forum.lastVisitedAt != nil && !web.contains { $0.siteURL == forum.siteURL } }.count
+        let pins = forums.filter(\.isPinned).map(\.pinOrder)
+        let tile = HomeSite(
+            siteURL: entry.siteURL,
+            name: entry.displayName,
+            iconURL: entry.iconURL,
+            forum: entry,
+            isPinned: !pins.isEmpty,
+            visitCount: count,
+            lastVisitedAt: (forums.compactMap(\.lastVisitedAt) + [latest?.lastVisitedAt].compactMap { $0 }).max()
+        )
+        return (tile, pins.min() ?? 0)
+    }
+
+    /// What makes two records one site on Home: the host without a leading
+    /// `www.`, a port that is not the scheme's own, and the base path. The scheme
+    /// does not count. Plain string work: this runs in `HomeList.body`.
+    static func tileKey(_ siteURL: String) -> String {
+        var rest = Substring(siteURL)
+        var defaultPort = ":443"
+        if let colon = rest.firstIndex(of: ":"), rest[colon...].hasPrefix("://") {
+            if rest[..<colon].lowercased() == "http" { defaultPort = ":80" }
+            rest = rest[colon...].dropFirst(3)
         }
-        let pinnedForums = forumTiles.filter(\.isPinned).sorted {
-            ($0.forum?.pinOrder ?? 0) < ($1.forum?.pinOrder ?? 0)
-        }
-        let pinnedWeb = webTiles.filter(\.isPinned).sorted {
-            (visitsByURL[$0.siteURL]?.pinOrder ?? 0) < (visitsByURL[$1.siteURL]?.pinOrder ?? 0)
-        }
-        let others = (forumTiles + webTiles).filter { !$0.isPinned }.sorted(by: frequentFirst)
-        return Array((pinnedForums + pinnedWeb + others).prefix(limit))
+        while rest.hasSuffix("/") { rest = rest.dropLast() }
+        let slash = rest.firstIndex(of: "/") ?? rest.endIndex
+        var host = rest[..<slash].lowercased()
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        if host.hasSuffix(defaultPort) { host.removeLast(defaultPort.count) }
+        return host + rest[slash...]
     }
 
     private static func frequentFirst(_ lhs: HomeSite, _ rhs: HomeSite) -> Bool {

@@ -881,8 +881,12 @@ reset, has no Settings row: only the DEBUG `clear-all` action and tests call it.
 - `PersistentStore` saves one `AppSnapshot` as `state.json` in Application
   Support (saves are coalesced; the snapshot is encoded and written on a
   background queue, newest wins, and flushed when the app leaves the
-  foreground or a background task ends). If a snapshot can't be decoded, it is copied
-  aside as `state.unreadable-<timestamp>.json` before the app starts empty.
+  foreground or a background task ends). Only a missing file is a plain empty start.
+  A file whose read fails starts the app empty, says so, and is never written (the
+  history index is left alone too); each activation reads it again, and once that
+  works a new `AppModel` replaces the one in memory. A snapshot that can't be
+  decoded is copied aside as `state.unreadable-<timestamp>.json` before the app
+  starts empty, and the alert names the copy (no copy: nothing is saved over it).
 - `KeychainProviderKeyStore` keeps API keys out of the snapshot, as generic
   password items (synchronizable while **Sync API keys** is on).
 - `KeychainSyncProbe.swift` is a DEBUG check that synchronizable Keychain

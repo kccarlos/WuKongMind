@@ -621,6 +621,8 @@ struct TabOverviewView: View {
                                 }
                             }
                         )
+                        // A tab that Undo brings back is a new object: its card starts over, never swiped away.
+                        .id(tab.viewID)
                         .id(tab.id)
                     }
                 }
@@ -799,7 +801,10 @@ private struct TabOverviewCard: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var swipeOffsetX: CGFloat = 0
+    /// Where a committed swipe leaves the card: from then on it is never drawn again, whatever the finger does.
+    @State private var swipedTo: CGFloat?
 
     private static let webPreviewPaper = Color(light: 0xFBFAF7, dark: 0x121212)
 
@@ -824,6 +829,7 @@ private struct TabOverviewCard: View {
     }
 
     private var swipeOpacity: Double {
+        if swipedTo != nil { return 0 }
         let travel = Double(abs(swipeOffsetX))
         return max(0.25, 1.0 - travel / 220.0)
     }
@@ -905,18 +911,13 @@ private struct TabOverviewCard: View {
                     swipeOffsetX = dx
                 },
                 onSwipeCommitClose: { directionSign in
-                    if reduceMotion {
-                        swipeOffsetX = 0
-                        onClose()
-                    } else {
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            swipeOffsetX = directionSign * 260
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                            swipeOffsetX = 0
-                            onClose()
-                        }
+                    guard swipedTo == nil else { return }
+                    withAnimation(DCMotion.respecting(reduceMotion, .easeOut(duration: 0.16))) {
+                        // Reduce Motion fades the card where the finger left it, without a slide.
+                        swipedTo = reduceMotion ? swipeOffsetX : directionSign * 260
                     }
+                    // Not the animation's completion: that never runs if the overview stops drawing.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { onClose() }
                 },
                 onSwipeCancel: {
                     withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
@@ -926,7 +927,8 @@ private struct TabOverviewCard: View {
                 onDropReorder: onDropReorder
             )
         }
-        .offset(x: swipeOffsetX)
+        // The pan reports screen directions, and SwiftUI mirrors `offset` in right-to-left layouts.
+        .offset(x: (swipedTo ?? swipeOffsetX) * (layoutDirection == .rightToLeft ? -1 : 1))
         .opacity(draggingTabID == tab.id ? 0.55 : swipeOpacity)
     }
 

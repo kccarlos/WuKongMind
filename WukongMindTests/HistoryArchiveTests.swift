@@ -158,6 +158,44 @@ final class HistoryArchiveTests: XCTestCase {
             provider: .ollama, model: "m", origin: .typed, pageURL: "https://news.example.org/story/42", startedAt: Date())
     }
 
+    // MARK: A kill during archiving
+
+    /// The file is on disk, the row never got `archived = 1`, and state.json was saved without the record.
+    func testAKillBeforeTheArchiveRowLandsKeepsTheItem() async throws {
+        let item = try XCTUnwrap(HistoryIndex.item(session(1)))
+        do { await HistoryStore(url: fileURL, archive: archive).apply([item]) }
+        XCTAssertTrue(archive.write(try XCTUnwrap(HistoryArchive.Entry(session(1)))))
+        await HistoryStore(url: fileURL, archive: archive).apply([])
+        XCTAssertEqual(try rows().map(\.key), [item.key])
+        XCTAssertEqual(try rows().map(\.archived), [true])
+    }
+
+    /// A kill between the file and state.json leaves a live record with a file: deleting it must delete both.
+    @MainActor func testDeletingARecordWithALeftoverArchiveFileDeletesBoth() async throws {
+        let gone = session(1)
+        var forumSession = session(2)
+        forumSession.siteURL = "https://other.example.org/forum"
+        let answer = run("Q")
+        let app = try makeApp(AppSnapshot(
+            sessions: [gone, forumSession], agentRuns: [answer],
+            forums: [Forum(siteURL: forumSession.siteURL, kind: .discourse, name: "Other")]))
+        app.save()
+        await app.flushHistoryIndex()
+        XCTAssertEqual(try rows().count, 3)
+        // After the rows: a database made with the files already there would restore them as archived.
+        for entry in [HistoryArchive.Entry(gone), HistoryArchive.Entry(forumSession), HistoryArchive.Entry(answer)] {
+            XCTAssertTrue(archive.write(try XCTUnwrap(entry)))
+        }
+
+        app.deleteSession(topicKey: gone.topicKey)
+        app.deleteAgentRun(id: answer.id)
+        app.removeForum(try XCTUnwrap(app.forums.first), deleteData: true)
+        await app.flushHistoryIndex()
+
+        XCTAssertEqual(try rows().map(\.key), [])
+        XCTAssertEqual(archive.entries().map(\.item.key), [])
+    }
+
     // MARK: Return to live, delete, rebuild
 
     func testALiveRecordOfAnArchivedKeyTakesItsRowBackAndDeletesTheFile() async throws {
