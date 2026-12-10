@@ -190,6 +190,61 @@ final class AuditLogTests: XCTestCase {
         XCTAssertEqual(results.first?.savedPath, "results/T/01-read_page.txt")
     }
 
+    /// Retention holds within a session too: a task's end prunes, but never a task that is still running.
+    func testFinishingATaskPrunesRecordsAndSparesRunningOnes() async throws {
+        let (store, _) = makeStore("finish", maxTasks: 2)
+        for (index, id) in ["running", "older", "old"].enumerated() {
+            await store.append(taskID: id, .history([.user("hi")], time: Date()))
+            if id == "running" { await store.touch(taskID: id, url: "https://forum.example/") }
+            else { await store.finish(taskID: id) }
+            try FileManager.default.setAttributes(
+                [.modificationDate: date("2026-11-1\(index)T00:00:00Z")],
+                ofItemAtPath: store.directory.appendingPathComponent("\(id).jsonl").path
+            )
+        }
+        await store.append(taskID: "last", .history([.user("hi")], time: Date()))
+        await store.finish(taskID: "last")
+        let ids = await store.taskIDs()
+        XCTAssertEqual(Set(ids), ["running", "old", "last"])
+    }
+
+    /// A run ended with Stop leaves its loop early; it must still stop counting as running.
+    @MainActor
+    func testAStoppedRunsRecordIsPrunedLater() async throws {
+        let (store, _) = makeStore("stopped", maxTasks: 1)
+        let asked = expectation(description: "model asked")
+        let client = RecordedModelClient([])
+        client.onRequest = { _ in
+            asked.fulfill()
+            try await Task.sleep(for: .seconds(30))
+        }
+        let session = BrowserAgentSession(
+            pageDriver: FixturePageDriver(page: .init(url: "https://news.example/", title: "News")),
+            modelClient: client,
+            configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"),
+                    configuration: ProviderConfiguration(model: "claude-haiku-5-5", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: "fake"),
+                    maxSteps: 5, truncationLimit: 20_000, customInstructions: "", redactedSecrets: ["fake"]
+                )
+            },
+            taskRecords: store
+        )
+        session.send("wait")
+        await fulfillment(of: [asked], timeout: 10)
+        let stopped = try XCTUnwrap(session.currentTaskID)
+        session.stop()
+
+        var ids = [stopped]
+        for attempt in 0..<100 where ids.contains(stopped) {
+            try await Task.sleep(for: .milliseconds(50))
+            await store.append(taskID: "later-\(attempt)", .history([.user("hi")], time: Date()))
+            await store.finish(taskID: "later-\(attempt)")
+            ids = await store.taskIDs()
+        }
+        XCTAssertFalse(ids.contains(stopped), "\(ids)")
+    }
+
     func testRecordsSurviveReopeningTheStore() async {
         let (store, _) = makeStore("reopen")
         await store.append(taskID: "T", .history([.user("Find posts")], time: date("2026-11-13T10:00:00Z")))

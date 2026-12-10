@@ -10,7 +10,7 @@ final class GMRequestTests: XCTestCase {
         var status = 200
         var headers: [String: String] = [:]
         var body = Data()
-        var delayMs = 0
+        var held = false
         var hangs = false
     }
 
@@ -18,12 +18,15 @@ final class GMRequestTests: XCTestCase {
         nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> StubReply)?
         nonisolated(unsafe) static var seenRequests: [URLRequest] = []
         private static let lock = NSLock()
+        /// Held replies wait for this.
+        nonisolated(unsafe) static var released = false
         private var workTask: Task<Void, Never>?
 
         static func reset(_ handler: @escaping @Sendable (URLRequest) -> StubReply) {
-            lock.withLock { seenRequests = []; self.handler = handler }
+            lock.withLock { seenRequests = []; released = false; self.handler = handler }
         }
         static var seen: [URLRequest] { lock.withLock { seenRequests } }
+        static func release() { lock.withLock { released = true } }
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -45,7 +48,7 @@ final class GMRequestTests: XCTestCase {
             guard let stub = Self.handler?(captured), !stub.hangs else { return }
             let url = request.url!
             workTask = Task { [weak self] in
-                if stub.delayMs > 0 { try? await Task.sleep(for: .milliseconds(stub.delayMs)) }
+                while stub.held, !Self.lock.withLock({ Self.released }), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
                 guard let self, !Task.isCancelled else { return }
                 let resp = HTTPURLResponse(url: url, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: stub.headers)!
                 self.client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
@@ -291,15 +294,18 @@ final class GMRequestTests: XCTestCase {
     }
 
     func testPerScriptConcurrencyRateSizeAndTimeoutCaps() async throws {
-        StubURLProtocol.reset { req in req.url?.path == "/slow" ? StubReply(body: Data("ok".utf8), delayMs: 250) : StubReply(body: Data("fast".utf8)) }
+        StubURLProtocol.reset { req in req.url?.path == "/slow" ? StubReply(body: Data("ok".utf8), held: true) : StubReply(body: Data("fast".utf8)) }
         let client = makeClient()
         let slowTasks = (0..<4).map { idx in
             Task { try await client.sendScriptRequest(ScriptHTTPRequest(scriptID: "busy", url: URL(string: "https://forum.example.org/slow?\(idx)")!, connect: ["self"])) }
         }
-        try await Task.sleep(for: .milliseconds(40))
+        // All four are in flight, and stay there until released.
+        try await waitUntil(timeout: 20) { StubURLProtocol.seen.count == 4 }
+        XCTAssertEqual(StubURLProtocol.seen.count, 4, "The four slow requests did not all reach the network")
         await XCTAssertThrowsErrorAsync(try await client.sendScriptRequest(ScriptHTTPRequest(scriptID: "busy", url: URL(string: "https://forum.example.org/fifth")!, connect: ["self"])))
         let otherRes = try await client.sendScriptRequest(ScriptHTTPRequest(scriptID: "other", url: URL(string: "https://forum.example.org/ok")!, connect: ["self"]))
         XCTAssertEqual(otherRes.status, 200)
+        StubURLProtocol.release()
         for t in slowTasks { _ = try await t.value }
 
         final class FakeClock: @unchecked Sendable { var date = Date(timeIntervalSince1970: 1_000_000) }

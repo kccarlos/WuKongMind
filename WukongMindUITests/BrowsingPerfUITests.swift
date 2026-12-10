@@ -14,7 +14,7 @@ import XCTest
 final class BrowsingPerfUITests: DCUITestCase {
     override var disablesAnimations: Bool { false }
 
-    private let runs = 3
+    private let runs = 5
     private var samples: [String: [Double]] = [:]
 
     private func record(_ name: String, _ value: Double) {
@@ -61,6 +61,60 @@ final class BrowsingPerfUITests: DCUITestCase {
         Double(fields[key] ?? "") ?? .nan
     }
 
+    /// Types `word` + round number `rounds` times into the address bar of a fresh launch; records main-thread busy ms and
+    /// `AddressSuggestionsList` body evaluations per key under `metric` and `metric` + "Bodies".
+    private func typing(_ arguments: [String], word: String, metric: String, rows: [String] = [], rounds: Int? = nil) {
+        let app = launch(["-dc-perf-probe", "-dc-forums-home"] + arguments)
+        let title = app.buttons["browserTitle"]
+        XCTAssertTrue(waitForBarItem(title, timeout: 15) && waitForHittable(title, timeout: 5), "browserTitle not ready")
+        tapBarItem(title)
+        let field = app.textFields["addressField"]
+        // The first focus builds the `-dc-seed-history` file, once per install: seconds on a phone.
+        XCTAssertTrue(field.waitForExistence(timeout: 90), "addressField did not appear")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 90), "Keyboard did not appear")
+        func probe(_ key: String) -> Int {
+            let element = any(app, "perfAddressProbeState")
+            XCTAssertTrue(element.waitForExistence(timeout: 10), "perfAddressProbeState is missing (-dc-perf-probe)")
+            return element.label.split(separator: " ").first { $0.hasPrefix(key + "=") }.flatMap { Int($0.dropFirst(key.count + 1)) } ?? -1
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        // `scripts/device-check.sh --xctrace <template>` starts recording at this line (the bookmarks run only).
+        if rows.contains("bookmark") { print("XCTRACE-START \(metric)") }
+        for round in 0..<(rounds ?? runs) {
+            let (busy, bodies) = (probe("busy_ms"), probe("n:AddressSuggestionsList.body"))
+            let text = "\(word)\(round)"
+            for ch in text { field.typeText(String(ch)) }
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            record(metric, Double(probe("busy_ms") - busy) / Double(text.count))
+            record(metric + "Bodies", Double(probe("n:AddressSuggestionsList.body") - bodies) / Double(text.count))
+            for kind in rows {
+                let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "addressSuggestion-\(kind)-")).firstMatch
+                XCTAssertTrue(row.exists, "No \(kind) row after \(text): the timed keys did not show the seeded rows")
+            }
+            // Every round types into an empty field: appended words would match nothing after the first.
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: text.count))
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+        }
+        app.terminate()
+    }
+
+    /// The app builds the history itself, so a real device has history rows too.
+    private let historyTyping = ["-dc-seed-forums", "-dc-seed-history", "100000"]
+
+    /// design-bookmarks.md section 7, at most +5 ms a key (owner 2026-12-09): history-only and history with 2,000 bookmarks in turn,
+    /// 40 samples each, printed as `TYPING-GATE |` lines.
+    func testBookmarkTypingGate() throws {
+        try skipUnlessPhone("Browsing perf targets the iPhone.")
+        for _ in 0..<4 {
+            typing(historyTyping, word: "host1", metric: "history", rows: ["history"], rounds: 10)
+            typing(historyTyping + ["-dc-seed-bookmarks", "2000"], word: "host1", metric: "bookmarks",
+                   rows: ["history", "bookmark"], rounds: 10)
+        }
+        for name in ["history", "historyBodies", "bookmarks", "bookmarksBodies"] {
+            print("TYPING-GATE | \(name)=" + (samples[name] ?? []).map { String(format: "%.2f", $0) }.joined(separator: ","))
+        }
+    }
+
     func testBrowsingPerfJSON() throws {
         try skipUnlessPhone("Browsing perf targets the iPhone simulator.")
         let started = Date()
@@ -94,55 +148,14 @@ final class BrowsingPerfUITests: DCUITestCase {
             app.terminate()
         }
 
-        // 2. Keystroke latency in the address bar.
-        let typing = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums"])
-        let title = typing.buttons["browserTitle"]
-        XCTAssertTrue(waitForBarItem(title, timeout: 15) && waitForHittable(title, timeout: 5), "browserTitle not ready")
-        tapBarItem(title)
-        let field = typing.textFields["addressField"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "addressField did not appear")
-        XCTAssertTrue(typing.keyboards.firstMatch.waitForExistence(timeout: 5), "Keyboard did not appear")
-        func busyMs() -> Int {
-            let probe = any(typing, "perfAddressProbeState")
-            XCTAssertTrue(probe.waitForExistence(timeout: 10), "perfAddressProbeState is missing (-dc-perf-probe)")
-            return probe.label.split(separator: " ")
-                .first { $0.hasPrefix("busy_ms=") }.flatMap { Int($0.dropFirst("busy_ms=".count)) } ?? -1
-        }
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        for round in 0..<runs {
-            let before = busyMs()
-            let word = "swift\(round)"
-            for ch in word { field.typeText(String(ch)) }
-            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-            record("keystroke.busyMsPerKey", Double(busyMs() - before) / Double(word.count))
-        }
-        typing.terminate()
-
-        // 2b. The same typing with the 100,000-page history file: each keystroke also starts one history lookup
-        // (design-page-history section 6), which must cost the main thread nothing a person would feel.
-        let typingHistory = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums", "-dc-history-file", historyFile.path])
-        let historyTitle = typingHistory.buttons["browserTitle"]
-        XCTAssertTrue(waitForBarItem(historyTitle, timeout: 15) && waitForHittable(historyTitle, timeout: 5), "browserTitle not ready")
-        tapBarItem(historyTitle)
-        let historyField = typingHistory.textFields["addressField"]
-        XCTAssertTrue(historyField.waitForExistence(timeout: 5), "addressField did not appear")
-        XCTAssertTrue(typingHistory.keyboards.firstMatch.waitForExistence(timeout: 5), "Keyboard did not appear")
-        func historyBusyMs() -> Int {
-            let probe = any(typingHistory, "perfAddressProbeState")
-            XCTAssertTrue(probe.waitForExistence(timeout: 10), "perfAddressProbeState is missing (-dc-perf-probe)")
-            return probe.label.split(separator: " ")
-                .first { $0.hasPrefix("busy_ms=") }.flatMap { Int($0.dropFirst("busy_ms=".count)) } ?? -1
-        }
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        for round in 0..<runs {
-            let before = historyBusyMs()
-            // "host1…" starts the seeded hosts, so every key answers with history rows that publish and clear.
-            let word = "host1\(round)"
-            for ch in word { historyField.typeText(String(ch)) }
-            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-            record("keystroke.busyMsPerKeyHistory100k", Double(historyBusyMs() - before) / Double(word.count))
-        }
-        typingHistory.terminate()
+        // 2. Keystroke latency in the address bar: plain, then with the 100,000-page history file (each key also starts
+        // one history lookup, design-page-history section 6), then with 2,000 saved pages as well (design-bookmarks.md
+        // section 7: the one lookup asks both, at most 5 ms a key over the history run, list bodies per key unchanged).
+        // "host1" starts the seeded history hosts and the seeded bookmarks, so every key answers with rows.
+        typing(["-dc-seed-forums"], word: "swift", metric: "keystroke.busyMsPerKey")
+        typing(historyTyping, word: "host1", metric: "keystroke.busyMsPerKeyHistory100k", rows: ["history"])
+        typing(historyTyping + ["-dc-seed-bookmarks", "2000"], word: "host1", metric: "keystroke.busyMsPerKeyBookmarks2k",
+               rows: ["history", "bookmark"])
 
         // 3. Link open, tab switch and scroll on local long pages.
         // -dc-seed-open-tabs: a sample launch, so no tabs are restored from earlier runs (the cards are t1, t2).
@@ -163,7 +176,7 @@ final class BrowsingPerfUITests: DCUITestCase {
         XCTAssertTrue(waitForHittable(newTab, timeout: 10), "Open Perf Tab link is not hittable")
         newTab.tap()
         XCTAssertTrue(app.webViews.staticTexts["Perf Page 1"].waitForExistence(timeout: 15), "The new tab did not open in front")
-        for id in ["t1", "t2", "t1"] {
+        for id in (0..<runs).map({ $0 % 2 == 0 ? "t1" : "t2" }) {
             let tabs = app.buttons["browserTabsButton"].firstMatch
             XCTAssertTrue(tabs.waitForExistence(timeout: 10), "Tabs button missing")
             let card = any(app, "tabOverviewCard-\(id)")
@@ -228,9 +241,13 @@ final class BrowsingPerfUITests: DCUITestCase {
             ("launch.coldStartMs", "ms", "Cold launch to the address bar hittable", 1, 500),
             ("launch.coldStartHistory100kMs", "ms", "Cold launch to the address bar hittable with a 100,000-page history file", 1, 500),
             ("keystroke.busyMsPerKeyHistory100k", "ms", "Main-thread busy time per address-bar keystroke with a 100,000-page history file", 1, 20),
+            ("keystroke.busyMsPerKeyBookmarks2k", "ms", "Main-thread busy time per address-bar keystroke with a 100,000-page history file and 2,000 bookmarks", 1, 20),
             ("linkOpen.firstPaintMs", "ms", "Touch down on a link to the first frame after didFinish, local page", 1, 100),
             ("tabSwitch.firstFrameMs", "ms", "Touch down on a tab overview card to the first frame after the switch", 1, 100),
             ("keystroke.busyMsPerKey", "ms", "Main-thread busy time per address-bar keystroke", 1, 20),
+            ("keystroke.busyMsPerKeyBodies", "count", "AddressSuggestionsList body evaluations per address-bar keystroke", 1, 3),
+            ("keystroke.busyMsPerKeyHistory100kBodies", "count", "The same with a 100,000-page history file", 1, 3),
+            ("keystroke.busyMsPerKeyBookmarks2kBodies", "count", "The same with the history file and 2,000 bookmarks", 1, 3),
             ("scroll.hitchMs", "ms", "Total duration of display-link gaps longer than 34 ms in a swipe on a long local page", 1, 100)
         ]
         var metrics: [String: Any] = [:]

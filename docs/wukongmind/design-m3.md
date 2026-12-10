@@ -267,7 +267,7 @@ Task export needs more than the audit log has: every model request and response,
   - **Short values are replaced only in those structured places.** A bare string of 1 to 7 characters elsewhere ("1", "en", "dark") can't be told apart from ordinary text.
 
   If the cookie store can't be read when a line is written, the line is marked `"cookies_scrubbed": false`. Only the record is changed, never the live conversation.
-- **Retention:** the newest 50 tasks or 200 MB. Older records are deleted at launch, and **each deleted record takes its `results/<task-id>/` folder in the workspace with it**. The audit log outlives both, so an old step keeps its summary and loses only its export.
+- **Retention:** the newest 50 tasks or 200 MB. Older records are deleted at launch and when a run ends (never one still running), and **each deleted record takes its `results/<task-id>/` folder in the workspace with it**. The audit log outlives both, so an old step keeps its summary and loses only its export.
 - **Codable gaps:** `AgentModelTurnResponse` and `AgentToolDefinition` are not Codable today, while `AgentModelTurn`, `AgentModelToolCall` and `AgentModelToolResult` are. Task 6 makes both Codable. `AgentToolDefinition` encodes as name, description and `inputSchema`.
 - **Code:** `TaskRecordStore` (new, `TaskRecord.swift`).
 

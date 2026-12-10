@@ -52,7 +52,8 @@ UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 # DrawerPerformanceTests only prints numbers. PastedBookPerformanceTests and
 # HistoryRetentionTriggerPerfTests assert time limits that a busy shared runner breaks: run them on a quiet Mac.
 # HistoryRetentionTriggerPerfTests must pass before each release tag (docs/wukongmind/README.md, release steps).
-UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests PastedBookPerformanceTests)
+# AgentSpeedTests likewise: run it on a quiet Mac mini after changing the scrubbers or what Send does.
+UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests AgentSpeedTests PastedBookPerformanceTests)
 
 # The three long ScriptManager tests (~500 s together) form UI shard 1.
 UI_1=(

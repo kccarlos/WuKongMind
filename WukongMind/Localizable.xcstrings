@@ -6367,6 +6367,22 @@
         }
       }
     },
+    "The reply was cut off at the length limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复在达到长度上限时被截断。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回覆達到長度上限而被截斷。"
+          }
+        }
+      }
+    },
     "This deletes %@ from the last hour." : {
       "localizations" : {
         "zh-Hans" : {
@@ -14713,6 +14729,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打開 %@"
+          }
+        }
+      }
+    },
+    "Open %@, bookmark, %@" : {
+      "comment" : "VoiceOver label of an address bar suggestion for a saved page: the page title, the word bookmark, then its site",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 %1$@，书签，%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟 %1$@，書籤，%2$@"
           }
         }
       }
@@ -23563,6 +23596,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此網站不允許搜尋留言。請改用 search_forum 和 read_topic。"
+          }
+        }
+      }
+    },
+    "This tab's saved conversation couldn't be opened. Nothing was deleted." : {
+      "comment" : "Error when a restored tab's conversation file can't be read",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开此标签页保存的对话。没有删除任何内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法打開此分頁儲存的對話。沒有刪除任何內容。"
           }
         }
       }

@@ -5,13 +5,26 @@ One table for a model turn that fails. AG2, AG6 and AG3 build it in that order.
 | | The turn | What the app does | Built by |
 |---|---|---|---|
 | (a) | Refused as too long (HTTP 413, or 400 naming the context length) | Prunes harder (half the history budget, kept for the rest of the run) and resends once | AG2 |
-| (b) | Reply cut at the token limit | Text continues at most twice. A cut tool call is not run and gets "your reply was cut off, send it in smaller parts" | AG6 / AG3 |
+| (b) | Reply cut at the token limit | Text continues at most twice. A cut tool call is not run and gets "your reply was cut off, send it in smaller parts" | AG6 |
 | (c) | 429, 500, 502, 503, 504, 529, connection lost, no network | At most 3 tries. `Retry-After` is respected up to 20 s, else 2 s and 6 s | AG6 / AG3 |
 | (d) | Timeout (300 s) | One retry only | AG6 / AG3 |
 | (e) | Failed while the app was in the background | Waits until active, resends once | AG6 / AG3 |
 | (f) | All of the above together | At most 5 requests for one turn, then the run fails with Retry | AG6 / AG3 |
 
 Stop cancels the wait and the request at once, and the run is stopped. While it waits, the person sees one short status line ("Reconnecting, 2 of 3") in the running step.
+
+## Cut and empty replies
+
+A reply is cut when its stop reason is `max_tokens` (Anthropic), `MAX_TOKENS` (Gemini) or `length` (OpenAI, Ollama). The per-turn limit is unchanged.
+
+- Cut text is asked for the rest with one more user turn. The stored history and the screen get one joined reply, without that turn.
+- Still cut after two continuations, or a continuation that brings nothing or fails: the text so far is shown with "The reply was cut off at the length limit." The history keeps the text without the notice. A failed continuation still fails the run.
+- In a cut reply with calls, only the last call is incomplete: the earlier ones run. The cut call still uses a step.
+- Each continuation is its own model turn, so rows (a) and (c) to (f) apply to its request.
+- An empty reply with no call fails the run with Retry.
+- Summaries and thread chat are not continued; they end with the same notice, also when only a section summary was cut. `complete` (GM_ai, scripts) returns the text as it came.
+
+Not covered: Stop during a continuation drops the partial text, as it drops any unfinished reply; Apple Intelligence reports no stop reason.
 
 ## The history budget
 
