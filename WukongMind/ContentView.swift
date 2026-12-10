@@ -741,6 +741,7 @@ struct LoadingLine: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let _ = PerfProbe.hit("LoadingLine.body")
         GeometryReader { proxy in
             Capsule()
                 .fill(DCTheme.gold)

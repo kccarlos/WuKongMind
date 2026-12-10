@@ -735,14 +735,18 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             [weak self] webView, _ in
             let progress = webView.estimatedProgress
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                // Coalesce tiny steps so the bar does not re-render constantly.
-                if abs(progress - self.estimatedProgress) >= 0.02 || progress >= 1 || progress == 0 {
-                    self.estimatedProgress = progress
-                }
+                self?.showProgress(progress)
             }
         }
         return createdWebView
+    }
+
+    /// One `estimatedProgress` report from the web view.
+    func showProgress(_ progress: Double) {
+        // Coalesce tiny steps so the bar does not re-render constantly.
+        if abs(progress - estimatedProgress) >= 0.02 || progress >= 1 || progress == 0 {
+            estimatedProgress = progress
+        }
     }
 
     /// Allocates the `WKWebView` when this tab was lazy-restored or unloaded under

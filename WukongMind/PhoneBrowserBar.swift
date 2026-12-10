@@ -870,6 +870,7 @@ struct PhoneMorphingBar: View {
     }
 
     var body: some View {
+        let _ = PerfProbe.hit("PhoneMorphingBar.body")
         let _ = addressEditRevision
         let isEditing = showsInlineAddressEdit && browser.isEditingAddress
         let effectiveP: CGFloat = if browser.showsForumsHome {
