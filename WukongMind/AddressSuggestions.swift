@@ -21,7 +21,10 @@ final class AddressEditState: ObservableObject {
         historyLookup?.cancel()
         historyLookup = nil
         heldBookmarks = nil
-        clearRows()
+        if !historyRows.isEmpty { historyRows = [] }
+        // A saved page that still matches stays, so its row is not torn down and built again on every key.
+        let kept = showsSuggestions ? bookmarkRows.filter { $0.matches(prefix: draft) } : []
+        if kept != bookmarkRows { bookmarkRows = kept }
         guard showsSuggestions else { return }
         let historySource = history?()
         let bookmarkSource = bookmarks?()
@@ -48,8 +51,8 @@ final class AddressEditState: ObservableObject {
 
     private func publishBookmarks(_ source: (any BookmarkSuggesting)?, _ asked: String) async {
         let rows = await source?.suggestions(prefix: asked, limit: AddressSuggestionsBuilder.bookmarkLimit) ?? []
-        // An empty answer shows nothing: the key press already cleared the rows.
-        guard !rows.isEmpty, !Task.isCancelled, draft == asked else { return }
+        // The rows already shown need no update.
+        guard !Task.isCancelled, draft == asked, rows != bookmarkRows else { return }
         heldBookmarks = rows
         if awaitingHistory { try? await Task.sleep(for: .milliseconds(16)) }
         guard !Task.isCancelled else { return }
@@ -60,11 +63,6 @@ final class AddressEditState: ObservableObject {
         guard let rows = heldBookmarks else { return }
         heldBookmarks = nil
         bookmarkRows = rows
-    }
-
-    private func clearRows() {
-        if !historyRows.isEmpty { historyRows = [] }
-        if !bookmarkRows.isEmpty { bookmarkRows = [] }
     }
 
     /// Returns once the lookup for the current draft has finished (tests).
@@ -78,7 +76,8 @@ final class AddressEditState: ObservableObject {
     @Published private(set) var historyRows: [HistorySuggestion] = []
     /// Where history comes from; nil in tests and in the sample-page mode. Resolved when used, so launch does nothing.
     var history: (@MainActor () -> (any HistorySuggesting)?)?
-    /// Saved pages for the current draft, answered by the same lookup as `historyRows` and dropped the same way.
+    /// Saved pages for the current draft, answered by the same lookup as `historyRows`. A row that still matches
+    /// stays through a draft change until that lookup answers.
     @Published private(set) var bookmarkRows: [BookmarkSuggestion] = []
     var bookmarks: (@MainActor () -> (any BookmarkSuggesting)?)?
     private var historyLookup: Task<Void, Never>?
@@ -117,7 +116,8 @@ final class AddressEditState: ObservableObject {
         historyLookup?.cancel()
         historyLookup = nil
         heldBookmarks = nil
-        clearRows()
+        if !historyRows.isEmpty { historyRows = [] }
+        if !bookmarkRows.isEmpty { bookmarkRows = [] }
         if !draft.isEmpty {
             draft = ""
         }

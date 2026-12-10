@@ -158,6 +158,34 @@ final class BookmarkSuggestionTests: XCTestCase {
         XCTAssertEqual(state.bookmarkRows, [])
     }
 
+    @MainActor
+    func testABookmarkRowThatStillMatchesStaysWhileTheLookupRuns() async {
+        let history = FakeSource<HistorySuggestion>()
+        let bookmarks = FakeSource<BookmarkSuggestion>()
+        let saved = mark("https://example.com/saved", "Saved Page")
+        history.answers = ["ex": [page("https://ex.com/")]]
+        bookmarks.answers = ["ex": [saved], "exa": [saved]]
+        bookmarks.delays = ["exa": 300]
+        let state = AddressEditState()
+        state.history = { history }
+        state.bookmarks = { bookmarks }
+        state.begin(initialText: "")
+        state.draft = "ex"
+        await state.settleHistory()
+        var published = 0
+        let watch = state.$bookmarkRows.dropFirst().sink { _ in published += 1 }
+        state.draft = "exa"
+        XCTAssertEqual(state.bookmarkRows, [saved], "a row that matches the new text is not removed and rebuilt")
+        XCTAssertEqual(state.historyRows, [], "history rows are dropped as before")
+        await state.settleHistory()
+        watch.cancel()
+        XCTAssertEqual(published, 0, "the same answer changes nothing")
+        state.draft = "pag"
+        XCTAssertEqual(state.bookmarkRows, [saved], "a title word still matches")
+        state.draft = "zz"
+        XCTAssertEqual(state.bookmarkRows, [], "a row that does not match goes at once")
+    }
+
     // MARK: Store
 
     func testTheStoreAnswersAsBookmarkSuggestions() async throws {

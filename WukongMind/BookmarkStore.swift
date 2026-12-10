@@ -22,6 +22,12 @@ struct BookmarkSuggestion: Sendable, Equatable, Identifiable {
     let title: String
     let host: String
     var id: String { url }
+
+    /// Whether the store would still match this row for `prefix`.
+    func matches(prefix: String) -> Bool {
+        let needle = BookmarkStore.needle(prefix)
+        return !needle.isEmpty && BookmarkStore.searchKey(host: host, url: url, title: title).contains { $0.hasPrefix(needle) }
+    }
 }
 
 /// What the address bar needs from the bookmarks; `BookmarkStore` is the app's one conformer.
@@ -89,7 +95,7 @@ actor BookmarkStore: BookmarkSuggesting {
     /// Bookmarks whose title has a word, or whose host or address (without its scheme) starts with `prefix`,
     /// case-insensitively, newest first.
     func matches(prefix: String, limit: Int) -> [Bookmark] {
-        let needle = prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let needle = Self.needle(prefix)
         guard !needle.isEmpty, limit > 0, let current = loadIfNeeded() else { return [] }
         let hits = zip(current, searchKeys(current)).lazy.filter { $0.1.contains { $0.hasPrefix(needle) } }
         return Array(hits.prefix(limit).map { $0.0 })
@@ -97,12 +103,19 @@ actor BookmarkStore: BookmarkSuggesting {
 
     private func searchKeys(_ current: [Bookmark]) -> [[String]] {
         if let keys { return keys }
-        let built = current.map { bookmark in
-            [bookmark.host, String(bookmark.url.lowercased().drop { $0 != ":" }.dropFirst(3))]
-                + bookmark.title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-        }
+        let built = current.map { Self.searchKey(host: $0.host, url: $0.url, title: $0.title) }
         keys = built
         return built
+    }
+
+    static func needle(_ prefix: String) -> String {
+        prefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// What one saved page matches by: host, address without its scheme, title words.
+    static func searchKey(host: String, url: String, title: String) -> [String] {
+        [host, String(url.lowercased().drop { $0 != ":" }.dropFirst(3))]
+            + title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
     }
 
     func suggestions(prefix: String, limit: Int) -> [BookmarkSuggestion] {
