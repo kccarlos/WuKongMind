@@ -56,6 +56,9 @@ final class DownloadToastTests: XCTestCase {
         app.showDownloadToast(.failed(name: "big.zip"))
         XCTAssertEqual(app.tabClosedToast?.message, "Couldn't download big.zip")
         XCTAssertEqual(announcements.count, 3)
+        XCTAssertEqual(app.tabClosedToast?.action?.title, "Downloads")
+        app.tabClosedToast?.action?.run()
+        XCTAssertEqual(app.router.item, .downloads)
     }
 
     func testDownloadToastsAndTheOtherToastsReplaceEachOther() async {
@@ -143,12 +146,13 @@ final class DownloadToastTests: XCTestCase {
         let folder = URL(fileURLWithPath: "/var/mobile/Containers/Data/Application/A B/Documents/Downloads")
         var opened: [URL] = []
         app.openExternalURL = { url, done in opened.append(url); done(true) }
-        app.showDownloadInFiles(folder: folder)
+        var fallback: [DownloadPresentation] = []
+        app.showDownloadInFiles(folder: folder) { fallback.append($0) }
         XCTAssertEqual(opened.first?.absoluteString, "shareddocuments:///var/mobile/Containers/Data/Application/A%20B/Documents/Downloads")
-        XCTAssertNil(app.router.item)
+        XCTAssertEqual(fallback, [])
 
         app.openExternalURL = { _, done in done(false) }
-        app.showDownloadInFiles(folder: folder)
-        XCTAssertEqual(app.router.item, .download(.folder(folder)))
+        app.showDownloadInFiles(folder: folder) { fallback.append($0) }
+        XCTAssertEqual(fallback, [.folder(folder)])
     }
 }

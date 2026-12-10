@@ -103,6 +103,10 @@ final class FixtureWordPressServer: @unchecked Sendable {
                     self.stream(streamed.chunks, every: streamed.interval, over: connection)
                     return
                 }
+                if request.path == "/rack-photos.zip" {
+                    self.trickle(over: connection)
+                    return
+                }
                 connection.send(content: self.response(for: request), completion: .contentProcessed { _ in
                     connection.cancel()
                 })
@@ -126,6 +130,20 @@ final class FixtureWordPressServer: @unchecked Sendable {
                 line.append(0x0A)
                 connection.send(content: line, completion: .contentProcessed { _ in
                     if done { connection.cancel() }
+                })
+            }
+        }
+    }
+
+    /// A download that takes a minute, with a known size, so its progress can be watched.
+    private func trickle(over connection: NWConnection) {
+        let chunk = Data(count: 100_000)
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: \(chunk.count * 60)\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(head.utf8) + chunk, completion: .contentProcessed { _ in })
+        for second in 1..<60 {
+            queue.asyncAfter(deadline: .now() + .seconds(second)) {
+                connection.send(content: chunk, completion: .contentProcessed { _ in
+                    if second == 59 { connection.cancel() }
                 })
             }
         }
@@ -188,6 +206,10 @@ final class FixtureWordPressServer: @unchecked Sendable {
             return (200, "application/octet-stream", [:], Data("bytes".utf8))
         case (_, "/file"):
             return (200, "application/octet-stream", [:], Data("bytes".utf8))
+        case (_, "/report.txt"):
+            return (200, "text/plain", ["Content-Disposition": "attachment"], Data("Q3 rack power audit\nUPS notes: runtime 14 minutes.\n".utf8))
+        case (_, "/power-budget.xlsx"):
+            return (500, "application/octet-stream", [:], Data("no".utf8))
         case (_, "/checkout/"):
             return (200, "text/html; charset=utf-8", [:], Data(checkoutPage.utf8))
         case (_, "/wp-json/"), (_, "/wp-json"):
@@ -233,6 +255,7 @@ final class FixtureWordPressServer: @unchecked Sendable {
         <script>function report() { document.getElementById('w').textContent = 'width=' + innerWidth }
         report(); addEventListener('resize', report)</script>
         <p><a href="http://localhost:\(port)/zoom">otherSite</a></p><p><a href="/zoom" target="_blank">sameSiteTab</a></p><p><a href="http://localhost:\(port)/file">downloadFile</a></p><p><a href="http://localhost:\(port)/file2">downloadFile2</a></p>
+        <p><a href="/rack-photos.zip">slowDownload</a></p><p><a href="/report.txt">textDownload</a></p><p><a href="/power-budget.xlsx">brokenDownload</a></p>
         </body></html>
         """
     }
