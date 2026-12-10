@@ -2941,7 +2941,12 @@ final class AppModel: ObservableObject {
     private func finish(_ pending: PendingHistoryClear, record: URL) async {
         // The listing can come after this model's own clear wrote its record: that clear is still running.
         guard !ownClearRecords.contains(record.lastPathComponent) else { return }
-        await clearHistory(pending.plan, compacting: pending.compacting, record: record)
+        // Whatever is dated at or after the Clear's end was made after it (a topic summarized again has the same
+        // key): the live records, and the index rows of those already archived.
+        let to = pending.plan.to
+        guard let rows = await historyStore().contents(from: to, to: .distantFuture) else { return }
+        let live = sessions.values.filter { $0.historyDate >= to }.map { "s:" + $0.topicKey }
+        await clearHistory(pending.plan.excluding(Set(rows.itemKeys + live)), compacting: pending.compacting, record: record)
     }
 
     /// Evicted summaries and answers, next to `state.json` (HistoryArchive.swift).
@@ -3071,7 +3076,11 @@ final class AppModel: ObservableObject {
         if compacting { await store.compact() }
         // A cancelled or failed pass keeps its record.
         let left = plan.kinds.contains(.pages) ? await store.contents(from: plan.from, to: plan.to)?.visits : 0
-        if left == 0, let record { try? FileManager.default.removeItem(at: record) }
+        if left == 0, let record {
+            // Not before state.json is without them: a kill would bring them back with nothing left to remove them.
+            await self.store.flushed()
+            try? FileManager.default.removeItem(at: record)
+        }
         historyClears += 1
     }
 
