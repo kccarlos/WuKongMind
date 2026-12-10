@@ -43,7 +43,7 @@ The row deliberately has **no site icon**: the same icon twice on one screen is 
 |---|---|
 | Tap | opens the page in the current tab (`openBookmark`), ends address editing |
 | Long press (pointer: secondary click) | native menu: **Open in New Tab**, divider, **Remove Bookmark** (destructive) |
-| Open in New Tab | `tabs.openTab(url:)`, in front. With 30 tabs open it does nothing, as New Tab does today |
+| Open in New Tab | `tabs.openTab(url:)`, in front. With 30 tabs open nothing opens (`openTab` returns nil) |
 | Remove Bookmark | deletes at once: **no confirmation, no Undo** (section 4.2 of the list's design). The next newest fills the place; the last one removes the section |
 | Remove fails | the row stays, "Couldn't delete the bookmark." under it, cleared by the next removal |
 
