@@ -20,6 +20,8 @@ struct TabClosedToastState: Identifiable, Equatable {
     var symbol: String?
     /// Paints the symbol in `undoGold` (a download's started arrow, board frame 2).
     var accentSymbol = false
+    /// A tap on the toast's body (a download's toast opens the list).
+    var onTap: (@MainActor () -> Void)?
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
@@ -529,7 +531,7 @@ struct TabOverviewView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast = app.tabClosedToast {
-                TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol, accentSymbol: toast.accentSymbol, onDismiss: { app.dismissTabClosedToast() })
+                TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol, accentSymbol: toast.accentSymbol, onDismiss: { app.dismissTabClosedToast() }, onTap: toast.onTap)
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
@@ -549,7 +551,7 @@ struct TabOverviewView: View {
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
                 if let toast = app.tabClosedToast {
-                    TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol, accentSymbol: toast.accentSymbol, onDismiss: { app.dismissTabClosedToast() })
+                    TabClosedUndoToast(message: toast.message, action: toast.action, symbol: toast.symbol, accentSymbol: toast.accentSymbol, onDismiss: { app.dismissTabClosedToast() }, onTap: toast.onTap)
                     .padding(.horizontal, 16)
                     .transition(DCMotion.slide(.bottom, reduceMotion: reduceMotion))
                 } else if !tabs.canOpenTab {
@@ -1340,6 +1342,7 @@ struct TabClosedUndoToast: View {
     var accentSymbol = false
     /// Swipe down dismisses the toast.
     var onDismiss: (() -> Void)?
+    var onTap: (@MainActor () -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static let undoGold = Color(light: 0xE8BD55, dark: 0x8A6200)
@@ -1362,6 +1365,7 @@ struct TabClosedUndoToast: View {
                     .fixedSize(horizontal: false, vertical: large)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("tabClosedToast")
+                    .accessibilityAddTraits(onTap == nil ? [] : .isButton)
             }
 
             if let action {
@@ -1390,6 +1394,7 @@ struct TabClosedUndoToast: View {
             in: RoundedRectangle(cornerRadius: DCTheme.radiusLg, style: .continuous)
         )
         .dcShadowPop()
+        .onTapGesture { onTap?() }
         .gesture(DragGesture(minimumDistance: 12).onEnded { drag in
             if drag.translation.height > 24 { onDismiss?() }
         })

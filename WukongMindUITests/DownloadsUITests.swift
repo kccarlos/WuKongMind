@@ -173,6 +173,16 @@ final class DownloadsUITests: DCUITestCase {
         centre.press(forDuration: 0.05, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: 80)))
         XCTAssertTrue(message.waitForNonExistence(timeout: 1), "Swipe down did not dismiss the toast.")
 
+        // A tap on the toast's body opens the list, where a tap on a finished row opens the file.
+        tapLink("textDownload", app)
+        XCTAssertTrue(toastButton(app, "Open").waitForExistence(timeout: 20), "No finished toast.")
+        message.tap()
+        XCTAssertTrue(app.buttons["downloadsDone"].waitForExistence(timeout: 10), "The toast's body did not open Downloads.")
+        row(app, "report").tap()
+        XCTAssertTrue(app.buttons["quickLookDone"].waitForExistence(timeout: 15), "A tap on a finished row did not open it.")
+        app.buttons["quickLookDone"].tap()
+        app.buttons["downloadsDone"].tap()
+
         tapLink("brokenDownload", app)
         XCTAssertTrue(toastButton(app, "Downloads").waitForExistence(timeout: 20), "No failed toast.")
         snap(app, "DL4-frame-4-failed-\(tag)")

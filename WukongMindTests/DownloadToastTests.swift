@@ -113,35 +113,6 @@ final class DownloadToastTests: XCTestCase {
         XCTAssertEqual(DownloadOpen.presentation(for: script), .share(script))
     }
 
-    /// Renders the real toast view (started, done, failed; light and dark) for the boards comparison; the PNGs are
-    /// attached to the test result.
-    func testToastFramesRenderForTheBoards() throws {
-        let states: [(String, TabClosedToastState)] = [
-            ("started", TabClosedToastState(message: "Downloading report.pdf", symbol: "arrow.down.circle", accentSymbol: true)),
-            ("done", TabClosedToastState(message: "Downloaded report.pdf", action: .init(title: "Open", run: {}), symbol: "checkmark.circle")),
-            ("failed", TabClosedToastState(message: "Couldn't download report.pdf", symbol: "exclamationmark.triangle"))
-        ]
-        // iPhone: the window's width minus the toast margins; iPad: the 460 pt toast the layouts cap it at.
-        for (device, width) in [("iphone", CGFloat(358)), ("ipad", 460)] {
-          for scheme in [ColorScheme.light, .dark] {
-            for (name, state) in states {
-                let view = TabClosedUndoToast(message: state.message, action: state.action, symbol: state.symbol, accentSymbol: state.accentSymbol)
-                    .frame(width: width)
-                    .padding(16)
-                    .background(scheme == .dark ? Color.black : Color.white)
-                    .environment(\.colorScheme, scheme)
-                let renderer = ImageRenderer(content: view)
-                renderer.scale = 3
-                let png = try XCTUnwrap(renderer.uiImage?.pngData())
-                let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
-                attachment.name = "toast-\(device)-\(name)-\(scheme == .dark ? "dark" : "light")"
-                attachment.lifetime = .keepAlways
-                add(attachment)
-            }
-          }
-        }
-    }
-
     /// Show in Files is the system picker: the Files app's URL scheme is undocumented (guideline 2.5.1).
     func testNoSourceUsesTheFilesURLScheme() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

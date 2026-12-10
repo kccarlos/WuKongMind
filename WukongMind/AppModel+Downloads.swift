@@ -34,6 +34,10 @@ enum DownloadOpen {
 extension AppModel {
     /// The shared toast slot's three download moments: started (3 s), finished with Open and failed (5 s).
     func showDownloadToast(_ event: DownloadEvent) {
+        let openList: @MainActor () -> Void = { [weak self] in
+            self?.dismissTabClosedToast()
+            self?.openDownloads()
+        }
         switch event {
         case .started(let name):
             presentToast(
@@ -43,7 +47,8 @@ extension AppModel {
                         comment: "Toast when a file download starts; the argument is the file name"
                     ),
                     symbol: "arrow.down.circle",
-                    accentSymbol: true
+                    accentSymbol: true,
+                    onTap: openList
                 ),
                 duration: .seconds(3)
             )
@@ -61,7 +66,8 @@ extension AppModel {
                         comment: "VoiceOver label of the toast's Open button after a download; the argument is the file name"
                     )
                 ),
-                symbol: "checkmark.circle"
+                symbol: "checkmark.circle",
+                onTap: openList
             ))
         case .failed(let name):
             presentToast(TabClosedToastState(
@@ -73,7 +79,8 @@ extension AppModel {
                     title: String(localized: "Downloads", comment: "Downloads sheet title and page menu row"),
                     run: { [weak self] in self?.openDownloads() }
                 ),
-                symbol: "exclamationmark.triangle"
+                symbol: "exclamationmark.triangle",
+                onTap: openList
             ))
         }
     }

@@ -94,10 +94,10 @@ struct DownloadsSheet: View {
         }
         .contentShape(Rectangle())
         .contextMenu { ForEach(row.actions, id: \.self) { button($0, row) } }
-        .onTapGesture { if row.canRetry { perform(.retry, row) } }
+        .onTapGesture { if row.canRetry { perform(.retry, row) } else if row.status == .done { perform(.open, row) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.accessibilityLabel))
-        .accessibilityAddTraits(row.canRetry ? .isButton : [])
+        .accessibilityAddTraits(row.canRetry || row.status == .done ? .isButton : [])
         .accessibilityActions { ForEach(row.actions, id: \.self) { button($0, row) } }
         .accessibilityIdentifier("downloadRow")
     }
