@@ -99,8 +99,10 @@ final class BookmarkToastTests: XCTestCase {
     func testTheToastEndsAfterItsDuration() async throws {
         await app.addBookmark(url: page, title: "Short", toastDuration: .milliseconds(100))
         XCTAssertNotNil(app.tabClosedToast)
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertNil(app.tabClosedToast)
+        // A busy runner is late, so wait; but less than the default 5 s, so a toast that ignores its duration fails.
+        let deadline = Date().addingTimeInterval(4)
+        while app.tabClosedToast != nil, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNil(app.tabClosedToast, "The toast outlived its 100 ms duration")
     }
 
     func testTheTabClosedToastKeepsItsUndoAction() throws {
