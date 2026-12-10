@@ -71,6 +71,7 @@ The limits below are the defaults. "Limit" means the truncation limit, `settings
 - Only the images of the 2 newest image-bearing results stay. Each older image becomes "[screenshot omitted, taken at step N]".
 - Only the 3 newest `file_read` results stay whole (see [Workspace](#workspace)).
 - The session's history and the task record keep everything; only the request is trimmed. Replay applies the same pruner, which is deterministic.
+- The whole request is also held to a character budget ([design-agent-recovery.md](design-agent-recovery.md)).
 
 ### `network_log` (in the page)
 
