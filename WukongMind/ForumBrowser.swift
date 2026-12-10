@@ -321,7 +321,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         SiteViewPolicy(overrides: linkSettings.siteViewOverrides, isPad: UIDevice.current.userInterfaceIdiom == .pad)
     }
     /// When the web content process last quit (auto-reload once per window).
-    private var contentTerminations: [Date] = []
+    private(set) var contentTerminations: [Date] = []
     /// One automatic reload per this many seconds; a second crash inside it
     /// shows the banner instead (no reload loop).
     nonisolated static let crashReloadWindow: TimeInterval = 30
@@ -1412,7 +1412,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
                 lastFacts = PageFacts(probe: result, fallbackURL: url)
             }
         } catch {
-            guard allocatedWebView === webView else { return }
+            // A killed process fails the probe too, and its view has no address
+            // left: reading it would replace the saved one before the reload.
+            guard allocatedWebView === webView, webView.url != nil else { return }
             // No document to inspect (error page, download): not a forum.
             lastFacts = PageFacts(url: url)
         }

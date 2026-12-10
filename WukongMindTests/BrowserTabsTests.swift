@@ -1898,6 +1898,55 @@ final class BrowserTabsTests: XCTestCase {
         try await waitForTall(1, in: front, scrolledTo: 2000)
     }
 
+    /// Kills the real web content process (test-only SPI): the dead page's url,
+    /// offset and in-flight scripts behave as they do after jetsam. Skips when
+    /// the simulator never tells the delegate.
+    private func killWebProcess(of tab: BrowserTab) async throws {
+        let heard = tab.browser.contentTerminations.count
+        let webView = try XCTUnwrap(tab.browser.existingWebView)
+        let kill = NSSelectorFromString("_killWebContentProcess")
+        XCTAssertTrue(webView.responds(to: kill))
+        webView.perform(kill)
+        let deadline = Date().addingTimeInterval(5)
+        while tab.browser.contentTerminations.count == heard {
+            try XCTSkipIf(Date() > deadline, "The simulator did not report the killed process")
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    func testReallyKilledFrontPageKeepsItsAddressAndPlace() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front, scrolledTo: 2000)
+
+        try await killWebProcess(of: front)
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+        try await waitUntil(description: "place settled") { abs(front.browser.scrollPosition.y - 2000) < 3 }
+
+        // A second death right after, with the page's probe likely still running.
+        try await killWebProcess(of: front)
+        try await waitUntil(description: "crash banner") { front.browser.showsCrashNotice }
+        XCTAssertEqual(front.url, server.url("/tall/1"))
+        front.browser.retryAfterCrash()
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+    }
+
+    func testPageKilledWhileItsProbeRunsKeepsItsAddress() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front)
+        let webView = try XCTUnwrap(front.browser.existingWebView)
+        server.resetRequestLog()
+
+        // Hold the page's main thread, then have the app probe it: the probe is in flight at the kill.
+        webView.evaluateJavaScript("setTimeout(() => { const end = Date.now() + 3000; while (Date.now() < end) {} }, 0)", completionHandler: nil)
+        try await Task.sleep(for: .milliseconds(200))
+        front.browser.webView(webView, didFinish: nil)
+        try await Task.sleep(for: .milliseconds(200))
+        try await killWebProcess(of: front)
+
+        try await waitUntil(description: "the page reloaded") { self.server.requestedPaths == ["/tall/1"] }
+        XCTAssertEqual(front.url, server.url("/tall/1"))
+    }
+
     func testFrontPageKilledWhileOutOfTheWebHostLoadsWhenTheHostReturns() async throws {
         let front = app.tabs.currentTab
         try await loadTall(1, in: front)
