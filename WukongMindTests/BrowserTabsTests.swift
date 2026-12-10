@@ -1818,18 +1818,34 @@ extension BrowserTabsTests {
         return tab
     }
 
+    /// `evaluateJavaScript` never returns while the page waits on a dialog, so an unanswered one must fail the test
+    /// here instead of hanging it.
+    private func js(_ webView: WKWebView, _ script: String) async throws -> String? {
+        final class Reply {
+            var arrived = false
+            var text: String?
+        }
+        let reply = Reply()
+        webView.evaluateJavaScript(script) { value, _ in
+            reply.text = value as? String
+            reply.arrived = true
+        }
+        try await waitUntil(timeout: 5, description: "the page to run \(script)") { reply.arrived }
+        return try XCTUnwrap(reply.arrived ? reply : nil, "the page is stuck on a dialog").text
+    }
+
     /// Runs `expression` after the caller returns and keeps its value in `window.answer`.
     private func ask(_ webView: WKWebView, _ expression: String) async throws {
-        _ = try await webView.evaluateJavaScript(
-            "window.answer = 'waiting'; setTimeout(() => { window.answer = String(\(expression)); }, 0); 1"
+        _ = try await js(
+            webView, "window.answer = 'waiting'; setTimeout(() => { window.answer = String(\(expression)); }, 0); ''"
         )
     }
 
     private func answer(_ webView: WKWebView) async throws -> String {
         try await waitUntil(timeout: 5, description: "the page got its answer") {
-            try await webView.evaluateJavaScript("window.answer") as? String != "waiting"
+            try await js(webView, "window.answer") != "waiting"
         }
-        return try await webView.evaluateJavaScript("window.answer") as? String ?? ""
+        return try await js(webView, "window.answer") ?? ""
     }
 
     private func waitForDialog() async throws -> UIAlertController {
@@ -1840,7 +1856,8 @@ extension BrowserTabsTests {
     /// What a tap does: UIKit takes the alert down, then runs the action's handler.
     private func tap(_ title: String, in alert: UIAlertController) async throws {
         let action = try XCTUnwrap(alert.actions.first { $0.title == title }, "no \(title) button")
-        await withCheckedContinuation { done in alert.dismiss(animated: false) { done.resume() } }
+        alert.dismiss(animated: false)
+        try await waitUntil(timeout: 5, description: "the alert is down") { alert.presentingViewController == nil }
         typealias Handler = @convention(block) (UIAlertAction) -> Void
         let block = try XCTUnwrap(action.value(forKey: "handler"))
         unsafeBitCast(block as AnyObject, to: Handler.self)(action)
@@ -1897,9 +1914,10 @@ extension BrowserTabsTests {
         shownDialog?.dismiss(animated: false)
         result = try await answer(webView)
         XCTAssertEqual(result, "false")
-        tab.browser.load(server.url("/tab-a"))
+        // Another page, so the wait below can't pass before the load has started.
+        tab.browser.load(server.url("/tab-b"))
         try await waitUntil(description: "page back") {
-            !tab.browser.showsForumsHome && !tab.browser.isLoading
+            !tab.browser.showsForumsHome && !tab.browser.isLoading && tab.browser.pageTitle == "Beta Page"
         }
 
         // The tab goes to the background, which then asks again.
@@ -1965,7 +1983,7 @@ extension BrowserTabsTests {
         XCTAssertEqual(result, "false")
 
         // The page can't lift the block by changing its address without a new document.
-        _ = try await webView.evaluateJavaScript("location.hash = 'again'; history.pushState({}, '', '/elsewhere'); 1")
+        _ = try await js(webView, "location.hash = 'again'; history.pushState({}, '', '/elsewhere'); ''")
         try await ask(webView, "confirm('4')")
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertNil(shownDialog, "the page lifted the block by itself")
@@ -1975,7 +1993,7 @@ extension BrowserTabsTests {
         XCTAssertEqual(result, "false")
 
         // Another page, here one the page itself goes to, may ask again.
-        _ = try await webView.evaluateJavaScript("location.assign('/tab-b'); 1")
+        _ = try await js(webView, "location.assign('/tab-b'); ''")
         try await waitUntil(description: "next page") {
             tab.browser.pageTitle == "Beta Page" && !tab.browser.isLoading
         }
@@ -1992,7 +2010,7 @@ extension BrowserTabsTests {
         let client = TabBoundAgentClient(step2DestinationURL: server.url("/tab-b").absoluteString)
         tab.agentSession.configureDebugModelClient(client)
         tab.agentSession.send("Do it")
-        await client.step1Started.wait()
+        try await waitUntil(timeout: 5, description: "the run is going") { tab.agentSession.isRunning }
         let webView = tab.browser.webView
         try await ask(webView, "confirm('driven')")
         var result = try await answer(webView)
@@ -2009,7 +2027,7 @@ extension BrowserTabsTests {
 
         tab.agentSession.stop()
         tab.confirmations.cancelAll()
-        _ = try? await step.value
+        step.cancel()
     }
 
     func testAgentDrivenTabAnswersCancelAndTellsTheModel() async throws {
