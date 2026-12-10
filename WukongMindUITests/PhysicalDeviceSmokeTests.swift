@@ -472,7 +472,11 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
                 NSPredicate(format: "label == %@ OR label == %@", "Reload", "Stop loading")
             ).firstMatch.exists
         )
-        XCTAssertTrue(forumAccountRow(in: app).exists, "The account row is missing.")
+        let account = forumAccountRow(in: app)
+        XCTAssertTrue(
+            account.exists && ["signed in", "Signed in", "Logged in as"].contains { account.label.contains($0) },
+            "The account row or its account line is missing."
+        )
         XCTAssertTrue(menu.buttons["Settings"].exists)
         XCTAssertTrue(menu.buttons["Share"].exists, "The Share submenu is missing.")
         XCTAssertTrue(menu.buttons["Home"].exists)

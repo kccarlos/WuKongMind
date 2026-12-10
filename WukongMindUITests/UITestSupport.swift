@@ -258,7 +258,8 @@ class DCUITestCase: XCTestCase {
     /// The page menu's "Sign in" / "Open account" button (forum pages only);
     /// menu rows can lose their identifiers, so the label counts too.
     func forumAccountRow(in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier == 'forumMenuAccountOpen' OR label BEGINSWITH 'Sign in' OR label BEGINSWITH 'Open account'")).firstMatch
+        // The menu's own buttons only: a web page can have a "Sign in" too.
+        app.collectionViews.buttons.matching(NSPredicate(format: "identifier == 'forumMenuAccountOpen' OR label BEGINSWITH 'Sign in' OR label BEGINSWITH 'Open account'")).firstMatch
     }
 
     /// The Forums home: on iPhone the forum menu's Home item; on iPad the
