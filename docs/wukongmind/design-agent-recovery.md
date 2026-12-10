@@ -19,7 +19,8 @@ A reply is cut when its stop reason is `max_tokens` (Anthropic), `MAX_TOKENS` (G
 
 - Cut text is asked for the rest with one more user turn. The stored history and the screen get one joined reply, without that turn.
 - Still cut after two continuations, or a continuation that brings nothing or fails: the text so far is shown with "The reply was cut off at the length limit." The history keeps the text without the notice. A failed continuation still fails the run.
-- In a cut reply with calls, only the last call is incomplete: the earlier ones run.
+- In a cut reply with calls, only the last call is incomplete: the earlier ones run. The cut call still uses a step.
+- Each continuation is its own model turn, so rows (a) and (c) to (f) apply to its request.
 - An empty reply with no call fails the run with Retry.
 - Summaries and thread chat are not continued; they end with the same notice, also when only a section summary was cut. `complete` (GM_ai, scripts) returns the text as it came.
 
