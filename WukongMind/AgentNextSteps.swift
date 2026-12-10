@@ -4,8 +4,59 @@ import Foundation
 /// and answers it itself: it is never dispatched and never a step.
 enum AgentNextSteps {
     static let toolName = "suggest_next"
+    static let maxItems = 3
+    static let maxCharacters = 40
+    static let notedResult = "Noted."
+    static let writeAnswerResult = "Write the complete answer now; do not call this again"
 
-    static func steps(in call: AgentModelToolCall) -> [String] { [] }
+    static let definition = AgentToolDefinition(
+        name: toolName,
+        description: "Offer the user next steps, shown as buttons under your answer; a tap sends exactly the button's text.",
+        parameters: [ToolParameterSchema(
+            name: "items", type: .array,
+            description: "One to three short requests in the user's own words and the conversation's language, \(maxCharacters) characters or fewer, no URLs.",
+            itemsType: .string
+        )],
+        required: ["items"]
+    )
 
-    static func filter(_ items: [String]) -> [String] { items }
+    /// The list a call offers, after the filter. A cut or malformed call offers nothing.
+    static func steps(in call: AgentModelToolCall) -> [String] {
+        guard call.rawArgumentsJSON == nil, case .array(let items)? = call.arguments["items"] else { return [] }
+        return filter(items.compactMap(\.stringValue))
+    }
+
+    /// A tap sends the chip's text as the person's own message, so a URL in it would count as one
+    /// they offered and skip the cross-site card, and a request to send data as one they made.
+    static func filter(_ items: [String]) -> [String] {
+        var seen: Set<String> = []
+        return Array(items.lazy
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { item in
+                !item.isEmpty && item.count <= maxCharacters
+                    && !item.contains(where: \.isNewline)
+                    // The chip must show all that is sent: nothing invisible or reordering (a joiner holds emoji together).
+                    && !item.unicodeScalars.contains { $0.properties.generalCategory == .format && $0 != "\u{200D}" }
+                    && !namesAHost(item)
+                    && item.range(of: sendDataPattern, options: [.regularExpression, .caseInsensitive]) == nil
+                    && seen.insert(item.lowercased()).inserted
+            }
+            .prefix(maxItems))
+    }
+
+    // Also with the non-ASCII text spaced out: "打开evil.com" has no word boundary before the host.
+    private static func namesAHost(_ item: String) -> Bool {
+        [item, item.replacingOccurrences(of: #"[^\x00-\x7F]+"#, with: " ", options: .regularExpression)].contains {
+            AgentRunCrossSiteState.urlPattern.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
+        }
+    }
+
+    /// An email address or word, an upload or a webhook, send/post/… to or with someone, and the Chinese words.
+    /// Erring towards a match only drops a suggestion.
+    private static let sendDataPattern = [
+        #"[\w.+-]+@[\w-]+"#,
+        #"\b(e-?mail|upload|webhook)"#,
+        #"\b(send|post|submit|forward|share)\b[^.!?]*\b(to|with)\b"#,
+        "邮件|邮箱|郵件|郵箱|上传|上傳|发送|發送|发给|發給|发到|發到|发帖|發帖|提交|转发|轉發|分享|寄给|寄給|传给|傳給"
+    ].joined(separator: "|")
 }

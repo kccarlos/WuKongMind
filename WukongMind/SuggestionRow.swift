@@ -149,13 +149,45 @@ enum PageSuggestions {
     }
 }
 
+/// A chip of the row: what the Agent offered next, then the page's suggestions.
+enum RowSuggestion: Hashable {
+    case next(String)
+    case page(PageSuggestion)
+
+    var text: String {
+        switch self {
+        case .next(let text): text
+        case .page(let suggestion): suggestion.text
+        }
+    }
+
+    var systemImage: String? {
+        switch self {
+        case .next: "arrow.turn.down.right"
+        case .page(let suggestion): suggestion.systemImage
+        }
+    }
+
+    var accessibilityIdentifier: String {
+        switch self {
+        case .next: "suggestionNext"
+        case .page(let suggestion): suggestion.accessibilityIdentifier
+        }
+    }
+
+    /// A page suggestion that says the same as a next step is left out.
+    static func row(nextSteps: [String], page: [PageSuggestion]) -> [RowSuggestion] {
+        nextSteps.map(Self.next) + page.filter { !nextSteps.contains($0.text) }.map(Self.page)
+    }
+}
+
 /// The row of suggestion chips: outlined, `radius-md`, at most about four
 /// visible, more scroll sideways. The tapped chip flies down into the box
 /// (≤ 250 ms; a fade under Reduce Motion) before it runs.
 struct SuggestionRowView: View {
-    let suggestions: [PageSuggestion]
-    let onTap: (PageSuggestion) -> Void
-    @State private var flying: PageSuggestion?
+    let suggestions: [RowSuggestion]
+    let onTap: (RowSuggestion) -> Void
+    @State private var flying: RowSuggestion?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let flightDuration = 0.22
@@ -163,7 +195,7 @@ struct SuggestionRowView: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DCTheme.space2) {
-                ForEach(suggestions) { suggestion in
+                ForEach(suggestions, id: \.self) { suggestion in
                     chip(suggestion)
                 }
             }
@@ -175,7 +207,7 @@ struct SuggestionRowView: View {
         .accessibilityIdentifier("suggestionRow")
     }
 
-    private func chip(_ suggestion: PageSuggestion) -> some View {
+    private func chip(_ suggestion: RowSuggestion) -> some View {
         let isFlying = flying == suggestion
         return Button {
             guard flying == nil else { return }

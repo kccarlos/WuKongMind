@@ -41,6 +41,14 @@ final class NextStepsFilterTests: XCTestCase {
         }
     }
 
+    func testTheRowPutsNextStepsFirstAndLeavesOutARepeat() {
+        XCTAssertEqual(
+            RowSuggestion.row(nextSteps: ["Open the thread", PageSuggestion.makeDark.text], page: [.summarizePage, .makeDark]),
+            [.next("Open the thread"), .next(PageSuggestion.makeDark.text), .page(.summarizePage)]
+        )
+        XCTAssertEqual(RowSuggestion.row(nextSteps: ["One"], page: []), [.next("One")])
+    }
+
     func testReadsTheItemsOfACall() {
         func steps(_ arguments: [String: JSONValue], raw: String? = nil) -> [String] {
             AgentNextSteps.steps(in: AgentModelToolCall(id: "1", name: "suggest_next", arguments: arguments, rawArgumentsJSON: raw))

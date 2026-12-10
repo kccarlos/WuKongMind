@@ -181,7 +181,7 @@ final class NextStepsLoopTests: XCTestCase {
     func testTheRunKeepsItsStepsAcrossARelaunchAndTheRecordStaysPaired() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("next-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let records = TaskRecordStore(directory: directory, cookieSource: NoCookies(), secrets: [])
+        let records = TaskRecordStore(directory: directory, cookieSource: NoCookies())
         let client = RecordedModelClient([
             .success(Self.reply("", [Self.suggest("Early")])),
             .success(Self.reply("The answer.", [Self.suggest("Summarize the first", id: "s2")])),
@@ -205,8 +205,9 @@ final class NextStepsLoopTests: XCTestCase {
         XCTAssertEqual(run.assistantText, "The answer.")
         XCTAssertNotNil(run.finalTurn)
 
-        assertPaired(records.turns(taskID: run.id.uuidString))
-        XCTAssertEqual(records.turns(taskID: run.id.uuidString), session.history)
+        let recorded = await records.turns(taskID: run.id.uuidString)
+        assertPaired(recorded)
+        XCTAssertEqual(recorded, session.history)
 
         let data = try JSONEncoder().encode(run)
         XCTAssertEqual(try JSONDecoder().decode(BrowserAgentRun.self, from: data).nextSteps, run.nextSteps)

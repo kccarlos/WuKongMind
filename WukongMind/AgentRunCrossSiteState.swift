@@ -127,7 +127,7 @@ final class AgentRunCrossSiteState: @unchecked Sendable {
 
     // MARK: Addresses
 
-    private static let urlPattern = try! NSRegularExpression(
+    static let urlPattern = try! NSRegularExpression(
         pattern: #"\bhttps?://[^\s<>"'`)\]]+|\bwww\.[^\s<>"'`)\]]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|ai|co|me|xyz|info|site|top|link|cn|ru)\b(?:/[^\s<>"'`)\]]*)?"#,
         options: .caseInsensitive
     )
