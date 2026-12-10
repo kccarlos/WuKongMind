@@ -99,6 +99,9 @@ final class PastedBookPerformanceTests: XCTestCase {
         window.rootViewController = nil
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         step("\(name)_reopen") { _ = host(panel(), in: window) }
+        // The sheet opens over the panel; tearing the panel down is not part of it.
+        window.rootViewController = nil
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         step("\(name)_show_all") { _ = host(FullTextSheet(text: book), in: window) }
     }
 }

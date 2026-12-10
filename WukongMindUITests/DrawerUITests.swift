@@ -214,6 +214,30 @@ final class DrawerUITests: DCUITestCase {
         add(shot)
     }
 
+    func testALongPromptIsCutAndShowAllOpensIt() throws {
+        let app = launch(["-dc-browser-agent-fixture-page", "-dc-browser-agent-demo", "recorded",
+                          "-dc-drawer-detent", "large"])
+        showAssistant(in: app)
+        XCTAssertTrue(any(app, "agentUserMessage").waitForExistence(timeout: 30))
+        let field = app.textFields["agentPromptInput"].firstMatch
+        XCTAssertTrue(waitForHittable(field))
+        field.tap()
+        field.typeText(String(repeating: "word ", count: 420) + "end")
+        app.buttons["agentSendButton"].tap()
+        let showAll = app.buttons["agentUserMessageShowAll"]
+        XCTAssertTrue(showAll.waitForExistence(timeout: 20))
+        for _ in 0..<4 where !showAll.isHittable { any(app, "agentScroll").swipeDown() }
+        showAll.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'word end'")).firstMatch.waitForExistence(timeout: 10))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "show-all"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(wait(timeout: 10) { !app.buttons["Done"].exists })
+    }
+
     func testNewConversationHeaderButtonClearsConversation() throws {
         let app = launch(["-dc-browser-agent-fixture-page", "-dc-browser-agent-demo", "recorded",
                           "-dc-drawer-detent", "large"])
