@@ -64,15 +64,13 @@ each recognizer declares the page facts it needs (`PageFactKeys`: meta tags,
 link rels, element datasets, selectors), the registry sends the union to one
 generic probe (`PageFactsProbe`), and the route observer posts `{url, title,
 facts}` once per document (again only when an `html`/`body` class changes,
-because signed-in state lives there). `SiteRecognizer.recognize(facts:url:)`
+because a recognizer reads them). `SiteRecognizer.recognize(facts:url:)`
 returns a `SitePageMatch` (site URL, base path, name, topic, post), the first
 recognizer in registry order wins, and `PageContext.site` keeps the kind. A
 host a platform claims whatever the path (`claimedSiteURL(forHost:)`) is
 checked first. Before the probe reports, the URL alone gives the topic
-(`topicID(fromURL:)`, `looseTopicID(in:)`). Signed-in state and username come
-from the same facts through the adapter's `session`. The share extension uses
-the same recognizers and a probe script generated from them (see Share
-extension).
+(`topicID(fromURL:)`, `looseTopicID(in:)`). The share extension uses the same
+recognizers and a probe script generated from them (see Share extension).
 
 **Site adapters.** Everything that knows a platform lives in `WukongMind/Sites/`
 behind one protocol, `SiteAdapter`. Discourse and WordPress are the adapters
