@@ -142,6 +142,7 @@ class AIService: @unchecked Sendable {
         let app = await app
         while true {
             let departures = await app.departures
+            let startedAway = await app.isInBackground
             turn.requests += 1
             do {
                 return try await attempt()
@@ -150,7 +151,7 @@ class AIService: @unchecked Sendable {
                 if let transport = failed.transport {
                     let left = await app.departures != departures
                     let away = await app.isInBackground
-                    if left || away, !turn.resentAfterBackground {
+                    if startedAway || left || away, !turn.resentAfterBackground {
                         turn.resentAfterBackground = true
                         while await app.isInBackground { try await Task.sleep(for: .milliseconds(500)) }
                         continue

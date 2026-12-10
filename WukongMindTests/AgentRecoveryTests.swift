@@ -51,8 +51,11 @@ final class AgentRecoveryTests: XCTestCase {
         var departures = 0
         var asked = 0
         private var away = 0
+        /// Away until a test says it is back, however often it is asked.
+        var staysAway = false
         nonisolated init() {}
         var isInBackground: Bool {
+            if staysAway { return true }
             guard away > 0 else { return false }
             asked += 1
             away -= 1
@@ -174,6 +177,21 @@ final class AgentRecoveryTests: XCTestCase {
         XCTAssertEqual(Stub.requests, 2)
         XCTAssertEqual(foreground.asked, 2, "waited for the app to come back")
         XCTAssertEqual(waits.all, [], "no back-off on top of the wait for the app")
+    }
+
+    /// A run that goes on in the background: its request starts there, and the failure is only
+    /// seen once the app is back.
+    @MainActor
+    func testARequestStartedInTheBackgroundIsSentAgainAtOnce() async {
+        let service = service([.fails(.networkConnectionLost), Self.ok])
+        let foreground = FakeForeground()
+        foreground.departures = 1
+        foreground.staysAway = true
+        service.foreground = foreground
+        Stub.onRequest = { _ in DispatchQueue.main.sync { MainActor.assumeIsolated { foreground.staysAway = false } } }
+        await assertCompletes(service)
+        XCTAssertEqual(Stub.requests, 2)
+        XCTAssertEqual(waits.all, [], "row (e), not the back-off of row (c)")
     }
 
     // MARK: - (f)
