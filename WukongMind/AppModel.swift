@@ -3340,7 +3340,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Writes coalesced settings edits and waits until the snapshot is on
-    /// disk (scene inactive/background, background tasks, tests).
+    /// disk (background tasks, a settings form closing, tests).
     func flushPendingSaves() {
         savePendingChanges()
         store.flush()
