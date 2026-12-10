@@ -365,6 +365,78 @@ final class BrowserBarMorphTests: XCTestCase {
         XCTAssertFalse(app.browser.isChromeMinimized)
     }
 
+    func testAddressTextSlidesStraightFromTheFullBarToThePillCentre() {
+        typealias M = BrowserBarMorphMetrics
+        // (name, container, split, split voice, host width at 13 pt, font growth, chip, working, scripts)
+        let cases: [(String, CGFloat, Bool, Bool, CGFloat, CGFloat, CGFloat, Bool, Int)] = [
+            ("portrait short", 390, false, false, 70, 1, 0, false, 0),
+            ("portrait long", 390, false, false, 600, 1, 0, false, 0),
+            ("landscape", 844, false, false, 150, 1, 0, false, 0),
+            ("iPad split", 1194, true, false, 150, 1, 0, false, 0),
+            ("iPad split voice, long", 814, true, true, 600, 1, 0, false, 0),
+            ("agent seal", 390, false, false, 150, 1, 0, true, 12),
+            ("answer chip", 390, false, false, 150, 1, 48, false, 0),
+            ("answer chip, long", 390, false, false, 600, 1, 48, false, 0),
+            ("Dynamic Type", 375, false, false, 150, 1.4, 0, false, 0),
+        ]
+        for (name, container, split, voice, textWidth, growth, chip, working, scripts) in cases {
+            let collapsedText = textWidth * growth
+            let icon: CGFloat = working ? 16 : 13
+            let seal = working && scripts > 0 ? M.sealWidth(scriptCount: scripts) : 0
+            let expandedWidth = M.expandedWidth(containerWidth: container, isSplit: split)
+            let collapsedWidth = M.collapsedWidth(
+                domainWidth: collapsedText, isAgentWorking: working, scriptCount: scripts, isSplit: split
+            )
+            // Right-to-left mirrors the whole bar, so these leading-to-trailing numbers cover it too.
+            let frames = (0...200).map { step in
+                M.addressText(
+                    progress: CGFloat(step) / 200, expandedWidth: expandedWidth, collapsedWidth: collapsedWidth,
+                    expandedTextWidth: collapsedText * 15 / 13,
+                    isSplit: split, showsSplitVoice: voice, answerChipWidth: chip,
+                    leadingIconWidth: icon, sealWidth: seal
+                )
+            }
+            let centres = frames.map(\.centerX)
+            let direction: CGFloat = centres[200] >= centres[0] ? 1 : -1
+            for (a, b) in zip(centres, centres.dropFirst()) {
+                XCTAssertGreaterThanOrEqual((b - a) * direction, -0.001, "\(name): turns back")
+                XCTAssertLessThan(abs(b - a), 2, "\(name): jumps")
+            }
+            let sealSpace = seal > 0 ? 6 + seal : 0
+            XCTAssertEqual(centres[200], (icon + 6 - sealSpace) / 2, accuracy: 0.001, "\(name): pill centre")
+            // Once the side buttons are gone, a host that fits the bar is not truncated.
+            if collapsedText * 15 / 13 < 250 {
+                XCTAssertGreaterThanOrEqual(frames[100].maxWidth, collapsedText, "\(name): truncated at 0.5")
+            }
+            // The text and what hangs off it stay inside the bar.
+            for (step, frame) in frames.enumerated() {
+                let p = CGFloat(step) / 200
+                let half = M.lerp(expandedWidth, collapsedWidth, p) / 2
+                let width = max(0, min(frame.maxWidth, M.lerp(collapsedText * 15 / 13, collapsedText, p)))
+                let lead = p >= 0.5 ? icon + 6 : 0
+                XCTAssertGreaterThanOrEqual(frame.centerX - width / 2 - lead, -half, "\(name) p=\(p)")
+                XCTAssertLessThanOrEqual(frame.centerX + width / 2 + (p >= 0.5 ? sealSpace : 0), half, "\(name) p=\(p)")
+            }
+        }
+    }
+
+    func testAnswerChipWidthIsKnownBeforeLayoutAndHoldsItsContent() {
+        for size in [DynamicTypeSize.xSmall, .large, .xxxLarge, .accessibility5] {
+            let fontSize = BrowserBarFontMetrics.collapsedFontSize(for: size) - 1
+            let symbol = UIImage(
+                systemName: "checkmark.seal.fill",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: fontSize, weight: .semibold)
+            )!
+            for post in [2, 12, 123, 12345] {
+                let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold)
+                let natural = 16 + 3 + symbol.size.width + ("#\(post)" as NSString).size(withAttributes: [.font: font]).width
+                let width = BrowserBarMorphMetrics.answerChipWidth(postNumber: post, fontSize: fontSize)
+                XCTAssertGreaterThanOrEqual(width, natural, "\(size) #\(post): clipped")
+                XCTAssertLessThan(width - natural, 14, "\(size) #\(post): padded")
+            }
+        }
+    }
+
     func testSafeAreaAndLandscapeGeometryMatchesDesignTable() {
         // Portrait 390 pt width, 34 pt bottom safe area.
         XCTAssertEqual(BrowserBarMorphMetrics.expandedWidth(containerWidth: 390), 366)
