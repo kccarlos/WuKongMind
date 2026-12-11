@@ -912,7 +912,7 @@ private struct TabOverviewCard: View {
                 },
                 onSwipeCommitClose: { directionSign in
                     guard swipedTo == nil else { return }
-                    withAnimation(DCMotion.respecting(reduceMotion, .easeOut(duration: 0.16))) {
+                    withAnimation(DCMotion.respecting(reduceMotion, DCMotion.quick)) {
                         // Reduce Motion fades the card where the finger left it, without a slide.
                         swipedTo = reduceMotion ? swipeOffsetX : directionSign * 260
                     }

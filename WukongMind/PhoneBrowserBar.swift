@@ -2103,7 +2103,7 @@ private struct PhoneAIButtonStyle: PrimitiveButtonStyle {
             .dcFocusRing(isFocused, cornerRadius: DCTheme.controlHeight / 2)
             .opacity(pressed ? 0.65 : 1)
             .scaleEffect(pressed && !reduceMotion ? 0.92 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: pressed)
+            .animation(reduceMotion ? nil : DCMotion.press, value: pressed)
             .overlay {
                 TouchDownWatcher(
                     onTouchDown: {

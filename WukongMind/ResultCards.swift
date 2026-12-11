@@ -31,7 +31,7 @@ struct ResultCardsOverlay: View {
                 EmptyView()
             } else if showsChip {
                 chip
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
             } else {
                 strip
                     .transition(DCMotion.slide(.bottom, reduceMotion: reduceMotion))
@@ -71,7 +71,6 @@ struct ResultCardsOverlay: View {
             }
             .id(index)
             .modifier(ResultCardReveal(
-                order: index,
                 isNew: !revealed.contains(item.id),
                 reduceMotion: reduceMotion
             ) { revealed.insert(item.id) })
@@ -279,32 +278,21 @@ private struct NoScrollEdgeEffect: ViewModifier {
 }
 
 /// One numbered card: title, post number and author, one line of text.
-/// New cards rise 12 pt into place, 40 ms after each other (a spring);
-/// with Reduce Motion they only fade in.
+/// New cards rise 12 pt into place together; with Reduce Motion they only fade in.
 enum ResultCardMotion {
     static let rise: CGFloat = 12
-    static let stagger: TimeInterval = 0.04
-    /// Cards after the eighth come in together with it.
-    static let staggeredCards = 8
-
-    static func delay(order: Int, reduceMotion: Bool) -> TimeInterval {
-        reduceMotion ? 0 : stagger * Double(min(max(order, 0), staggeredCards))
-    }
-
     static func offset(revealed: Bool, reduceMotion: Bool) -> CGFloat {
         revealed || reduceMotion ? 0 : rise
     }
 }
 
 private struct ResultCardReveal: ViewModifier {
-    let order: Int
     let isNew: Bool
     let reduceMotion: Bool
     let didShow: () -> Void
     @State private var shown: Bool
 
-    init(order: Int, isNew: Bool, reduceMotion: Bool, didShow: @escaping () -> Void) {
-        self.order = order
+    init(isNew: Bool, reduceMotion: Bool, didShow: @escaping () -> Void) {
         self.isNew = isNew
         self.reduceMotion = reduceMotion
         self.didShow = didShow
@@ -317,8 +305,7 @@ private struct ResultCardReveal: ViewModifier {
             .offset(y: ResultCardMotion.offset(revealed: shown, reduceMotion: reduceMotion))
             .onAppear {
                 guard !shown else { return }
-                let delay = ResultCardMotion.delay(order: order, reduceMotion: reduceMotion)
-                withAnimation((reduceMotion ? DCMotion.quick : DCMotion.standard).delay(delay)) { shown = true }
+                withDCAnimation { shown = true }
                 didShow()
             }
     }

@@ -698,7 +698,7 @@ struct DCSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button {
             DCHaptics.selection()
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
+            withAnimation(reduceMotion ? nil : DCMotion.standard) {
                 configuration.isOn.toggle()
             }
         } label: {
@@ -964,7 +964,8 @@ struct DCAgentRing: View {
     @State private var didPlayAppearDone = false
 
     static let turnPeriod: TimeInterval = 1.1
-    static let doneCloseDuration: TimeInterval = 0.25
+    /// The check then fades in with `press`: 250 ms together.
+    static let doneCloseDuration: TimeInterval = 0.17
     static let workingArcFraction: CGFloat = 0.74
 
     private var activeMotion: AgentRingState.Motion {
@@ -1011,9 +1012,9 @@ struct DCAgentRing: View {
             doneTrim = 1
         }
         doneRevealTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .seconds(Self.doneCloseDuration))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.12)) {
+            withAnimation(DCMotion.press) {
                 showsDoneCheck = true
             }
         }

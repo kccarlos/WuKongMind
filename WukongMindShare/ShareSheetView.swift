@@ -47,9 +47,7 @@ struct ShareSheetView: View {
                             tint: .green,
                             title: "Saved — open WukongMind to continue",
                             detail: "Your page will be waiting when the app opens."
-                        )
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    case .failed:
+                        )                    case .failed:
                         MessageRow(
                             symbol: "exclamationmark.triangle.fill",
                             tint: .orange,
@@ -62,9 +60,7 @@ struct ShareSheetView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 24)
-                .animation(.snappy, value: model.phase)
-            }
+                .padding(.bottom, 24)            }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("WukongMind")
             .navigationBarTitleDisplayMode(.inline)
@@ -264,9 +260,7 @@ private struct ShareActionButtonStyle: ButtonStyle {
                     .stroke(prominent ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.06))
             }
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.55)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
-    }
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.55)    }
 }
 
 // MARK: - Messages

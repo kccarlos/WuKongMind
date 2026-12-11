@@ -430,7 +430,7 @@ struct BrowserContent: View {
                     }
             }
         }
-        .animation(UIView.areAnimationsEnabled ? .easeOut(duration: 0.18) : nil, value: isHomeOverlayMounted)
+        .animation(UIView.areAnimationsEnabled ? DCMotion.respecting(reduceMotion, DCMotion.quick) : nil, value: isHomeOverlayMounted)
         .onChange(of: showsHomeOverlay, initial: true) { _, shown in
             if shown {
                 DispatchQueue.main.async {
