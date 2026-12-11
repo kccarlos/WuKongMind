@@ -72,6 +72,7 @@ struct TermsGateView: View {
                 )
                 TermsAgreementCard(agreed: $agreed)
             }
+            .background(DCTheme.ground.ignoresSafeArea())
             .onAppear {
                 if shouldAssemble == nil {
                     shouldAssemble = !app.hasPlayedTermsLogoAssembly

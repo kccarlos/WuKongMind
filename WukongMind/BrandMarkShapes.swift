@@ -61,6 +61,20 @@ enum BrandLogoAssemblyTiming {
     }
 }
 
+/// One claim per process: the cold-start logo plays once per launch, however
+/// often the model or the root view is rebuilt (a rebuilt model starts over).
+@MainActor
+final class ColdStartLatch {
+    static let launch = ColdStartLatch()
+    private(set) var isClaimed = false
+
+    /// True for the first caller only.
+    func claim() -> Bool {
+        defer { isClaimed = true }
+        return !isClaimed
+    }
+}
+
 /// Pure decision rules for when the logo assembly plays.
 enum LogoAssemblyPolicy {
     /// Terms gate assembly plays once per process on first appearance, and never
