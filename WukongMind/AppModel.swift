@@ -2566,8 +2566,9 @@ final class AppModel: ObservableObject {
     private func evictLater() {
         guard evictionTask == nil else { return }
         evictionTask = Task { [weak self] in
-            // A sleep, not a yield: the run loop turns before the next batch.
-            try? await Task.sleep(for: .milliseconds(1))
+            // The index first. A new database takes archived rows from the folder, and an older save still listing
+            // the next batch's items as live would then delete their files.
+            await self?.flushHistoryIndex()
             guard let self else { return }
             evictionTask = nil
             capAgentRuns()
