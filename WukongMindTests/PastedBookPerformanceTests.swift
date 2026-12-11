@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import WukongMind
 
-/// A pasted book (1 MB) sent to the chat: the longest the main thread is
+/// A pasted book (1 MB) in a bare field and sent to the chat: the longest the main thread is
 /// unable to answer, per step. Time limits break on a busy shared runner, so CI skips
 /// this suite (scripts/ci/run-tests.sh); run it with
 /// `scripts/remote-test.sh -only-testing:WukongMindTests/PastedBookPerformanceTests`.
@@ -36,7 +36,8 @@ final class PastedBookPerformanceTests: XCTestCase {
         }
     }
 
-    private func step(_ name: String, limit: Double, until done: () -> Bool = { true }, _ action: () -> Void) {
+    @discardableResult
+    private func step(_ name: String, limit: Double, until done: () -> Bool = { true }, _ action: () -> Void) -> Double {
         let meter = StallMeter()
         meter.start()
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
@@ -48,6 +49,7 @@ final class PastedBookPerformanceTests: XCTestCase {
         let stall = meter.stop()
         print(String(format: "PASTE\t%@\tstall_ms\t%.1f", name, stall))
         XCTAssertLessThan(stall, limit, "\(name) stalled the main thread")
+        return stall
     }
 
     private func makeWindow() -> UIWindow {
@@ -70,6 +72,56 @@ final class PastedBookPerformanceTests: XCTestCase {
             + "The header jumps by a few points and the composer loses focus."
         let count = 1_000_000 / line.utf8.count + 1
         return Array(repeating: line, count: count).joined(separator: lineBreaks ? "\n" : " ")
+    }
+
+    /// The controls (task LT3): the book put into a plain SwiftUI field, which is only
+    /// printed, and into a bare UIKit text view, which has to meet the limit.
+    func testPlainFieldWithABook() throws {
+        struct Plain: View {
+            @State private var text = ""
+            var body: some View { TextField("", text: $text, axis: .vertical).lineLimit(1...5) }
+        }
+        let book = Self.book(lineBreaks: true)
+        var load = [0.0]
+        getloadavg(&load, 1)
+        print(String(format: "PASTE\tload_1m\t%.1f", load[0]))
+        for run in 1...3 {
+            for bare in [false, true] {
+                let window = makeWindow()
+                defer { window.isHidden = true }
+                let view: UIView
+                if bare {
+                    let controller = UIViewController()
+                    controller.view.addSubview(UITextView(frame: CGRect(x: 16, y: 100, width: 361, height: 120)))
+                    window.rootViewController = controller
+                    window.makeKeyAndVisible()
+                    view = controller.view
+                } else {
+                    view = host(Plain(), in: window)
+                }
+                let editor = try XCTUnwrap(DrawerPerformanceTests.descendants(of: view, as: UITextView.self).first)
+                XCTAssertTrue(editor.becomeFirstResponder())
+                // A process's first text draw is slow whatever the length.
+                editor.insertText("A short question 😕 问")
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                editor.text = ""
+                editor.delegate?.textViewDidChange?(editor)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+                let name = "\(bare ? "uikit" : "swiftui")_run\(run)"
+                let limit = bare ? Self.limit : .infinity
+                step("\(name)_paste", limit: limit) { editor.insertText(book) }
+                XCTAssertEqual(editor.text.utf16.count, book.utf16.count)
+                let keys = (1...10).map { key in
+                    step("\(name)_key\(key)", limit: limit) { editor.insertText("a") }
+                }
+                XCTAssertEqual(editor.text.utf16.count, book.utf16.count + 10)
+                // The view followed the caret to the end, so the end of the book was laid out.
+                XCTAssertGreaterThan(editor.contentOffset.y, 0)
+                print(String(format: "PASTE\t%@_keys\tworst_ms\t%.1f\tTextKit2\t%@",
+                             name, keys.max() ?? 0, String(editor.textLayoutManager != nil)))
+            }
+        }
     }
 
     func testBookWithLineBreaks() throws { try measure(Self.book(lineBreaks: true), "lines") }
