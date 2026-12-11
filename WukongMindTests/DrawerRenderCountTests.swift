@@ -806,7 +806,11 @@ final class DrawerRenderCountTests: XCTestCase {
         // settles to hidden once the coalesce window elapses.
         center.post(name: UIResponder.keyboardWillHideNotification, object: nil)
         browser.setSystemKeyboardVisible(false, coalesceHideDuration: .milliseconds(50))
-        try? await Task.sleep(for: .milliseconds(150))
+        // Both hides are timers on the main thread: a slow machine runs them late, so wait for them.
+        let deadline = Date().addingTimeInterval(10)
+        while keyboardState.isKeyboardVisible || browser.isSystemKeyboardVisible, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
         XCTAssertFalse(keyboardState.isKeyboardVisible)
         XCTAssertFalse(browser.isSystemKeyboardVisible)
 

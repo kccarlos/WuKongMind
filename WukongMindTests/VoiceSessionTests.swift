@@ -948,12 +948,17 @@ final class VoiceSessionTests: XCTestCase {
         app.recordVisit(siteURL: "https://forum.example", kind: .discourse, name: "Example", iconURL: nil)
 
         let ordinaryURL = URL(string: "https://bbc.example/news/story-1?token=priv#top")!
+        // The load's own probe answers after the title is set, late on a busy machine, and would then replace
+        // the forum page this test sets below. This callback follows the answer.
+        var probed = false
+        let finished = app.browser.onDidFinishPageLoad
+        app.browser.onDidFinishPageLoad = { finished?(); probed = true }
         app.browser.webView.loadHTMLString(
             "<html><head><title>Tariff Talks</title></head><body><h1>Tariff Talks</h1><p>Markets held steady today.</p></body></html>",
             baseURL: ordinaryURL
         )
         // A hosted CI runner has taken more than 20 seconds to load it.
-        try await waitUntil(timeout: 60, for: "the ordinary page to load") { app.browser.webView.title == "Tariff Talks" && !app.browser.webView.isLoading }
+        try await waitUntil(timeout: 60, for: "the ordinary page to load") { probed && app.browser.webView.title == "Tariff Talks" }
         let ordinaryPage = PageContext(url: ordinaryURL, state: .notForum)
         let forumPage = PageContext(
             url: URL(string: "https://forum.example/latest")!, site: .discourse,
