@@ -2354,6 +2354,11 @@ final class BrowserTabsTests: XCTestCase {
         try await waitUntil(description: "the load ended, isLoading \(states)") { states.suffix(2) == [true, false] }
     }
 
+    /// Edge cases: a failed first load of a restored tab and of an unloaded one (their two load paths, a URL load and
+    /// the kept back/forward list); a load started from Home still ends with no address (HomeTests); a link tapped
+    /// before the load event; a drag before it, and one on the still-blank view. Not covered: another address that
+    /// also fails offline brings the saved one back at the top; a saved address that redirects loses its offset;
+    /// keyboard scrolling is not seen.
     func testRestoredTabThatFailsToLoadOfflineKeepsItsAddressAndTitleAndReloads() async throws {
         let url = server.url("/tall/1")
         server.isOffline = true
@@ -2363,7 +2368,11 @@ final class BrowserTabsTests: XCTestCase {
         )
         defer { browser.existingWebView?.removeFromSuperview() }
 
+        var titles: Set<String> = []
+        let sink = browser.$pageTitle.sink { titles.insert($0) }
+        defer { sink.cancel() }
         try await awaitLoadEnd(of: browser) { browser.loadIfNeeded() }
+        XCTAssertEqual(titles, ["Saved Title"], "A quit while the load hangs saves the title too")
 
         XCTAssertEqual(browser.currentURL, url)
         XCTAssertEqual(browser.pageTitle, "Saved Title")
@@ -2400,20 +2409,25 @@ final class BrowserTabsTests: XCTestCase {
         server.isOffline = false
         tab.browser.reload()
         try await waitForTall(2, in: tab, scrolledTo: 900)
-        XCTAssertTrue(tab.browser.canGoBack)
+        tab.browser.goBack()
+        try await waitForTall(1, in: tab)
     }
 
     func testSavedScrollPositionIsDroppedOnAnotherPageOrOnceTheUserScrolls() async throws {
         let held = server.url("/tall/held")
-        let rows: [(name: String, act: (ForumBrowserModel, WKWebView) async throws -> Void, path: String, y: Double)] = [
-            ("a link tapped before the load event", { _, web in
+        let drag = { (browser: ForumBrowserModel) in
+            browser.barMorph.scrollViewWillBeginDragging(browser.webView.scrollView)
+        }
+        let rows: [(name: String, dragsBlankView: Bool, act: (ForumBrowserModel, WKWebView) async throws -> Void, path: String, y: Double)] = [
+            ("a link tapped before the load event", false, { _, web in
                 _ = try await web.evaluateJavaScript("location.href = '/tall/2'; 0")
             }, "/tall/2", 0),
-            ("the user scrolls before the load event", { browser, web in
-                browser.barMorph.scrollViewWillBeginDragging(web.scrollView)
+            ("the user scrolls before the load event", false, { browser, web in
+                drag(browser)
                 _ = try await web.evaluateJavaScript("window.scrollTo(0, 100); 0")
                 self.server.releaseHeld()
             }, "/tall/held", 100),
+            ("a drag on the view before the page shows", true, { _, _ in self.server.releaseHeld() }, "/tall/held", 900),
         ]
         for row in rows {
             server.resetRequestLog()
@@ -2428,6 +2442,7 @@ final class BrowserTabsTests: XCTestCase {
             browser.onDidFinishPageLoad = { finished = true }
             // `webView` already built it, so `loadIfNeeded` would not load.
             browser.load(held, restoringScroll: browser.scrollPosition)
+            if row.dragsBlankView { drag(browser) }
             try await waitUntil(description: "\(row.name): the page shown, its image held") {
                 guard self.server.requestedPaths.contains("/hold"), web.url == held else { return false }
                 return (try? await web.evaluateJavaScript("document.body.scrollHeight")) as? Int ?? 0 > 3000

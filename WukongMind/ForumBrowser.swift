@@ -720,8 +720,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         createdWebView.isFindInteractionEnabled = true
         createdWebView.scrollView.keyboardDismissMode = .interactive
         barMorph.onUserScrollBegan = { [weak self] in
-            // Someone reading is not taken back to the saved place. A dead page has nothing to read.
-            if self?.pageIsDead == false { self?.pendingScrollRestore = nil }
+            // Someone reading is not taken back to the saved place. Until a page commits (or after it died)
+            // there is nothing to read.
+            if self?.restoredPage == nil { self?.pendingScrollRestore = nil }
             self?.userInteraction.send()
         }
         barMorph.onChange = { [weak self] state, transition in
@@ -1530,7 +1531,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         if let liveWebView = allocatedWebView {
             let liveURL = url ?? liveWebView.url
             resolvedURL = liveURL ?? restoredPage?.url
-            resolvedTitle = title ?? (liveURL == nil ? restoredPage?.title : liveWebView.title)
+            let savedTitle = restoredPage?.url == resolvedURL ? restoredPage?.title : nil
+            resolvedTitle = title ?? liveWebView.title?.nonEmpty ?? savedTitle
             nextBack = liveWebView.canGoBack
             nextForward = liveWebView.canGoForward
             nextLoading = liveWebView.isLoading
