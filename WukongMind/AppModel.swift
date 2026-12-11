@@ -2541,8 +2541,8 @@ final class AppModel: ObservableObject {
         let evicted = Array(agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit))
         let archived = Set(archive(evicted.compactMap(HistoryArchive.Entry.init)).map(\.item.ref))
         let dropped = evicted.filter { !$0.isFinished || archived.contains($0.id.uuidString) }
+        guard cloudSync.notePruned(kind: .run, ids: dropped.map(\.id.uuidString)) else { return }
         agentRuns.removeAll { run in dropped.contains { $0.id == run.id } }
-        cloudSync.notePruned(kind: .run, ids: dropped.map(\.id.uuidString))
     }
 
     /// Whether an answer needs saving: it cites a source (a Markdown link; a
@@ -3049,27 +3049,30 @@ final class AppModel: ObservableObject {
         if let record { ownClearRecords.insert(record.lastPathComponent) }
         let end = holdBackgroundTime(backgroundGrace, name: "clear history")
         defer { end() }
-        var gone: [SyncKind: [String]] = [:]
+        var sessionIDs: [String] = []
         var doomedRuns = Set<UUID>(), doomedRecords = Set<UUID>()
         for key in plan.itemKeys {
             let id = String(key.dropFirst(2))
             switch key.prefix(2) {
-            case "s:":
-                aiService.summarySections.drop(job: id)
-                if sessions.removeValue(forKey: id) != nil { gone[.session, default: []].append(id) }
+            case "s:": sessionIDs.append(id)
             case "a:": UUID(uuidString: id).map { _ = doomedRuns.insert($0) }
             case "f:": UUID(uuidString: id).map { _ = doomedRecords.insert($0) }
             default: break
             }
         }
         let runs = agentRuns.filter { doomedRuns.contains($0.id) && $0.isFinished }
-        gone[.run] = runs.map(\.id.uuidString)
+        // A retention pass that cannot record the eviction leaves everything for the next one.
+        if pruning, !(cloudSync.notePruned(kind: .session, ids: sessionIDs.filter { sessions[$0] != nil })
+            && cloudSync.notePruned(kind: .run, ids: runs.map(\.id.uuidString))) { return }
+        for id in sessionIDs {
+            aiService.summarySections.drop(job: id)
+            sessions.removeValue(forKey: id)
+        }
         agentRuns.removeAll { run in runs.contains { $0.id == run.id } }
         for record in activities where doomedRecords.contains(record.id) && record.type == .summary {
             aiService.summarySections.drop(job: record.topicKey)
         }
         activities.removeAll { doomedRecords.contains($0.id) && $0.status.isTerminal }
-        if pruning { for (kind, ids) in gone { cloudSync.notePruned(kind: kind, ids: ids) } }
         save()
         // Only the item rows need the index queue's order; the visits go beside it, so opening History during a long
         // pass does not wait for them.
@@ -4442,15 +4445,15 @@ final class AppModel: ObservableObject {
         guard !plan.remove.isEmpty || !toArchive.isEmpty || !plan.dropPages.isEmpty else { return }
         // Past the cap, a summary is written to the archive first; one whose file cannot be written stays until the next prune.
         let archived = archive(toArchive.compactMap { sessions[$0] }.compactMap(HistoryArchive.Entry.init)).map(\.item.ref)
-        let gone = plan.remove + archived
+        // Pruned, not deleted: other devices keep their copies.
+        var gone = plan.remove + archived
+        if !cloudSync.notePruned(kind: .session, ids: gone) { gone = [] }
         var kept = sessions
         for key in gone { kept.removeValue(forKey: key) }
         for key in plan.dropPages {
             kept[key]?.dropFetchedText()
         }
         sessions = kept
-        // Pruned, not deleted: other devices keep their copies.
-        cloudSync.notePruned(kind: .session, ids: gone)
     }
 
     /// Saves the snapshot (and any changed API keys). Data changes save at
@@ -4526,6 +4529,12 @@ final class AppModel: ObservableObject {
         }
         save()
     }
+
+    /// Why the saved state did not load at launch (nil: it did).
+    var stateLoadFailure: PersistentStore.LoadFailure? { store.loadFailure }
+
+    /// Waits for state.json; false when the last write of it failed.
+    func stateIsSaved() async -> Bool { await store.flushed() }
 
     /// Every synced record the app holds, as "kind/id" (to notice deletes).
     func syncRecordKeys() -> Set<String> {

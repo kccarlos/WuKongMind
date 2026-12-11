@@ -115,6 +115,8 @@ final class PersistentStore {
     /// The newest snapshot not written yet (an older one waiting is
     /// replaced: only the latest state matters), with who hears of a failure.
     private var pendingWrite: (snapshot: AppSnapshot, onError: (Error) -> Void)?
+    /// On `writeQueue`.
+    private var lastWriteFailed = false
     /// The app's own store (Application Support), not a test/preview location.
     let usesDefaultLocation: Bool
     /// The folder holding the snapshot; iCloud sync keeps its files here too
@@ -230,9 +232,11 @@ final class PersistentStore {
         writeQueue.sync { drainPendingWrite() }
     }
 
-    /// Returns once every scheduled snapshot is on disk, without blocking the caller's thread.
-    func flushed() async {
-        await withCheckedContinuation { done in writeQueue.async { done.resume() } }
+    /// Returns once every scheduled snapshot is written, without blocking the caller's thread.
+    /// False when the last write failed: the file is older than what was saved.
+    @discardableResult
+    func flushed() async -> Bool {
+        await withCheckedContinuation { done in writeQueue.async { done.resume(returning: !self.lastWriteFailed) } }
     }
 
     /// On `writeQueue`.
@@ -252,6 +256,7 @@ final class PersistentStore {
 
     /// On `writeQueue`.
     private func write(_ snapshot: AppSnapshot) throws {
+        lastWriteFailed = true
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(
             at: directory,
@@ -259,6 +264,7 @@ final class PersistentStore {
         )
         let data = try encoder.encode(snapshot)
         try data.write(to: fileURL, options: .atomic)
+        lastWriteFailed = false
     }
 }
 
@@ -755,6 +761,9 @@ final class TabStateStore: @unchecked Sendable {
         let keptConvNames = Set(keepingConversationIDs.map { "\($0.uuidString).json" })
         let keptSnapNames = Set(keepingTabIDs.map { "\(Self.safeFilename($0)).jpg" })
         writeQueue.async {
+            // A kept copy of an unreadable state.json may still refer to these files.
+            let beside = (try? FileManager.default.contentsOfDirectory(atPath: convDir.deletingLastPathComponent().path)) ?? []
+            if beside.contains(where: { $0.hasPrefix("state.unreadable-") }) { return }
             if let files = try? FileManager.default.contentsOfDirectory(at: convDir, includingPropertiesForKeys: nil) {
                 for file in files where !keptConvNames.contains(file.lastPathComponent) {
                     try? FileManager.default.removeItem(at: file)
