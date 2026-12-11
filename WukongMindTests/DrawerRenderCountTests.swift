@@ -610,6 +610,27 @@ final class DrawerRenderCountTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(counts["LoadingLine.body"] ?? 0, 50, "The loading line did not follow the load")
         XCTAssertEqual(counts["PhoneMorphingBar.body"] ?? 0, 0, "Progress redrew the whole bar")
         XCTAssertEqual(browserPublishes, 0, "Progress published ForumBrowserModel, redrawing every view that observes it")
+
+        // Each page's line starts at nothing and never falls. A new line (`page`) draws nothing of the last one.
+        let line = app.browser.loadProgressModel
+        line.setLoading(false)
+        XCTAssertEqual(line.progress, 1, "The finished line keeps its width while it fades")
+        // WebKit's usual order: the first report comes before `isLoading`.
+        var page = line.page
+        app.browser.showProgress(0.1)
+        line.setLoading(true)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0.1, 1])
+        // Another link while loading: a lower report is the next page.
+        app.browser.showProgress(0.56)
+        page = line.page
+        app.browser.showProgress(0.1)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0.1, 1])
+        // Reload turns `isLoading` on before WebKit's first report: the stopped line must not show.
+        app.browser.showProgress(0.56)
+        line.setLoading(false)
+        page = line.page
+        line.setLoading(true)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0, 1])
     }
 
     // MARK: Lazy transcript (task 6)

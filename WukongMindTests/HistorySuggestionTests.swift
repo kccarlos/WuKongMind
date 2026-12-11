@@ -1,4 +1,6 @@
 import Foundation
+import SwiftUI
+import WebKit
 import XCTest
 #if canImport(WukongMind)
 @testable import WukongMind
@@ -210,8 +212,95 @@ final class HistorySuggestionTests: XCTestCase {
         XCTAssertEqual(state.historyRows, [], "an answer for another draft never stays")
         state.draft = "a"
         await state.settleHistory()
+        state.draft = "a."
+        XCTAssertEqual(state.historyRows.map(\.url), ["https://a.com/"], "a row that still matches stays until the answer")
+        await state.settleHistory()
+        XCTAssertEqual(state.historyRows, [], "the answer for the new draft wins")
+        state.draft = "a"
+        await state.settleHistory()
         state.end()
         XCTAssertEqual(state.historyRows, [])
+    }
+
+    /// A kept row is one the store would still return: both follow one rule.
+    func testARowStaysExactlyForThePrefixesTheStoreWouldFindItBy() async {
+        let store = HistoryStore(url: fileURL)
+        await store.recordBatch([
+            visit("https://www.swift.org/blog/Post", "Swift blog", at: 1_000),
+            visit("http://localhost:8080/app", "App", at: 1_001),
+            visit("https://a_b.com/", "", at: 1_002),
+        ])
+        let all = await store.suggestions(prefix: "s", limit: 9) + store.suggestions(prefix: "l", limit: 9)
+            + store.suggestions(prefix: "a", limit: 9)
+        XCTAssertEqual(all.count, 3)
+        for prefix in ["s", "SWI", " swift.org ", "www.swift.org", "https://sw", "swift.org/blog/P", "swift.org/blog/p",
+                       "Swift.org/blog", "blog", "localhost:80", "localhost/", "a_", "a%", "https://", "   "] {
+            let found = await store.suggestions(prefix: prefix, limit: 9)
+            XCTAssertEqual(Set(all.filter { $0.matches(prefix: prefix) }.map(\.url)), Set(found.map(\.url)), prefix.debugDescription)
+        }
+    }
+
+    // MARK: The overlay (hosted)
+
+    /// Hosts the app on an open page with the address bar editing and Home mounted over it.
+    @MainActor
+    private func editingOverAPage() async throws -> (app: AppModel, window: UIWindow, home: () -> Int) {
+        let app = DrawerPerformanceTests.makeApp(.init(name: "address-overlay", runs: 0))
+        app.browser.simulatePageUpdateForTesting(url: try XCTUnwrap(URL(string: "https://example.com/page")), title: "Page")
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: .zero)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: ContentView(app: app))
+        window.makeKeyAndVisible()
+        // The page-sized scroll views outside the web view: Home's list or the suggestions.
+        func count(_ view: UIView) -> Int {
+            if view is WKWebView { return 0 }
+            let own = view is UIScrollView && view.bounds.height > 400 ? 1 : 0
+            return view.subviews.reduce(own) { $0 + count($1) }
+        }
+        let home = { count(window) }
+        try await wait { home() == 0 }
+        app.browser.setEditingAddress(true)
+        try await wait { home() == 1 }
+        return (app, window, home)
+    }
+
+    @MainActor
+    private func wait(file: StaticString = #filePath, line: UInt = #line, for condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(condition(), file: file, line: line)
+    }
+
+    @MainActor
+    func testLeavingTheAddressBarFadesHomeOut() async throws {
+        let (app, window, home) = try await editingOverAPage()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        app.browser.setEditingAddress(false)
+        // One turn of the run loop renders the change; the fade ends many frames later.
+        RunLoop.current.run(until: Date())
+        XCTAssertEqual(home(), 1, "Home was cut, not faded")
+        try await wait { home() == 0 }
+    }
+
+    @MainActor
+    func testAPageLoadingBehindDoesNotRebuildTheSuggestions() async throws {
+        let (app, window, _) = try await editingOverAPage()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        PerfProbe.isEnabled = true
+        defer { PerfProbe.isEnabled = false }
+        PerfProbe.reset()
+        app.browser.addressEditState.draft = "swift"
+        try await wait { (PerfProbe.snapshot.counts["AddressSuggestionsList.body"] ?? 0) > 0 }
+        await app.browser.addressEditState.settleHistory()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        PerfProbe.reset()
+        for step in 1...5 {
+            app.browser.simulatePageUpdateForTesting(title: "Loading \(step)")
+            CATransaction.flush()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        XCTAssertEqual(PerfProbe.snapshot.counts["AddressSuggestionsList.body"] ?? 0, 0)
     }
 
     @MainActor
