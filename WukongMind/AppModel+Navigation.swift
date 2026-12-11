@@ -657,7 +657,7 @@ extension AppModel {
         _ url: URL, kind: VoiceOpenResult.Kind, siteName: String? = nil, query: String? = nil, previousHost: String? = nil, timeout: TimeInterval
     ) async -> VoiceOpenResult {
         let previousURL = browser.webView.url
-        let previousTitle = browser.webView.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previousTitle = BrowseText.pageTitle(browser.webView.title)
         let fallbackHost = url.host?.lowercased() ?? ForumSite.host(of: url.absoluteString)
         guard let outcome = try? await browser.agentLoad(url, wait: true, timeout: timeout) else {
             return .failed("The load was cancelled.")

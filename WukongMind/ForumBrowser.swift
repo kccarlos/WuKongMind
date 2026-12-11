@@ -1364,7 +1364,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             PerfProbe.hit("publish.browser.caller.routeMessageRouteOnly")
             // Another route of the same document: its facts still hold.
             lastFacts?.url = url
-            lastFacts?.title = title
+            lastFacts?.title = BrowseText.pageTitle(title)
         } else {
             PerfProbe.hit("publish.browser.caller.routeMessageNoFacts")
         }
@@ -1554,15 +1554,15 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         if canGoForward != nextForward { canGoForward = nextForward }
         if isLoading != nextLoading { isLoading = nextLoading }
         if currentURL != resolvedURL { currentURL = resolvedURL }
-        let nextTitle = resolvedTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
-            .nonEmpty ?? Self.defaultPageTitle
+        let cappedTitle = resolvedTitle.map(BrowseText.pageTitle)
+        let nextTitle = cappedTitle?.nonEmpty ?? Self.defaultPageTitle
         let titleChanged = pageTitle != nextTitle
         if titleChanged { pageTitle = nextTitle }
         barMorph.setLoading(isLoading)
 
         let made = PageContext.make(
             url: resolvedURL,
-            title: resolvedTitle,
+            title: cappedTitle,
             facts: lastFacts,
             knownForum: resolvedURL.flatMap { knownForumLookup?($0) },
             registry: sites
@@ -1885,7 +1885,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
         if showsCrashNotice { showsCrashNotice = false }
         updateNavigationState()
         if let onVisit, let url = webView.url, Self.isBrowsableURL(url) {
-            onVisit(historyTracker.finished(key: historyKey(of: url), title: webView.title ?? "", at: Date()))
+            onVisit(historyTracker.finished(key: historyKey(of: url), title: BrowseText.pageTitle(webView.title), at: Date()))
         }
         finishAgentNavigation(.finished)
         Task { @MainActor in
@@ -2325,7 +2325,7 @@ extension ForumBrowserModel: AgentPageNavigating {
         guard isBlank || Self.isBrowsableURL(url) else {
             return AgentNavigationOutcome(
                 url: webView.url?.absoluteString ?? "",
-                title: webView.title ?? "",
+                title: BrowseText.pageTitle(webView.title),
                 status: nil,
                 loadMs: 0,
                 failure: "Only http, https and about:blank addresses can be opened."
@@ -2336,7 +2336,7 @@ extension ForumBrowserModel: AgentPageNavigating {
             onUserScriptNavigation?(url)
             return AgentNavigationOutcome(
                 url: url.absoluteString,
-                title: webView.title ?? "",
+                title: BrowseText.pageTitle(webView.title),
                 status: nil,
                 loadMs: 0,
                 interceptedMessage: ScriptImporter.navigateInterceptMessage
@@ -2415,7 +2415,7 @@ extension ForumBrowserModel: AgentPageNavigating {
         // build a blank web view for the unloaded tab.
         var outcome = AgentNavigationOutcome(
             url: allocatedWebView?.url?.absoluteString ?? currentURL?.absoluteString ?? "",
-            title: allocatedWebView?.title ?? "",
+            title: BrowseText.pageTitle(allocatedWebView?.title),
             status: mainDocumentStatus,
             loadMs: loadMs
         )

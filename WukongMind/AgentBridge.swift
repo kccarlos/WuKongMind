@@ -604,7 +604,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         guard outcome.title.isEmpty, outcome.failure == nil, let webView else { return outcome }
         var settled = outcome
         if let title = await evaluate("document.title", in: webView, world: Self.isolatedWorld) as? String {
-            settled.title = title
+            settled.title = BrowseText.pageTitle(title)
         }
         return settled
     }
@@ -621,7 +621,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     func currentPageMetadata() async -> AgentPageMetadata {
         guard let webView else { return .empty }
         let urlString = webView.url?.absoluteString ?? ""
-        let title = webView.title ?? ""
+        let title = BrowseText.pageTitle(webView.title)
         if !urlString.isEmpty || !title.isEmpty {
             return AgentPageMetadata(url: urlString, title: title)
         }
@@ -634,7 +634,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         ) as? [String: Any] {
             return AgentPageMetadata(
                 url: (raw["url"] as? String) ?? "",
-                title: (raw["title"] as? String) ?? ""
+                title: BrowseText.pageTitle(raw["title"] as? String)
             )
         }
         return .empty
