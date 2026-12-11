@@ -266,7 +266,7 @@ extension AppModel {
     /// strokes it once.
     func jumpToCitation(_ number: Int) {
         if router.drawerPhase == .shown, router.drawerDetent == .large {
-            withAnimation(DCMotion.respecting(UIAccessibility.isReduceMotionEnabled, DCMotion.smooth)) {
+            withAnimation(DCMotion.respecting(UIAccessibility.isReduceMotionEnabled, DCMotion.standard)) {
                 router.drawerDetent = .medium
             }
         }

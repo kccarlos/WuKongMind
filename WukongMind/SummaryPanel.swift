@@ -534,7 +534,7 @@ struct AssistantPanel: View {
 
     private func openInBrowser(_ url: URL) {
         if app.router.drawerPhase == .shown, app.router.drawerDetent == .large {
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) { app.router.drawerDetent = .medium }
+            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) { app.router.drawerDetent = .medium }
         }
         app.openLink(url)
         onOpenURL?(url)
@@ -566,7 +566,7 @@ private struct FeedbackToastBody: View, Equatable {
                     .onTapGesture { app.feedbackToast = nil }
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: toast?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: toast?.id)
     }
 }
 
@@ -1195,7 +1195,7 @@ private struct TopicPanelBody: View, Equatable {
         if app.router.drawerPhase == .shown,
            app.router.drawerDetent == .large,
            !dynamicTypeSize.isAccessibilitySize {
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                 app.router.drawerDetent = .medium
             }
         }
@@ -3211,7 +3211,7 @@ private struct DrawerCardsChip: View {
     /// The page jumps to the card: a large drawer steps down so it shows.
     private func move(_ jump: @escaping @MainActor () async -> Void) {
         if router.drawerDetent == .large {
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) { router.drawerDetent = .medium }
+            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) { router.drawerDetent = .medium }
         }
         Task { await jump() }
     }

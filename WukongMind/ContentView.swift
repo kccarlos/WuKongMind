@@ -194,7 +194,7 @@ struct ContentView: View {
     /// shows (the split layout shows both).
     private func showBrowser() {
         if router.usesDrawer, router.drawerDetent == .large {
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) { router.drawerDetent = .medium }
+            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) { router.drawerDetent = .medium }
         }
     }
 
@@ -348,7 +348,7 @@ private struct ContentWorkspaceStage: View {
                 .zIndex(3)
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: app.tabClosedToast?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: app.tabClosedToast?.id)
         .background {
             TabKeyCommandResponder()
                 .frame(width: 0, height: 0)
@@ -503,8 +503,8 @@ struct BrowserContent: View {
             }
         }
         #endif
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: browser.showsCrashNotice)
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: browser.appOpenPrompt)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: browser.showsCrashNotice)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: browser.appOpenPrompt)
     }
 }
 

@@ -792,7 +792,7 @@ private struct AgentRunSectionView: View, Equatable {
                             {
                                 DCHaptics.tap()
                                 if app.router.drawerPhase == .shown, app.router.drawerDetent == .large {
-                                    withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+                                    withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                                         app.router.drawerDetent = .medium
                                     }
                                 }

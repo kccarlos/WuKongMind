@@ -37,8 +37,8 @@ struct ResultCardsOverlay: View {
                     .transition(DCMotion.slide(.bottom, reduceMotion: reduceMotion))
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: showsChip)
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: cursor.cards)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: showsChip)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: cursor.cards)
     }
 
     private var countLabel: String { cursor.countLabel }
@@ -318,7 +318,7 @@ private struct ResultCardReveal: ViewModifier {
             .onAppear {
                 guard !shown else { return }
                 let delay = ResultCardMotion.delay(order: order, reduceMotion: reduceMotion)
-                withAnimation((reduceMotion ? DCMotion.quick : DCMotion.spring).delay(delay)) { shown = true }
+                withAnimation((reduceMotion ? DCMotion.quick : DCMotion.standard).delay(delay)) { shown = true }
                 didShow()
             }
     }
