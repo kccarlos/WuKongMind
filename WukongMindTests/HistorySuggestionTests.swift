@@ -302,6 +302,21 @@ final class HistorySuggestionTests: XCTestCase {
     }
 
     @MainActor
+    func testLeavingFromTheSuggestionsNeverShowsHomesTiles() async throws {
+        let (app, window, _) = try await editingOverAPage()
+        defer { PerfProbe.isEnabled = false; window.isHidden = true; window.rootViewController = nil }
+        app.browser.addressEditState.draft = "swift"
+        try await wait { (PerfProbe.snapshot.counts["AddressSuggestionsList.body"] ?? 0) > 0 }
+        await app.browser.addressEditState.settleHistory()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        PerfProbe.reset()
+        app.browser.setEditingAddress(false)
+        // Past the fade: the outgoing overlay never built Home's list.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertEqual(PerfProbe.snapshot.counts["HomeList.body"] ?? 0, 0, "Home's tiles showed while the overlay left")
+    }
+
+    @MainActor
     func testAPageLoadingBehindDoesNotRebuildTheSuggestions() async throws {
         let (app, window, _) = try await editingOverAPage()
         defer { PerfProbe.isEnabled = false; window.isHidden = true; window.rootViewController = nil }

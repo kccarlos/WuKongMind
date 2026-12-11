@@ -58,6 +58,9 @@ private struct HomeOrSuggestions: View {
                 siteVisits: app.siteVisits,
                 actions: actions
             )
+        } else if editState.endedFromSuggestions {
+            // Leaving from the list: the overlay goes without showing Home's tiles for the length of its fade.
+            Color.clear
         } else {
             HomeList(
                 app: app,

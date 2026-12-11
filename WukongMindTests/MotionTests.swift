@@ -82,6 +82,18 @@ final class MotionTests: XCTestCase {
         XCTAssertTrue(stale.isEmpty, "delete the allowlist entries that match nothing: \(stale)")
     }
 
+    /// The line's three motion rules, which the render-count test cannot see: a new page is a new view (so the line
+    /// never animates backwards), growth is a move (`standard`), the fade is a fade (`quick`).
+    func testTheLoadingLineKeepsItsMotionRules() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("WukongMind/ContentView.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "struct LoadingLine: View"))
+        let line = String(source[start.lowerBound...].prefix(1_200))
+        XCTAssertTrue(line.contains(".id(model.page)"), "a new page must be a new view")
+        XCTAssertTrue(line.contains("DCMotion.standard, value: model.progress"), "growth is a move")
+        XCTAssertTrue(line.contains("DCMotion.respecting(reduceMotion, DCMotion.quick), value: isLoading"), "the fade is quick")
+    }
+
     func testTermsGateLogoAssemblyPlaysOnlyOnFirstAppearanceWithoutReduceMotion() {
         XCTAssertTrue(LogoAssemblyPolicy.shouldAnimateOnTermsGate(isFirstAppearance: true, reduceMotion: false))
         XCTAssertFalse(LogoAssemblyPolicy.shouldAnimateOnTermsGate(isFirstAppearance: false, reduceMotion: false))

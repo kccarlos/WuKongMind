@@ -631,6 +631,51 @@ final class DrawerRenderCountTests: XCTestCase {
         page = line.page
         line.setLoading(true)
         XCTAssertEqual([line.progress, Double(line.page - page)], [0, 1])
+
+        // The same through the browser's own `isLoading`, which is what the page's load drives.
+        app.browser.setLoadingForTesting(false)
+        page = line.page
+        app.browser.setLoadingForTesting(true)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0, 1], "isLoading does not reach the line")
+        app.browser.showProgress(0.3)
+        XCTAssertEqual(line.progress, 0.3)
+        app.browser.setLoadingForTesting(false)
+        XCTAssertEqual(line.progress, 0.3, "The finished line must keep its width while it fades")
+        // What is drawn: the gold line is the one layer 2.5 pt high that has a fill.
+        func drawn() -> (scale: Double, opacity: Float)? {
+            func find(_ l: CALayer) -> CALayer? {
+                if abs(l.bounds.height - 2.5) < 0.4, l.backgroundColor != nil { return l }
+                return (l.sublayers ?? []).lazy.compactMap(find).first
+            }
+            guard let found = find(window.layer) else { return nil }
+            let shown = found.presentation() ?? found
+            return (Double(shown.transform.m11), shown.opacity)
+        }
+        func settle(_ seconds: Double) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+        app.browser.setLoadingForTesting(true)
+        settle(0.1)
+        XCTAssertEqual(try XCTUnwrap(drawn()).scale, 0, accuracy: 0.02, "A new page's line must start at nothing")
+        var last = 0.0
+        for step in 1...12 {
+            app.browser.showProgress(Double(step) * 0.05)
+            settle(0.03)
+            let now = try XCTUnwrap(drawn()).scale
+            XCTAssertGreaterThanOrEqual(now, last - 0.001, "The line fell")
+            last = now
+        }
+        settle(0.5)
+        XCTAssertEqual(try XCTUnwrap(drawn()).scale, 0.6, accuracy: 0.01)
+        // The load ends: the line keeps its width while it fades, then it is gone.
+        app.browser.setLoadingForTesting(false)
+        settle(0.05)
+        if let fading = drawn() { XCTAssertEqual(fading.scale, 0.6, accuracy: 0.01, "The line shrank instead of fading") }
+        settle(0.6)
+        XCTAssertTrue(drawn().map { $0.opacity == 0 } ?? true, "The line did not fade out")
+        // The next page starts again at nothing; it does not fall from the last width.
+        app.browser.setLoadingForTesting(true)
+        app.browser.showProgress(0.1)
+        settle(0.02)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(drawn()).scale, 0.12, "The next page's line started from the last one's width")
     }
 
     // MARK: Lazy transcript (task 6)

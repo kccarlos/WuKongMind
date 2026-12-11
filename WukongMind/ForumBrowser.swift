@@ -1520,6 +1520,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
 
     #if DEBUG
+    func setLoadingForTesting(_ loading: Bool) { isLoading = loading }
+
     func simulatePageUpdateForTesting(url: URL? = nil, title: String? = nil) {
         hideForumsHome()
         updateNavigationState(url: url, title: title)

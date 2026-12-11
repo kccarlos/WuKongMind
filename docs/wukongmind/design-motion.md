@@ -104,7 +104,7 @@ What changes against today's rule ("the turning ring is the only continuous anim
 
    - At most six rows. Matching sites come from `HomeSites.matches`, as today. Everything is local: **nothing typed leaves the device before Return or a tap**, and there are no remote suggestions.
    - The Return key keeps one label ("Go"); the first row carries the meaning. A changing key label reloads the keyboard.
-5. **Choosing.** Return runs row 1; a tap runs that row. A site tile, a Recent row or any other Home row opens in this tab, as on Home today. The overlay closes with the same fade, whether by choosing a row or by Cancel.
+5. **Choosing.** Return runs row 1; a tap runs that row. A site tile, a Recent row or any other Home row opens in this tab, as on Home today. The overlay closes with the same fade when Home is what it shows (Cancel with nothing typed); from the suggestions list it goes at once, because fading would show Home's tiles for 0.18 s.
 6. **Ask the Agent** closes the overlay and sends the text through the composer's normal send path: the panel opens and the ring goes to working. Because it is the same path, the App Store rules apply with no new code: the AI consent page (task 2) appears first if consent is missing, and with no model the panel shows its "connect a model" card.
 7. **Scrolling Home with the keyboard up** lowers the keyboard and keeps Home. Editing no longer ends when the field loses focus: it ends on Cancel, on a choice, or on a push (History, Settings, Today). This deletes `AddressEditBar`'s "focus lost means close" rule and its 0.6 s workaround, which existed because the page could be tapped while editing; the page is now covered.
 

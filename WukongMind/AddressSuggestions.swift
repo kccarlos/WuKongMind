@@ -95,9 +95,14 @@ final class AddressEditState: ObservableObject {
         draft.contains { !$0.isWhitespace } && draft != initialText
     }
 
+    /// True from leaving the address bar with suggestions showing until the next `begin`. Not published: the draft's own
+    /// change, one line later in `end`, redraws the outgoing view.
+    private(set) var endedFromSuggestions = false
+
     private var warmUp: Task<Void, Never>?
 
     func begin(initialText: String) {
+        endedFromSuggestions = false
         self.initialText = initialText
         let historySource = history?()
         let bookmarkSource = bookmarks?()
@@ -114,6 +119,8 @@ final class AddressEditState: ObservableObject {
     }
 
     func end() {
+        // The Home overlay fades out after this; it must not show Home's tiles in place of the list it is leaving.
+        endedFromSuggestions = showsSuggestions
         initialText = ""
         selectedSuggestionIndex = nil
         historyLookup?.cancel()
