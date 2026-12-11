@@ -572,6 +572,25 @@ enum AgentHistoryPruner {
         ) != nil
     }
 
+    /// A provider or model that takes no images says so with a 4xx that names them.
+    static func isImageRefusal(_ error: Error) -> Bool {
+        guard case AssistantError.http(let status, let body) = error else { return false }
+        return (400..<500).contains(status) && body.range(
+            of: #"image|\bvision|multimodal"#, options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }
+
+    static func withoutImages(_ turns: [AgentModelTurn]) -> [AgentModelTurn] {
+        turns.map { turn in
+            guard case .toolResults(var results) = turn else { return turn }
+            for index in results.indices where !results[index].images.isEmpty {
+                results[index].images = []
+                results[index].content += "\n[screenshot omitted: this model takes no images]"
+            }
+            return .toolResults(results)
+        }
+    }
+
     static let maxFileReads = 5
     static let minFileReads = 2
     static let maxImageResults = 3
@@ -923,6 +942,8 @@ struct SavedAgentConversation: Codable, Equatable, Sendable {
     var lastModelPrompt: String?
     var lastRepairTarget: ScriptRepairTarget?
     var lastContextURL: String?
+    /// The newest message never reached `history` (no key, no model): Retry adds it.
+    var lastPromptUnsent: Bool?
 
     var toolCalls: [BrowserAgentToolCallRow] { runs.flatMap(\.toolCalls) }
     var runState: BrowserAgentRunState { runs.last?.state ?? .idle }
@@ -930,7 +951,7 @@ struct SavedAgentConversation: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case messages, runs, toolCalls, runState, tokenUsage, history
-        case lastUserPrompt, lastDisplayPrompt, lastModelPrompt, lastRepairTarget, lastContextURL
+        case lastUserPrompt, lastDisplayPrompt, lastModelPrompt, lastRepairTarget, lastContextURL, lastPromptUnsent
     }
 
     init(
@@ -938,13 +959,15 @@ struct SavedAgentConversation: Codable, Equatable, Sendable {
         toolCalls: [BrowserAgentToolCallRow] = [], runState _: BrowserAgentRunState = .idle,
         tokenUsage: AgentTokenUsage, history: [AgentModelTurn],
         lastUserPrompt: String? = nil, lastDisplayPrompt: String? = nil,
-        lastModelPrompt: String? = nil, lastRepairTarget: ScriptRepairTarget? = nil, lastContextURL: String? = nil
+        lastModelPrompt: String? = nil, lastRepairTarget: ScriptRepairTarget? = nil, lastContextURL: String? = nil,
+        lastPromptUnsent: Bool? = nil
     ) {
         self.messages = messages; self.runs = Self.mergingLegacyToolCalls(toolCalls, into: runs)
         self.tokenUsage = tokenUsage; self.history = history
         self.lastUserPrompt = lastUserPrompt; self.lastDisplayPrompt = lastDisplayPrompt
         self.lastModelPrompt = lastModelPrompt; self.lastRepairTarget = lastRepairTarget
         self.lastContextURL = lastContextURL
+        self.lastPromptUnsent = lastPromptUnsent
     }
 
     init(from decoder: Decoder) throws {
@@ -960,6 +983,7 @@ struct SavedAgentConversation: Codable, Equatable, Sendable {
         lastModelPrompt = try c.decodeIfPresent(String.self, forKey: .lastModelPrompt)
         lastRepairTarget = try c.decodeIfPresent(ScriptRepairTarget.self, forKey: .lastRepairTarget)
         lastContextURL = try c.decodeIfPresent(String.self, forKey: .lastContextURL)
+        lastPromptUnsent = try c.decodeIfPresent(Bool.self, forKey: .lastPromptUnsent)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -973,6 +997,7 @@ struct SavedAgentConversation: Codable, Equatable, Sendable {
         try c.encodeIfPresent(lastModelPrompt, forKey: .lastModelPrompt)
         try c.encodeIfPresent(lastRepairTarget, forKey: .lastRepairTarget)
         try c.encodeIfPresent(lastContextURL, forKey: .lastContextURL)
+        try c.encodeIfPresent(lastPromptUnsent, forKey: .lastPromptUnsent)
     }
 
     private static func mergingLegacyToolCalls(_ legacy: [BrowserAgentToolCallRow], into runs: [BrowserAgentRun]) -> [BrowserAgentRun] {
@@ -1094,6 +1119,7 @@ struct AgentLoop: Sendable {
         var modelTurnCount = 0
         var maxModelTurns = maxSteps + 2
         var budget = AgentHistoryPruner.Budget.standard
+        var sendsImages = provider.supportsImageInput
         // The text of replies cut at the token limit, while the model is asked for the rest.
         var cutText = ""
         var continuations = 0
@@ -1141,6 +1167,7 @@ struct AgentLoop: Sendable {
                 // model, so prune harder, for the rest of the run, and resend once.
                 func send() async throws -> AgentModelTurnResponse {
                     var messages = AgentHistoryPruner.prune(history, budget: budget)
+                    if !sendsImages { messages = AgentHistoryPruner.withoutImages(messages) }
                     if !cutText.isEmpty {
                         messages += [.assistant(text: cutText, toolCalls: []), .user(Self.continuePrompt)]
                     }
@@ -1156,11 +1183,21 @@ struct AgentLoop: Sendable {
                         )
                     }
                 }
+                func sendFitting() async throws -> AgentModelTurnResponse {
+                    do {
+                        return try await send()
+                    } catch where AgentHistoryPruner.isContextOverflow(error) && tries.requests < ModelTurnTries.requestLimit {
+                        budget = budget.halved
+                        return try await send()
+                    }
+                }
                 do {
-                    response = try await send()
-                } catch where AgentHistoryPruner.isContextOverflow(error) && tries.requests < ModelTurnTries.requestLimit {
-                    budget = budget.halved
-                    response = try await send()
+                    response = try await sendFitting()
+                } catch where sendsImages && AgentHistoryPruner.isImageRefusal(error)
+                    && AgentHistoryPruner.withoutImages(history) != history
+                    && tries.requests < ModelTurnTries.requestLimit {
+                    sendsImages = false
+                    response = try await sendFitting()
                 }
             } catch {
                 if Self.isCancellation(error) || Task.isCancelled {
@@ -1629,6 +1666,8 @@ final class BrowserAgentSession {
     private(set) var lastUserPrompt: String?
     private var lastDisplayPrompt: String?
     private var lastModelPrompt: String?
+    /// See `SavedAgentConversation.lastPromptUnsent`.
+    private var lastPromptUnsent = false
     private var lastRepairTarget: ScriptRepairTarget?
     private var activeRepairState: ScriptRepairRunState?
     /// Counts a failed repair for each learned slot the run left `broken`; set per run, called once at its end.
@@ -1874,7 +1913,8 @@ final class BrowserAgentSession {
             lastDisplayPrompt: lastDisplayPrompt,
             lastModelPrompt: lastModelPrompt,
             lastRepairTarget: lastRepairTarget,
-            lastContextURL: lastContextURL
+            lastContextURL: lastContextURL,
+            lastPromptUnsent: lastPromptUnsent
         )
     }
 
@@ -1905,6 +1945,7 @@ final class BrowserAgentSession {
         lastModelPrompt = saved.lastModelPrompt
         lastRepairTarget = saved.lastRepairTarget
         lastContextURL = saved.lastContextURL
+        lastPromptUnsent = saved.lastPromptUnsent ?? false
         currentStep = normalizedRuns.last?.stepCount ?? 0
         activeRepairState = nil
         pageBaseline = nil
@@ -1940,6 +1981,7 @@ final class BrowserAgentSession {
     func retryLastTurn() {
         guard !isRunning, case .failed = runState, let lastUserPrompt else { return }
         let needsUserTurnInHistory: Bool = {
+            if lastPromptUnsent { return true }
             if case .user = history.last { return false }
             if case .toolResults = history.last { return false }
             return true
@@ -1998,6 +2040,7 @@ final class BrowserAgentSession {
         activeRepairState = nil
         pageBaseline = nil
         lastContextURL = nil
+        lastPromptUnsent = false
         wireSizes = [:]
         pageBaselineImage = nil
         runLimitNotice = nil
@@ -2034,6 +2077,7 @@ final class BrowserAgentSession {
             lastUserPrompt = userPrompt
         }
         if appendUserMessage {
+            lastPromptUnsent = true
             lastDisplayPrompt = visiblePrompt
             lastModelPrompt = modelPrompt
             lastRepairTarget = repairTarget
@@ -2170,6 +2214,7 @@ final class BrowserAgentSession {
                     parts.append("The user's message:\n\(userPrompt)")
                 }
                 self.history.append(.user(parts.joined(separator: "\n\n")))
+                self.lastPromptUnsent = false
             }
             let startingHistory = self.history
 
@@ -2467,20 +2512,27 @@ final class BrowserAgentSession {
         }
     }
 
-    /// Ensures that if `stop()` interrupted a turn right after an `.assistant`
-    /// `toolCalls` entry was recorded, matching synthetic `tool_result` entries
-    /// exist before the next user message is sent.
+    /// Ensures that if a stop or a kill interrupted a turn right after an `.assistant`
+    /// `toolCalls` entry was recorded, matching `tool_result` entries exist before the
+    /// next user message is sent. A call that finished keeps its row's own result.
     private func healDanglingToolCallsInHistory() {
         guard case .assistant(_, let calls) = history.last, !calls.isEmpty else { return }
-        let synthetic = calls.map { call in
-            AgentModelToolResult(
+        // This turn's rows are the run's newest; a call that never started has none.
+        let rows = runs.last?.toolCalls.suffix(calls.count) ?? []
+        let results = calls.map { call in
+            let row = rows.last { $0.callID == call.id }
+            return AgentModelToolResult(
                 toolCallID: call.id,
                 toolName: call.name,
-                content: UntrustedWebContent.wrap("Stopped by user.", toolName: call.name),
-                isError: true
+                content: UntrustedWebContent.modelContent(
+                    row?.resultText ?? "Stopped by user.", toolName: call.name, notes: row?.notes ?? []
+                ),
+                isError: row?.isError ?? true,
+                images: row?.images ?? [],
+                savedPath: row?.savedPath
             )
         }
-        history.append(.toolResults(synthetic))
+        history.append(.toolResults(results))
     }
 
     #if DEBUG
