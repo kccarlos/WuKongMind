@@ -326,8 +326,6 @@ final class AppModel: ObservableObject {
     private var bookmarkStoreInstance: BookmarkStore?
     /// The last queued write to the AI item index; each one waits for the one before it, so they land in save order.
     private var historyIndexTail: Task<Void, Never>?
-    /// The first page being read for the History that is opening; the list's model takes it.
-    private(set) var historyPreload: HistoryPreload?
     private var lastHistoryRetentionPass: Date?
     /// Bumped after a Clear or retention pass, so an open History reads its list again.
     @Published private(set) var historyClears = 0
@@ -3000,34 +2998,22 @@ final class AppModel: ObservableObject {
     /// The model of one History page. The first one after launch catches the index up with the live records
     /// (a launch whose `save()` has not run yet has no diff), so the list never opens on a stale index.
     func makeHistoryListModel() -> HistoryListModel {
-        let first = historyPreload?.ready
-        historyPreload = nil
-        return HistoryListModel(store: historyStore(), prepare: { [weak self] in
+        HistoryListModel(store: historyStore(), prepare: { [weak self] in
             guard let self else { return }
             runHistoryRetentionIfDue()
             await catchUpHistoryIndex()
-        }, first: first)
-    }
-
-    /// Starts History's first read, from the tap that opens it (`openPanelRoute`).
-    func preloadHistory() {
-        queueHistoryCatchUp()
-        historyPreload = HistoryPreload(store: historyStore(), after: historyIndexTail, limit: HistoryListModel.pageSize)
+        })
     }
 
     /// The first call after launch writes the diff of the live records (a launch whose `save()` has not run yet has
     /// none), then waits for the queue.
     private func catchUpHistoryIndex() async {
-        queueHistoryCatchUp()
-        await flushHistoryIndex()
-    }
-
-    private func queueHistoryCatchUp() {
         if historyIndexTail == nil, !store.refusesSaves {
             enqueueHistoryIndex { [sessions = Array(sessions.values), runs = agentRuns, records = activities] in
                 await $0.apply(HistoryIndex.items(sessions: sessions, runs: runs, activities: records))
             }
         }
+        await flushHistoryIndex()
     }
 
     /// A history site by its host: the forum's name, else the host.

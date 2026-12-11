@@ -138,7 +138,6 @@ extension AppModel {
     /// navigation stack would sit inside the page's and lose its bar).
     func openPanelRoute(_ route: ExpandedPanelRoute) {
         browser.setEditingAddress(false)
-        if route == .history { preloadHistory() }
         if route == .history, !router.usesDrawer, !browser.showsForumsHome {
             panelRoute = .history
             showAIView()
