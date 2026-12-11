@@ -910,6 +910,16 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
         self.duration = duration; self.finalTurn = finalTurn; self.origin = origin; self.repairTarget = repairTarget
     }
 
+    /// Which runs the one after them picked up, by id. The panel reads it from the whole list: its lazy half
+    /// holds a run still running's earlier runs only, so a run's own neighbour is not always there.
+    static func resumed(in runs: [BrowserAgentRun]) -> [UUID: RunResumption] {
+        var result: [UUID: RunResumption] = [:]
+        for (run, next) in zip(runs, runs.dropFirst()) {
+            if let resumption = next.resumption { result[run.id] = resumption }
+        }
+        return result
+    }
+
     var stepCount: Int { toolCalls.count }
     var errorCount: Int { toolCalls.filter(\.isError).count }
     var toolNames: [String] { toolCalls.map(\.toolName) }

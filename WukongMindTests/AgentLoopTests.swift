@@ -312,7 +312,13 @@ final class AgentLoopTests: XCTestCase {
             XCTAssertEqual(session.runs.map(\.resumption), [nil, .retried])
             XCTAssertEqual(session.runs.map(\.prompt), ["Hello", "Hello"])
             let saved = try? JSONDecoder().decode(SavedAgentConversation.self, from: JSONEncoder().encode(session.exportConversation()))
-            XCTAssertEqual(saved?.runs.map(\.resumption), [nil, .retried])
+            XCTAssertEqual(saved?.runs.map(\.resumption), [nil, .retried], "a run saved without the mark loads as nil")
+            // The panel reads it from the whole list, so the old card is one line while the new run still runs too.
+            XCTAssertEqual(BrowserAgentRun.resumed(in: session.runs), [session.runs[0].id: .retried])
+            let retry = session.runs[1]
+            let running = BrowserAgentRun(id: retry.id, prompt: retry.prompt, toolCalls: [], assistantText: "",
+                state: .running(step: 0, maxSteps: 3), tokenUsage: .zero, startedAt: retry.startedAt, resumption: .retried)
+            XCTAssertEqual(BrowserAgentRun.resumed(in: [session.runs[0], running]), [session.runs[0].id: .retried])
         }
     }
 
@@ -698,16 +704,7 @@ final class AgentLoopTests: XCTestCase {
         // No bubble of the internal sentence: the run shows the question and says it continued.
         XCTAssertEqual(session.runs.map(\.resumption), [nil, .continued])
         XCTAssertEqual(session.runs.map(\.prompt), ["Inspect 3 times", "Inspect 3 times"])
-    }
-
-    func testRunSavedBeforeResumptionsStillLoads() throws {
-        let run = BrowserAgentRun(
-            id: UUID(), prompt: "Hi", toolCalls: [], assistantText: "", state: .idle, tokenUsage: .zero, startedAt: Date(timeIntervalSince1970: 0))
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(run)) as? [String: Any])
-        json["resumption"] = nil
-        let loaded = try JSONDecoder().decode(BrowserAgentRun.self, from: JSONSerialization.data(withJSONObject: json))
-        XCTAssertNil(loaded.resumption)
-        XCTAssertEqual(loaded.prompt, "Hi")
+        XCTAssertEqual(BrowserAgentRun.resumed(in: session.runs), [session.runs[0].id: .continued])
     }
 
     @MainActor
