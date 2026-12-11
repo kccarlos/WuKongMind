@@ -118,7 +118,11 @@ final class SuggestionRowUITests: DCUITestCase {
             app.buttons["Delete"].tap()
             XCTAssertTrue(waitForGone(entry("Make it dark"), timeout: 10), "Delete kept the built-in.")
 
-            add("Translate to Chinese")
+            // Return adds too, and puts the keyboard away so the whole list can be dragged.
+            field.tap()
+            field.typeText("Translate to Chinese\n")
+            XCTAssertTrue(entry("Translate to Chinese").waitForExistence(timeout: 10), "Return did not add it.")
+            XCTAssertTrue(waitForGone(app.keyboards.firstMatch, timeout: 10))
             captureIfRequested("suggestions-added-\(style.lowercased())")
 
             entry("Remove distractions").tap()
@@ -133,9 +137,11 @@ final class SuggestionRowUITests: DCUITestCase {
             edit.tap()
             let handle = app.buttons["Reorder Translate to Chinese"]
             XCTAssertTrue(waitOrDump(handle, timeout: 10, in: app), "Edit shows no handles.")
-            handle.press(forDuration: 0.6, thenDragTo: entry("Summarize this page"))
+            // In Edit mode the rows are not buttons: their handles are what moves.
+            let top = app.buttons["Reorder Summarize this page"]
+            handle.press(forDuration: 0.6, thenDragTo: top)
             XCTAssertTrue(
-                wait(timeout: 10) { entry("Translate to Chinese").frame.minY < entry("Summarize this page").frame.minY },
+                wait(timeout: 10) { handle.frame.minY < top.frame.minY },
                 "The drag did not move the row."
             )
             captureIfRequested("suggestions-reorder-\(style.lowercased())")
