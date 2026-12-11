@@ -729,7 +729,8 @@ actor CloudSyncEngine {
             if let mine, !mine.isTombstone, merged.fields == mine.fields {
                 // Unchanged here.
             } else if merged.isTombstone {
-                if item != nil {
+                // An evicted record is no item here, but its archive file is: a delete from elsewhere takes it too.
+                if item != nil || (mine == nil && entry?.deletedAt == nil) {
                     if kind == .session, local.busyTopicKeys.contains(id) { continue }
                     appendDelete(kind: kind, id: id, to: &plan, local: local)
                 }

@@ -177,7 +177,7 @@ final class AppModel: ObservableObject {
     let progress = ProgressStore()
     /// Unsent composer text. Not published here: it changes on every
     /// keystroke, so only the Ask box and the composers observe it.
-    let drafts = ComposerDrafts()
+    let drafts: ComposerDrafts
     /// Cached availability of the Apple Intelligence provider (through
     /// `aiService`, so tests can fake it). Computed once at launch and refreshed
     /// on activation, locale changes, and settings changes — never from a view body.
@@ -818,6 +818,10 @@ final class AppModel: ObservableObject {
         siteToolStateStore: SiteToolStateStore? = nil
     ) {
         self.store = store
+        drafts = ComposerDrafts(
+            file: Self.loadsOnlySamplePage && store.usesDefaultLocation ? nil : store.directoryURL.appendingPathComponent("unsent-text.txt"),
+            writeQueue: store.writeQueue
+        )
         let workspaceRoot = workspaceDirectory ?? AgentWorkspace.defaultRoot
         agentWorkspace = AgentWorkspace(root: workspaceRoot)
         let auditLog = AuditLog(directory: store.directoryURL.appendingPathComponent("AuditLog", isDirectory: true))
@@ -2655,6 +2659,14 @@ final class AppModel: ObservableObject {
 
     func deleteArchived(key: String) {
         if key.hasPrefix("s:") { aiService.summarySections.drop(job: String(key.dropFirst(2))) }
+        cloudSync.noteDeleted(itemKeys: [key])
+        historyArchive.delete(key: key)
+        enqueueHistoryIndex { await $0.delete(itemKey: key) }
+    }
+
+    /// A delete that arrived from iCloud takes the archived copy too.
+    func dropArchived(key: String) {
+        guard FileManager.default.fileExists(atPath: historyArchive.fileURL(key: key).path) else { return }
         historyArchive.delete(key: key)
         enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
@@ -3064,6 +3076,7 @@ final class AppModel: ObservableObject {
         // A retention pass that cannot record the eviction leaves everything for the next one.
         if pruning, !(cloudSync.notePruned(kind: .session, ids: sessionIDs.filter { sessions[$0] != nil })
             && cloudSync.notePruned(kind: .run, ids: runs.map(\.id.uuidString))) { return }
+        if !pruning { cloudSync.noteDeleted(itemKeys: plan.itemKeys) }
         for id in sessionIDs {
             aiService.summarySections.drop(job: id)
             sessions.removeValue(forKey: id)
@@ -3187,6 +3200,7 @@ final class AppModel: ObservableObject {
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
+        if phase != .active { drafts.save() }
         switch phase {
         case .active:
             refreshAppleIntelligenceStatus()

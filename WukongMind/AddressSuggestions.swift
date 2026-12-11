@@ -22,10 +22,12 @@ final class AddressEditState: ObservableObject {
         historyLookup = nil
         heldBookmarks = nil
         if !historyRows.isEmpty { historyRows = [] }
+        // A long paste is no address: nothing is looked up for it.
+        let looksUp = showsSuggestions && !AddressInput.isLong(draft)
         // A saved page that still matches stays, so its row is not torn down and built again on every key.
-        let kept = showsSuggestions ? bookmarkRows.filter { $0.matches(prefix: draft) } : []
+        let kept = looksUp ? bookmarkRows.filter { $0.matches(prefix: draft) } : []
         if kept != bookmarkRows { bookmarkRows = kept }
-        guard showsSuggestions else { return }
+        guard looksUp else { return }
         let historySource = history?()
         let bookmarkSource = bookmarks?()
         guard historySource != nil || bookmarkSource != nil else { return }
@@ -88,8 +90,8 @@ final class AddressEditState: ObservableObject {
     var initialText: String = ""
 
     var showsSuggestions: Bool {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !trimmed.isEmpty && draft != initialText
+        // Stops at the first character that shows.
+        draft.contains { !$0.isWhitespace } && draft != initialText
     }
 
     private var warmUp: Task<Void, Never>?
@@ -147,7 +149,7 @@ enum AddressSuggestionRow: Identifiable, Equatable {
     var id: String {
         switch self {
         case .action(.open(let url)): "action-open-\(url.absoluteString)"
-        case .action(.askAgent(let prompt)): "action-ask-\(prompt)"
+        case .action(.askAgent): "action-ask"
         case .action(.forumSearch(let url)): "action-forum-\(url.absoluteString)"
         case .action(.webSearch(let url)): "action-web-\(url.absoluteString)"
         case .site(let site): "site-\(site.id)"
@@ -209,6 +211,10 @@ enum AddressSuggestionsBuilder {
         tiles: [HomeSite],
         limit: Int = limit
     ) -> [AddressSuggestionRow] {
+        // A long paste: the one Ask row, and no site search over it.
+        if AddressInput.isLong(rawText) {
+            return AddressInput.actions(for: rawText, context: context).map { .action($0) }
+        }
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, limit > 0 else { return [] }
 
@@ -256,7 +262,7 @@ struct AddressSuggestionsList: View {
     @State private var lastDefaultKind: AddressInput.ActionKind?
 
     private var trimmedDraft: String {
-        editState.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        AddressInput.shortened(editState.draft).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var rows: [AddressSuggestionRow] {
@@ -483,6 +489,7 @@ struct AddressSuggestionsList: View {
             let target = display.isEmpty ? url.absoluteString : display
             return String(localized: "Open \(target)", comment: "Address bar suggestion: open a web address")
         case .askAgent(let prompt):
+            let prompt = AddressInput.shortened(prompt)
             return String(localized: "Ask the Agent: “\(prompt)”", comment: "Address bar suggestion: ask the Agent about the current page")
         case .forumSearch:
             return String(localized: "Search \(forumName) for “\(query)”", comment: "Address bar suggestion: search the current site")

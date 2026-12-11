@@ -190,7 +190,7 @@ struct SuggestionRowView: View {
         return Button {
             guard flying == nil else { return }
             DCHaptics.tap()
-            withAnimation(.easeIn(duration: Self.flightDuration)) { flying = suggestion }
+            withDCAnimation { flying = suggestion }
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(Self.flightDuration))
                 onTap(suggestion)

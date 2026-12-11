@@ -110,7 +110,8 @@ final class PersistentStore {
     /// coalesced); main thread only.
     private(set) var saveCount = 0
     /// Encodes and writes snapshots off the main thread, one at a time.
-    private let writeQueue: DispatchQueue
+    /// `flush` and `flushed` wait for everything on it.
+    let writeQueue: DispatchQueue
     private let pendingLock = NSLock()
     /// The newest snapshot not written yet (an older one waiting is
     /// replaced: only the latest state matters), with who hears of a failure.

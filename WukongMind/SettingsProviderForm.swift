@@ -469,6 +469,7 @@ extension AppModel {
 
 /// Card-style provider setup (onboarding and the "Connect an AI provider" sheet).
 struct ProviderSetupForm: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var app: AppModel
     /// Onboarding sets both roles; the setup sheet the role(s) not ready.
     let scope: ModelScope
@@ -637,7 +638,7 @@ struct ProviderSetupForm: View {
             .disabled(state == .testing)
             .accessibilityIdentifier("testAndSaveProvider")
             ProviderTestStatusView(state: state)
-                .animation(DCMotion.quick, value: state)
+                .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: state)
         }
     }
 

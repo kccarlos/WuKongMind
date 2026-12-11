@@ -47,8 +47,28 @@ enum AddressInput {
         var webSearchURL: (String) -> URL?
     }
 
+    private static let longestAddress = 2_000
+
+    /// A pasted text this long (not a web address) is only a question for the Agent: nothing
+    /// splits, encodes or lays out all of it on each redraw. Reads 2,000 characters at most.
+    static func isLong(_ text: String) -> Bool {
+        guard let end = text.index(text.startIndex, offsetBy: longestAddress, limitedBy: text.endIndex),
+              end != text.endIndex else { return false }
+        let isWebAddress = (text.hasPrefix("https://") || text.hasPrefix("http://")) && !text.contains(where: \.isWhitespace)
+        return !isWebAddress
+    }
+
+    /// What a row shows of a long text.
+    static func shortened(_ text: String) -> String {
+        guard isLong(text) else { return text }
+        return String(text.prefix(80)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+
     static func actions(for rawText: String, context: Context) -> [Action] {
         PerfProbe.time("AddressInput.actions") {
+            // Untrimmed: the send trims it once.
+            if isLong(rawText) { return context.canAskAgent ? [.askAgent(rawText)] : [] }
+
             let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return [] }
 

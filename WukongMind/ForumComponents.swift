@@ -51,7 +51,7 @@ struct ForumIcon: View {
             if let iconURL {
                 AsyncImage(
                     url: iconURL,
-                    transaction: Transaction(animation: .easeOut(duration: 0.2))
+                    transaction: Transaction(animation: DCMotion.respecting(UIAccessibility.isReduceMotionEnabled, DCMotion.quick))
                 ) { phase in
                     if case .success(let image) = phase {
                         image

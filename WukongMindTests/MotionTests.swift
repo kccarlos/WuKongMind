@@ -5,16 +5,84 @@ import XCTest
 /// Spec §13 & WUKO-213: the timings and policies behind the motion polish (the views only apply them).
 @MainActor
 final class MotionTests: XCTestCase {
-    func testResultCardsRise12PointsStaggeredBy40MillisecondsOrFadeOnly() {
-        XCTAssertEqual(ResultCardMotion.delay(order: 0, reduceMotion: false), 0)
-        XCTAssertEqual(ResultCardMotion.delay(order: 3, reduceMotion: false), 0.12, accuracy: 1e-9)
-        XCTAssertEqual(ResultCardMotion.delay(order: 50, reduceMotion: false), ResultCardMotion.delay(order: ResultCardMotion.staggeredCards, reduceMotion: false),
-                       "late cards come in with the eighth")
+    func testResultCardsRise12PointsOrFadeOnly() {
         XCTAssertEqual(ResultCardMotion.offset(revealed: false, reduceMotion: false), 12)
         XCTAssertEqual(ResultCardMotion.offset(revealed: true, reduceMotion: false), 0)
-        // Reduce Motion: fade only, no stagger.
+        // Reduce Motion: fade only.
         XCTAssertEqual(ResultCardMotion.offset(revealed: false, reduceMotion: true), 0)
-        XCTAssertEqual(ResultCardMotion.delay(order: 5, reduceMotion: true), 0)
+    }
+
+    func testFourMotionTokensAndReduceMotionTakesTheirPlace() {
+        XCTAssertEqual(DCMotion.press, .easeOut(duration: 0.08))
+        XCTAssertEqual(DCMotion.quick, .easeOut(duration: 0.18))
+        XCTAssertEqual(DCMotion.standard, .smooth(duration: 0.24))
+        XCTAssertEqual(DCMotion.reduced, .easeOut(duration: 0.15))
+        XCTAssertEqual(DCMotion.respecting(true, DCMotion.quick), DCMotion.reduced)
+        XCTAssertEqual(DCMotion.respecting(false, DCMotion.quick), DCMotion.quick)
+    }
+
+    /// Motion lives in `DesignSystem.swift`: elsewhere no bare curve and no token that ignores
+    /// Reduce Motion. A scale or move written first in `.transition(` fails too.
+    ///
+    /// Edge cases. Hits: a curve in a ternary, in `Transaction(animation:)` or on its own line of a
+    /// multi-line call; `withAnimation {}` and `.default`; a token not passed straight to
+    /// `withDCAnimation` or `DCMotion.respecting` (`nil : DCMotion.x` passes). Not hits: comments,
+    /// `.progressViewStyle(.linear)`, `TimelineView(.animation`, the bar morph's `.spring(target:)`.
+    /// Not seen: a scale or move later in a transition (`.opacity.combined(with: .move`, `.asymmetric`).
+    /// An allowlist entry that matches nothing fails, as does reading no sources.
+    func testNoBareAnimationOutsideDesignSystem() throws {
+        // (file, text on the offending line): why it may stay.
+        let allowed: [(file: String, text: String)] = [
+            // Bar morph: driven by the finger, with its own tested metrics and Reduce Motion cross-fade.
+            ("ForumBrowser.swift", "BrowserBarMorphMetrics.reduceMotionCrossFadeDuration"),
+            ("ForumBrowser.swift", ".spring("),
+            // Logo assembly: the owner's own curves; Reduce Motion never plays it.
+            ("BrandMark.swift", ".timingCurve("),
+            ("BrandMark.swift", ".linear(duration: BrandLogoAssemblyTiming.assemblyDuration)"),
+            // The microphone-on pulse is a continuous signal, not a transition; off with Reduce Motion.
+            ("AskBox.swift", ".repeatForever("),
+            // Progress line, until M2.
+            ("ContentView.swift", "value: model.progress"),
+            ("ContentView.swift", "value: isLoading"),
+            // Tab overview, until M9.
+            ("BrowserTabsOverview.swift", ".easeInOut(duration: duration(reduceMotion: reduceMotion))"),
+        ]
+        let bare = [
+            // Curves. `.spring(target:` and `case .spring` are the bar morph's transition kind.
+            #"(?<!case )(?<!progressViewStyle\()\.(easeIn|easeOut|easeInOut|linear|spring|snappy|smooth|bouncy|timingCurve|interpolatingSpring|interactiveSpring)\b(?!\(target:)"#,
+            #"\bwithAnimation\s*(\{|\(\s*(\.|completionCriteria|\)))|animation[(:]\s*(Animation)?\.default\b"#,
+            // A token on its own ignores Reduce Motion.
+            #"(?<!nil : )DCMotion\.(press|quick|standard)\b"#,
+            #"\.transition\(\s*(AnyTransition)?\.(scale|move|slide|push|offset)"#,
+        ].map { try! NSRegularExpression(pattern: $0) }
+        let guarded = try NSRegularExpression(pattern: #"(DCMotion\.respecting\([^,()]+,|withDCAnimation\()\s*DCMotion\.\w+"#)
+
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        var scanned = 0
+        var used = Set<Int>()
+        var offenders: [String] = []
+        for folder in ["WukongMind", "WukongMindShare"] {
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil))
+            for case let url as URL in files where url.pathExtension == "swift" && url.lastPathComponent != "DesignSystem.swift" {
+                scanned += 1
+                let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
+                for (index, line) in lines.enumerated() {
+                    var code = line.replacingOccurrences(of: #"(^|\s)//.*$"#, with: "", options: .regularExpression)
+                    code = guarded.stringByReplacingMatches(in: code, range: NSRange(code.startIndex..., in: code), withTemplate: "guarded")
+                    guard bare.contains(where: { $0.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)) != nil }) else { continue }
+                    if let entry = allowed.indices.first(where: { allowed[$0].file == url.lastPathComponent && code.contains(allowed[$0].text) }) {
+                        used.insert(entry)
+                    } else {
+                        offenders.append("\(url.lastPathComponent):\(index + 1): \(line.trimmingCharacters(in: .whitespaces))")
+                    }
+                }
+            }
+        }
+
+        XCTAssertGreaterThan(scanned, 50, "the sources were not read")
+        XCTAssertEqual(offenders, [], "use a DCMotion token through withDCAnimation or DCMotion.respecting")
+        let stale = allowed.indices.filter { !used.contains($0) }.map { allowed[$0] }
+        XCTAssertTrue(stale.isEmpty, "delete the allowlist entries that match nothing: \(stale)")
     }
 
     func testTermsGateLogoAssemblyPlaysOnlyOnFirstAppearanceWithoutReduceMotion() {

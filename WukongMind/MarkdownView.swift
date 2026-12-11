@@ -342,7 +342,7 @@ func settleScroll(
     scroll: @MainActor () -> Void
 ) async {
     if animated {
-        withAnimation(.easeOut(duration: reduceMotion ? 0.04 : 0.16)) { scroll() }
+        withAnimation(reduceMotion ? nil : DCMotion.quick) { scroll() }
         try? await Task.sleep(for: .milliseconds(reduceMotion ? 50 : 180))
     }
     if Task.isCancelled || shouldStop() { return }

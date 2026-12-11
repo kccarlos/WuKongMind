@@ -805,7 +805,7 @@ struct SettingsWatchedPage: View {
                         .accessibilityIdentifier("settingsWatchedRow-\(watched.topicID)")
                         .swipeActions {
                             Button("Unwatch", role: .destructive) {
-                                withAnimation { app.unwatch(topicKey: watched.topicKey) }
+                                withDCAnimation { app.unwatch(topicKey: watched.topicKey) }
                             }
                         }
                     }
@@ -864,7 +864,7 @@ struct SettingsBrowserPage: View {
                             position: position,
                             selected: app.settings.browserBarPosition == position
                         ) {
-                            withAnimation(DCMotion.quick) { app.settings.browserBarPosition = position }
+                            withDCAnimation(DCMotion.quick) { app.settings.browserBarPosition = position }
                         }
                     }
                 }
@@ -958,7 +958,7 @@ private struct ContentBlockingSettingsSections: View {
                         .accessibilityIdentifier("allowedSite-\(host)")
                 }
                 .onDelete { offsets in
-                    withAnimation { app.removeAllowedSites(atOffsets: offsets) }
+                    withDCAnimation { app.removeAllowedSites(atOffsets: offsets) }
                 }
             }
         } header: {

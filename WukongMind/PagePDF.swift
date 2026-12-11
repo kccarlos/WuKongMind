@@ -139,7 +139,7 @@ struct PagePDFPillHost: View {
                     .transition(DCMotion.slide(.top, reduceMotion: reduceMotion))
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: export.showsPill)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: export.showsPill)
     }
 }
 

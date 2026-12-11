@@ -131,7 +131,7 @@ struct SettingsDataPage: View {
             presenting: clearingSiteURL
         ) { siteURL in
             Button("Clear saved data", role: .destructive) {
-                withAnimation { app.clearSavedData(forSiteURL: siteURL) }
+                withDCAnimation { app.clearSavedData(forSiteURL: siteURL) }
                 status = String(localized: "Cleared saved data for \(name(for: siteURL)).", comment: "The argument is a site name")
                 DCHaptics.success()
             }

@@ -65,6 +65,7 @@ extension AppModel {
             } else {
                 aiService.summarySections.drop(job: change.id)
                 newSessions.removeValue(forKey: change.id)
+                dropArchived(key: "s:" + change.id)
             }
         }
 
@@ -72,6 +73,11 @@ extension AppModel {
         let newRuns = Self.applying(
             changes.runs, to: agentRuns, kind: .run, id: \.id.uuidString, skipped: &skipped, allows: \.isFinished
         ).sorted { $0.createdAt > $1.createdAt }
+        // A delete also reaches the archived copy, listed here or not.
+        for change in changes.runs where change.value == nil
+            && !skipped.contains(SyncRecord.recordKey(kind: .run, id: change.id)) {
+            dropArchived(key: "a:" + change.id)
+        }
 
         let newWatched = Self.applying(changes.watched, to: watchedTopics, kind: .watched, id: \.topicKey, skipped: &skipped)
         let newForums = Self.applying(changes.forums, to: forums, kind: .forum, id: \.siteURL, skipped: &skipped)

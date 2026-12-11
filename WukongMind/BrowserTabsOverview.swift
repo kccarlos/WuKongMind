@@ -538,7 +538,7 @@ struct TabOverviewView: View {
                 .transition(DCMotion.slide(.bottom, reduceMotion: reduceMotion))
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: app.tabClosedToast?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: app.tabClosedToast?.id)
     }
 
     private var phoneBody: some View {
@@ -567,7 +567,7 @@ struct TabOverviewView: View {
             .ignoresSafeArea(.container, edges: .bottom)
         }
         .ignoresSafeArea(.container, edges: .bottom)
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: app.tabClosedToast?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: app.tabClosedToast?.id)
     }
 
     private func cardsScrollView(topPadding: CGFloat, bottomPadding: CGFloat) -> some View {
@@ -594,19 +594,19 @@ struct TabOverviewView: View {
                             },
                             onClose: {
                                 DCHaptics.tap()
-                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                                     _ = app.closeTabWithUndo(id: tab.id)
                                 }
                             },
                             onMoveEarlier: {
                                 DCHaptics.selection()
-                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                                     _ = tabs.moveTabEarlier(id: tab.id)
                                 }
                             },
                             onMoveLater: {
                                 DCHaptics.selection()
-                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                                     _ = tabs.moveTabLater(id: tab.id)
                                 }
                             },
@@ -616,7 +616,7 @@ struct TabOverviewView: View {
                                       let targetIndex = tabs.index(of: tab.id) else { return }
                                 lastDropTargetID = tab.id
                                 DCHaptics.selection()
-                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+                                withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                                     _ = tabs.moveTab(id: sourceID, to: targetIndex)
                                 }
                             }
@@ -912,7 +912,7 @@ private struct TabOverviewCard: View {
                 },
                 onSwipeCommitClose: { directionSign in
                     guard swipedTo == nil else { return }
-                    withAnimation(DCMotion.respecting(reduceMotion, .easeOut(duration: 0.16))) {
+                    withAnimation(DCMotion.respecting(reduceMotion, DCMotion.quick)) {
                         // Reduce Motion fades the card where the finger left it, without a slide.
                         swipedTo = reduceMotion ? swipeOffsetX : directionSign * 260
                     }
@@ -920,7 +920,7 @@ private struct TabOverviewCard: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { onClose() }
                 },
                 onSwipeCancel: {
-                    withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+                    withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                         swipeOffsetX = 0
                     }
                 },
