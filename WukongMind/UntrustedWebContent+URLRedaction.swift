@@ -209,17 +209,23 @@ extension UntrustedWebContent {
     static func redactEmbeddedURLs(in text: String, secrets: [String] = [], cookies: [KnownCookie] = []) -> String {
         replacing(embeddedURL, in: text) { match, source in
             let found = source.substring(with: match.range)
-            var url = Substring(found)
             // Sentence and bracket punctuation after a URL is not part of it. A closing bracket stays when it pairs
-            // with one inside the URL (`?token=[REDACTED]`), so it is not added a second time.
-            while let last = url.last {
+            // with one inside the URL (`?token=[REDACTED]`), so it is not added a second time. The bracket counts
+            // are taken once and kept up to date as characters drop, so the trim is linear in the match.
+            let characters = Array(found)
+            var counts: [Character: Int] = [:]
+            for character in characters where "()[]".contains(character) { counts[character, default: 0] += 1 }
+            var end = characters.count
+            while end > 0 {
+                let last = characters[end - 1]
                 let open: Character? = last == ")" ? "(" : last == "]" ? "[" : nil
                 let isPunctuation = ".,;:!?".contains(last)
-                let unpaired = open.map { opener in url.filter { $0 == last }.count > url.filter { $0 == opener }.count } ?? false
+                let unpaired = open.map { counts[last, default: 0] > counts[$0, default: 0] } ?? false
                 guard isPunctuation || unpaired else { break }
-                url = url.dropLast()
+                if open != nil { counts[last, default: 0] -= 1 }
+                end -= 1
             }
-            return redactURLQuerySecrets(String(url), secrets: secrets, cookies: cookies) + found.dropFirst(url.count)
+            return redactURLQuerySecrets(String(characters[..<end]), secrets: secrets, cookies: cookies) + String(characters[end...])
         }
     }
 }

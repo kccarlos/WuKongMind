@@ -118,6 +118,18 @@ final class SafetyFixtureTableTests: XCTestCase {
                        "a https://x.example/?pin=[REDACTED] b https://y.example/?otp=[REDACTED]")
     }
 
+    /// A long run of closing brackets and many links must not be rescanned once per trimmed character.
+    func testEmbeddedURLsStayLinearOnClosingBracketsAndLinks() {
+        let brackets = "https://a.example/t?code=1" + String(repeating: ")", count: 200_000)
+        let links = (0..<2_000).map { "(https://a.example/\($0)?token=\($0))" }.joined(separator: " ")
+        let elapsed = ContinuousClock().measure {
+            XCTAssertEqual(embedded(brackets), "https://a.example/t?code=[REDACTED]" + String(repeating: ")", count: 200_000))
+            XCTAssertEqual(embedded(links), (0..<2_000).map { "(https://a.example/\($0)?token=[REDACTED])" }.joined(separator: " "))
+        }
+        // Quadratic trimming took tens of seconds here; linear takes milliseconds.
+        XCTAssertLessThan(elapsed, .seconds(2))
+    }
+
     func testKnownSecretsAndCookiesStillScrubbed() {
         let out = UntrustedWebContent.redactURLQuerySecrets(
             "https://a.example/p/SECRETVALUE99?q=1", secrets: ["SECRETVALUE99"], cookies: [KnownCookie(name: "sid", value: "cookie-value-1")])
