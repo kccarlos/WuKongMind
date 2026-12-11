@@ -79,7 +79,7 @@ final class WordPressUITests: DCUITestCase {
             : ([text + (long ? String(repeating: "\n\nReaders compare their experiences and discuss the options.", count: 40) : "")], 0.01)
         let app = launchOnPost()
         showAssistant(in: app)
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app))
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()
@@ -158,7 +158,7 @@ final class WordPressUITests: DCUITestCase {
         server.streamedSummary = (["Readers agree [#2 #3]."], 0.01)
         let app = launchOnPost()
         showAssistant(in: app)
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app))
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()
@@ -182,8 +182,8 @@ final class WordPressUITests: DCUITestCase {
         let app = launchOnPost()
         showAssistant(in: app)
 
-        // Recognized: the post is a topic, so the Agent suggestion row offers Summarize.
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        // The row is on every page: the card and the comments handed to the model prove the post was recognized.
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app), "A WordPress post offers no summary.")
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()

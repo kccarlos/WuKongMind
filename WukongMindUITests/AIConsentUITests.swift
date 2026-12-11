@@ -14,7 +14,7 @@ final class AIConsentUITests: DCUITestCase {
         let state = drawerState(in: app)
         XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
 
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize, timeout: 15), "Summarize suggestion is missing.")
         summarize.tap()
 
@@ -41,7 +41,7 @@ final class AIConsentUITests: DCUITestCase {
         let state = drawerState(in: app)
         XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
 
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize, timeout: 15), "Summarize suggestion is missing.")
         summarize.tap()
 
@@ -123,7 +123,7 @@ final class AIConsentUITests: DCUITestCase {
         let state = drawerState(in: app)
         XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
 
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize, timeout: 15), "Summarize suggestion is missing.")
         summarize.tap()
 

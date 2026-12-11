@@ -198,7 +198,7 @@ final class AppStoreScreenshotTests: DCUITestCase {
                 "[\(locale.code)] iPad split AI panel did not appear for 06-ipad-split."
             )
             XCTAssertTrue(
-                app.buttons["suggestion-summarizePage"].firstMatch.waitForExistence(timeout: 15),
+                app.buttons["suggestion-summarize"].firstMatch.waitForExistence(timeout: 15),
                 "[\(locale.code)] Ordinary-page suggestions did not appear for 06-ipad-split."
             )
             settle(0.6)

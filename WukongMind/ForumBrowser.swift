@@ -27,7 +27,6 @@ struct DrawerPageFacts: Equatable, Sendable {
     var isLoading = false
     var pageState: PageContext.State = .loading
     var pageSiteURL: String?
-    var looksLikeThread = false
 }
 
 /// Publishes `DrawerPageFacts` only when it changes so progress, scroll, focus
@@ -341,8 +340,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             showsHome: home,
             isLoading: isLoading,
             pageState: pageContext.state,
-            pageSiteURL: pageContext.siteURL,
-            looksLikeThread: pageContext.looksLikeThread
+            pageSiteURL: pageContext.siteURL
         ))
     }
 

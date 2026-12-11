@@ -563,7 +563,7 @@ final class DrawerUITests: DCUITestCase {
         let state = drawerState(in: app)
         XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
         XCTAssertTrue(wait(timeout: 8) { state.label == "detent=medium" }, "Got \(state.label).")
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize), "The summarize suggestion is missing.")
         summarize.tap()
 
@@ -598,7 +598,7 @@ final class DrawerUITests: DCUITestCase {
         let app = launch(sample + ["-dc-no-summary", "-dc-fake-summary", "-dc-fake-summary-fails", "-dc-browse-debug"])
         let state = drawerState(in: app)
         XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize), "The summarize suggestion is missing.")
         summarize.tap()
 
@@ -626,7 +626,7 @@ final class DrawerUITests: DCUITestCase {
         let checkForReplies = app.buttons["createSummary"].firstMatch
         // An empty conversation on a thread with a saved summary keeps it at the top.
         XCTAssertTrue(waitOrDump(topSummary, timeout: 20, in: app), "The saved summary is not shown.")
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize), "The summarize suggestion is missing.")
         XCTAssertTrue(wait(timeout: 8) { state.label == "detent=medium" }, "Got \(state.label).")
         captureIfRequested("wuko134-1-opened")

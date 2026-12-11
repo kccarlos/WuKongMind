@@ -247,17 +247,12 @@ AssistantPanel                         // replaces the four modes and their view
   - `loading` (`AssistantLoadingState`) stays as the transcript's loading row.
 - **Suggestions per page** (drawn on the panel boards and the SuggestionRow board):
 
-  | Where you are | Suggestions |
-  |---|---|
-  | Forum thread (built-in; unfamiliar ones from Learn on ask) | Summarize this thread and replies · Read it to me · Search this forum… · Notify me of new replies |
-  | Forum list | What's worth reading today · Search this forum… |
-  | Ordinary page | Summarize this page · Make it dark · Remove distractions |
-  | A site you visit often | Also questions you asked here before, and questions for tools saved for this site |
+  One row for every http(s) page (2026-12-10, replacing the per-kind rows): Summarize this page · Read it to me · Follow this discussion · Search this site… · Make it dark · Remove distractions.
 
   - **Sources.** Four sources feed the row: built-in ones per page kind, ones for tools saved for this site, questions you asked on this site, and ones for the site's own WebMCP tools (Learn on ask).
   - **Order.** Built-in suggestions come first, then saved-tool ones, then your past questions, newest first.
   - **When one drops out.** A suggestion leaves the row when it no longer applies:
-    - On a followed thread, "Notify me of new replies" is gone.
+    - On a followed thread, "Follow this discussion" is gone.
     - With a summary already in the conversation, "Summarize this thread and replies" becomes "Summarize the N new replies", and it is gone when there are none.
     - While its podcast is playing, "Read it to me" is gone.
     - With a dark script on, "Make it dark" is gone.
@@ -304,7 +299,7 @@ AssistantPanel                         // replaces the four modes and their view
   - **One loop.** The mic opens the voice session. The voice model shares the Agent's tool definitions and can hand multi-step requests to the Agent. Each voice turn joins the same conversation, so speaking can make the Agent act on any page.
 - **Accessibility.**
   - **Labels.** The This page seal reads "This page, talk.example.org, 2 scripts". The suggestion row is a group, "Suggestions", where each suggestion is a button labelled with its text; one ending in "…" adds the hint "Fills the message field". The mic reads "Dictate" in One panel and "Talk" from One loop. Tool rows read "Read page, 84 posts, collapsed"; the fold reads "Steps 3, collapsed".
-  - **Identifiers.** `agentPanel` and `aiButton` stay. New ones: `suggestionRow`, `suggestion.summarizeThread` (one per built-in suggestion), `composerMic`, `toolCallRow`, `pageCapabilitiesSeal`.
+  - **Identifiers.** `agentPanel` and `aiButton` stay. New ones: `suggestionRow`, `suggestion-summarize` (one per built-in suggestion), `composerMic`, `toolCallRow`, `pageCapabilitiesSeal`.
 
 ### 2. This page (`PageCapabilitiesView`)
 

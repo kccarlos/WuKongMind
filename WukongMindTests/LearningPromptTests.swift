@@ -239,7 +239,7 @@ final class LearningPromptTests: XCTestCase {
         XCTAssertEqual(hits.aloud?.2, "Learned summary #1.")
         XCTAssertTrue(hits.aloud?.0.hasPrefix("learned:") == true)
         let watch = try await registry.dispatch(toolName: "watch_topic", arguments: ["url": .string(url)])
-        XCTAssertTrue(watch.isError && watch.output.contains("Following isn't available on this site"), watch.output)
+        XCTAssertTrue(watch.isError && watch.output.contains("This page can't be followed."), watch.output)
         XCTAssertEqual(hits.followed, 0)
     }
 

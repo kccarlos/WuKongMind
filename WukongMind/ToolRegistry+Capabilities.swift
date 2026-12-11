@@ -57,6 +57,9 @@ struct CapabilityToolContext: Sendable {
     var resolveTopicURL: @Sendable (String) async throws -> CapabilityResolvedThread
     var summarizeThread: @Sendable (ForumTopic) async throws -> TopicSession
     var summarizeText: @Sendable (String) async throws -> String
+    /// The open page's topic ID, when `url` is that page's address (a
+    /// WordPress article's slug address carries no ID of its own).
+    var openPageTopicID: @MainActor @Sendable (_ url: String) -> String? = { _ in nil }
     /// A thread URL on a site whose `read_topic` reader was learned, with that site's page open.
     var isLearnedThread: @Sendable (String) async -> Bool = { _ in false }
     /// Reads such a thread and summarizes it for the conversation (kept by URL and post count).
@@ -265,10 +268,19 @@ extension ToolRegistry {
             summarizeArguments: { summarizeContentArgs($0) },
             execute: { args in
                 let input = try parseSingleInput(args, keys: keys, toolName: "watch_topic")
-                if input.key == "url", await capabilities.isLearnedThread(input.value) {
-                    throw CapabilityToolError("Following isn't available on this site.")
+                let unfollowable = CapabilityToolError("This page can't be followed. Only Discourse threads, Hacker News discussions and WordPress posts can be. Tell the person, and do not retry.")
+                if input.key == "url", await capabilities.isLearnedThread(input.value) { throw unfollowable }
+                let resolved: CapabilityResolvedThread
+                do {
+                    if input.key == "url", let id = await capabilities.openPageTopicID(input.value) {
+                        resolved = try await capabilities.resolveTopicID(id)
+                    } else {
+                        resolved = try await resolveThread(key: input.key, value: input.value, capabilities: capabilities)
+                    }
+                } catch is CapabilityToolError {
+                    // The resolver found no thread there; a network error is not caught.
+                    throw unfollowable
                 }
-                let resolved = try await resolveThread(key: input.key, value: input.value, capabilities: capabilities)
                 await capabilities.followThread(resolved)
                 let count = resolved.knownPostCount > 0 ? resolved.knownPostCount : nil
                 return ToolExecutionOutput(

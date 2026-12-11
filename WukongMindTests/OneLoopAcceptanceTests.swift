@@ -437,7 +437,7 @@ enum PageChangeRun {
     static let longDiscourseThread = ComparisonQuestion(
         id: "D2", kind: "discourse", siteURL: "https://meta.appinn.net",
         startURL: "https://meta.appinn.net/t/87128",
-        prompt: PageSuggestion.summarizeThread.text
+        prompt: PageSuggestion.summarize.text
     )
 
     private static func makeSession(
@@ -475,7 +475,7 @@ enum PageChangeRun {
             structure: "Page: \(forumName)\nURL: \(longDiscourseThread.startURL)", text: "\(forumName)\n\(longDiscourseThread.startURL)"
         ))
         let session = makeSession(app: app, driver: driver, client: client)
-        await session.sendAndWait(PageSuggestion.summarizeThread.text)
+        await session.sendAndWait(PageSuggestion.summarize.text)
         XCTAssertEqual(snapshot.unmatchedURLs, [])
         return Result(session: session, app: app)
     }

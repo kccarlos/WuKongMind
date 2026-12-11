@@ -99,7 +99,7 @@ final class OneLoopLiveAcceptanceUITests: DCUITestCase {
         let host = URL(string: thread)?.host ?? "meta.appinn.net"
         let app = launchLive(["-dc-open", thread, "-dc-browser-agent-live-key"])
         showAssistant(in: app)
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         let recognized = summarize.waitForExistence(timeout: 90)
         capture("check1-recognized-thread")
         guard recognized else {
@@ -219,9 +219,10 @@ final class OneLoopLiveAcceptanceUITests: DCUITestCase {
         }
         let thread = app.buttons["browserTitle"].firstMatch.label
         showAssistant(in: app)
-        let recognized = app.buttons["suggestion-summarizeThread"].firstMatch.waitForExistence(timeout: 90)
+        // The row is on every page: "Summarized thread" below proves the thread was recognized.
+        let loaded = app.buttons["suggestion-summarize"].firstMatch.waitForExistence(timeout: 90)
         capture("page-change-1-thread")
-        XCTAssertTrue(recognized, "\(thread) was not recognized as a thread.")
+        XCTAssertTrue(loaded, "\(thread) never finished loading.")
         type("Summarize this thread and replies", in: app)
         let first = waitForTurn(app, timeout: 420)
         capture("page-change-2-forum-summary")
@@ -304,8 +305,8 @@ final class OneLoopLiveAcceptanceUITests: DCUITestCase {
                 }
             }
             showAssistant(in: app)
-            let suggestion = app.buttons["suggestion-summarizeThread"].firstMatch
-            XCTAssertTrue(suggestion.waitForExistence(timeout: 90), "Run \(runIndex) not recognized as a thread.")
+            let suggestion = app.buttons["suggestion-summarize"].firstMatch
+            XCTAssertTrue(suggestion.waitForExistence(timeout: 90), "Run \(runIndex): no suggestion row.")
             let threadTitle = app.buttons["browserTitle"].firstMatch.label
             capture("wuko117-run\(runIndex)-before-tap")
             suggestion.tap()
