@@ -1996,6 +1996,7 @@ private struct ChatThread: View, Equatable {
             .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: !atBottom && hasConversationEntries)
         }
         .environment(\.activeCitation, model.activeCitation)
+        .environment(\.answerExtents, follow.answers)
         .environment(\.threadSummaryCardFooter, model.cardRowID.map {
             ThreadSummaryCardFooter(rowID: $0, content: AnyView(summaryObserver(isCardFooter: true)))
         })
@@ -2021,7 +2022,7 @@ private struct ChatThread: View, Equatable {
         case .none:
             break
         case .scrollNow(let anchor, let afterTurn):
-            if anchor == .top {
+            if anchor != .bottom {
                 follow.cancelBottomScroll()
                 scrollUnanimated(anchor.scrollID, anchor: .top, proxy: proxy)
             } else if !follow.state.isSettling {
@@ -2848,6 +2849,8 @@ private final class TranscriptFollowPlumbing {
     var scrollTask: Task<Void, Never>?
     var settleID = UUID()
     var finishingLayoutTurn = false
+    /// Where each run's answer was last laid out, read when the run completes.
+    let answers = AnswerExtents()
     private var pendingBottomScroll = false
     private var bottomBlockScheduled = false
 
@@ -2930,7 +2933,13 @@ private struct TranscriptSessionEvents: View {
                 #endif
                 if oldStep.state.isRunning, !newStep.state.isRunning {
                     follow.finishingLayoutTurn = true
-                    DispatchQueue.main.async { follow.finishingLayoutTurn = false }
+                    let finished = session.runs.last.flatMap { run -> UUID? in
+                        if case .completed = run.state { run.id } else { nil }
+                    }
+                    DispatchQueue.main.async {
+                        follow.finishingLayoutTurn = false
+                        if let finished { onEvent(.runFinished(run: finished, answerHeight: follow.answers.heights[finished] ?? 0)) }
+                    }
                 }
                 onEvent(.runStepChanged)
             }

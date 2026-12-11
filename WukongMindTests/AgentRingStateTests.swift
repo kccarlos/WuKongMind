@@ -256,6 +256,25 @@ final class AgentRingStateTests: XCTestCase {
         }
     }
 
+    /// The Done line belongs to a run that finished here and stays until the next send: no timer.
+    /// Edge cases: a restored chat shows none, a run that fails after it replaces it, a reset clears it.
+    func testTheDoneLineStaysForARunFinishedHereUntilTheNextSend() async {
+        struct Refused: LocalizedError { var errorDescription: String? { "The model refused." } }
+        let (app, _) = makeSignallingApp(reply: .success(AgentModelTurnResponse(text: "Done.")))
+        let session = app.browserAgent
+        XCTAssertFalse(session.showsDoneLine, "nothing has run")
+        await session.sendAndWait("Check this page")
+        XCTAssertTrue(session.showsDoneLine, "a run finished here")
+        let live = session.runs
+        session.restoreConversation(SavedAgentConversation(messages: [], runs: live, tokenUsage: .zero, history: []))
+        XCTAssertFalse(session.showsDoneLine, "a restored chat shows none")
+        let (failing, _) = makeSignallingApp(reply: .failure(Refused()))
+        await failing.browserAgent.sendAndWait("Check this page")
+        XCTAssertFalse(failing.browserAgent.showsDoneLine, "a failed run is not done")
+        session.resetConversation()
+        XCTAssertFalse(session.showsDoneLine, "a reset clears it")
+    }
+
     func testAStepLimitIsAWarningWithItsWords() {
         let (app, heard) = makeSignallingApp(reply: nil)
         let run = BrowserAgentRun(

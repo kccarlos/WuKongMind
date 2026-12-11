@@ -207,7 +207,7 @@ AssistantPanel                         // replaces the four modes and their view
 │    ├─ ResultCard.answer   jade header · citation seals → sources (Research's citation view, restyled)
 │    └─ ResultCard.listen   ink play button · gold progress (PodcastNowPlayingRow restyled)
 └─ AssistantFooter (dcStickyFooter)
-     ├─ StatusLine                     // only while a run is going and just after: mascot pose inline · "Done · 3 steps · 9 s"
+     ├─ StatusLine                     // while a run is going, then until the next send: mascot pose inline · "Done · 3 steps · 9 s"
      │                                   // token count only in developer mode; hidden when idle
      ├─ SuggestionRow                  // ScrollView(.horizontal); absent when there is nothing to suggest
      └─ Composer                       // field (radius-md, border-strong) + ring button [gold ring + mic | gold fill + arrow | cinnabar + square]
@@ -270,16 +270,16 @@ AssistantPanel                         // replaces the four modes and their view
   - **Accessibility XXL (42 pt).** The same label wraps to three lines in a 314 pt chip, and "Read it to me" (263 pt) peeks.
   At most four show on one screen; more scroll sideways.
 - **Status line and fixed height (owner feedback).**
-  - **When it shows.** The status line shows only while a run is going and just after it ends ("Done · 3 steps · 9 s"); it is hidden when idle. The mascot pose sits inside it, before the text, and hides with it.
+  - **When it shows.** The status line shows while a run is going and, once it finishes, stays as "Done · 3 steps · 9 s" until the next send, with no timer. A chat restored from disk shows none, and it is hidden while the keyboard is up. The mascot pose sits inside it, before the text, and hides with it.
   - **This page seal.** It moved to the title row, right of "Agent". Model choice moved into the ⋯ menu.
   - **Developer mode.** The token count joins the status line ("Done · 3 steps · 9 s · 6.4k tokens").
-  - **Height.** Idle, the fixed part of a 500 pt iPhone panel is about 190 pt (38%): grabber 15, header 44, suggestions 36, composer 44, gaps 24 and the bottom inset 30. While a run is going, or just after, the 40 pt status line adds to that. The first draft's fixed part was about 265 pt (53%).
+  - **Height.** Idle, the fixed part of a 500 pt iPhone panel is about 190 pt (38%): grabber 15, header 44, suggestions 36, composer 44, gaps 24 and the bottom inset 30. While a run is going, or after one finished (until the next send), the 40 pt status line adds to that. The first draft's fixed part was about 265 pt (53%).
 - **Tool rows (roadmap section 4, the design system's ToolRow).** Each tool call is one row: its disc, a plain label in `.subheadline` semibold and a short result ("Read page · 84 posts", "Searched forum · 14 topics"), with no duration. Tapping a row expands it into M1's detail with arguments and result. When a run ends, its rows fold into "Steps N"; results stay outside the fold, which gives the conversation about 80 pt back on the forum panel. In developer mode (M3) a row shows the tool's code name in monospace (`read_page`, `run_js`) and its duration, and the expanded row also shows the raw request and reply, and the tokens and model used.
 - **Keyboard up** (artboard KeyboardUp, decided):
   - **Status line.** When the field is focused and the keyboard is up during a run, the status line and its mascot fold into the title row: a small still gold ring and "Step N" take the This page seal's place. This page can't be opened until the keyboard goes down; that is deliberate, since the box has focus. When idle nothing changes, because the status line is hidden anyway.
   - **Suggestion row.** It stays while the field is empty, so a suggestion is still one tap away. It hides as soon as you type a character and comes back when the field is empty again.
   - **Trailing button.** It stays the mic, Send or Stop as usual.
-  - **Space.** The conversation keeps the rest of the height and scrolls to the bottom.
+  - **Space.** The conversation keeps the rest of the height and scrolls to the bottom. When a run completes with an answer taller than 60% of the view, it stops at the answer's first line instead; a shorter answer is shown whole at the bottom.
 - **The panel's old tabs:**
   - Post & responses (`ExpandedPanelRoute.post`) is reached from a summary card's citations and ⤢, unchanged.
   - History (`.history`) is ⋯ › History.
@@ -401,6 +401,7 @@ OnboardingFlow
 |---|---|---|
 | Tap a suggestion | It acts at once, with no wait for an animation. A full question sends and becomes your bubble; a "…" suggestion fills the box with the caret at the end. The row fades out | `DCMotion.quick` on the row; Reduce Motion: `DCMotion.reduced` |
 | The Agent waits on the model | One ToolRow with the turning ring ends the running turn, where the next tool row will appear: "Thinking about the next step…", or "Reconnecting, 2 of 3". It shows after 300 ms, never beside a running tool or a question, and the status line doesn't repeat its words | `AgentWaitingRow`, fading in with `DCMotion.quick`; Reduce Motion: still ring and the sentence |
+| A run completes | The rows fold into "Steps N" with a fade (`DCMotion.quick`, no height animation of its own). "Done · N steps · time" stays until the next send, with no timer. An answer taller than 60% of the view is shown from its first line (`TranscriptFollow.runFinished`); a shorter one is shown whole at the bottom | `.transition(.opacity)`; Reduce Motion: `DCMotion.reduced` |
 | A result arrives | The result card (summary, sourced answer, listen row) or the ScriptCard rises into view at the bottom of the conversation, which scrolls to it. Only a card that arrives while the thread is on screen rises, once: opening the drawer or scrolling back moves nothing | `dcRiseIn` (8 pt and opacity, `DCMotion.standard`) with `CardArrivals`; Reduce Motion: `.opacity` |
 | Scroll the page / expand the bar | The glass browser bar morphs between its expanded bar and collapsed domain pill (`p = clamp(p_prev + δy ÷ 64 pt, 0, 1)` on user scroll while tracking or coasting; buttons fade and shrink over `p = 0…0.5`). Settles when scrolling stops, and springs open on a pill tap, reaching the page end, a page load, address editing, or the Agent finishing or asking while collapsed ([design-browser-bar-tabs-models.md](design-browser-bar-tabs-models.md)) | `@Animatable` progress `p`; settle and discrete triggers use `.spring(response: 0.24, dampingFraction: 1.0)` (no bounce, under 250 ms); Reduce Motion: `0.2 s` cross-fade at `p > 0.6` / `p < 0.4` |
 | A tool runs | Its ToolRow disc is an open gold ring that turns. It, or the waiting row's ring between tools, is the only ring that turns while the panel is open, and no ring under the tab overview turns | `TimelineView(.animation(minimumInterval: 1.0 / 60))` `rotationEffect`; Reduce Motion: still |
