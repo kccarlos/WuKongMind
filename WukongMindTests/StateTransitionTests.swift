@@ -391,6 +391,21 @@ final class StateTransitionTests: XCTestCase {
         XCTAssertEqual(app.discoveredModels[.openAI], [DiscoveredModel(id: "openai-model")])
     }
 
+    func testARefreshKeepsTheModelListAndAFailureDoesNotDropIt() {
+        typealias Section = ProviderModelsSection
+        let cached = [DiscoveredModel(id: "m")]
+        func state(needsKey: Bool = false, _ cached: [DiscoveredModel]?, loading: Bool, error: String? = nil) -> Section.ListState {
+            Section.listState(needsKey: needsKey, cached: cached, isLoading: loading, error: error)
+        }
+        XCTAssertEqual(state(nil, loading: true), .loading)
+        XCTAssertEqual(state(nil, loading: false), .loading, "not asked yet")
+        XCTAssertEqual(state(cached, loading: true), .loaded(cached), "a refresh keeps the rows")
+        XCTAssertEqual(state(cached, loading: false, error: "no"), .failed("no"), "the rows stay under it")
+        XCTAssertEqual(state([], loading: false), .empty)
+        // AppModel drops the cache when the key or address changes, so an old key's list cannot be here.
+        XCTAssertEqual(state(needsKey: true, cached, loading: false), .noKey)
+    }
+
     func testProviderModelRowKeepsSubcontrolsHiddenFromVoiceOver() {
         let harness = makeHarness()
         let app = harness.app

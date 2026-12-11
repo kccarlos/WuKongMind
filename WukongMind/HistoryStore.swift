@@ -333,13 +333,16 @@ actor HistoryStore: HistorySuggesting {
         }
     }
 
-    /// One visit; its page loses a visit, or goes when it was the last.
-    func delete(visitID: Int64) {
-        guard let db = connection() else { return }
+    /// One visit; its page loses a visit, or goes when it was the last. False when the store could not.
+    @discardableResult
+    func delete(visitID: Int64) -> Bool {
+        guard let db = connection() else { return false }
         do {
             try transaction(db) { _ = try removeVisits(db, "id = ?", visitID) }
+            return true
         } catch {
             handle(error)
+            return false
         }
     }
 

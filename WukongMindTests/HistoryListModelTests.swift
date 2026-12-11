@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 #if canImport(WukongMind)
 @testable import WukongMind
@@ -111,7 +112,7 @@ final class HistoryListModelTests: XCTestCase {
         XCTAssertTrue(model.showsLiveWork, "blank text is no search")
     }
 
-    func testStartWaitsForThePrepareStepAndRemovalsAndKeepUpdateTheGroups() async {
+    func testStartWaitsForThePrepareStepAndRemovalsAndKeepUpdateTheGroups() async throws {
         await store.recordBatch(visits(2))
         var prepared = false
         let model = model { prepared = true }
@@ -121,9 +122,28 @@ final class HistoryListModelTests: XCTestCase {
         let row = model.groups[0].rows[0]
         model.setKept(true, for: row)
         XCTAssertEqual(model.groups[0].rows[0].kept, true)
-        await model.deleteVisit(row)
+        try exec("CREATE TRIGGER refuse BEFORE DELETE ON visit BEGIN SELECT RAISE(ABORT, 'no'); END")
+        let refused = model.deleteVisit(row)
+        XCTAssertEqual(model.rowCount, 1, "gone at once")
+        let kept = await refused.value
+        XCTAssertFalse(kept)
+        XCTAssertEqual(model.groups.flatMap(\.rows).map(\.id).first, row.id, "and back where it was")
+        XCTAssertEqual(model.rowCount, 2)
+
+        try exec("DROP TRIGGER refuse")
+        let deletion = model.deleteVisit(row)
         XCTAssertEqual(model.rowCount, 1)
+        let deleted = await deletion.value
+        XCTAssertTrue(deleted)
         let remaining = await store.timeline(type: .all, host: nil, after: nil)
         XCTAssertEqual(remaining.rows.count, 1, "the visit is gone from the store too")
+    }
+
+    /// A second connection to the store's file.
+    private func exec(_ sql: String) throws {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_open(directory.appendingPathComponent("history.sqlite").path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK, sql)
     }
 }
