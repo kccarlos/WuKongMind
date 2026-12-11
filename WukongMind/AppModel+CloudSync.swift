@@ -68,23 +68,10 @@ extension AppModel {
             }
         }
 
-        var newRuns = agentRuns
-        for change in changes.runs {
-            let key = SyncRecord.recordKey(kind: .run, id: change.id)
-            let index = newRuns.firstIndex { $0.id.uuidString == change.id }
-            let current = index.map { newRuns[$0] }
-            guard current == change.expected, current?.isFinished ?? true else {
-                skipped.insert(key)
-                continue
-            }
-            switch (index, change.value) {
-            case (let index?, let value?): newRuns[index] = value
-            case (nil, let value?): newRuns.append(value)
-            case (let index?, nil): newRuns.remove(at: index)
-            case (nil, nil): break
-            }
-        }
-        newRuns.sort { $0.createdAt > $1.createdAt }
+        // A run still running here is not touched.
+        let newRuns = Self.applying(
+            changes.runs, to: agentRuns, kind: .run, id: \.id.uuidString, skipped: &skipped, allows: \.isFinished
+        ).sorted { $0.createdAt > $1.createdAt }
 
         let newWatched = Self.applying(changes.watched, to: watchedTopics, kind: .watched, id: \.topicKey, skipped: &skipped)
         let newForums = Self.applying(changes.forums, to: forums, kind: .forum, id: \.siteURL, skipped: &skipped)
@@ -125,27 +112,34 @@ extension AppModel {
         activities.contains { $0.topicKey == topicKey && !$0.status.isTerminal }
     }
 
-    private static func applying<Value: Equatable>(
+    static func applying<Value: Equatable>(
         _ changes: [SyncRecordChange<Value>],
         to values: [Value],
         kind: SyncKind,
         id: KeyPath<Value, String>,
-        skipped: inout Set<String>
+        skipped: inout Set<String>,
+        allows: (Value) -> Bool = { _ in true }
     ) -> [Value] {
-        var result = values
+        guard !changes.isEmpty else { return values }
+        // A deleted value leaves a nil slot, so the positions stay valid.
+        var result: [Value?] = values
+        var indexes = Dictionary(
+            values.enumerated().map { ($1[keyPath: id], $0) }, uniquingKeysWith: { first, _ in first }
+        )
         for change in changes {
-            let index = result.firstIndex { $0[keyPath: id] == change.id }
-            guard index.map({ result[$0] }) == change.expected else {
+            let index = indexes[change.id]
+            let current = index.flatMap { result[$0] }
+            guard current == change.expected, current.map(allows) ?? true else {
                 skipped.insert(SyncRecord.recordKey(kind: kind, id: change.id))
                 continue
             }
-            switch (index, change.value) {
-            case (let index?, let value?): result[index] = value
-            case (nil, let value?): result.append(value)
-            case (let index?, nil): result.remove(at: index)
-            case (nil, nil): break
+            if let index {
+                result[index] = change.value
+            } else if let value = change.value {
+                indexes[change.id] = result.count
+                result.append(value)
             }
         }
-        return result
+        return result.compactMap { $0 }
     }
 }

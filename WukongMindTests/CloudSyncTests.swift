@@ -264,6 +264,7 @@ final class CloudSyncTests: CloudSyncTestCase {
                 let old = try Data(contentsOf: baseline)
                 try evictFirst()
                 let failing = launch(directory: a.directory, providerKeys: a.providerKeys)
+                _ = await failing.sync.engine.baseline // Read first: only its writes fail.
                 try FileManager.default.removeItem(at: baseline)
                 try FileManager.default.createDirectory(at: baseline, withIntermediateDirectories: false)
                 await sync(failing)
@@ -817,6 +818,43 @@ final class CloudSyncTests: CloudSyncTestCase {
             XCTAssertEqual(device.app.sessions[key]?.kept, true)
             XCTAssertEqual(device.app.sessions[key]?.instructions, "Remote instructions")
         }
+    }
+
+    /// The mirror folder grows without limit, so `AppModel.init` must not read
+    /// it: files taken away right after a launch were never seen.
+    func testLaunchReadsNoMirrorFile() async throws {
+        let a = try makeDevice(AppSnapshot(sessions: [session("1", summary: "S1"), session("2", summary: "S2")]))
+        await sync(a)
+        let read = await relaunch(a).sync.engine.mirror.count
+        XCTAssertEqual(read, server.records().count, "the seeded mirror is readable")
+
+        let relaunched = relaunch(a)
+        // No suspension since the launch: nothing ran on the engine yet.
+        try FileManager.default.removeItem(at: CloudSyncFiles(directory: a.directory).mirror)
+        let atLaunch = await relaunched.sync.engine.mirror.count
+        XCTAssertEqual(atLaunch, 0)
+    }
+
+    /// A device joining receives every answer at once: each costs one lookup,
+    /// so a record's id is read once, not once per incoming answer.
+    func testReceivingManyAnswersReadsEachLocalIDOnce() {
+        final class Reads { var count = 0 }
+        struct Record: Equatable {
+            let name: String
+            let reads: Reads
+            var id: String { reads.count += 1; return name }
+            static func == (a: Record, b: Record) -> Bool { a.name == b.name }
+        }
+        let reads = Reads()
+        let local = (0..<100).map { Record(name: "local-\($0)", reads: reads) }
+        let changes = (0..<5_000).map {
+            SyncRecordChange(id: "new-\($0)", expected: nil, value: Record(name: "new-\($0)", reads: reads))
+        }
+        var skipped: Set<String> = []
+        let applied = AppModel.applying(changes, to: local, kind: .run, id: \.id, skipped: &skipped)
+        XCTAssertEqual(applied.count, 5_100)
+        XCTAssertTrue(skipped.isEmpty)
+        XCTAssertEqual(reads.count, local.count)
     }
 
     /// A delete made just before the app is killed keeps its real time: an
