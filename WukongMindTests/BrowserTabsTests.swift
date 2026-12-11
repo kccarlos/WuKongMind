@@ -2108,10 +2108,16 @@ final class BrowserTabsTests: XCTestCase {
     }
 
     private func waitForTall(_ n: Int, in tab: BrowserTab, scrolledTo y: Int? = nil) async throws {
-        try await waitUntil(description: "/tall/\(n) shown\(y.map { " at \($0)" } ?? "")") {
-            guard let webView = tab.browser.existingWebView, webView.url == self.server.url("/tall/\(n)"),
+        var seen = "nothing"
+        try await waitUntil(description: "/tall/\(n) shown\(y.map { " at \($0)" } ?? ""), last seen: \(seen)") {
+            let web = tab.browser.existingWebView
+            seen = "url \(web?.url?.path ?? "none"), loading \(web?.isLoading == true)/\(tab.browser.isLoading), "
+                + "progress \(web?.estimatedProgress ?? 0), saved y \(tab.browser.scrollPosition.y), "
+                + "asked \(self.server.requestedPaths.suffix(4))"
+            guard let webView = web, webView.url == self.server.url("/tall/\(n)"),
                   !webView.isLoading, !tab.browser.isLoading else { return false }
             let state = try? await webView.evaluateJavaScript("document.title + '|' + Math.round(window.scrollY)")
+            seen += ", page \(state ?? "no answer")"
             guard let parts = (state as? String)?.split(separator: "|"), parts.first == "Tall Tab \(n)" else { return false }
             return y.map { abs((Int(parts[1]) ?? -100) - $0) < 5 } ?? true
         }
