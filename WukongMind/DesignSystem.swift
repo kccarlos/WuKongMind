@@ -1156,9 +1156,11 @@ struct DCLogoView: View {
 }
 
 /// Brief cold-start logo assembly overlay on paper (`DCTheme.ground`), fading
-/// out within ≤ 0.8 s total. Any tap skips immediately; the app underneath
-/// mounts and loads in parallel. Never shown on first run (Terms gate animates
+/// out within ≤ 0.8 s total. It takes no touches: the first tap goes to the
+/// app underneath, which mounts and loads in parallel. Plays once per process
+/// (`ColdStartLatch`). Never shown on first run (Terms gate animates
 /// instead), when disabled in Settings, with Reduce Motion, or with VoiceOver.
+/// It takes values, not the model, so it does not redraw with it.
 struct LaunchLogoOverlay: View {
     private enum Phase {
         case pending
@@ -1167,16 +1169,18 @@ struct LaunchLogoOverlay: View {
         case dismissed
     }
 
-    @ObservedObject var app: AppModel
+    let settingEnabled: Bool
+    let needsTermsAcceptance: Bool
+    var latch: ColdStartLatch = .launch
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase: Phase = .pending
     @State private var opacity: Double = 1
 
     private var canShowAtColdStart: Bool {
         LogoAssemblyPolicy.shouldShowLaunchOverlay(
-            settingEnabled: app.settings.launchLogoAnimationEnabled,
-            isColdStart: !app.hasHandledColdStartOverlay,
-            needsTermsAcceptance: app.needsTermsAcceptance,
+            settingEnabled: settingEnabled,
+            isColdStart: !latch.isClaimed,
+            needsTermsAcceptance: needsTermsAcceptance,
             reduceMotion: reduceMotion,
             voiceOverRunning: UIAccessibility.isVoiceOverRunning,
             animationsEnabled: UIView.areAnimationsEnabled
@@ -1205,18 +1209,14 @@ struct LaunchLogoOverlay: View {
                     }
                 }
                 .opacity(opacity)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    dismissImmediately()
-                }
                 .accessibilityIdentifier("launchLogoOverlay")
             }
         }
-        .allowsHitTesting(shouldShow)
+        .allowsHitTesting(false)
         .onAppear {
             guard phase == .pending else { return }
             let show = canShowAtColdStart
-            app.hasHandledColdStartOverlay = true
+            _ = latch.claim()
             phase = show ? .playing : .dismissed
         }
     }
@@ -1232,10 +1232,6 @@ struct LaunchLogoOverlay: View {
         } completion: {
             phase = .dismissed
         }
-    }
-
-    private func dismissImmediately() {
-        phase = .dismissed
     }
 }
 

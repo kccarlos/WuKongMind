@@ -67,7 +67,8 @@ enum RootPresentation: Identifiable, Equatable {
 
     var id: String {
         switch self {
-        case .onboarding: "onboarding"
+        // On iPhone Terms and onboarding are one cover: one id, so the cover stays and its content cross-fades.
+        case .onboarding: isFullScreen ? RootPresentation.firstRunCoverID : "onboarding"
         case .providerSetup(let role): "providerSetup-\(role.rawValue)"
         case .settings(let page): "settings-\(page.rawValue)"
         case .expanded(let route): "expanded-\(route.rawValue)"
@@ -84,13 +85,15 @@ enum RootPresentation: Identifiable, Equatable {
         case .download(let presentation): "download-\(presentation)"
         case .aiConsent(let provider): "aiConsent-\(provider.rawValue)"
         case .voiceConsent(let provider): "voiceConsent-\(provider.rawValue)"
-        case .termsGate: "termsGate"
+        case .termsGate: RootPresentation.firstRunCoverID
         case .reportAIOutput(let target): "reportAIOutput-\(target.id)"
         #if DEBUG
         case .debugSettings(let page): "debugSettings-\(page?.rawValue ?? "root")"
         #endif
         }
     }
+
+    static let firstRunCoverID = "firstRun"
 
     /// Covers the whole screen instead of a sheet.
     var isFullScreen: Bool {
@@ -498,6 +501,23 @@ extension AppModel {
 
 /// Hosts every root presentation. Attached twice (drawer content and root);
 /// only the `active` one presents.
+/// What a full-screen cover shows: the root presentation now, so Terms and
+/// onboarding (one cover, one id) cross-fade in place instead of the cover
+/// sliding away and back. `shown` stays while the cover is leaving.
+private struct RootCoverContent<Content: View>: View {
+    @ObservedObject var app: AppModel
+    let shown: RootPresentation
+    @ViewBuilder let content: (RootPresentation) -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let current = app.rootPresentation.flatMap { $0.isFullScreen ? $0 : nil } ?? shown
+        content(current)
+            .transition(.opacity)
+            .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: current)
+    }
+}
+
 struct RouterHost: ViewModifier {
     @ObservedObject var app: AppModel
     @ObservedObject var router: PresentationRouter
@@ -544,7 +564,7 @@ struct RouterHost: ViewModifier {
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
             }
             .fullScreenCover(item: binding(fullScreen: true)) { presentation in
-                view(for: presentation)
+                RootCoverContent(app: app, shown: presentation) { view(for: $0) }
                     .tint(DCTheme.goldInk)
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
             }

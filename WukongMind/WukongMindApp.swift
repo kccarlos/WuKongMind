@@ -154,7 +154,10 @@ private struct RootView: View {
     var body: some View {
         ContentView(app: app)
             .overlay {
-                LaunchLogoOverlay(app: app)
+                LaunchLogoOverlay(
+                    settingEnabled: app.settings.launchLogoAnimationEnabled,
+                    needsTermsAcceptance: app.needsTermsAcceptance
+                )
             }
             #if DEBUG
             .preferredColorScheme(debugColorScheme)

@@ -205,6 +205,17 @@ final class TermsAndReportUITests: DCUITestCase {
     /// and when turned off the cold-start overlay never appears even with
     /// animations enabled.
     func testLaunchLogoAnimationSettingAndOverlayOff() throws {
+        // The logo takes no touches: the first tap while it plays reaches the bar under it.
+        let logoApp = XCUIApplication()
+        logoApp.launchArguments = ["-dc-skip-onboarding", "-dc-forums-home"]
+        logoApp.launch()
+        XCTAssertTrue(any(logoApp, "launchLogoOverlay").waitForExistence(timeout: 10), "Cold-start overlay did not play with the setting on.")
+        let title = logoApp.buttons["browserTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "Browser bar title missing.")
+        title.tap()
+        XCTAssertTrue(logoApp.textFields["addressField"].waitForExistence(timeout: 10), "The first tap during the logo did not reach the bar under it.")
+        logoApp.terminate()
+
         let settingsApp = launch(["-dc-show-settings", "browser"])
         let toggle = settingsApp.switches["launchLogoAnimationToggle"].firstMatch
         for _ in 0..<5 where !toggle.exists {

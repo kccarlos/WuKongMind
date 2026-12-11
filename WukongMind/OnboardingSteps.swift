@@ -189,10 +189,13 @@ struct OnboardingModelPage: View {
         let isOn = !othersSelected && current == provider
         return VStack(spacing: 0) {
             radioRow(title: provider.displayName, isOn: isOn, id: "onboardingProvider-\(provider.rawValue)") {
-                choosesOther = false
-                app.selectProvider(provider, for: scope)
+                // The key and model fields fade in while the rows below make room.
+                withDCAnimation(DCMotion.standard) {
+                    choosesOther = false
+                    app.selectProvider(provider, for: scope)
+                }
             }
-            if isOn { form }
+            if isOn { form.transition(.opacity) }
         }
     }
 
@@ -204,7 +207,7 @@ struct OnboardingModelPage: View {
                 id: "onboardingProvider-other"
             ) {
                 guard !othersSelected else { return }
-                choosesOther = true
+                withDCAnimation(DCMotion.standard) { choosesOther = true }
             }
             if othersSelected {
                 VStack(alignment: .leading, spacing: DCTheme.spacingM) {
