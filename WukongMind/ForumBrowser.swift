@@ -1129,6 +1129,13 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
         // A first load that failed left nothing for WebKit to reload.
         if webView.url == nil, let currentURL {
+            // A restored list already holds the page: loading its address would add a second copy to go back to.
+            if let item = webView.backForwardList.currentItem, item.url == currentURL {
+                pendingScrollRestore = (currentURL, scrollPosition)
+                activeNavigation = webView.go(to: item)
+                activeNavigationStarted = false
+                return
+            }
             load(currentURL, restoringScroll: scrollPosition)
             return
         }
