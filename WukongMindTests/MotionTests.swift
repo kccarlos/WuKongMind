@@ -21,8 +21,15 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(DCMotion.respecting(false, DCMotion.quick), DCMotion.quick)
     }
 
-    /// Motion lives in `DesignSystem.swift`: elsewhere no bare curve, no token that ignores
-    /// Reduce Motion, no scale or move transition that stays under Reduce Motion.
+    /// Motion lives in `DesignSystem.swift`: elsewhere no bare curve and no token that ignores
+    /// Reduce Motion. A scale or move written first in `.transition(` fails too.
+    ///
+    /// Edge cases. Hits: a curve in a ternary, in `Transaction(animation:)` or on its own line of a
+    /// multi-line call; `withAnimation {}` and `.default`; a token not passed straight to
+    /// `withDCAnimation` or `DCMotion.respecting` (`nil : DCMotion.x` passes). Not hits: comments,
+    /// `.progressViewStyle(.linear)`, `TimelineView(.animation`, the bar morph's `.spring(target:)`.
+    /// Not seen: a scale or move later in a transition (`.opacity.combined(with: .move`, `.asymmetric`).
+    /// An allowlist entry that matches nothing fails, as does reading no sources.
     func testNoBareAnimationOutsideDesignSystem() throws {
         // (file, text on the offending line): why it may stay.
         let allowed: [(file: String, text: String)] = [

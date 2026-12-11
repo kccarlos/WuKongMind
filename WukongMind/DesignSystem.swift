@@ -947,7 +947,7 @@ enum AgentRingState: Equatable, Hashable, CaseIterable, Sendable {
 /// - `idle`: open gold ring
 /// - `working`: gold arc on a hairline track (turns at ~1.1 s unless Reduce Motion or panel visible)
 /// - `needsYou`: gold ring with a question mark inside
-/// - `done`: closed gold ring with a check (one-shot 250 ms gap close unless Reduce Motion)
+/// - `done`: closed gold ring with a check (one-shot gap close and check, 250 ms, unless Reduce Motion)
 /// - `failed`: warning ring with an exclamation mark inside
 /// - `unavailable`: `inkFaint` ring
 struct DCAgentRing: View {

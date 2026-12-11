@@ -1486,7 +1486,7 @@ struct DrawerSummary: View, Equatable {
                 .animation(DCMotion.respecting(reduceMotion), value: model.activeSummary?.id)
                 .animation(DCMotion.respecting(reduceMotion), value: model.activePull?.id)
                 .animation(DCMotion.respecting(reduceMotion), value: model.summaryRun)
-                .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: model.parsed.sections)
+                .animation(DCMotion.respecting(reduceMotion), value: model.parsed.sections)
                 .task(id: model.streamInput) {
                     guard let streamInput = model.streamInput else { renderedSummary = nil; return }
                     if let updated = await ThrottledParse.refreshed(from: renderedSummary, to: streamInput, parse: DrawerSummarySections.parsed) {
