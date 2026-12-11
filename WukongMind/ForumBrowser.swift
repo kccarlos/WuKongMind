@@ -763,7 +763,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
 
     /// Reads the live scroll position from the `WKWebView` when loaded.
     func refreshScrollPositionFromWebView() {
-        guard pendingScrollRestore == nil, let webView = allocatedWebView, webView.url != nil else { return }
+        // Under the crash banner the web view is a dead page's: its offset is not the person's place.
+        guard pendingScrollRestore == nil, !showsCrashNotice, let webView = allocatedWebView, webView.url != nil else { return }
         let inset = webView.scrollView.adjustedContentInset
         let offsetX = max(0, webView.scrollView.contentOffset.x + inset.left)
         let offsetY = max(0, webView.scrollView.contentOffset.y + inset.top)
@@ -835,7 +836,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
 
     private func recordScrollPosition(from scrollView: UIScrollView) {
-        guard pendingScrollRestore == nil, !isLoading, allocatedWebView?.url != nil else { return }
+        guard pendingScrollRestore == nil, !showsCrashNotice, !isLoading, allocatedWebView?.url != nil else { return }
         let offsetX = scrollView.contentOffset.x + scrollView.adjustedContentInset.left
         let offsetY = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
         scrollPosition = CGPoint(x: max(0, offsetX), y: max(0, offsetY))

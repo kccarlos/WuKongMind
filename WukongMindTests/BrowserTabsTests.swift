@@ -2215,17 +2215,41 @@ final class BrowserTabsTests: XCTestCase {
     /// Kills the real web content process (test-only SPI): the dead page's url,
     /// offset and in-flight scripts behave as they do after jetsam. Skips when
     /// the simulator never tells the delegate.
+    /// A dead page's scroll view can fall back to the top: that is not the person's place, and Reload goes back to it.
+    func testCrashBannerReloadKeepsThePlaceWhenTheDeadPageScrollsToTheTop() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front, scrolledTo: 2000)
+        let webView = try XCTUnwrap(front.browser.existingWebView)
+
+        // The first reload finishes, restore and all; a second death right after shows the banner.
+        var reloaded = false
+        let finished = front.browser.onDidFinishPageLoad
+        front.browser.onDidFinishPageLoad = { finished?(); reloaded = true }
+        front.browser.handleWebContentTermination()
+        try await waitUntil(description: "the reload") { reloaded }
+        front.browser.handleWebContentTermination()
+        XCTAssertTrue(front.browser.showsCrashNotice)
+        var moved = false
+        let observation = webView.scrollView.observe(\.contentOffset) { _, _ in moved = true }
+        webView.scrollView.contentOffset = CGPoint(x: 0, y: -webView.scrollView.adjustedContentInset.top)
+        try await waitUntil(description: "the dead page at the top") { moved }
+        observation.invalidate()
+        await Task.yield() // the model records on a task of its own
+        front.browser.refreshScrollPositionFromWebView() // as a tab switch does
+
+        XCTAssertEqual(front.browser.scrollPosition.y, 2000, accuracy: 3)
+        front.browser.retryAfterCrash()
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+    }
+
     private func killWebProcess(of tab: BrowserTab) async throws {
         let heard = tab.browser.contentTerminations.count
         let webView = try XCTUnwrap(tab.browser.existingWebView)
-        let kill = NSSelectorFromString("_killWebContentProcess")
-        XCTAssertTrue(webView.responds(to: kill))
-        webView.perform(kill)
-        let deadline = Date().addingTimeInterval(5)
-        while tab.browser.contentTerminations.count == heard {
-            try XCTSkipIf(Date() > deadline, "The simulator did not report the killed process")
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        // The signal itself, not `_killWebContentProcess`: that only asks, and a simulator may refuse and report nothing.
+        let pid = try XCTUnwrap(webView.value(forKey: "_webProcessIdentifier") as? Int32)
+        XCTAssertGreaterThan(pid, 0)
+        XCTAssertEqual(kill(pid, SIGKILL), 0)
+        try await waitUntil(description: "the killed process reported") { tab.browser.contentTerminations.count != heard }
     }
 
     func testReallyKilledFrontPageKeepsItsAddressAndPlace() async throws {
