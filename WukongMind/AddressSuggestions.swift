@@ -21,10 +21,11 @@ final class AddressEditState: ObservableObject {
         historyLookup?.cancel()
         historyLookup = nil
         heldBookmarks = nil
-        if !historyRows.isEmpty { historyRows = [] }
         // A long paste is no address: nothing is looked up for it.
         let looksUp = showsSuggestions && !AddressInput.isLong(draft)
-        // A saved page that still matches stays, so its row is not torn down and built again on every key.
+        // A page that still matches stays, so its row is not torn down and built again on every key.
+        let keptHistory = looksUp ? historyRows.filter { $0.matches(prefix: draft) } : []
+        if keptHistory != historyRows { historyRows = keptHistory }
         let kept = looksUp ? bookmarkRows.filter { $0.matches(prefix: draft) } : []
         if kept != bookmarkRows { bookmarkRows = kept }
         guard looksUp else { return }
@@ -73,8 +74,8 @@ final class AddressEditState: ObservableObject {
         await warmUp?.value
     }
     @Published var selectedSuggestionIndex: Int?
-    /// Rows from page history for the current draft (design-page-history.md section 6). Empty until the lookup
-    /// for this exact draft answers; every draft change drops them, so a row is never for another draft.
+    /// Rows from page history for the current draft (design-page-history.md section 6). A row that still matches
+    /// stays through a draft change until the lookup for this exact draft answers; the others go at once.
     @Published private(set) var historyRows: [HistorySuggestion] = []
     /// Where history comes from; nil in tests and in the sample-page mode. Resolved when used, so launch does nothing.
     var history: (@MainActor () -> (any HistorySuggesting)?)?
@@ -252,14 +253,21 @@ enum AddressSuggestionAnnouncement {
     }
 }
 
-struct AddressSuggestionsList: View {
+struct AddressSuggestionsList: View, Equatable {
     let app: AppModel
-    @ObservedObject var browser: ForumBrowserModel
+    /// Not observed, and the list is rebuilt from above only when `currentURL` changes: a page loading
+    /// behind the list does not work the rows out again.
+    let currentURL: URL?
+    let browser: ForumBrowserModel
     @ObservedObject var editState: AddressEditState
     @ObservedObject var siteVisits: SiteVisitStore
     let actions: BrowserActions
 
     @State private var lastDefaultKind: AddressInput.ActionKind?
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.browser === rhs.browser && lhs.currentURL == rhs.currentURL
+    }
 
     private var trimmedDraft: String {
         AddressInput.shortened(editState.draft).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -324,7 +332,7 @@ struct AddressSuggestionsList: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
-        .modifier(HomeScrollKeyboardDismiss(isEditingAddress: browser.isEditingAddress))
+        .modifier(HomeScrollKeyboardDismiss(isEditingAddress: true))
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DCTheme.pageBackground.ignoresSafeArea())

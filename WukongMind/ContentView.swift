@@ -430,7 +430,8 @@ struct BrowserContent: View {
                     }
             }
         }
-        .animation(UIView.areAnimationsEnabled ? DCMotion.respecting(reduceMotion, DCMotion.quick) : nil, value: isHomeOverlayMounted)
+        // Keyed on what puts Home on screen, so leaving it fades too.
+        .animation(UIView.areAnimationsEnabled ? DCMotion.respecting(reduceMotion, DCMotion.quick) : nil, value: showsHomeOverlay && isHomeOverlayMounted)
         .onChange(of: showsHomeOverlay, initial: true) { _, shown in
             if shown {
                 DispatchQueue.main.async {
@@ -742,15 +743,16 @@ struct LoadingLine: View {
 
     var body: some View {
         let _ = PerfProbe.hit("LoadingLine.body")
-        GeometryReader { proxy in
-            Capsule()
-                .fill(DCTheme.gold)
-                .frame(width: proxy.size.width * max(0.06, min(1, model.progress)))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: model.progress)
-        }
-        .frame(height: 2.5)
-        .opacity(isLoading ? 1 : 0)
-        .animation(.easeOut(duration: isLoading ? 0.1 : 0.45), value: isLoading)
+        Rectangle()
+            .fill(DCTheme.gold)
+            // A transform, not a width: growing lays nothing out.
+            .scaleEffect(x: min(1, model.progress), anchor: .leading)
+            .animation(reduceMotion ? nil : DCMotion.standard, value: model.progress)
+            .id(model.page)
+            .transition(.identity)
+            .frame(height: 2.5)
+            .opacity(isLoading ? 1 : 0)
+            .animation(isLoading ? nil : DCMotion.quick, value: isLoading)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

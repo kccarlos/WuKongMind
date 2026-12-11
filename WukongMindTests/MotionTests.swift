@@ -41,9 +41,6 @@ final class MotionTests: XCTestCase {
             ("BrandMark.swift", ".linear(duration: BrandLogoAssemblyTiming.assemblyDuration)"),
             // The microphone-on pulse is a continuous signal, not a transition; off with Reduce Motion.
             ("AskBox.swift", ".repeatForever("),
-            // Progress line, until M2.
-            ("ContentView.swift", "value: model.progress"),
-            ("ContentView.swift", "value: isLoading"),
             // Tab overview, until M9.
             ("BrowserTabsOverview.swift", ".easeInOut(duration: duration(reduceMotion: reduceMotion))"),
         ]

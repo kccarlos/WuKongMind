@@ -233,6 +233,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     @Published private(set) var isLoading = false {
         didSet {
             PerfProbe.hit("publish.browser.isLoading")
+            loadProgressModel.setLoading(isLoading)
             syncDrawerFacts()
         }
     }
@@ -749,7 +750,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     func showProgress(_ progress: Double) {
         // Coalesce tiny steps so the bar does not re-render constantly.
         if abs(progress - loadProgressModel.progress) >= 0.02 || progress >= 1 || progress == 0 {
-            loadProgressModel.progress = progress
+            loadProgressModel.report(progress)
         }
     }
 
@@ -813,7 +814,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         isWebViewLoaded = false
         isLoading = false
         barMorph.setLoading(false)
-        loadProgressModel.progress = 0
+        loadProgressModel.restart()
         canGoBack = false
         canGoForward = false
         showsCrashNotice = false
@@ -1501,7 +1502,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         updateNavigationState(url: url, title: page.title?.nonEmpty ?? pageTitle)
         // WebKit can still report the dead load; the bar shows Reload, not Stop.
         if !reloads { isLoading = false }
-        loadProgressModel.progress = 0
+        loadProgressModel.restart()
         showsCrashNotice = !reloads && url != nil
     }
 

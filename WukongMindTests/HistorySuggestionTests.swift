@@ -243,8 +243,9 @@ final class HistorySuggestionTests: XCTestCase {
     // MARK: The overlay (hosted)
 
     /// Hosts the app on an open page with the address bar editing and Home mounted over it.
+    /// `scrollViews` counts the page-sized lists outside the web view, Home's among them.
     @MainActor
-    private func editingOverAPage() async throws -> (app: AppModel, window: UIWindow, home: () -> Int) {
+    private func editingOverAPage() async throws -> (app: AppModel, window: UIWindow, scrollViews: () -> Int) {
         let app = DrawerPerformanceTests.makeApp(.init(name: "address-overlay", runs: 0))
         app.browser.simulatePageUpdateForTesting(url: try XCTUnwrap(URL(string: "https://example.com/page")), title: "Page")
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -252,17 +253,16 @@ final class HistorySuggestionTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         window.rootViewController = UIHostingController(rootView: ContentView(app: app))
         window.makeKeyAndVisible()
-        // The page-sized scroll views outside the web view: Home's list or the suggestions.
         func count(_ view: UIView) -> Int {
             if view is WKWebView { return 0 }
             let own = view is UIScrollView && view.bounds.height > 400 ? 1 : 0
             return view.subviews.reduce(own) { $0 + count($1) }
         }
-        let home = { count(window) }
-        try await wait { home() == 0 }
+        PerfProbe.isEnabled = true
+        PerfProbe.reset()
         app.browser.setEditingAddress(true)
-        try await wait { home() == 1 }
-        return (app, window, home)
+        try await wait { (PerfProbe.snapshot.counts["HomeList.body"] ?? 0) > 0 }
+        return (app, window, { count(window) })
     }
 
     @MainActor
@@ -274,21 +274,21 @@ final class HistorySuggestionTests: XCTestCase {
 
     @MainActor
     func testLeavingTheAddressBarFadesHomeOut() async throws {
-        let (app, window, home) = try await editingOverAPage()
-        defer { window.isHidden = true; window.rootViewController = nil }
+        let (app, window, scrollViews) = try await editingOverAPage()
+        defer { PerfProbe.isEnabled = false; window.isHidden = true; window.rootViewController = nil }
+        window.layoutIfNeeded()
+        let withHome = scrollViews()
         app.browser.setEditingAddress(false)
         // One turn of the run loop renders the change; the fade ends many frames later.
         RunLoop.current.run(until: Date())
-        XCTAssertEqual(home(), 1, "Home was cut, not faded")
-        try await wait { home() == 0 }
+        XCTAssertEqual(scrollViews(), withHome, "Home was cut, not faded")
+        try await wait { scrollViews() == withHome - 1 }
     }
 
     @MainActor
     func testAPageLoadingBehindDoesNotRebuildTheSuggestions() async throws {
         let (app, window, _) = try await editingOverAPage()
-        defer { window.isHidden = true; window.rootViewController = nil }
-        PerfProbe.isEnabled = true
-        defer { PerfProbe.isEnabled = false }
+        defer { PerfProbe.isEnabled = false; window.isHidden = true; window.rootViewController = nil }
         PerfProbe.reset()
         app.browser.addressEditState.draft = "swift"
         try await wait { (PerfProbe.snapshot.counts["AddressSuggestionsList.body"] ?? 0) > 0 }
@@ -296,7 +296,7 @@ final class HistorySuggestionTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         PerfProbe.reset()
         for step in 1...5 {
-            app.browser.simulatePageUpdateForTesting(title: "Loading \(step)")
+            app.browser.simulatePageUpdateForTesting(url: app.browser.currentURL, title: "Loading \(step)")
             CATransaction.flush()
             RunLoop.current.run(until: Date().addingTimeInterval(0.02))
         }

@@ -401,6 +401,7 @@ OnboardingFlow
 |---|---|---|
 | Tap a suggestion | The chip flies into the input box. A full question then sends, and the text becomes your bubble; a "…" suggestion stays in the box with the caret at the end. The row closes the gap | `matchedGeometryEffect` from the chip to the field text, `DCMotion.standard`; Reduce Motion: `.opacity` |
 | A result arrives | The result card (summary, sourced answer, listen row) or the ScriptCard rises into view at the bottom of the conversation, which scrolls to it | `.transition(.move(edge: .bottom).combined(with: .opacity))` within 250 ms, then `scrollPosition` to the bottom; Reduce Motion: `.opacity` |
+| A page loads | The thin gold line starts at nothing, grows and never falls, and fades when the load ends. A new page starts a new line | `LoadingLine`: `scaleEffect(x:)`, `DCMotion.standard` for growth, `DCMotion.quick` for the fade; appears at once; Reduce Motion: steps without animation |
 | Scroll the page / expand the bar | The glass browser bar morphs between its expanded bar and collapsed domain pill (`p = clamp(p_prev + δy ÷ 64 pt, 0, 1)` on user scroll while tracking or coasting; buttons fade and shrink over `p = 0…0.5`). Settles when scrolling stops, and springs open on a pill tap, reaching the page end, a page load, address editing, or the Agent finishing or asking while collapsed ([design-browser-bar-tabs-models.md](design-browser-bar-tabs-models.md)) | `@Animatable` progress `p`; settle and discrete triggers use `.spring(response: 0.24, dampingFraction: 1.0)` (no bounce, under 250 ms); Reduce Motion: `0.2 s` cross-fade at `p > 0.6` / `p < 0.4` |
 | A tool runs | Its ToolRow disc is an open gold ring that turns | `TimelineView(.animation)` `rotationEffect`; Reduce Motion: still |
 | The Agent works with the panel closed | The bar's Agent ring turns (or a 16 pt turning ring replaces the lock inside the collapsed pill). It replaces `ResearchRing` | Same animation |
@@ -441,7 +442,8 @@ Kinds: **keep** (same place, maybe new words), **move** (same view, new place), 
 | `BottomLayer.barWithHint` + `DrawerHint` `.summarize` | keep | New words: "Summarize this thread? · Open assistant" |
 | `DrawerHint` `.checkNew`, `.setUpAI` | keep | `.setUpAI` reads "Choose a model" |
 | `DrawerHint` `.allowAI` | cleanup | Goes with AI data consent |
-| `WebContentCrashBanner`, `LoadingLine` | keep | Unchanged |
+| `WebContentCrashBanner` | keep | Unchanged |
+| `LoadingLine` | keep | Restarts for each page (section 6) |
 
 ### Assistant panel
 
