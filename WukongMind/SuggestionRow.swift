@@ -92,14 +92,16 @@ enum PageSuggestions {
         return hasScriptErrors ? [.pageBroken] + base : base + [.pageBroken]
     }
 
-    /// The page's chips: the person's list, in their order. A built-in shows
-    /// only while `available`; "This page looks broken" keeps its place. None
-    /// when the list is empty.
+    /// The page's chips: the person's list, in their order. A built-in, edited
+    /// or not, shows only while `available`; "This page looks broken" is not in
+    /// the list and keeps its place.
     static func chips(list: [SuggestionEntry]?, available: [PageSuggestion]) -> [RowSuggestion] {
-        guard !available.isEmpty, list?.isEmpty != true else { return [] }
+        guard !available.isEmpty else { return [] }
         var chips: [RowSuggestion] = SuggestionList.shown(list).compactMap { entry in
+            let builtIn = SuggestionList.builtIns.first { $0.rawValue == entry.id }
+            if let builtIn, !available.contains(builtIn) { return nil }
             if let text = entry.text { return .custom(id: entry.id, text: text) }
-            return available.first { $0.rawValue == entry.id }.map(RowSuggestion.page)
+            return builtIn.map(RowSuggestion.page)
         }
         if available.contains(.pageBroken) {
             chips.insert(.page(.pageBroken), at: available.first == .pageBroken ? 0 : chips.count)

@@ -71,12 +71,13 @@ final class SuggestionRoutingTests: XCTestCase {
             SuggestionEntry(id: "u1", text: "a repeated id"),
         ]
         XCTAssertEqual(row(list), [mine, .page(.makeDark), edited, .page(.followReplies)], "the person's order; unknown ids are not shown")
-        XCTAssertEqual(row(list, following: true, summarizing: true), [mine, .page(.makeDark), edited], "their own text is never taken out")
+        XCTAssertEqual(row(list, following: true, summarizing: true), [mine, .page(.makeDark)], "an edited built-in hides in its state, their own never")
         XCTAssertEqual(row([SuggestionEntry(id: "summarize")], summarizing: true), [])
         XCTAssertEqual(row(list, state: .loading), [], "none while the page loads")
         XCTAssertEqual(row([mine].map { SuggestionEntry(id: $0.id, text: $0.text) }, scripts: true).last, .page(.pageBroken))
         XCTAssertEqual(row(nil, scripts: true, errors: true).first, .page(.pageBroken))
-        XCTAssertEqual(row([], scripts: true, errors: true), [], "an empty list shows no page suggestions")
+        XCTAssertEqual(row([]), [], "an empty list shows none of its own")
+        XCTAssertEqual(row([], scripts: true, errors: true), [.page(.pageBroken)], "the broken-page offer is not in the list")
         // Next steps still show over an empty list.
         XCTAssertEqual(RowSuggestion.row(nextSteps: ["Go on"], page: row([])), [.next("Go on")])
     }

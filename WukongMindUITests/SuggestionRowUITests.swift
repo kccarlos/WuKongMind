@@ -79,6 +79,87 @@ final class SuggestionRowUITests: DCUITestCase {
         }
     }
 
+    /// Settings › Agent › Suggestions (boards PhoneSuggestions and PhoneSuggestionsDark):
+    /// add, restore, delete, edit and reorder; the row then shows exactly that list.
+    func testTheRowShowsTheListMadeInSettings() {
+        for style in ["Light", "Dark"] {
+            let app = launch(thread + ["-dc-panel-settings", "-AppleInterfaceStyle", style])
+            let agent = app.buttons["settingsRow-agent"]
+            XCTAssertTrue(waitOrDump(agent, timeout: 30, in: app), "Settings did not open.")
+            agent.tap()
+            let page = app.buttons["settingsRow-suggestions"]
+            XCTAssertTrue(reveal(page, in: app), "Missing the Suggestions row.")
+            page.tap()
+
+            func entry(_ text: String) -> XCUIElement {
+                app.buttons.matching(identifier: "suggestionEntry").matching(NSPredicate(format: "label == %@", text)).firstMatch
+            }
+            let field = app.textFields["suggestionAddField"]
+            func add(_ text: String) {
+                field.tap()
+                field.typeText(text)
+                app.buttons["suggestionAdd"].tap()
+                XCTAssertTrue(entry(text).waitForExistence(timeout: 10), "\(text) was not added.")
+            }
+            XCTAssertTrue(waitOrDump(entry("Make it dark"), timeout: 10, in: app), "Missing the built-ins.")
+            captureIfRequested("suggestions-settings-\(style.lowercased())")
+
+            // Restore Defaults asks first, because there is a suggestion of the person's own.
+            add("Mine to lose")
+            let restore = app.buttons["suggestionRestore"]
+            XCTAssertTrue(reveal(restore, in: app))
+            restore.tap()
+            app.alerts.buttons["Restore Defaults"].tap()
+            XCTAssertTrue(waitForGone(entry("Mine to lose"), timeout: 10), "Restore Defaults kept it.")
+
+            XCTAssertTrue(reveal(entry("Make it dark"), in: app))
+            entry("Make it dark").swipeLeft()
+            captureIfRequested("suggestions-delete-\(style.lowercased())")
+            app.buttons["Delete"].tap()
+            XCTAssertTrue(waitForGone(entry("Make it dark"), timeout: 10), "Delete kept the built-in.")
+
+            add("Translate to Chinese")
+            captureIfRequested("suggestions-added-\(style.lowercased())")
+
+            entry("Remove distractions").tap()
+            let editor = app.alerts.textFields.firstMatch
+            XCTAssertTrue(editor.waitForExistence(timeout: 10), "Tapping a row did not edit it.")
+            editor.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Remove distractions".count) + "Hide the ads…")
+            app.alerts.buttons["Save"].tap()
+            XCTAssertTrue(entry("Hide the ads…").waitForExistence(timeout: 10), "The edit was not saved.")
+
+            let edit = app.navigationBars.buttons["Edit"]
+            edit.tap()
+            let handle = app.buttons["Reorder Translate to Chinese"]
+            XCTAssertTrue(waitOrDump(handle, timeout: 10, in: app), "Edit shows no handles.")
+            handle.press(forDuration: 0.6, thenDragTo: entry("Summarize this page"))
+            XCTAssertTrue(
+                wait(timeout: 10) { entry("Translate to Chinese").frame.minY < entry("Summarize this page").frame.minY },
+                "The drag did not move the row."
+            )
+            captureIfRequested("suggestions-reorder-\(style.lowercased())")
+            app.navigationBars.buttons["Done"].tap()
+
+            tapNavigationBack(in: app)
+            XCTAssertTrue(app.navigationBars["Agent"].waitForExistence(timeout: 10))
+            tapNavigationBack(in: app)
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+            closeSettings(in: app)
+            showAssistant(in: app)
+            let chips = any(app, "suggestionRow").buttons
+            XCTAssertTrue(chips.firstMatch.waitForExistence(timeout: 20), "No suggestion row.")
+            let expected = ["Translate to Chinese", "Summarize this page", "Read it to me", "Follow this discussion",
+                            "Search this site…", "Hide the ads…"]
+            XCTAssertTrue(
+                wait(timeout: 10) { chips.allElementsBoundByIndex.map(\.label) == expected },
+                "The row shows \(chips.allElementsBoundByIndex.map(\.label))."
+            )
+            captureIfRequested("suggestions-row-\(style.lowercased())")
+            app.terminate()
+        }
+    }
+
     func testPageBrokenSuggestionPromotesFirstWhenCurrentPageScriptsHaveErrors() {
         let app = launch([
             "-dc-browser-agent-demo", "empty",
