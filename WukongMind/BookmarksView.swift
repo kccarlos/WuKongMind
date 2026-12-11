@@ -145,7 +145,12 @@ struct BookmarksView: View {
             isPresented: $confirmsDeleteAll,
             titleVisibility: .visible
         ) {
-            Button("Delete All Bookmarks", role: .destructive) { Task { await model.deleteAll() } }
+            Button("Delete All Bookmarks", role: .destructive) {
+                Task {
+                    await model.deleteAll()
+                    await app.homeBookmarks.refresh()
+                }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This can't be undone.")
@@ -159,6 +164,7 @@ struct BookmarksView: View {
         let next = rows.indices.contains(index + 1) ? rows[index + 1].id : (index > 0 ? rows[index - 1].id : nil)
         Task {
             await model.delete(bookmark.id)
+            await app.homeBookmarks.refresh()
             if model.failedDelete != nil { focusedRow = bookmark.id } else if let next { focusedRow = next } else { emptyFocused = true }
         }
     }

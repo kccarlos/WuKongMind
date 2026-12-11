@@ -429,7 +429,11 @@ actor TaskRecordStore {
                 if case .string(let path)? = event.fields["savedPath"] { savedPath = path }
                 pending.append(AgentModelToolResult(
                     toolCallID: id, toolName: name,
-                    content: UntrustedWebContent.modelContent(output, toolName: name, notes: notes), isError: isError,
+                    // The loop's own two answers to `suggest_next` are the app's words: never wrapped.
+                    content: name == AgentNextSteps.toolName
+                        && [AgentNextSteps.notedResult, AgentNextSteps.writeAnswerResult].contains(output)
+                        ? output : UntrustedWebContent.modelContent(output, toolName: name, notes: notes),
+                    isError: isError,
                     images: images, savedPath: savedPath
                 ))
             case "history":
