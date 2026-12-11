@@ -2212,9 +2212,6 @@ final class BrowserTabsTests: XCTestCase {
         try await waitForTall(1, in: front, scrolledTo: 2000)
     }
 
-    /// Kills the real web content process (test-only SPI): the dead page's url,
-    /// offset and in-flight scripts behave as they do after jetsam. Skips when
-    /// the simulator never tells the delegate.
     /// A dead page's scroll view can fall back to the top: that is not the person's place, and Reload goes back to it.
     func testCrashBannerReloadKeepsThePlaceWhenTheDeadPageScrollsToTheTop() async throws {
         let front = app.tabs.currentTab
@@ -2246,6 +2243,8 @@ final class BrowserTabsTests: XCTestCase {
         try await waitForTall(1, in: front, scrolledTo: 2000)
     }
 
+    /// Kills the real web content process: the dead page's url, offset and
+    /// in-flight scripts behave as they do after jetsam.
     private func killWebProcess(of tab: BrowserTab) async throws {
         let heard = tab.browser.contentTerminations.count
         let webView = try XCTUnwrap(tab.browser.existingWebView)
