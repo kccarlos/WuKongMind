@@ -173,7 +173,8 @@ struct AssistantFooter: View {
         drafts.restore()
         let text = ComposerDrafts.joined(draft.isEmpty ? drafts.parked : draft.text, drafts.goal)
         drafts.parked = ""
-        drafts.goal = ""
+        // Only for a change: an assignment publishes.
+        if !drafts.goal.isEmpty { drafts.goal = "" }
         // A write ends dictation: only for a change.
         if text != draft.text { draft.set(text) }
     }
