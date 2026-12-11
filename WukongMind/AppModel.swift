@@ -2655,6 +2655,14 @@ final class AppModel: ObservableObject {
 
     func deleteArchived(key: String) {
         if key.hasPrefix("s:") { aiService.summarySections.drop(job: String(key.dropFirst(2))) }
+        cloudSync.noteDeleted(itemKeys: [key])
+        historyArchive.delete(key: key)
+        enqueueHistoryIndex { await $0.delete(itemKey: key) }
+    }
+
+    /// A delete that arrived from iCloud takes the archived copy too.
+    func dropArchived(key: String) {
+        guard FileManager.default.fileExists(atPath: historyArchive.fileURL(key: key).path) else { return }
         historyArchive.delete(key: key)
         enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
@@ -3064,6 +3072,7 @@ final class AppModel: ObservableObject {
         // A retention pass that cannot record the eviction leaves everything for the next one.
         if pruning, !(cloudSync.notePruned(kind: .session, ids: sessionIDs.filter { sessions[$0] != nil })
             && cloudSync.notePruned(kind: .run, ids: runs.map(\.id.uuidString))) { return }
+        if !pruning { cloudSync.noteDeleted(itemKeys: plan.itemKeys) }
         for id in sessionIDs {
             aiService.summarySections.drop(job: id)
             sessions.removeValue(forKey: id)
