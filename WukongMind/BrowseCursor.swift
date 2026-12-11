@@ -289,6 +289,16 @@ enum BrowseText {
         return collapsed.count > limit ? String(collapsed.prefix(limit - 1)) + "…" : collapsed
     }
 
+    /// Longest page title kept anywhere in the app.
+    static let pageTitleLimit = 300
+
+    /// A page's title as the app stores and shows it: one line, at most
+    /// `pageTitleLimit` characters. `document.title` can be megabytes long.
+    /// Only the head is scanned, so a huge title costs the same as a long one.
+    static func pageTitle(_ raw: String?) -> String {
+        oneLine(String(raw?.prefix(pageTitleLimit * 4) ?? ""), limit: pageTitleLimit)
+    }
+
     /// "Post 37 of 120 by alice (accepted answer)".
     static func postDescription(number: Int, total: Int?, username: String?, acceptedAnswer: Int?) -> String {
         var text = "Post \(number)"

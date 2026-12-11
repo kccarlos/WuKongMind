@@ -58,7 +58,8 @@ extension AppModel: VoiceNavigator {
         if let topicTitle = pageContext.topic?.title.trimmingCharacters(in: .whitespacesAndNewlines), !topicTitle.isEmpty {
             return topicTitle
         }
-        if let webTitle = browser.webView.title?.trimmingCharacters(in: .whitespacesAndNewlines), !webTitle.isEmpty {
+        let webTitle = BrowseText.pageTitle(browser.webView.title)
+        if !webTitle.isEmpty {
             return webTitle
         }
         let current = browser.pageTitle.trimmingCharacters(in: .whitespacesAndNewlines)

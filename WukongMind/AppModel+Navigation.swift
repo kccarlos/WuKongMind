@@ -657,7 +657,7 @@ extension AppModel {
         _ url: URL, kind: VoiceOpenResult.Kind, siteName: String? = nil, query: String? = nil, previousHost: String? = nil, timeout: TimeInterval
     ) async -> VoiceOpenResult {
         let previousURL = browser.webView.url
-        let previousTitle = browser.webView.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let previousTitle = BrowseText.pageTitle(browser.webView.title)
         let fallbackHost = url.host?.lowercased() ?? ForumSite.host(of: url.absoluteString)
         guard let outcome = try? await browser.agentLoad(url, wait: true, timeout: timeout) else {
             return .failed("The load was cancelled.")
@@ -674,7 +674,7 @@ extension AppModel {
            let docTitle = await browser.webView.bounded(.seconds(2), {
                browser.webView.evaluateJavaScript("document.title", in: nil, in: AgentBridge.isolatedWorld, completionHandler: $0)
            }) as? String {
-            rawTitle = docTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            rawTitle = BrowseText.pageTitle(docTitle)
         }
         rawTitle = rawTitle.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
         let title = (rawTitle.isEmpty || rawTitle == ForumBrowserModel.defaultPageTitle || (outcome.timedOut && rawTitle == previousTitle)) ? nil : rawTitle

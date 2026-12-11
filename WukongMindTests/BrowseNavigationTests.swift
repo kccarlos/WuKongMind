@@ -264,6 +264,19 @@ final class BrowseNavigationTests: XCTestCase {
 
     // MARK: Results
 
+    func testPageTitlesAreOneShortLine() {
+        let rows: [(raw: String?, expected: String)] = [
+            (String(repeating: "x", count: 1_000_000), String(repeating: "x", count: 299) + "…"),
+            ("Line one\n\n  line\ttwo\r\nthree ", "Line one line two three"),
+            ("", ""),
+            (nil, ""),
+            ("Normal title - Site", "Normal title - Site"),
+        ]
+        for row in rows {
+            XCTAssertEqual(BrowseText.pageTitle(row.raw), row.expected)
+        }
+    }
+
     func testResultContentIsTrimmedAtASentence() throws {
         let sentence = "This sentence is about forty-five characters. "
         let long = String(repeating: sentence, count: 100)
