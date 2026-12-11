@@ -26,8 +26,7 @@ final class AgentRingUITests: DCUITestCase {
             _ = input.waitForExistence(timeout: 8)
         }
         XCTAssertTrue(waitOrDump(input, timeout: 10, in: app), "Composer input did not appear")
-        input.tap()
-        input.typeText(prompt)
+        type(prompt, into: input)
         let send = app.buttons["agentSendButton"]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "Send button did not appear")
         send.tap()

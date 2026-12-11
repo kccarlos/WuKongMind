@@ -634,8 +634,7 @@ extension DCUITestCase {
 
         let promptInput = app.textViews["agentPromptInput"].firstMatch
         XCTAssertTrue(waitForHittable(promptInput, timeout: 10), "Agent prompt input is not hittable.")
-        promptInput.tap()
-        promptInput.typeText("from now on, show only the original poster on this site")
+        type("from now on, show only the original poster on this site", into: promptInput)
 
         let sendButton = app.buttons["agentSendButton"].firstMatch
         XCTAssertTrue(sendButton.waitForExistence(timeout: 5), "Agent send button is missing.")

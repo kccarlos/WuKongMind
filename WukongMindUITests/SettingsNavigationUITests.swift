@@ -170,6 +170,10 @@ final class SettingsNavigationUITests: DCUITestCase {
 
     func testSyncPageWithoutCloudKitShowsOffDisabledSwitch() throws {
         // Unsigned / CloudKit-off build reports "This build doesn't include iCloud".
+        // A signed device build has iCloud, so only the simulator build is unsigned.
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The device build includes iCloud; this checks the build without it.")
+        #endif
         let app = launch(["-AppleInterfaceStyle", "Dark", "-dc-skip-onboarding", "-dc-show-settings", "sync"])
         XCTAssertTrue(app.navigationBars["iCloud Sync"].waitForExistence(timeout: 20))
         let unsignedStatus = any(app, "syncStatus")

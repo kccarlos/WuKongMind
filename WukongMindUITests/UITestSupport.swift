@@ -84,6 +84,29 @@ class DCUITestCase: XCTestCase {
         if !isPhone { throw XCTSkip(reason) }
     }
 
+    /// Skips on a real device. A test that hands the app a file by path (a seeded history or
+    /// bookmarks file in the runner's temp directory) needs the runner and the app to share a
+    /// file system; on a device each has its own sandbox, so the app cannot read the file.
+    func requireSharedFileSystem() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The app cannot read the runner's files on a device (separate sandboxes); simulator only.")
+        #endif
+    }
+
+    // MARK: Keyboard
+
+    /// Taps a text field and types once it has keyboard focus. On a device the keyboard
+    /// takes a moment to come up, and typing earlier fails with "Neither element nor any
+    /// descendant has keyboard focus"; this waits for that state, tapping again if needed.
+    func type(_ text: String, into field: XCUIElement) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == 1")
+        for _ in 0..<3 {
+            field.tap()
+            if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 3) == .completed { break }
+        }
+        field.typeText(text)
+    }
+
     // MARK: Network
 
     /// Skips the test when meta.discourse.org can't be reached from the host.

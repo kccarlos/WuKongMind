@@ -96,8 +96,7 @@ final class SuggestionRowUITests: DCUITestCase {
             }
             let field = app.textFields["suggestionAddField"]
             func add(_ text: String) {
-                field.tap()
-                field.typeText(text)
+                type(text, into: field)
                 app.buttons["suggestionAdd"].tap()
                 XCTAssertTrue(entry(text).waitForExistence(timeout: 10), "\(text) was not added.")
             }
@@ -119,8 +118,7 @@ final class SuggestionRowUITests: DCUITestCase {
             XCTAssertTrue(waitForGone(entry("Make it dark"), timeout: 10), "Delete kept the built-in.")
 
             // Return adds too, and puts the keyboard away so the whole list can be dragged.
-            field.tap()
-            field.typeText("Translate to Chinese\n")
+            type("Translate to Chinese\n", into: field)
             XCTAssertTrue(entry("Translate to Chinese").waitForExistence(timeout: 10), "Return did not add it.")
             XCTAssertTrue(waitForGone(app.keyboards.firstMatch, timeout: 10))
             captureIfRequested("suggestions-added-\(style.lowercased())")

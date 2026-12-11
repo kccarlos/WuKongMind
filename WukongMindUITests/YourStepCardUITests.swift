@@ -42,8 +42,7 @@ final class YourStepCardUITests: DCUITestCase {
             _ = input.waitForExistence(timeout: 8)
         }
         XCTAssertTrue(waitOrDump(input, timeout: 10, in: app), "Composer input did not appear")
-        input.tap()
-        input.typeText(prompt)
+        type(prompt, into: input)
         app.buttons["agentSendButton"].tap()
     }
 

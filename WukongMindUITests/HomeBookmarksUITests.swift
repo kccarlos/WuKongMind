@@ -25,6 +25,7 @@ final class HomeBookmarksUITests: DCUITestCase {
     /// Newest 3 with title and host, All Bookmarks opens the sheet, the long-press menu removes (the next one fills in),
     /// Open in New Tab opens it, and a tap loads the page.
     func testShowsThreeRemovesAndOpens() throws {
+        try requireSharedFileSystem()
         let server = FixtureSpaForumServer()
         try server.start()
         defer { server.stop() }
@@ -81,6 +82,7 @@ final class HomeBookmarksUITests: DCUITestCase {
     /// A front page of a site with a tile is not repeated, so with nothing else to show there is no section; with no tile
     /// it is shown, and removing the last row removes the section.
     func testNoRowsNoSectionAndTheLastRemovalRemovesIt() throws {
+        try requireSharedFileSystem()
         let hidden = try seededFile([("https://meta.discourse.org/", "A sample site's front page")])
         defer { try? FileManager.default.removeItem(atPath: hidden) }
         var app = openedHome(hidden)
@@ -102,6 +104,7 @@ final class HomeBookmarksUITests: DCUITestCase {
 
     /// AX5: the link under the title, the rows stacked and reachable.
     func testAX5RowsWrapAndAreReachable() throws {
+        try requireSharedFileSystem()
         let file = try seededFile([("https://blog.example.com/a", "A title long enough to wrap onto a second and third line at AX5")])
         defer { try? FileManager.default.removeItem(atPath: file) }
         let app = openedHome(file, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
@@ -118,6 +121,7 @@ final class HomeBookmarksUITests: DCUITestCase {
 
     /// The boards' Home (three rows under Sites), light, dark and right-to-left, for the review.
     func testScreenshots() throws {
+        try requireSharedFileSystem()
         let file = try seededFile([
             ("https://forum.homelab.example/t/parts", "Quiet closet server: the parts list"),
             ("https://recipes.example.org/roast", "Roast chicken, the long way"),

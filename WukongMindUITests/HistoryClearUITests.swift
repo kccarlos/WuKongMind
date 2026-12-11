@@ -64,6 +64,7 @@ final class HistoryClearUITests: DCUITestCase {
     }
 
     func testClearAsksWithTheCountAndCancelDeletesNothing() throws {
+        try requireSharedFileSystem()
         let app = launchApp()
         openHistory(app)
         let all = openClearMenu(app)
@@ -125,6 +126,7 @@ final class HistoryClearUITests: DCUITestCase {
 
     /// History inside the AI panel (the drawer on iPhone, the split panel on iPad) has no navigation bar.
     func testClearIsInTheAssistantPanelsHistoryToo() throws {
+        try requireSharedFileSystem()
         // On a page, not Home: only there does the assistant show History.
         let app = launch(["-dc-sample", "-wk.historyRetentionDays", "0", "-dc-history-file", historyFile.path],
                          orientation: isPhone ? .portrait : .landscapeLeft)
@@ -144,6 +146,7 @@ final class HistoryClearUITests: DCUITestCase {
 
     /// Accessibility size: the menu rows and the alert stay whole and reachable.
     func testTheMenuAndTheAlertAtAccessibilitySize() throws {
+        try requireSharedFileSystem()
         let app = launchApp(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         openHistory(app, rows: nil)
         let all = openClearMenu(app)
