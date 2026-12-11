@@ -334,6 +334,66 @@ final class CloudSyncTests: CloudSyncTestCase {
         }
     }
 
+    // MARK: Deleting what the caps archived (docs/wukongmind/sync-states.md)
+
+    func testDeletingAnArchivedItemReachesICloudAndEvictionDoesNot() async throws {
+        enum Row: String, CaseIterable { case clearHistory, deleteArchived, retention }
+        let topicKey = topic("1").topicKey
+        for row in Row.allCases {
+            server = FakeCloudServer()
+            let summaries = (1...SessionRetention.summaryLimit).map {
+                session("\($0)", summary: "S\($0)", minutesAgo: Double(1000 - $0))
+            }
+            let runs = (1...AppModel.agentRunLimit).map { run(goal: "Goal \($0)", minutesAgo: Double(1000 - $0), steps: 0) }
+            let first = try makeDevice(AppSnapshot(sessions: summaries, agentRuns: runs))
+            let second = try makeDevice()
+            await sync(first, second, first)
+            // One summary and one answer more on each device: both archive the oldest of each.
+            let evicted = try [first, second].map { device -> Device in
+                device.app.flushPendingSaves()
+                let store = PersistentStore(
+                    fileURL: device.directory.appendingPathComponent("state.json"), keys: device.providerKeys)
+                var snapshot = store.load()
+                snapshot.sessions.append(session("new", summary: "New", minutesAgo: 1))
+                try store.save(snapshot)
+                let next = launch(directory: device.directory, providerKeys: device.providerKeys)
+                next.app.pruneSessions()
+                XCTAssertNotNil(next.app.saveAgentAnswer(BrowserAgentAnswer(
+                    question: "New", text: String(repeating: "A long answer sentence. ", count: 10), shapes: [],
+                    provider: .ollama, model: "m", origin: .typed, pageURL: "https://news.example.org/1", startedAt: Date()
+                )))
+                return next
+            }
+            let (a, b) = (evicted[0], evicted[1])
+            let keys = ["s:" + topicKey, "a:" + runs[0].id.uuidString]
+            await sync(a, b, a)
+            for key in keys {
+                XCTAssertNotNil(a.app.archivedEntry(key: key), "\(row): archived on A \(key)")
+                XCTAssertNotNil(b.app.archivedEntry(key: key), "\(row): archived on B \(key)")
+            }
+            XCTAssertTrue(server.records().values.allSatisfy { $0.deletedAt == nil }, "\(row): eviction")
+
+            if row == .deleteArchived {
+                for key in keys { a.app.deleteArchived(key: key) }
+            } else {
+                let counted = await a.app.historyClearPlan(from: .distantPast, to: Date())
+                await a.app.clearHistory(try XCTUnwrap(counted), pruning: row == .retention)
+            }
+            await sync(a, b)
+
+            let deleted = row != .retention
+            for (kind, id) in [(SyncKind.session, topicKey), (.run, runs[0].id.uuidString)] {
+                let record = server.records()[name(kind, id)]
+                XCTAssertNotNil(record, "\(row): \(kind) record")
+                XCTAssertEqual(record?.deletedAt != nil, deleted, "\(row): \(kind) tombstone")
+            }
+            for key in keys {
+                XCTAssertNil(a.app.archivedEntry(key: key), "\(row): gone on A")
+                XCTAssertEqual(b.app.archivedEntry(key: key) == nil, deleted, "\(row): B's archive")
+            }
+        }
+    }
+
     // MARK: Convergence
 
     func testTwoDevicesConvergeAndThenSendNothing() async throws {

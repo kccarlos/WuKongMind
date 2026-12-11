@@ -65,6 +65,7 @@ extension AppModel {
             } else {
                 aiService.summarySections.drop(job: change.id)
                 newSessions.removeValue(forKey: change.id)
+                dropArchived(key: "s:" + change.id)
             }
         }
 
@@ -83,6 +84,7 @@ extension AppModel {
             case (let index?, nil): newRuns.remove(at: index)
             case (nil, nil): break
             }
+            if change.value == nil { dropArchived(key: "a:" + change.id) }
         }
         newRuns.sort { $0.createdAt > $1.createdAt }
 

@@ -22,5 +22,8 @@ Writes happen in this order; a kill or a failed write between two steps is safe.
 | Deleted by the user | key in `cloudsync-deletions.json`, `state.json`, tombstone | The delete keeps its time. |
 | Just received | `state.json`, then the baseline | Before the baseline: received again. |
 
+Deleting an archived item or clearing history logs a deletion key too, and a
+delete from another device removes the archive file.
+
 A record in the baseline and not in the app is, in this order: deleted if it
 has a deletion key, evicted if it has a pruned key or mark, otherwise deleted.

@@ -420,6 +420,24 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
         writeLog(prunedLog, to: files?.pruned)
     }
 
+    /// A delete by the user of History items ("s:" topic key, "a:" run id). An archived one is not in the app, so
+    /// the save diff cannot see it go.
+    func noteDeleted(itemKeys: [String]) {
+        guard isEnabled, !isHeld, transport != nil else { return }
+        let now = clock()
+        updateDeletionLog { log in
+            for key in itemKeys {
+                let id = String(key.dropFirst(2))
+                switch key.prefix(2) {
+                case "s:": log[SyncRecord.recordKey(kind: .session, id: id)] = now
+                case "a:": log[SyncRecord.recordKey(kind: .run, id: id)] = now
+                default: break
+                }
+            }
+        }
+        localDataDidChange()
+    }
+
     /// Eviction calls this before the records leave the app (and so before
     /// state.json is written without them): they are not deleted (no
     /// tombstone). False when that could not be recorded: keep them.
