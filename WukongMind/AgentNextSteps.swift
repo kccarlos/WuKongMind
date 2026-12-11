@@ -9,6 +9,14 @@ enum AgentNextSteps {
     static let notedResult = "Noted."
     static let writeAnswerResult = "Write the complete answer now; do not call this again"
 
+    /// The system prompt's one exception to "the final message is the answer".
+    static let promptRule = " The one exception is `suggest_next`: when a follow-up would really help, call it "
+        + "once in the same message as the complete answer; otherwise skip it."
+
+    /// Not Gemini: measured 2026-12-10, 3.8 Flash called it with no answer text in 15 of 20 turns,
+    /// and each one costs another request.
+    static func isOffered(to provider: AIProvider) -> Bool { provider != .gemini && provider != .vertexAI }
+
     static let definition = AgentToolDefinition(
         name: toolName,
         description: "Offer the user next steps, shown as buttons under your answer; a tap sends exactly the button's text.",

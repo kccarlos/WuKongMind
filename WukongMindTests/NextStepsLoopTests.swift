@@ -28,6 +28,7 @@ final class NextStepsLoopTests: XCTestCase {
     private final class Seen: @unchecked Sendable {
         var responses: [AgentModelTurnResponse] = []
         var toolNames: [[String]] = []
+        var systems: [String] = []
         var results: [(name: String, executed: Bool)] = []
     }
 
@@ -85,6 +86,24 @@ final class NextStepsLoopTests: XCTestCase {
         let (_, again) = try await run([Self.reply("Done.")], dispatcher: replayed)
         XCTAssertEqual(again.recordedRequests[0].tools.map(\.name), ["read_page", "suggest_next"])
         XCTAssertTrue(BrowserAgentPrompt.system().contains("`suggest_next`"))
+    }
+
+    func testGeminiIsOfferedNeitherTheToolNorItsRule() async throws {
+        for provider in [AIProvider.gemini, .vertexAI, .anthropic] {
+            let client = RecordedModelClient([.success(Self.reply("Done."))])
+            var events = AgentLoopEvents()
+            let box = Seen()
+            events.onModelRequest = { _, system, _, tools in
+                box.systems.append(system)
+                box.toolNames.append(tools.map(\.name))
+            }
+            _ = try await AgentLoop(modelClient: client, registry: Dispatcher(), maxSteps: 5).run(
+                systemPrompt: "Answer." + AgentNextSteps.promptRule, initialHistory: [.user("Hi")],
+                configuration: Self.configuration, provider: provider, events: events
+            )
+            XCTAssertEqual(box.systems[0].contains("suggest_next"), provider == .anthropic, provider.rawValue)
+            XCTAssertEqual(box.toolNames[0].contains("suggest_next"), provider == .anthropic, provider.rawValue)
+        }
     }
 
     func testAnswerWithSuggestionsIsTheFinalAnswerWithNoCallLeft() async throws {
