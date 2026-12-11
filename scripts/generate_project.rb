@@ -344,6 +344,7 @@ test_target.build_configurations.each do |configuration|
   settings["CODE_SIGN_STYLE"] = "Automatic"
   settings.merge!(identity_settings)
   settings["GENERATE_INFOPLIST_FILE"] = "YES"
+  settings["INFOPLIST_KEY_NSPrincipalClass"] = "WebViewTeardown"
   settings["IPHONEOS_DEPLOYMENT_TARGET"] = "17.0"
   settings["PRODUCT_BUNDLE_IDENTIFIER"] = "#{bundle_id_prefix}.tests"
   settings["SWIFT_STRICT_CONCURRENCY"] = "minimal"

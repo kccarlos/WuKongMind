@@ -120,6 +120,7 @@ final class DownloadRowTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        browser = nil
         try? FileManager.default.removeItem(at: directory)
     }
 

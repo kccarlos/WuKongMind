@@ -13,8 +13,10 @@ struct AssistantComposer: View {
     let isRunning: Bool
     let onSend: () -> Void
     let onStop: () -> Void
-    /// Dictation is listening: the ring is cinnabar with a stop square, and
-    /// the field says so.
+    /// Dictation holds the microphone (asking for permission, or listening):
+    /// the ring is cinnabar with a stop square.
+    var isBusy = false
+    /// The microphone is open: the field says so and the halo breathes.
     var isListening = false
     var onDictate: () -> Void = {}
     var onStopDictation: () -> Void = {}
@@ -27,6 +29,9 @@ struct AssistantComposer: View {
     @Environment(\.composerFocusChanged) private var composerFocusChanged
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var listeningPulse = false
+
+    /// The halo breathes once the microphone is open, never while it is asked for, never with Reduce Motion.
+    static func pulses(isListening: Bool, reduceMotion: Bool) -> Bool { isListening && !reduceMotion }
 
     private var placeholder: String {
         if isListening {
@@ -118,7 +123,7 @@ struct AssistantComposer: View {
             .keyboardShortcut(".", modifiers: .command)
             .accessibilityLabel(Text("Stop", comment: "Browser agent stop button title"))
             .accessibilityIdentifier("agentStopButton")
-        } else if isListening {
+        } else if isBusy || isListening {
             Button {
                 DCHaptics.tap()
                 onStopDictation()
@@ -129,10 +134,12 @@ struct AssistantComposer: View {
                     .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
                     .background(DCTheme.cinnabar, in: Circle())
                     .overlay {
-                        // A breathing halo says the microphone is open.
-                        Circle()
-                            .strokeBorder(DCTheme.cinnabar.opacity(listeningPulse ? 0 : 0.5), lineWidth: DCTheme.ringWidth)
-                            .scaleEffect(listeningPulse ? 1.35 : 1)
+                        // A breathing halo says the microphone is open, not that it is being asked for.
+                        if isListening {
+                            Circle()
+                                .strokeBorder(DCTheme.cinnabar.opacity(listeningPulse ? 0 : 0.5), lineWidth: DCTheme.ringWidth)
+                                .scaleEffect(listeningPulse ? 1.35 : 1)
+                        }
                     }
                     .contentShape(Circle())
             }
@@ -140,8 +147,8 @@ struct AssistantComposer: View {
             .hoverEffect(.highlight)
             .accessibilityLabel(Text("Stop dictating", comment: "Composer button label while the microphone is dictating"))
             .accessibilityIdentifier("composerMicStop")
-            .onAppear {
-                guard !reduceMotion else { return }
+            .onChange(of: Self.pulses(isListening: isListening, reduceMotion: reduceMotion), initial: true) { _, pulses in
+                guard pulses else { listeningPulse = false; return }
                 withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) {
                     listeningPulse = true
                 }

@@ -186,6 +186,22 @@ final class MotionTests: XCTestCase {
         XCTAssertFalse(LogoAssemblyPolicy.shouldAnimateOnTermsGate(isFirstAppearance: true, reduceMotion: false, animationsEnabled: false))
     }
 
+    /// The cold-start logo plays once per process, even when the model or the root view is built again.
+    func testTheColdStartLatchClaimsOncePerLaunch() {
+        let latch = ColdStartLatch()
+        XCTAssertFalse(latch.isClaimed)
+        XCTAssertTrue(latch.claim())
+        XCTAssertTrue(latch.isClaimed)
+        XCTAssertFalse(latch.claim(), "a rebuilt model or view does not play it again")
+    }
+
+    /// Asking for the microphone shows Stop only; the halo is for an open microphone.
+    func testTheDictationHaloBreathesOnlyWhileListening() {
+        XCTAssertTrue(AssistantComposer.pulses(isListening: true, reduceMotion: false))
+        XCTAssertFalse(AssistantComposer.pulses(isListening: false, reduceMotion: false), "waiting for permission")
+        XCTAssertFalse(AssistantComposer.pulses(isListening: true, reduceMotion: true))
+    }
+
     func testLaunchLogoOverlayPolicyRespectsSettingColdStartTermsAndAccessibility() {
         XCTAssertTrue(LogoAssemblyPolicy.shouldShowLaunchOverlay(
             settingEnabled: true,

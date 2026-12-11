@@ -230,9 +230,9 @@ final class OnboardingTests: XCTestCase {
 final class OnboardingReplayTests: XCTestCase {
     private func model() throws -> AppModel {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         let app = AppModel(store: store)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         app.settings.hasCompletedOnboarding = true
         app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
         return app
@@ -393,6 +393,13 @@ final class FirstRunTests: XCTestCase {
             XCTAssertEqual(app.rootPresentation, testCase.expected, testCase.name)
         }
 
+        // Terms and onboarding are one cover on iPhone (one id: its content cross-fades); on iPad onboarding is a sheet.
+        XCTAssertEqual(
+            RootPresentation.termsGate.id == RootPresentation.onboarding.id,
+            RootPresentation.onboarding.isFullScreen,
+            "one cover only where onboarding is full screen"
+        )
+
         // Accepting Terms on an existing user with onboarding already done clears the gate without re-running onboarding.
         let existing = try model()
         existing.settings.hasCompletedOnboarding = true
@@ -400,6 +407,20 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(existing.rootPresentation, .termsGate)
         existing.acceptTerms()
         XCTAssertNil(existing.rootPresentation)
+    }
+
+    /// Continue on step 1: a key this tap tested shows as connected for 400 ms; anything already working
+    /// moves on at once, and nothing but a success waits.
+    func testContinueOnTheModelStepHoldsOnlyAfterARealTest() {
+        typealias Step = OnboardingModelStep
+        XCTAssertEqual(Step.action(providerState: .idle, agentReady: false), .test)
+        XCTAssertEqual(Step.action(providerState: .failure("no"), agentReady: false), .test, "a failed key is tested again")
+        XCTAssertEqual(Step.action(providerState: .testing, agentReady: false), .wait, "a second tap during a test does nothing")
+        XCTAssertEqual(Step.action(providerState: .idle, agentReady: true), .goOn, "a replay with a working model")
+        XCTAssertEqual(Step.action(providerState: .success, agentReady: false), .goOn, "tapping while Connected shows")
+        XCTAssertEqual(Step.hold(after: .success), .milliseconds(400))
+        XCTAssertNil(Step.hold(after: .failure("no")))
+        XCTAssertNil(Step.hold(after: .idle), "a stale test shows nothing")
     }
 
     func testOpenInAppWebPageActionFiltersHTTPAndHTTPSOnly() {

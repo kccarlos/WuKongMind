@@ -72,6 +72,7 @@ struct AIDataConsentPage: View {
                 .frame(maxWidth: DCTheme.contentMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
+            .background(DCTheme.ground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
                 ConsentFooterButtons(
                     allowID: "aiConsentAllow",
@@ -173,6 +174,7 @@ struct VoiceConsentPage: View {
                 .frame(maxWidth: DCTheme.contentMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
+            .background(DCTheme.ground.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
                 ConsentFooterButtons(
                     allowID: "voiceConsentAllow",

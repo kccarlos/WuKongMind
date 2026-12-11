@@ -17,6 +17,24 @@ extension EnvironmentValues {
     }
 }
 
+/// What Continue does on step 1. Only a key tested by this tap waits before step 2, so
+/// "Connected" can be seen; a model that already works moves on at once.
+enum OnboardingModelStep {
+    static let connectedHold = Duration.milliseconds(400)
+
+    enum Action: Equatable { case goOn, test, wait }
+
+    static func action(providerState: ProviderTestState, agentReady: Bool) -> Action {
+        if providerState == .success || (providerState == .idle && agentReady) { return .goOn }
+        return providerState == .testing ? .wait : .test
+    }
+
+    /// How long a result stays on screen before step 2; nil when there is nothing to show.
+    static func hold(after result: ProviderTestState) -> Duration? {
+        result == .success ? connectedHold : nil
+    }
+}
+
 /// First-run steps 1 and 2 (design-unified.md §5): pick a model, open a site.
 /// A full-screen cover on iPhone and a form sheet on iPad. Opening a site ends
 /// it; step 3 then runs in the real browser (`OnboardingTryPanel`).
@@ -138,7 +156,6 @@ struct OnboardingFlow: View {
     private func primaryButton(title: String, isBusy: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: DCTheme.spacingS) {
-                if isBusy { ProgressView().tint(DCTheme.onGold) }
                 Text(title).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
@@ -179,14 +196,22 @@ struct OnboardingFlow: View {
     private func continueFromModel() {
         DCHaptics.tap()
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        if providerState == .success || (providerState == .idle && app.isBrowserAgentReady) {
+        switch OnboardingModelStep.action(providerState: providerState, agentReady: app.isBrowserAgentReady) {
+        case .goOn:
             finishModel()
-            return
-        }
-        guard providerState != .testing else { return }
-        Task {
-            let result = await app.testAndSaveProvider(scope: .role(.browserAgent))
-            if result == .success { finishModel() }
+        case .wait:
+            break
+        case .test:
+            Task {
+                let result = await app.testAndSaveProvider(scope: .role(.browserAgent))
+                if let hold = OnboardingModelStep.hold(after: result) {
+                    // The Connected line is seen before step 2 takes the page.
+                    try? await Task.sleep(for: hold)
+                    if step == .model { finishModel() }
+                } else if case .failure(let message) = result {
+                    UIAccessibility.post(notification: .announcement, argument: message)
+                }
+            }
         }
     }
 
