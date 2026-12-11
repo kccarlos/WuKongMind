@@ -15,29 +15,23 @@ final class SuggestionRoutingTests: XCTestCase {
     private let web = URL(string: "https://example.org/story")!
     private let all: [PageSuggestion] = [.summarize, .readAloud, .followReplies, .searchForum, .makeDark, .removeDistractions]
 
-    private func row(
-        _ state: PageContext.State, _ url: URL?, topic: Bool = false, following: Bool = false, summarizing: Bool = false
-    ) -> [PageSuggestion] {
-        PageSuggestions.suggestions(state: state, pageURL: url, hasCurrentTopic: topic, isFollowing: following, isSummarizing: summarizing)
-    }
-
     func testEveryWebPageOffersTheSameRow() {
+        func row(
+            _ state: PageContext.State, _ url: URL?, topic: Bool = false, following: Bool = false, summarizing: Bool = false
+        ) -> [PageSuggestion] {
+            PageSuggestions.suggestions(state: state, pageURL: url, hasCurrentTopic: topic, isFollowing: following, isSummarizing: summarizing)
+        }
         for state in [PageContext.State.topic, .forumHome, .notForum, .maybe] {
             XCTAssertEqual(row(state, web), all, "\(state)")
         }
         XCTAssertEqual(row(.notForum, URL(string: "http://example.org/")), all)
-        // A current topic without a page URL keeps its row.
-        XCTAssertEqual(row(.topic, nil, topic: true), all)
-    }
-
-    func testNoRowWithoutAWebPageOrWhileItLoads() {
+        XCTAssertEqual(row(.topic, nil, topic: true), all, "A current topic without a page URL keeps its row.")
+        // No row while the page loads, without a page, or on another scheme.
         XCTAssertEqual(row(.loading, web), [])
         XCTAssertEqual(row(.notForum, nil), [])
         XCTAssertEqual(row(.notForum, URL(fileURLWithPath: "/tmp/page.html")), [])
         XCTAssertEqual(row(.notForum, URL(string: "data:text/html,hi")), [])
-    }
-
-    func testAFollowedThreadDropsFollowAndARunningSummaryDropsSummarize() {
+        // State, not page kind, takes a suggestion out.
         XCTAssertEqual(row(.topic, web, following: true), all.filter { $0 != .followReplies })
         XCTAssertEqual(row(.topic, web, summarizing: true), all.filter { $0 != .summarize })
     }
