@@ -213,12 +213,24 @@ final class BrowsingPerfUITests: DCUITestCase {
     /// the sheet presenting) is printed; the iPhone number for the whole span comes from device-check.sh.
     func testHistoryOpenFirstRows100k() throws {
         try skipUnlessPhone("History open perf targets the iPhone.")
+        #if targetEnvironment(simulator)
         let historyFile = FileManager.default.temporaryDirectory.appendingPathComponent("perf-history-open-\(UUID().uuidString).sqlite")
         try HistorySeedGenerator.build(at: historyFile, seed: 42, pages: 100_000)
         defer { try? FileManager.default.removeItem(at: historyFile) }
+        let seed = ["-dc-history-file", historyFile.path]
+        #else
+        // The app can't read the runner's files on a device: it builds its own, once per install. One untimed
+        // opening does that, so no sample waits for it.
+        let seed = ["-dc-seed-history", "100000"]
+        let first = launch(["-dc-forums-home", "-dc-seed-forums"] + seed)
+        XCTAssertTrue(waitForHittable(first.buttons["homeHistory"], timeout: 20), "Home has no History button.")
+        first.buttons["homeHistory"].tap()
+        XCTAssertTrue(any(first, "historyDayHeader").waitForExistence(timeout: 180), "The seeded history did not appear.")
+        first.terminate()
+        #endif
         var samples: [Double] = []
         for _ in 0..<runs {
-            let app = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums", "-dc-history-file", historyFile.path])
+            let app = launch(["-dc-perf-probe", "-dc-forums-home", "-dc-seed-forums"] + seed)
             let history = app.buttons["homeHistory"]
             XCTAssertTrue(waitForHittable(history, timeout: 20), "Home has no History button.")
             let n = timeline(app).n
