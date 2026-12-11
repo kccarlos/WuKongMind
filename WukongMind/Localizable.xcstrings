@@ -23289,8 +23289,25 @@
         }
       }
     },
+    "Thinking about the next step…" : {
+      "comment" : "Agent waiting row while the model decides what to do next",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在想下一步…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在想下一步…"
+          }
+        }
+      }
+    },
     "Thinking…" : {
-      "comment" : "Agent status line while waiting on the first model step\nVoice bar state",
+      "comment" : "Voice bar state",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -26429,7 +26446,7 @@
       }
     },
     "Working" : {
-      "comment" : "Accessibility value of the AI button while the browser agent is working",
+      "comment" : "Accessibility value of the AI button while the browser agent is working\nAgent status line before the first tool step",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {

@@ -250,8 +250,10 @@ actor CloudSyncEngine {
 
     private let baselineURL: URL?
     private let mirrorDirectory: URL?
-    private(set) var baseline: SyncBaseline
-    private(set) var mirror: [String: SyncMirrorEntry] = [:]
+    /// Both are read from disk at first use, on the actor: `init` runs on the
+    /// main thread at launch and the mirror grows without limit.
+    private(set) lazy var baseline = SyncBaseline.load(from: baselineURL)
+    private(set) lazy var mirror = Self.loadMirror(mirrorDirectory)
     /// Names whose server copy couldn't be decoded (newer format, corrupt).
     private(set) var unreadable: Set<String> = []
     private(set) var outbox: [String: Outgoing] = [:]
@@ -262,7 +264,9 @@ actor CloudSyncEngine {
     init(baselineURL: URL?, mirrorDirectory: URL?) {
         self.baselineURL = baselineURL
         self.mirrorDirectory = mirrorDirectory
-        baseline = SyncBaseline.load(from: baselineURL)
+    }
+
+    private static func loadMirror(_ mirrorDirectory: URL?) -> [String: SyncMirrorEntry] {
         var mirror: [String: SyncMirrorEntry] = [:]
         if let mirrorDirectory,
            let names = try? FileManager.default.contentsOfDirectory(atPath: mirrorDirectory.path) {
@@ -278,7 +282,7 @@ actor CloudSyncEngine {
                 mirror[stored.recordName] = SyncMirrorEntry(record: record, canonical: canonical, systemFields: stored.systemFields)
             }
         }
-        self.mirror = mirror
+        return mirror
     }
 
     // MARK: State

@@ -57,7 +57,6 @@ Seen on WUKO-54's CI run of `dc36f20`; covered by retries until fixed.
 | --- | --- | --- |
 | `ForumPacingTests.testBackgroundCheckCancelledMidRequestLeavesThatTopicDue` | `WukongMindTests/ForumPacingTests.swift` | Timing-sensitive cancellation on loaded runners. |
 | `ForumPacingTests.testBackgroundChecksStopAtTheBudgetAndResumeWithTheRest` | `WukongMindTests/ForumPacingTests.swift` | Timing-sensitive background-check budget on loaded runners. |
-| `AIViewIntentTests.testAnswerReadyOpensTheFinishedRunsSavedAnswerAndMarksItSeen` | `WukongMindTests/DockTests.swift` | Fails its first attempt on most CI runs (expected value nil, answer not yet seen); failed twice on WUKO-125, so the unit job keeps 3 iterations. |
 
 ## Tests Deleted with the Cleanup (`docs/wukongmind/next-phase.md` §9)
 
@@ -83,3 +82,15 @@ Two CI runs failed on tests this change does not touch (no forum prompt, no reco
 ### `ForumPacingTests` background checks (WUKO-54 CI)
 
 `testBackgroundCheckCancelledMidRequestLeavesThatTopicDue` and `testBackgroundChecksStopAtTheBudgetAndResumeWithTheRest` failed once in CI. They did **not** reproduce locally: 10 iterations each (`-test-iterations 10`, iPhone 18 Pro, parallel testing off), 20 of 20 passed on the WUKO-54 branch and 20 of 20 on `origin/main` (`df5db88`). The change does not touch them (neither the forum service nor the pacing path). Both read the process-wide `PacingURLStub.paths`, so a request still in flight from an earlier test could log into the next one on a loaded runner. The fix is a hardening, not a proven cause: `makeApp`'s teardown now calls `session.invalidateAndCancel()`, and `waitUntil`'s deadline is 30 s instead of 5 s. Both tests still use the fake pacing clock and every assertion is unchanged.
+
+## Tests that only passed on a rerun (FL1, 2026-12-11)
+
+None of these was deleted. Retries off, `scripts/remote-test.sh` on the Mac mini.
+
+| Test | Cause and fix |
+| --- | --- |
+| `WordPressUITests.testCitationTapTargets`, `testCitationTapsFromLargeDetent` and the three other tests that use `citationSummary` | A finished summary card is lazy and the conversation rests at its end (WUKO-134), so the chips above the view did not always exist when the test looked. Before the change (`74b19ab1`): `FromLargeDetent` failed 5 of 5, `TapTargets` 2 of 4; they are the two LT4's run lists beside GC1's grouped-citation test. The test now waits for the run to finish and scrolls up to the chip. Not an app fault (same as #493). |
+| `AgentPageCaptureTests.testWarningCarriesBeforeAndAfterImagesOnlyWhenModelSupportsImages` | CI run 48713097538: WebContent took 8 s to launch, the load's 10 s ran out, the test ignored the "timed out" result and ran the tools on a page that was not there: no warning, no images, then an index out of range that took the process down. It now waits for the article's text and stops before indexing. The log shows one run of the test with three failures (two assertions and the crash), not three failed retries. The two screenshot tests in the same file still ignore the load's outcome: the same latent cause, not seen to fail, unchanged. |
+| `BrowserTabsTests.testSwipeClosesTheTabWhenTheOverviewIsDismissedAtOnce` | CI run 48713097538 (before #491): the card was read before the moved frame was drawn. #491 made the shared helper wait for that frame; nothing more changed. |
+| `IPadLayoutUITests.testKeyboardShortcutsDriveTheWorkspace` (⌘. leaves the address field) | **Left for its own task; cause not reproduced.** Learned: in the one failing run found (2026-12-10) another project's app was on the shared iPad simulator and the test had to activate WukongMind again before ⌘. (the log waits for `herdr-sheepdog-ios`). Without that app it passed 5 of 5, which does not exercise the failure; unchanged. |
+| `AIViewIntentTests.testAnswerReadyOpensTheFinishedRunsSavedAnswerAndMarksItSeen` | **Left for its own task; cause not found, not reproduced.** It was listed as failing its first attempt on most CI runs (WUKO-125, 2026-11-16). It passed its first attempt in each of 32 recent CI runs that ran it and 20 times in a row here; removed from "Known flakes". |
