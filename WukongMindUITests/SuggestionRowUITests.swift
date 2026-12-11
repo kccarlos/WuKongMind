@@ -66,8 +66,7 @@ final class SuggestionRowUITests: DCUITestCase {
         for style in ["Light", "Dark"] {
             let app = launch(["-dc-browser-agent-demo", "next-steps", "-dc-drawer-detent", "large", "-AppleInterfaceStyle", style])
             showAssistant(in: app)
-            scrollToChip(app, "summarizePage").tap()
-
+            // The demo launch asks one question itself.
             let step = app.buttons["suggestionNext"].firstMatch
             XCTAssertTrue(waitOrDump(step, timeout: 30, in: app), "Missing next step.")
             XCTAssertTrue(waitForHittable(step), "The next steps sit first, hittable without scrolling.")
