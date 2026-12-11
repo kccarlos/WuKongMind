@@ -818,7 +818,7 @@ class AIService: @unchecked Sendable {
         let thinks: Bool
         switch provider {
         case .gemini, .vertexAI:
-            thinks = model.contains("gemini-2.5") || model.contains("gemini-3")
+            thinks = ["gemini-2.5", "gemini-3", "gemini-4"].contains { model.contains($0) }
         case .anthropic, .ollama, .appleIntelligence:
             thinks = false
         default:
@@ -828,7 +828,7 @@ class AIService: @unchecked Sendable {
         return thinks ? maxTokens + thinkingRoom : maxTokens
     }
 
-    private func makeRequest(
+    func makeRequest(
         system: String,
         messages: [ChatMessage],
         configuration: ProviderConfiguration,

@@ -21,11 +21,12 @@ final class ThinkingRoomTests: XCTestCase {
         override func stopLoading() {}
     }
 
-    private func limit(_ provider: AIProvider, _ model: String, tools: Bool = true) throws -> Int {
+    /// The output limit on the wire, for the Agent's tool turn and for the streamed reply.
+    private func limit(_ provider: AIProvider, _ model: String, streamed: Bool = false) throws -> Int {
         let configuration = ProviderConfiguration(model: model, baseURL: provider.defaultBaseURL, apiKey: "k")
-        let wire = try AIService().makeToolRequest(
-            system: "s", messages: [.user("q")], tools: [], configuration: configuration, provider: provider, maxTokens: 4_096
-        )
+        let wire = streamed
+            ? try AIService().makeRequest(system: "s", messages: [ChatMessage(role: .user, content: "q")], configuration: configuration, provider: provider, maxTokens: 4_096)
+            : try AIService().makeToolRequest(system: "s", messages: [.user("q")], tools: [], configuration: configuration, provider: provider, maxTokens: 4_096)
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(wire.httpBody)) as? [String: Any])
         if let generation = body["generationConfig"] as? [String: Any] { return try XCTUnwrap(generation["maxOutputTokens"] as? Int) }
         return try XCTUnwrap(body["max_tokens"] as? Int)
@@ -38,6 +39,10 @@ final class ThinkingRoomTests: XCTestCase {
         XCTAssertEqual(try limit(.openAI, "o3-mini"), 4_096 + room)
         XCTAssertEqual(try limit(.openRouter, "openai/gpt-5"), 4_096 + room)
         XCTAssertEqual(try limit(.deepSeek, "deepseek-reasoner"), 4_096 + room)
+        XCTAssertEqual(try limit(.vertexAI, AIProvider.vertexAIDefaultAgentModel), 4_096 + room, "the Agent's own default")
+        XCTAssertEqual(try limit(.gemini, "gemini-2.5-flash", streamed: true), 4_096 + room)
+        XCTAssertEqual(try limit(.openAI, "o3-mini", streamed: true), 4_096 + room)
+        XCTAssertEqual(try limit(.openAI, "gpt-4o", streamed: true), 4_096)
     }
 
     func testOtherModelsKeepTheirLimit() throws {
@@ -46,7 +51,7 @@ final class ThinkingRoomTests: XCTestCase {
         XCTAssertEqual(try limit(.anthropic, "claude-haiku-5-5"), 4_096)
     }
 
-    func testAStreamOfOnlyThoughtsIsAClearFailure() async {
+    func testAStreamOfOnlyThoughtsStaysAClearFailure() async {
         Stub.body = #"data: {"candidates":[{"content":{"parts":[]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"thoughtsTokenCount":4096}}"#
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Stub.self]
