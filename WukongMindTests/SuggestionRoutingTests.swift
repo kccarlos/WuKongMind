@@ -143,7 +143,7 @@ final class SuggestionRoutingTests: XCTestCase {
     func testOnlySearchFillsTheBoxAndEveryOtherSuggestionSends() {
         for suggestion in PageSuggestion.allCases {
             XCTAssertEqual(
-                PageSuggestions.route(for: suggestion),
+                PageSuggestions.route(forText: suggestion.text),
                 suggestion == .searchForum ? .fill : .agent,
                 "\(suggestion)"
             )
@@ -155,7 +155,7 @@ final class SuggestionRoutingTests: XCTestCase {
     /// Tapping a suggestion sends its text; the Agent's request is the same as
     /// typing that text, with no hand-off context.
     func testTappedAndTypedSuggestionsMakeTheSameAgentRequest() async throws {
-        let sent = PageSuggestion.allCases.filter { PageSuggestions.route(for: $0) == .agent && $0 != .pageBroken }
+        let sent = PageSuggestion.allCases.filter { PageSuggestions.route(forText: $0.text) == .agent && $0 != .pageBroken }
         XCTAssertTrue(sent.contains(.summarize) && sent.contains(.readAloud) && sent.contains(.followReplies))
         for suggestion in sent {
             let tapped = try await firstRequest(sending: suggestion.text)
@@ -166,7 +166,7 @@ final class SuggestionRoutingTests: XCTestCase {
     }
 
     func testSearchThisForumSendsTheCompletedTextAsTyped() async throws {
-        XCTAssertEqual(PageSuggestions.route(for: .searchForum), .fill)
+        XCTAssertEqual(PageSuggestions.route(forText: PageSuggestion.searchForum.text), .fill)
         let completed = PageSuggestion.searchForum.composerText + "dark mode bugs"
         let request = try await firstRequest(sending: completed)
         XCTAssertTrue(Self.userText(request.messages.last).hasSuffix("\n\nThe user's message:\nSearch this site dark mode bugs"))
@@ -237,7 +237,7 @@ final class SuggestionRoutingTests: XCTestCase {
         XCTAssertEqual(PageSuggestion.pageBroken.text, "This page looks broken")
         XCTAssertEqual(PageSuggestion.pageBroken.accessibilityIdentifier, "suggestionPageBroken")
         XCTAssertFalse(PageSuggestion.pageBroken.fillsComposer)
-        XCTAssertEqual(PageSuggestions.route(for: .pageBroken), .agent)
+        XCTAssertEqual(PageSuggestions.route(forText: PageSuggestion.pageBroken.text), .agent)
 
         func broken(_ state: PageContext.State, _ url: URL?, active: Bool, errors: Bool) -> [PageSuggestion] {
             PageSuggestions.suggestions(state: state, pageURL: url, hasActiveScripts: active, hasScriptErrors: errors)

@@ -2365,6 +2365,40 @@
         }
       }
     },
+    "Add some words first." : {
+      "comment" : "Settings › Agent › Suggestions: the typed suggestion has no words",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先输入一些文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先輸入一些文字。"
+          }
+        }
+      }
+    },
+    "Add your own" : {
+      "comment" : "Settings › Agent › Suggestions section header above the add field",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加自己的建议"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入自己的建議"
+          }
+        }
+      }
+    },
     "AI" : {
       "comment" : "History type control: summaries, answers and chats",
       "localizations" : {
@@ -5817,6 +5851,40 @@
         }
       }
     },
+    "Edit Suggestion" : {
+      "comment" : "Settings › Agent › Suggestions title of the editing alert",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑建议"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯建議"
+          }
+        }
+      }
+    },
+    "End it with … to fill the box instead of sending at once." : {
+      "comment" : "Settings › Agent › Suggestions footer under the add field",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以 … 结尾时，只填入消息框，不立即发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以 … 結尾時，只填入訊息框，不立即傳送。"
+          }
+        }
+      }
+    },
     "Followed topics and running work are not touched." : {
       "localizations" : {
         "zh-Hans" : {
@@ -6229,6 +6297,40 @@
         }
       }
     },
+    "Restore Defaults" : {
+      "comment" : "Settings › Agent › Suggestions button bringing back the built-in suggestions",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复默认"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還原預設值"
+          }
+        }
+      }
+    },
+    "Restore the default suggestions?" : {
+      "comment" : "Settings › Agent › Suggestions confirmation title",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要恢复默认建议吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要還原預設建議嗎？"
+          }
+        }
+      }
+    },
     "Save as PDF" : {
       "comment" : "Page menu row: makes a PDF file of the page and opens the share sheet",
       "localizations" : {
@@ -6258,6 +6360,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "頁面的已儲存副本。網站會慢載入一次。你仍保持登入。"
+          }
+        }
+      }
+    },
+    "Shown above the message box on every page, after the Agent's own next steps. Syncs with iCloud." : {
+      "comment" : "Settings › Agent › Suggestions footer under the list",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在每个页面的消息框上方，排在 Agent 给出的下一步之后。通过 iCloud 同步。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示在每個頁面的訊息框上方，排在 Agent 給出的下一步之後。透過 iCloud 同步。"
           }
         }
       }
@@ -25974,6 +26093,23 @@
         }
       }
     },
+    "What should the Agent do?" : {
+      "comment" : "Settings › Agent › Suggestions placeholder of the field that adds a suggestion",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想让 Agent 做什么？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想讓 Agent 做什麼？"
+          }
+        }
+      }
+    },
     "What WukongMind sends" : {
       "comment" : "AI data consent: heading above the list of what is sent",
       "localizations" : {
@@ -26529,6 +26665,70 @@
         }
       }
     },
+    "You already have this suggestion." : {
+      "comment" : "Settings › Agent › Suggestions: the typed text is already in the list",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经有这条建议了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已經有這則建議了。"
+          }
+        }
+      }
+    },
+    "You have %lld suggestions, the most there can be." : {
+      "comment" : "Settings › Agent › Suggestions: the list is full",
+      "localizations" : {
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已有 %lld 条建议，达到上限。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已有 %lld 則建議，達到上限。"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You have %lld suggestion, the most there can be."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You have %lld suggestions, the most there can be."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "You only need to turn it on once. After that it appears in every app’s share sheet." : {
       "localizations" : {
         "zh-Hans" : {
@@ -26690,6 +26890,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的麥克風音訊與頁面內容 → Google Gemini Live"
+          }
+        }
+      }
+    },
+    "Your own suggestions are removed." : {
+      "comment" : "Settings › Agent › Suggestions confirmation message before restoring the defaults",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己添加和改过的建议会被移除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己加入和改過的建議會被移除。"
           }
         }
       }

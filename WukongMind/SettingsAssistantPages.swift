@@ -253,6 +253,21 @@ struct SettingsAgentPage: View {
             }
 
             Section {
+                NavigationLink {
+                    SettingsSuggestionsPage(app: app)
+                } label: {
+                    SettingsIconRow {
+                        SettingsIcon(symbol: "text.bubble", tint: DCTheme.ink)
+                    } title: {
+                        Text("Suggestions", comment: "Accessibility label of the suggestion row above the Agent composer")
+                    } trailing: {
+                        EmptyView()
+                    }
+                }
+                .accessibilityIdentifier("settingsRow-suggestions")
+            }
+
+            Section {
                 Toggle(isOn: $app.settings.agentPageToolsEnabled) {
                     Text("Page tools", comment: "Settings › Agent switch enabling learned site readers and tools pages register")
                 }

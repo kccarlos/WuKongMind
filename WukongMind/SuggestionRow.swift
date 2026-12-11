@@ -45,12 +45,9 @@ enum PageSuggestion: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The box text a "…" suggestion leaves: its sentence start plus a space.
-    var composerText: String {
-        String(text.dropLast()).trimmingCharacters(in: .whitespaces) + " "
-    }
+    var composerText: String { SuggestionList.composerText(text) }
 
-    var fillsComposer: Bool { text.hasSuffix("…") }
+    var fillsComposer: Bool { SuggestionList.fills(text) }
 
     var systemImage: String? {
         switch self {
@@ -95,9 +92,24 @@ enum PageSuggestions {
         return hasScriptErrors ? [.pageBroken] + base : base + [.pageBroken]
     }
 
+    /// The page's chips: the person's list, in their order. A built-in shows
+    /// only while `available`; "This page looks broken" keeps its place. None
+    /// when the list is empty.
+    static func chips(list: [SuggestionEntry]?, available: [PageSuggestion]) -> [RowSuggestion] {
+        guard !available.isEmpty, list?.isEmpty != true else { return [] }
+        var chips: [RowSuggestion] = SuggestionList.shown(list).compactMap { entry in
+            if let text = entry.text { return .custom(id: entry.id, text: text) }
+            return available.first { $0.rawValue == entry.id }.map(RowSuggestion.page)
+        }
+        if available.contains(.pageBroken) {
+            chips.insert(.page(.pageBroken), at: available.first == .pageBroken ? 0 : chips.count)
+        }
+        return chips
+    }
+
     /// A "…" suggestion fills the box; every other one sends its text.
-    static func route(for suggestion: PageSuggestion) -> SuggestionRoute {
-        suggestion.fillsComposer ? .fill : .agent
+    static func route(forText text: String) -> SuggestionRoute {
+        SuggestionList.fills(text) ? .fill : .agent
     }
 }
 
@@ -105,10 +117,20 @@ enum PageSuggestions {
 enum RowSuggestion: Hashable {
     case next(String)
     case page(PageSuggestion)
+    /// A suggestion with the person's own text.
+    case custom(id: String, text: String)
+
+    var id: String {
+        switch self {
+        case .next(let text): "next-\(text)"
+        case .page(let suggestion): suggestion.id
+        case .custom(let id, _): id
+        }
+    }
 
     var text: String {
         switch self {
-        case .next(let text): text
+        case .next(let text), .custom(_, let text): text
         case .page(let suggestion): suggestion.text
         }
     }
@@ -117,6 +139,7 @@ enum RowSuggestion: Hashable {
         switch self {
         case .next: "arrow.turn.down.right"
         case .page(let suggestion): suggestion.systemImage
+        case .custom: nil
         }
     }
 
@@ -124,12 +147,13 @@ enum RowSuggestion: Hashable {
         switch self {
         case .next: "suggestionNext"
         case .page(let suggestion): suggestion.accessibilityIdentifier
+        case .custom(let id, _): "suggestion-\(id)"
         }
     }
 
     /// A page suggestion that says the same as a next step is left out.
-    static func row(nextSteps: [String], page: [PageSuggestion]) -> [RowSuggestion] {
-        nextSteps.map(Self.next) + page.filter { !nextSteps.contains($0.text) }.map(Self.page)
+    static func row(nextSteps: [String], page: [RowSuggestion]) -> [RowSuggestion] {
+        nextSteps.map(Self.next) + page.filter { !nextSteps.contains($0.text) }
     }
 }
 
@@ -147,7 +171,7 @@ struct SuggestionRowView: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DCTheme.space2) {
-                ForEach(suggestions, id: \.self) { suggestion in
+                ForEach(suggestions, id: \.id) { suggestion in
                     chip(suggestion)
                 }
             }
