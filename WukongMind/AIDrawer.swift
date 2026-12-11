@@ -2,6 +2,49 @@ import Combine
 import SwiftUI
 import UIKit
 
+// MARK: - What a run says off screen
+
+/// The haptic and the VoiceOver words of a run that ends or waits for the person, panel open or closed.
+/// Haptics come once per run, and not for an end within 2 s. `AppModel.announce` says the words.
+@MainActor
+struct AgentRunSignals {
+    enum Haptic: Equatable { case success, warning, needsYou }
+    var haptic: (Haptic) -> Void = { haptic in
+        switch haptic {
+        case .success: DCHaptics.success()
+        case .warning: DCHaptics.warning()
+        case .needsYou: DCHaptics.tap()
+        }
+    }
+    var elapsed: (BrowserAgentRun) -> TimeInterval = { Date().timeIntervalSince($0.startedAt) }
+    private var tappedRunIDs: Set<UUID> = []
+
+    /// Plays the haptic of a run's end and returns what to announce.
+    func ended(_ run: BrowserAgentRun) -> String? {
+        let feel: Haptic
+        let words: String?
+        switch run.state {
+        case .completed:
+            (feel, words) = (.success, AgentRingState.done.accessibilityValue)
+        case .failed(let message):
+            (feel, words) = (.warning, message)
+        case .stepLimitReached(let limit):
+            (feel, words) = (.warning, String(
+                localized: "Stopped after \(limit) steps",
+                comment: "Browser agent step limit card title; placeholder is the step limit integer"
+            ))
+        case .idle, .running, .stopped:
+            return nil
+        }
+        if elapsed(run) >= 2 { haptic(feel) }
+        return words
+    }
+
+    mutating func needsYou(runID: UUID) {
+        if tappedRunIDs.insert(runID).inserted { haptic(.needsYou) }
+    }
+}
+
 // MARK: - iPhone AI drawer
 //
 // A system sheet over the page with two heights: medium (the page stays

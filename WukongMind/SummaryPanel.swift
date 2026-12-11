@@ -714,7 +714,8 @@ struct DrawerHeader: View, Equatable {
     private var headerStatusOrPageSeal: some View {
         if let step = model.foldedStep {
             HStack(spacing: 6) {
-                DCAgentRing(state: .working, size: 14, lineWidth: 2)
+                // Still: the panel's ToolRow is the one that turns.
+                DCAgentRing(state: .working, size: 14, lineWidth: 2, panelVisible: true)
                 Text("Step \(step)", comment: "Folded header status during an Agent run while the keyboard is up; placeholder is step number")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(DCTheme.goldInk)
@@ -1946,8 +1947,7 @@ private struct ChatThread: View, Equatable {
                         session: session,
                         follow: follow,
                         expandedToolRowIDs: $expandedToolRowIDs,
-                        onEvent: { apply($0, proxy: proxy) },
-                        onAnnounce: announceAgentStateIfNeeded
+                        onEvent: { apply($0, proxy: proxy) }
                     )
                 }
                 .onAppear {
@@ -1996,27 +1996,11 @@ private struct ChatThread: View, Equatable {
             .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: !atBottom && hasConversationEntries)
         }
         .environment(\.activeCitation, model.activeCitation)
+        .environment(\.answerExtents, follow.answers)
         .environment(\.threadSummaryCardFooter, model.cardRowID.map {
             ThreadSummaryCardFooter(rowID: $0, content: AnyView(summaryObserver(isCardFooter: true)))
         })
         .id(ObjectIdentifier(session))
-    }
-
-    private func announceAgentStateIfNeeded(_ state: BrowserAgentRunState) {
-        switch state {
-        case .failed(let message):
-            UIAccessibility.post(notification: .announcement, argument: message)
-        case .stepLimitReached(let limit):
-            UIAccessibility.post(
-                notification: .announcement,
-                argument: String(
-                    localized: "Stopped after \(limit) steps",
-                    comment: "Browser agent step limit card title; placeholder is the step limit integer"
-                )
-            )
-        default:
-            break
-        }
     }
 
     private func scrollUnanimated(_ id: String = "chatBottom", anchor: UnitPoint = .bottom, proxy: ScrollViewProxy) {
@@ -2038,7 +2022,7 @@ private struct ChatThread: View, Equatable {
         case .none:
             break
         case .scrollNow(let anchor, let afterTurn):
-            if anchor == .top {
+            if anchor != .bottom {
                 follow.cancelBottomScroll()
                 scrollUnanimated(anchor.scrollID, anchor: .top, proxy: proxy)
             } else if !follow.state.isSettling {
@@ -2865,6 +2849,8 @@ private final class TranscriptFollowPlumbing {
     var scrollTask: Task<Void, Never>?
     var settleID = UUID()
     var finishingLayoutTurn = false
+    /// Where each run's answer was last laid out, read when the run completes.
+    let answers = AnswerExtents()
     private var pendingBottomScroll = false
     private var bottomBlockScheduled = false
 
@@ -2921,7 +2907,6 @@ private struct TranscriptSessionEvents: View {
     let follow: TranscriptFollowPlumbing
     @Binding var expandedToolRowIDs: Set<UUID>
     let onEvent: (TranscriptFollow.Event) -> Void
-    let onAnnounce: (BrowserAgentRunState) -> Void
 
     var body: some View {
         let runs = session.runs
@@ -2948,12 +2933,15 @@ private struct TranscriptSessionEvents: View {
                 #endif
                 if oldStep.state.isRunning, !newStep.state.isRunning {
                     follow.finishingLayoutTurn = true
-                    DispatchQueue.main.async { follow.finishingLayoutTurn = false }
+                    let finished = session.runs.last.flatMap { run -> UUID? in
+                        if case .completed = run.state { run.id } else { nil }
+                    }
+                    DispatchQueue.main.async {
+                        follow.finishingLayoutTurn = false
+                        if let finished { onEvent(.runFinished(run: finished, answerHeight: follow.answers.latest.flatMap { $0.run == finished ? $0.height : nil } ?? 0)) }
+                    }
                 }
                 onEvent(.runStepChanged)
-                if newStep.state != oldStep.state {
-                    onAnnounce(newStep.state)
-                }
             }
     }
 }

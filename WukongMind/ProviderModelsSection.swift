@@ -4,7 +4,7 @@ import UIKit
 /// The `Models` section on `ProviderSettingsPage` (`design-browser-bar-tabs-models.md` §3, rows P1 & P2):
 /// fetches or displays the provider's models in provider order, pins added-by-name
 /// and unlisted active-role models at the top marked `added by name`, shows the five
-/// states (Loading, No key yet, Fetch failed, Nothing listed, Loaded), lets the user
+/// states (Loading with nothing cached, No key yet, Fetch failed, Nothing listed, Loaded), lets the user
 /// star favorites in place or add an unlisted model inline by name, shows active role
 /// seals (`Agent`, `Summaries`, `Scripts`), and offers the native `⋯` Menu.
 struct ProviderModelsSection: View {
@@ -129,7 +129,7 @@ struct ProviderModelsSection: View {
         return pinned + remaining
     }
 
-    private enum SectionState {
+    enum ListState: Equatable {
         case loading
         case noKey
         case failed(String)
@@ -137,35 +137,29 @@ struct ProviderModelsSection: View {
         case loaded([DiscoveredModel])
     }
 
-    private var state: SectionState {
-        if isFixedList {
-            return .loaded(resolvedModels)
-        }
-        if needsKeyBeforeFetch {
-            return .noKey
-        }
-        if isLoading {
-            return .loading
-        }
-        if let errorMessage {
-            return .failed(errorMessage)
-        }
-        if !hasCachedResult {
-            return .loading
-        }
-        if resolvedModels.isEmpty {
-            return .empty
-        }
-        return .loaded(resolvedModels)
+    /// A cached list stays up while it is fetched again.
+    static func listState(needsKey: Bool, cached: [DiscoveredModel]?, isLoading: Bool, error: String?) -> ListState {
+        if needsKey { return .noKey }
+        if !isLoading, let error { return .failed(error) }
+        guard let cached else { return .loading }
+        return cached.isEmpty ? .empty : .loaded(cached)
+    }
+
+    private var state: ListState {
+        Self.listState(
+            needsKey: needsKeyBeforeFetch, cached: hasCachedResult ? resolvedModels : nil,
+            isLoading: isLoading, error: errorMessage)
     }
 
     var body: some View {
-        Section {
-            sectionRows
-        } header: {
-            header
-        } footer: {
-            sectionFooter
+        DelayedProgressView(isLoading: state == .loading) { phase in
+            Section {
+                sectionRows(phase)
+            } header: {
+                header
+            } footer: {
+                if phase == .done { sectionFooter }
+            }
         }
         .onAppear {
             if !isFixedList && !needsKeyBeforeFetch && app.discoveredModels[provider] == nil {
@@ -216,14 +210,16 @@ struct ProviderModelsSection: View {
     }
 
     @ViewBuilder
-    private var sectionRows: some View {
+    private func sectionRows(_ phase: DelayedProgressPhase) -> some View {
         let pinned = pinnedRows
-        switch state {
+        // The spinner stays for its minimum even once the list is here.
+        switch phase == .done ? state : .loading {
         case .loading:
             if !pinned.isEmpty {
                 pinnedModelRows(pinned)
             }
             loadingRow
+                .opacity(phase == .waiting ? 0 : 1)
                 .id(Self.stateRowScrollID)
             if showsAddByNameRow && isAddingModel {
                 addModelRow
@@ -238,11 +234,13 @@ struct ProviderModelsSection: View {
                 addModelRow
             }
         case .failed(let message):
-            if !pinned.isEmpty {
-                pinnedModelRows(pinned)
-            }
             failedRow(message: message)
                 .id(Self.stateRowScrollID)
+            // A refresh that failed leaves the list it had.
+            let rows = combinedRows(with: resolvedModels)
+            if !rows.isEmpty {
+                loadedRows(allRows: rows)
+            }
             if showsAddByNameRow {
                 addModelRow
             }
@@ -398,8 +396,15 @@ struct ProviderModelsSection: View {
                     triggerLoad(debounced: false)
                 } label: {
                     HStack(spacing: DCTheme.space1) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .semibold))
+                        // A first load spins in its own row.
+                        DelayedProgressView(isLoading: isLoading && hasCachedResult) { phase in
+                            if phase == .spinner {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                        }
                         Text("Refresh", comment: "Provider settings › Models section header button to reload the model list")
                             .font(DCType.footnote.weight(.medium))
                     }

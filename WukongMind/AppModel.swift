@@ -466,6 +466,7 @@ final class AppModel: ObservableObject {
     var agentHTTPClient: AgentHTTPClient { tabs.currentTab.httpClient }
     /// Observable browser agent session (`BrowserAgent.swift`) for the active tab.
     var browserAgent: BrowserAgentSession { tabs.currentTab.agentSession }
+    var agentRunSignals = AgentRunSignals()
 
     private static func makeBrowserTab(
         id: String,
@@ -500,8 +501,13 @@ final class AppModel: ObservableObject {
         }
         let sessionBox = WeakBox<BrowserAgentSession>()
         let confirmations = AgentConfirmationGate()
-        confirmations.onAsk = { [weak appBox, weak tabBrowser] item in
+        confirmations.onAsk = { [weak appBox, weak tabBrowser, weak sessionBox] item in
             guard let app = appBox?.value, let tabBrowser, app.browser === tabBrowser else { return }
+            if let run = sessionBox?.value?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+            // A card on screen reads its own question; without one, say why the run waits.
+            if !(app.isAIViewShown && app.panelRoute == .topic), let words = AgentRingState.needsYou.accessibilityValue {
+                app.announce(words)
+            }
             if item.kind != nil {
                 // A Your step: the field must stay usable above the drawer, so it drops to its medium detent.
                 app.stepDownDrawerIfShown()
@@ -613,6 +619,10 @@ final class AppModel: ObservableObject {
                     scriptApprover: { [weak appBox, weak sessionBox] review in
                         guard let app = await appBox?.value else { return .declined }
                         let tool = review.isUpdate ? "script_update" : "script_save"
+                        // The review sheet is a new screen, which VoiceOver reads; the wait is still felt.
+                        await MainActor.run {
+                            if let run = sessionBox?.value?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+                        }
                         do {
                             let decision = try await app.scriptImporter.requestAgentApproval(review: review)
                             let answer: String = switch decision {
@@ -665,7 +675,10 @@ final class AppModel: ObservableObject {
                 to: provider,
                 baseURL: baseURL,
                 mayAsk: true,
-                whileAsking: { session?.setWaitingForConsent(provider) }
+                whileAsking: {
+                    session?.setWaitingForConsent(provider)
+                    if let run = session?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+                }
             )
         }
         agentSession.onAnswer = { [weak appBox] answer in
@@ -676,23 +689,13 @@ final class AppModel: ObservableObject {
             Task { await app.saveFeedbackReport(taskID: taskID, announces: false) }
         }
         agentSession.onRunFinished = { [weak appBox, weak tabBrowser, weak sessionBox] in
-            guard let app = appBox?.value, let tabBrowser, let session = sessionBox?.value else { return }
-            let isCurrentVisible = app.browser === tabBrowser && app.isAIViewShown
-            if isCurrentVisible {
+            guard let app = appBox?.value, let tabBrowser, let session = sessionBox?.value,
+                  app.browser === tabBrowser else { return }
+            if let run = session.runs.last, let words = app.agentRunSignals.ended(run) { app.announce(words) }
+            if app.isAIViewShown {
                 session.markCurrentRunSeen()
-                return
-            }
-            guard app.browser === tabBrowser else { return }
-            tabBrowser.expandChrome(deferIfTracking: true)
-            let state = AgentRingState.resolve(
-                isAvailable: true,
-                hasPendingConfirmation: false,
-                runState: session.runState,
-                lastRunID: session.runs.last?.id,
-                seenRunID: session.seenRunID
-            )
-            if (state == .done || state == .failed), let announcement = state.accessibilityValue {
-                UIAccessibility.post(notification: .announcement, argument: announcement)
+            } else {
+                tabBrowser.expandChrome(deferIfTracking: true)
             }
         }
 
@@ -2538,15 +2541,43 @@ final class AppModel: ObservableObject {
     /// The newest records kept in `agentRuns`, Research and Agent together. Kept answers are exempt and do not count.
     static let agentRunLimit = 50
 
+    /// The most items one main-actor turn writes to the archive.
+    static let evictionBatch = 25
+    /// Evicts the next batch; nil when none is waiting.
+    private(set) var evictionTask: Task<Void, Never>?
+
     /// Puts a new record first and applies the shared cap and its sync prune.
     private func insertAgentRun(_ run: AgentRun) {
         agentRuns.insert(run, at: 0)
+        capAgentRuns()
+    }
+
+    private func capAgentRuns() {
         // The oldest finished runs go to the archive first; one whose file cannot be written stays until the next cap.
-        let evicted = Array(agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit))
+        let over = agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit)
+        let evicted = Array(over.suffix(Self.evictionBatch))
         let archived = Set(archive(evicted.compactMap(HistoryArchive.Entry.init)).map(\.item.ref))
         let dropped = evicted.filter { !$0.isFinished || archived.contains($0.id.uuidString) }
         guard cloudSync.notePruned(kind: .run, ids: dropped.map(\.id.uuidString)) else { return }
         agentRuns.removeAll { run in dropped.contains { $0.id == run.id } }
+        // No progress, no next batch: a write that keeps failing waits for the next cap.
+        if over.count > evicted.count, !dropped.isEmpty { evictLater() }
+    }
+
+    /// The next batch in a turn of its own, so touches and frames get in between. It starts again from what is
+    /// in memory then: an item deleted or kept in between stays that way.
+    private func evictLater() {
+        guard evictionTask == nil else { return }
+        evictionTask = Task { [weak self] in
+            // The index first. A new database takes archived rows from the folder, and an older save still listing
+            // the next batch's items as live would then delete their files.
+            await self?.flushHistoryIndex()
+            guard let self else { return }
+            evictionTask = nil
+            capAgentRuns()
+            pruneSessions()
+            save()
+        }
     }
 
     /// Whether an answer needs saving: it cites a source (a Markdown link; a
@@ -4455,7 +4486,7 @@ final class AppModel: ObservableObject {
             retention: HistoryRetention.current(),
             now: now
         )
-        let toArchive = archiving ? plan.archive : []
+        let toArchive = archiving ? Array(plan.archive.prefix(Self.evictionBatch)) : []
         guard !plan.remove.isEmpty || !toArchive.isEmpty || !plan.dropPages.isEmpty else { return }
         // Past the cap, a summary is written to the archive first; one whose file cannot be written stays until the next prune.
         let archived = archive(toArchive.compactMap { sessions[$0] }.compactMap(HistoryArchive.Entry.init)).map(\.item.ref)
@@ -4468,6 +4499,7 @@ final class AppModel: ObservableObject {
             kept[key]?.dropFetchedText()
         }
         sessions = kept
+        if archiving, plan.archive.count > toArchive.count, !gone.isEmpty { evictLater() }
     }
 
     /// Saves the snapshot (and any changed API keys). Data changes save at

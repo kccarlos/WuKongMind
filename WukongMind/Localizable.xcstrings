@@ -5289,6 +5289,23 @@
         }
       }
     },
+    "Couldn’t delete it from History." : {
+      "comment" : "Alert when deleting one History row failed; the row comes back",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从历史记录中删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法從歷史紀錄中刪除。"
+          }
+        }
+      }
+    },
     "Couldn't delete the bookmark." : {
       "comment" : "Inline, under the row that stayed after a failed delete",
       "localizations" : {
@@ -23289,8 +23306,25 @@
         }
       }
     },
+    "Thinking about the next step…" : {
+      "comment" : "Agent waiting row while the model decides what to do next",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在想下一步…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在想下一步…"
+          }
+        }
+      }
+    },
     "Thinking…" : {
-      "comment" : "Agent status line while waiting on the first model step\nVoice bar state",
+      "comment" : "Voice bar state",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -26429,7 +26463,7 @@
       }
     },
     "Working" : {
-      "comment" : "Accessibility value of the AI button while the browser agent is working",
+      "comment" : "Accessibility value of the AI button while the browser agent is working\nAgent status line before the first tool step",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {

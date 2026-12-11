@@ -22,6 +22,10 @@ Writes happen in this order; a kill or a failed write between two steps is safe.
 | Deleted by the user | key in `cloudsync-deletions.json`, `state.json`, tombstone | The delete keeps its time. |
 | Just received | `state.json`, then the baseline | Before the baseline: received again. |
 
+A large eviction runs in batches of 25 (`AppModel.evictionBatch`): each batch
+takes these steps for its own items before the app does anything else, and
+`state.json` is saved after it.
+
 Deleting an archived item or clearing history logs a deletion key too, and a
 delete from another device removes the archive file.
 

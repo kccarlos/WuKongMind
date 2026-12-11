@@ -1255,7 +1255,7 @@ struct PhoneMorphingBar: View {
                 if isCollapsed {
                     Group {
                         if isAgentWorking {
-                            DCAgentRing(state: .working, size: 16, lineWidth: 2.5)
+                            DCAgentRing(state: .working, size: 16, lineWidth: 2.5, panelVisible: app.isAIViewShown)
                         } else {
                             Image(systemName: isSecurePage ? "lock.fill" : "globe")
                                 .font(.system(size: 12, weight: .semibold))

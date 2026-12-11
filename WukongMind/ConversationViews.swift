@@ -8,22 +8,79 @@ import SwiftUI
 
 /// A result rises 8 pt into view in 220 ms (at most 250); with Reduce Motion it only fades.
 private struct DCRiseIn: ViewModifier {
+    let didShow: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = false
+    @State private var shown: Bool
+
+    init(isNew: Bool, didShow: @escaping () -> Void) {
+        self.didShow = didShow
+        _shown = State(initialValue: !isNew)
+    }
 
     func body(content: Content) -> some View {
         content
             .opacity(shown ? 1 : 0)
             .offset(y: shown || reduceMotion ? 0 : 8)
             .onAppear {
+                guard !shown else { return }
                 withDCAnimation { shown = true }
+                didShow()
             }
     }
 }
 
+/// Which cards the thread on screen has seen arrive. Only a card that arrives while the thread
+/// is open rises, and once: opening the drawer, scrolling back and rebuilding a card move nothing.
+@MainActor
+final class CardArrivals {
+    private struct Card: Hashable { let run: UUID; let id: AnyHashable }
+    private var session: ObjectIdentifier?
+    /// Turns seen running here: no other turn can gain a card.
+    private var liveRuns: Set<UUID> = []
+    private var shown: Set<Card> = []
+
+    /// Called as the thread builds. `pending` is the questions waiting for an answer.
+    func observe(_ session: AnyObject, latest: BrowserAgentRun?, pending: @autoclosure () -> [UUID]) {
+        let opened = self.session != ObjectIdentifier(session)
+        self.session = ObjectIdentifier(session)
+        guard let latest, latest.state.isRunning else { return }
+        liveRuns.insert(latest.id)
+        guard opened else { return }
+        // What the running turn already shows when the thread opens.
+        let cards = latest.toolCalls.filter { !$0.isRunning }.map { AnyHashable($0.id) }
+            + BrowserAgentRunsView.savedScriptEntries(in: latest).map { AnyHashable($0.id) }
+            + pending().map { AnyHashable($0) }
+        shown.formUnion(cards.map { Card(run: latest.id, id: $0) })
+    }
+
+    func isNew(run: UUID, card: AnyHashable) -> Bool {
+        liveRuns.contains(run) && !shown.contains(Card(run: run, id: card))
+    }
+
+    func didShow(run: UUID, card: AnyHashable) {
+        shown.insert(Card(run: run, id: card))
+    }
+}
+
+/// How tall each run's answer is on screen, written as it is laid out and read when the run completes
+/// (a tall answer is read from its beginning). Nothing observes it, so a write redraws nothing.
+@MainActor
+final class AnswerExtents {
+    var latest: (run: UUID, height: Int)?
+}
+
+extension EnvironmentValues {
+    @Entry var answerExtents: AnswerExtents?
+    @Entry var cardArrivals: CardArrivals?
+}
+
 extension View {
-    /// How a new result enters the conversation.
-    func dcRiseIn() -> some View { modifier(DCRiseIn()) }
+    /// How a card that arrives in the conversation enters it.
+    func dcRiseIn(_ arrivals: CardArrivals?, run: UUID, card: AnyHashable) -> some View {
+        modifier(DCRiseIn(isNew: arrivals?.isNew(run: run, card: card) ?? false) {
+            arrivals?.didShow(run: run, card: card)
+        })
+    }
 }
 
 // MARK: - ToolRow
@@ -121,6 +178,7 @@ struct DCToolRow<Detail: View>: View {
     var actionHint: String? = nil
     var actionIdentifier: String = "agentToolAction"
     var onAction: (() -> Void)? = nil
+    var rowIdentifier = "agentToolRow"
     @ViewBuilder var detail: () -> Detail
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -185,7 +243,7 @@ struct DCToolRow<Detail: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(onToggle != nil ? .isButton : [])
         .accessibilityLabel(Text(verbatim: [label, codeName, summary].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")))
-        .accessibilityIdentifier("agentToolRow")
+        .accessibilityIdentifier(rowIdentifier)
     }
 
     @ViewBuilder
@@ -234,8 +292,8 @@ struct DCToolRow<Detail: View>: View {
 }
 
 extension DCToolRow where Detail == EmptyView {
-    init(label: String, codeName: String? = nil, duration: String? = nil, summary: String = "", state: State) {
-        self.init(label: label, codeName: codeName, duration: duration, summary: summary, state: state, detail: { EmptyView() })
+    init(label: String, codeName: String? = nil, duration: String? = nil, summary: String = "", state: State, rowIdentifier: String = "agentToolRow") {
+        self.init(label: label, codeName: codeName, duration: duration, summary: summary, state: state, rowIdentifier: rowIdentifier, detail: { EmptyView() })
     }
 }
 
@@ -316,7 +374,6 @@ struct DCResultCard<Trailing: View, Content: View>: View {
             RoundedRectangle(cornerRadius: DCTheme.radiusLg, style: .continuous)
                 .strokeBorder(DCTheme.hairline, lineWidth: DCTheme.hairlineWidth)
         }
-        .dcRiseIn()
     }
 }
 
@@ -341,7 +398,6 @@ struct DCResultHeader: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(DCTheme.jadeWash, in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous))
-        .dcRiseIn()
     }
 }
 
@@ -458,7 +514,6 @@ struct DCListenRow: View {
             RoundedRectangle(cornerRadius: DCTheme.radiusLg, style: .continuous)
                 .strokeBorder(DCTheme.hairline, lineWidth: DCTheme.hairlineWidth)
         }
-        .dcRiseIn()
     }
 }
 

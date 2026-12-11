@@ -24,27 +24,6 @@ shard="${1:?usage: run-tests.sh <shard> [--print]}"
 print_only=false
 [[ "${2:-}" == --print ]] && print_only=true
 
-# Unit suites that take about half of the serial unit time (~600 of ~1,100 s;
-# the PR shard unit-b also carries the UI smoke set, ~2.5 min). Each job's first
-# suite also pays 1-2 min of warm-up.
-UNIT_A=(
-  BrowserTabsTests          # ~129 s
-  AIViewIntentTests         # ~114 s
-  AgentBridgeTests          # ~110 s
-  CloudSyncTests            # ~93 s
-  VoiceActivityDetectorTests # ~54 s
-  StateTransitionTests      # ~39 s
-  OneLoopComparisonTests    # ~38 s
-  PageFeedbackTests         # ~38 s
-  AgentPageCaptureTests     # ~30-86 s
-  LiveReplayTests           # ~30 s
-  ContentBlockerWebKitTests # ~22-35 s
-  TabsToolTests             # ~18-20 s
-  ScriptImportTests         # ~15-27 s
-  CapabilityToolsTests      # ~12-29 s
-  LearnedSiteRepairWebTests # ~14-19 s
-)
-
 UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 
 # Never in CI. Run with scripts/remote-test.sh or scripts/device-check.sh.
@@ -62,24 +41,6 @@ UI_1=(
   ScriptManagerUITests/testAutoDisabledScriptShowsReasonAndFixButtonInThisPage # ~120 s
 )
 
-# Pull request UI smoke set (~2.5 min): quick tests that cover the
-# main surfaces. The suggestion row on a forum thread and on an ordinary page,
-# handing a search to the agent, the page-scripts popover, and the script
-# manager with its history. The slowest and most often retried tests
-# (the UI_1 tests) stay out; they run on main,
-# nightly and tags, except that WUKO-137 put testNotifyMeFollowsTheThread and
-# testReadAloudWithoutASummarySummarizesFirst in the set, because they alone
-# turned main red and a PR must show they pass. testSearchThisForum... and testPageScriptsPopover... have
-# needed a retry too (WUKO-126/127 own flaky tests).
-UI_SMOKE=(
-  SuggestionRowUITests/testEveryPageShowsTheSameSuggestions
-  SuggestionRowUITests/testSearchThisForumFillsTheBoxThenSendsToAgent
-  SuggestionRowUITests/testNotifyMeFollowsTheThread
-  SuggestionRowUITests/testReadAloudWithoutASummarySummarizesFirst
-  ScriptManagerUITests/testPageScriptsPopoverTogglesReloadAndOpensManager
-  ScriptManagerUITests/testScriptManagerGroupsDetailAndHistoryRollback
-)
-
 # Plain loops, no mapfile: macOS ships bash 3.2.
 args=()
 only() { local target="$1" t; shift; for t in "$@"; do args+=("-only-testing:$target${t:+/$t}"); done; }
@@ -90,19 +51,6 @@ case "$shard" in
   unit)
     only WukongMindTests ""
     skip WukongMindTests "${UNIT_MANUAL[@]}" ;;
-  unit-a)
-    only WukongMindTests "${UNIT_A[@]}" ;;
-  unit-b)
-    only WukongMindTests ""
-    skip WukongMindTests "${UNIT_A[@]}" "${UNIT_MANUAL[@]}" ;;
-  unit-b+ui-smoke)
-    ui=true
-    only WukongMindTests ""
-    skip WukongMindTests "${UNIT_A[@]}" "${UNIT_MANUAL[@]}"
-    only WukongMindUITests "${UI_SMOKE[@]}" ;;
-  ui-smoke)
-    ui=true
-    only WukongMindUITests "${UI_SMOKE[@]}" ;;
   ui)
     ui=true
     only WukongMindUITests "${UI_SUITES[@]}" ;;
@@ -114,7 +62,7 @@ case "$shard" in
     only WukongMindUITests "${UI_SUITES[@]}"
     skip WukongMindUITests "${UI_1[@]}" ;;
   *)
-    echo "Unknown shard '$shard' (unit, unit-a, unit-b, unit-b+ui-smoke, ui-smoke, ui, ui-1, ui-2)" >&2
+    echo "Unknown shard '$shard' (unit, ui, ui-1, ui-2)" >&2
     exit 2 ;;
 esac
 

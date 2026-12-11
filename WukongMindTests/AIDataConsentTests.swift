@@ -446,11 +446,14 @@ final class AIDataConsentTests: XCTestCase {
         let app = makeApp(aiService: AIService(session: ConsentAIRequestStub.session()))
         configureSplitProviders(app, agent: .anthropic, summaries: .vertexAI)
         app.browserAgent.configureDebugModelClient(RecordedSummarizeAgentClient())
+        var haptics: [AgentRunSignals.Haptic] = []
+        app.agentRunSignals.haptic = { haptics.append($0) }
 
         app.browserAgent.send("Summarize this page")
 
         let asked = try await waitUntil { app.aiConsent.asking == .vertexAI }
         XCTAssertTrue(asked, "Consent page for Google Vertex AI did not appear during summarize_topic")
+        XCTAssertEqual(haptics, [.needsYou], "waiting on the consent page is felt")
         XCTAssertEqual(app.rootPresentation, .aiConsent(.vertexAI))
         XCTAssertEqual(app.agentRingState(isAvailable: true), .needsYou)
         let runningRow = app.browserAgent.runs.last?.toolCalls.last(where: \.isRunning)

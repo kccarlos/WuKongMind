@@ -46,19 +46,18 @@ enum BrowserAgentPanelView {
         }
     }
 
+    /// The footer's line. While a run waits on the model, the words for it are the waiting
+    /// row's (`AgentWaitingRow`), so they never stand twice on screen.
     static func statusText(
         runState: BrowserAgentRunState,
         developerMode: Bool,
-        totalTokens: Int,
-        retry: ModelRetry? = nil
+        totalTokens: Int
     ) -> String? {
         let base: String
         switch runState {
         case .running(let step, _):
-            if let retry {
-                base = String(localized: "Reconnecting, \(retry.attempt) of \(retry.of)", comment: "Agent status line while a model request is sent again after a network or server error; the numbers are the try and the most tries")
-            } else if step <= 0 {
-                base = String(localized: "Thinking…", comment: "Agent status line while waiting on the first model step")
+            if step <= 0 {
+                base = String(localized: "Working", comment: "Agent status line before the first tool step")
             } else {
                 base = String(localized: "Working · step \(step)", comment: "Agent status line while executing a step")
             }
@@ -100,8 +99,7 @@ struct AgentStatusLine: View {
             : BrowserAgentPanelView.statusText(
                 runState: state,
                 developerMode: developerMode,
-                totalTokens: session.tokenUsage.totalTokens,
-                retry: session.retry
+                totalTokens: session.tokenUsage.totalTokens
             ) {
             let singleLineLimit: Int? = dynamicTypeSize.isAccessibilitySize ? nil : 1
             let isCompleted: Bool = {
@@ -126,6 +124,47 @@ struct AgentStatusLine: View {
             .frame(minHeight: 40)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("agentStatusLine")
+        }
+    }
+}
+
+/// The temporary row at the end of a run that is waiting on the model: where the next tool
+/// row will appear, with the same turning ring. A running tool or a question has its own.
+struct AgentWaitingRow: View {
+    /// A quick hand-off between two tools shows no row.
+    static let delay = Duration.milliseconds(300)
+
+    let run: BrowserAgentRun
+    let session: BrowserAgentSession
+    let gate: AgentConfirmationGate
+
+    static func text(run: BrowserAgentRun, confirmationWaiting: Bool, retry: ModelRetry?) -> String? {
+        guard run.state.isRunning, !confirmationWaiting, !run.toolCalls.contains(where: \.isRunning) else { return nil }
+        if let retry {
+            return String(localized: "Reconnecting, \(retry.attempt) of \(retry.of)", comment: "Agent waiting row while a model request is sent again after a network or server error; the numbers are the try and the most tries")
+        }
+        return String(localized: "Thinking about the next step…", comment: "Agent waiting row while the model decides what to do next")
+    }
+
+    var body: some View {
+        if let text = Self.text(run: run, confirmationWaiting: !gate.pending.isEmpty, retry: session.retry) {
+            Delayed(label: text)
+        }
+    }
+
+    /// Takes its place at once and shows after `delay`, so nothing below it moves later.
+    private struct Delayed: View {
+        let label: String
+        @State private var shown = false
+
+        var body: some View {
+            DCToolRow(label: label, state: .running, rowIdentifier: "agentWaitingRow")
+                .opacity(shown ? 1 : 0)
+                .accessibilityHidden(!shown)
+                .task {
+                    guard (try? await Task.sleep(for: AgentWaitingRow.delay)) != nil else { return }
+                    withDCAnimation(DCMotion.quick) { shown = true }
+                }
         }
     }
 }
@@ -306,6 +345,7 @@ struct BrowserAgentRunsView: View {
     @State private var screenshotSheet: ScreenshotSheetItem?
     @State private var timelineCache = TimelineCache()
     @State private var sourcesCache = ForumSourcesCache()
+    @State private var cardArrivals = CardArrivals()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -336,6 +376,7 @@ struct BrowserAgentRunsView: View {
     private func runsBody(context: AgentRunsContext) -> some View {
         let runs = session.runs
         let latestRunID = runs.last?.id
+        cardArrivals.observe(session, latest: runs.last, pending: app.agentConfirmations.pending.map(\.id))
         let split = timelineCache.split(runs: runs, messages: session.messages, isRunning: session.isRunning)
         let hasEager = !split.eagerItems.isEmpty
         let latestToolRowIDs: Set<UUID> = (!hasEager || expandedToolRowIDs.isEmpty) ? [] : Set((runs.last?.toolCalls ?? []).map(\.id))
@@ -380,6 +421,7 @@ struct BrowserAgentRunsView: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .environment(\.cardArrivals, cardArrivals)
         .sheet(item: $screenshotSheet) { item in
             DCScreenshotSheet(item: item)
         }
@@ -513,7 +555,9 @@ private struct YourStepRowReader<Content: View>: View {
 }
 
 private struct LatestRunConfirmationsView: View {
+    let runID: UUID
     let gate: AgentConfirmationGate
+    @Environment(\.cardArrivals) private var cardArrivals
     var body: some View {
         ForEach(gate.pending) { item in
             Group {
@@ -525,7 +569,7 @@ private struct LatestRunConfirmationsView: View {
                     AgentConfirmationCard(confirmation: item, gate: gate)
                 }
             }
-            .dcRiseIn()
+            .dcRiseIn(cardArrivals, run: runID, card: item.id)
         }
     }
 }
@@ -555,6 +599,8 @@ private struct AgentRunSectionView: View, Equatable {
     let onShowScreenshot: (ScreenshotSheetItem) -> Void
     let onOpenURL: ((URL) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.cardArrivals) private var cardArrivals
+    @Environment(\.answerExtents) private var answerExtents
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.model == rhs.model && ObjectIdentifier(lhs.app) == ObjectIdentifier(rhs.app) && ObjectIdentifier(lhs.session) == ObjectIdentifier(rhs.session)
@@ -570,19 +616,20 @@ private struct AgentRunSectionView: View, Equatable {
                 UserPromptBubble(text: run.prompt)
             }
 
-            if !run.toolCalls.isEmpty {
+            if !run.toolCalls.isEmpty || run.state.isRunning {
                 toolCallsSection(for: run)
+                    .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: run.state.isRunning)
             }
 
             if model.isLatest {
-                LatestRunConfirmationsView(gate: app.agentConfirmations)
+                LatestRunConfirmationsView(runID: run.id, gate: app.agentConfirmations)
             }
 
             let savedEntries = BrowserAgentRunsView.savedScriptEntries(in: run)
             if !savedEntries.isEmpty {
                 ForEach(savedEntries) { entry in
                     AgentScriptCardView(app: app, entry: entry, scriptsModelDisplayName: model.scriptsModelDisplayName)
-                        .dcRiseIn()
+                        .dcRiseIn(cardArrivals, run: run.id, card: entry.id)
                 }
                 DCSavedNote(animateDone: model.isLatest && !session.doneShownRunIDs.contains(run.id)) {
                     session.markSavedNoteDoneShown(for: run.id)
@@ -597,6 +644,10 @@ private struct AgentRunSectionView: View, Equatable {
                     .textSelection(.enabled)
                     .padding(.vertical, 2)
                     .accessibilityIdentifier("agentAssistantReply")
+                    .id(TranscriptFollow.Anchor.answerScrollID(for: run.id))
+                    .onGeometryChange(for: Int.self) { Int($0.size.height.rounded()) } action: { [runID = run.id] height in
+                        if model.isLatest { answerExtents?.latest = (runID, height) }
+                    }
                 if let forum, !forum.sources.isEmpty {
                     DCSourcesList(sources: forum.sources) { source in
                         // The sources become the current list (result cards, Next).
@@ -719,7 +770,11 @@ private struct AgentRunSectionView: View, Equatable {
         if run.state.isRunning || run.toolCalls.count == 1 {
             VStack(alignment: .leading, spacing: 8) {
                 toolRowList(run.toolCalls, inlineCapabilityCards: true)
+                if model.isLatest {
+                    AgentWaitingRow(run: run, session: session, gate: app.agentConfirmations)
+                }
             }
+            .transition(.opacity)
         } else {
             let stepsExpanded = model.stepsExpanded
             VStack(alignment: .leading, spacing: 10) {
@@ -748,6 +803,7 @@ private struct AgentRunSectionView: View, Equatable {
                     }
                 }
             }
+            .transition(.opacity)
         }
     }
 
@@ -956,7 +1012,7 @@ private struct AgentRunSectionView: View, Equatable {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DCTheme.cinnabarWash, in: RoundedRectangle(cornerRadius: DCTheme.radiusLg, style: .continuous))
-        .dcRiseIn()
+        .dcRiseIn(cardArrivals, run: run.id, card: run.id)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agentErrorCard")
     }
@@ -964,20 +1020,23 @@ private struct AgentRunSectionView: View, Equatable {
     @ViewBuilder
     private func capabilityCard(for entry: BrowserAgentRunsView.CapabilityResultEntry) -> some View {
         let isLazy = !run.state.isRunning
-        switch entry {
-        case .threadSummary(let id, let thread, let fallbackText):
-            CapabilityThreadSummaryCard(app: app, currentTopicSummary: model.currentTopicSummary, rowID: id, thread: thread, fallbackText: fallbackText, isLazy: isLazy)
-        case .textSummary(_, let title, let markdown):
-            DCResultCard(label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text", isLazy: isLazy) {
-                if !title.isEmpty { Text(verbatim: title).font(.caption).lineLimit(1) }
-            } content: {
-                MarkdownView(markdown).textSelection(.enabled)
+        Group {
+            switch entry {
+            case .threadSummary(let id, let thread, let fallbackText):
+                CapabilityThreadSummaryCard(app: app, currentTopicSummary: model.currentTopicSummary, rowID: id, thread: thread, fallbackText: fallbackText, isLazy: isLazy)
+            case .textSummary(_, let title, let markdown):
+                DCResultCard(label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text", isLazy: isLazy) {
+                    if !title.isEmpty { Text(verbatim: title).font(.caption).lineLimit(1) }
+                } content: {
+                    MarkdownView(markdown).textSelection(.enabled)
+                }
+                .accessibilityIdentifier("capabilityTextSummaryCard")
+            case .listen(_, let thread, let explicitID, let title, let fallbackDetail, let rawText, let workspacePath):
+                CapabilityListenCard(app: app, currentTopicSummary: model.currentTopicSummary, podcast: app.podcast, player: app.podcast.player,
+                                     thread: thread, explicitID: explicitID, title: title, fallbackDetail: fallbackDetail, rawText: rawText, workspacePath: workspacePath)
             }
-            .accessibilityIdentifier("capabilityTextSummaryCard")
-        case .listen(_, let thread, let explicitID, let title, let fallbackDetail, let rawText, let workspacePath):
-            CapabilityListenCard(app: app, currentTopicSummary: model.currentTopicSummary, podcast: app.podcast, player: app.podcast.player,
-                                 thread: thread, explicitID: explicitID, title: title, fallbackDetail: fallbackDetail, rawText: rawText, workspacePath: workspacePath)
         }
+        .dcRiseIn(cardArrivals, run: run.id, card: entry.id)
     }
 }
 

@@ -193,6 +193,136 @@ final class AgentRingStateTests: XCTestCase {
         }
     }
 
+    /// A ring under the tab overview is not on screen, so it computes no frames.
+    func testACoveredRingStandsStill() {
+        for state in AgentRingState.allCases {
+            XCTAssertEqual(AgentRingState.motion(for: state, panelVisible: false, reduceMotion: false, covered: true), .still, "\(state)")
+        }
+    }
+
+    // MARK: - A run is felt and heard
+
+    private final class Heard {
+        var haptics: [AgentRunSignals.Haptic] = []
+        var announcements: [String] = []
+    }
+
+    /// An app with recording signals whose runs all appear to have taken `runLength`; no `reply` means no Agent model.
+    private func makeSignallingApp(runLength: TimeInterval = 60, reply: Result<AgentModelTurnResponse, Error>?) -> (AppModel, Heard) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let app = AppModel(store: PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()))
+        app.suppressesPersistence = true
+        if let reply {
+            var config = app.settings.configuration(for: .anthropic)
+            config.apiKey = "key"
+            app.settings.setConfiguration(config, for: .anthropic)
+            app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-test"), for: .browserAgent)
+            app.settings.aiConsent[AIProvider.anthropic.rawValue] = .allowed(Date())
+            app.browserAgent.configureDebugModelClient(RecordedModelClient([reply]))
+        }
+        let heard = Heard()
+        app.agentRunSignals.haptic = { heard.haptics.append($0) }
+        app.agentRunSignals.elapsed = { _ in runLength }
+        app.announce = { heard.announcements.append($0) }
+        return (app, heard)
+    }
+
+    private func openDrawer(_ app: AppModel) {
+        app.router.splitLayout = false
+        app.router.presentDrawer()
+        app.router.drawerAppeared()
+        XCTAssertTrue(app.isAIViewShown)
+    }
+
+    /// Edge cases: panel open or closed; an end at and just under 2 s; a run that fails before it starts.
+    /// A stopped run never reaches `onRunFinished`, and a background tab is left alone as before.
+    func testAnEndedRunIsFeltAndHeardOnceWithThePanelOpenOrClosed() async {
+        struct Refused: LocalizedError { var errorDescription: String? { "The model refused." } }
+        let done: Result<AgentModelTurnResponse, Error> = .success(AgentModelTurnResponse(text: "Done."))
+        let rows: [(reply: Result<AgentModelTurnResponse, Error>?, length: TimeInterval, haptics: [AgentRunSignals.Haptic], words: String)] = [
+            (done, 2, [.success], "Answer ready"),
+            (done, 1.9, [], "Answer ready"),
+            (.failure(Refused()), 60, [.warning], "The model refused."),
+            (nil, 0, [], "Choose a tool-calling model for the browser agent in Settings.")
+        ]
+        for panelOpen in [false, true] {
+            for row in rows {
+                let (app, heard) = makeSignallingApp(runLength: row.length, reply: row.reply)
+                if panelOpen { openDrawer(app) }
+                await app.browserAgent.sendAndWait("Check this page")
+                XCTAssertEqual(heard.haptics, row.haptics, "panel open: \(panelOpen), \(row.words)")
+                XCTAssertEqual(heard.announcements, [row.words], "panel open: \(panelOpen)")
+            }
+        }
+    }
+
+    /// The Done line belongs to a run that finished here and stays until the next send: no timer.
+    /// Edge cases: a restored chat shows none, a run that fails after it replaces it, a reset clears it.
+    func testTheDoneLineStaysForARunFinishedHereUntilTheNextSend() async {
+        struct Refused: LocalizedError { var errorDescription: String? { "The model refused." } }
+        let (app, _) = makeSignallingApp(reply: .success(AgentModelTurnResponse(text: "Done.")))
+        let session = app.browserAgent
+        XCTAssertFalse(session.showsDoneLine, "nothing has run")
+        await session.sendAndWait("Check this page")
+        XCTAssertTrue(session.showsDoneLine, "a run finished here")
+        let live = session.runs
+        session.configureDebugModelClient(RecordedModelClient([.failure(Refused())]))
+        await session.sendAndWait("Check again")
+        XCTAssertFalse(session.showsDoneLine, "the next send replaces it, and a failed run is not done")
+        session.restoreConversation(SavedAgentConversation(messages: [], runs: live, tokenUsage: .zero, history: []))
+        XCTAssertFalse(session.showsDoneLine, "a restored chat shows none, even for the run that finished here")
+        session.resetConversation()
+        XCTAssertFalse(session.showsDoneLine, "a reset clears it")
+    }
+
+    func testAStepLimitIsAWarningWithItsWords() {
+        let (app, heard) = makeSignallingApp(reply: nil)
+        let run = BrowserAgentRun(
+            id: UUID(), prompt: "p", toolCalls: [], assistantText: "",
+            state: .stepLimitReached(limit: 3), tokenUsage: .zero, startedAt: Date(), duration: 5
+        )
+        XCTAssertEqual(app.agentRunSignals.ended(run), "Stopped after 3 steps")
+        XCTAssertEqual(heard.haptics, [.warning])
+    }
+
+    /// The script review waits in `ScriptImporter`, not in the confirmation gate. Its sheet is a new screen, read as one.
+    func testAScriptReviewWaitIsFelt() async throws {
+        let save = AgentModelToolCall(id: "s1", name: "script_save", arguments: [
+            "name": .string("Dimmer"), "match_rules": .array([.string("*://example.org/*")]), "css": .string("body { opacity: 0.9; }")
+        ])
+        let (app, heard) = makeSignallingApp(reply: .success(AgentModelTurnResponse(text: "", toolCalls: [save])))
+        let shown = expectation(description: "review sheet")
+        let phases = app.scriptImporter.$phase.sink { if case .ready = $0 { shown.fulfill() } }
+        app.browserAgent.send("Dim example.org")
+        await fulfillment(of: [shown], timeout: 10)
+        phases.cancel()
+        XCTAssertEqual(heard.haptics, [.needsYou])
+        app.scriptImporter.dismissImport()
+        await app.browserAgent.waitForActiveRun()
+    }
+
+    /// A second question in the same run taps no more. With the card on screen the card does the reading, so nothing is said here.
+    func testAWaitingRunIsTappedOnceAndAnnouncedWhenNoCardShows() async throws {
+        for panelOpen in [false, true] {
+            let (app, heard) = makeSignallingApp(reply: .success(AgentModelTurnResponse(text: "Done.")))
+            await app.browserAgent.sendAndWait("Check this page")
+            heard.haptics = []
+            heard.announcements = []
+            if panelOpen { openDrawer(app) }
+            let onAsk = try XCTUnwrap(app.agentConfirmations.onAsk)
+            for question in ["Save the script?", "Run the script?"] {
+                let asked = expectation(description: question)
+                app.agentConfirmations.onAsk = { onAsk($0); asked.fulfill() }
+                let answer = Task { try await app.agentConfirmations.ask(tool: "cookies_get", question: question) }
+                await fulfillment(of: [asked], timeout: 5)
+                app.agentConfirmations.resolve(try XCTUnwrap(app.agentConfirmations.pending.first).id, allow: true)
+                _ = try await answer.value
+            }
+            XCTAssertEqual(heard.haptics, [.needsYou], "panel open: \(panelOpen)")
+            XCTAssertEqual(heard.announcements, panelOpen ? [] : ["Needs your answer", "Needs your answer"], "panel open: \(panelOpen)")
+        }
+    }
+
     func testAccessibilityValuesMatchSpec() {
         XCTAssertNil(AgentRingState.idle.accessibilityValue)
         XCTAssertEqual(AgentRingState.working.accessibilityValue, "Working")

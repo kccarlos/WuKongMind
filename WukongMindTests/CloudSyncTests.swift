@@ -264,6 +264,7 @@ final class CloudSyncTests: CloudSyncTestCase {
                 let old = try Data(contentsOf: baseline)
                 try evictFirst()
                 let failing = launch(directory: a.directory, providerKeys: a.providerKeys)
+                _ = await failing.sync.engine.baseline // Read first: only its writes fail.
                 try FileManager.default.removeItem(at: baseline)
                 try FileManager.default.createDirectory(at: baseline, withIntermediateDirectories: false)
                 await sync(failing)
@@ -331,6 +332,85 @@ final class CloudSyncTests: CloudSyncTestCase {
             case .runCapKilledBeforeBaseline: XCTAssertEqual(next.app.agentRuns.count, AppModel.agentRunLimit, "\(row)")
             default: break
             }
+        }
+    }
+
+    func testALargeEvictionRunsInWholeBatchesThatADeleteOrKeepCanComeBetween() async throws {
+        let over = 2 * AppModel.evictionBatch + 10
+        for kind in [SyncKind.session, .run] {
+            server = FakeCloudServer()
+            // Oldest first, so the first `over` are past the cap. The new answer is the last one past the run cap.
+            let sessions = (0..<(kind == .session ? SessionRetention.summaryLimit + over : 0)).map {
+                session("\($0)", summary: "S\($0)", minutesAgo: Double(1000 - $0))
+            }
+            let runs = (0..<(kind == .run ? AppModel.agentRunLimit + over - 1 : 0)).map {
+                run(goal: "Goal \($0)", minutesAgo: Double(1000 - $0), steps: 0)
+            }
+            let ids = sessions.map(\.topicKey) + runs.map(\.id.uuidString)
+            let a = try makeDevice(AppSnapshot(sessions: sessions, agentRuns: runs))
+            await sync(a)
+
+            func gone() -> [String] {
+                let live = Set(a.app.sessions.keys).union(a.app.agentRuns.map(\.id.uuidString))
+                return ids.filter { !live.contains($0) }
+            }
+            func isArchived(_ id: String) -> Bool { a.app.archivedEntry(key: (kind == .session ? "s:" : "a:") + id) != nil }
+            func logged(_ file: String) throws -> Set<String> {
+                let data = try Data(contentsOf: a.directory.appendingPathComponent(file))
+                return Set(try SyncCoding.makeDecoder().decode([String: Date].self, from: data).keys)
+            }
+            func recordKeys(_ ids: [String]) -> Set<String> { Set(ids.map { SyncRecord.recordKey(kind: kind, id: $0) }) }
+
+            if kind == .session {
+                a.app.pruneSessions()
+            } else {
+                XCTAssertNotNil(a.app.saveAgentAnswer(BrowserAgentAnswer(
+                    question: "New", text: String(repeating: "A long answer sentence. ", count: 10), shapes: [],
+                    provider: .ollama, model: "m", origin: .typed, pageURL: "https://news.example.org/1", startedAt: Date()
+                )))
+            }
+            // The caller's turn: one batch, whole.
+            let first = gone()
+            XCTAssertEqual(first.count, AppModel.evictionBatch, "\(kind): first batch")
+            XCTAssertTrue(first.allSatisfy(isArchived), "\(kind): archived")
+            XCTAssertEqual(try logged("cloudsync-pruned.json"), recordKeys(first), "\(kind): pruned keys")
+
+            // Between batches, the user keeps one item still waiting and deletes another.
+            let waiting = ids.prefix(over).filter { !first.contains($0) }
+            let (kept, deleted) = (waiting[0], waiting[1])
+            if kind == .session {
+                a.app.setKept(true, topicKey: kept)
+                a.app.deleteSession(topicKey: deleted)
+            } else {
+                a.app.setKept(true, runID: try XCTUnwrap(UUID(uuidString: kept)))
+                a.app.deleteAgentRun(id: try XCTUnwrap(UUID(uuidString: deleted)))
+            }
+            var batches: [Int] = []
+            while let task = a.app.evictionTask {
+                let before = gone().count
+                await task.value
+                batches.append(gone().count - before)
+            }
+            // 60 over, less the first batch, the kept item and the deleted one.
+            XCTAssertEqual(batches, [AppModel.evictionBatch, 8], "\(kind): later batches")
+
+            let evicted = gone().filter { $0 != deleted }
+            XCTAssertEqual(evicted.count, over - 2, "\(kind): all that is over the cap")
+            XCTAssertFalse(evicted.contains(kept), "\(kind): kept stays")
+            XCTAssertTrue(gone().contains(deleted), "\(kind): deleted stays deleted")
+            XCTAssertFalse(isArchived(deleted), "\(kind): deleted is not archived")
+            XCTAssertTrue(evicted.allSatisfy(isArchived), "\(kind): archived")
+            XCTAssertEqual(try logged("cloudsync-pruned.json"), recordKeys(evicted), "\(kind): pruned keys")
+            XCTAssertEqual(try logged("cloudsync-deletions.json"), recordKeys([deleted]), "\(kind): deletion key")
+            _ = await a.app.stateIsSaved()
+            let saved = PersistentStore(fileURL: a.directory.appendingPathComponent("state.json"), keys: a.providerKeys).load()
+            XCTAssertTrue(
+                Set(saved.sessions.map(\.topicKey) + saved.agentRuns.map(\.id.uuidString)).isDisjoint(with: gone()),
+                "\(kind): state.json")
+
+            await sync(a)
+            let tombstones = server.records().filter { $0.value.deletedAt != nil }.map(\.key)
+            XCTAssertEqual(tombstones, [name(kind, deleted)], "\(kind): only the delete reaches iCloud")
         }
     }
 
@@ -879,6 +959,43 @@ final class CloudSyncTests: CloudSyncTestCase {
         }
     }
 
+    /// The mirror folder grows without limit, so `AppModel.init` must not read
+    /// it: files taken away right after a launch were never seen.
+    func testLaunchReadsNoMirrorFile() async throws {
+        let a = try makeDevice(AppSnapshot(sessions: [session("1", summary: "S1"), session("2", summary: "S2")]))
+        await sync(a)
+        let read = await relaunch(a).sync.engine.mirror.count
+        XCTAssertEqual(read, server.records().count, "the seeded mirror is readable")
+
+        let relaunched = relaunch(a)
+        // No suspension since the launch: nothing ran on the engine yet.
+        try FileManager.default.removeItem(at: CloudSyncFiles(directory: a.directory).mirror)
+        let atLaunch = await relaunched.sync.engine.mirror.count
+        XCTAssertEqual(atLaunch, 0)
+    }
+
+    /// A device joining receives every answer at once: each costs one lookup,
+    /// so a record's id is read once, not once per incoming answer.
+    func testReceivingManyAnswersReadsEachLocalIDOnce() {
+        final class Reads { var count = 0 }
+        struct Record: Equatable {
+            let name: String
+            let reads: Reads
+            var id: String { reads.count += 1; return name }
+            static func == (a: Record, b: Record) -> Bool { a.name == b.name }
+        }
+        let reads = Reads()
+        let local = (0..<100).map { Record(name: "local-\($0)", reads: reads) }
+        let changes = (0..<5_000).map {
+            SyncRecordChange(id: "new-\($0)", expected: nil, value: Record(name: "new-\($0)", reads: reads))
+        }
+        var skipped: Set<String> = []
+        let applied = AppModel.applying(changes, to: local, kind: .run, id: \.id, skipped: &skipped)
+        XCTAssertEqual(applied.count, 5_100)
+        XCTAssertTrue(skipped.isEmpty)
+        XCTAssertEqual(reads.count, local.count)
+    }
+
     /// A delete made just before the app is killed keeps its real time: an
     /// edit made elsewhere after it wins, however late the next pass runs.
     func testDeletionLogSurvivesARelaunch() async throws {
@@ -970,6 +1087,12 @@ final class CloudSyncTests: CloudSyncTestCase {
         let plan = await a.sync.engine.plan(local: state, remote: .init(), now: Date())
         XCTAssertNil(plan.operations[SyncRecord.recordKey(kind: .run, id: running.id.uuidString)])
         XCTAssertNil(server.records()[name(.run, running.id.uuidString)])
+
+        // Nor does a remote delete take it away while it runs here.
+        a.app.replaceSyncedData(sessions: [:], agentRuns: [running], watchedTopics: [], forums: [])
+        let skipped = a.app.applyRemote(SyncChanges(runs: [.init(id: running.id.uuidString, expected: running, value: nil)]))
+        XCTAssertEqual(skipped, [SyncRecord.recordKey(kind: .run, id: running.id.uuidString)])
+        XCTAssertEqual(a.app.agentRuns, [running])
     }
 
     func testTombstonesAreDeletedFromTheServerAfterSixtyDays() async throws {

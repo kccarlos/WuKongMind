@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// The Agent panel's sticky footer: the status line, the suggestion row, the dictation
-/// notice, the composer and the run-limit notice. It owns the draft, the focus, dictation
-/// and the "Done" hold, so a keystroke re-renders this view and nothing around it
+/// notice, the composer and the run-limit notice. It owns the draft, the focus and dictation, so a keystroke re-renders this view and nothing around it
 /// (design-performance-and-state.md, cause 2). The panel reaches the box through
 /// `ComposerDrafts.perform`.
 struct AssistantFooter: View {
@@ -23,21 +22,13 @@ struct AssistantFooter: View {
     @State private var dictation = DictationController(backend: DictationBackends.make())
     /// Dictation paused the podcast and owes it a resume.
     @State private var dictationSuspendedPodcast = false
-    @State private var showsCompletedStatus = false
-    @State private var completedStatusTask: Task<Void, Never>?
-    @State private var observedAgentID: ObjectIdentifier?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerBottomInset) private var bottomInset
 
-    private var isBrowserAgentCompleted: Bool {
-        if case .completed = session.runState { return true }
-        return false
-    }
-
+    /// While a run goes, and after one that finished here until the next send (no timer).
     private var showsFooterStatusLine: Bool {
-        (session.isRunning && !(isKeyboardVisible && draft.isFocused))
-            || (showsCompletedStatus && isBrowserAgentCompleted)
+        (session.isRunning || session.showsDoneLine) && !(isKeyboardVisible && draft.isFocused)
     }
 
     /// The last answer's next steps, then the page's suggestions. First-run step 3 offers only its prompts.
@@ -123,16 +114,6 @@ struct AssistantFooter: View {
         .onChange(of: drafts.goal, initial: true) { _, goal in
             if !goal.isEmpty { takeWaitingText() }
         }
-        .onChange(of: ObjectIdentifier(session)) { _, newID in
-            observedAgentID = newID
-            updateCompletedStatusVisibility(for: session.runState, isInitialAppear: true)
-        }
-        .onChange(of: session.runState) { _, newState in
-            let currentID = ObjectIdentifier(session)
-            let sameSession = observedAgentID == currentID
-            observedAgentID = currentID
-            updateCompletedStatusVisibility(for: newState, isInitialAppear: !sameSession)
-        }
         .onAppear {
             // Typing, or a write that isn't dictation's: the microphone gives way.
             draft.onDictationOverridden = { [dictation] in
@@ -141,13 +122,9 @@ struct AssistantFooter: View {
             takeWaitingText()
             drafts.handler = { perform($0) }
             drafts.boxText = { draft.text }
-            observedAgentID = ObjectIdentifier(session)
-            updateCompletedStatusVisibility(for: session.runState, isInitialAppear: true)
         }
         .onDisappear {
             onFocusChange(false)
-            completedStatusTask?.cancel()
-            completedStatusTask = nil
             stopDictation(keepingText: true)
             // The microphone does not outlive the box.
             if dictation.isBusy || dictation.phase == .finishing { dictation.cancel() }
@@ -261,68 +238,6 @@ struct AssistantFooter: View {
         } else {
             draft.endDictation()
             dictation.cancel()
-        }
-    }
-
-    // MARK: The "Done" hold
-
-    private static var completedStatusHoldDuration: Double {
-        #if DEBUG
-        if AssistantDebug.has("-dc-browser-agent-live-prompt")
-            || AssistantDebug.value("-dc-browser-agent-live-prompt") != nil
-            || AssistantDebug.has("-dc-browser-agent-live-key")
-            || AssistantDebug.value("-dc-browser-agent-live-key") != nil
-            || AssistantDebug.has("-dc-browser-agent-demo")
-            || AssistantDebug.value("-dc-browser-agent-demo") != nil {
-            return 8.0
-        }
-        #endif
-        return 3.5
-    }
-
-    private func updateCompletedStatusVisibility(for state: BrowserAgentRunState, isInitialAppear: Bool) {
-        completedStatusTask?.cancel()
-        completedStatusTask = nil
-        guard case .completed = state else {
-            showsCompletedStatus = false
-            return
-        }
-        let holdDuration = Self.completedStatusHoldDuration
-        if isInitialAppear {
-            var remaining = holdDuration
-            var shouldShow = false
-            #if DEBUG
-            if AssistantDebug.has("-dc-browser-agent-demo") || AssistantDebug.value("-dc-browser-agent-demo") != nil {
-                shouldShow = true
-            }
-            #endif
-            if !shouldShow, let lastRun = session.runs.last {
-                let endedAt = lastRun.startedAt.addingTimeInterval(lastRun.duration ?? 0)
-                let elapsed = Date().timeIntervalSince(endedAt)
-                if elapsed >= 0, elapsed < holdDuration {
-                    shouldShow = true
-                    remaining = max(0.5, holdDuration - elapsed)
-                }
-            }
-            guard shouldShow else {
-                showsCompletedStatus = false
-                return
-            }
-            showsCompletedStatus = true
-            scheduleCompletedStatusDismiss(after: remaining)
-        } else {
-            showsCompletedStatus = true
-            scheduleCompletedStatusDismiss(after: holdDuration)
-        }
-    }
-
-    private func scheduleCompletedStatusDismiss(after seconds: Double) {
-        completedStatusTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled else { return }
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.quick)) {
-                showsCompletedStatus = false
-            }
         }
     }
 }

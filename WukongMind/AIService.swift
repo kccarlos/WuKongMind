@@ -1546,7 +1546,7 @@ class AIService: @unchecked Sendable {
             let text = (message["content"] as? String) ?? ""
             let rawCalls = (message["tool_calls"] as? [[String: Any]]) ?? []
             let toolCalls = rawCalls.enumerated().map { index, rawCall -> AgentModelToolCall in
-                let id = (rawCall["id"] as? String) ?? "ollama-call-\(index)"
+                let id = (rawCall["id"] as? String) ?? "ollama-call-\(index)-\(UUID().uuidString.prefix(8))"
                 let fn = (rawCall["function"] as? [String: Any]) ?? [:]
                 let name = (fn["name"] as? String) ?? ""
                 if let argDict = fn["arguments"] as? [String: Any] {
@@ -1575,7 +1575,7 @@ class AIService: @unchecked Sendable {
             let text = (message["content"] as? String) ?? ""
             let rawCalls = (message["tool_calls"] as? [[String: Any]]) ?? []
             let toolCalls = rawCalls.enumerated().map { index, rawCall -> AgentModelToolCall in
-                let id = (rawCall["id"] as? String) ?? "call-\(index)"
+                let id = (rawCall["id"] as? String) ?? "call-\(index)-\(UUID().uuidString.prefix(8))"
                 let fn = (rawCall["function"] as? [String: Any]) ?? [:]
                 let name = (fn["name"] as? String) ?? ""
                 if let argString = fn["arguments"] as? String {

@@ -316,6 +316,7 @@ private struct ContentWorkspaceStage: View {
             .scaleEffect(overviewShown && usesZoom ? 0.52 : 1.0, anchor: zoomAnchor)
             .opacity(overviewShown ? 0 : 1)
             .allowsHitTesting(!overviewShown)
+            .environment(\.agentRingsCovered, overviewShown)
 
             if overviewShown {
                 TabOverviewView(
