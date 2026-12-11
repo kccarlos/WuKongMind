@@ -1897,7 +1897,6 @@ final class StateTransitionTests: XCTestCase {
         app.browser.onPageContextChanged = nil
         addTeardownBlock { @MainActor in
             for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
-            app.unloadWebViewsForTeardown()
             app.browser.stopLoading()
             app.podcast.cancelReadAloud()
             ai.gated = false

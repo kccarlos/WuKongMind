@@ -198,7 +198,6 @@ final class TabsToolTests: XCTestCase {
                 tab.browser.stopLoading()
                 tab.browser.existingWebView?.removeFromSuperview()
             }
-            app.unloadWebViewsForTeardown()
         }
         window?.isHidden = true
         window?.rootViewController = nil

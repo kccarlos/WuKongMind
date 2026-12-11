@@ -559,7 +559,6 @@ final class ForumPacingTests: XCTestCase {
         app.usesDirectForumRequests = true
         addTeardownBlock { @MainActor in
             for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
-            app.unloadWebViewsForTeardown()
             // A request still in flight must not log into the next test's `PacingURLStub.paths`.
             session.invalidateAndCancel()
         }

@@ -232,10 +232,7 @@ final class OnboardingReplayTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
         let app = AppModel(store: store)
-        addTeardownBlock { @MainActor in
-            app.unloadWebViewsForTeardown()
-            try? FileManager.default.removeItem(at: directory)
-        }
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         app.settings.hasCompletedOnboarding = true
         app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
         return app
