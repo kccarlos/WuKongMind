@@ -311,6 +311,95 @@ final class AgentLoopTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStopOrKillKeepsTheResultsOfFinishedCalls() async throws {
+        let driver = StubDriver()
+        let client = RecordedModelClient([
+            reply("", "tool_use", calls: [
+                AgentModelToolCall(id: "sent", name: "run_js", arguments: ["code": .string("post()")]),
+                AgentModelToolCall(id: "next", name: "run_js", arguments: ["code": .string("wait()")])
+            ]),
+            reply("Done.", "end_turn")
+        ])
+        let session = replySession(client, driver: driver)
+        driver.onRunJS = { _, _, _ in JSExecutionResult(valueJSON: "201", consoleOutput: [], error: nil) }
+
+        // A kill while the model thinks leaves on disk the last save, taken before the results turn.
+        var saves: [SavedAgentConversation] = []
+        session.onConversationChanged = { saves.append(session.exportConversation()) }
+        await session.sendAndWait("Post it")
+        guard client.recordedRequests.count == 2,
+              case .toolResults(let live)? = client.recordedRequests[1].messages.last else { return XCTFail("no results") }
+        let killed = try XCTUnwrap(saves.last {
+            if case .assistant(_, let calls)? = $0.history.last { !calls.isEmpty } else { false }
+        })
+        let restored = replySession(RecordedModelClient([]))
+        restored.restoreConversation(try JSONDecoder().decode(
+            SavedAgentConversation.self, from: JSONEncoder().encode(killed)))
+        XCTAssertEqual(restored.history.last, .toolResults(live))
+
+        // Stop during the second call: the first keeps its result, the second says stopped.
+        let stopped = replySession(RecordedModelClient([
+            reply("", "tool_use", calls: [
+                AgentModelToolCall(id: "sent", name: "run_js", arguments: ["code": .string("post()")]),
+                AgentModelToolCall(id: "next", name: "run_js", arguments: ["code": .string("wait()")])
+            ])
+        ]), driver: driver)
+        driver.onRunJS = { code, _, _ in
+            if code == "wait()" {
+                await stopped.stop()
+                throw CancellationError()
+            }
+            return JSExecutionResult(valueJSON: "201", consoleOutput: [], error: nil)
+        }
+        await stopped.sendAndWait("Post it")
+        guard case .toolResults(let results)? = stopped.history.last else { return XCTFail("not healed") }
+        XCTAssertEqual(results.first, live.first)
+        XCTAssertEqual(results.last?.content, UntrustedWebContent.wrap("Stopped by user.", toolName: "run_js"))
+        XCTAssertEqual(results.map(\.isError), [false, true])
+    }
+
+    @MainActor
+    func testRetryAfterAMissingKeySendsTheMessageShown() async throws {
+        let client = RecordedModelClient([
+            reply("", "tool_use", calls: [AgentModelToolCall(id: "c", name: "read_page", arguments: ["mode": .string("text")])]),
+            .failure(AssistantError.invalidResponse),
+            .failure(AssistantError.invalidResponse),
+            reply("Here.", "end_turn")
+        ])
+        var apiKey = "fake-key"
+        func makeSession() -> BrowserAgentSession {
+            BrowserAgentSession(pageDriver: StubDriver(), modelClient: client, configProvider: {
+                BrowserAgentRuntimeConfig(
+                    selection: ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"),
+                    configuration: ProviderConfiguration(
+                        model: "claude-haiku-5-5", baseURL: AIProvider.anthropic.defaultBaseURL, apiKey: apiKey
+                    ),
+                    maxSteps: 3, truncationLimit: 20_000, customInstructions: "", redactedSecrets: []
+                )
+            })
+        }
+        let session = makeSession()
+        await session.sendAndWait("First")
+        // The message is already in the history, before the tool results: it is not sent twice.
+        await session.retryLastTurnAndWait()
+        guard client.recordedRequests.count == 3 else { return XCTFail("\(client.recordedRequests.count) requests") }
+        XCTAssertEqual(client.recordedRequests[2].messages, client.recordedRequests[1].messages)
+
+        apiKey = ""
+        await session.sendAndWait("Second")
+        XCTAssertEqual(client.recordedRequests.count, 3)
+        // The app was relaunched before the key was added.
+        let relaunched = makeSession()
+        relaunched.restoreConversation(try JSONDecoder().decode(
+            SavedAgentConversation.self, from: JSONEncoder().encode(session.exportConversation())))
+        apiKey = "fake-key"
+        await relaunched.retryLastTurnAndWait()
+        guard case .user(let sent)? = client.recordedRequests.last?.messages.last else { return XCTFail("message dropped") }
+        XCTAssertTrue(sent.hasSuffix("The user's message:\nSecond"), sent)
+        XCTAssertEqual(relaunched.messages.filter { $0.role == .user }.map(\.text), ["First", "Second"])
+    }
+
     private final class LockedStrings: @unchecked Sendable {
         private let lock = NSLock()
         private var values: [String] = []
@@ -1242,6 +1331,49 @@ extension AgentLoopTests {
         XCTAssertEqual(ollamaMsgs[3]["role"] as? String, "tool")
         XCTAssertEqual(ollamaMsgs[4]["role"] as? String, "user")
         XCTAssertEqual(ollamaMsgs[4]["images"] as? [String], [fakeImage.data])
+    }
+
+    func testScreenshotInHistoryGoesOnWithAModelThatTakesNoImages() async throws {
+        let sessionConfig = URLSessionConfiguration.ephemeral
+        sessionConfig.protocolClasses = [RecordedToolURLProtocol.self]
+        let service = AIService.allowingAll(session: URLSession(configuration: sessionConfig))
+        defer { RecordedToolURLProtocol.handler = nil }
+        let history: [AgentModelTurn] = [
+            .user("Take a screenshot"),
+            .assistant(text: "", toolCalls: [AgentModelToolCall(id: "shot", name: "screenshot", arguments: [:])]),
+            .toolResults([AgentModelToolResult(
+                toolCallID: "shot", toolName: "screenshot", content: "Screenshot taken", isError: false,
+                images: [AgentImage(data: "/9j/fake")]
+            )]),
+            .user("What was on it?")
+        ]
+        let call = #"{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"id":"r","type":"function","function":{"name":"read_page","arguments":"{\"mode\":\"text\"}"}}]}}]}"#
+        let answer = #"{"choices":[{"finish_reason":"stop","message":{"content":"A story."}}]}"#
+
+        // A provider without image input is sent none; a model that refuses them is asked again without.
+        for (provider, expected) in [(AIProvider.groq, [false, false]), (.openAI, [true, false, false])] {
+            var sentImages: [Bool] = []
+            var sawMarker = false
+            var replies = [call, answer]
+            RecordedToolURLProtocol.handler = { request in
+                let body = String(decoding: Self.requestBodyData(request) ?? Data(), as: UTF8.self)
+                sentImages.append(body.contains("image_url"))
+                if body.contains("image_url") {
+                    return (400, Data(#"{"error":{"message":"image_url is only supported by certain models."}}"#.utf8))
+                }
+                sawMarker = body.contains("screenshot omitted")
+                return (200, Data(replies.removeFirst().utf8))
+            }
+            let result = try await AgentLoop(modelClient: service, registry: ToolRegistry.m1(bridge: StubDriver())).run(
+                systemPrompt: "sys", initialHistory: history,
+                configuration: ProviderConfiguration(model: "text-only", baseURL: provider.defaultBaseURL, apiKey: "k"),
+                provider: provider
+            )
+            guard case .completed = result.outcome else { return XCTFail("\(provider): \(result.outcome)") }
+            XCTAssertEqual(sentImages, expected, "\(provider)")
+            XCTAssertTrue(sawMarker, "\(provider)")
+            XCTAssertEqual(Array(result.history.prefix(history.count)), history, "the stored history keeps them")
+        }
     }
 
     func testHistoryPrunerPrunesImageResultsInBatchesWhileSessionHistoryKeepsAll() async throws {
