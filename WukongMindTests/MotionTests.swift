@@ -22,6 +22,8 @@ final class MotionTests: XCTestCase {
     }
 
     /// The tap reaches the Agent before it returns: nothing waits on an animation.
+    /// Edge cases: a double tap sends once because `BrowserAgentSession.send` ignores a second turn while
+    /// one runs; a "…" suggestion only fills the box, so tapping it twice is harmless.
     func testATappedSuggestionRunsAtOnce() {
         var ran: [RowSuggestion] = []
         let suggestion = RowSuggestion.next("Summarize the ferry thread")

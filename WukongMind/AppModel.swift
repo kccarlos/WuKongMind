@@ -504,6 +504,10 @@ final class AppModel: ObservableObject {
         confirmations.onAsk = { [weak appBox, weak tabBrowser, weak sessionBox] item in
             guard let app = appBox?.value, let tabBrowser, app.browser === tabBrowser else { return }
             if let run = sessionBox?.value?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+            // A card on screen reads its own question; without one, say why the run waits.
+            if !(app.isAIViewShown && app.panelRoute == .topic), let words = AgentRingState.needsYou.accessibilityValue {
+                app.announce(words)
+            }
             if item.kind != nil {
                 // A Your step: the field must stay usable above the drawer, so it drops to its medium detent.
                 app.stepDownDrawerIfShown()
@@ -683,7 +687,7 @@ final class AppModel: ObservableObject {
         agentSession.onRunFinished = { [weak appBox, weak tabBrowser, weak sessionBox] in
             guard let app = appBox?.value, let tabBrowser, let session = sessionBox?.value,
                   app.browser === tabBrowser else { return }
-            if let run = session.runs.last { app.agentRunSignals.ended(run) }
+            if let run = session.runs.last, let words = app.agentRunSignals.ended(run) { app.announce(words) }
             if app.isAIViewShown {
                 session.markCurrentRunSeen()
             } else {

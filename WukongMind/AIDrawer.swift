@@ -5,11 +5,10 @@ import UIKit
 // MARK: - What a run says off screen
 
 /// The haptic and the VoiceOver words of a run that ends or waits for the person, panel open or closed.
-/// Every end and wait is announced; the haptics come once per run and not for a run over within 2 s.
+/// Haptics come once per run, and not for an end within 2 s. `AppModel.announce` says the words.
 @MainActor
 struct AgentRunSignals {
     enum Haptic: Equatable { case success, warning, needsYou }
-    var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
     var haptic: (Haptic) -> Void = { haptic in
         switch haptic {
         case .success: DCHaptics.success()
@@ -17,10 +16,11 @@ struct AgentRunSignals {
         case .needsYou: DCHaptics.tap()
         }
     }
-    var now: () -> Date = { Date() }
+    var elapsed: (BrowserAgentRun) -> TimeInterval = { Date().timeIntervalSince($0.startedAt) }
     private var tappedRunIDs: Set<UUID> = []
 
-    func ended(_ run: BrowserAgentRun) {
+    /// Plays the haptic of a run's end and returns what to announce.
+    func ended(_ run: BrowserAgentRun) -> String? {
         let feel: Haptic
         let words: String?
         switch run.state {
@@ -34,15 +34,14 @@ struct AgentRunSignals {
                 comment: "Browser agent step limit card title; placeholder is the step limit integer"
             ))
         case .idle, .running, .stopped:
-            return
+            return nil
         }
-        if now().timeIntervalSince(run.startedAt) >= 2 { haptic(feel) }
-        if let words { announce(words) }
+        if elapsed(run) >= 2 { haptic(feel) }
+        return words
     }
 
     mutating func needsYou(runID: UUID) {
         if tappedRunIDs.insert(runID).inserted { haptic(.needsYou) }
-        if let words = AgentRingState.needsYou.accessibilityValue { announce(words) }
     }
 }
 

@@ -208,21 +208,23 @@ final class AgentRingStateTests: XCTestCase {
         var announcements: [String] = []
     }
 
-    /// An app with a ready Agent model and recording signals; the clock reads `runLength` after now.
-    private func makeSignallingApp(runLength: TimeInterval = 60, replies: [Result<AgentModelTurnResponse, Error>]) -> (AppModel, Heard) {
+    /// An app with recording signals whose runs all appear to have taken `runLength`; no `reply` means no Agent model.
+    private func makeSignallingApp(runLength: TimeInterval = 60, reply: Result<AgentModelTurnResponse, Error>?) -> (AppModel, Heard) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let app = AppModel(store: PersistentStore(fileURL: folder.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()))
         app.suppressesPersistence = true
-        var config = app.settings.configuration(for: .anthropic)
-        config.apiKey = "key"
-        app.settings.setConfiguration(config, for: .anthropic)
-        app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-test"), for: .browserAgent)
-        app.settings.aiConsent[AIProvider.anthropic.rawValue] = .allowed(Date())
-        app.browserAgent.configureDebugModelClient(RecordedModelClient(replies))
+        if let reply {
+            var config = app.settings.configuration(for: .anthropic)
+            config.apiKey = "key"
+            app.settings.setConfiguration(config, for: .anthropic)
+            app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-test"), for: .browserAgent)
+            app.settings.aiConsent[AIProvider.anthropic.rawValue] = .allowed(Date())
+            app.browserAgent.configureDebugModelClient(RecordedModelClient([reply]))
+        }
         let heard = Heard()
         app.agentRunSignals.haptic = { heard.haptics.append($0) }
-        app.agentRunSignals.announce = { heard.announcements.append($0) }
-        app.agentRunSignals.now = { Date(timeIntervalSinceNow: runLength) }
+        app.agentRunSignals.elapsed = { _ in runLength }
+        app.announce = { heard.announcements.append($0) }
         return (app, heard)
     }
 
@@ -233,50 +235,57 @@ final class AgentRingStateTests: XCTestCase {
         XCTAssertTrue(app.isAIViewShown)
     }
 
-    func testAFinishedAndAFailedRunAreFeltAndHeardOnceWithThePanelOpenOrClosed() async {
+    /// Edge cases: panel open or closed; an end at and just under 2 s; a run that fails before it starts.
+    /// A stopped run never reaches `onRunFinished`, and a background tab is left alone as before.
+    func testAnEndedRunIsFeltAndHeardOnceWithThePanelOpenOrClosed() async {
         struct Refused: LocalizedError { var errorDescription: String? { "The model refused." } }
-        let cases: [(Result<AgentModelTurnResponse, Error>, AgentRunSignals.Haptic, String)] = [
-            (.success(AgentModelTurnResponse(text: "Done.")), .success, "Answer ready"),
-            (.failure(Refused()), .warning, "The model refused.")
+        let done: Result<AgentModelTurnResponse, Error> = .success(AgentModelTurnResponse(text: "Done."))
+        let rows: [(reply: Result<AgentModelTurnResponse, Error>?, length: TimeInterval, haptics: [AgentRunSignals.Haptic], words: String)] = [
+            (done, 2, [.success], "Answer ready"),
+            (done, 1.9, [], "Answer ready"),
+            (.failure(Refused()), 60, [.warning], "The model refused."),
+            (nil, 0, [], "Choose a tool-calling model for the browser agent in Settings.")
         ]
         for panelOpen in [false, true] {
-            for (reply, haptic, words) in cases {
-                let (app, heard) = makeSignallingApp(replies: [reply])
+            for row in rows {
+                let (app, heard) = makeSignallingApp(runLength: row.length, reply: row.reply)
                 if panelOpen { openDrawer(app) }
                 await app.browserAgent.sendAndWait("Check this page")
-                XCTAssertEqual(heard.haptics, [haptic], "panel open: \(panelOpen), \(words)")
-                XCTAssertEqual(heard.announcements, [words], "panel open: \(panelOpen)")
+                XCTAssertEqual(heard.haptics, row.haptics, "panel open: \(panelOpen), \(row.words)")
+                XCTAssertEqual(heard.announcements, [row.words], "panel open: \(panelOpen)")
             }
         }
     }
 
-    func testARunUnderTwoSecondsIsHeardButNotFelt() async {
-        let (app, heard) = makeSignallingApp(runLength: 1, replies: [.success(AgentModelTurnResponse(text: "Done."))])
-        await app.browserAgent.sendAndWait("Check this page")
-        XCTAssertEqual(heard.haptics, [])
-        XCTAssertEqual(heard.announcements, ["Answer ready"])
+    func testAStepLimitIsAWarningWithItsWords() {
+        let (app, heard) = makeSignallingApp(reply: nil)
+        let run = BrowserAgentRun(
+            id: UUID(), prompt: "p", toolCalls: [], assistantText: "",
+            state: .stepLimitReached(limit: 3), tokenUsage: .zero, startedAt: Date(), duration: 5
+        )
+        XCTAssertEqual(app.agentRunSignals.ended(run), "Stopped after 3 steps")
+        XCTAssertEqual(heard.haptics, [.warning])
     }
 
-    /// Each question is read out; the hand is tapped for the first one of a run only.
-    func testAWaitingRunIsHeardEachTimeAndFeltOncePerRun() async throws {
+    /// A second question in the same run taps no more. With the card on screen the card does the reading, so nothing is said here.
+    func testAWaitingRunIsTappedOnceAndAnnouncedWhenNoCardShows() async throws {
         for panelOpen in [false, true] {
-            let (app, heard) = makeSignallingApp(replies: [.success(AgentModelTurnResponse(text: "Done."))])
+            let (app, heard) = makeSignallingApp(reply: .success(AgentModelTurnResponse(text: "Done.")))
             await app.browserAgent.sendAndWait("Check this page")
             heard.haptics = []
             heard.announcements = []
             if panelOpen { openDrawer(app) }
+            let onAsk = try XCTUnwrap(app.agentConfirmations.onAsk)
             for question in ["Save the script?", "Run the script?"] {
                 let asked = expectation(description: question)
-                let onAsk = try XCTUnwrap(app.agentConfirmations.onAsk)
                 app.agentConfirmations.onAsk = { onAsk($0); asked.fulfill() }
                 let answer = Task { try await app.agentConfirmations.ask(tool: "script_save", question: question) }
                 await fulfillment(of: [asked], timeout: 5)
-                app.agentConfirmations.onAsk = onAsk
                 app.agentConfirmations.resolve(try XCTUnwrap(app.agentConfirmations.pending.first).id, allow: true)
                 _ = try await answer.value
             }
             XCTAssertEqual(heard.haptics, [.needsYou], "panel open: \(panelOpen)")
-            XCTAssertEqual(heard.announcements, ["Needs your answer", "Needs your answer"], "panel open: \(panelOpen)")
+            XCTAssertEqual(heard.announcements, panelOpen ? [] : ["Needs your answer", "Needs your answer"], "panel open: \(panelOpen)")
         }
     }
 

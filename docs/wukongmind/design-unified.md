@@ -409,7 +409,7 @@ OnboardingFlow
 | Job in progress | `AssistantProgressBar` sweeps (or fills determinately), and system `ProgressView()` spinners turn | `TimelineView(.animation(minimumInterval: 1 / 60))`; Reduce Motion: indeterminate bar keeps a slow opacity pulse |
 | A run ends | The ring stops and becomes the check. Success haptic and the VoiceOver words "Answer ready", panel open or closed; no haptic for a run under 2 s. The mascot swaps to `cheer` for about 3 s (a swap, not an animation). With the panel closed, a collapsed bar springs open once no finger is on the page, and the Dock shows "Answer ready" | `DCHaptics.success()` |
 | A run fails or hits the step limit | Warning haptic (not under 2 s). The explanation appears in the conversation and is announced, panel open or closed | `DCHaptics.warning()` |
-| The Agent needs you | A light tap, once per run, and "Needs your answer" for every question, panel open or closed | `DCHaptics.tap()` |
+| The Agent needs you | A light tap, once per run. The card on screen reads its question; with no card showing, VoiceOver says "Needs your answer" | `DCHaptics.tap()` |
 | Open This page, Settings, the code sheet | The system popover and sheet transitions; Settings push and pop | `.popover`, `.sheet`, `NavigationStack` |
 | The drawer moves between detents; the keyboard rises | System behaviour | `presentationDetents`, the keyboard |
 | Everything else | Changes in place without animation: the suggestion row changes with the page, the mic becomes Send, counts change | no `withAnimation` |

@@ -2445,6 +2445,7 @@ final class BrowserAgentSession {
         Self.finish(run: &failedRun, as: .failed(message: message))
         runs.append(failedRun)
         onConversationChanged?()
+        onRunFinished?()
     }
 
     private func currentDigest() -> AppStateDigest {
