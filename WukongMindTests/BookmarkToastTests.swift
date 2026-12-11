@@ -24,6 +24,7 @@ final class BookmarkToastTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        app?.unloadWebViewsForTeardown()
         app = nil
         try? FileManager.default.removeItem(at: directory)
         try super.tearDownWithError()

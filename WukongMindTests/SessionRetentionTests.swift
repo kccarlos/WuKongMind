@@ -238,6 +238,7 @@ final class LazyConversationTests: XCTestCase {
 
     override func tearDown() {
         app?.tabs.tabs.forEach { $0.agentSession.stop() }
+        app?.unloadWebViewsForTeardown()
         app = nil
         try? FileManager.default.removeItem(at: directory)
     }
