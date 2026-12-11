@@ -652,8 +652,13 @@ final class DrawerRenderCountTests: XCTestCase {
             return (Double(shown.transform.m11), shown.opacity)
         }
         func settle(_ seconds: Double) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+        /// Runs the main loop until the condition holds (ten seconds at most).
+        func until(_ condition: () -> Bool) {
+            let deadline = Date().addingTimeInterval(10)
+            while !condition(), Date() < deadline { settle(0.01) }
+        }
         app.browser.setLoadingForTesting(true)
-        settle(0.1)
+        until { drawn() != nil }
         XCTAssertEqual(try XCTUnwrap(drawn()).scale, 0, accuracy: 0.02, "A new page's line must start at nothing")
         var last = 0.0
         for step in 1...12 {
@@ -663,18 +668,17 @@ final class DrawerRenderCountTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(now, last - 0.001, "The line fell")
             last = now
         }
-        settle(0.5)
+        until { abs((drawn()?.scale ?? 0) - 0.6) < 0.01 }
         XCTAssertEqual(try XCTUnwrap(drawn()).scale, 0.6, accuracy: 0.01)
         // The load ends: the line keeps its width while it fades, then it is gone.
         app.browser.setLoadingForTesting(false)
-        settle(0.05)
         if let fading = drawn() { XCTAssertEqual(fading.scale, 0.6, accuracy: 0.01, "The line shrank instead of fading") }
-        settle(0.6)
+        until { drawn().map { $0.opacity == 0 } ?? true }
         XCTAssertTrue(drawn().map { $0.opacity == 0 } ?? true, "The line did not fade out")
         // The next page starts again at nothing; it does not fall from the last width.
         app.browser.setLoadingForTesting(true)
         app.browser.showProgress(0.1)
-        settle(0.02)
+        until { drawn().map { $0.opacity > 0 } ?? false }
         XCTAssertLessThanOrEqual(try XCTUnwrap(drawn()).scale, 0.12, "The next page's line started from the last one's width")
     }
 

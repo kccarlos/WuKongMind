@@ -58,8 +58,9 @@ private struct HomeOrSuggestions: View {
                 siteVisits: app.siteVisits,
                 actions: actions
             )
-        } else if editState.endedFromSuggestions {
-            // Leaving from the list: the overlay goes without showing Home's tiles for the length of its fade.
+        } else if isEditingAddress, editState.endedFromSuggestions {
+            // The overlay leaving from the list (it still holds the value it was shown with, editing): it must not show
+            // Home's tiles for the length of its fade. Home itself, shown with editing off, always draws.
             Color.clear
         } else {
             HomeList(

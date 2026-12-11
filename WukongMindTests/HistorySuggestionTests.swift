@@ -308,12 +308,27 @@ final class HistorySuggestionTests: XCTestCase {
         app.browser.addressEditState.draft = "swift"
         try await wait { (PerfProbe.snapshot.counts["AddressSuggestionsList.body"] ?? 0) > 0 }
         await app.browser.addressEditState.settleHistory()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        await quietRendering()
         PerfProbe.reset()
         app.browser.setEditingAddress(false)
-        // Past the fade: the outgoing overlay never built Home's list.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        // Until the overlay has left and drawing is quiet: it never built Home's list.
+        await quietRendering()
         XCTAssertEqual(PerfProbe.snapshot.counts["HomeList.body"] ?? 0, 0, "Home's tiles showed while the overlay left")
+        // Home itself, opened afterwards in the same tab, still draws.
+        app.browser.showForumsHome()
+        try await wait { (PerfProbe.snapshot.counts["HomeList.body"] ?? 0) > 0 }
+    }
+
+    /// Returns once nothing has drawn for a tenth of a second (or after ten seconds).
+    @MainActor
+    private func quietRendering() async {
+        let deadline = ContinuousClock.now + .seconds(10)
+        var quiet = false
+        while !quiet, ContinuousClock.now < deadline {
+            let before = PerfProbe.snapshot.counts
+            try? await Task.sleep(for: .milliseconds(100))
+            quiet = PerfProbe.snapshot.counts == before
+        }
     }
 
     @MainActor
