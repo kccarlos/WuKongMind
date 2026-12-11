@@ -738,6 +738,8 @@ struct PageCapabilitiesView: View {
     @State private var turnedOffJSIDs: Set<String> = []
     @State private var addingForum = false
     @State private var addForumError: String?
+    /// Settings asked for from this popover; opened once the popover has gone (UIKit drops a sheet over a popover).
+    @State private var settingsHandOff: (page: SettingsPage, scriptID: String?)?
 
     private var effectiveURL: URL? {
         pageURL ?? app.browser.currentURL ?? app.pageContext.url
@@ -784,6 +786,12 @@ struct PageCapabilitiesView: View {
         .background(DCTheme.surface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pageScriptsPopover")
+        .onDisappear {
+            guard let handOff = settingsHandOff else { return }
+            settingsHandOff = nil
+            app.requestedScriptID = handOff.scriptID
+            app.requestedSettingsPage = handOff.page
+        }
     }
 
     private var popoverHeader: some View {
@@ -1079,11 +1087,8 @@ struct PageCapabilitiesView: View {
     }
 
     private func openSettingsPage(_ page: SettingsPage) {
+        settingsHandOff = (page, nil)
         isPresented = false
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(350))
-            app.requestedSettingsPage = page
-        }
     }
 
     private func popoverScriptRow(_ script: UserScript) -> some View {
@@ -1297,14 +1302,8 @@ struct PageCapabilitiesView: View {
     }
 
     private func openSettingsScripts(targetScriptID: String?) {
+        settingsHandOff = (.scripts, targetScriptID)
         isPresented = false
-        Task { @MainActor in
-            // Dismiss the popover before presenting the Settings sheet so UIKit
-            // does not drop the sheet over an open popover (`design-m2.md`).
-            try? await Task.sleep(for: .milliseconds(350))
-            app.requestedScriptID = targetScriptID
-            app.requestedSettingsPage = .scripts
-        }
     }
 }
 
@@ -1547,22 +1546,13 @@ struct ScriptManagerView: View {
             Button {
                 let raw = importLinkText
                 importLinkText = ""
-                app.scriptImporter.openImport(rawLink: raw, inSettings: true)
+                app.scriptImporter.openImport(rawLink: raw)
             } label: {
                 Text("Continue", comment: "Confirm button in Import from link alert that fetches the script for review")
             }
             .accessibilityIdentifier("scriptsImportContinueButton")
         } message: {
             Text("Paste the link to a .user.js file. You’ll see what it does before anything runs.", comment: "Alert message explaining that pasting a .user.js link opens a review before anything executes")
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { app.scriptImporter.activeSessionID != nil && app.scriptImporter.presentsInSettings },
-                set: { if !$0 { app.scriptImporter.dismissImport() } }
-            )
-        ) {
-            ScriptImportSheet(app: app)
-                .tint(DCTheme.goldInk)
         }
     }
 
@@ -2834,7 +2824,7 @@ struct ScriptDetailView: View {
             Button {
                 DCHaptics.tap()
                 if let url = URL(string: available.fetchURL) {
-                    app.scriptImporter.openImport(from: url, targetScriptID: script.id, inSettings: true)
+                    app.scriptImporter.openImport(from: url, targetScriptID: script.id)
                 }
             } label: {
                 Text("Review", comment: "Button in Script detail Update section that opens the update review sheet")
@@ -2864,7 +2854,7 @@ struct ScriptDetailView: View {
                             String(localized: "Update available", comment: "Gold badge on an imported script when a newer upstream @version was found")
                         )
                         if let url = URL(string: available.fetchURL) {
-                            app.scriptImporter.openImport(from: url, targetScriptID: script.id, inSettings: true)
+                            app.scriptImporter.openImport(from: url, targetScriptID: script.id)
                         }
                     case .upToDate:
                         let msg = String(localized: "Up to date.", comment: "Status message after checking for a userscript update and finding no newer version")
