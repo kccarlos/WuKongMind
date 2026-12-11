@@ -1,0 +1,18 @@
+# Raw lines from the named runs (full logs in the scratchpad of the DV1 worker)
+
+## iphone-j.log
+Test Suite 'Selected tests' passed at 2026-12-11 14:18:13.265.
+## ipad-k1.log
+SuggestionRowUITests.swift:245: error: -[WukongMindUITests.SuggestionRowUITests testNotifyMeFollowsTheThread] : XCTAssertTrue failed - No Following confirmation.
+Test Suite 'Selected tests' failed at 2026-12-11 13:58:55.222.
+## ipad-k2.log
+SettingsNavigationUITests.swift:353: error: -[WukongMindUITests.SettingsNavigationUITests testDeveloperModeShowsStateDigestAndDebugElementUpdates] : XCTAssertTrue failed
+SettingsNavigationUITests.swift:47: error: -[WukongMindUITests.SettingsNavigationUITests testEachRootRowOpensItsPageAndBackReturns] : XCTAssertTrue failed - Root row help is missing.
+Test Suite 'Selected tests' failed at 2026-12-11 14:11:07.528.
+## iphone-i.log
+Test Suite 'Selected tests' passed at 2026-12-11 13:40:41.043.
+## iphone-m.log
+Test Suite 'Selected tests' passed at 2026-12-11 15:09:23.368.
+## sim2.log
+Test Suite 'Selected tests' passed at 2026-12-11 15:21:50.712.
+## Before (coordinator, dev23): iphone/test.log, iphone2.log, iphone3.log held 22 failures; ipad/test.log held 2.

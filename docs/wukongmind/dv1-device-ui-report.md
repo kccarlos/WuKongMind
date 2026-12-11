@@ -34,6 +34,10 @@ No keyboard-focus failure is left on either device.
 | SettingsNavigationUITests testEachRootRowOpensItsPageAndBackReturns: "Root row help is missing" | Unclassified | The failure screenshot shows the summary view, not Settings. |
 These three were not in the coordinator's iPad run, so there is no "before". Each needs its own look (new tasks).
 
+## A flake found by the 5x runs (fixed)
+AgentRing testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen failed once in five on the simulator under load: the fixture's 4 s wait_for ended before the test closed the drawer and looked for "Working". The fixture now holds the run open until the test has seen "Working" (a semaphore, not a clock). After: 5 of 5 on the iPhone (iphone-m.log) and 5 of 5 on the simulator (sim2.log).
+
 ## Proof of the changes
+- Raw result lines: docs/wukongmind/dv1-device-ui-evidence.txt.
 - iPhone full run after: iphone-j.log, 0 failures. Focus loop: iphone-i.log, Suggestion test 5 of 5 passes without retries.
 - Simulator, touched tests 5 times: see /private/tmp/claude-501/s/032637397126/scratchpad/sim.log.
