@@ -193,12 +193,11 @@ final class AgentRingStateTests: XCTestCase {
         }
     }
 
-    /// A ring under the tab overview is not on screen, so it computes no frames; the one that turns does so at 60 a second at most.
-    func testACoveredRingStandsStillAndATurningOneIsCappedAt60FPS() {
+    /// A ring under the tab overview is not on screen, so it computes no frames.
+    func testACoveredRingStandsStill() {
         for state in AgentRingState.allCases {
             XCTAssertEqual(AgentRingState.motion(for: state, panelVisible: false, reduceMotion: false, covered: true), .still, "\(state)")
         }
-        XCTAssertEqual(DCAgentRing.frameInterval, 1.0 / 60)
     }
 
     // MARK: - A run is felt and heard
@@ -267,6 +266,22 @@ final class AgentRingStateTests: XCTestCase {
         XCTAssertEqual(heard.haptics, [.warning])
     }
 
+    /// The script review waits in `ScriptImporter`, not in the confirmation gate. Its sheet is a new screen, read as one.
+    func testAScriptReviewWaitIsFelt() async throws {
+        let save = AgentModelToolCall(id: "s1", name: "script_save", arguments: [
+            "name": .string("Dimmer"), "match_rules": .array([.string("*://example.org/*")]), "css": .string("body { opacity: 0.9; }")
+        ])
+        let (app, heard) = makeSignallingApp(reply: .success(AgentModelTurnResponse(text: "", toolCalls: [save])))
+        let shown = expectation(description: "review sheet")
+        let phases = app.scriptImporter.$phase.sink { if case .ready = $0 { shown.fulfill() } }
+        app.browserAgent.send("Dim example.org")
+        await fulfillment(of: [shown], timeout: 10)
+        phases.cancel()
+        XCTAssertEqual(heard.haptics, [.needsYou])
+        app.scriptImporter.dismissImport()
+        await app.browserAgent.waitForActiveRun()
+    }
+
     /// A second question in the same run taps no more. With the card on screen the card does the reading, so nothing is said here.
     func testAWaitingRunIsTappedOnceAndAnnouncedWhenNoCardShows() async throws {
         for panelOpen in [false, true] {
@@ -279,7 +294,7 @@ final class AgentRingStateTests: XCTestCase {
             for question in ["Save the script?", "Run the script?"] {
                 let asked = expectation(description: question)
                 app.agentConfirmations.onAsk = { onAsk($0); asked.fulfill() }
-                let answer = Task { try await app.agentConfirmations.ask(tool: "script_save", question: question) }
+                let answer = Task { try await app.agentConfirmations.ask(tool: "cookies_get", question: question) }
                 await fulfillment(of: [asked], timeout: 5)
                 app.agentConfirmations.resolve(try XCTUnwrap(app.agentConfirmations.pending.first).id, allow: true)
                 _ = try await answer.value

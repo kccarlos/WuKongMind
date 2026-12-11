@@ -619,6 +619,10 @@ final class AppModel: ObservableObject {
                     scriptApprover: { [weak appBox, weak sessionBox] review in
                         guard let app = await appBox?.value else { return .declined }
                         let tool = review.isUpdate ? "script_update" : "script_save"
+                        // The review sheet is a new screen, which VoiceOver reads; the wait is still felt.
+                        await MainActor.run {
+                            if let run = sessionBox?.value?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+                        }
                         do {
                             let decision = try await app.scriptImporter.requestAgentApproval(review: review)
                             let answer: String = switch decision {
