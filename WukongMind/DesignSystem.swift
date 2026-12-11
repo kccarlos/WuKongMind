@@ -1223,6 +1223,10 @@ struct LaunchLogoOverlay: View {
 
     private func beginFadeOut() {
         guard phase == .playing else { return }
+        #if DEBUG
+        // `-dc-hold-launch-logo`: the logo stays up, so a UI test can tap through it.
+        if AssistantDebug.has("-dc-hold-launch-logo") { return }
+        #endif
         phase = .fading
         withAnimation(
             .easeOut(duration: BrandLogoAssemblyTiming.overlayFadeDuration),
