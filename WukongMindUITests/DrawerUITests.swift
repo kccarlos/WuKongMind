@@ -61,6 +61,8 @@ final class DrawerUITests: DCUITestCase {
 
     func testFirstRunHintLayout() throws {
         let app = launch(sample + ["-dc-drawer-first-run", "-dc-no-summary"])
+        // The hint is the drawer's dock; the split layout (iPad landscape) has none.
+        if !usesDrawerLayout(app) { throw XCTSkip("The first-run hint belongs to the drawer layout.") }
         XCTAssertTrue(app.buttons["dockHintText"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.webViews.staticTexts.matching(label(contains: "forum_team")).firstMatch.waitForExistence(timeout: 30))
         captureAuditScreen("base-drawer-nosummary-hint", in: app)

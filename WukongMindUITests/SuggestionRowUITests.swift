@@ -130,9 +130,10 @@ final class SuggestionRowUITests: DCUITestCase {
             XCTAssertTrue(editor.waitForExistence(timeout: 10), "Tapping a row did not edit it.")
             editor.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
             editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Remove distractions".count) + "Hide the ads…")
-            // On a device the alert is still settling after the typing: tap Save once it is hittable.
+            // On a device a tap on Save while the keyboard is up does not save: tap the title first.
             let save = app.alerts.buttons["Save"]
-            XCTAssertTrue(waitForHittable(save), "The alert's Save is not tappable.")
+            XCTAssertTrue(wait(timeout: 10) { editor.value as? String == "Hide the ads…" && save.isHittable }, "The typed text did not reach the alert.")
+            app.alerts.firstMatch.staticTexts["Edit Suggestion"].tap()
             save.tap()
             XCTAssertTrue(entry("Hide the ads…").waitForExistence(timeout: 10), "The edit was not saved.")
 
