@@ -308,6 +308,11 @@ final class AgentLoopTests: XCTestCase {
             await session.retryLastTurnAndWait()
             XCTAssertEqual(session.messages.last?.text, "Here.")
             XCTAssertEqual(client.recordedRequests.last?.messages.count, 1, "no second user turn")
+            // The retry is a run that says so: the panel draws no second bubble and shows the old card as one line.
+            XCTAssertEqual(session.runs.map(\.resumption), [nil, .retried])
+            XCTAssertEqual(session.runs.map(\.prompt), ["Hello", "Hello"])
+            let saved = try? JSONDecoder().decode(SavedAgentConversation.self, from: JSONEncoder().encode(session.exportConversation()))
+            XCTAssertEqual(saved?.runs.map(\.resumption), [nil, .retried])
         }
     }
 
@@ -690,6 +695,19 @@ final class AgentLoopTests: XCTestCase {
             XCTFail("Expected completed state after continueAfterStepLimit, got \(session.runState)")
         }
         XCTAssertEqual(session.messages.last?.text, "Finished on continuation!")
+        // No bubble of the internal sentence: the run shows the question and says it continued.
+        XCTAssertEqual(session.runs.map(\.resumption), [nil, .continued])
+        XCTAssertEqual(session.runs.map(\.prompt), ["Inspect 3 times", "Inspect 3 times"])
+    }
+
+    func testRunSavedBeforeResumptionsStillLoads() throws {
+        let run = BrowserAgentRun(
+            id: UUID(), prompt: "Hi", toolCalls: [], assistantText: "", state: .idle, tokenUsage: .zero, startedAt: Date(timeIntervalSince1970: 0))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(run)) as? [String: Any])
+        json["resumption"] = nil
+        let loaded = try JSONDecoder().decode(BrowserAgentRun.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(loaded.resumption)
+        XCTAssertEqual(loaded.prompt, "Hi")
     }
 
     @MainActor

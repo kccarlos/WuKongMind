@@ -468,7 +468,9 @@ struct BrowserAgentRunsView: View {
                 AgentRunSectionView(
                     model: .init(
                         run: run, isLatest: run.id == latestRunID, developerMode: context.developerMode,
-                        showsFailureCard: showsFailure, stepsExpanded: manuallyExpandedRunIDs.contains(run.id),
+                        showsFailureCard: showsFailure,
+                        resumedAs: index + 1 < runs.count ? runs[index + 1].resumption : nil,
+                        stepsExpanded: manuallyExpandedRunIDs.contains(run.id),
                         expandedRowIDs: expandedToolRowIDs.isEmpty ? [] : Set(run.toolCalls.lazy.map(\.id).filter { expandedToolRowIDs.contains($0) }),
                         showableTabIDs: showableTabs, forumSiteURL: siteURL,
                         activeCitation: hasSummaryCard ? context.activeCitation : nil,
@@ -580,6 +582,8 @@ private struct AgentRunSectionView: View, Equatable {
         let isLatest: Bool
         let developerMode: Bool
         let showsFailureCard: Bool
+        /// How the next run picked this one up: its card is then one line.
+        let resumedAs: RunResumption?
         let stepsExpanded: Bool
         let expandedRowIDs: Set<UUID>
         let showableTabIDs: Set<String>
@@ -612,7 +616,8 @@ private struct AgentRunSectionView: View, Equatable {
         let _ = PerfProbe.hit("BrowserAgentRunsView.runSection")
         VStack(alignment: .leading, spacing: 10) {
             // A hand-off's request already shows as the voice bubble before it.
-            if run.origin != .voice {
+            // A retry or continue repeats the request above it.
+            if run.origin != .voice, run.resumption == nil {
                 UserPromptBubble(text: run.prompt)
             }
 
@@ -677,9 +682,9 @@ private struct AgentRunSectionView: View, Equatable {
                     .padding(.vertical, 2)
                     .accessibilityIdentifier("agentRunStoppedNotice")
             case .stepLimitReached(let limit):
-                stepLimitCard(limit: limit)
+                if let resumed = model.resumedAs { resumedLine(resumed) } else { stepLimitCard(limit: limit) }
             case .failed(let message) where model.showsFailureCard:
-                errorCard(message: message)
+                if let resumed = model.resumedAs { resumedLine(resumed) } else { errorCard(message: message) }
             default:
                 EmptyView()
             }
@@ -930,6 +935,19 @@ private struct AgentRunSectionView: View, Equatable {
         }
         .padding(10)
         .background(DCTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous))
+    }
+
+    private func resumedLine(_ resumption: RunResumption) -> some View {
+        Group {
+            switch resumption {
+            case .retried: Text("Retried", comment: "Agent turn note under a failed turn the person has tried again")
+            case .continued: Text("Continued", comment: "Agent turn note under a turn that hit the step limit and was continued")
+            }
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(DCTheme.inkMuted)
+        .padding(.vertical, 2)
+        .accessibilityIdentifier("agentRunResumedNote")
     }
 
     private func stepLimitCard(limit: Int) -> some View {

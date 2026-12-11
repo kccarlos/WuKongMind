@@ -872,6 +872,11 @@ struct AgentTurnInfo: Codable, Equatable, Sendable {
     var isFirstOfTurn = true
 }
 
+/// How a run picked up the one before it. Optional in saved chats: older ones have none.
+enum RunResumption: String, Codable, Equatable, Sendable {
+    case retried, continued
+}
+
 struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var id: UUID
     var prompt: String
@@ -889,13 +894,17 @@ struct BrowserAgentRun: Codable, Identifiable, Equatable, Sendable {
     var repairTarget: ScriptRepairTarget? = nil
     /// What the model offered next (`AgentNextSteps`), shown first in the suggestion row.
     var nextSteps: [String]?
+    /// Set when this run is the person's Try again or Continue: it adds no bubble, and the card it answers reads as done.
+    var resumption: RunResumption?
 
     init(
         id: UUID, prompt: String, toolCalls: [BrowserAgentToolCallRow], assistantText: String,
         state initialState: BrowserAgentRunState, tokenUsage: AgentTokenUsage, startedAt: Date,
         duration: TimeInterval? = nil, finalTurn: AgentTurnInfo? = nil,
-        origin: AgentRunOrigin = .typed, repairTarget: ScriptRepairTarget? = nil
+        origin: AgentRunOrigin = .typed, repairTarget: ScriptRepairTarget? = nil,
+        resumption: RunResumption? = nil
     ) {
+        self.resumption = resumption
         self.id = id; self.prompt = prompt; self.toolCalls = toolCalls; self.assistantText = assistantText
         state = initialState; self.tokenUsage = tokenUsage; self.startedAt = startedAt
         self.duration = duration; self.finalTurn = finalTurn; self.origin = origin; self.repairTarget = repairTarget
@@ -1972,18 +1981,15 @@ final class BrowserAgentSession {
         guard !isRunning, case .stepLimitReached = runState else { return }
         startTurn(
             userPrompt: "Continue from where you stopped and finish the task.",
+            displayPrompt: lastDisplayPrompt ?? lastUserPrompt,
             appendUserMessage: false,
-            repairTarget: lastRepairTarget
+            repairTarget: lastRepairTarget,
+            resumption: .continued
         )
     }
 
     func continueAfterStepLimitAndWait() async {
-        guard !isRunning, case .stepLimitReached = runState else { return }
-        startTurn(
-            userPrompt: "Continue from where you stopped and finish the task.",
-            appendUserMessage: false,
-            repairTarget: lastRepairTarget
-        )
+        continueAfterStepLimit()
         await activeTask?.value
     }
 
@@ -2002,7 +2008,8 @@ final class BrowserAgentSession {
             appendUserMessage: false,
             appendToHistory: needsUserTurnInHistory,
             modelPrompt: needsUserTurnInHistory ? lastModelPrompt : nil,
-            repairTarget: lastRepairTarget
+            repairTarget: lastRepairTarget,
+            resumption: .retried
         )
     }
 
@@ -2073,7 +2080,8 @@ final class BrowserAgentSession {
         appendToHistory: Bool = true,
         modelPrompt: String? = nil,
         origin: AgentRunOrigin = .typed,
-        repairTarget: ScriptRepairTarget? = nil
+        repairTarget: ScriptRepairTarget? = nil,
+        resumption: RunResumption? = nil
     ) {
         guard checkRunStartGate() else { return }
         takeOverConversation()
@@ -2105,14 +2113,14 @@ final class BrowserAgentSession {
               selection.supportsToolCalling,
               let configuration = runtime.configuration else {
             let message = "Choose a tool-calling model for the browser agent in Settings."
-            appendPreFlightFailure(prompt: visiblePrompt, message: message, origin: origin, repairTarget: repairTarget)
+            appendPreFlightFailure(prompt: visiblePrompt, message: message, origin: origin, repairTarget: repairTarget, resumption: resumption)
             return
         }
 
         if selection.provider.requiresAPIKey,
            configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let message = "\(selection.provider.displayName) API key is required. Add it in Settings."
-            appendPreFlightFailure(prompt: visiblePrompt, message: message, origin: origin, repairTarget: repairTarget)
+            appendPreFlightFailure(prompt: visiblePrompt, message: message, origin: origin, repairTarget: repairTarget, resumption: resumption)
             return
         }
 
@@ -2136,6 +2144,7 @@ final class BrowserAgentSession {
         )
         runRecord.origin = origin
         runRecord.repairTarget = repairTarget
+        runRecord.resumption = resumption
         runs.append(runRecord)
         onRunStateChanged?(true)
         onConversationChanged?()
@@ -2445,13 +2454,13 @@ final class BrowserAgentSession {
         }
     }
 
-    private func appendPreFlightFailure(prompt: String, message: String, origin: AgentRunOrigin, repairTarget: ScriptRepairTarget?) {
+    private func appendPreFlightFailure(prompt: String, message: String, origin: AgentRunOrigin, repairTarget: ScriptRepairTarget?, resumption: RunResumption?) {
         let runID = UUID()
         messages.append(BrowserAgentMessage(role: .statusNotice, text: message, runID: runID, isError: true))
         var failedRun = BrowserAgentRun(
             id: runID, prompt: prompt, toolCalls: [], assistantText: "",
             state: .running(step: 0, maxSteps: maxSteps), tokenUsage: .zero, startedAt: Date(),
-            origin: origin, repairTarget: repairTarget
+            origin: origin, repairTarget: repairTarget, resumption: resumption
         )
         Self.finish(run: &failedRun, as: .failed(message: message))
         runs.append(failedRun)
