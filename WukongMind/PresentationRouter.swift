@@ -501,8 +501,6 @@ extension AppModel {
 
 // MARK: - Host
 
-/// Hosts every root presentation. Attached twice (drawer content and root);
-/// only the `active` one presents.
 /// What a full-screen cover shows: the root presentation now, so Terms and
 /// onboarding (one cover, one id) cross-fade in place instead of the cover
 /// sliding away and back. `shown` stays while the cover is leaving.
@@ -520,6 +518,8 @@ private struct RootCoverContent<Content: View>: View {
     }
 }
 
+/// Hosts every root presentation. Attached twice (drawer content and root);
+/// only the `active` one presents.
 struct RouterHost: ViewModifier {
     @ObservedObject var app: AppModel
     @ObservedObject var router: PresentationRouter
@@ -586,9 +586,11 @@ struct RouterHost: ViewModifier {
             }
             .fullScreenCover(item: binding(fullScreen: true)) { presentation in
                 RootCoverContent(app: app, shown: presentation) { view(for: $0) }
-                    .onAppear { firstCoverShown = true }
                     .tint(DCTheme.goldInk)
-                    .onAppear { appeared = presentation.id }
+                    .onAppear {
+                        firstCoverShown = true
+                        appeared = presentation.id
+                    }
                     .onDisappear { if appeared == presentation.id { appeared = nil } }
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
             }
