@@ -338,6 +338,7 @@
 		5BD2F6AE362E6D1890A9385C97210881 /* SiteRecognizers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1478B927A10DC034FA5DFA88DF727CE9 /* SiteRecognizers.swift */; };
 		5CADED989EC4F472CC73F431C00892C2 /* hackernews-hn-algolia-com-api-v1-search-e8e428aa4a78.json in Resources */ = {isa = PBXBuildFile; fileRef = 231D7A396258CB1073061602276D9F3F /* hackernews-hn-algolia-com-api-v1-search-e8e428aa4a78.json */; };
 		5CB6C6CC48E40EC76465AA8834D71FF5 /* FakeSiteAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DE486C830E760855F28F612D4C2FE0F /* FakeSiteAdapter.swift */; };
+		5D623B4C2F60A9517E8E1F4B153A73D6 /* SuggestionSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19506241C089C80696790343EB94227 /* SuggestionSyncTests.swift */; };
 		5DBE6F74922B16BBC16CC57E7B5FA3CC /* GMAiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D7AAB09AB2EA7339ADF21FDECFE9ACE /* GMAiTests.swift */; };
 		5E20A48A060E90390DA70734766BEF1F /* BrowserTabsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D39DF5F310C712146F23721E48DD43 /* BrowserTabsUITests.swift */; };
 		5E5DCF5402F76AF7DAB872789908FD15 /* ScreenshotRowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46134141F43A6A5133A1D0C90243A122 /* ScreenshotRowTests.swift */; };
@@ -1714,6 +1715,7 @@
 		E094357C8E6DF80E0A157132513C5905 /* page-24.html */ = {isa = PBXFileReference; includeInIndex = 1; name = "page-24.html"; path = "Fixtures/CrawlForum/page-24.html"; sourceTree = "<group>"; };
 		E0C4FEF913013B4A8730DEE1D9C9DBDE /* RawTopicFormatTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RawTopicFormatTests.swift; path = Sites/RawTopicFormatTests.swift; sourceTree = "<group>"; };
 		E0E7EB12DD63786991076BBE6BBA7CAA /* SettingsHistoryPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsHistoryPage.swift; sourceTree = "<group>"; };
+		E19506241C089C80696790343EB94227 /* SuggestionSyncTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SuggestionSyncTests.swift; sourceTree = "<group>"; };
 		E19AB13B4BFBE3F1539E176B417ADDD5 /* GreasyForkImportUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GreasyForkImportUITests.swift; sourceTree = "<group>"; };
 		E20BC17D4BC0B080F732FA36A508EFA2 /* SettingsProviderForm.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsProviderForm.swift; sourceTree = "<group>"; };
 		E234F4969FBD7BCFED4A8E7937B98D30 /* run-D3.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-D3.json"; path = "Fixtures/Comparison/runs/run-D3.json"; sourceTree = "<group>"; };
@@ -2421,6 +2423,7 @@
 				A1DE8DC62D9BBC3D66F9841B2B83B5A4 /* StateFileSafetyTests.swift */,
 				D033E2EDD22D4FE7525C2B6D9366FF65 /* StateTransitionTests.swift */,
 				977B891A3C6B18DDF0DA1A8E0BDA2E4A /* SuggestionRoutingTests.swift */,
+				E19506241C089C80696790343EB94227 /* SuggestionSyncTests.swift */,
 				1CFB1AE2FE165EE6C1B7E3DE4534AF9A /* SummaryPresentationTests.swift */,
 				8685F87FB8AD262E728B8C0951D0B6E6 /* FixturePageDriver.swift */,
 				FF691968783B407193F50291AA90A19B /* ForumSnapshotProtocol.swift */,
@@ -3591,6 +3594,7 @@
 				FFED49178D5974510267AD665C0057C3 /* StateFileSafetyTests.swift in Sources */,
 				60E5BB3F67176EDE44AE6BC70480A982 /* StateTransitionTests.swift in Sources */,
 				D5BFCC83BB35BD5E86A0AE77D65E8994 /* SuggestionRoutingTests.swift in Sources */,
+				5D623B4C2F60A9517E8E1F4B153A73D6 /* SuggestionSyncTests.swift in Sources */,
 				657B251630A0929EEDC24710AC952B7C /* SummaryPresentationTests.swift in Sources */,
 				D02F1A85553B8E0109B60B2D86D14CF7 /* FixturePageDriver.swift in Sources */,
 				480CEC076ABB93414A18C0A6ACB87C79 /* ForumSnapshotProtocol.swift in Sources */,

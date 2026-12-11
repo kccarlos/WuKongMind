@@ -1,14 +1,9 @@
 import XCTest
 @testable import WukongMind
 
-/// Sync between simulated devices through `FakeCloudServer` (no CloudKit):
-/// each device has its own app state, controller, merge engine and fake
-/// `CKSyncEngine`. `sync(a, b)` runs fetch → merge → send on each in turn.
+/// Simulated devices on one `FakeCloudServer`, shared by the sync test classes.
 @MainActor
-final class CloudSyncTests: XCTestCase {
-    private let site = "https://forum.example.com"
-    private let other = "https://other.example.org"
-
+class CloudSyncTestCase: XCTestCase {
     struct Device {
         let app: AppModel
         let sync: CloudSyncController
@@ -17,7 +12,7 @@ final class CloudSyncTests: XCTestCase {
         let directory: URL
     }
 
-    private var server: FakeCloudServer!
+    var server: FakeCloudServer!
 
     override func setUp() async throws {
         server = FakeCloudServer()
@@ -25,7 +20,7 @@ final class CloudSyncTests: XCTestCase {
 
     // MARK: Helpers
 
-    private func makeDevice(
+    func makeDevice(
         _ snapshot: AppSnapshot = AppSnapshot(),
         apiKeys: [AIProvider: String] = [:],
         user: String? = "user-1",
@@ -43,7 +38,7 @@ final class CloudSyncTests: XCTestCase {
     }
 
     /// The app (re)launched from what is on disk in `directory`.
-    private func launch(
+    func launch(
         directory: URL,
         providerKeys: InMemoryProviderKeyStore,
         user: String? = "user-1",
@@ -63,21 +58,37 @@ final class CloudSyncTests: XCTestCase {
     }
 
     /// After leaving the foreground (the snapshot is on disk).
-    private func relaunch(_ device: Device) -> Device {
+    func relaunch(_ device: Device) -> Device {
         device.app.flushPendingSaves()
         return launch(directory: device.directory, providerKeys: device.providerKeys, user: device.transport.user)
     }
 
-    private func sync(_ devices: Device...) async {
+    func sync(_ devices: Device...) async {
         for device in devices { await device.sync.performSync() }
     }
 
     /// Server writes (saves + deletes) while `body` runs.
-    private func writes(during body: () async -> Void) async -> Int {
+    func writes(during body: () async -> Void) async -> Int {
         let before = server.writes
         await body()
         return server.writes - before
     }
+
+    /// The decrypted payload of every record on the server.
+    func serverPlaintexts(_ user: String = "user-1") throws -> [String: String] {
+        try server.records(user).mapValues {
+            String(decoding: try SyncPayload.canonical(from: $0.payload), as: UTF8.self)
+        }
+    }
+}
+
+/// Sync between simulated devices through `FakeCloudServer` (no CloudKit):
+/// each device has its own app state, controller, merge engine and fake
+/// `CKSyncEngine`. `sync(a, b)` runs fetch → merge → send on each in turn.
+@MainActor
+final class CloudSyncTests: CloudSyncTestCase {
+    private let site = "https://forum.example.com"
+    private let other = "https://other.example.org"
 
     private func topic(_ id: String, site: String? = nil) -> ForumTopic {
         let siteURL = site ?? self.site
@@ -128,13 +139,6 @@ final class CloudSyncTests: XCTestCase {
 
     private func name(_ kind: SyncKind, _ id: String) -> String {
         SyncRecord.recordName(kind: kind, id: id)
-    }
-
-    /// The decrypted payload of every record on the server.
-    private func serverPlaintexts(_ user: String = "user-1") throws -> [String: String] {
-        try server.records(user).mapValues {
-            String(decoding: try SyncPayload.canonical(from: $0.payload), as: UTF8.self)
-        }
     }
 
     // MARK: Convergence
