@@ -216,19 +216,19 @@ final class ComposerDraftTests: XCTestCase {
         mark(editor)
         app.drafts.goal = "another question"
         settle()
-        XCTAssertEqual(editor.text, "Search this site for \nanother question")
+        XCTAssertEqual(editor.text, "Search this site for pin\nanother question")
 
         // The footer leaves the screen and comes back: the draft is parked and returned.
         editor.insertText("?")
         window.rootViewController = nil
         settle()
-        XCTAssertEqual(app.drafts.parked, "Search this site for \nanother question?")
+        XCTAssertEqual(app.drafts.parked, "Search this site for pin\nanother question?")
         editor = try open()
-        XCTAssertEqual(editor.text, "Search this site for \nanother question?")
+        XCTAssertEqual(editor.text, "Search this site for pin\nanother question?")
 
         app.drafts.perform(.send(editor.text, attachedBlock: nil))
         settle()
         XCTAssertEqual(editor.text, "")
-        XCTAssertEqual(app.browserAgent.runs.last?.prompt, "Search this site for \nanother question?")
+        XCTAssertEqual(app.browserAgent.runs.last?.prompt, "Search this site for pin\nanother question?")
     }
 }

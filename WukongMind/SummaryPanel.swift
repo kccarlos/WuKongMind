@@ -1175,7 +1175,7 @@ private struct TopicPanelBody: View, Equatable {
             return
         }
         DCHaptics.tap()
-        app.drafts.perform(.clearAndBlur)
+        app.drafts.perform(.blur)
         app.startScriptRepair(script)
     }
 

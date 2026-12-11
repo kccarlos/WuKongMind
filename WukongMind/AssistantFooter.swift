@@ -121,9 +121,7 @@ struct AssistantFooter: View {
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: dictation.failure)
         // A question kept for later (Shortcuts, examples) lands in the composer.
         .onChange(of: drafts.goal, initial: true) { _, goal in
-            guard !goal.isEmpty else { return }
-            draft.set(goal)
-            drafts.goal = ""
+            if !goal.isEmpty { takeWaitingText() }
         }
         .onChange(of: ObjectIdentifier(session)) { _, newID in
             observedAgentID = newID
@@ -136,14 +134,13 @@ struct AssistantFooter: View {
             updateCompletedStatusVisibility(for: newState, isInitialAppear: !sameSession)
         }
         .onAppear {
-            // A kept question already taken on mount (onChange initial) wins over the parked draft.
             // Typing, or a write that isn't dictation's: the microphone gives way.
             draft.onDictationOverridden = { [dictation] in
                 if dictation.isBusy { dictation.toggle(voiceBusy: false) }
             }
-            if draft.isEmpty { draft.set(drafts.parked) }
-            drafts.parked = ""
+            takeWaitingText()
             drafts.handler = { perform($0) }
+            drafts.boxText = { draft.text }
             observedAgentID = ObjectIdentifier(session)
             updateCompletedStatusVisibility(for: session.runState, isInitialAppear: true)
         }
@@ -158,6 +155,7 @@ struct AssistantFooter: View {
             resumePodcastAfterDictation()
             drafts.parked = draft.text
             drafts.handler = nil
+            drafts.boxText = nil
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
@@ -170,6 +168,16 @@ struct AssistantFooter: View {
         .accessibilityIdentifier("askBox")
     }
 
+    /// What is in the box (or, in a new box, what was kept), then any question from elsewhere.
+    private func takeWaitingText() {
+        drafts.restore()
+        let text = ComposerDrafts.joined(draft.isEmpty ? drafts.parked : draft.text, drafts.goal)
+        drafts.parked = ""
+        drafts.goal = ""
+        // A write ends dictation: only for a change.
+        if text != draft.text { draft.set(text) }
+    }
+
     // MARK: Commands from the panel
 
     private func perform(_ command: ComposerCommand) {
@@ -180,9 +188,6 @@ struct AssistantFooter: View {
         case .focus:
             draft.isFocused = true
         case .blur:
-            draft.isFocused = false
-        case .clearAndBlur:
-            draft.set("")
             draft.isFocused = false
         case .stopDictation:
             stopDictation(keepingText: false)
@@ -201,6 +206,7 @@ struct AssistantFooter: View {
         switch onSend(prompt, attachedBlock) {
         case .sent:
             draft.set("")
+            drafts.discardSaved()
             draft.isFocused = false
         case .needsProvider:
             draft.isFocused = false

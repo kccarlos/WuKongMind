@@ -398,6 +398,7 @@ final class AddressInputTests: XCTestCase {
         let rows = AddressSuggestionsBuilder.rows(for: book, context: context, tiles: tiles)
         XCTAssertEqual(rows, [.action(.askAgent(book))], "the one row carries the whole text")
         XCTAssertLessThan(rows.first?.id.count ?? .max, 100)
+        XCTAssertLessThan(AddressInput.shortened(book).count, 100, "the row's title is short")
 
         let history = AskedHistory()
         let state = AddressEditState()
