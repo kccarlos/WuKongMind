@@ -112,10 +112,4 @@ struct PageFacts: Equatable, Sendable {
     var pageTitle: String {
         title.isEmpty ? meta["og:title"] ?? "" : title
     }
-
-    /// True when `htmlClass` or `bodyClass` has the class token `name`.
-    func hasClass(_ name: String) -> Bool {
-        let separators = CharacterSet.whitespacesAndNewlines
-        return [htmlClass, bodyClass].contains { $0.components(separatedBy: separators).contains(name) }
-    }
 }

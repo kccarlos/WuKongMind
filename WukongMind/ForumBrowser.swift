@@ -12,8 +12,8 @@ import WebKit
 /// - `pageContext` — current page (url, site, siteURL, forumName,
 ///   iconURL, topic?, state: loading/notForum/maybe/forumHome/topic).
 /// - `homeSiteURL` — the current forum (last forum shown).
-/// - `load(_:)`, `open(address:)`, `loadHome(adapter:)` (false with no forum),
-///   `loadLogin()`, back/forward/reload/stop.
+/// - `load(_:)`, `open(address:)`, `loadHome(adapter:)`,
+///   back/forward/reload/stop.
 /// - `contentBlocker` — built-in ad/tracker blocking (ContentBlocker.swift);
 ///   its lists follow each main-frame navigation.
 /// - The browser bridge (BrowseBridge.swift): `scrollToPost`, `highlight`,
@@ -239,10 +239,6 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
     @Published private(set) var canGoBack = false { didSet { PerfProbe.hit("publish.browser.canGoBack") } }
     @Published private(set) var canGoForward = false { didSet { PerfProbe.hit("publish.browser.canGoForward") } }
-    @Published private(set) var isAuthenticated = false { didSet { PerfProbe.hit("publish.browser.isAuthenticated") } }
-    /// The signed-in user's name when the forum's page reports it (memory
-    /// only; never saved or synced).
-    @Published private(set) var signedInUsername: String? { didSet { PerfProbe.hit("publish.browser.signedInUsername") } }
     /// Safari-style chrome: derived from `barProgress` with 0.6 / 0.4 hysteresis.
     @Published private(set) var isChromeMinimized = false { didSet { PerfProbe.hit("publish.browser.isChromeMinimized") } }
     /// Whether the browser address field is currently being edited.
@@ -908,16 +904,11 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
     }
 
-    /// Loads the current forum's home, as `adapter` (the forum's) addresses it.
-    /// Returns false (and does nothing) when there is no current forum or
-    /// adapter; the UI then shows the Forums home.
-    @discardableResult
-    func loadHome(adapter: (any SiteAdapter)?, silentOnFailure: Bool = false) -> Bool {
-        guard let homeSiteURL, let url = adapter?.links.homeURL(siteURL: homeSiteURL) else {
-            return false
-        }
+    /// Loads the current forum's home, as `adapter` (the forum's) addresses it;
+    /// does nothing without a current forum or adapter.
+    func loadHome(adapter: (any SiteAdapter)?, silentOnFailure: Bool = false) {
+        guard let homeSiteURL, let url = adapter?.links.homeURL(siteURL: homeSiteURL) else { return }
         load(url, silentOnFailure: silentOnFailure)
-        return true
     }
 
     func load(_ url: URL, silentOnFailure: Bool = false, restoringScroll: CGPoint? = nil, history: Any? = nil) {
@@ -1552,7 +1543,6 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         let context = made.merging(
             report: lastBridgeReport, facts: made.topic.flatMap { topicFactsLookup?($0) }, registry: sites
         )
-        applySession(of: made)
         if let siteURL = context.siteURL, homeSiteURL != siteURL {
             homeSiteURL = siteURL
         }
@@ -1561,17 +1551,6 @@ final class ForumBrowserModel: NSObject, ObservableObject {
            let event = historyTracker.titleChanged(key: historyKey(of: url), title: nextTitle, at: Date()) {
             onVisit(event)
         }
-    }
-
-    /// Signed-in state and username, read from the document's facts by the
-    /// page's own platform (nothing on a page that is not a forum).
-    private func applySession(of context: PageContext) {
-        let reader = context.site.flatMap(sites.adapter(for:))?.capabilities.session
-        let session = lastFacts.flatMap { reader?.session(from: $0) }
-        let authenticated = session?.authenticated ?? false
-        if isAuthenticated != authenticated { isAuthenticated = authenticated }
-        let name = authenticated ? session?.username.flatMap { String($0.prefix(60)).nonEmpty } : nil
-        if signedInUsername != name { signedInUsername = name }
     }
 
     #if DEBUG

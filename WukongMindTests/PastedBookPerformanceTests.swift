@@ -124,6 +124,41 @@ final class PastedBookPerformanceTests: XCTestCase {
         }
     }
 
+    /// The same book put into the app's own composer (task LT4): the paste and 10 keys after it.
+    func testComposerWithABook() throws {
+        let book = Self.book(lineBreaks: true)
+        var load = [0.0]
+        getloadavg(&load, 1)
+        print(String(format: "PASTE\tload_1m\t%.1f", load[0]))
+        for run in 1...3 {
+            let app = DrawerPerformanceTests.makeApp(.init(name: "composer\(run)"))
+            let window = makeWindow()
+            defer { window.isHidden = true }
+            let view = host(AssistantPanel(app: app, onExpand: { _ in }).environment(\.colorScheme, .light), in: window)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            let editor = try XCTUnwrap(DrawerPerformanceTests.descendants(of: view, as: UITextView.self).first {
+                $0.accessibilityIdentifier == "agentPromptInput" || $0.isEditable
+            })
+            XCTAssertTrue(editor.becomeFirstResponder())
+            editor.insertText("A short question 😕 问")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            editor.selectedRange = NSRange(location: 0, length: editor.textStorage.length)
+            editor.deleteBackward()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+            let name = "composer_run\(run)"
+            step("\(name)_paste", limit: Self.limit) { editor.insertText(book) }
+            XCTAssertEqual(editor.text.utf16.count, book.utf16.count)
+            let keys = (1...10).map { key in
+                step("\(name)_key\(key)", limit: Self.limit) { editor.insertText("a") }
+            }
+            XCTAssertEqual(editor.text.utf16.count, book.utf16.count + 10)
+            XCTAssertGreaterThan(editor.contentOffset.y, 0)
+            print(String(format: "PASTE\t%@_keys\tworst_ms\t%.1f\theight\t%.1f",
+                         name, keys.max() ?? 0, editor.bounds.height))
+        }
+    }
+
     func testBookWithLineBreaks() throws { try measure(Self.book(lineBreaks: true), "lines") }
 
     func testBookInOneLine() throws { try measure(Self.book(lineBreaks: false), "one_line") }
@@ -149,8 +184,7 @@ final class PastedBookPerformanceTests: XCTestCase {
         let panel = { AssistantPanel(app: app, onExpand: { _ in }).environment(\.colorScheme, .light) }
         _ = host(panel(), in: window)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        // The composer's own send. Putting the book into the box is not timed: its `TextField`
-        // stalls on its own (task LT3).
+        // The composer's own send; putting the book into the box is timed by `testComposerWithABook`.
         step("\(name)_send", limit: limit, until: { !app.browserAgent.isRunning }) {
             app.drafts.perform(.send(book, attachedBlock: nil))
         }
