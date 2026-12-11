@@ -236,14 +236,15 @@ final class AgentRecoveryTests: XCTestCase {
         XCTAssertEqual(Stub.requests, 1)
     }
 
-    // MARK: - Status line
+    // MARK: - Waiting row
 
     func testTheRunningStepSaysItIsReconnecting() {
+        let run = BrowserAgentRun(
+            id: UUID(), prompt: "p", toolCalls: [], assistantText: "", state: .running(step: 3, maxSteps: 30),
+            tokenUsage: .zero, startedAt: Date(timeIntervalSince1970: 0)
+        )
         XCTAssertEqual(
-            BrowserAgentPanelView.statusText(
-                runState: .running(step: 3, maxSteps: 30), developerMode: false, totalTokens: 0,
-                retry: ModelRetry(attempt: 2, of: 3)
-            ),
+            AgentWaitingRow.text(run: run, confirmationWaiting: false, retry: ModelRetry(attempt: 2, of: 3)),
             "Reconnecting, 2 of 3"
         )
     }

@@ -85,6 +85,68 @@ final class MotionTests: XCTestCase {
         XCTAssertTrue(stale.isEmpty, "delete the allowlist entries that match nothing: \(stale)")
     }
 
+    /// The row that says the model is thinking: only while a run waits on the model.
+    func testTheWaitingRowShowsOnlyBetweenToolCalls() {
+        func text(
+            _ rows: [BrowserAgentToolCallRow], state: BrowserAgentRunState = .running(step: 1, maxSteps: 9),
+            asking: Bool = false
+        ) -> String? {
+            AgentWaitingRow.text(run: run(rows, state: state), confirmationWaiting: asking, retry: nil)
+        }
+        let thinking = "Thinking about the next step…"
+        XCTAssertEqual(text([]), thinking, "before the first tool")
+        XCTAssertEqual(text([row(running: false)]), thinking, "between two tools")
+        XCTAssertNil(text([row(running: false), row(running: true)]), "a tool row is turning already")
+        XCTAssertNil(text([], asking: true), "a confirmation waits on the person")
+        XCTAssertNil(text([], state: .completed(steps: 1, duration: 2)))
+        XCTAssertEqual(AgentWaitingRow.delay, .milliseconds(300))
+    }
+
+    /// A card rises when it arrives on an open thread, never when the drawer opens, the person
+    /// scrolls back, or the same card is built again after the run ends.
+    func testOnlyACardThatArrivesOnAnOpenThreadRisesOnce() {
+        let session = NSObject()
+        let before = row(running: false), running = row(running: true), asked = UUID()
+        var live = run([before, running], state: .running(step: 2, maxSteps: 9))
+        let old = run([row(running: false)], state: .failed(message: "Boom"))
+        let cards = CardArrivals()
+        cards.observe(session, latest: live, pending: [asked])
+        XCTAssertFalse(cards.isNew(run: old.id, card: old.id), "an earlier turn")
+        XCTAssertFalse(cards.isNew(run: live.id, card: before.id), "there when the thread opened")
+        XCTAssertFalse(cards.isNew(run: live.id, card: asked), "asked before the thread opened")
+
+        XCTAssertTrue(cards.isNew(run: live.id, card: running.id), "its card arrives when the tool ends")
+        cards.didShow(run: live.id, card: running.id)
+        live.finish(as: .failed(message: "Boom"))
+        cards.observe(session, latest: live, pending: [])
+        XCTAssertFalse(cards.isNew(run: live.id, card: running.id), "built again after the run")
+        XCTAssertTrue(cards.isNew(run: live.id, card: live.id), "the error card arrives with the failure")
+
+        let reopened = CardArrivals()
+        reopened.observe(session, latest: live, pending: [])
+        XCTAssertFalse(reopened.isNew(run: live.id, card: live.id))
+
+        // Another tab's conversation in the same view: what it already shows stays still.
+        let other = run([before], state: .running(step: 1, maxSteps: 9))
+        cards.observe(NSObject(), latest: other, pending: [])
+        XCTAssertFalse(cards.isNew(run: other.id, card: before.id))
+    }
+
+    private func row(running: Bool) -> BrowserAgentToolCallRow {
+        BrowserAgentToolCallRow(
+            id: UUID(), callID: "c", runID: UUID(), stepNumber: 1, toolName: "read_page", argumentSummary: "",
+            argumentsJSON: "{}", resultSummary: "", resultText: "", duration: nil, isRunning: running,
+            isError: false, wasTruncated: false, totalCharacterCount: 0
+        )
+    }
+
+    private func run(_ rows: [BrowserAgentToolCallRow], state: BrowserAgentRunState) -> BrowserAgentRun {
+        BrowserAgentRun(
+            id: UUID(), prompt: "p", toolCalls: rows, assistantText: "", state: state,
+            tokenUsage: .zero, startedAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+
     func testTermsGateLogoAssemblyPlaysOnlyOnFirstAppearanceWithoutReduceMotion() {
         XCTAssertTrue(LogoAssemblyPolicy.shouldAnimateOnTermsGate(isFirstAppearance: true, reduceMotion: false))
         XCTAssertFalse(LogoAssemblyPolicy.shouldAnimateOnTermsGate(isFirstAppearance: false, reduceMotion: false))

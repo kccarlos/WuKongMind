@@ -1129,6 +1129,11 @@ final class AgentLoopTests: XCTestCase {
             ),
             "Working · step 2 · 900 tokens"
         )
+        // Before the first tool the waiting row says it is thinking; the footer must not too.
+        XCTAssertEqual(
+            BrowserAgentPanelView.statusText(runState: .running(step: 0, maxSteps: 10), developerMode: false, totalTokens: 0),
+            "Working"
+        )
         XCTAssertNil(
             BrowserAgentPanelView.statusText(
                 runState: .idle,
