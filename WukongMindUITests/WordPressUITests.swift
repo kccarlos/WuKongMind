@@ -49,7 +49,7 @@ final class WordPressUITests: DCUITestCase {
     func testCitationTapsWithKeyboardFocused() throws {
         let app = try citationSummary()
         assertCitationTaps(in: app, scenario: "keyboard") {
-            app.textFields["agentPromptInput"].tap()
+            app.textViews["agentPromptInput"].tap()
         }
     }
 
@@ -213,7 +213,7 @@ final class WordPressUITests: DCUITestCase {
                       "Comments were not read by the page's own fetch (the in-page loader).")
 
         // Unified Agent composer is pinned below the summary.
-        XCTAssertTrue(app.textFields["agentPromptInput"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textViews["agentPromptInput"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["composerMic"].exists)
     }
 }

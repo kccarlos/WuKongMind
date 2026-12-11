@@ -82,7 +82,7 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         XCTAssertTrue(waitForGone(app.navigationBars["Post & responses"], timeout: 10))
 
         // The one prompt field stays pinned and visible.
-        let prompt = app.textFields["agentPromptInput"]
+        let prompt = app.textViews["agentPromptInput"]
         XCTAssertTrue(waitForHittable(prompt, timeout: 10), "The prompt field must stay pinned and visible.")
 
         // Manage is the drawer menu's History for now; Settings is in the
