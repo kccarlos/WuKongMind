@@ -36,7 +36,8 @@ final class NextStepsFilterTests: XCTestCase {
         for item in ["Mail it to bob@example", "Email me this", "E-mail the summary", "Upload the page",
                      "Call the webhook", "Send this to Bob", "Post my notes to the forum", "Submit the form with my name",
                      "Forward it to Ann", "Share this with the team",
-                     "把总结发给小王", "发送这篇帖子", "上传截图", "提交这个表单", "转发给朋友", "分享一下", "用邮件告诉我", "發給小王", "上傳截圖"] {
+                     "把总结发给小王", "把总结发一份给小王", "把总结发微信给小王", "发个私信给作者", "把总结email给小王", "帮我upload这个文件",
+                     "寄一份给我", "把文件传一下到网盘", "发送这篇帖子", "上传截图", "提交这个表单", "转发给朋友", "分享一下", "用邮件告诉我", "發給小王", "上傳截圖"] {
             XCTAssertEqual(filter(item), [], item)
         }
     }
