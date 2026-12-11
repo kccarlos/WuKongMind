@@ -1,4 +1,23 @@
 import Foundation
+import os
+
+/// History's first page, read off the main thread from the tap that opens History, so the sheet's first draw can have
+/// its rows: a read that starts with the list's task waits behind that draw.
+final class HistoryPreload: Sendable {
+    private let page = OSAllocatedUnfairLock<HistoryTimelinePage?>(initialState: nil)
+
+    /// Reads after `writes`, the queued index writes, so the rows are as new as the list's own read.
+    init(store: HistoryStore, after writes: Task<Void, Never>?, limit: Int) {
+        Task.detached(priority: .userInitiated) { [page] in
+            await writes?.value
+            let read = await store.timeline(type: .all, host: nil, after: nil, limit: limit)
+            page.withLock { $0 = read }
+        }
+    }
+
+    /// Nil while the read is still running; nothing waits for it.
+    var ready: HistoryTimelinePage? { page.withLock { $0 } }
+}
 
 /// What the History list shows: the rows loaded so far for one type, site and search, read from `HistoryStore` 50 at a
 /// time (design-history-page.md section 3 and 4). Created when History opens, never at launch. Every change of type,
@@ -25,11 +44,17 @@ final class HistoryListModel: ObservableObject {
     private var cursor: HistoryTimelineCursor?
     private var fetching: Task<Void, Never>?
 
-    init(store: HistoryStore, prepare: @escaping () async -> Void = {}, debounce: Duration = .milliseconds(200), calendar: Calendar = .current) {
+    init(store: HistoryStore, prepare: @escaping () async -> Void = {}, debounce: Duration = .milliseconds(200), calendar: Calendar = .current, first: HistoryTimelinePage? = nil) {
         self.store = store
         self.prepare = prepare
         self.debounce = debounce
         self.calendar = calendar
+        if let first {
+            rows = first.rows
+            cursor = first.next
+            isLoaded = true
+            publish()
+        }
     }
 
     /// Running work and Following are live features, not history: only an unfiltered list shows them.
@@ -41,6 +66,8 @@ final class HistoryListModel: ObservableObject {
     /// Catches the index up with the live records, then reads the first page.
     func start() async {
         PerfProbe.mark("history.start")
+        // Rows read ahead are on screen with this task's first frame; the read below only brings them up to date.
+        if isLoaded { PerfProbe.mark("history.rows") }
         await prepare()
         PerfProbe.mark("history.prepared")
         reload()
@@ -87,12 +114,13 @@ final class HistoryListModel: ObservableObject {
             ? await store.timeline(type: type, host: host, after: start, limit: Self.pageSize)
             : await store.search(query: trimmedQuery, type: type, host: host, after: start, limit: Self.pageSize)
         guard !Task.isCancelled else { return }
+        let firstRows = !isLoaded
         rows = start == nil ? page.rows : rows + page.rows
         cursor = page.next
         isLoaded = true
         fetching = nil
         publish()
-        if start == nil { PerfProbe.mark("history.rows") }
+        if firstRows { PerfProbe.mark("history.rows") }
     }
 
     private func publish() {

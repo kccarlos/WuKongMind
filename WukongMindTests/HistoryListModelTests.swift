@@ -38,6 +38,19 @@ final class HistoryListModelTests: XCTestCase {
         XCTAssertTrue(condition(), message, file: file, line: line)
     }
 
+    /// The tap that opens History reads the first page, so the model has its rows before its task runs, once.
+    func testOpeningHistoryHandsTheModelItsFirstPage() async {
+        await store.recordBatch(visits(60))
+        let app = AppModel(store: PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()))
+        app.openPanelRoute(.history)
+        await settle(app.historyPreload?.ready != nil)
+        let model = app.makeHistoryListModel()
+        XCTAssertTrue(model.isLoaded)
+        XCTAssertEqual(model.rowCount, 50)
+        XCTAssertEqual(model.groups.first?.rows.first?.title, "Page 59")
+        XCTAssertFalse(app.makeHistoryListModel().isLoaded, "a later History reads its own page")
+    }
+
     func testThePageHoldsFiftyRowsAndTheNextFiftyLoadWithinTenOfTheEnd() async {
         await store.recordBatch(visits(120))
         let model = model()
