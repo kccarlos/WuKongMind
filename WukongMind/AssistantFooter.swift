@@ -40,9 +40,14 @@ struct AssistantFooter: View {
             || (showsCompletedStatus && isBrowserAgentCompleted)
     }
 
+    /// The last answer's next steps, then the page's suggestions. First-run step 3 offers only its prompts.
+    private var rowSuggestions: [RowSuggestion] {
+        RowSuggestion.row(nextSteps: app.firstRun == .prompts ? [] : session.runs.last?.nextSteps ?? [], page: suggestions)
+    }
+
     /// While the box is empty and the Agent is idle; it hides once you type.
     private var showsSuggestionRow: Bool {
-        draft.isEmpty && !session.isRunning && !suggestions.isEmpty
+        draft.isEmpty && !session.isRunning && !rowSuggestions.isEmpty
     }
 
     var body: some View {
@@ -58,7 +63,13 @@ struct AssistantFooter: View {
             }
 
             if showsSuggestionRow {
-                SuggestionRowView(suggestions: suggestions, onTap: onSuggestion)
+                SuggestionRowView(suggestions: rowSuggestions) { suggestion in
+                    switch suggestion {
+                    case .page(let page): onSuggestion(page)
+                    // A next step is sent as typing it would be.
+                    case .next(let text): app.drafts.perform(.send(text, attachedBlock: nil))
+                    }
+                }
                     .transition(.opacity)
             }
 

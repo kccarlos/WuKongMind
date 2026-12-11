@@ -61,6 +61,26 @@ final class SuggestionRowUITests: DCUITestCase {
         captureIfRequested("suggestions-ordinary-page")
     }
 
+    /// The boards PhoneNextSteps and PhoneNextStepsDark: the Agent's next steps come first, and a tap sends one.
+    func testNextStepsComeFirstAndATapSendsTheChipsText() {
+        for style in ["Light", "Dark"] {
+            let app = launch(["-dc-browser-agent-demo", "next-steps", "-dc-drawer-detent", "large", "-AppleInterfaceStyle", style])
+            showAssistant(in: app)
+            // The demo launch asks one question itself.
+            let step = app.buttons["suggestionNext"].firstMatch
+            XCTAssertTrue(waitOrDump(step, timeout: 30, in: app), "Missing next step.")
+            XCTAssertTrue(waitForHittable(step), "The next steps sit first, hittable without scrolling.")
+            XCTAssertEqual(step.label, "Summarize the ferry thread")
+            XCTAssertLessThan(step.frame.minX, chip(app, "summarizePage").frame.minX, "Next steps come before the page's suggestions.")
+            capture("next-steps-\(style.lowercased())")
+
+            step.tap()
+            XCTAssertTrue(app.staticTexts["Summarize the ferry thread"].firstMatch.waitForExistence(timeout: 15), "The tap did not send the chip's text.")
+            XCTAssertTrue(app.buttons["suggestionNext"].firstMatch.waitForNonExistence(timeout: 15), "A new turn replaces the next steps.")
+            app.terminate()
+        }
+    }
+
     func testPageBrokenSuggestionPromotesFirstWhenCurrentPageScriptsHaveErrors() {
         let app = launch([
             "-dc-browser-agent-demo", "empty",
