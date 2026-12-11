@@ -600,6 +600,7 @@ private struct AgentRunSectionView: View, Equatable {
     let onOpenURL: ((URL) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.cardArrivals) private var cardArrivals
+    @Environment(\.answerExtents) private var answerExtents
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.model == rhs.model && ObjectIdentifier(lhs.app) == ObjectIdentifier(rhs.app) && ObjectIdentifier(lhs.session) == ObjectIdentifier(rhs.session)
@@ -617,6 +618,7 @@ private struct AgentRunSectionView: View, Equatable {
 
             if !run.toolCalls.isEmpty || run.state.isRunning {
                 toolCallsSection(for: run)
+                    .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: run.state.isRunning)
             }
 
             if model.isLatest {
@@ -642,6 +644,10 @@ private struct AgentRunSectionView: View, Equatable {
                     .textSelection(.enabled)
                     .padding(.vertical, 2)
                     .accessibilityIdentifier("agentAssistantReply")
+                    .id(TranscriptFollow.Anchor.answerScrollID(for: run.id))
+                    .onGeometryChange(for: Int.self) { Int($0.size.height.rounded()) } action: { [runID = run.id] height in
+                        if model.isLatest { answerExtents?.latest = (runID, height) }
+                    }
                 if let forum, !forum.sources.isEmpty {
                     DCSourcesList(sources: forum.sources) { source in
                         // The sources become the current list (result cards, Next).
@@ -768,6 +774,7 @@ private struct AgentRunSectionView: View, Equatable {
                     AgentWaitingRow(run: run, session: session, gate: app.agentConfirmations)
                 }
             }
+            .transition(.opacity)
         } else {
             let stepsExpanded = model.stepsExpanded
             VStack(alignment: .leading, spacing: 10) {
@@ -796,6 +803,7 @@ private struct AgentRunSectionView: View, Equatable {
                     }
                 }
             }
+            .transition(.opacity)
         }
     }
 

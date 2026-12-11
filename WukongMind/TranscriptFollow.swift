@@ -67,13 +67,18 @@ struct TranscriptFollow: Equatable, Sendable {
     enum Anchor: Equatable, Sendable {
         case top
         case bottom
+        /// The first line of a run's answer.
+        case answer(UUID)
 
         var scrollID: String {
             switch self {
             case .top: "chatTop"
             case .bottom: "chatBottom"
+            case .answer(let run): Self.answerScrollID(for: run)
             }
         }
+
+        static func answerScrollID(for run: UUID) -> String { "agentAnswer-\(run.uuidString)" }
     }
 
     enum FollowUp: Equatable, Sendable {
@@ -88,6 +93,8 @@ struct TranscriptFollow: Equatable, Sendable {
         case contentGrew(height: Int, isRunning: Bool)
         case runStepChanged
         case runAdded
+        /// A run completed; `answerHeight` is its reply as laid out (0 when there is none).
+        case runFinished(run: UUID, answerHeight: Int)
         case voiceTurnAdded
         case jumpTapped
         case topicChanged(hasRuns: Bool)
@@ -107,6 +114,9 @@ struct TranscriptFollow: Equatable, Sendable {
     var isUserScrolling = false
     var nearBottom = true
     var contentHeight = 0
+    var viewportHeight = 0
+    /// An answer taller than this share of the view is read from its beginning, not its end.
+    static let tallAnswerShare = 0.6
 
     var isAtBottom: Bool { phase.isAtBottom }
     var isSettling: Bool { phase.isSettling }
@@ -147,6 +157,7 @@ struct TranscriptFollow: Equatable, Sendable {
                 scrolledUp = false
             }
             nearBottom = new.nearBottom
+            viewportHeight = new.viewportHeight
             if new.nearBottom {
                 if phase.isSettling {
                     phase = .settling(atBottom: true)
@@ -204,6 +215,12 @@ struct TranscriptFollow: Equatable, Sendable {
         case .runAdded:
             phase = .settling()
             return .settleToBottom(interruptMomentum: false)
+
+        case .runFinished(let run, let answerHeight):
+            guard viewportHeight > 0, Double(answerHeight) > Double(viewportHeight) * Self.tallAnswerShare,
+                  !isUserScrolling, !phase.isScrolledUp, !phase.isSettling else { return .none }
+            phase = .detached(scrolledUp: true)
+            return .scrollNow(.answer(run))
 
         case .voiceTurnAdded:
             return (!isUserScrolling && !phase.isScrolledUp) ? .scrollNow(.bottom) : .none

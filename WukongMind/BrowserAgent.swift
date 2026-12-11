@@ -1597,6 +1597,14 @@ final class BrowserAgentSession {
     private(set) var seenRunID: UUID?
     /// Run IDs whose saved-script note has already played (or was restored from disk) so the done one-shot fires once.
     private(set) var doneShownRunIDs: Set<UUID> = []
+    /// The run that last finished here, live. A restored chat has none, so it shows no Done line.
+    private(set) var completedLiveRunID: UUID?
+
+    /// The status line keeps "Done · N steps" for the last run until the next send replaces it.
+    var showsDoneLine: Bool {
+        if case .completed = runState, let last = runs.last { return last.id == completedLiveRunID }
+        return false
+    }
 
     var toolCalls: [BrowserAgentToolCallRow] { runs.flatMap(\.toolCalls) }
     var runState: BrowserAgentRunState { runs.last?.state ?? .idle }
@@ -1835,6 +1843,7 @@ final class BrowserAgentSession {
         }
         if wasSessionRunning != isRunning { onRunStateChanged?(isRunning) }
         guard idx == runs.count - 1 else { return }
+        if case .completed = runs[idx].state { completedLiveRunID = runID }
         switch runs[idx].state {
         case .completed, .stepLimitReached, .failed:
             learnedRunFinish?(); learnedRunFinish = nil; onRunFinished?()
@@ -1954,6 +1963,7 @@ final class BrowserAgentSession {
         runLimitNotice = nil
         seenRunID = normalizedRuns.last?.id
         doneShownRunIDs = Set(normalizedRuns.map(\.id))
+        completedLiveRunID = nil
         healDanglingToolCallsInHistory()
     }
 
@@ -2046,6 +2056,7 @@ final class BrowserAgentSession {
         runLimitNotice = nil
         seenRunID = nil
         doneShownRunIDs = []
+        completedLiveRunID = nil
         onConversationReset?()
     }
 

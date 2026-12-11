@@ -62,7 +62,15 @@ final class CardArrivals {
     }
 }
 
+/// How tall each run's answer is on screen, written as it is laid out and read when the run completes
+/// (a tall answer is read from its beginning). Nothing observes it, so a write redraws nothing.
+@MainActor
+final class AnswerExtents {
+    var latest: (run: UUID, height: Int)?
+}
+
 extension EnvironmentValues {
+    @Entry var answerExtents: AnswerExtents?
     @Entry var cardArrivals: CardArrivals?
 }
 
