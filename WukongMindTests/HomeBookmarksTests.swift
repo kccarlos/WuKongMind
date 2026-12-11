@@ -117,6 +117,48 @@ final class HomeBookmarksTests: XCTestCase {
         XCTAssertEqual(publishes, 2)
     }
 
+    // MARK: The snapshot Home's first frame draws from
+
+    /// Home as a later launch makes it: nothing awaited.
+    private func firstFrame() -> [String] {
+        HomeBookmarks(store: BookmarkStore(url: fileURL)).newest.map(\.url)
+    }
+
+    func testTheNextLaunchHasTheRowsBeforeAnyRead() async throws {
+        let store = BookmarkStore(url: fileURL)
+        for page in pages.prefix(2) { _ = await store.add(url: URL(string: page)!, title: "T") }
+        XCTAssertEqual(firstFrame(), [pages[1], pages[0]])
+        _ = await store.remove(url: pages[1])
+        XCTAssertEqual(firstFrame(), [pages[0]])
+        _ = await store.removeAll()
+        XCTAssertEqual(firstFrame(), [])
+    }
+
+    func testAFileWithNoSnapshotYetIsReadOnceAndThenKept() async throws {
+        let (home, _) = try model((0..<20).map { "https://h\($0).example/p" })
+        XCTAssertEqual(home.newest, [])
+        await home.loadOnce()
+        XCTAssertEqual(firstFrame(), (0..<HomeBookmarks.limit + HomeSites.limit).map { "https://h\($0).example/p" })
+    }
+
+    func testWithASnapshotTheWholeFileIsNotReadForHome() async throws {
+        let (first, _) = try model([pages[0]])
+        await first.loadOnce()
+        try Data("not json".utf8).write(to: fileURL) // a read would move this aside
+        let home = HomeBookmarks(store: BookmarkStore(url: fileURL))
+        await home.loadOnce()
+        XCTAssertEqual(home.newest.map(\.url), [pages[0]])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    func testACorruptFileEmptiesTheSnapshotWhenItIsFound() async throws {
+        let store = BookmarkStore(url: fileURL)
+        _ = await store.add(url: URL(string: pages[0])!, title: "T")
+        try Data("not json".utf8).write(to: fileURL)
+        _ = await BookmarkStore(url: fileURL).list()
+        XCTAssertEqual(firstFrame(), [])
+    }
+
     func testNoFileAndAnUnreadableFileShowNothing() async throws {
         let empty = HomeBookmarks(store: BookmarkStore(url: fileURL))
         var publishes = 0

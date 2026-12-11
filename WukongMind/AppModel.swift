@@ -322,7 +322,7 @@ final class AppModel: ObservableObject {
     /// Page-visit history (HistoryStore.swift); started with the first visit, so launch does nothing for it.
     private var historyRecorder: HistoryRecorder?
     private var historyStoreInstance: HistoryStore?
-    /// Saved pages (BookmarkStore.swift); created on first use: the first Home reads it, after launch has drawn.
+    /// Saved pages (BookmarkStore.swift); created on first use: the first Home, which reads only the small snapshot.
     private var bookmarkStoreInstance: BookmarkStore?
     /// Home's newest bookmarks; refreshed after every add and delete.
     private(set) lazy var homeBookmarks = HomeBookmarks(store: bookmarkStore())

@@ -46,15 +46,20 @@ enum BookmarkAddResult: Sendable, Equatable {
     case failed
 }
 
-/// Saved pages in one JSON file, `bookmarks.json` (design-bookmarks.md section 8). The file is read on first use (the first
-/// Home's, off the main thread) and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
+/// Saved pages in one JSON file, `bookmarks.json` (design-bookmarks.md section 8). The file is read on first use, never for
+/// launch, and only ever touched from this actor. Newest first. A file that reads but does not decode is moved to
 /// `bookmarks.json.corrupt` and the store starts empty; a file that cannot be read is never overwritten, and
-/// `list()` answers nil until a read succeeds.
+/// `list()` answers nil until a read succeeds. Next to it, `bookmarks.home.json` repeats the newest rows Home can need,
+/// small enough to read before Home's first frame.
 actor BookmarkStore: BookmarkSuggesting {
     static let capacity = 2_000
     static let maximumTitleLength = 300
 
+    /// What the snapshot holds: Home's rows, plus one hidden front page per tile.
+    static let homeCount = HomeBookmarks.limit + HomeSites.limit
+
     private let url: URL
+    private nonisolated let homeURL: URL
     private var loaded: [Bookmark]? { didSet { keys = nil } }
     /// What a typed prefix is compared with, one entry per row of `loaded`: host, address without its scheme, title words.
     /// Derived once, not per keystroke (parsing 2,000 addresses took 7 ms a lookup).
@@ -62,6 +67,12 @@ actor BookmarkStore: BookmarkSuggesting {
 
     init(url: URL) {
         self.url = url
+        homeURL = url.deletingPathExtension().appendingPathExtension("home.json")
+    }
+
+    /// The snapshot, read where it is called; nil when there is none yet.
+    nonisolated func homeSnapshot() -> [Bookmark]? {
+        (try? Data(contentsOf: homeURL)).flatMap { try? JSONDecoder().decode([Bookmark].self, from: $0) }
     }
 
     /// Newest first; nil when the file exists but cannot be read (the file is untouched; the next call tries again).
@@ -141,20 +152,36 @@ actor BookmarkStore: BookmarkSuggesting {
         }
         if let decoded = try? JSONDecoder().decode([Bookmark].self, from: data) {
             loaded = decoded
+            // A file from before the snapshot, or a write that stopped between the two files.
+            if !FileManager.default.fileExists(atPath: homeURL.path) { writeSnapshot(decoded) }
         } else {
             let aside = url.appendingPathExtension("corrupt")
             try? FileManager.default.removeItem(at: aside)
             try? FileManager.default.moveItem(at: url, to: aside)
             loaded = []
+            writeSnapshot([])
         }
         return loaded
+    }
+
+    /// A failed write leaves no snapshot rather than an old one: Home then reads the whole file.
+    private func writeSnapshot(_ all: [Bookmark]) {
+        do {
+            try JSONEncoder().encode(Array(all.prefix(Self.homeCount)))
+                .write(to: homeURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            try? FileManager.default.removeItem(at: homeURL)
+        }
     }
 
     /// Writes `next` atomically; memory changes only when the file did.
     private func save(_ next: [Bookmark]) -> Bool {
         do {
             let data = try JSONEncoder().encode(next)
+            // Gone first, so stopping between the two writes cannot leave removed rows on Home.
+            try? FileManager.default.removeItem(at: homeURL)
             try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            writeSnapshot(next)
             loaded = next
             return true
         } catch {

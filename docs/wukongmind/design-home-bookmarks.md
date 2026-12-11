@@ -64,11 +64,13 @@ The list itself has no such menu yet (swipe Delete only); this design does not a
 
 Home is the launch screen and today the bookmark file is never read at launch. This changes that, so it is gated.
 
-- **Read:** `bookmarkStore().list()`, the whole file (about 400 KB at the 2,000 cap), decoded once per process on the store's actor, off the main thread. Started by the first Home's `.task`; Home never waits for it.
-- **Kept:** a small observable object, observed only by `HomeList`, publishes the newest **14** (3 rows, plus at most 11 hidden front pages, one per tile), and only when they change. Not an `@Published` of `AppModel`: its arrival would re-run every view that observes it. Later Home appearances, including the address-editing overlay, read nothing: no per-focus, per-keystroke or per-scroll work.
+- **Snapshot:** the store keeps `bookmarks.home.json` beside the list: the newest **14** (3 rows, plus at most 11 hidden front pages, one per tile), rewritten with every change. The first Home reads this few-kilobyte file where it is made, so the first frame already has the section: no second draw, no row moves.
+- **Kept:** a small observable object, observed only by `HomeList`. Not an `@Published` of `AppModel`. Later Home appearances, including the address-editing overlay, read nothing: no per-focus, per-keystroke or per-scroll work.
+- **Whole list:** never read for launch. Without a snapshot (a list saved before it, or a write that stopped halfway) the first Home reads the list once off the main thread, which writes it.
 - **Refreshed:** after every add and delete, from the page menu, Home or the Bookmarks sheet, so Home behind the half-height sheet is not stale.
 - **Drawn:** with 2,000 bookmarks Home still looks at 14 and draws 3.
-- **Late arrival:** on the first Home after launch the section appears a few milliseconds after the first frame and pushes Recent down once. Accepted: a reserved gap would be wrong for people with no bookmarks, and a synchronous read would delay launch.
+
+The first build read the whole list after the first frame. On the iPhone 13 that second draw added about 25 ms of main-thread work to a launch (limit 5), so the snapshot replaced it.
 
 Gates, with a seeded 2,000-bookmark file (`-dc-bookmarks-file`) against baseline:
 
@@ -76,10 +78,10 @@ Gates, with a seeded 2,000-bookmark file (`-dc-bookmarks-file`) against baseline
 |---|---|
 | Cold launch, `scripts/ios-perf.sh` (`LaunchPerfUITests`), 10 runs | median within +5 ms; p95 recorded |
 | Same on the iPhone 13 (`scripts/device-check.sh --xctrace`) | no added main-thread work above 1 ms |
-| `HomeList.body` (`PerfProbe.hit`) at launch | at most one more than today; none per keystroke |
+| `HomeList.body` (`PerfProbe.hit`) at launch | as many as today; none per keystroke |
 | Browsing and typing perf runs | unchanged within noise |
 
-If a gate is missed, the build does not merge; the fallback is a three-row snapshot in a small file of its own.
+If a gate is missed, the build does not merge.
 
 ## Build (one task, about 100 production lines, tests first)
 

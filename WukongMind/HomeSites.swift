@@ -252,8 +252,8 @@ final class SiteVisitStore: ObservableObject {
 
 // MARK: - Bookmarks
 
-/// The bookmarks behind Home's section (docs/wukongmind/design-home-bookmarks.md): read once for the first Home, then
-/// again only after an add or a delete. Keeps no more than Home can need: the rows, plus one hidden front page per tile.
+/// The bookmarks behind Home's section (docs/wukongmind/design-home-bookmarks.md): taken from the store's snapshot
+/// before the first frame (so no second draw), then read again only after an add or a delete.
 @MainActor
 final class HomeBookmarks: ObservableObject {
     nonisolated static let limit = 3
@@ -266,6 +266,10 @@ final class HomeBookmarks: ObservableObject {
 
     init(store: BookmarkStore) {
         self.store = store
+        if let saved = store.homeSnapshot() {
+            newest = saved
+            hasRead = true
+        }
     }
 
     func loadOnce() async {
@@ -276,7 +280,7 @@ final class HomeBookmarks: ObservableObject {
     func refresh() async {
         let list = await store.list()
         hasRead = list != nil
-        let next = Array((list ?? []).prefix(Self.limit + HomeSites.limit))
+        let next = Array((list ?? []).prefix(BookmarkStore.homeCount))
         if next != newest { newest = next }
     }
 
