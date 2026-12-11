@@ -912,9 +912,9 @@ enum AgentRingState: Equatable, Hashable, CaseIterable, Sendable {
 
     /// Picks the motion for `DCAgentRing`. With Reduce Motion, every state is still;
     /// while the panel is visible on the same surface, the bar ring stands still so
-    /// only the panel's ToolRow turns.
-    static func motion(for state: AgentRingState, panelVisible: Bool, reduceMotion: Bool) -> Motion {
-        guard !reduceMotion else { return .still }
+    /// only the panel's ToolRow turns. A covered ring (under the tab overview) is still too.
+    static func motion(for state: AgentRingState, panelVisible: Bool, reduceMotion: Bool, covered: Bool = false) -> Motion {
+        guard !reduceMotion, !covered else { return .still }
         switch state {
         case .working:
             return panelVisible ? .still : .turning
@@ -942,6 +942,11 @@ enum AgentRingState: Equatable, Hashable, CaseIterable, Sendable {
     }
 }
 
+extension EnvironmentValues {
+    /// The views below are hidden (the tab overview is over them): their Agent rings stand still.
+    @Entry var agentRingsCovered = false
+}
+
 /// The signature gold band (`docs/wukongmind/design-motion.md` §2).
 /// Renders all six `AgentRingState` pictures from one component:
 /// - `idle`: open gold ring
@@ -958,18 +963,20 @@ struct DCAgentRing: View {
     var animatesDoneOnAppear = false
     var onAppearDonePlayed: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.agentRingsCovered) private var covered
     @State private var doneTrim: CGFloat = 1
     @State private var showsDoneCheck = true
     @State private var doneRevealTask: Task<Void, Never>?
     @State private var didPlayAppearDone = false
 
     static let turnPeriod: TimeInterval = 1.1
+    static let frameInterval: TimeInterval = 1.0 / 60
     /// The check then fades in with `press`: 250 ms together.
     static let doneCloseDuration: TimeInterval = 0.17
     static let workingArcFraction: CGFloat = 0.74
 
     private var activeMotion: AgentRingState.Motion {
-        AgentRingState.motion(for: state, panelVisible: panelVisible, reduceMotion: reduceMotion)
+        AgentRingState.motion(for: state, panelVisible: panelVisible, reduceMotion: reduceMotion, covered: covered)
     }
 
     var body: some View {
@@ -1031,7 +1038,7 @@ struct DCAgentRing: View {
                 .strokeBorder(DCTheme.inkFaint, lineWidth: lineWidth)
         case .working:
             if activeMotion == .turning {
-                TimelineView(.animation) { context in
+                TimelineView(.animation(minimumInterval: Self.frameInterval)) { context in
                     let phase = context.date.timeIntervalSinceReferenceDate
                         .truncatingRemainder(dividingBy: Self.turnPeriod) / Self.turnPeriod
                     workingArc(rotationDegrees: phase * 360 - 90)

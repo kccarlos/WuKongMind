@@ -466,6 +466,7 @@ final class AppModel: ObservableObject {
     var agentHTTPClient: AgentHTTPClient { tabs.currentTab.httpClient }
     /// Observable browser agent session (`BrowserAgent.swift`) for the active tab.
     var browserAgent: BrowserAgentSession { tabs.currentTab.agentSession }
+    var agentRunSignals = AgentRunSignals()
 
     private static func makeBrowserTab(
         id: String,
@@ -500,8 +501,9 @@ final class AppModel: ObservableObject {
         }
         let sessionBox = WeakBox<BrowserAgentSession>()
         let confirmations = AgentConfirmationGate()
-        confirmations.onAsk = { [weak appBox, weak tabBrowser] item in
+        confirmations.onAsk = { [weak appBox, weak tabBrowser, weak sessionBox] item in
             guard let app = appBox?.value, let tabBrowser, app.browser === tabBrowser else { return }
+            if let run = sessionBox?.value?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
             if item.kind != nil {
                 // A Your step: the field must stay usable above the drawer, so it drops to its medium detent.
                 app.stepDownDrawerIfShown()
@@ -665,7 +667,10 @@ final class AppModel: ObservableObject {
                 to: provider,
                 baseURL: baseURL,
                 mayAsk: true,
-                whileAsking: { session?.setWaitingForConsent(provider) }
+                whileAsking: {
+                    session?.setWaitingForConsent(provider)
+                    if let run = session?.runs.last { app.agentRunSignals.needsYou(runID: run.id) }
+                }
             )
         }
         agentSession.onAnswer = { [weak appBox] answer in
@@ -676,23 +681,13 @@ final class AppModel: ObservableObject {
             Task { await app.saveFeedbackReport(taskID: taskID, announces: false) }
         }
         agentSession.onRunFinished = { [weak appBox, weak tabBrowser, weak sessionBox] in
-            guard let app = appBox?.value, let tabBrowser, let session = sessionBox?.value else { return }
-            let isCurrentVisible = app.browser === tabBrowser && app.isAIViewShown
-            if isCurrentVisible {
+            guard let app = appBox?.value, let tabBrowser, let session = sessionBox?.value,
+                  app.browser === tabBrowser else { return }
+            if let run = session.runs.last { app.agentRunSignals.ended(run) }
+            if app.isAIViewShown {
                 session.markCurrentRunSeen()
-                return
-            }
-            guard app.browser === tabBrowser else { return }
-            tabBrowser.expandChrome(deferIfTracking: true)
-            let state = AgentRingState.resolve(
-                isAvailable: true,
-                hasPendingConfirmation: false,
-                runState: session.runState,
-                lastRunID: session.runs.last?.id,
-                seenRunID: session.seenRunID
-            )
-            if (state == .done || state == .failed), let announcement = state.accessibilityValue {
-                UIAccessibility.post(notification: .announcement, argument: announcement)
+            } else {
+                tabBrowser.expandChrome(deferIfTracking: true)
             }
         }
 
