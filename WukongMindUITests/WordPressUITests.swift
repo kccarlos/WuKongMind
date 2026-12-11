@@ -162,6 +162,14 @@ final class WordPressUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app))
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()
+        // The conversation rests at its end once the run finishes (WUKO-134), which can leave
+        // the summary's text above the view, where a finished card (lazy) has no chips. At
+        // large the whole conversation fits.
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 60, in: app), "The summary run did not finish.")
+        if usesDrawerLayout(app) {
+            dragDrawer(in: app, to: 0.08)
+            XCTAssertTrue(wait(timeout: 5) { self.drawerState(in: app).label == "detent=large" })
+        }
         let first = app.buttons["citation-2"].firstMatch
         let last = app.buttons["citation-3"].firstMatch
         XCTAssertTrue(waitOrDump(first, timeout: 60, in: app))
