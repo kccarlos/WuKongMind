@@ -48,7 +48,7 @@ final class DrawerStreamPerfUITests: DCUITestCase {
         server.streamedSummary = streamed
         let app = launch(["-dc-open", server.postURL, "-dc-fixture-model", server.baseURL])
         showAssistant(in: app)
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitOrDump(summarize, timeout: 40, in: app), "No summary offered.")
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()

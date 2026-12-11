@@ -141,9 +141,8 @@ private struct SummaryAppSlice: Equatable {
 }
 
 private struct FooterAppSlice: Equatable {
-    var isFirstRunPrompts = false; var pageURL: URL?; var pageContextURL: URL?
-    var looksLikeThread = false; var pageState: PageContext.State = .loading; var hasCurrentTopic = false
-    var agentPageToolsEnabled = true; var siteState: SiteToolState?
+    var isFirstRunPrompts = false; var pageURL: URL?
+    var pageState: PageContext.State = .loading; var hasCurrentTopic = false
     var isFollowing = false; var isSummarizing = false; var canTalk = false; var developerMode = false
 }
 
@@ -181,10 +180,6 @@ private final class DrawerAppRelay {
     private var lastSettings: AppSettings?
     private var lastAppleIntelligenceStatus: AppleIntelligenceStatus?
     private var cachedSettingsDerived: SettingsDerived?
-    private var hasCachedSiteState = false
-    private var lastSiteStateHost: String?
-    private var lastSiteStateRevision = -1
-    private var cachedSiteState: SiteToolState?
     private var dirty = false
 
     private func settingsDerived(for app: AppModel) -> SettingsDerived {
@@ -221,19 +216,6 @@ private final class DrawerAppRelay {
         return derived
     }
 
-    fileprivate func siteState(for url: URL?, enabled: Bool, app: AppModel) -> SiteToolState? {
-        guard enabled, let url, let host = SiteToolState.normalizedHost(from: url) else {
-            return nil
-        }
-        let rev = app.siteToolStateStore.currentRevision
-        if hasCachedSiteState, lastSiteStateHost == host, lastSiteStateRevision == rev { return cachedSiteState }
-        hasCachedSiteState = true
-        lastSiteStateHost = host
-        lastSiteStateRevision = rev
-        cachedSiteState = app.siteToolStateStore.state(forHost: host)
-        return cachedSiteState
-    }
-
     func bind(app: AppModel) {
         guard boundApp !== app else { return }
         boundApp = app
@@ -246,7 +228,6 @@ private final class DrawerAppRelay {
         app.router.objectWillChange.sink { [weak self] _ in self?.scheduleRefresh() }.store(in: &cancellables)
         app.podcast.objectWillChange.sink { [weak self] _ in self?.scheduleRefresh() }.store(in: &cancellables)
         app.voice.objectWillChange.sink { [weak self] _ in self?.scheduleRefresh() }.store(in: &cancellables)
-        app.siteToolStateStore.changes.receive(on: DispatchQueue.main).sink { [weak self] in self?.scheduleRefresh() }.store(in: &cancellables)
     }
 
     private func bindFacts(_ store: DrawerPageFactsStore) {
@@ -319,12 +300,9 @@ private final class DrawerAppRelay {
             summaryBatchLimit: app.settings.summaryBatchLimit, exportOptions: app.exportOptions,
             exportParts: ExportContentFlags(session: topicSession, topic: topic)
         ))
-        let page = app.pageContext
         put(footer, FooterAppSlice(
-            isFirstRunPrompts: app.firstRun == .prompts, pageURL: pageURL, pageContextURL: page.url,
-            looksLikeThread: page.looksLikeThread, pageState: pageState, hasCurrentTopic: topic != nil,
-            agentPageToolsEnabled: app.settings.agentPageToolsEnabled,
-            siteState: siteState(for: page.url, enabled: app.settings.agentPageToolsEnabled, app: app),
+            isFirstRunPrompts: app.firstRun == .prompts, pageURL: pageURL,
+            pageState: pageState, hasCurrentTopic: topic != nil,
             isFollowing: topic.map { app.isWatched(topicKey: $0.topicKey) } ?? false,
             isSummarizing: active.summary != nil || active.pull != nil,
             canTalk: sd.canTalk, developerMode: app.settings.agentDeveloperMode
@@ -1236,15 +1214,10 @@ private struct FooterSectionObserver: View {
 
     var body: some View {
         let s = slice.value
-        let scripts = app.scriptStore.scripts
         let suggestions: [PageSuggestion] = {
             if s.isFirstRunPrompts { return [.tryReadable, .tryHideClutter] }
-            let learned = s.agentPageToolsEnabled
-                ? s.pageContextURL.flatMap { SiteToolState.learnedSuggestionKind(state: relay.siteState(for: $0, enabled: true, app: app), url: $0, scripts: scripts) }
-                : nil
-            let kind = PageSuggestions.pageKind(state: s.pageState, hasPage: s.pageURL != nil || s.hasCurrentTopic, learned: learned, looksLikeThread: s.looksLikeThread)
             let m = scriptMatchesCache.summary(for: s.pageURL, in: app.scriptStore)
-            return PageSuggestions.suggestions(for: kind, isFollowing: s.isFollowing, isSummarizing: s.isSummarizing, hasActiveScripts: m.isGlobalEnabled && m.activeCount > 0, hasScriptErrors: m.errorCount > 0)
+            return PageSuggestions.suggestions(state: s.pageState, pageURL: s.pageURL, hasCurrentTopic: s.hasCurrentTopic, isFollowing: s.isFollowing, isSummarizing: s.isSummarizing, hasActiveScripts: m.isGlobalEnabled && m.activeCount > 0, hasScriptErrors: m.errorCount > 0)
         }()
         EquatableFooter(
             app: app, sessionID: ObjectIdentifier(app.browserAgent), suggestions: suggestions,

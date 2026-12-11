@@ -72,7 +72,7 @@ final class LongThreadDrawerPerfUITests: DCUITestCase {
 
     private func summarizeAndMeasure(_ name: String, open url: String, summaryTimeout: TimeInterval) {
         let app = launch(["-dc-open", url, "-dc-fixture-model", server.baseURL, "-dc-perf-probe"])
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         // The page may still be loading when the drawer is first asked for: ask again.
         for _ in 0..<4 where !summarize.exists {
             showAssistant(in: app)
@@ -237,7 +237,7 @@ final class LongThreadDrawerPerfUITests: DCUITestCase {
         // 1. The first open after launch.
         note("first_open " + tapAndReadTimeline(app, at: opener))
 
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         for _ in 0..<4 where !summarize.exists {
             showAssistant(in: app)
             _ = summarize.waitForExistence(timeout: 15)

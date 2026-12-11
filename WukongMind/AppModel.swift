@@ -4632,6 +4632,12 @@ final class AppModel: ObservableObject {
             },
             summarizeThread: { [weak self] topic in guard let self else { throw CancellationError() }; return try await self.summarizeForTool(topic) },
             summarizeText: { [weak self] text in guard let self else { throw CancellationError() }; return try await self.summarizePlainText(text) },
+            openPageTopicID: { [weak self, weak targetBrowser] url in
+                guard let page = targetBrowser?.pageContext ?? self?.pageContext, let open = page.url,
+                      let requested = URL(string: url), SiteToolState.isSameDocument(requested, openURLString: open.absoluteString)
+                else { return nil }
+                return page.topic?.topicID
+            },
             isLearnedThread: { [weak self, weak targetBrowser] url in
                 await MainActor.run {
                     guard let self else { return false }

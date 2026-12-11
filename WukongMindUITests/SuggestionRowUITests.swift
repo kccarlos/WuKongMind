@@ -39,26 +39,24 @@ final class SuggestionRowUITests: DCUITestCase {
         }
     }
 
-    func testForumThreadShowsFourSuggestions() {
-        let app = launch(thread + ["-dc-no-summary"])
-        showAssistant(in: app)
-        expectChips(["summarizeThread", "readAloud", "searchForum", "followReplies"], absent: ["summarizePage"], in: app)
-        captureIfRequested("suggestions-forum-thread")
-    }
-
-    func testForumListShowsListSuggestions() {
-        let app = launch(["-dc-sample", "-dc-page-state", "forumHome"])
-        showAssistant(in: app)
-        expectChips(["worthReadingToday", "searchForum"], absent: ["summarizeThread", "followReplies"], in: app)
-        captureIfRequested("suggestions-forum-list")
-    }
-
-    func testOrdinaryPageShowsPageSuggestions() {
-        let app = launch(["-dc-sample", "-dc-page-state", "notForum"])
-        showAssistant(in: app)
-        expectChips(["summarizePage", "makeDark", "removeDistractions"], absent: ["summarizeThread", "searchForum"], in: app)
-        XCTAssertFalse(app.buttons["suggestionPageBroken"].exists, "suggestionPageBroken must not show without active scripts.")
-        captureIfRequested("suggestions-ordinary-page")
+    /// A forum thread, a forum list, an article and an unknown page: the same six, in order.
+    func testEveryPageShowsTheSameSuggestions() {
+        let ids = ["summarize", "readAloud", "followReplies", "searchForum", "makeDark", "removeDistractions"]
+        let pages = [("forum-thread", thread), ("forum-list", ["-dc-sample", "-dc-page-state", "forumHome"]),
+                     ("article", ["-dc-sample", "-dc-page-state", "notForum"]),
+                     ("unknown-page", ["-dc-sample", "-dc-page-state", "maybe"])]
+        for (name, arguments) in pages {
+            let app = launch(arguments)
+            showAssistant(in: app)
+            for id in ids {
+                XCTAssertTrue(waitOrDump(chip(app, id), timeout: 20, in: app), "Missing suggestion \(id) on \(name).")
+            }
+            let order = ids.map { chip(app, $0).frame.minX }
+            XCTAssertEqual(order, order.sorted(), "Wrong order on \(name): \(order)")
+            XCTAssertFalse(app.buttons["suggestionPageBroken"].exists, "suggestionPageBroken must not show without active scripts.")
+            capture("suggestions-\(name)")
+            app.terminate()
+        }
     }
 
     /// The boards PhoneNextSteps and PhoneNextStepsDark: the Agent's next steps come first, and a tap sends one.
@@ -71,7 +69,7 @@ final class SuggestionRowUITests: DCUITestCase {
             XCTAssertTrue(waitOrDump(step, timeout: 30, in: app), "Missing next step.")
             XCTAssertTrue(waitForHittable(step), "The next steps sit first, hittable without scrolling.")
             XCTAssertEqual(step.label, "Summarize the ferry thread")
-            XCTAssertLessThan(step.frame.minX, chip(app, "summarizePage").frame.minX, "Next steps come before the page's suggestions.")
+            XCTAssertLessThan(step.frame.minX, chip(app, "summarize").frame.minX, "Next steps come before the page's suggestions.")
             capture("next-steps-\(style.lowercased())")
 
             step.tap()
@@ -102,7 +100,7 @@ final class SuggestionRowUITests: DCUITestCase {
     func testSummarizeThenReadAloudUseTheExistingEngines() {
         let app = launch(thread + ["-dc-no-summary", "-dc-fake-summary", "-dc-podcast-fake"])
         showAssistant(in: app)
-        scrollToChip(app, "summarizeThread").tap()
+        scrollToChip(app, "summarize").tap()
         XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 30), "Missing summary card under summarize_topic.")
         captureIfRequested("suggestion-summary-done")
 
@@ -170,7 +168,7 @@ final class SuggestionRowUITests: DCUITestCase {
         scrollToChip(app, "searchForum").tap()
         let input = app.textViews["agentPromptInput"]
         XCTAssertTrue(wait(timeout: 5) { (input.value as? String) == "Search this site " }, "Got \(String(describing: input.value)).")
-        XCTAssertFalse(chip(app, "summarizeThread").exists, "The row hides once the box has text.")
+        XCTAssertFalse(chip(app, "summarize").exists, "The row hides once the box has text.")
         input.typeText("for streaming bugs")
         app.buttons["agentSendButton"].tap()
         let userTurn = any(app, "agentUserMessage")

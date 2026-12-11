@@ -43,7 +43,6 @@ UNIT_A=(
   ScriptImportTests         # ~15-27 s
   CapabilityToolsTests      # ~12-29 s
   LearnedSiteRepairWebTests # ~14-19 s
-  LookLikeThreadProbeTests  # ~15-17 s
 )
 
 UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
@@ -73,8 +72,7 @@ UI_1=(
 # turned main red and a PR must show they pass. testSearchThisForum... and testPageScriptsPopover... have
 # needed a retry too (WUKO-126/127 own flaky tests).
 UI_SMOKE=(
-  SuggestionRowUITests/testForumThreadShowsFourSuggestions
-  SuggestionRowUITests/testOrdinaryPageShowsPageSuggestions
+  SuggestionRowUITests/testEveryPageShowsTheSameSuggestions
   SuggestionRowUITests/testSearchThisForumFillsTheBoxThenSendsToAgent
   SuggestionRowUITests/testNotifyMeFollowsTheThread
   SuggestionRowUITests/testReadAloudWithoutASummarySummarizesFirst

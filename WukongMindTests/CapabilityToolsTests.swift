@@ -183,7 +183,7 @@ final class CapabilityToolsTests: XCTestCase {
 
         let noForum = try await registry.dispatch(toolName: "watch_topic", arguments: ["topic_id": .string("1")])
         XCTAssertTrue(noForum.isError)
-        XCTAssertTrue(noForum.output.contains("No forum is open"))
+        XCTAssertTrue(noForum.output.contains("This page can't be followed."), noForum.output)
 
         selectTopic(h.app, id: "1")
         let first = try await registry.dispatch(toolName: "watch_topic", arguments: ["topic_id": .string("1")])
@@ -198,6 +198,25 @@ final class CapabilityToolsTests: XCTestCase {
         let foreign = try await registry.dispatch(toolName: "watch_topic", arguments: ["url": .string("https://other.example.org/t/foreign-topic/77")])
         XCTAssertFalse(foreign.isError, foreign.output)
         XCTAssertTrue(h.app.isWatched(topicKey: "other.example.org/t/77"))
+
+        // Nothing to follow: one plain answer that names what can be.
+        let plain = try await registry.dispatch(toolName: "watch_topic", arguments: ["url": .string("https://news.example.net/about")])
+        XCTAssertTrue(plain.isError)
+        XCTAssertTrue(plain.output.contains("This page can't be followed. Only Discourse threads, Hacker News discussions and WordPress posts can be."), plain.output)
+        // A network failure is not that answer.
+        let offline = try await registry.dispatch(toolName: "watch_topic", arguments: ["url": .string("\(site)/t/down/500")])
+        XCTAssertTrue(offline.isError)
+        XCTAssertFalse(offline.output.contains("can't be followed"), offline.output)
+
+        // A WordPress article's slug address carries no id: the open page's topic is followed.
+        let blog = "https://blog.example.org"
+        let article = URL(string: "\(blog)/2026/hello-world/")!
+        let post = ForumTopic(siteURL: blog, topicID: "7", url: article, title: "Hello world")
+        h.app.select(topic: post)
+        h.app.browser.setPageContext(PageContext(url: article, site: .wordpress, siteURL: blog, topic: post, state: .topic))
+        let followed = try await registry.dispatch(toolName: "watch_topic", arguments: ["url": .string(article.absoluteString)])
+        XCTAssertFalse(followed.isError, followed.output)
+        XCTAssertTrue(h.app.isWatched(topicKey: post.topicKey))
     }
 
     func testNotifyDoesNotRequestPermissionAndRespectsConfirmBeforeWrites() async throws {
@@ -537,6 +556,7 @@ private final class CapabilityForumStub: URLProtocol {
         let parts = path.split(separator: "/").map(String.init)
         if parts.count == 2, parts[0] == "t", parts[1].hasSuffix(".json") {
             let id = String(parts[1].dropLast(5)), total = lock.withLock { postCounts[id] } ?? 2
+            if id == "500" { return (500, "down") }
             return (200, #"{"title":"Topic \#(id)","slug":"topic-\#(id)","posts_count":\#(total)}"#)
         }
         if parts.count == 2, parts[0] == "raw" {
