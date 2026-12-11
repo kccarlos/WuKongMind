@@ -1,11 +1,12 @@
 import Foundation
 
-// MARK: - Home's Sites grid and Recent list (design-unified.md §3): the decisions, no views
+// MARK: - Home's Sites grid, Bookmarks and Recent list (design-unified.md §3): the decisions, no views
 //
 // - `SiteVisit`        a site the user visited, kept on this device only
 // - `SiteVisitStore`   the visits, pinned web sites and counts (UserDefaults)
 // - `HomeSite`         one tile: a forum from the directory, or any other site
 // - `HomeSites`        which tiles show and in what order (pinned first, then most visited)
+// - `HomeBookmarks`    the saved pages Home lists
 // - `HomeRecent`       the newest History items Home lists
 
 /// A site the user visited. Forums keep their name, icon and pin in the forum
@@ -246,6 +247,61 @@ final class SiteVisitStore: ObservableObject {
 
     private func save() {
         if let data = try? JSONEncoder().encode(visits) { defaults.set(data, forKey: key) }
+    }
+}
+
+// MARK: - Bookmarks
+
+/// The bookmarks behind Home's section (docs/wukongmind/design-home-bookmarks.md): taken from the store's snapshot
+/// before the first frame (so no second draw), then read again only after an add or a delete.
+@MainActor
+final class HomeBookmarks: ObservableObject {
+    nonisolated static let limit = 3
+
+    @Published private(set) var newest: [Bookmark] = []
+    @Published private(set) var failedRemove: String?
+
+    private let store: BookmarkStore
+    private var hasRead = false
+
+    init(store: BookmarkStore) {
+        self.store = store
+        if let saved = store.homeSnapshot() {
+            newest = saved
+            hasRead = true
+        }
+    }
+
+    func loadOnce() async {
+        if !hasRead { await refresh() }
+    }
+
+    /// Publishes only a change, so Home without bookmarks is not drawn again.
+    func refresh() async {
+        let list = await store.list()
+        hasRead = list != nil
+        let next = Array((list ?? []).prefix(BookmarkStore.homeCount))
+        if next != newest { newest = next }
+    }
+
+    func remove(_ key: String) async {
+        if failedRemove != nil { failedRemove = nil }
+        if await store.remove(url: key) {
+            await refresh()
+        } else {
+            failedRemove = key
+        }
+    }
+
+    /// The newest `limit`, leaving out the front page of a site that already has a tile.
+    nonisolated static func rows(_ newest: [Bookmark], tiles: [HomeSite]) -> [Bookmark] {
+        let sites = Set(tiles.compactMap { HomeSites.originOf($0.url) })
+        let rows = newest.lazy.filter { bookmark in
+            guard let url = URL(string: bookmark.url), url.query == nil, url.path == "/" || url.path.isEmpty,
+                  let origin = HomeSites.originOf(url) else { return true }
+            return !sites.contains(origin)
+        }
+        return Array(rows.prefix(limit))
     }
 }
 
