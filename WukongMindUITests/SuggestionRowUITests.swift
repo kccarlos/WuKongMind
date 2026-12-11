@@ -98,6 +98,8 @@ final class SuggestionRowUITests: DCUITestCase {
             func add(_ text: String) {
                 type(text, into: field)
                 app.buttons["suggestionAdd"].tap()
+                // A device keeps its keyboard up over the list; the simulator has none.
+                if app.keyboards.firstMatch.exists { field.typeText("\n") }
                 XCTAssertTrue(entry(text).waitForExistence(timeout: 10), "\(text) was not added.")
             }
             XCTAssertTrue(waitOrDump(entry("Make it dark"), timeout: 10, in: app), "Missing the built-ins.")
@@ -128,7 +130,10 @@ final class SuggestionRowUITests: DCUITestCase {
             XCTAssertTrue(editor.waitForExistence(timeout: 10), "Tapping a row did not edit it.")
             editor.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
             editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Remove distractions".count) + "Hide the ads…")
-            app.alerts.buttons["Save"].tap()
+            // On a device the alert is still settling after the typing: tap Save once it is hittable.
+            let save = app.alerts.buttons["Save"]
+            XCTAssertTrue(waitForHittable(save), "The alert's Save is not tappable.")
+            save.tap()
             XCTAssertTrue(entry("Hide the ads…").waitForExistence(timeout: 10), "The edit was not saved.")
 
             let edit = app.navigationBars.buttons["Edit"]

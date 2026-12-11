@@ -84,24 +84,27 @@ class DCUITestCase: XCTestCase {
         if !isPhone { throw XCTSkip(reason) }
     }
 
-    /// Skips on a real device. A test that hands the app a file by path (a seeded history or
-    /// bookmarks file in the runner's temp directory) needs the runner and the app to share a
-    /// file system; on a device each has its own sandbox, so the app cannot read the file.
+    /// Skips on a real device. A test that needs a file from the Mac (a fixture read from the
+    /// source tree) or hands the app a file by path (a seeded history or bookmarks file in the
+    /// runner's temp directory) needs the runner and the app to share the Mac's file system;
+    /// on a device each has its own sandbox, so the file is not there or the app cannot read it.
     func requireSharedFileSystem() throws {
         #if !targetEnvironment(simulator)
-        throw XCTSkip("The app cannot read the runner's files on a device (separate sandboxes); simulator only.")
+        throw XCTSkip("The test needs files from the Mac or the runner's sandbox, which a device does not have; simulator only.")
         #endif
     }
 
     // MARK: Keyboard
 
-    /// Taps a text field and types once it has keyboard focus. On a device the keyboard
-    /// takes a moment to come up, and typing earlier fails with "Neither element nor any
-    /// descendant has keyboard focus"; this waits for that state, tapping again if needed.
+    /// Taps a text field and types once it has keyboard focus. Typing before the field has
+    /// focus fails with "Neither element nor any descendant has keyboard focus". On the
+    /// iPhone 13, with a web page loaded behind the drawer, a tap at the centre of the
+    /// composer never focused it while a tap near its leading edge did (see the DV1 report);
+    /// so this waits for focus (a state) and retries at the leading edge.
     func type(_ text: String, into field: XCUIElement) {
         let focused = NSPredicate(format: "hasKeyboardFocus == 1")
-        for _ in 0..<3 {
-            field.tap()
+        for attempt in 0..<3 {
+            if attempt == 0 { field.tap() } else { field.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap() }
             if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 3) == .completed { break }
         }
         field.typeText(text)
