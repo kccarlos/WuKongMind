@@ -586,7 +586,14 @@ final class DrawerRenderCountTests: XCTestCase {
         }
         window.rootViewController = UIHostingController(rootView: ContentView(app: app))
         window.makeKeyAndVisible()
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        // The first render and start-up publishes reach the bar late on a slow runner: wait for a quiet second.
+        var quiet = false
+        for _ in 0..<30 where !quiet {
+            PerfProbe.reset()
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            quiet = PerfProbe.snapshot.counts["PhoneMorphingBar.body"] == nil
+        }
+        XCTAssertTrue(quiet, "The bar never stopped redrawing before the load")
 
         var browserPublishes = 0
         let cancellable = app.browser.objectWillChange.sink { browserPublishes += 1 }
