@@ -51,9 +51,6 @@ final class MotionTests: XCTestCase {
             ("BrandMark.swift", ".linear(duration: BrandLogoAssemblyTiming.assemblyDuration)"),
             // The microphone-on pulse is a continuous signal, not a transition; off with Reduce Motion.
             ("AskBox.swift", ".repeatForever("),
-            // Progress line, until M2.
-            ("ContentView.swift", "value: model.progress"),
-            ("ContentView.swift", "value: isLoading"),
             // Tab overview, until M9.
             ("BrowserTabsOverview.swift", ".easeInOut(duration: duration(reduceMotion: reduceMotion))"),
         ]
@@ -93,6 +90,18 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(offenders, [], "use a DCMotion token through withDCAnimation or DCMotion.respecting")
         let stale = allowed.indices.filter { !used.contains($0) }.map { allowed[$0] }
         XCTAssertTrue(stale.isEmpty, "delete the allowlist entries that match nothing: \(stale)")
+    }
+
+    /// The line's three motion rules, which the render-count test cannot see: a new page is a new view (so the line
+    /// never animates backwards), growth is a move (`standard`), the fade is a fade (`quick`).
+    func testTheLoadingLineKeepsItsMotionRules() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("WukongMind/ContentView.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "struct LoadingLine: View"))
+        let line = String(source[start.lowerBound...].prefix(1_200))
+        XCTAssertTrue(line.contains(".id(model.page)"), "a new page must be a new view")
+        XCTAssertTrue(line.contains("DCMotion.standard, value: model.progress"), "growth is a move")
+        XCTAssertTrue(line.contains("DCMotion.respecting(reduceMotion, DCMotion.quick), value: isLoading"), "the fade is quick")
     }
 
     /// The row that says the model is thinking: only while a run waits on the model.

@@ -243,10 +243,34 @@ final class BrowserBarProgressModel: ObservableObject {
 }
 
 /// Page load progress (0…1), observed only by `LoadingLine`: on `ForumBrowserModel` each of a
-/// load's ~50 steps redrew every view that observes the browser.
+/// load's ~50 steps redrew every view that observes the browser. Within a page it never falls.
+/// WebKit's first report of a load usually comes before `isLoading`, but not after a Reload.
 @MainActor
 final class PageLoadProgressModel: ObservableObject {
-    @Published var progress: Double = 0
+    @Published private(set) var progress: Double = 0
+    /// Counts the pages: the line draws a new one for each, so nothing animates back from the last.
+    private(set) var page = 0
+    /// The load ended; the value stays for the line to fade out with.
+    private var isOver = false
+
+    func report(_ value: Double) {
+        if value < progress { restart() }
+        progress = value
+    }
+
+    func setLoading(_ loading: Bool) {
+        if !loading {
+            isOver = true
+        } else if isOver {
+            restart()
+        }
+    }
+
+    func restart() {
+        page += 1
+        isOver = false
+        progress = 0
+    }
 }
 
 /// Pure, unit-testable state machine for `p`, settle/flick/page-end rules, hysteresis, freeze guards, and rest inset.

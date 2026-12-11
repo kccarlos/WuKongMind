@@ -404,6 +404,7 @@ OnboardingFlow
 | A run completes | The rows fold into "Steps N" with a fade (`DCMotion.quick`, no height animation of its own). "Done · N steps · time" stays until the next send, with no timer. An answer taller than 60% of the view is shown from its first line (`TranscriptFollow.runFinished`); a shorter one is shown whole at the bottom | `.transition(.opacity)`; Reduce Motion: `DCMotion.reduced` |
 | Try again or Continue | The new run adds no second bubble and shows no internal sentence; the old failure or step-limit card becomes one line, "Retried" or "Continued". Saved chats without the mark load as before | `BrowserAgentRun.resumption`; the line fades in with `DCMotion.quick`; Reduce Motion: `DCMotion.reduced` |
 | A result arrives | The result card (summary, sourced answer, listen row) or the ScriptCard rises into view at the bottom of the conversation, which scrolls to it. Only a card that arrives while the thread is on screen rises, once: opening the drawer or scrolling back moves nothing | `dcRiseIn` (8 pt and opacity, `DCMotion.standard`) with `CardArrivals`; Reduce Motion: `.opacity` |
+| A page loads | The thin gold line starts at nothing, grows and never falls, and fades when the load ends. A new page starts a new line | `LoadingLine`: `scaleEffect(x:)`, `DCMotion.standard` for growth, `DCMotion.quick` for the fade; appears at once; Reduce Motion: steps without animation |
 | Scroll the page / expand the bar | The glass browser bar morphs between its expanded bar and collapsed domain pill (`p = clamp(p_prev + δy ÷ 64 pt, 0, 1)` on user scroll while tracking or coasting; buttons fade and shrink over `p = 0…0.5`). Settles when scrolling stops, and springs open on a pill tap, reaching the page end, a page load, address editing, or the Agent finishing or asking while collapsed ([design-browser-bar-tabs-models.md](design-browser-bar-tabs-models.md)) | `@Animatable` progress `p`; settle and discrete triggers use `.spring(response: 0.24, dampingFraction: 1.0)` (no bounce, under 250 ms); Reduce Motion: `0.2 s` cross-fade at `p > 0.6` / `p < 0.4` |
 | A tool runs | Its ToolRow disc is an open gold ring that turns. It, or the waiting row's ring between tools, is the only ring that turns while the panel is open, and no ring under the tab overview turns | `TimelineView(.animation(minimumInterval: 1.0 / 60))` `rotationEffect`; Reduce Motion: still |
 | The Agent works with the panel closed | The bar's Agent ring turns (or a 16 pt turning ring replaces the lock inside the collapsed pill). It replaces `ResearchRing` | Same animation |
@@ -447,7 +448,8 @@ Kinds: **keep** (same place, maybe new words), **move** (same view, new place), 
 | `BottomLayer.barWithHint` + `DrawerHint` `.summarize` | keep | New words: "Summarize this thread? · Open assistant" |
 | `DrawerHint` `.checkNew`, `.setUpAI` | keep | `.setUpAI` reads "Choose a model" |
 | `DrawerHint` `.allowAI` | cleanup | Goes with AI data consent |
-| `WebContentCrashBanner`, `LoadingLine` | keep | Unchanged |
+| `WebContentCrashBanner` | keep | Unchanged |
+| `LoadingLine` | keep | Restarts for each page (section 6) |
 
 ### Assistant panel
 
