@@ -302,21 +302,62 @@ final class HistorySuggestionTests: XCTestCase {
     }
 
     @MainActor
-    func testLeavingFromTheSuggestionsNeverShowsHomesTiles() async throws {
-        let (app, window, _) = try await editingOverAPage()
+    func testLeavingFromTheSuggestionsFadesTheListNotHomesTiles() async throws {
+        let (app, window, scrollViews) = try await editingOverAPage()
         defer { PerfProbe.isEnabled = false; window.isHidden = true; window.rootViewController = nil }
-        app.browser.addressEditState.draft = "swift"
+        let state = app.browser.addressEditState
+        state.draft = "swift"
         try await wait { (PerfProbe.snapshot.counts["AddressSuggestionsList.body"] ?? 0) > 0 }
-        await app.browser.addressEditState.settleHistory()
+        await state.settleHistory()
         await quietRendering()
+        window.layoutIfNeeded()
+        let onScreen = scrollViews().count
+        XCTAssertGreaterThan(onScreen, 0)
         PerfProbe.reset()
         app.browser.setEditingAddress(false)
-        // Until the overlay has left and drawing is quiet: it never built Home's list.
+        // One turn renders the change; the fade lasts many frames more.
+        RunLoop.current.run(until: Date())
+        XCTAssertEqual(scrollViews().count, onScreen, "The list was cut instead of faded")
+        XCTAssertEqual(state.draft, "swift", "The list lost its draft while it faded")
+        // The overlay leaves, then the state is cleared.
+        try await wait { scrollViews().count < onScreen }
+        try await wait { state.draft.isEmpty }
         await quietRendering()
         XCTAssertEqual(PerfProbe.snapshot.counts["HomeList.body"] ?? 0, 0, "Home's tiles showed while the overlay left")
         // Home itself, opened afterwards in the same tab, still draws.
         app.browser.showForumsHome()
         try await wait { (PerfProbe.snapshot.counts["HomeList.body"] ?? 0) > 0 }
+    }
+
+    @MainActor
+    func testEndAfterFadeKeepsTheListUntilTheFadeIsOverAndBeginCancelsIt() async throws {
+        let source = FakeHistory()
+        source.answers = ["h.com": [suggestion("https://h.com/page", "H page")]]
+        let state = AddressEditState()
+        state.history = { source }
+        state.begin(initialText: "")
+        state.draft = "h.com"
+        await state.settleHistory()
+        XCTAssertEqual(state.historyRows.count, 1)
+        state.endAfterFade()
+        XCTAssertEqual([state.draft, "\(state.historyRows.count)"], ["h.com", "1"], "ended at once")
+        try await wait { state.draft.isEmpty }
+        XCTAssertTrue(state.historyRows.isEmpty)
+        // A new edit before the fade is over clears the old one first and is not cleared by it.
+        state.begin(initialText: "")
+        state.draft = "h.com"
+        await state.settleHistory()
+        state.endAfterFade()
+        state.begin(initialText: "")
+        XCTAssertTrue(state.draft.isEmpty)
+        state.draft = "x"
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(state.draft, "x", "the old fade cleared the new edit")
+        // Nothing to fade: ends at once.
+        state.end()
+        state.begin(initialText: "")
+        state.endAfterFade()
+        XCTAssertTrue(state.draft.isEmpty)
     }
 
     /// Returns once nothing has drawn for a tenth of a second (or after ten seconds).

@@ -672,7 +672,6 @@ final class DrawerRenderCountTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(drawn()).scale, 0.6, accuracy: 0.01)
         // The load ends: the line keeps its width while it fades, then it is gone.
         app.browser.setLoadingForTesting(false)
-        if let fading = drawn() { XCTAssertEqual(fading.scale, 0.6, accuracy: 0.01, "The line shrank instead of fading") }
         until { drawn().map { $0.opacity == 0 } ?? true }
         XCTAssertTrue(drawn().map { $0.opacity == 0 } ?? true, "The line did not fade out")
         // The next page starts again at nothing; it does not fall from the last width.

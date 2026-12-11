@@ -95,14 +95,26 @@ final class AddressEditState: ObservableObject {
         draft.contains { !$0.isWhitespace } && draft != initialText
     }
 
-    /// True from leaving the address bar with suggestions showing until the next `begin`. Not published: the draft's own
-    /// change, one line later in `end`, redraws the outgoing view.
-    private(set) var endedFromSuggestions = false
+    private var clearing: Task<Void, Never>?
+
+    /// Ends the edit like `end()`, but with suggestions showing the list keeps its draft and rows for the length of the
+    /// overlay's fade (a little over `DCMotion.quick`), so it fades with what it showed instead of Home's tiles.
+    func endAfterFade() {
+        guard showsSuggestions else { end(); return }
+        historyLookup?.cancel()
+        historyLookup = nil
+        clearing?.cancel()
+        clearing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.end()
+        }
+    }
 
     private var warmUp: Task<Void, Never>?
 
     func begin(initialText: String) {
-        endedFromSuggestions = false
+        if clearing != nil { end() }
         self.initialText = initialText
         let historySource = history?()
         let bookmarkSource = bookmarks?()
@@ -119,8 +131,8 @@ final class AddressEditState: ObservableObject {
     }
 
     func end() {
-        // The Home overlay fades out after this; it must not show Home's tiles in place of the list it is leaving.
-        endedFromSuggestions = showsSuggestions
+        clearing?.cancel()
+        clearing = nil
         initialText = ""
         selectedSuggestionIndex = nil
         historyLookup?.cancel()

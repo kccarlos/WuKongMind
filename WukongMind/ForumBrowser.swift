@@ -375,7 +375,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             allocatedWebView?.endEditing(true)
             _ = allocatedWebView?.resignFirstResponder()
         } else if isEditingAddress {
-            addressEditState.end()
+            addressEditState.endAfterFade()
             UIApplication.shared.sendAction(
                 #selector(UIResponder.resignFirstResponder),
                 to: nil,
