@@ -171,7 +171,8 @@ final class ComposerDraftTests: XCTestCase {
         app.drafts.perform(.send(editor.text, attachedBlock: nil))
         expect(editor, "", "sent")
         XCTAssertEqual(app.browserAgent.runs.last?.prompt, expected)
-        // Killed before the scene ever left the foreground again.
+        // Killed before the scene ever left the foreground again: only the delete has to land.
+        app.flushPendingSaves()
         close(app)
         editor = try open(launch())
         XCTAssertEqual(editor.text, "", "gone after sending")
