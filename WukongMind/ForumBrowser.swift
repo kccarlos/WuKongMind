@@ -476,7 +476,11 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// Last known scroll offset of the page (preserved across lazy restore and memory-pressure unload;
     /// non-`@Published` so KVO scroll ticks do not republish `ForumBrowserModel` every frame).
     private(set) var scrollPosition: CGPoint = .zero
-    private var pendingScrollRestore: CGPoint?
+    /// The saved offset waiting for `url`'s load event.
+    private var pendingScrollRestore: (url: URL, offset: CGPoint)?
+    /// The saved page of a web view that has none of its own yet (a failed first load leaves it that way):
+    /// what stands in for the web view's address and title until a page commits.
+    private var restoredPage: (url: URL, title: String)?
     /// From a web process quit until a page commits again: the scroll view's offset is not the person's place.
     private var pageIsDead = false
     /// The unloaded web view's back/forward list, kept in memory for `loadIfNeeded`.
@@ -610,6 +614,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         if let restoredURL, Self.isBrowsableURL(restoredURL) {
             self.currentURL = restoredURL
             self.pageTitle = trimmedRestoredTitle.nonEmpty ?? Self.defaultPageTitle
+            self.restoredPage = (restoredURL, pageTitle)
             self.scrollPosition = CGPoint(x: max(0, restoredScrollPosition.x), y: max(0, restoredScrollPosition.y))
             self.isForumsHomeRequested = false
             self.pageContext = PageContext.make(
@@ -715,6 +720,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         createdWebView.isFindInteractionEnabled = true
         createdWebView.scrollView.keyboardDismissMode = .interactive
         barMorph.onUserScrollBegan = { [weak self] in
+            // Someone reading is not taken back to the saved place. A dead page has nothing to read.
+            if self?.pageIsDead == false { self?.pendingScrollRestore = nil }
             self?.userInteraction.send()
         }
         barMorph.onChange = { [weak self] state, transition in
@@ -776,6 +783,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         guard let oldWebView = allocatedWebView else { return }
         cancelPageDialog()
         refreshScrollPositionFromWebView()
+        restoredPage = currentURL.map { ($0, pageTitle) }
         // Only a list that is on the page to reload: a load still under way is not in it.
         unloadedHistory = oldWebView.backForwardList.currentItem?.url == currentURL ? oldWebView.interactionState : nil
         deferredLoad = nil
@@ -924,8 +932,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         activeSamplePage = nil
         #endif
         if let restoringScroll, restoringScroll.x > 0 || restoringScroll.y > 0 {
-            pendingScrollRestore = CGPoint(x: max(0, restoringScroll.x), y: max(0, restoringScroll.y))
-            scrollPosition = pendingScrollRestore!
+            scrollPosition = CGPoint(x: max(0, restoringScroll.x), y: max(0, restoringScroll.y))
+            pendingScrollRestore = (url, scrollPosition)
         } else {
             pendingScrollRestore = nil
             scrollPosition = .zero
@@ -1116,6 +1124,11 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         #endif
         if !isWebViewLoaded {
             loadIfNeeded()
+            return
+        }
+        // A first load that failed left nothing for WebKit to reload.
+        if webView.url == nil, let currentURL {
+            load(currentURL, restoringScroll: scrollPosition)
             return
         }
         activeNavigation = webView.reload()
@@ -1453,6 +1466,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         guard let page = allocatedWebView else { return }
         pageIsDead = true
         let url = currentURL ?? page.url
+        // A dead view can lose its address: later updates must not read nothing over this one.
+        restoredPage = url.map { ($0, pageTitle) }
         let reloads = contentTerminations.count == 1 && url.map(Self.isBrowsableURL) == true
         Self.log.notice(
             "Web content process ended (\(self.contentTerminations.count, privacy: .public) in \(Int(Self.crashReloadWindow), privacy: .public) s); \(reloads ? "reloading" : "showing notice", privacy: .public)"
@@ -1463,7 +1478,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             // report a second termination straight away.
             let generation = contentTerminations.count
             // The dead page's offset is no longer read; hold the saved one for the reload.
-            if scrollPosition != .zero { pendingScrollRestore = scrollPosition }
+            if scrollPosition != .zero { pendingScrollRestore = (url, scrollPosition) }
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(600))
                 guard let self, self.contentTerminations.count == generation,
@@ -1513,8 +1528,9 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         let nextForward: Bool
         let nextLoading: Bool
         if let liveWebView = allocatedWebView {
-            resolvedURL = url ?? liveWebView.url
-            resolvedTitle = title ?? liveWebView.title
+            let liveURL = url ?? liveWebView.url
+            resolvedURL = liveURL ?? restoredPage?.url
+            resolvedTitle = title ?? (liveURL == nil ? restoredPage?.title : liveWebView.title)
             nextBack = liveWebView.canGoBack
             nextForward = liveWebView.canGoForward
             nextLoading = liveWebView.isLoading
@@ -1828,6 +1844,8 @@ extension ForumBrowserModel: WKNavigationDelegate {
             updateNavigationState()
             return
         }
+        restoredPage = nil
+        if pendingScrollRestore?.url != webView.url { pendingScrollRestore = nil }
         loadStartedFromForumsHome = false
         suppressLoadError = false
         appOpenPrompt = nil
@@ -1856,7 +1874,6 @@ extension ForumBrowserModel: WKNavigationDelegate {
         loadStartedFromForumsHome = false
         suppressLoadError = false
         if showsCrashNotice { showsCrashNotice = false }
-        let restoreOffset = pendingScrollRestore
         updateNavigationState()
         if let onVisit, let url = webView.url, Self.isBrowsableURL(url) {
             onVisit(historyTracker.finished(key: historyKey(of: url), title: webView.title ?? "", at: Date()))
@@ -1864,7 +1881,8 @@ extension ForumBrowserModel: WKNavigationDelegate {
         finishAgentNavigation(.finished)
         Task { @MainActor in
             guard self.deferredLoad == nil, self.activeNavigation == nil else { return }
-            if let restoreOffset {
+            // Read only now: the person may have scrolled since the load event.
+            if let restoreOffset = self.pendingScrollRestore?.offset {
                 await self.restoreScrollPosition(restoreOffset, in: webView)
             }
             // A full load starts a fresh bridge: mark the landing post again.

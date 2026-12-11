@@ -2384,7 +2384,8 @@ final class BrowserTabsTests: XCTestCase {
 
     func testUnloadedTabShownOfflineIsSavedWithItsAddressTitleAndPlaceAndReloads() async throws {
         let tab = app.tabs.currentTab
-        try await loadTall(1, in: tab, scrolledTo: 900)
+        try await loadTall(1, in: tab)
+        try await loadTall(2, in: tab, scrolledTo: 900)
         _ = try XCTUnwrap(app.tabs.openTab(inFront: true))
         tab.unloadWebView()
         server.isOffline = true
@@ -2392,13 +2393,14 @@ final class BrowserTabsTests: XCTestCase {
         try await awaitLoadEnd(of: tab.browser) { _ = app.tabs.switchToTab(id: tab.id) }
 
         let saved = tab.exportSavedTab()
-        XCTAssertEqual(saved.url, server.url("/tall/1"))
-        XCTAssertEqual(saved.title, "Tall Tab 1")
+        XCTAssertEqual(saved.url, server.url("/tall/2"))
+        XCTAssertEqual(saved.title, "Tall Tab 2")
         XCTAssertEqual(saved.scrollPosition.y, 900, accuracy: 3)
 
         server.isOffline = false
         tab.browser.reload()
-        try await waitForTall(1, in: tab, scrolledTo: 900)
+        try await waitForTall(2, in: tab, scrolledTo: 900)
+        XCTAssertTrue(tab.browser.canGoBack)
     }
 
     func testSavedScrollPositionIsDroppedOnAnotherPageOrOnceTheUserScrolls() async throws {
