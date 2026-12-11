@@ -1,18 +1,38 @@
 # Raw lines from the named runs (full logs in the scratchpad of the DV1 worker)
 
 ## iphone-j.log
+	 Executed 24 tests, with 2 tests skipped and 0 failures (0 unexpected) in 727.253 (727.286) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 251.228 (251.258) seconds
+	 Executed 101 tests, with 24 tests skipped and 0 failures (0 unexpected) in 2230.849 (2231.024) seconds
 Test Suite 'Selected tests' passed at 2026-12-11 14:18:13.265.
+	 Executed 101 tests, with 24 tests skipped and 0 failures (0 unexpected) in 2230.849 (2231.027) seconds
 ## ipad-k1.log
 SuggestionRowUITests.swift:245: error: -[WukongMindUITests.SuggestionRowUITests testNotifyMeFollowsTheThread] : XCTAssertTrue failed - No Following confirmation.
+	 Executed 8 tests, with 1 failure (0 unexpected) in 295.509 (295.514) seconds
+	 Executed 61 tests, with 31 tests skipped and 1 failure (0 unexpected) in 1042.507 (1042.557) seconds
 Test Suite 'Selected tests' failed at 2026-12-11 13:58:55.222.
+	 Executed 61 tests, with 31 tests skipped and 1 failure (0 unexpected) in 1042.507 (1042.558) seconds
 ## ipad-k2.log
-SettingsNavigationUITests.swift:353: error: -[WukongMindUITests.SettingsNavigationUITests testDeveloperModeShowsStateDigestAndDebugElementUpdates] : XCTAssertTrue failed
 SettingsNavigationUITests.swift:47: error: -[WukongMindUITests.SettingsNavigationUITests testEachRootRowOpensItsPageAndBackReturns] : XCTAssertTrue failed - Root row help is missing.
+	 Executed 24 tests, with 3 tests skipped and 2 failures (0 unexpected) in 698.111 (698.127) seconds
+	 Executed 40 tests, with 18 tests skipped and 2 failures (0 unexpected) in 724.957 (724.985) seconds
 Test Suite 'Selected tests' failed at 2026-12-11 14:11:07.528.
+	 Executed 40 tests, with 18 tests skipped and 2 failures (0 unexpected) in 724.957 (724.986) seconds
 ## iphone-i.log
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.207) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.203) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.205) seconds
 Test Suite 'Selected tests' passed at 2026-12-11 13:40:41.043.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.207) seconds
 ## iphone-m.log
+	 Executed 10 tests, with 0 failures (0 unexpected) in 272.201 (272.251) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 272.201 (272.252) seconds
 Test Suite 'Selected tests' passed at 2026-12-11 15:09:23.368.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 272.201 (272.253) seconds
 ## sim2.log
+	 Executed 10 tests, with 0 failures (0 unexpected) in 221.084 (221.090) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 511.754 (511.770) seconds
+	 Executed 15 tests, with 0 failures (0 unexpected) in 732.838 (732.863) seconds
 Test Suite 'Selected tests' passed at 2026-12-11 15:21:50.712.
+	 Executed 15 tests, with 0 failures (0 unexpected) in 732.838 (732.864) seconds
 ## Before (coordinator, dev23): iphone/test.log, iphone2.log, iphone3.log held 22 failures; ipad/test.log held 2.
