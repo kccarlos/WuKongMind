@@ -34,7 +34,7 @@ What differs from Discourse, and the rule each difference follows:
   a failure; any other error on a later page fails the read. Closed comments
   (401/403/404) are a post without comments, and a comment search that is
   closed is the `COMMENTS_UNAVAILABLE` observation, after which the run goes on.
-- **No Discourse DOM bridge.** WordPress uses `PageBridgeProfile.commentAnchors(...)` for comment anchor scrolling, while `loginURL` and `session` are nil and `searchPageURL` is the site's own `?s=` page.
+- **No Discourse DOM bridge.** WordPress uses `PageBridgeProfile.commentAnchors(...)` for comment anchor scrolling, while `searchPageURL` is the site's own `?s=` page.
 - **Own tools.** `search_comments` is a WordPress tool beside `search_forum`
   and `list_latest`; a Discourse run that asks for it gets the usual refusal
   that lists its own tools. Apple Intelligence's guided tool list is a literal
@@ -147,9 +147,7 @@ caller has it; a platform that links by number can ignore it.
 | `postLookup` | a single post's text can be fetched by number when the page lacks it | Reading a post uses only text already on the page or read. |
 | `topicFilters` | a topic can be narrowed to its top posts or one author (`url`, `isFiltered`, `overview(filter:)`) | The `top` landing opens the topic; the voice agent loses its `user` and `op` focus modes. |
 | `pageBridge` | the app can script the page (`bridgeInstaller`, JavaScript that defines `window.__wukongmindBrowse`) | No script is ever sent to the page, and scrolling to a post loads its URL. |
-| `loginURL` | the site has a sign-in page | The forum menu hides Sign in. |
 | `searchPageURL` | the site has its own search page for typed words | Words typed in the iPhone bar are treated as an address and fail as one. |
-| `session` | signed-in state and the username can be read from page facts (`session(from:)`) | The browser never shows a signed-in state for the site. |
 | `firstPartyPathPatterns` | always (an empty list is fine) | n/a (see below). |
 
 `firstPartyPathPatterns` are regular expressions for the requests a page of the

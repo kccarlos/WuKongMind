@@ -64,15 +64,13 @@ each recognizer declares the page facts it needs (`PageFactKeys`: meta tags,
 link rels, element datasets, selectors), the registry sends the union to one
 generic probe (`PageFactsProbe`), and the route observer posts `{url, title,
 facts}` once per document (again only when an `html`/`body` class changes,
-because signed-in state lives there). `SiteRecognizer.recognize(facts:url:)`
+because a recognizer reads them). `SiteRecognizer.recognize(facts:url:)`
 returns a `SitePageMatch` (site URL, base path, name, topic, post), the first
 recognizer in registry order wins, and `PageContext.site` keeps the kind. A
 host a platform claims whatever the path (`claimedSiteURL(forHost:)`) is
 checked first. Before the probe reports, the URL alone gives the topic
-(`topicID(fromURL:)`, `looseTopicID(in:)`). Signed-in state and username come
-from the same facts through the adapter's `session`. The share extension uses
-the same recognizers and a probe script generated from them (see Share
-extension).
+(`topicID(fromURL:)`, `looseTopicID(in:)`). The share extension uses the same
+recognizers and a probe script generated from them (see Share extension).
 
 **Site adapters.** Everything that knows a platform lives in `WukongMind/Sites/`
 behind one protocol, `SiteAdapter`. Discourse and WordPress are the adapters
@@ -83,13 +81,13 @@ Contributors adding a platform: [ADDING_A_SITE.md](ADDING_A_SITE.md).
 | --- | --- |
 | `Sites/Recognition/SiteKind.swift` | `SiteKind`, the stable id of a platform (a struct wrapping a string, so a new platform adds a value, not a case in every switch). Stored on `Forum` and synced. |
 | `Sites/SiteAdapter.swift` | `SiteAdapter` (a value of pure functions plus network calls through `SiteNetwork`; no state), `SiteLinks` (pure URL building and parsing), `TopicRef`, `TopicReadRequest`, `SiteQuery`/`SiteQueryResult`, `AgentToolName` and `AgentSiteProfile`. |
-| `Sites/SiteCapabilities.swift` | `SiteCapabilities`: the optional abilities, each present and working or nil (active topics, post lookup, topic filters, page bridge, login and search page URLs, session reader, first-party path patterns). |
+| `Sites/SiteCapabilities.swift` | `SiteCapabilities`: the optional abilities, each present and working or nil (active topics, post lookup, topic filters, page bridge, search page URL, first-party path patterns). |
 | `Sites/SiteRegistry.swift` | `SiteRegistry`: the adapters in this build, in recognition order. Lookup by kind, recognition, the union of declared fact keys and first-party patterns, the voice setup. `adapterFactories` pairs each kind with its adapter. |
 | `Sites/Recognition/` | What the share extension also compiles, so nothing here may use an adapter or the network: `SiteRecognizer`, `SiteRecognizers.standard` (the one list of platforms), `PageFacts`/`PageFactKeys`, `PageFactsProbe` (builds the probe script), `DiscourseRecognizer`, `WordPressRecognizer`. |
 | `Sites/SiteNetwork.swift` | `SiteNetwork` (transport plus `SiteRequestContext`, scoped to one site; a URL outside the site is refused) and the context (cookies, in-page loader, pace) gathered once per job. |
 | `Sites/Shared/` | Code every adapter may use: `RawTopicFormat` (the one shape of a topic's AI-facing text), `PostBlock`, `PagedTopicFetch` (the paced page loop), `TopicFacts`. |
 | `Sites/Discourse/` | The Discourse adapter: `DiscourseAdapter`, `DiscourseAPI` (requests), `DiscourseRoutes` (URLs), `DiscourseParsing`, `DiscoursePagePlan` (which raw pages to fetch), `DiscourseDOM` (the in-page bridge script), `DiscourseAgent` (tool specs, voice words), `DiscourseSuggestions`. |
-| `Sites/WordPress/` | The WordPress adapter, a second worked example: `WordPressAdapter`, `WordPressAPI` (REST requests; paging read from `X-WP-Total` headers, closed comments and pages past the last read as empty), `WordPressLinks` (`/?p=ID`), `WordPressParsing` (article and comments into `RawTopicFormat`), `WordPressPagePlan`, `WordPressTools` (post and comment search, latest, post lookup), `WordPressActiveTopics` (digest: newest posts and recent comments), `WordPressAgent` (tool specs, voice and discussion profiles). It has no page bridge, sign-in page or session reader, so the app never scripts a WordPress page and navigates by URL. |
+| `Sites/WordPress/` | The WordPress adapter, a second worked example: `WordPressAdapter`, `WordPressAPI` (REST requests; paging read from `X-WP-Total` headers, closed comments and pages past the last read as empty), `WordPressLinks` (`/?p=ID`), `WordPressParsing` (article and comments into `RawTopicFormat`), `WordPressPagePlan`, `WordPressTools` (post and comment search, latest, post lookup), `WordPressActiveTopics` (digest: newest posts and recent comments), `WordPressAgent` (tool specs, voice and discussion profiles). It has no page bridge, so the app never scripts a WordPress page and navigates by URL. |
 
 **Layering.** Only `WukongMind/Sites/` may name a platform.
 `scripts/ci/check-site-layering.sh` fails when Swift code outside it mentions a
@@ -343,12 +341,11 @@ sequenceDiagram
 This layer moves the page to a single post. What it needs from a platform is a
 capability of the adapter, present or nil: `pageBridge` (the in-page bridge
 script, `DiscourseDOM` for Discourse), `topicFilters` (top posts,
-one author), `postLookup` (post text by number from the API), `activeTopics`,
-`loginURL`, `searchPageURL` and `session`. The app gates on the capability: with
-no `pageBridge` no script is sent to the page, with no `topicFilters` the `top`
-landing falls back to the topic and the voice agent loses its author modes,
-with no login URL the forum menu hides Sign in. Nothing gates on a platform
-flag for data the pages show (accepted answers, likes).
+one author), `postLookup` (post text by number from the API), `activeTopics`
+and `searchPageURL`. The app gates on the capability: with no `pageBridge` no
+script is sent to the page, and with no `topicFilters` the `top` landing falls
+back to the topic and the voice agent loses its author modes. Nothing gates on a
+platform flag for data the pages show (accepted answers, likes).
 
 The description below names Discourse's selectors and URLs because that is the
 adapter that exists; they live in `Sites/Discourse/`. The voice agent's tools (`find`,

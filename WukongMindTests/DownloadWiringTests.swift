@@ -58,10 +58,10 @@ final class DownloadWiringTests: XCTestCase {
     func testSecondDownloadOfTheSameNameGetsANumber() async throws {
         browser.load(server.url("/a.zip"))
         // A second load before the first one has become a download replaces it, so wait for that, however slow.
-        let first = await eventually(timeout: 60) { await self.records().count == 1 }
+        let first = await eventually { await self.records().count == 1 }
         XCTAssertTrue(first, "The first download never started")
         browser.load(server.url("/a.zip"))
-        let done = await eventually(timeout: 60) { await self.records().count == 2 }
+        let done = await eventually { await self.records().count == 2 }
         XCTAssertTrue(done, "The second download never started")
         let names = Set(await records().map(\.name))
         XCTAssertEqual(names, ["a.zip", "a 2.zip"])
@@ -152,16 +152,14 @@ final class DownloadWiringTests: XCTestCase {
     func testDroppedConnectionEndsFailedWithNoPartialFile() async throws {
         browser.load(server.url("/drop.zip"))
         let done = await eventually { await self.records().first?.state == .failed }
-        XCTAssertTrue(done)
+        XCTAssertTrue(done, "The dropped download never ended as failed")
         XCTAssertEqual(try downloadedFiles(), [])
         XCTAssertTrue(browser.activeDownloads.isEmpty)
     }
 
     func testCancelRemovesThePartialFile() async throws {
         browser.load(server.url("/slow.zip"))
-        let started = await eventually { self.browser.activeDownloads.count == 1 }
-        XCTAssertTrue(started)
-        try await Task.sleep(for: .seconds(1))
+        await slowZipStarted()
         // Where WebKit keeps the partial file while it downloads (design-downloads.md section 3, verified here).
         XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "WebKit writes the partial file straight to the destination")
         let id = try XCTUnwrap(browser.activeDownloads.values.first?.record.id)
@@ -175,10 +173,10 @@ final class DownloadWiringTests: XCTestCase {
 
     func testDownloadingIsStoppedWhenTheAppEntersTheBackground() async throws {
         browser.load(server.url("/slow.zip"))
-        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        await slowZipStarted()
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         let done = await eventually { await self.records().first?.state == .stopped }
-        XCTAssertTrue(done)
+        XCTAssertTrue(done, "Entering the background never stopped the download")
         XCTAssertEqual(try downloadedFiles(), [])
     }
 
@@ -218,7 +216,7 @@ final class DownloadWiringTests: XCTestCase {
         browser.onDownloadEvent = { events.append($0) }
         browser.load(server.url("/a.zip"))
         let done = await eventually { events.count == 2 }
-        XCTAssertTrue(done)
+        XCTAssertTrue(done, "a.zip never told Started and Finished")
         XCTAssertEqual(events.first, .started(name: "a.zip"))
         guard case .finished(let record, let file) = events.last else { return XCTFail("\(events)") }
         XCTAssertEqual(record.name, "a.zip")
@@ -227,7 +225,7 @@ final class DownloadWiringTests: XCTestCase {
         events = []
         browser.load(server.url("/missing.zip"))
         let failed = await eventually { events.count == 1 }
-        XCTAssertTrue(failed)
+        XCTAssertTrue(failed, "missing.zip never told Failed")
         XCTAssertEqual(events, [.failed(name: "missing.zip")])
     }
 
@@ -235,13 +233,13 @@ final class DownloadWiringTests: XCTestCase {
         var events: [DownloadEvent] = []
         browser.onDownloadEvent = { events.append($0) }
         browser.load(server.url("/slow.zip"))
-        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        await slowZipStarted()
         browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(events, [.started(name: "slow.zip")], "Only the start; Cancel has no toast")
 
         browser.load(server.url("/slow.zip"))
-        _ = await eventually { self.browser.activeDownloads.count == 1 }
+        await slowZipStarted()
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         let stopped = await eventually { await self.records().first?.state == .stopped }
         XCTAssertTrue(stopped)
@@ -325,9 +323,7 @@ final class DownloadWiringTests: XCTestCase {
         old.fileCreated = old.date
         try await browser.downloadStore.save([old])
         browser.load(server.url("/slow.zip"))
-        _ = await eventually { self.browser.activeDownloads.count == 1 }
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(try downloadedFiles(), ["slow.zip"])
+        await slowZipStarted()
         let rows = await browser.downloadRows()
         XCTAssertEqual(rows.map(\.status), [.downloading, .missing], "The old row must not claim the running download's file")
         await browser.deleteDownload(old)
@@ -344,9 +340,7 @@ final class DownloadWiringTests: XCTestCase {
         old.fileCreated = old.date
         try await browser.downloadStore.save([old])
         browser.load(server.url("/slow.zip"))
-        _ = await eventually { self.browser.activeDownloads.count == 1 }
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(try downloadedFiles(), ["slow.zip"])
+        await slowZipStarted()
         await tab.deleteDownload(old)
         XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "Delete in another tab removed the running download's file")
         browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
@@ -420,8 +414,15 @@ final class DownloadWiringTests: XCTestCase {
         ((try? FileManager.default.contentsOfDirectory(atPath: downloadsDirectory.path)) ?? []).sorted()
     }
 
-    private func eventually(timeout: TimeInterval = 20, _ condition: () async -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
+    /// A `/slow.zip` download that WebKit has begun to write: its row is running before its file exists.
+    private func slowZipStarted() async {
+        let started = await eventually { self.browser.activeDownloads.count == 1 && (try? self.downloadedFiles()) == ["slow.zip"] }
+        XCTAssertTrue(started, "slow.zip never started to write")
+    }
+
+    /// The limit is generous: on a starved CI runner a page's download has not started 40 s after the load.
+    private func eventually(_ condition: () async -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(90)
         while Date() < deadline {
             if await condition() { return true }
             try? await Task.sleep(for: .milliseconds(100))

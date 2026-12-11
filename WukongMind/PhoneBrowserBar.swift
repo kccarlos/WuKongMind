@@ -2217,8 +2217,8 @@ struct NewRepliesDot: View {
 
 // MARK: - Forum menu
 
-/// The forum avatar; its menu (design-page-menu.md): this site, the forum
-/// account, page navigation with the one Home, page actions and the library.
+/// The forum avatar; its menu (design-page-menu.md): this site, page
+/// navigation with the one Home, page actions and the library.
 struct ForumMenuButton: View {
     @ObservedObject var app: AppModel
     @ObservedObject var browser: ForumBrowserModel
@@ -2226,7 +2226,7 @@ struct ForumMenuButton: View {
     var avatarSize: CGFloat = 28
 
     private var forum: Forum? { app.barForum }
-    /// The forum the menu header and leading icon show: only when the page really is that forum (`barForum` falls back to the last forum).
+    /// The forum the menu's leading icon shows: only when the page really is that forum (`barForum` falls back to the last forum).
     private var headerForum: Forum? {
         ForumMenuHeader.forum(barForum: forum, pageIsForum: browser.pageContext.isForum, showsHome: showsHome)
     }
@@ -2354,13 +2354,6 @@ struct ForumMenuButton: View {
             // This site: the same row on forum and ordinary pages.
             if let host = ForumMenuHeader.plainHost(pageURL) {
                 Menu {
-                    if let forum = headerForum {
-                        Section {
-                            Button(action: app.goHome) {
-                                Label(String(localized: "\(forum.displayName) home", comment: "Button label: the site's home page (site name)"), systemImage: "bubble.left.and.bubble.right")
-                            }
-                        }
-                    }
                     if let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
                         Toggle(isOn: blocks) {
                             Label("Block Ads on This Site", systemImage: "shield.lefthalf.filled")
@@ -2374,19 +2367,6 @@ struct ForumMenuButton: View {
                     Image(systemName: "globe")
                 }
                 .accessibilityIdentifier("forumMenuSite")
-            }
-            // A site without a sign-in page offers no sign-in entry.
-            if let forum = headerForum, browser.isAuthenticated ? app.accountURL != nil : app.loginURL != nil {
-                Button(action: openAccount) {
-                    if browser.isAuthenticated {
-                        Text("Open account")
-                    } else {
-                        Text("Sign in")
-                    }
-                    Text(accountLine(for: forum))
-                    Image(systemName: browser.isAuthenticated ? "person.crop.circle.fill" : "person.badge.key")
-                }
-                .accessibilityIdentifier("forumMenuAccountOpen")
             }
         }
     }
@@ -2414,24 +2394,8 @@ struct ForumMenuButton: View {
 
     // MARK: Actions
 
-    private func accountLine(for forum: Forum) -> String {
-        guard browser.isAuthenticated else {
-            return String(localized: "\(forum.host) · Not signed in", comment: "Forum menu header; the placeholder is the forum's host")
-        }
-        if let name = browser.signedInUsername {
-            return String(localized: "\(forum.host) · Logged in as \(name)", comment: "Forum menu header; placeholders: the forum's host, the user's forum username")
-        }
-        return String(localized: "\(forum.host) · Signed in", comment: "Forum menu header; the placeholder is the forum's host")
-    }
-
     private func goBack() {
         browser.navigateBack()
-    }
-
-    /// Signed in: the user's account page; otherwise the forum's sign-in page.
-    private func openAccount() {
-        let opened = browser.isAuthenticated ? app.loadAccount() : app.loadLogin()
-        if !opened { actions.showForumsHome() }
     }
 }
 
@@ -2443,7 +2407,9 @@ enum ForumMenuHeader {
         pageIsForum && !showsHome ? barForum : nil
     }
 
+    /// Nil also for a host the submenu's rows can't use, so the submenu is never empty.
     static func plainHost(_ url: URL?) -> String? {
+        guard url?.host.flatMap(ContentBlockingRules.normalizedHost) != nil else { return nil }
         let host = BrowserAddress.host(url)
         return host.isEmpty ? nil : host
     }
