@@ -70,7 +70,7 @@ Home is the launch screen and today the bookmark file is never read at launch. T
 - **Refreshed:** after every add and delete, from the page menu, Home or the Bookmarks sheet, so Home behind the half-height sheet is not stale.
 - **Drawn:** with 2,000 bookmarks Home still looks at 14 and draws 3.
 
-The first build read the whole list after the first frame, and rows below moved. The snapshot removed that, but not the cost: on the iPhone 13 (Debug build) a launch with the section still used about 24 ms more main-thread time than without it (limit 5, five main/branch pairs, 2026-12-10), of which the section's own frames are about 3 ms. The speed gate is not passed.
+The first build read the whole list after the first frame, and rows below moved. The snapshot removed that, but not the cost: on the iPhone 13 (Debug build) a launch with the section still used 19.8 ms more main-thread time on average (median 26) than without it (limit 5, eight main/branch rounds, 2026-12-10), of which the section's own frames are about 3 ms. The speed gate is not passed.
 
 Gates, with a seeded 2,000-bookmark file (`-dc-bookmarks-file`) against baseline:
 
