@@ -43,7 +43,7 @@ import UIKit
 // docs/SYNC.md for the record model and merge rules.
 //
 // Local deletes are noticed at save time (records gone since the last save,
-// minus pruned ones and remote deletes being applied) and logged with their
+// minus pruned ones (docs/wukongmind/sync-states.md) and remote deletes being applied) and logged with their
 // real time in `cloudsync-deletions.json` until a pass has turned them into
 // tombstones. Turning sync off (or signing out) clears the log.
 //
@@ -108,6 +108,12 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
     /// them into tombstones (persisted: a delete made just before the app is
     /// killed keeps its real time).
     private(set) var deletionLog: [String: Date] = [:]
+    /// Records evicted here (not deleted), with the time, until the baseline
+    /// holds their pruned mark (`cloudsync-pruned.json`).
+    private var prunedLog: [String: Date] = [:]
+    /// The saved state could not be loaded: nothing here is the app's data,
+    /// so sync does not start and leaves its files alone.
+    private var isHeld = false
 
     /// Debounced passes and foreground/background work (off in unit tests,
     /// which call `performSync()` directly).
@@ -133,10 +139,8 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
         engine = CloudSyncEngine(baselineURL: files?.baseline, mirrorDirectory: files?.mirror)
         isEnabled = defaults?.object(forKey: Self.enabledKey) as? Bool ?? true
         lastSyncedAt = defaults?.object(forKey: Self.lastSyncedKey) as? Date
-        if let url = files?.deletions, let data = try? Data(contentsOf: url),
-           let log = try? SyncCoding.makeDecoder().decode([String: Date].self, from: data) {
-            deletionLog = log
-        }
+        deletionLog = Self.readLog(files?.deletions)
+        prunedLog = Self.readLog(files?.pruned)
         transport?.delegate = self
         transport?.onAccountChanged = { [weak self] in
             guard let self, self.isEnabled else { return }
@@ -178,6 +182,17 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
     func attach(_ model: AppModel) {
         self.model = model
         knownRecordKeys = model.syncRecordKeys()
+        switch model.stateLoadFailure {
+        case .unreadable, .undecodable(copy: nil):
+            isHeld = true
+        case .undecodable:
+            // The app started empty: join as a new device, so the server's copy
+            // wins. The baseline goes now, before any save of the empty state.
+            stopAndForget()
+            if let url = files?.baseline { try? FileManager.default.removeItem(at: url) }
+        case nil:
+            break
+        }
         guard isEnabled, transport != nil else { return }
         startTask = Task { await start() }
     }
@@ -224,7 +239,7 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
     /// Checks the account and starts the transport (from its saved state).
     func start() async {
         await resetTask?.value
-        guard isEnabled, let transport else {
+        guard isEnabled, !isHeld, let transport else {
             refreshStatus()
             return
         }
@@ -264,7 +279,7 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
         transportStarts += 1
         transport?.stop()
         removeState()
-        updateDeletionLog { $0 = [:] }
+        forgetLogs()
         hasCompletedFetch = false
         hasPassedSinceStart = false
         isFetching = false
@@ -283,7 +298,7 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
         activation += 1
         transport?.stop()
         removeState()
-        updateDeletionLog { $0 = [:] }
+        forgetLogs()
         hasCompletedFetch = false
         hasPassedSinceStart = false
         await engine.reset(accountID: user)
@@ -373,26 +388,56 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
     private func updateDeletionLog(_ change: (inout [String: Date]) -> Void) {
         let before = deletionLog
         change(&deletionLog)
-        guard deletionLog != before, let url = files?.deletions else { return }
-        if deletionLog.isEmpty {
-            try? FileManager.default.removeItem(at: url)
-        } else if let data = try? SyncCoding.data(deletionLog) {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+        guard deletionLog != before else { return }
+        writeLog(deletionLog, to: files?.deletions)
+    }
+
+    /// False when the log is not on disk.
+    @discardableResult
+    private func writeLog(_ log: [String: Date], to url: URL?) -> Bool {
+        guard let url else { return true }
+        do {
+            if log.isEmpty {
+                if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            } else {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try SyncCoding.data(log).write(to: url, options: .atomic)
+            }
+            return true
+        } catch {
+            return false
         }
     }
 
-    /// `AppModel.pruneSessions()` and the agent-run cap call this: the
-    /// records left this device without being deleted (no tombstone).
-    func notePruned(kind: SyncKind, ids: [String]) {
-        guard !ids.isEmpty else { return }
+    private static func readLog(_ url: URL?) -> [String: Date] {
+        guard let url, let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? SyncCoding.makeDecoder().decode([String: Date].self, from: data)) ?? [:]
+    }
+
+    private func forgetLogs() {
+        updateDeletionLog { $0 = [:] }
+        prunedLog = [:]
+        writeLog(prunedLog, to: files?.pruned)
+    }
+
+    /// Eviction calls this before the records leave the app (and so before
+    /// state.json is written without them): they are not deleted (no
+    /// tombstone). False when that could not be recorded: keep them.
+    func notePruned(kind: SyncKind, ids: [String]) -> Bool {
+        guard !ids.isEmpty else { return true }
         let keys = ids.map { SyncRecord.recordKey(kind: kind, id: $0) }
+        if isEnabled, !isHeld, transport != nil {
+            var log = prunedLog
+            let now = clock()
+            for key in keys { log[key] = now }
+            guard writeLog(log, to: files?.pruned) else { return false }
+            prunedLog = log
+        }
         knownRecordKeys.subtract(keys)
         updateDeletionLog { log in
             for key in keys { log.removeValue(forKey: key) }
         }
-        let engine = engine
-        Task { await engine.notePruned(kind: kind, ids: ids) }
+        return true
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
@@ -496,6 +541,7 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
         model.reloadProviderKeysFromKeychain()
         var local = model.syncLocalState()
         local.deletions = deletionLog
+        local.pruned = prunedLog
         let plan = await engine.plan(local: local, now: clock())
         guard activation == self.activation else { return }
         isApplying = true
@@ -504,13 +550,21 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
         isApplying = false
         // Remote deletes just applied aren't local deletes.
         knownRecordKeys = model.syncRecordKeys()
+        // The baseline never holds a record state.json may not: after a kill
+        // that would read as a delete.
+        guard await model.stateIsSaved(), activation == self.activation else { return }
         let result = await engine.commit(plan, skipped: skipped)
         guard !result.stale, activation == self.activation else { return }
         hasPassedSinceStart = true
-        updateDeletionLog { log in
-            for (key, date) in plan.handledDeletions where log[key] == date {
-                log.removeValue(forKey: key)
+        if result.saved {
+            updateDeletionLog { log in
+                for (key, date) in plan.handledDeletions where log[key] == date {
+                    log.removeValue(forKey: key)
+                }
             }
+            // A key noted again since the plan has a newer time and stays.
+            prunedLog = prunedLog.filter { plan.handledPruned[$0.key] != $0.value }
+            writeLog(prunedLog, to: files?.pruned)
         }
         transport.unqueue(result.cancelled)
         transport.queue(saves: result.saves, deletes: result.deletes)
@@ -735,12 +789,15 @@ struct CloudSyncFiles {
     var deletions: URL
     /// The server's records as last fetched (`cloudsync-records/`).
     var mirror: URL
+    /// Evictions the baseline does not hold yet (`cloudsync-pruned.json`).
+    var pruned: URL
 
     init(directory: URL) {
         baseline = directory.appendingPathComponent("cloudsync.json")
         state = directory.appendingPathComponent("cloudsync-state.json")
         deletions = directory.appendingPathComponent("cloudsync-deletions.json")
         mirror = directory.appendingPathComponent("cloudsync-records", isDirectory: true)
+        pruned = directory.appendingPathComponent("cloudsync-pruned.json")
     }
 
     init(store: PersistentStore) {

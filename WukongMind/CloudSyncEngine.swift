@@ -65,15 +65,15 @@ struct SyncBaseline: Codable, Equatable {
         return baseline
     }
 
-    func save(to url: URL?) {
-        guard let url else { return }
+    /// False when the baseline is not on disk.
+    @discardableResult
+    func save(to url: URL?) -> Bool {
+        guard let url else { return true }
         try? FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        if let data = try? SyncCoding.data(self) {
-            try? data.write(to: url, options: .atomic)
-        }
+        return (try? SyncCoding.data(self).write(to: url, options: .atomic)) != nil
     }
 }
 
@@ -104,6 +104,8 @@ struct SyncLocalState {
     /// Records deleted on this device, with the time of the delete
     /// (`CloudSyncController`'s deletion log), by record key.
     var deletions: [String: Date] = [:]
+    /// Records evicted on this device that the baseline may not mark yet.
+    var pruned: [String: Date] = [:]
 }
 
 /// One record to change locally. `expected` is the local value the merge was
@@ -210,6 +212,10 @@ actor CloudSyncEngine {
         var generation = 0
         /// Entries of `SyncLocalState.deletions` this plan used up.
         var handledDeletions: [String: Date] = [:]
+        /// The same for `SyncLocalState.pruned`.
+        var handledPruned: [String: Date] = [:]
+        /// Evicted records that stay out: commit marks them pruned.
+        var evicted: [String] = []
     }
 
     struct CommitResult {
@@ -219,6 +225,8 @@ actor CloudSyncEngine {
         var cancelled: [String] = []
         /// The engine was reset since the plan was made: nothing committed.
         var stale = false
+        /// The baseline is on disk.
+        var saved = false
     }
 
     /// A record waiting to be sent: a save (with the metadata it was merged
@@ -250,9 +258,6 @@ actor CloudSyncEngine {
     /// Names fetched during a re-listing.
     private var seenDuringRelisting: Set<String> = []
     private(set) var generation = 0
-    /// Records pruned since the last commit (a pass may have captured them
-    /// before the prune; commit keeps their pruned mark).
-    private var prunedDuringPass: Set<String> = []
 
     init(baselineURL: URL?, mirrorDirectory: URL?) {
         self.baselineURL = baselineURL
@@ -285,7 +290,6 @@ actor CloudSyncEngine {
     /// device's records as new.
     func reset(fresh: Bool = false, accountID: String? = nil) {
         generation += 1
-        prunedDuringPass = []
         outbox = [:]
         unreadable = []
         seenDuringRelisting = []
@@ -343,17 +347,6 @@ actor CloudSyncEngine {
             baseline.relisting = false
         }
         baseline.mirrorComplete = true
-        baseline.save(to: baselineURL)
-    }
-
-    func notePruned(kind: SyncKind, ids: [String]) {
-        for id in ids {
-            let key = SyncRecord.recordKey(kind: kind, id: id)
-            prunedDuringPass.insert(key)
-            guard var entry = baseline.records[key], entry.units != nil else { continue }
-            entry.prunedRemoteHash = entry.remoteHash ?? ""
-            baseline.records[key] = entry
-        }
         baseline.save(to: baselineURL)
     }
 
@@ -634,13 +627,13 @@ actor CloudSyncEngine {
         var plan = Plan(now: now, generation: remote.generation)
         var keys = Set(items.keys).union(remote.records.keys)
         for key in baseline.records.keys where !fresh { keys.insert(key) }
-        for (key, date) in local.deletions {
-            guard let (kind, id) = Self.parse(key),
-                  !remote.heldNames.contains(SyncRecord.recordName(kind: kind, id: id)),
-                  !(kind == .script && local.verifyingScriptIDs.contains(id))
-            else { continue }
-            plan.handledDeletions[key] = date
+        func isHandled(_ key: String) -> Bool {
+            guard let (kind, id) = Self.parse(key) else { return false }
+            return !remote.heldNames.contains(SyncRecord.recordName(kind: kind, id: id))
+                && !(kind == .script && local.verifyingScriptIDs.contains(id))
         }
+        plan.handledDeletions = local.deletions.filter { isHandled($0.key) }
+        plan.handledPruned = local.pruned.filter { isHandled($0.key) }
         // Tombstones are removed after `tombstoneLifetime`. A device whose
         // last pass is older than that may have missed a delete entirely; it
         // re-lists the zone before this pass (`needsRelisting`), so a record
@@ -692,15 +685,19 @@ actor CloudSyncEngine {
                     let stamp = SyncCoding.stamp(touched)
                     mine?.stamps = fields.mapValues { _ in stamp }
                 }
-            } else if let entry, let prunedHash = entry.prunedRemoteHash {
-                // Pruned here: stay out until the server's copy changes.
-                if remoteRecord == nil || remoteHash == prunedHash { continue }
             } else if let deletedAt = local.deletions[key], entry != nil || remoteRecord != nil {
                 // Deleted here, at a known time (never later than the delete
                 // itself, e.g. when the app was killed before the next pass),
                 // and after everything this device had seen of the record.
                 let floor = entry.map { $0.latestStamp.addingTimeInterval(1) } ?? .distantPast
                 mine = .tombstone(kind: kind, id: id, deletedAt: max(SyncCoding.stamp(deletedAt), floor))
+            } else if let entry, let prunedHash = entry.prunedRemoteHash
+                        ?? (local.pruned[key] != nil && entry.units != nil ? entry.remoteHash ?? "" : nil) {
+                // Pruned here: stay out until the server's copy changes.
+                if remoteRecord == nil || remoteHash == prunedHash {
+                    plan.evicted.append(key)
+                    continue
+                }
             } else if let entry, let deletedAt = entry.deletedAt {
                 mine = .tombstone(kind: kind, id: id, deletedAt: deletedAt)
             } else if let entry, entry.units != nil {
@@ -865,18 +862,19 @@ actor CloudSyncEngine {
             }
             if var entry = operation.baseline {
                 if operation.write != nil { entry.remoteHash = operation.previousRemoteHash }
-                if prunedDuringPass.contains(recordKey), entry.units != nil {
-                    entry.prunedRemoteHash = entry.remoteHash ?? ""
-                }
                 baseline.records[recordKey] = entry
             } else {
                 baseline.records.removeValue(forKey: recordKey)
             }
         }
-        prunedDuringPass = []
+        // From the entry as it is now: a save may have been confirmed meanwhile.
+        for key in plan.evicted {
+            guard let entry = baseline.records[key], entry.prunedRemoteHash == nil else { continue }
+            baseline.records[key]?.prunedRemoteHash = entry.remoteHash ?? ""
+        }
         baseline.lastPassAt = plan.now
         baseline.uploadsFresh = false
-        baseline.save(to: baselineURL)
+        result.saved = baseline.save(to: baselineURL)
         return result
     }
 }

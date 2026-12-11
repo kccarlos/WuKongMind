@@ -863,7 +863,7 @@ final class CloudSyncTests: CloudSyncTestCase {
 
         // A prunes (no tombstone): B keeps it, A does not get it back.
         a.app.deleteSession(topicKey: key)
-        a.sync.notePruned(kind: .session, ids: [key])
+        XCTAssertTrue(a.sync.notePruned(kind: .session, ids: [key]))
         XCTAssertTrue(a.sync.deletionLog.isEmpty)
         await sync(a, b, a, b, a)
         XCTAssertNil(a.app.sessions[key])
