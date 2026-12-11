@@ -220,8 +220,9 @@ final class BrowsingPerfUITests: DCUITestCase {
         let seed = ["-dc-history-file", historyFile.path]
         #else
         // The app can't read the runner's files on a device: it builds its own, once per install. One untimed
-        // opening does that, so no sample waits for it.
-        let seed = ["-dc-seed-history", "100000"]
+        // opening does that, so no sample waits for it. `-dc-seed-open-tabs`: no saved tabs are restored, so a page
+        // left on the phone by an earlier run cannot load over Home.
+        let seed = ["-dc-seed-history", "100000", "-dc-seed-open-tabs", "1"]
         let first = launch(["-dc-forums-home", "-dc-seed-forums"] + seed)
         XCTAssertTrue(waitForHittable(first.buttons["homeHistory"], timeout: 20), "Home has no History button.")
         first.buttons["homeHistory"].tap()
