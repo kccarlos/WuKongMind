@@ -801,6 +801,7 @@ final class BrowserBarScrollCoordinator: NSObject, UIScrollViewDelegate {
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        onUserScrollBegan?()
         requestExpand(deferIfTracking: false)
         return true
     }

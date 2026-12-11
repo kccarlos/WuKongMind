@@ -147,6 +147,8 @@ the settings it started with.
 - Pruning old history on one device (to stay within the app's limits) never
   writes a tombstone; that device simply doesn't re-import the pruned record
   until someone changes it.
+- A saved state that did not load, or that is only half written, never becomes
+  a delete: see [the state table](wukongmind/sync-states.md).
 - A device returning after longer than the tombstone lifetime re-lists the
   whole zone first, and treats a record it synced and didn't change that is
   gone from the server as deleted elsewhere.
