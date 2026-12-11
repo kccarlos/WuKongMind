@@ -27,10 +27,9 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        // The screens the list does not show are type-erased: their types are not built when History first draws.
         Group {
             if let run = openAnswer {
-                AnyView(SavedAnswerView(
+                SavedAnswerView(
                     run: run,
                     siteName: app.isForumRecord(run)
                         ? app.forumInfo(siteURL: run.siteURL).displayName
@@ -42,11 +41,11 @@ struct HistoryView: View {
                     },
                     onOpenLink: { url in app.openSavedLink(url) },
                     sessions: app.sessions
-                ))
+                )
             } else if let archived {
-                AnyView(archivedReader(archived.row, archived.entry))
+                archivedReader(archived.row, archived.entry)
             } else if showsFollowing {
-                AnyView(followingBody)
+                followingBody
             } else {
                 listBody
             }
