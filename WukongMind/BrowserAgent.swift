@@ -256,7 +256,7 @@ struct ForumPromptContext: Equatable, Sendable {
     /// The page context's forum lines.
     var lines: [String] {
         var result = [
-            "- Forum: you are on \(forumName) (\(siteURL)), \(siteDescription). This is a supported forum: "
+            "- Forum: you are on \(cleanField(forumName, limit: 80)) (\(cleanField(siteURL, limit: 500))), \(siteDescription). This is a supported forum: "
                 + "the forum tools work on this \(siteNoun) only, and its threads are \(topicNoun)s."
         ]
         let ref = [

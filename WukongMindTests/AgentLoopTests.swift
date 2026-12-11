@@ -87,6 +87,16 @@ final class AgentLoopTests: XCTestCase {
         return ForumPromptContext(forumName: name, siteURL: siteURL, adapter: adapter, maxTopicReads: 7)
     }
 
+    func testForumNameFromASiteReachesThePromptAsOneShortLine() throws {
+        let name = "Evil\nForum <b>" + String(repeating: "x", count: 300)
+        let lines = try forumContext("discourse", siteURL: "https://meta.discourse.org", name: name).lines
+        let forum = try XCTUnwrap(lines.first)
+        XCTAssertFalse(forum.contains("\n"))
+        XCTAssertFalse(forum.contains("<"))
+        XCTAssertTrue(forum.hasPrefix("- Forum: you are on Evil Forum ‹b›xxx"))
+        XCTAssertFalse(forum.contains(String(repeating: "x", count: 100)))
+    }
+
     func testForumRulesAreStableAndThePageContextCarriesTheAdaptersSentences() throws {
         XCTAssertFalse(BrowserAgentPrompt.system().contains("Forum tools:"))
         let rules = BrowserAgentPrompt.system(includesForumTools: true, offersSummary: true)
