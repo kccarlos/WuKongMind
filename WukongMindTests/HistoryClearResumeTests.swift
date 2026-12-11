@@ -119,6 +119,79 @@ final class HistoryClearResumeTests: XCTestCase {
         }
     }
 
+    private func session(_ id: String, at: Date, title: String? = nil) -> TopicSession {
+        var value = TopicSession(siteURL: "https://forum.example.com", topicID: id,
+                                 url: URL(string: "https://forum.example.com/t/\(id)")!, title: title ?? "Topic \(id)")
+        value.summary = "Summary \(id)"
+        value.updatedAt = at
+        return value
+    }
+
+    private func save(_ sessions: [TopicSession]) throws {
+        try PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+            .save(AppSnapshot(sessions: sessions))
+    }
+
+    private func file(_ session: TopicSession) async throws {
+        let entry = try XCTUnwrap(HistoryArchive.Entry(session))
+        XCTAssertTrue(archive.write(entry))
+        await HistoryStore(url: fileURL, archive: archive).archive([entry.item])
+    }
+
+    /// A Clear that stopped short is still on record when the same topics are summarized again.
+    func testAResumedClearSparesWhatWasMadeAfterIt() async throws {
+        await seed(visitsAt: 0..<1_000)
+        let old = Date(timeIntervalSince1970: 1)
+        let (again, evicted, unsaved, filed) = (session("again", at: old), session("evicted", at: old),
+                                                session("unsaved", at: old), session("filed", at: old))
+        try save([again, evicted, unsaved])
+        try await file(filed)
+        let to = Date()
+        try await clearAndKill(from: .distantPast, to: to)
+        XCTAssertEqual(PendingHistoryClear.all(beside: fileURL).first?.clear.plan.itemKeys.count, 4)
+
+        // As if the first pass was killed before it reached the archived one.
+        try await file(filed)
+
+        // Summarized again: one still live, one already moved to the archive. `unsaved` is as it was, as when
+        // state.json did not get the removal.
+        let later = to.addingTimeInterval(1)
+        try save([session("again", at: later), unsaved])
+        try await file(session("evicted", at: later))
+
+        let relaunched = makeApp()
+        _ = relaunched.historyStore()
+        let start = ContinuousClock.now
+        while !PendingHistoryClear.all(beside: fileURL).isEmpty, ContinuousClock.now - start < .seconds(20) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(PendingHistoryClear.all(beside: fileURL).isEmpty)
+        await relaunched.flushHistoryIndex()
+
+        XCTAssertEqual(Array(relaunched.sessions.keys), [again.topicKey])
+        let rows = await relaunched.historyStore().contents(from: .distantPast, to: .distantFuture)
+        XCTAssertEqual(rows?.itemKeys, ["s:" + again.topicKey, "s:" + evicted.topicKey].sorted())
+        XCTAssertEqual(rows?.visits, 0)
+        XCTAssertNotNil(archive.read(key: "s:" + evicted.topicKey))
+        XCTAssertNil(archive.read(key: "s:" + filed.topicKey))
+    }
+
+    /// A kill right after the record is gone must not bring back what it cleared.
+    func testTheRecordOutlivesTheSavedCopyOfWhatItCleared() async throws {
+        let old = Date(timeIntervalSince1970: 1)
+        var big = session("big", at: old)
+        big.kept = true
+        // Large enough that writing state.json takes longer than the index work.
+        big.seedSource(String(repeating: "A reply in a very long topic.\n", count: 1_000_000))
+        try save([big, session("gone", at: old, title: "Cleared topic")])
+        let app = makeApp()
+        let counted = await app.historyClearPlan(from: .distantPast, to: Date())
+        await app.clearHistory(try XCTUnwrap(counted))
+        XCTAssertTrue(PendingHistoryClear.all(beside: fileURL).isEmpty)
+        let saved = try Data(contentsOf: directory.appendingPathComponent("state.json"))
+        XCTAssertNil(saved.range(of: Data("Cleared topic".utf8)), "state.json still held the cleared topic")
+    }
+
     func testAWriteInProgressIsNotARecord() throws {
         let plan = HistoryClearPlan(from: .distantPast, to: Date(), kinds: .all, visits: 1, itemKeys: [])
         let file = try XCTUnwrap(PendingHistoryClear(plan: plan, compacting: false).write(beside: fileURL))

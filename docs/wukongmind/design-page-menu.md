@@ -2,6 +2,10 @@
 
 Status: **decided by the owner 2026-12-09** (one Home, the house in the icon row; Block Ads in the "this site" submenu on every page), details proposed here, build not started. Boards: `PhonePageMenu` and `PhonePageMenuDark` in the design canvas https://claude.ai/artifact/Daefr4AsZcSm2EWbTLU9uK (forum page, ordinary page, site submenu). Line numbers are at `9aad035f`; MN1 (Sign-in help removal) lands first and shifts them. All of `PhoneBrowserBar.swift` unless named. iPad shows the same `ForumMenuButton` in the same bar; there is no separate More menu.
 
+## 2026-12-10: forum home and sign-in rows removed
+
+**Decided by the owner**, asked whether to delete the forum home row and the Sign in / Open account row with the logic behind them: "对删掉" (yes, delete them). This overrides the **move** verdicts for those two rows below and every mention of them in the tables after it. The site row holds Block Ads, links in apps, Open in app, desktop site and text size on every page, and is not shown for a host none of them can use (an IPv6 literal). Signing in happens on the web page; the app no longer reads signed-in state or a username. Cookies, the content blocker's sign-in pages, forum reading, Home and the house are unchanged.
+
 ## What is wrong today
 
 - **Two Homes.** The root row "Home" (`:2207`, start page) and the house in the icon row (`:2224`, a forum's `/latest`), a few rows apart.

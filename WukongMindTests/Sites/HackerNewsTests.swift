@@ -79,8 +79,6 @@ final class HackerNewsTests: XCTestCase {
         XCTAssertEqual(a.siteURLCandidates(fromAddress: "news.ycombinator.com/item?id=1"), [HackerNewsFixture.site])
         XCTAssertTrue(a.siteURLCandidates(fromAddress: "example.com").isEmpty)
         XCTAssertNotNil(a.capabilities.pageBridge)
-        XCTAssertNil(a.capabilities.loginURL)
-        XCTAssertNil(a.capabilities.session)
         XCTAssertNil(a.capabilities.topicFilters)
         XCTAssertNotNil(a.capabilities.postLookup)
         XCTAssertNotNil(a.capabilities.activeTopics)
