@@ -177,7 +177,7 @@ final class AppModel: ObservableObject {
     let progress = ProgressStore()
     /// Unsent composer text. Not published here: it changes on every
     /// keystroke, so only the Ask box and the composers observe it.
-    let drafts = ComposerDrafts()
+    let drafts: ComposerDrafts
     /// Cached availability of the Apple Intelligence provider (through
     /// `aiService`, so tests can fake it). Computed once at launch and refreshed
     /// on activation, locale changes, and settings changes — never from a view body.
@@ -818,6 +818,10 @@ final class AppModel: ObservableObject {
         siteToolStateStore: SiteToolStateStore? = nil
     ) {
         self.store = store
+        drafts = ComposerDrafts(
+            file: Self.loadsOnlySamplePage && store.usesDefaultLocation ? nil : store.directoryURL.appendingPathComponent("unsent-text.txt"),
+            writeQueue: store.writeQueue
+        )
         let workspaceRoot = workspaceDirectory ?? AgentWorkspace.defaultRoot
         agentWorkspace = AgentWorkspace(root: workspaceRoot)
         let auditLog = AuditLog(directory: store.directoryURL.appendingPathComponent("AuditLog", isDirectory: true))
@@ -3196,6 +3200,7 @@ final class AppModel: ObservableObject {
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
+        if phase != .active { drafts.save() }
         switch phase {
         case .active:
             refreshAppleIntelligenceStatus()
