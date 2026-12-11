@@ -488,15 +488,18 @@ final class BrowserTabsTests: XCTestCase {
 
     private func waitUntil(
         timeout: TimeInterval = 15,
-        description: String = "condition",
+        description: @autoclosure () -> String = "condition",
         condition: () async throws -> Bool
     ) async throws {
         let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
+        while true {
+            let isLast = Date() >= deadline
+            // A starved main thread can sleep past the deadline: look once more before failing.
             if try await condition() { return }
+            if isLast { break }
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTFail("Timed out waiting for \(description)")
+        XCTFail("Timed out waiting for \(description()); \(dialogState)")
     }
 
     // MARK: - Tests
@@ -1751,7 +1754,10 @@ final class BrowserTabsTests: XCTestCase {
         }
 
         send(.changed, dx: direction * 120)
-        try await Task.sleep(for: .milliseconds(100))
+        // A slow machine draws late: wait for the moved frame, then assert.
+        try await waitUntil(timeout: 20, description: "the card to move with the finger") {
+            (redOnScreen().centerX - resting.centerX) * Double(direction) > 10
+        }
         let dragged = redOnScreen("1-dragged")
         // A card pushed past the screen edge loses red on that side, which moves the center only that way.
         XCTAssertGreaterThan(
@@ -2102,10 +2108,16 @@ final class BrowserTabsTests: XCTestCase {
     }
 
     private func waitForTall(_ n: Int, in tab: BrowserTab, scrolledTo y: Int? = nil) async throws {
-        try await waitUntil(description: "/tall/\(n) shown\(y.map { " at \($0)" } ?? "")") {
-            guard let webView = tab.browser.existingWebView, webView.url == self.server.url("/tall/\(n)"),
+        var seen = "nothing"
+        try await waitUntil(description: "/tall/\(n) shown\(y.map { " at \($0)" } ?? ""), last seen: \(seen)") {
+            let web = tab.browser.existingWebView
+            seen = "url \(web?.url?.path ?? "none"), loading \(web?.isLoading == true)/\(tab.browser.isLoading), "
+                + "progress \(web?.estimatedProgress ?? 0), saved y \(tab.browser.scrollPosition.y), "
+                + "asked \(self.server.requestedPaths.suffix(4))"
+            guard let webView = web, webView.url == self.server.url("/tall/\(n)"),
                   !webView.isLoading, !tab.browser.isLoading else { return false }
             let state = try? await webView.evaluateJavaScript("document.title + '|' + Math.round(window.scrollY)")
+            seen += ", page \(state ?? "no answer")"
             guard let parts = (state as? String)?.split(separator: "|"), parts.first == "Tall Tab \(n)" else { return false }
             return y.map { abs((Int(parts[1]) ?? -100) - $0) < 5 } ?? true
         }
@@ -2200,20 +2212,47 @@ final class BrowserTabsTests: XCTestCase {
         try await waitForTall(1, in: front, scrolledTo: 2000)
     }
 
-    /// Kills the real web content process (test-only SPI): the dead page's url,
-    /// offset and in-flight scripts behave as they do after jetsam. Skips when
-    /// the simulator never tells the delegate.
+    /// A dead page's scroll view can fall back to the top: that is not the person's place, and Reload goes back to it.
+    func testCrashBannerReloadKeepsThePlaceWhenTheDeadPageScrollsToTheTop() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front, scrolledTo: 2000)
+        let webView = try XCTUnwrap(front.browser.existingWebView)
+
+        // The first reload finishes, restore and all; a second death right after shows the banner.
+        var reloaded = false
+        let finished = front.browser.onDidFinishPageLoad
+        front.browser.onDidFinishPageLoad = { finished?(); reloaded = true }
+        front.browser.handleWebContentTermination()
+        try await waitUntil(description: "the reload") { reloaded }
+        front.browser.handleWebContentTermination()
+        XCTAssertTrue(front.browser.showsCrashNotice)
+        var moved = false
+        let observation = webView.scrollView.observe(\.contentOffset) { _, _ in moved = true }
+        webView.scrollView.contentOffset = CGPoint(x: 0, y: -webView.scrollView.adjustedContentInset.top)
+        try await waitUntil(description: "the dead page at the top") { moved }
+        observation.invalidate()
+        await Task.yield() // the model records on a task of its own
+        front.browser.refreshScrollPositionFromWebView() // as a tab switch does
+
+        XCTAssertEqual(front.browser.scrollPosition.y, 2000, accuracy: 3)
+        // Closing the banner leaves the page just as dead.
+        front.browser.dismissCrashNotice()
+        front.browser.refreshScrollPositionFromWebView()
+        XCTAssertEqual(front.browser.scrollPosition.y, 2000, accuracy: 3)
+        front.browser.retryAfterCrash()
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+    }
+
+    /// Kills the real web content process: the dead page's url, offset and
+    /// in-flight scripts behave as they do after jetsam.
     private func killWebProcess(of tab: BrowserTab) async throws {
         let heard = tab.browser.contentTerminations.count
         let webView = try XCTUnwrap(tab.browser.existingWebView)
-        let kill = NSSelectorFromString("_killWebContentProcess")
-        XCTAssertTrue(webView.responds(to: kill))
-        webView.perform(kill)
-        let deadline = Date().addingTimeInterval(5)
-        while tab.browser.contentTerminations.count == heard {
-            try XCTSkipIf(Date() > deadline, "The simulator did not report the killed process")
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        // The signal itself, not `_killWebContentProcess`: that only asks, and a simulator may refuse and report nothing.
+        let pid = try XCTUnwrap(webView.value(forKey: "_webProcessIdentifier") as? Int32)
+        XCTAssertGreaterThan(pid, 0)
+        XCTAssertEqual(kill(pid, SIGKILL), 0)
+        try await waitUntil(description: "the killed process reported") { tab.browser.contentTerminations.count != heard }
     }
 
     func testReallyKilledFrontPageKeepsItsAddressAndPlace() async throws {
@@ -2305,6 +2344,13 @@ final class BrowserTabsTests: XCTestCase {
 /// while a dialog is open; the alert goes away without a tap; a page that keeps asking; a tab an Agent run drives
 /// (also one it only opened); a very long message.
 extension BrowserTabsTests {
+    /// Which layer a stuck dialog test stopped in: the page never asked, the app did not present, or UIKit is slow.
+    private var dialogState: String {
+        guard let dialogs = app?.tabs.currentTab.browser.pageDialogs else { return "" }
+        return "dialogs asked: \(dialogs.count), unanswered: \(dialogs.reply?.isWaiting == true), "
+            + "alert: \(dialogs.alert.map { $0.presentingViewController == nil ? "not presented" : "presented" } ?? "none")"
+    }
+
     private var shownDialog: UIAlertController? {
         var top = hostWindow.rootViewController
         while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
@@ -2332,7 +2378,7 @@ extension BrowserTabsTests {
             reply.text = value as? String
             reply.arrived = true
         }
-        try await waitUntil(timeout: 5, description: "the page to run \(script)") { reply.arrived }
+        try await waitUntil(description: "the page to run \(script)") { reply.arrived }
         return try XCTUnwrap(reply.arrived ? reply : nil, "the page is stuck on a dialog").text
     }
 
@@ -2344,14 +2390,15 @@ extension BrowserTabsTests {
     }
 
     private func answer(_ webView: WKWebView) async throws -> String {
-        try await waitUntil(timeout: 5, description: "the page got its answer") {
+        try await waitUntil(description: "the page got its answer") {
             try await js(webView, "window.answer") != "waiting"
         }
         return try await js(webView, "window.answer") ?? ""
     }
 
     private func waitForDialog() async throws -> UIAlertController {
-        try await waitUntil(timeout: 5, description: "a dialog is shown") { shownDialog != nil }
+        // Not before it is up: UIKit holds a dismissal until then, and nobody can tap it sooner.
+        try await waitUntil(description: "a dialog is shown") { shownDialog.map { !$0.isBeingPresented } == true }
         return try XCTUnwrap(shownDialog)
     }
 
@@ -2359,7 +2406,7 @@ extension BrowserTabsTests {
     private func tap(_ title: String, in alert: UIAlertController) async throws {
         let action = try XCTUnwrap(alert.actions.first { $0.title == title }, "no \(title) button")
         alert.dismiss(animated: false)
-        try await waitUntil(timeout: 5, description: "the alert is down") { alert.presentingViewController == nil }
+        try await waitUntil(description: "the alert is down") { alert.presentingViewController == nil }
         typealias Handler = @convention(block) (UIAlertAction) -> Void
         let block = try XCTUnwrap(action.value(forKey: "handler"))
         unsafeBitCast(block as AnyObject, to: Handler.self)(action)
@@ -2403,7 +2450,7 @@ extension BrowserTabsTests {
 
         // Another presentation takes the alert down.
         try await ask(webView, "confirm('one')")
-        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        _ = try await waitForDialog()
         shownDialog?.dismiss(animated: false)
         var result = try await answer(webView)
         XCTAssertEqual(result, "false")
@@ -2424,12 +2471,12 @@ extension BrowserTabsTests {
 
         // The tab goes to the background, which then asks again.
         try await ask(webView, "confirm('two')")
-        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        _ = try await waitForDialog()
         let other = try XCTUnwrap(app.tabs.openTab(url: server.url("/tab-b"), inFront: false))
         XCTAssertTrue(app.tabs.switchToTab(id: other.id))
         result = try await answer(webView)
         XCTAssertEqual(result, "false")
-        try await waitUntil(timeout: 5, description: "dialog gone") { shownDialog == nil }
+        try await waitUntil(description: "dialog gone") { shownDialog == nil }
         try await ask(webView, "confirm('from the background')")
         result = try await answer(webView)
         XCTAssertEqual(result, "false")
@@ -2438,34 +2485,47 @@ extension BrowserTabsTests {
         // Closing the tab mid-dialog.
         XCTAssertTrue(app.tabs.switchToTab(id: tab.id))
         try await ask(webView, "confirm('three')")
-        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        _ = try await waitForDialog()
         XCTAssertTrue(app.tabs.closeTab(id: tab.id))
         result = try await answer(webView)
         XCTAssertEqual(result, "false")
-        try await waitUntil(timeout: 5, description: "dialog gone") { shownDialog == nil }
+        try await waitUntil(description: "dialog gone") { shownDialog == nil }
+    }
+
+    /// A tab can be left while its alert is still on the way up: the page is answered and the alert still goes.
+    func testCancellingADialogStillBeingPresentedTakesItDown() async throws {
+        let tab = try await loadForDialogs()
+        hostWindow.layer.speed = 0.1 // a long presentation, to cancel in the middle of it
+        try await ask(tab.browser.webView, "confirm('early')")
+        try await waitUntil(description: "dialog") { shownDialog != nil }
+        XCTAssertEqual(shownDialog?.isBeingPresented, true, "this test needs the alert still on its way up")
+        tab.browser.cancelPageDialog()
+        let result = try await answer(tab.browser.webView)
+        XCTAssertEqual(result, "false")
+        try await waitUntil(description: "dialog gone") { shownDialog == nil }
     }
 
     func testUnloadingOrLeavingThePageMidDialogDoesNotCrash() async throws {
         let tab = try await loadForDialogs()
 
         try await ask(tab.browser.webView, "confirm('navigating')")
-        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        _ = try await waitForDialog()
         tab.browser.load(server.url("/tab-b"))
-        try await waitUntil(timeout: 10, description: "left the page") {
+        try await waitUntil(description: "left the page") {
             tab.browser.pageTitle == "Beta Page" && shownDialog == nil
         }
 
         try await ask(tab.browser.webView, "confirm('process died')")
-        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        _ = try await waitForDialog()
         tab.browser.webViewWebContentProcessDidTerminate(tab.browser.webView)
-        try await waitUntil(timeout: 10, description: "dialog gone and the page reloaded") {
+        try await waitUntil(description: "dialog gone and the page reloaded") {
             shownDialog == nil && !tab.browser.isLoading && tab.browser.pageTitle == "Beta Page"
         }
 
         try await ask(tab.browser.webView, "confirm('unloading')")
-        try await waitUntil(timeout: 5, description: "dialog") { shownDialog != nil }
+        _ = try await waitForDialog()
         tab.browser.unloadWebView()
-        try await waitUntil(timeout: 5, description: "dialog gone") { shownDialog == nil }
+        try await waitUntil(description: "dialog gone") { shownDialog == nil }
     }
 
     func testAPageThatKeepsAskingCanBeBlockedUntilItIsLeft() async throws {
