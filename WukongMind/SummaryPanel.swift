@@ -144,6 +144,7 @@ private struct FooterAppSlice: Equatable {
     var isFirstRunPrompts = false; var pageURL: URL?
     var pageState: PageContext.State = .loading; var hasCurrentTopic = false
     var isFollowing = false; var isSummarizing = false; var canTalk = false; var developerMode = false
+    var suggestions: [SuggestionEntry]?
 }
 
 /// Evaluates `AppModel` and active-tab `DrawerPageFacts` into Equatable per-section
@@ -305,7 +306,8 @@ private final class DrawerAppRelay {
             pageState: pageState, hasCurrentTopic: topic != nil,
             isFollowing: topic.map { app.isWatched(topicKey: $0.topicKey) } ?? false,
             isSummarizing: active.summary != nil || active.pull != nil,
-            canTalk: sd.canTalk, developerMode: app.settings.agentDeveloperMode
+            canTalk: sd.canTalk, developerMode: app.settings.agentDeveloperMode,
+            suggestions: app.settings.suggestions
         ))
     }
 }
@@ -1123,10 +1125,10 @@ private struct TopicPanelBody: View, Equatable {
         .accessibilityIdentifier("agentPanel")
     }
 
-    private func runSuggestion(_ suggestion: PageSuggestion) {
-        switch PageSuggestions.route(for: suggestion) {
+    private func runSuggestion(_ suggestion: RowSuggestion) {
+        switch PageSuggestions.route(forText: suggestion.text) {
         case .fill:
-            app.drafts.perform(.fill(suggestion.composerText))
+            app.drafts.perform(.fill(SuggestionList.composerText(suggestion.text)))
         case .agent where app.firstRun != nil:
             // Step 3 sends once the page has loaded.
             Task { @MainActor in
@@ -1137,7 +1139,7 @@ private struct TopicPanelBody: View, Equatable {
                 }
                 app.drafts.perform(.send(suggestion.text, attachedBlock: nil))
             }
-        case .agent where suggestion == .pageBroken:
+        case .agent where suggestion == .page(.pageBroken):
             Task { @MainActor in
                 let snapshot = await app.browser.agentBridge.pageSnapshot()
                 let url = DrawerInputs.scriptPageURL(facts: app.browser.drawerPageFacts, app: app)
@@ -1209,15 +1211,15 @@ private struct FooterSectionObserver: View {
     let app: AppModel
     let scriptMatchesCache: PageScriptMatchesCache
     let onFocusChange: (Bool) -> Void
-    let onSuggestion: (PageSuggestion) -> Void
+    let onSuggestion: (RowSuggestion) -> Void
     let onSend: (String, String?) -> ComposerSendOutcome
 
     var body: some View {
         let s = slice.value
-        let suggestions: [PageSuggestion] = {
-            if s.isFirstRunPrompts { return [.tryReadable, .tryHideClutter] }
+        let suggestions: [RowSuggestion] = {
+            if s.isFirstRunPrompts { return [.page(.tryReadable), .page(.tryHideClutter)] }
             let m = scriptMatchesCache.summary(for: s.pageURL, in: app.scriptStore)
-            return PageSuggestions.suggestions(state: s.pageState, pageURL: s.pageURL, hasCurrentTopic: s.hasCurrentTopic, isFollowing: s.isFollowing, isSummarizing: s.isSummarizing, hasActiveScripts: m.isGlobalEnabled && m.activeCount > 0, hasScriptErrors: m.errorCount > 0)
+            return PageSuggestions.chips(list: s.suggestions, available: PageSuggestions.suggestions(state: s.pageState, pageURL: s.pageURL, hasCurrentTopic: s.hasCurrentTopic, isFollowing: s.isFollowing, isSummarizing: s.isSummarizing, hasActiveScripts: m.isGlobalEnabled && m.activeCount > 0, hasScriptErrors: m.errorCount > 0))
         }()
         EquatableFooter(
             app: app, sessionID: ObjectIdentifier(app.browserAgent), suggestions: suggestions,
@@ -1230,9 +1232,9 @@ private struct FooterSectionObserver: View {
 }
 
 private struct EquatableFooter: View, Equatable {
-    let app: AppModel; let sessionID: ObjectIdentifier; let suggestions: [PageSuggestion]
+    let app: AppModel; let sessionID: ObjectIdentifier; let suggestions: [RowSuggestion]
     let isKeyboardVisible: Bool; let canTalk: Bool; let developerMode: Bool
-    let onFocusChange: (Bool) -> Void; let onSuggestion: (PageSuggestion) -> Void
+    let onFocusChange: (Bool) -> Void; let onSuggestion: (RowSuggestion) -> Void
     let onSend: (String, String?) -> ComposerSendOutcome
 
     static func == (lhs: Self, rhs: Self) -> Bool {

@@ -175,6 +175,9 @@ struct AppSettings: Codable, Equatable {
     /// The language summaries and posts are translated into
     /// (Translation/ReadingLanguage.swift). Empty: the app's language.
     var readingLanguage = ""
+    /// The person's suggestion list (SuggestionList.swift). `nil`: the built-ins,
+    /// never uploaded. Synced as one unit.
+    var suggestions: [SuggestionEntry]?
     /// Read topics and saved summaries in Spotlight (System/Spotlight.swift).
     /// On by default; each device keeps its own index.
     var spotlightEnabled = true
@@ -229,6 +232,7 @@ struct AppSettings: Codable, Equatable {
         case voiceConsent
         case podcast
         case readingLanguage
+        case suggestions
         case spotlightEnabled
         case donatesTopicActivity
     }
@@ -336,6 +340,8 @@ struct AppSettings: Codable, Equatable {
         voiceConsent = try container.decodeIfPresent([String: Date].self, forKey: .voiceConsent) ?? [:]
         podcast = try container.decodeIfPresent(PodcastSettings.self, forKey: .podcast) ?? PodcastSettings()
         readingLanguage = try container.decodeIfPresent(String.self, forKey: .readingLanguage) ?? ""
+        // An unreadable list loses only the list, not every setting.
+        suggestions = try? container.decodeIfPresent([SuggestionEntry].self, forKey: .suggestions)
         spotlightEnabled = try container.decodeIfPresent(Bool.self, forKey: .spotlightEnabled) ?? true
         donatesTopicActivity = try container.decodeIfPresent(Bool.self, forKey: .donatesTopicActivity) ?? true
         if try decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Bool.self, forKey: .developerMode) == true {

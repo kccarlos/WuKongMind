@@ -44,7 +44,7 @@ final class NextStepsFilterTests: XCTestCase {
 
     func testTheRowPutsNextStepsFirstAndLeavesOutARepeat() {
         XCTAssertEqual(
-            RowSuggestion.row(nextSteps: ["Open the thread", PageSuggestion.makeDark.text], page: [.summarize, .makeDark]),
+            RowSuggestion.row(nextSteps: ["Open the thread", PageSuggestion.makeDark.text], page: [.page(.summarize), .page(.makeDark), .custom(id: "u1", text: "Open the thread")]),
             [.next("Open the thread"), .next(PageSuggestion.makeDark.text), .page(.summarize)]
         )
         XCTAssertEqual(RowSuggestion.row(nextSteps: ["One"], page: []), [.next("One")])

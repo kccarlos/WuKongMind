@@ -10,11 +10,11 @@ struct AssistantFooter: View {
     @ObservedObject var drafts: ComposerDrafts
     @ObservedObject var voice: VoiceController
     private var session: BrowserAgentSession { app.browserAgent }
-    let suggestions: [PageSuggestion]
+    let suggestions: [RowSuggestion]
     let isKeyboardVisible: Bool
     /// The panel's header folds the status line away while the box is focused.
     let onFocusChange: (Bool) -> Void
-    let onSuggestion: (PageSuggestion) -> Void
+    let onSuggestion: (RowSuggestion) -> Void
     /// Provider and run-limit checks, then the send.
     let onSend: (_ prompt: String, _ attachedBlock: String?) -> ComposerSendOutcome
 
@@ -65,7 +65,7 @@ struct AssistantFooter: View {
             if showsSuggestionRow {
                 SuggestionRowView(suggestions: rowSuggestions) { suggestion in
                     switch suggestion {
-                    case .page(let page): onSuggestion(page)
+                    case .page, .custom: onSuggestion(suggestion)
                     // A next step is sent as typing it would be.
                     case .next(let text): app.drafts.perform(.send(text, attachedBlock: nil))
                     }

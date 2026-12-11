@@ -40,6 +40,87 @@ final class SuggestionRoutingTests: XCTestCase {
         XCTAssertEqual(PageSuggestion.allCases.filter(\.fillsComposer), [.searchForum])
         XCTAssertEqual(PageSuggestion.searchForum.composerText, "Search this site ")
         XCTAssertEqual(PageSuggestion.summarize.text, "Summarize this page")
+        // The person's own text: "..." or a run of "…" is one "…", stripped whole.
+        for text in ["Translate to…", "Translate to...", "Translate to ……", "Translate to...…", "Translate to....."] {
+            XCTAssertTrue(SuggestionList.fills(text), text)
+            XCTAssertEqual(SuggestionList.composerText(text), "Translate to ", text)
+        }
+        for text in ["Translate to Chinese", "Translate it.", "Wait.. then go", "… and more"] {
+            XCTAssertFalse(SuggestionList.fills(text), text)
+        }
+    }
+
+    // MARK: The person's list
+
+    func testTheRowIsThePersonsList() {
+        func row(_ list: [SuggestionEntry]?, following: Bool = false, summarizing: Bool = false, scripts: Bool = false, errors: Bool = false, state: PageContext.State = .notForum) -> [RowSuggestion] {
+            PageSuggestions.chips(list: list, available: PageSuggestions.suggestions(
+                state: state, pageURL: web, isFollowing: following, isSummarizing: summarizing,
+                hasActiveScripts: scripts, hasScriptErrors: errors
+            ))
+        }
+        XCTAssertEqual(row(nil), all.map(RowSuggestion.page), "never customized: the built-ins")
+        XCTAssertEqual(row(SuggestionList.defaults), all.map(RowSuggestion.page), "restored: the same row")
+
+        let mine = RowSuggestion.custom(id: "u1", text: "Translate to Chinese")
+        let edited = RowSuggestion.custom(id: "summarize", text: "Summarize in French")
+        let list = [
+            SuggestionEntry(id: "u1", text: "Translate to Chinese"), SuggestionEntry(id: "makeDark"),
+            SuggestionEntry(id: "fromANewerVersion"), SuggestionEntry(id: "pageBroken"),
+            SuggestionEntry(id: "summarize", text: "Summarize in French"), SuggestionEntry(id: "followReplies"),
+            SuggestionEntry(id: "u1", text: "a repeated id"),
+        ]
+        XCTAssertEqual(row(list), [mine, .page(.makeDark), edited, .page(.followReplies)], "the person's order; unknown ids are not shown")
+        XCTAssertEqual(row(list, following: true, summarizing: true), [mine, .page(.makeDark)], "an edited built-in hides in its state, their own never")
+        XCTAssertEqual(row([SuggestionEntry(id: "summarize")], summarizing: true), [])
+        XCTAssertEqual(row(list, state: .loading), [], "none while the page loads")
+        XCTAssertEqual(row([mine].map { SuggestionEntry(id: $0.id, text: $0.text) }, scripts: true).last, .page(.pageBroken))
+        XCTAssertEqual(row(nil, scripts: true, errors: true).first, .page(.pageBroken))
+        XCTAssertEqual(row([]), [], "an empty list shows none of its own")
+        XCTAssertEqual(row([], scripts: true, errors: true), [.page(.pageBroken)], "the broken-page offer is not in the list")
+        // Next steps still show over an empty list.
+        XCTAssertEqual(RowSuggestion.row(nextSteps: ["Go on"], page: row([])), [.next("Go on")])
+    }
+
+    func testListEdits() throws {
+        let defaults = SuggestionList.defaults
+        XCTAssertEqual(defaults.map(\.id), all.map(\.rawValue))
+        XCTAssertTrue(defaults.allSatisfy { $0.text == nil }, "built-ins follow the app's language")
+
+        // Add: trimmed, one line, 200 characters, no exact duplicate, 20 entries.
+        let added = try SuggestionList.adding("  Translate\nto Chinese \r\n", to: nil).get()
+        XCTAssertEqual(added.dropLast(), defaults[...])
+        XCTAssertEqual(added.last?.text, "Translate to Chinese")
+        XCTAssertEqual(try SuggestionList.adding(String(repeating: "a", count: 300), to: []).get().first?.text?.count, 200)
+        for (text, list, refusal) in [
+            ("  ", nil, SuggestionList.Refusal.empty), ("…", nil, .empty),
+            ("Make it dark", nil, .duplicate), (" Translate to Chinese", added, .duplicate),
+        ] as [(String, [SuggestionEntry]?, SuggestionList.Refusal)] {
+            XCTAssertEqual(SuggestionList.adding(text, to: list), .failure(refusal), text)
+        }
+        XCTAssertNoThrow(try SuggestionList.adding("make it dark", to: nil).get(), "only an exact duplicate is refused")
+        let full = (0..<20).map { SuggestionEntry(id: "u\($0)", text: "Mine \($0)") }
+        XCTAssertEqual(SuggestionList.adding("One more", to: full), .failure(.full))
+
+        // Edit: a built-in gets a text; no change writes nothing.
+        XCTAssertNil(try SuggestionList.editing("makeDark", to: "Make it dark ", in: nil).get())
+        let edited = try XCTUnwrap(SuggestionList.editing("makeDark", to: "Use a dark theme", in: nil).get())
+        XCTAssertEqual(edited[4], SuggestionEntry(id: "makeDark", text: "Use a dark theme"))
+        XCTAssertEqual(SuggestionList.editing("makeDark", to: "Read it to me", in: nil), .failure(.duplicate))
+        XCTAssertEqual(SuggestionList.editing("makeDark", to: " ", in: nil), .failure(.empty))
+
+        // Delete and move count the shown rows and keep a newer version's entry where it is.
+        let newer = SuggestionEntry(id: "fromANewerVersion")
+        let list = [SuggestionEntry(id: "summarize"), newer, SuggestionEntry(id: "makeDark"), SuggestionEntry(id: "u1", text: "Mine")]
+        XCTAssertEqual(SuggestionList.shown(list).map(\.id), ["summarize", "makeDark", "u1"])
+        XCTAssertEqual(SuggestionList.deleting([1], from: list).map(\.id), ["summarize", "fromANewerVersion", "u1"])
+        XCTAssertEqual(SuggestionList.moving([2], to: 0, in: list)?.map(\.id), ["u1", "fromANewerVersion", "summarize", "makeDark"])
+        XCTAssertNil(SuggestionList.moving([0], to: 1, in: nil), "a move that changes nothing writes nothing")
+
+        // Restore Defaults asks only when there is text of the person's own.
+        XCTAssertFalse(SuggestionList.hasOwnText(nil))
+        XCTAssertFalse(SuggestionList.hasOwnText([newer, SuggestionEntry(id: "makeDark")]))
+        XCTAssertTrue(SuggestionList.hasOwnText(edited))
     }
 
     // MARK: Learned readers
@@ -63,7 +144,7 @@ final class SuggestionRoutingTests: XCTestCase {
     func testOnlySearchFillsTheBoxAndEveryOtherSuggestionSends() {
         for suggestion in PageSuggestion.allCases {
             XCTAssertEqual(
-                PageSuggestions.route(for: suggestion),
+                PageSuggestions.route(forText: suggestion.text),
                 suggestion == .searchForum ? .fill : .agent,
                 "\(suggestion)"
             )
@@ -75,7 +156,7 @@ final class SuggestionRoutingTests: XCTestCase {
     /// Tapping a suggestion sends its text; the Agent's request is the same as
     /// typing that text, with no hand-off context.
     func testTappedAndTypedSuggestionsMakeTheSameAgentRequest() async throws {
-        let sent = PageSuggestion.allCases.filter { PageSuggestions.route(for: $0) == .agent && $0 != .pageBroken }
+        let sent = PageSuggestion.allCases.filter { PageSuggestions.route(forText: $0.text) == .agent && $0 != .pageBroken }
         XCTAssertTrue(sent.contains(.summarize) && sent.contains(.readAloud) && sent.contains(.followReplies))
         for suggestion in sent {
             let tapped = try await firstRequest(sending: suggestion.text)
@@ -86,7 +167,7 @@ final class SuggestionRoutingTests: XCTestCase {
     }
 
     func testSearchThisForumSendsTheCompletedTextAsTyped() async throws {
-        XCTAssertEqual(PageSuggestions.route(for: .searchForum), .fill)
+        XCTAssertEqual(PageSuggestions.route(forText: PageSuggestion.searchForum.text), .fill)
         let completed = PageSuggestion.searchForum.composerText + "dark mode bugs"
         let request = try await firstRequest(sending: completed)
         XCTAssertTrue(Self.userText(request.messages.last).hasSuffix("\n\nThe user's message:\nSearch this site dark mode bugs"))
@@ -157,7 +238,7 @@ final class SuggestionRoutingTests: XCTestCase {
         XCTAssertEqual(PageSuggestion.pageBroken.text, "This page looks broken")
         XCTAssertEqual(PageSuggestion.pageBroken.accessibilityIdentifier, "suggestionPageBroken")
         XCTAssertFalse(PageSuggestion.pageBroken.fillsComposer)
-        XCTAssertEqual(PageSuggestions.route(for: .pageBroken), .agent)
+        XCTAssertEqual(PageSuggestions.route(forText: PageSuggestion.pageBroken.text), .agent)
 
         func broken(_ state: PageContext.State, _ url: URL?, active: Bool, errors: Bool) -> [PageSuggestion] {
             PageSuggestions.suggestions(state: state, pageURL: url, hasActiveScripts: active, hasScriptErrors: errors)

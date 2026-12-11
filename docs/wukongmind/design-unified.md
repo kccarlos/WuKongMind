@@ -247,7 +247,7 @@ AssistantPanel                         // replaces the four modes and their view
   - `loading` (`AssistantLoadingState`) stays as the transcript's loading row.
 - **Suggestions per page** (drawn on the panel boards and the SuggestionRow board):
 
-  One row for every http(s) page (2026-12-10, replacing the per-kind rows): Summarize this page · Read it to me · Follow this discussion · Search this site… · Make it dark · Remove distractions.
+  One row for every http(s) page (2026-12-10, replacing the per-kind rows): Summarize this page · Read it to me · Follow this discussion · Search this site… · Make it dark · Remove distractions. These six are the defaults: in Settings › Agent › Suggestions the person adds, edits, reorders and deletes them (one list, synced through iCloud; 2026-12-11).
 
   - **Sources.** Four sources feed the row: built-in ones per page kind, ones for tools saved for this site, questions you asked on this site, and ones for the site's own WebMCP tools (Learn on ask).
   - **Order.** Built-in suggestions come first, then saved-tool ones, then your past questions, newest first.
