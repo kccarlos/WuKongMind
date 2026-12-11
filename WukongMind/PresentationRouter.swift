@@ -556,8 +556,16 @@ struct RouterHost: ViewModifier {
         )
     }
 
+    /// The first-run cover appears without sliding up (nothing is under it to slide over).
+    @State private var firstCoverShown = false
+
     func body(content: Content) -> some View {
         content
+            .transaction { transaction in
+                if !firstCoverShown, app.rootPresentation?.id == RootPresentation.firstRunCoverID {
+                    transaction.disablesAnimations = true
+                }
+            }
             .sheet(item: binding(fullScreen: false), onDismiss: { app.rootSheetDismissed() }) { presentation in
                 view(for: presentation)
                     .tint(DCTheme.goldInk)
@@ -565,6 +573,7 @@ struct RouterHost: ViewModifier {
             }
             .fullScreenCover(item: binding(fullScreen: true)) { presentation in
                 RootCoverContent(app: app, shown: presentation) { view(for: $0) }
+                    .onAppear { firstCoverShown = true }
                     .tint(DCTheme.goldInk)
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
             }

@@ -215,7 +215,7 @@ final class TermsAndReportUITests: DCUITestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 15), "Browser bar title missing.")
         title.tap()
         XCTAssertTrue(logoApp.textFields["addressField"].waitForExistence(timeout: 10), "The first tap during the logo did not reach the bar under it.")
-        XCTAssertTrue(logo.exists, "The tap skipped the logo instead of passing through it.")
+        XCTAssertTrue(waitForGone(logo, timeout: 5), "The tap did not end the logo.")
         logoApp.terminate()
 
         let settingsApp = launch(["-dc-show-settings", "browser"])

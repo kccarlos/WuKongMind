@@ -1219,12 +1219,14 @@ struct LaunchLogoOverlay: View {
             _ = latch.claim()
             phase = show ? .playing : .dismissed
         }
+        // A tap ends the logo, and goes on to what is under it.
+        .background(WindowTapListener(isActive: phase == .playing || phase == .fading) { phase = .dismissed })
     }
 
     private func beginFadeOut() {
         guard phase == .playing else { return }
         #if DEBUG
-        // `-dc-hold-launch-logo`: the logo stays up, so a UI test can tap through it.
+        // `-dc-hold-launch-logo`: the logo stays up until tapped, so a UI test can tap through it.
         if AssistantDebug.has("-dc-hold-launch-logo") { return }
         #endif
         phase = .fading
@@ -1236,6 +1238,49 @@ struct LaunchLogoOverlay: View {
         } completion: {
             phase = .dismissed
         }
+    }
+}
+
+/// Calls `onTap` for a tap anywhere in the window without taking the touch:
+/// it does not cancel it and recognizes beside every other gesture.
+private struct WindowTapListener: UIViewRepresentable {
+    let isActive: Bool
+    let onTap: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.onTap = onTap
+        DispatchQueue.main.async { context.coordinator.attach(to: isActive ? view.window : nil) }
+    }
+
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) { coordinator.attach(to: nil) }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onTap: () -> Void = {}
+        private weak var window: UIWindow?
+        private lazy var recognizer: UITapGestureRecognizer = {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            return tap
+        }()
+
+        func attach(to newWindow: UIWindow?) {
+            guard newWindow !== window else { return }
+            window?.removeGestureRecognizer(recognizer)
+            window = newWindow
+            newWindow?.addGestureRecognizer(recognizer)
+        }
+
+        @objc private func tapped() { onTap() }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 }
 
