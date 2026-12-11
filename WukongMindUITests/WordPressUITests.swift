@@ -162,9 +162,9 @@ final class WordPressUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app))
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()
-        // The conversation rests at its end once the run finishes (WUKO-134), which can leave
-        // the summary's text above the view, where a finished card (lazy) has no chips. At
-        // large the whole conversation fits.
+        // Since WUKO-134 (#137) the conversation rests at its end after a run, which puts this
+        // summary above the view at medium. A finished card is lazy, so chips there may not
+        // exist. At large the whole conversation fits.
         XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 60, in: app), "The summary run did not finish.")
         if usesDrawerLayout(app) {
             dragDrawer(in: app, to: 0.08)
