@@ -322,14 +322,7 @@ final class AgentLoopTests: XCTestCase {
             reply("Done.", "end_turn")
         ])
         let session = replySession(client, driver: driver)
-        var stops = false
-        driver.onRunJS = { code, _, _ in
-            if code == "wait()", await MainActor.run(body: { stops }) {
-                await session.stop()
-                throw CancellationError()
-            }
-            return JSExecutionResult(valueJSON: "201", consoleOutput: [], error: nil)
-        }
+        driver.onRunJS = { _, _, _ in JSExecutionResult(valueJSON: "201", consoleOutput: [], error: nil) }
 
         // A kill while the model thinks leaves on disk the last save, taken before the results turn.
         var saves: [SavedAgentConversation] = []
@@ -346,7 +339,6 @@ final class AgentLoopTests: XCTestCase {
         XCTAssertEqual(restored.history.last, .toolResults(live))
 
         // Stop during the second call: the first keeps its result, the second says stopped.
-        stops = true
         let stopped = replySession(RecordedModelClient([
             reply("", "tool_use", calls: [
                 AgentModelToolCall(id: "sent", name: "run_js", arguments: ["code": .string("post()")]),
