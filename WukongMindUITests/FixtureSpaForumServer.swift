@@ -681,8 +681,8 @@ extension DCUITestCase {
                 return true
             }
             // Wait for the run to settle on its persistent conversation UI (stop button gone
-            // and reply or saved script card present), never on the ephemeral `agentStatusLine`
-            // which auto-dismisses after a few seconds and does not exist for error/stop states.
+            // and reply or saved script card present), never on `agentStatusLine`,
+            // which does not exist for error/stop states.
             return !stopButton.exists && (assistantReply.exists || scriptCard.exists)
         }
         if !finished || failureReason != nil {

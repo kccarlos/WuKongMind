@@ -266,11 +266,11 @@ final class AgentRingStateTests: XCTestCase {
         await session.sendAndWait("Check this page")
         XCTAssertTrue(session.showsDoneLine, "a run finished here")
         let live = session.runs
+        session.configureDebugModelClient(RecordedModelClient([.failure(Refused())]))
+        await session.sendAndWait("Check again")
+        XCTAssertFalse(session.showsDoneLine, "the next send replaces it, and a failed run is not done")
         session.restoreConversation(SavedAgentConversation(messages: [], runs: live, tokenUsage: .zero, history: []))
-        XCTAssertFalse(session.showsDoneLine, "a restored chat shows none")
-        let (failing, _) = makeSignallingApp(reply: .failure(Refused()))
-        await failing.browserAgent.sendAndWait("Check this page")
-        XCTAssertFalse(failing.browserAgent.showsDoneLine, "a failed run is not done")
+        XCTAssertFalse(session.showsDoneLine, "a restored chat shows none, even for the run that finished here")
         session.resetConversation()
         XCTAssertFalse(session.showsDoneLine, "a reset clears it")
     }

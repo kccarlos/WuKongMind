@@ -818,7 +818,7 @@ final class DrawerUITests: DCUITestCase {
         let statusLine = any(app, "agentStatusLine")
         XCTAssertTrue(wait(timeout: 20) {
             statusLine.exists && statusLine.label.contains("Done ·")
-        }, "Agent status line did not show transient completion.")
+        }, "Agent status line did not show completion.")
         XCTAssertFalse(statusLine.label.contains("tokens"), "Token count must be hidden when developerMode is off.")
         XCTAssertTrue(any(app, "agentAssistantReply").exists)
     }

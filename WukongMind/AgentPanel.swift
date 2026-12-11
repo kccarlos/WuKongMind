@@ -646,7 +646,7 @@ private struct AgentRunSectionView: View, Equatable {
                     .accessibilityIdentifier("agentAssistantReply")
                     .id(TranscriptFollow.Anchor.answerScrollID(for: run.id))
                     .onGeometryChange(for: Int.self) { Int($0.size.height.rounded()) } action: { [runID = run.id] height in
-                        answerExtents?.heights = [runID: height]
+                        if model.isLatest { answerExtents?.latest = (runID, height) }
                     }
                 if let forum, !forum.sources.isEmpty {
                     DCSourcesList(sources: forum.sources) { source in

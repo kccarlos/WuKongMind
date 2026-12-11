@@ -66,8 +66,7 @@ final class CardArrivals {
 /// (a tall answer is read from its beginning). Nothing observes it, so a write redraws nothing.
 @MainActor
 final class AnswerExtents {
-    /// Only the newest measured answer: a run completes after its reply is laid out, and older ones are never read.
-    var heights: [UUID: Int] = [:]
+    var latest: (run: UUID, height: Int)?
 }
 
 extension EnvironmentValues {

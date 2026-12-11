@@ -2938,7 +2938,7 @@ private struct TranscriptSessionEvents: View {
                     }
                     DispatchQueue.main.async {
                         follow.finishingLayoutTurn = false
-                        if let finished { onEvent(.runFinished(run: finished, answerHeight: follow.answers.heights[finished] ?? 0)) }
+                        if let finished { onEvent(.runFinished(run: finished, answerHeight: follow.answers.latest.flatMap { $0.run == finished ? $0.height : nil } ?? 0)) }
                     }
                 }
                 onEvent(.runStepChanged)
