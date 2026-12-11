@@ -259,9 +259,35 @@ final class PresentationRouter: ObservableObject {
     static var settleDelay: Duration = .milliseconds(450)
     /// How long a root presentation may take to appear before it is taken as dropped.
     static var appearanceDeadline: Duration = .seconds(1)
-    /// How long a replay waits for the sheet's dismissal to report before
-    /// showing the walkthrough anyway.
-    static var dismissalFallback: Duration = .seconds(2)
+    /// How long anything waiting for a sheet's dismissal to report (a replay,
+    /// consent, a script import) waits before going on anyway.
+    static var dismissalFallback: Duration = .seconds(1)
+    /// The id of the root sheet the host has presented, until its dismissal
+    /// reports (`AppModel.rootSheetDismissed`): up, or leaving. A cover or a
+    /// different sheet asked for meanwhile is dropped by UIKit, so it waits.
+    @Published var sheetOnScreen: String?
+    private var sheetFallback: Task<Void, Never>?
+
+    /// A sheet is on its way out (nothing the host presents is wanted any
+    /// more): if its dismissal does not report in time, it is taken as gone.
+    func sheetDismissalBegan() {
+        guard sheetOnScreen != nil, sheetFallback == nil else { return }
+        sheetFallback = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: PresentationRouter.dismissalFallback)
+            guard !Task.isCancelled else { return }
+            self?.sheetReported()
+        }
+    }
+
+    func sheetDismissalCancelled() {
+        sheetFallback?.cancel()
+        sheetFallback = nil
+    }
+
+    func sheetReported() {
+        sheetDismissalCancelled()
+        sheetOnScreen = nil
+    }
     /// Ask the forum answers finished after this show "Answer ready" in the
     /// drawer's status row until the reader opens Ask the forum.
     @Published var answersSeenAt = Date()
@@ -402,13 +428,20 @@ extension AppModel {
         if !settings.hasCompletedOnboarding || router.onboardingReplay == .showing { return .onboarding }
         // The sheet the replay was asked from is leaving: nothing else comes.
         if router.onboardingReplay == .waitingForSheet { return nil }
-        if let provider = aiConsent.asking { return .aiConsent(provider) }
+        // A run waits for consent: it comes before any sheet, which leaves first.
+        if let provider = aiConsent.asking { return shown(.aiConsent(provider)) }
         if let provider = voice.consentProvider { return .voiceConsent(provider) }
         if let item = router.item { return item }
-        if scriptImporter.activeSessionID != nil && !scriptImporter.presentsInSettings {
-            return .scriptImport
-        }
+        // With Settings up the import opens inside it (SettingsRootView).
         if let page = requestedSettingsPage { return .settings(page) }
+        if scriptImporter.activeSessionID != nil { return shown(.scriptImport) }
+        return nil
+    }
+
+    /// `presentation` once the sheet that is up or leaving has reported its
+    /// dismissal (UIKit drops a presentation asked for before).
+    private func shown(_ presentation: RootPresentation) -> RootPresentation? {
+        guard let up = router.sheetOnScreen, up != presentation.id else { return presentation }
         return nil
     }
 
@@ -421,7 +454,7 @@ extension AppModel {
         case .settings:
             requestedSettingsPage = nil
             requestedScriptID = nil
-            if scriptImporter.presentsInSettings { scriptImporter.dismissImport() }
+            if scriptImporter.activeSessionID != nil { scriptImporter.dismissImport() }
         case .scriptImport:
             scriptImporter.dismissImport()
         case .aiConsent(let provider):
@@ -462,6 +495,7 @@ extension AppModel {
     /// dismissal for a moment after it reports (iPad form sheets), and a
     /// cover asked for then is dropped without a word, so it waits a beat.
     func rootSheetDismissed() {
+        router.sheetReported()
         syncDrawer()
         guard router.onboardingReplay == .waitingForSheet else { return }
         Task { @MainActor [weak self] in
@@ -566,6 +600,12 @@ struct RouterHost: ViewModifier {
         )
     }
 
+    /// A root sheet is on screen but nothing wanted is a sheet: it is leaving.
+    private var sheetIsLeaving: Bool {
+        guard active, router.sheetOnScreen != nil else { return false }
+        return app.rootPresentation?.isFullScreen ?? true
+    }
+
     /// The first-run cover appears without sliding up (nothing is under it to slide over).
     @State private var firstCoverShown = false
 
@@ -583,6 +623,7 @@ struct RouterHost: ViewModifier {
                     .onAppear { appeared = presentation.id }
                     .onDisappear { if appeared == presentation.id { appeared = nil } }
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
+                    .onAppear { router.sheetOnScreen = presentation.id; router.sheetDismissalCancelled() }
             }
             .fullScreenCover(item: binding(fullScreen: true)) { presentation in
                 RootCoverContent(app: app, shown: presentation) { view(for: $0) }
@@ -595,6 +636,10 @@ struct RouterHost: ViewModifier {
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
             }
             .modifier(RootAlertModifier(app: app, active: active, presentation: nil))
+            // The sheet is leaving (nothing is wanted in it) until it reports.
+            .onChange(of: sheetIsLeaving) { _, leaving in
+                if leaving { router.sheetDismissalBegan() } else { router.sheetDismissalCancelled() }
+            }
     }
 
     /// A presentation that has not appeared a beat after it was asked for was dropped: asked for again. The AI

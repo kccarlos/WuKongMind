@@ -808,7 +808,27 @@ class AIService: @unchecked Sendable {
         return result
     }
 
-    private func makeRequest(
+    /// Models that think before they answer count the thoughts against the output limit, so a limit
+    /// sized for the answer alone can be spent before the first word of it. These get room on top.
+    static let thinkingRoom = 16_384
+
+    static func outputLimit(_ maxTokens: Int, model: String, provider: AIProvider) -> Int {
+        // OpenRouter-style ids carry the vendor ("openai/o3").
+        let model = (model.lowercased().split(separator: "/").last).map(String.init) ?? ""
+        let thinks: Bool
+        switch provider {
+        case .gemini, .vertexAI:
+            thinks = ["gemini-2.5", "gemini-3", "gemini-4"].contains { model.contains($0) }
+        case .anthropic, .ollama, .appleIntelligence:
+            thinks = false
+        default:
+            thinks = ["o1", "o3", "o4", "gpt-5"].contains { model.hasPrefix($0) }
+                || ["reasoner", "-r1", "thinking"].contains { model.contains($0) }
+        }
+        return thinks ? maxTokens + thinkingRoom : maxTokens
+    }
+
+    func makeRequest(
         system: String,
         messages: [ChatMessage],
         configuration: ProviderConfiguration,
@@ -863,7 +883,7 @@ class AIService: @unchecked Sendable {
                 },
                 "generationConfig": [
                     "temperature": 0.2,
-                    "maxOutputTokens": maxTokens
+                    "maxOutputTokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider)
                 ]
             ]
 
@@ -891,7 +911,7 @@ class AIService: @unchecked Sendable {
                 "model": configuration.model,
                 "temperature": 0.2,
                 "stream": true,
-                "max_tokens": maxTokens,
+                "max_tokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider),
                 "messages": [["role": "system", "content": system]]
                     + messages.map {
                         ["role": $0.role.rawValue, "content": $0.content]
@@ -1160,7 +1180,7 @@ class AIService: @unchecked Sendable {
                 "contents": Self.geminiContents(from: messages),
                 "generationConfig": [
                     "temperature": 0.2,
-                    "maxOutputTokens": maxTokens
+                    "maxOutputTokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider)
                 ]
             ]
             if !tools.isEmpty {
@@ -1200,7 +1220,7 @@ class AIService: @unchecked Sendable {
             body = [
                 "model": configuration.model,
                 "temperature": 0.2,
-                "max_tokens": maxTokens,
+                "max_tokens": Self.outputLimit(maxTokens, model: configuration.model, provider: provider),
                 "messages": Self.openAIMessages(system: system, turns: messages, ollamaMode: false)
             ]
             if !tools.isEmpty {

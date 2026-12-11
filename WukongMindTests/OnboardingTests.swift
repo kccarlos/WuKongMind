@@ -321,6 +321,10 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(app.firstRun, .prompts)
     }
 
+    private static func startImport(_ app: AppModel) {
+        app.scriptImporter.presentDebugPhase(.loading(linkURL: "https://example.com/a.user.js", isUpdate: false))
+    }
+
     func testRootPresentationOrderingTable() throws {
         struct Case {
             let name: String
@@ -393,6 +397,87 @@ final class FirstRunTests: XCTestCase {
             XCTAssertEqual(app.rootPresentation, testCase.expected, testCase.name)
         }
 
+        // Consent and a script import against what is on screen. `up` is the sheet the host has presented (or is
+        // dismissing) until its dismissal is reported; `report` is that report.
+        struct SheetCase {
+            let name: String
+            let setUp: (AppModel) -> Void
+            let expected: RootPresentation?
+            let afterReport: RootPresentation?
+        }
+        let consent = RootPresentation.aiConsent(.anthropic)
+        let sheetCases: [SheetCase] = [
+            SheetCase(name: "consent with nothing up shows at once", setUp: { $0.aiConsent.ask(.anthropic) },
+                      expected: consent, afterReport: consent),
+            SheetCase(name: "consent over Settings: Settings leaves first", setUp: {
+                $0.requestedSettingsPage = .provider
+                $0.router.sheetOnScreen = RootPresentation.settings(.provider).id
+                $0.aiConsent.ask(.anthropic)
+            }, expected: nil, afterReport: consent),
+            SheetCase(name: "consent over another sheet: the sheet leaves first", setUp: {
+                $0.router.item = .bookmarks
+                $0.router.sheetOnScreen = RootPresentation.bookmarks.id
+                $0.aiConsent.ask(.anthropic)
+            }, expected: nil, afterReport: consent),
+            SheetCase(name: "consent while a sheet is leaving waits for its report", setUp: {
+                $0.router.sheetOnScreen = RootPresentation.bookmarks.id
+                $0.aiConsent.ask(.anthropic)
+            }, expected: nil, afterReport: consent),
+            SheetCase(name: "consent no longer asked while a sheet leaves: nothing", setUp: {
+                $0.router.sheetOnScreen = RootPresentation.bookmarks.id
+                $0.aiConsent.ask(.anthropic)
+                $0.aiConsent.resolve(.anthropic)
+            }, expected: nil, afterReport: nil),
+            SheetCase(name: "import with nothing up shows at once", setUp: { Self.startImport($0) },
+                      expected: .scriptImport, afterReport: .scriptImport),
+            SheetCase(name: "import with Settings requested shows inside Settings", setUp: {
+                $0.requestedSettingsPage = .provider
+                $0.router.sheetOnScreen = RootPresentation.settings(.provider).id
+                Self.startImport($0)
+            }, expected: .settings(.provider), afterReport: .settings(.provider)),
+            SheetCase(name: "import waits while another sheet is up", setUp: {
+                $0.router.item = .bookmarks
+                $0.router.sheetOnScreen = RootPresentation.bookmarks.id
+                Self.startImport($0)
+            }, expected: .bookmarks, afterReport: .bookmarks),
+            SheetCase(name: "import waits for a leaving sheet's report", setUp: {
+                $0.router.sheetOnScreen = RootPresentation.bookmarks.id
+                Self.startImport($0)
+            }, expected: nil, afterReport: .scriptImport),
+            SheetCase(name: "import already up is not made to wait for itself", setUp: {
+                $0.router.sheetOnScreen = RootPresentation.scriptImport.id
+                Self.startImport($0)
+            }, expected: .scriptImport, afterReport: .scriptImport),
+            SheetCase(name: "Terms outrank an import and consent", setUp: {
+                $0.settings.acceptedTermsVersion = 0
+                Self.startImport($0)
+                $0.aiConsent.ask(.anthropic)
+            }, expected: .termsGate, afterReport: .termsGate)
+        ]
+        for testCase in sheetCases {
+            let app = try model()
+            app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
+            app.settings.hasCompletedOnboarding = true
+            testCase.setUp(app)
+            XCTAssertEqual(app.rootPresentation, testCase.expected, testCase.name)
+            app.rootSheetDismissed()
+            XCTAssertEqual(app.rootPresentation, testCase.afterReport, "\(testCase.name), after the report")
+        }
+
+        // An import opened from the browser leaves Settings alone, whichever way Settings was opened (menus, Home, ⌘,).
+        for open in [{ (app: AppModel) in app.requestedSettingsPage = .provider }, { $0.router.item = .expanded(.settings) }] {
+            let app = try model()
+            app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
+            app.settings.hasCompletedOnboarding = true
+            open(app)
+            let settings = try XCTUnwrap(app.rootPresentation)
+            app.router.sheetOnScreen = settings.id
+            // A scheme the importer rejects without a request: only the state right after the call is read.
+            app.openScriptImportFromBrowser(URL(string: "ftp://invalid.test/a.user.js")!)
+            XCTAssertNotNil(app.scriptImporter.activeSessionID)
+            XCTAssertEqual(app.rootPresentation, settings, "the import opens inside Settings")
+        }
+
         // Terms and onboarding are one cover on iPhone (one id: its content cross-fades); on iPad onboarding is a sheet.
         XCTAssertEqual(
             RootPresentation.termsGate.id == RootPresentation.onboarding.id,
@@ -407,6 +492,25 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(existing.rootPresentation, .termsGate)
         existing.acceptTerms()
         XCTAssertNil(existing.rootPresentation)
+    }
+
+    /// A sheet whose dismissal never reports does not hold consent for ever: a second after the dismissal began it is shown anyway.
+    func testConsentIsShownWhenTheSheetNeverReports() async throws {
+        let app = try model()
+        app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
+        app.settings.hasCompletedOnboarding = true
+        let fallback = PresentationRouter.dismissalFallback
+        PresentationRouter.dismissalFallback = .milliseconds(10)
+        defer { PresentationRouter.dismissalFallback = fallback }
+        app.router.sheetOnScreen = RootPresentation.bookmarks.id
+        app.aiConsent.ask(.anthropic)
+        XCTAssertNil(app.rootPresentation)
+        let shown = expectation(description: "Consent shows without the sheet's report")
+        let observation = app.router.$sheetOnScreen.filter { $0 == nil }.prefix(1).sink { _ in shown.fulfill() }
+        defer { observation.cancel() }
+        app.router.sheetDismissalBegan()
+        await fulfillment(of: [shown], timeout: 60)
+        XCTAssertEqual(app.rootPresentation, .aiConsent(.anthropic))
     }
 
     /// Continue on step 1: a key this tap tested shows as connected for 400 ms; anything already working

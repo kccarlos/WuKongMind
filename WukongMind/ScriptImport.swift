@@ -120,7 +120,6 @@ final class ScriptImporter: ObservableObject {
     static let navigateInterceptMessage = "The import review is open; the person decides"
 
     @Published var activeSessionID: UUID?
-    @Published private(set) var presentsInSettings = false
     @Published private(set) var phase: ScriptImportSheetPhase?
     /// Why the last confirm could not save; the sheet shows it.
     @Published private(set) var saveError: String?
@@ -132,7 +131,7 @@ final class ScriptImporter: ObservableObject {
     private let stateFileURL: URL
     var httpClientProvider: () -> AgentHTTPClient
     private var activeLoadTask: Task<Void, Never>?
-    private var retryTarget: (url: URL, targetScriptID: String?, inSettings: Bool)?
+    private var retryTarget: (url: URL, targetScriptID: String?)?
     private var pendingAgentApproval: (sessionID: UUID, continuation: CheckedContinuation<ScriptApprovalDecision, Error>)?
 
     private struct PersistedState: Codable {
@@ -210,11 +209,10 @@ final class ScriptImporter: ObservableObject {
         return lhs.localizedStandardCompare(rhs)
     }
 
-    func openImport(from url: URL, targetScriptID: String? = nil, inSettings: Bool = false) {
+    func openImport(from url: URL, targetScriptID: String? = nil) {
         activeLoadTask?.cancel()
         saveError = nil
-        presentsInSettings = inSettings
-        retryTarget = (url, targetScriptID, inSettings)
+        retryTarget = (url, targetScriptID)
         let isUpdate = targetScriptID != nil || existingScript(forInstallURL: url) != nil
         phase = .loading(linkURL: url.absoluteString, isUpdate: isUpdate)
         let session = UUID()
@@ -231,22 +229,21 @@ final class ScriptImporter: ObservableObject {
         }
     }
 
-    func openImport(rawLink: String, inSettings: Bool = false) {
+    func openImport(rawLink: String) {
         let trimmed = rawLink.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), let host = url.host, !host.isEmpty else {
             activeLoadTask?.cancel()
-            presentsInSettings = inSettings
             retryTarget = nil
             phase = .failed(ScriptImportFailure(linkURL: trimmed, reason: String(localized: "Enter a full HTTPS link to a .user.js file.", comment: "Validation error when the user submits a blank or malformed link in Import from link")), isUpdate: false)
             activeSessionID = UUID()
             return
         }
-        openImport(from: url, inSettings: inSettings)
+        openImport(from: url)
     }
 
     func retryCurrentImport() {
         guard let retryTarget else { return }
-        openImport(from: retryTarget.url, targetScriptID: retryTarget.targetScriptID, inSettings: retryTarget.inSettings)
+        openImport(from: retryTarget.url, targetScriptID: retryTarget.targetScriptID)
     }
 
     func dismissImport() {
@@ -258,7 +255,6 @@ final class ScriptImporter: ObservableObject {
         activeLoadTask?.cancel()
         activeLoadTask = nil
         phase = nil
-        presentsInSettings = false
         activeSessionID = nil
     }
 
@@ -273,7 +269,6 @@ final class ScriptImporter: ObservableObject {
         activeLoadTask?.cancel()
         activeLoadTask = nil
         retryTarget = nil
-        presentsInSettings = false
         let session = UUID()
         phase = .ready(review)
         activeSessionID = session
@@ -294,7 +289,6 @@ final class ScriptImporter: ObservableObject {
                 guard let self, let pending = self.pendingAgentApproval, pending.sessionID == session else { return }
                 self.pendingAgentApproval = nil
                 self.phase = nil
-                self.presentsInSettings = false
                 self.activeSessionID = nil
                 pending.continuation.resume(throwing: CancellationError())
             }
@@ -302,9 +296,8 @@ final class ScriptImporter: ObservableObject {
     }
 
     #if DEBUG
-    func presentDebugPhase(_ debugPhase: ScriptImportSheetPhase, inSettings: Bool = false) {
+    func presentDebugPhase(_ debugPhase: ScriptImportSheetPhase) {
         activeLoadTask?.cancel()
-        presentsInSettings = inSettings
         phase = debugPhase
         activeSessionID = UUID()
     }
