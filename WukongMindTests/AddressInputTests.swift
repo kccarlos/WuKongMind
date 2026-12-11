@@ -381,6 +381,54 @@ final class AddressInputTests: XCTestCase {
         XCTAssertEqual(siteCount, 5)
     }
 
+    /// Task CD1: a pasted book builds one short Ask row, and nothing else works on it.
+    @MainActor
+    func testALongPasteOffersOnlyTheAskRowAndSendsAllOfIt() async {
+        let book = String(repeating: "a long book ", count: 90_000)
+        let context = AddressInput.Context(
+            currentSiteURL: forumSite,
+            canAskAgent: true,
+            forumSearchURL: { _ in XCTFail("the paste was encoded for forum search"); return nil },
+            webSearchURL: { _ in XCTFail("the paste was encoded for web search"); return nil }
+        )
+        let tiles = [HomeSite(
+            siteURL: "https://example.com", name: String(book.prefix(3_000)), iconURL: nil, forum: nil,
+            isPinned: false, visitCount: 1, lastVisitedAt: nil
+        )]
+        let rows = AddressSuggestionsBuilder.rows(for: book, context: context, tiles: tiles)
+        XCTAssertEqual(rows, [.action(.askAgent(book))], "the one row carries the whole text")
+        XCTAssertLessThan(rows.first?.id.count ?? .max, 100)
+
+        let history = AskedHistory()
+        let state = AddressEditState()
+        state.history = { history }
+        state.begin(initialText: "")
+        state.draft = book
+        XCTAssertTrue(state.showsSuggestions)
+        await state.settleHistory()
+        let asked = await history.asked
+        XCTAssertEqual(asked, 0, "history is not searched for a book")
+
+        // 2,000 characters are still an ordinary entry; a long web address still opens.
+        let plain = makeContext(canAskAgent: true)
+        let atLimit = "why " + String(repeating: "x", count: 1_996)
+        XCTAssertEqual(AddressInput.actions(for: atLimit, context: plain).map(\.kind), [.askAgent, .webSearch])
+        XCTAssertEqual(AddressInput.actions(for: atLimit + "x", context: plain).map(\.kind), [.askAgent])
+        let longURL = "https://example.com/?q=" + String(repeating: "x", count: 3_000)
+        XCTAssertEqual(AddressInput.actions(for: longURL, context: plain).first?.kind, .open)
+        // Home has no page to ask about.
+        XCTAssertEqual(AddressInput.actions(for: book, context: makeContext()), [])
+    }
+
+    private actor AskedHistory: HistorySuggesting {
+        var asked = 0
+        func suggestions(prefix: String, limit: Int) async -> [HistorySuggestion] {
+            asked += 1
+            return []
+        }
+        func warmUp() async {}
+    }
+
     @MainActor
     func testAddressEditStateShowsSuggestionsOnlyWhenEditedAndNonEmpty() {
         let state = AddressEditState()
