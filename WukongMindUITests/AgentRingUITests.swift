@@ -52,6 +52,8 @@ final class AgentRingUITests: DCUITestCase {
 
     func testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen() throws {
         try skipUnlessPhone("Tests iPhone aiButton ring state with drawer closed")
+        let workingSeen = DispatchSemaphore(value: 0)
+        defer { workingSeen.signal() }  // never leave the server's handler waiting if the test fails first
         server.toolChatHandler = { messages in
             let toolResults = messages.filter { ($0["role"] as? String) == "tool" }.count
             if toolResults == 0 {
@@ -61,6 +63,8 @@ final class AgentRingUITests: DCUITestCase {
                 ]
                 return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
             }
+            // The run stays "Working" until the test has seen it: not a clock, so a slow drawer close cannot miss it.
+            _ = workingSeen.wait(timeout: .now() + 60)
             return ["message": ["role": "assistant", "content": "Finished checking the page."], "done": true, "done_reason": "stop"]
         }
 
@@ -71,11 +75,10 @@ final class AgentRingUITests: DCUITestCase {
         openAssistantAndSend("Wait and report back", in: app)
         dismissDrawer(in: app)
 
-        // While wait_for is running with the drawer closed, aiButton reads "Working".
-        XCTAssertTrue(
-            wait(timeout: 5) { (aiButton.value as? String)?.contains("Working") == true },
-            "Expected aiButton value 'Working' while running, got: \(aiButton.value ?? "")"
-        )
+        // While the run is open with the drawer closed, aiButton reads "Working".
+        let working = wait(timeout: 5) { (aiButton.value as? String)?.contains("Working") == true }
+        workingSeen.signal()
+        XCTAssertTrue(working, "Expected aiButton value 'Working' while running, got: \(aiButton.value ?? "")")
 
         // Once the run completes with the drawer closed, aiButton reads "Answer ready".
         XCTAssertTrue(
