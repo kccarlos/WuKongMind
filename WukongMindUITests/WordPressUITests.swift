@@ -83,10 +83,13 @@ final class WordPressUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app))
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()
-        if !streaming {
-            XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 60))
+        // A finished card is lazy, and the conversation rests at its end (WUKO-134): chips above
+        // the view do not exist until `visibleCitation` scrolls up to them.
+        if streaming {
+            XCTAssertTrue(app.buttons["citation-1"].firstMatch.waitForExistence(timeout: 60))
+        } else {
+            XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 60, in: app), "The summary run did not finish.")
         }
-        XCTAssertTrue(app.buttons["citation-1"].firstMatch.waitForExistence(timeout: 60))
         return app
     }
 
@@ -108,6 +111,10 @@ final class WordPressUITests: DCUITestCase {
             // The conversation rests at the end of a long summary card (WUKO-134), so #1 can
             // start ~2,000 pt up: fast drags while it is far, then slow ones to land it.
             for _ in 0..<24 {
+                guard chip.exists else {
+                    any(app, "agentScroll").swipeDown(velocity: .fast)
+                    continue
+                }
                 let top = any(app, "drawerHeader").frame.maxY
                 let bottom = any(app, "askBox").frame.minY
                 if chip.frame.minY >= top && chip.frame.maxY <= bottom { break }

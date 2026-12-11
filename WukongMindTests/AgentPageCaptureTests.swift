@@ -418,8 +418,7 @@ final class AgentPageCaptureTests: XCTestCase {
     }
 
     func testWarningCarriesBeforeAndAfterImagesOnlyWhenModelSupportsImages() async throws {
-        _ = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("article"), wait: true, timeout: 10)
-        try await Task.sleep(for: .milliseconds(100))
+        try await loadArticle()
 
         let visionRegistry = makeRegistry(supportsImageInput: true)
         let benign = try await visionRegistry.dispatch(toolName: "run_js", arguments: ["code": .string("document.title = 'Retitled'; return 'ok';")])
@@ -431,16 +430,28 @@ final class AgentPageCaptureTests: XCTestCase {
             arguments: ["code": .string("document.body.innerHTML = ''; document.body.style.background = '#ffffff'; return 'wiped';")]
         )
         XCTAssertEqual(broken.pageFeedback?.isWarning, true)
-        XCTAssertEqual(broken.images.count, 2)
+        guard broken.images.count == 2 else { return XCTFail("No before and after images: \(broken.images.count)") }
         XCTAssertNotEqual(broken.images[0].data, broken.images[1].data)
 
-        _ = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("article"), wait: true, timeout: 10)
-        try await Task.sleep(for: .milliseconds(100))
+        try await loadArticle()
         let brokenTextOnly = try await makeRegistry(supportsImageInput: false).dispatch(
             toolName: "run_js",
             arguments: ["code": .string("document.body.innerHTML = ''; return 'wiped';")]
         )
         XCTAssertEqual(brokenTextOnly.pageFeedback?.isWarning, true)
         XCTAssertTrue(brokenTextOnly.images.isEmpty)
+    }
+
+    /// Loads the article and waits until it is there. A load that reports "timed out" leaves the tools
+    /// on a blank page: on a CI runner WebContent alone took 8 of its 10 seconds to launch.
+    private func loadArticle() async throws {
+        _ = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("article"), wait: false, timeout: 10)
+        let deadline = Date().addingTimeInterval(60)
+        while true {
+            let text = await browser.agentBridge.pageSnapshot()?.textLength ?? 0
+            if !browser.isLoading, text >= 1_000 { return }
+            guard Date() < deadline else { return XCTFail("The article did not load.") }
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 }

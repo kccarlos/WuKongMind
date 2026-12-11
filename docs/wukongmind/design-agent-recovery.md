@@ -9,6 +9,7 @@ One table for a model turn that fails. AG2, AG6 and AG3 build it in that order.
 | (c) | 429, 500, 502, 503, 504, 529, connection lost, no network | At most 3 tries. `Retry-After` is respected up to 20 s, else 2 s and 6 s | AG6 / AG3 |
 | (d) | Timeout (300 s) | One retry only | AG6 / AG3 |
 | (e) | Failed while the app was in the background | Waits until active, resends once | AG6 / AG3 |
+| (g) | Refused over images (4xx naming them) | Sends no images for the rest of the run and resends once. A provider without image input is never sent any | AL1 |
 | (f) | All of the above together | At most 5 requests for one turn, then the run fails with Retry | AG6 / AG3 |
 
 Stop cancels the wait and the request at once, and the run is stopped. While it waits, the person sees one short status line ("Reconnecting, 2 of 3") in the running step.
