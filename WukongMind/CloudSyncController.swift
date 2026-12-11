@@ -563,8 +563,11 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
                 }
             }
             // A key noted again since the plan has a newer time and stays.
-            prunedLog = prunedLog.filter { plan.handledPruned[$0.key] != $0.value }
-            writeLog(prunedLog, to: files?.pruned)
+            let left = prunedLog.filter { plan.handledPruned[$0.key] != $0.value }
+            if left != prunedLog {
+                prunedLog = left
+                writeLog(left, to: files?.pruned)
+            }
         }
         transport.unqueue(result.cancelled)
         transport.queue(saves: result.saves, deletes: result.deletes)
