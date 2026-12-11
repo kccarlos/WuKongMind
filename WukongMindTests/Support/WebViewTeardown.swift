@@ -43,7 +43,8 @@ final class WebViewTeardown: NSObject, XCTestObservation {
     func testCaseWillStart(_ testCase: XCTestCase) {
         let live = Self.lock.withLock { () -> Int in
             Self.current = testCase.name
-            return Self.tracked.filter { $0.view != nil }.count
+            Self.tracked.removeAll { $0.view == nil }  // the list stays as long as the live views, not the whole run
+            return Self.tracked.count
         }
         FileHandle.standardError.write(Data("WEBVIEW-LIVE-AT-START \(live) \(testCase.name)\n".utf8))
     }
@@ -56,6 +57,8 @@ final class WebViewTeardown: NSObject, XCTestObservation {
                 if let browser = view.navigationDelegate as? ForumBrowserModel {
                     browser.unloadWebView()
                 } else {
+                    // Not a browser model's view: stop it and cut its delegates. Whoever created it still owns it,
+                    // so it is freed only when that owner lets go (a test that keeps one is named at bundle end).
                     view.stopLoading()
                     view.navigationDelegate = nil
                     view.uiDelegate = nil
