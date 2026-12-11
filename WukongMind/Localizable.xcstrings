@@ -5256,6 +5256,23 @@
         }
       }
     },
+    "Continued" : {
+      "comment" : "Agent turn note under a turn that hit the step limit and was continued",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已繼續"
+          }
+        }
+      }
+    },
     "Cookies and site data" : {
       "localizations" : {
         "zh-Hans" : {
@@ -6344,6 +6361,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要還原預設建議嗎？"
+          }
+        }
+      }
+    },
+    "Retried" : {
+      "comment" : "Agent turn note under a failed turn the person has tried again",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重試"
           }
         }
       }

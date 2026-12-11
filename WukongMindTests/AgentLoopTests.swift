@@ -308,6 +308,17 @@ final class AgentLoopTests: XCTestCase {
             await session.retryLastTurnAndWait()
             XCTAssertEqual(session.messages.last?.text, "Here.")
             XCTAssertEqual(client.recordedRequests.last?.messages.count, 1, "no second user turn")
+            // The retry is a run that says so: the panel draws no second bubble and shows the old card as one line.
+            XCTAssertEqual(session.runs.map(\.resumption), [nil, .retried])
+            XCTAssertEqual(session.runs.map(\.prompt), ["Hello", "Hello"])
+            let saved = try? JSONDecoder().decode(SavedAgentConversation.self, from: JSONEncoder().encode(session.exportConversation()))
+            XCTAssertEqual(saved?.runs.map(\.resumption), [nil, .retried], "a run saved without the mark loads as nil")
+            // The panel reads it from the whole list, so the old card is one line while the new run still runs too.
+            XCTAssertEqual(BrowserAgentRun.resumed(in: session.runs), [session.runs[0].id: .retried])
+            let retry = session.runs[1]
+            let running = BrowserAgentRun(id: retry.id, prompt: retry.prompt, toolCalls: [], assistantText: "",
+                state: .running(step: 0, maxSteps: 3), tokenUsage: .zero, startedAt: retry.startedAt, resumption: .retried)
+            XCTAssertEqual(BrowserAgentRun.resumed(in: [session.runs[0], running]), [session.runs[0].id: .retried])
         }
     }
 
@@ -690,6 +701,10 @@ final class AgentLoopTests: XCTestCase {
             XCTFail("Expected completed state after continueAfterStepLimit, got \(session.runState)")
         }
         XCTAssertEqual(session.messages.last?.text, "Finished on continuation!")
+        // No bubble of the internal sentence: the run shows the question and says it continued.
+        XCTAssertEqual(session.runs.map(\.resumption), [nil, .continued])
+        XCTAssertEqual(session.runs.map(\.prompt), ["Inspect 3 times", "Inspect 3 times"])
+        XCTAssertEqual(BrowserAgentRun.resumed(in: session.runs), [session.runs[0].id: .continued])
     }
 
     @MainActor

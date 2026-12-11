@@ -377,11 +377,12 @@ struct BrowserAgentRunsView: View {
         let runs = session.runs
         let latestRunID = runs.last?.id
         cardArrivals.observe(session, latest: runs.last, pending: app.agentConfirmations.pending.map(\.id))
+        let resumed = BrowserAgentRun.resumed(in: runs)
         let split = timelineCache.split(runs: runs, messages: session.messages, isRunning: session.isRunning)
         let hasEager = !split.eagerItems.isEmpty
         let latestToolRowIDs: Set<UUID> = (!hasEager || expandedToolRowIDs.isEmpty) ? [] : Set((runs.last?.toolCalls ?? []).map(\.id))
         let earlierModel = EarlierConversationItemsView.Model(
-            items: split.lazyItems, runs: split.lazyRuns,
+            items: split.lazyItems, runs: split.lazyRuns, resumed: resumed,
             latestRunID: hasEager ? nil : latestRunID,
             context: context,
             manuallyExpandedRunIDs: (!hasEager || manuallyExpandedRunIDs.isEmpty) ? manuallyExpandedRunIDs : manuallyExpandedRunIDs.subtracting(latestRunID.map { [$0] } ?? []),
@@ -404,7 +405,7 @@ struct BrowserAgentRunsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(split.eagerItems.enumerated()), id: \.element.id) { offset, item in
                         Self.itemView(
-                            item: item, runs: runs, latestRunID: latestRunID, context: context,
+                            item: item, runs: runs, resumed: resumed, latestRunID: latestRunID, context: context,
                             manuallyExpandedRunIDs: manuallyExpandedRunIDs, expandedToolRowIDs: expandedToolRowIDs,
                             app: app, session: session, sourcesCache: sourcesCache,
                             onToggleSteps: { toggleSet(&manuallyExpandedRunIDs, id: $0) },
@@ -430,7 +431,7 @@ struct BrowserAgentRunsView: View {
     @MainActor
     @ViewBuilder
     fileprivate static func itemView(
-        item: ConversationItem, runs: [BrowserAgentRun], latestRunID: UUID?, context: AgentRunsContext,
+        item: ConversationItem, runs: [BrowserAgentRun], resumed: [UUID: RunResumption], latestRunID: UUID?, context: AgentRunsContext,
         manuallyExpandedRunIDs: Set<UUID>, expandedToolRowIDs: Set<UUID>,
         app: AppModel, session: BrowserAgentSession, sourcesCache: ForumSourcesCache,
         onToggleSteps: @escaping (UUID) -> Void, onToggleToolRow: @escaping (UUID) -> Void,
@@ -468,7 +469,9 @@ struct BrowserAgentRunsView: View {
                 AgentRunSectionView(
                     model: .init(
                         run: run, isLatest: run.id == latestRunID, developerMode: context.developerMode,
-                        showsFailureCard: showsFailure, stepsExpanded: manuallyExpandedRunIDs.contains(run.id),
+                        showsFailureCard: showsFailure,
+                        resumedAs: resumed[run.id],
+                        stepsExpanded: manuallyExpandedRunIDs.contains(run.id),
                         expandedRowIDs: expandedToolRowIDs.isEmpty ? [] : Set(run.toolCalls.lazy.map(\.id).filter { expandedToolRowIDs.contains($0) }),
                         showableTabIDs: showableTabs, forumSiteURL: siteURL,
                         activeCitation: hasSummaryCard ? context.activeCitation : nil,
@@ -500,6 +503,7 @@ private struct EarlierConversationItemsView: View, Equatable {
     struct Model: Equatable {
         let items: [ConversationItem]
         let runs: [BrowserAgentRun]
+        let resumed: [UUID: RunResumption]
         let latestRunID: UUID?
         let context: AgentRunsContext
         let manuallyExpandedRunIDs: Set<UUID>
@@ -522,7 +526,7 @@ private struct EarlierConversationItemsView: View, Equatable {
         LazyVStack(alignment: .leading, spacing: 12) {
             ForEach(Array(model.items.enumerated()), id: \.element.id) { offset, item in
                 BrowserAgentRunsView.itemView(
-                    item: item, runs: model.runs, latestRunID: model.latestRunID, context: model.context,
+                    item: item, runs: model.runs, resumed: model.resumed, latestRunID: model.latestRunID, context: model.context,
                     manuallyExpandedRunIDs: model.manuallyExpandedRunIDs, expandedToolRowIDs: model.expandedToolRowIDs,
                     app: app, session: session, sourcesCache: sourcesCache,
                     onToggleSteps: onToggleSteps, onToggleToolRow: onToggleToolRow,
@@ -580,6 +584,8 @@ private struct AgentRunSectionView: View, Equatable {
         let isLatest: Bool
         let developerMode: Bool
         let showsFailureCard: Bool
+        /// How the next run picked this one up: its card is then one line.
+        let resumedAs: RunResumption?
         let stepsExpanded: Bool
         let expandedRowIDs: Set<UUID>
         let showableTabIDs: Set<String>
@@ -612,7 +618,8 @@ private struct AgentRunSectionView: View, Equatable {
         let _ = PerfProbe.hit("BrowserAgentRunsView.runSection")
         VStack(alignment: .leading, spacing: 10) {
             // A hand-off's request already shows as the voice bubble before it.
-            if run.origin != .voice {
+            // A retry or continue repeats the request above it.
+            if run.origin != .voice, run.resumption == nil {
                 UserPromptBubble(text: run.prompt)
             }
 
@@ -677,13 +684,14 @@ private struct AgentRunSectionView: View, Equatable {
                     .padding(.vertical, 2)
                     .accessibilityIdentifier("agentRunStoppedNotice")
             case .stepLimitReached(let limit):
-                stepLimitCard(limit: limit)
+                if let resumed = model.resumedAs { resumedLine(resumed) } else { stepLimitCard(limit: limit) }
             case .failed(let message) where model.showsFailureCard:
-                errorCard(message: message)
+                if let resumed = model.resumedAs { resumedLine(resumed) } else { errorCard(message: message) }
             default:
                 EmptyView()
             }
         }
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: model.resumedAs)
     }
 
     fileprivate static func savedScriptEntries(in run: BrowserAgentRun) -> [SavedScriptCardEntry] {
@@ -930,6 +938,20 @@ private struct AgentRunSectionView: View, Equatable {
         }
         .padding(10)
         .background(DCTheme.surfaceRaised, in: RoundedRectangle(cornerRadius: DCTheme.radiusMd, style: .continuous))
+    }
+
+    private func resumedLine(_ resumption: RunResumption) -> some View {
+        Group {
+            switch resumption {
+            case .retried: Text("Retried", comment: "Agent turn note under a failed turn the person has tried again")
+            case .continued: Text("Continued", comment: "Agent turn note under a turn that hit the step limit and was continued")
+            }
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(DCTheme.inkMuted)
+        .padding(.vertical, 2)
+        .accessibilityIdentifier("agentRunResumedNote")
+        .transition(.opacity)
     }
 
     private func stepLimitCard(limit: Int) -> some View {
