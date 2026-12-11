@@ -25989,23 +25989,6 @@
         }
       }
     },
-    "What's new on this site" : {
-      "comment" : "Suggestion above the Agent composer on a site's listing page",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这个网站有什么新内容"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這個網站有什麼新內容"
-          }
-        }
-      }
-    },
     "What’s wrong?" : {
       "comment" : "Report form section header",
       "localizations" : {

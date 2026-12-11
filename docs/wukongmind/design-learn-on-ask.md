@@ -295,19 +295,7 @@ modelContext.registerTool({
 
 ## Suggestions
 
-`PageSuggestions` (`SuggestionRow.swift:85`, `:103`) reads the page kind from `PageContext.State`. It gains two inputs: the site's state, and one fixed page check.
-
-| Page | Suggestions |
-|---|---|
-| Matches a learned `thread_match` | Summarize this thread and replies · Read it to me · Search this forum… (only when `search_forum` is learned) |
-| Matches a learned `list_match` | What's worth reading today · Search this forum… (as above) |
-| An unknown site whose page looks like a thread | Summarize this thread and replies · Read it to me · Make it dark |
-| Any other page | As today |
-
-- **"Looks like a thread"** is a fixed check added to the probe that already runs on every finished load (`PageFacts`, `Sites/Recognition/PageFacts.swift:47`): forum markup (`DiscussionForumPosting` or `Comment` in JSON-LD or microdata), a generator tag of known forum software, or three or more sibling blocks that each hold a profile link, a time and text. It uses no model and no network. This is how roadmap §4's "suggestions still appear on unfamiliar forums" holds.
-- The suggestions are the existing fixed sentences (`PageSuggestion`, `SuggestionRow.swift:19`). No text from a site or a learned tool becomes a chip.
-- "Notify me of new replies" never shows on a learned site.
-- A website's own tools add no suggestion in 1.5.0 ([decision 3](#decisions-on-the-open-questions)).
+Superseded on 2026-12-10: every web page shows the same suggestions ([design-unified.md](design-unified.md), "Suggestions per page"), so the site's reading state and the "looks like a thread" check no longer feed the row, and the check is gone from the page probe. A suggestion is still one of the app's fixed sentences; no text from a site or a learned tool becomes a chip.
 
 ## Voice
 

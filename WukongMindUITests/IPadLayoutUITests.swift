@@ -224,7 +224,7 @@ final class IPadLayoutUITests: DCUITestCase {
         try skipUnlessPad("iPad layout")
         let app = launch(sample + ["-dc-no-summary", "-dc-fake-summary", "-dc-browse-debug"], orientation: .landscapeLeft)
         XCTAssertTrue(waitOrDump(any(app, "aiPanel"), timeout: 20, in: app))
-        let summarize = app.buttons["suggestion-summarizeThread"].firstMatch
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize, timeout: 20), "The summarize suggestion is missing from the panel.")
         summarize.tap()
         let citation = app.buttons["citation-12"].firstMatch

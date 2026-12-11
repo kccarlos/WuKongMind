@@ -722,9 +722,11 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
             workspace.buttons["Assistant"].tap()
         }
 
+        // The suggestion row is on every page; only a recognized topic has a Following switch.
+        app.buttons["pageCapabilitiesSeal"].firstMatch.tap()
         XCTAssertTrue(
-            any(app, "suggestion-summarizeThread").waitForExistence(timeout: 30),
-            "Selecting a Discourse SPA topic did not activate the summary panel."
+            app.switches["pageTopicFollowing"].firstMatch.waitForExistence(timeout: 30),
+            "Selecting a Discourse SPA topic did not make it the panel's topic."
         )
     }
 

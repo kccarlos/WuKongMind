@@ -8,27 +8,12 @@ import SwiftUI
 // routing are pure (`PageSuggestions`) so unit tests need no engines. A tapped
 // suggestion sends exactly what typing the same text sends (One loop 9).
 
-/// What the panel's page is, for picking suggestions.
-enum SuggestionPageKind: Equatable {
-    case forumThread
-    case forumList
-    case ordinaryPage
-    /// A thread page of a site with a learned `read_topic`. `search`: `search_forum` is learned too.
-    case learnedThread(search: Bool)
-    /// A list page of a site with a learned `list_latest`.
-    case learnedList(search: Bool)
-    /// An unknown site whose page passes the fixed "looks like a thread" check.
-    case unknownThread
-}
-
 /// One built-in suggestion. The raw value is its stable identifier.
 enum PageSuggestion: String, CaseIterable, Identifiable {
-    case summarizeThread
+    case summarize
     case readAloud
-    case searchForum
     case followReplies
-    case worthReadingToday
-    case summarizePage
+    case searchForum
     case makeDark
     case removeDistractions
     case pageBroken
@@ -48,14 +33,12 @@ enum PageSuggestion: String, CaseIterable, Identifiable {
     /// Exactly what gets sent (or, for `fillsComposer`, put in the box).
     var text: String {
         switch self {
-        case .summarizeThread: String(localized: "Summarize this page", comment: "Suggestion above the Agent composer on a discussion page")
+        case .summarize: String(localized: "Summarize this page", comment: "Suggestion above the Agent composer on a web page")
         case .readAloud: String(localized: "Read it to me", comment: "Suggestion above the Agent composer: reads the page or summary aloud")
         case .searchForum: String(localized: "Search this site…", comment: "Suggestion above the Agent composer on a site: fills the box to finish the search")
-        case .followReplies: String(localized: "Follow this discussion", comment: "Suggestion above the Agent composer on a discussion page: follows it")
-        case .worthReadingToday: String(localized: "What's new on this site", comment: "Suggestion above the Agent composer on a site's listing page")
-        case .summarizePage: String(localized: "Summarize this page", comment: "Suggestion above the Agent composer on an ordinary web page")
-        case .makeDark: String(localized: "Make it dark", comment: "Suggestion above the Agent composer on an ordinary web page")
-        case .removeDistractions: String(localized: "Remove distractions", comment: "Suggestion above the Agent composer on an ordinary web page")
+        case .followReplies: String(localized: "Follow this discussion", comment: "Suggestion above the Agent composer on a web page: follows the discussion")
+        case .makeDark: String(localized: "Make it dark", comment: "Suggestion above the Agent composer on a web page")
+        case .removeDistractions: String(localized: "Remove distractions", comment: "Suggestion above the Agent composer on a web page")
         case .pageBroken: String(localized: "This page looks broken", comment: "Suggestion above the Agent composer when active scripts run on the current page")
         case .tryReadable: AppModel.firstRunSuggestions[0]
         case .tryHideClutter: AppModel.firstRunSuggestions[1]
@@ -71,7 +54,7 @@ enum PageSuggestion: String, CaseIterable, Identifiable {
 
     var systemImage: String? {
         switch self {
-        case .summarizeThread: "text.alignleft"
+        case .summarize: "text.alignleft"
         case .readAloud: "headphones"
         case .searchForum: "magnifyingglass"
         case .followReplies: "bell"
@@ -89,57 +72,26 @@ enum SuggestionRoute: Equatable {
 }
 
 enum PageSuggestions {
-    /// The page kind for the panel's state. Built-in forums (a recognized
-    /// site) are `.topic` / `.forumHome`; everything else is an ordinary page.
-    /// nil: no page open, or one still loading (its kind isn't known yet), so no row.
-    ///
-    /// `learned` is what the site's saved reading state says of this page
-    /// (`SiteToolState.learnedSuggestionKind`); `looksLikeThread` is the probe's
-    /// fixed check. Both only apply to a page no built-in forum recognizes.
-    static func pageKind(
-        state: PageContext.State,
-        hasPage: Bool,
-        learned: SuggestionPageKind? = nil,
-        looksLikeThread: Bool = false
-    ) -> SuggestionPageKind? {
-        switch state {
-        case .topic: .forumThread
-        case .forumHome: .forumList
-        case .notForum, .maybe:
-            if !hasPage { nil } else if let learned { learned } else if looksLikeThread { .unknownThread } else { .ordinaryPage }
-        case .loading: nil
-        }
-    }
-
-    /// The suggestions for a page, in order. "Summarize" is absent while a
-    /// summary is being written, "Notify me" once the thread is followed.
-    /// When the current page has active scripts, "This page looks broken" sits
-    /// last in the row, or first only when the current page's scripts have
-    /// recorded errors.
+    /// The suggestions, in order: the same on every http(s) page, and on a
+    /// topic without a page URL. None while the page loads. "Summarize" is
+    /// absent while a summary is being written, "Follow" once the thread is
+    /// followed. When the current page has active scripts, "This page looks
+    /// broken" sits last in the row, or first only when the current page's
+    /// scripts have recorded errors.
     static func suggestions(
-        for kind: SuggestionPageKind?,
+        state: PageContext.State,
+        pageURL: URL?,
+        hasCurrentTopic: Bool = false,
         isFollowing: Bool = false,
         isSummarizing: Bool = false,
         hasActiveScripts: Bool = false,
         hasScriptErrors: Bool = false
     ) -> [PageSuggestion] {
-        let base: [PageSuggestion] = switch kind {
-        case .forumThread:
-            (isSummarizing ? [] : [.summarizeThread]) + [.readAloud, .searchForum] + (isFollowing ? [] : [.followReplies])
-        case .forumList:
-            [.worthReadingToday, .searchForum]
-        case .ordinaryPage:
-            [.summarizePage, .readAloud, .makeDark, .removeDistractions]
-        case .learnedThread(let search):
-            (isSummarizing ? [] : [.summarizeThread]) + [.readAloud] + (search ? [.searchForum] : [])
-        case .learnedList(let search):
-            [.worthReadingToday] + (search ? [.searchForum] : [])
-        case .unknownThread:
-            (isSummarizing ? [] : [.summarizeThread]) + [.readAloud, .makeDark]
-        case nil:
-            []
-        }
-        guard kind != nil, hasActiveScripts else { return base }
+        let isWebPage = pageURL.map { ["http", "https"].contains($0.scheme?.lowercased()) } ?? hasCurrentTopic
+        guard state != .loading, isWebPage else { return [] }
+        let base: [PageSuggestion] = (isSummarizing ? [] : [.summarize]) + [.readAloud]
+            + (isFollowing ? [] : [.followReplies]) + [.searchForum, .makeDark, .removeDistractions]
+        guard hasActiveScripts else { return base }
         return hasScriptErrors ? [.pageBroken] + base : base + [.pageBroken]
     }
 

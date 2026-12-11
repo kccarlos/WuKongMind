@@ -59,8 +59,6 @@ struct PageFacts: Equatable, Sendable {
     var htmlClass: String
     var bodyClass: String
     var iconURL: URL?
-    /// The fixed "looks like a thread" check (`PageFactsProbe.looksLikeThreadFunction`).
-    var looksLikeThread: Bool
 
     init(
         url: URL,
@@ -71,8 +69,7 @@ struct PageFacts: Equatable, Sendable {
         matches: Set<String> = [],
         htmlClass: String = "",
         bodyClass: String = "",
-        iconURL: URL? = nil,
-        looksLikeThread: Bool = false
+        iconURL: URL? = nil
     ) {
         self.url = url
         self.title = title
@@ -82,9 +79,7 @@ struct PageFacts: Equatable, Sendable {
         self.matches = matches
         self.htmlClass = htmlClass
         self.bodyClass = bodyClass
-        self.iconURL = iconURL
-        self.looksLikeThread = looksLikeThread
-    }
+        self.iconURL = iconURL    }
 
     /// From the probe's dictionary (a `WKWebView` value, or the share
     /// extension's property list). `fallbackURL` stands in for a missing `url`.
@@ -103,8 +98,7 @@ struct PageFacts: Equatable, Sendable {
             matches: Set((probe["matches"] as? [Any] ?? []).compactMap { $0 as? String }),
             htmlClass: probe["htmlClass"] as? String ?? "",
             bodyClass: probe["bodyClass"] as? String ?? "",
-            iconURL: icon.flatMap { $0.scheme == "https" || $0.scheme == "http" ? $0 : nil },
-            looksLikeThread: probe["looksLikeThread"] as? Bool ?? false
+            iconURL: icon.flatMap { $0.scheme == "https" || $0.scheme == "http" ? $0 : nil }
         )
     }
 
