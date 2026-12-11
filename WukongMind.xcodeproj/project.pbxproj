@@ -602,6 +602,7 @@
 		AD0067B5577325C9225AD2F3503520B4 /* page-14.html in Resources */ = {isa = PBXBuildFile; fileRef = F49592A81D13BE8E0CFC5B7CEE0483F5 /* page-14.html */; };
 		AD1C9BC03E811A227BEEEBFB6F5DA9A6 /* AgentLoopTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F0FB74CC34BC8F8DC6C691AD6AB0DB8 /* AgentLoopTests.swift */; };
 		AD2823150F6BF553A75332399B88431B /* PageFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E7CDC03FCF48139BC82B90685417D6F /* PageFacts.swift */; };
+		ADA683246C1F048DA750CC97489CEF28 /* WebViewTeardown.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3DE0D22AA6D0DCF96AC91A36267029 /* WebViewTeardown.swift */; };
 		ADA8F45AC4B656CEDB67EF9480A1C987 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-b4aa9fbd4ac4.json in Resources */ = {isa = PBXBuildFile; fileRef = C8F821B262578A9A53153D491E1DA157 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-b4aa9fbd4ac4.json */; };
 		AE23187775C237B7FD4FB120D50DCED4 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = BEF345A55E460D777898FA934434E79A /* InfoPlist.xcstrings */; };
 		AE51256631C63822ACE73682D344A580 /* page-04.html in Resources */ = {isa = PBXBuildFile; fileRef = CDFA5502358931968A1B57AE3B526484 /* page-04.html */; };
@@ -1759,6 +1760,7 @@
 		EC6141B0F8F6F24609CD0E0D33090ADE /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-a6b8302626cb.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-a6b8302626cb.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-a6b8302626cb.json"; sourceTree = "<group>"; };
 		EC82CADDE415A1F2ABBF6D04FCAB0F73 /* WordPressPagePlan.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WordPressPagePlan.swift; path = Sites/WordPress/WordPressPagePlan.swift; sourceTree = "<group>"; };
 		ED3C8A6867B981F400A615D3E1D18456 /* WebsiteDataModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebsiteDataModelTests.swift; sourceTree = "<group>"; };
+		ED3DE0D22AA6D0DCF96AC91A36267029 /* WebViewTeardown.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WebViewTeardown.swift; path = Support/WebViewTeardown.swift; sourceTree = "<group>"; };
 		ED46D13073B8CAAF34A22A2165545E06 /* UntrustedWebContent+URLRedaction.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "UntrustedWebContent+URLRedaction.swift"; sourceTree = "<group>"; };
 		ED58D90CA04439105E0F52D10E777312 /* ReadingLanguage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReadingLanguage.swift; path = Translation/ReadingLanguage.swift; sourceTree = "<group>"; };
 		ED8EAAAF4F7F20AA48A899C470F0AA21 /* AppModel+Navigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = "AppModel+Navigation.swift"; sourceTree = "<group>"; };
@@ -2436,6 +2438,7 @@
 				8165E64160987319D946090410EB86DF /* ModelAuditProtocol.swift */,
 				D39C94B9548AB3777449CB571251864E /* RecordedModelClient.swift */,
 				8F4C46F8663159759D69BB2BA6E2F6DD /* ReplayToolDispatcher.swift */,
+				ED3DE0D22AA6D0DCF96AC91A36267029 /* WebViewTeardown.swift */,
 				46B2BF9CDB6ADC11AFF8417AE52432E4 /* SystemEntryTests.swift */,
 				133231728E35DC1F6AD7F86803E359BF /* TabsToolTests.swift */,
 				E7A358AE3BD2AAECCA882EFA6A09A718 /* TaskExportTests.swift */,
@@ -3607,6 +3610,7 @@
 				49C1E45F1B76BD791995E54BD0C376FE /* ModelAuditProtocol.swift in Sources */,
 				2BC3E3B0C50C349B67C3B16EC1DF6877 /* RecordedModelClient.swift in Sources */,
 				6FB212E9E646E3A769E43E46FAF73A4B /* ReplayToolDispatcher.swift in Sources */,
+				ADA683246C1F048DA750CC97489CEF28 /* WebViewTeardown.swift in Sources */,
 				C03F608358699FF98E8C36E71C469918 /* SystemEntryTests.swift in Sources */,
 				19263959532A88897B228309C3A16E3F /* TabsToolTests.swift in Sources */,
 				BB81D2BA62573EC4BB0D655129745732 /* TaskExportTests.swift in Sources */,
@@ -4261,47 +4265,6 @@
 			};
 			name = Debug;
 		};
-		CE45AAF706AD2D3DF7D7F241BF21C72E /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_STYLE = Automatic;
-				DC_APP_GROUP = group.io.github.kccarlos.wukongmind;
-				DC_IDENTIFIER_PREFIX = io.github.kccarlos.wukongmind;
-				DEVELOPMENT_TEAM = GV776BZVA8;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.kccarlos.wukongmind.tests;
-				SDKROOT = iphoneos;
-				SWIFT_STRICT_CONCURRENCY = minimal;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WukongMind.app/WukongMind";
-			};
-			name = Debug;
-		};
-		DFD049BD11BDD9BB89B04782B450CF0C /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_STYLE = Automatic;
-				DC_APP_GROUP = group.io.github.kccarlos.wukongmind;
-				DC_IDENTIFIER_PREFIX = io.github.kccarlos.wukongmind;
-				DEVELOPMENT_TEAM = GV776BZVA8;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.kccarlos.wukongmind.tests;
-				SDKROOT = iphoneos;
-				SWIFT_STRICT_CONCURRENCY = minimal;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WukongMind.app/WukongMind";
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
 		E86E3CF8DF14E2A38996877D0CEC6A11 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -4331,6 +4294,49 @@
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
+		};
+		ECD67F3A21C6492A62D73CDECE24D602 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DC_APP_GROUP = group.io.github.kccarlos.wukongmind;
+				DC_IDENTIFIER_PREFIX = io.github.kccarlos.wukongmind;
+				DEVELOPMENT_TEAM = GV776BZVA8;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = WebViewTeardown;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.kccarlos.wukongmind.tests;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WukongMind.app/WukongMind";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		F62806D021A3291A25FB188622C72E51 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				DC_APP_GROUP = group.io.github.kccarlos.wukongmind;
+				DC_IDENTIFIER_PREFIX = io.github.kccarlos.wukongmind;
+				DEVELOPMENT_TEAM = GV776BZVA8;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = WebViewTeardown;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.kccarlos.wukongmind.tests;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/WukongMind.app/WukongMind";
+			};
+			name = Debug;
 		};
 /* End XCBuildConfiguration section */
 
@@ -4374,8 +4380,8 @@
 		C694A133FC6CFCB0DE309880D93ED843 /* Build configuration list for PBXNativeTarget "WukongMindTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				DFD049BD11BDD9BB89B04782B450CF0C /* Release */,
-				CE45AAF706AD2D3DF7D7F241BF21C72E /* Debug */,
+				ECD67F3A21C6492A62D73CDECE24D602 /* Release */,
+				F62806D021A3291A25FB188622C72E51 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -318,12 +318,17 @@ final class BrowserTabsTests: XCTestCase {
 
         func wait() async {
             if isOpen { return }
-            await withCheckedContinuation { continuation in
-                if isOpen {
-                    continuation.resume()
-                } else {
-                    waiters.append(continuation)
+            // Like a real model request, a stopped run does not stay waiting: it would keep its tabs alive.
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if isOpen {
+                        continuation.resume()
+                    } else {
+                        waiters.append(continuation)
+                    }
                 }
+            } onCancel: {
+                Task { await self.open() }
             }
         }
     }
@@ -488,6 +493,7 @@ final class BrowserTabsTests: XCTestCase {
     private func tearDownApp(_ targetApp: AppModel) {
         for tab in targetApp.tabs.tabs {
             tab.agentSession.stop()
+            tab.confirmations.cancelAll()
             tab.browser.stopLoading()
             tab.browser.detachCallbacks()
             tab.scriptWebController.detach()

@@ -394,6 +394,7 @@ final class ScriptStoreWebTests: XCTestCase {
             MainActor.assumeIsolated {
                 sharedWaiter?.cancelPending()
                 if let webView = sharedWebView {
+                    WebViewTeardown.unkeep(webView)
                     webView.stopLoading()
                     webView.navigationDelegate = nil
                     webView.configuration.userContentController.removeAllUserScripts()
@@ -529,6 +530,7 @@ final class ScriptStoreWebTests: XCTestCase {
             createdWebView.navigationDelegate = createdWaiter
             Self.sharedWindow = createdWindow
             Self.sharedWebView = createdWebView
+            WebViewTeardown.keep(createdWebView)  // shared by the class, unloaded in its class teardown
             Self.sharedBridge = createdBridge
             Self.sharedWaiter = createdWaiter
             webView = createdWebView
