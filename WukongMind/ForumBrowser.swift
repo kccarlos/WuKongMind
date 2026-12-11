@@ -479,6 +479,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// non-`@Published` so KVO scroll ticks do not republish `ForumBrowserModel` every frame).
     private(set) var scrollPosition: CGPoint = .zero
     private var pendingScrollRestore: CGPoint?
+    /// From a web process quit until a page commits again: the scroll view's offset is not the person's place.
+    private var pageIsDead = false
     /// The unloaded web view's back/forward list, kept in memory for `loadIfNeeded`.
     private var unloadedHistory: Any?
 
@@ -763,8 +765,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
 
     /// Reads the live scroll position from the `WKWebView` when loaded.
     func refreshScrollPositionFromWebView() {
-        // Under the crash banner the web view is a dead page's: its offset is not the person's place.
-        guard pendingScrollRestore == nil, !showsCrashNotice, let webView = allocatedWebView, webView.url != nil else { return }
+        guard pendingScrollRestore == nil, !pageIsDead, let webView = allocatedWebView, webView.url != nil else { return }
         let inset = webView.scrollView.adjustedContentInset
         let offsetX = max(0, webView.scrollView.contentOffset.x + inset.left)
         let offsetY = max(0, webView.scrollView.contentOffset.y + inset.top)
@@ -801,6 +802,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         oldWebView.removeFromSuperview()
         allocatedContentBlocker = nil
         allocatedWebView = nil
+        pageIsDead = false
         isWebViewLoaded = false
         isLoading = false
         barMorph.setLoading(false)
@@ -836,7 +838,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
 
     private func recordScrollPosition(from scrollView: UIScrollView) {
-        guard pendingScrollRestore == nil, !showsCrashNotice, !isLoading, allocatedWebView?.url != nil else { return }
+        guard pendingScrollRestore == nil, !pageIsDead, !isLoading, allocatedWebView?.url != nil else { return }
         let offsetX = scrollView.contentOffset.x + scrollView.adjustedContentInset.left
         let offsetY = scrollView.contentOffset.y + scrollView.adjustedContentInset.top
         scrollPosition = CGPoint(x: max(0, offsetX), y: max(0, offsetY))
@@ -1451,6 +1453,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         // The address the user saw: after an in-page (SPA) route change the dead
         // process leaves `webView.url` on the last full load.
         guard let page = allocatedWebView else { return }
+        pageIsDead = true
         let url = currentURL ?? page.url
         let reloads = contentTerminations.count == 1 && url.map(Self.isBrowsableURL) == true
         Self.log.notice(
@@ -1820,6 +1823,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        pageIsDead = false
         cancelPageDialog()
         if webView.url != pageDialogs.url { pageDialogs = PageDialogState(url: webView.url) }
         guard isCurrentNavigation(navigation) else {

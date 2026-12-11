@@ -2238,6 +2238,10 @@ final class BrowserTabsTests: XCTestCase {
         front.browser.refreshScrollPositionFromWebView() // as a tab switch does
 
         XCTAssertEqual(front.browser.scrollPosition.y, 2000, accuracy: 3)
+        // Closing the banner leaves the page just as dead.
+        front.browser.dismissCrashNotice()
+        front.browser.refreshScrollPositionFromWebView()
+        XCTAssertEqual(front.browser.scrollPosition.y, 2000, accuracy: 3)
         front.browser.retryAfterCrash()
         try await waitForTall(1, in: front, scrolledTo: 2000)
     }
