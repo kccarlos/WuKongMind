@@ -1912,21 +1912,12 @@ extension ForumBrowserModel: WKNavigationDelegate {
         }
     }
 
-    private func restoreScrollPosition(_ point: CGPoint, in webView: WKWebView) async {
+    func restoreScrollPosition(_ point: CGPoint, in webView: WKWebView) async {
         let x = Double(max(0, point.x))
         let y = Double(max(0, point.y))
+        // The page scrolls itself. The scroll view's contentSize is still the floored viewport size until the new
+        // process commits its first layer tree, so clamping a native offset to it sends a tall page back to the top.
         _ = try? await webView.evaluateJavaScript("window.scrollTo(\(x), \(y));")
-        let inset = webView.scrollView.adjustedContentInset
-        let targetX = CGFloat(x) - inset.left
-        let targetY = CGFloat(y) - inset.top
-        if webView.scrollView.contentSize.height > 0 {
-            let maxX = max(-inset.left, webView.scrollView.contentSize.width - webView.scrollView.bounds.width + inset.right)
-            let maxY = max(-inset.top, webView.scrollView.contentSize.height - webView.scrollView.bounds.height + inset.bottom)
-            webView.scrollView.setContentOffset(
-                CGPoint(x: min(targetX, maxX), y: min(targetY, maxY)),
-                animated: false
-            )
-        }
         scrollPosition = CGPoint(x: max(0, point.x), y: max(0, point.y))
         pendingScrollRestore = nil
     }
