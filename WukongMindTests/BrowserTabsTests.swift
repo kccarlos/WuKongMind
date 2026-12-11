@@ -746,6 +746,73 @@ final class BrowserTabsTests: XCTestCase {
         }
     }
 
+    /// A full-screen picture of noise: a flat colour encodes too fast to show what encoding costs.
+    private func makeNoiseImage(width: Int, height: Int) throws -> UIImage {
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<(width * height)).map { _ in UInt32.random(in: .min ... .max, using: &generator) }
+        let provider = try XCTUnwrap(CGDataProvider(data: bytes.withUnsafeBufferPointer { Data(buffer: $0) } as CFData))
+        let image = try XCTUnwrap(CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        ))
+        return UIImage(cgImage: image)
+    }
+
+    func testSavingATabPictureDoesNotEncodeOnTheMainThread() throws {
+        let queue = DispatchQueue(label: "test.tab-pictures")
+        let store = TabStateStore(baseDirectory: tempDir.appendingPathComponent("Pictures"), writeQueue: queue)
+        let image = try makeNoiseImage(width: 1080, height: 2340)
+        queue.suspend()
+        // The fastest of five: the cost of the call itself, whatever else the machine is doing.
+        let fastest = (0..<5).map { index in
+            ContinuousClock().measure { store.saveSnapshot(image, tabID: "t\(index)") }
+        }.min()!
+        queue.resume()
+        print("SAVE-SNAPSHOT 1080x2340 on main: \(fastest)")
+        XCTAssertLessThan(fastest, .milliseconds(2))
+        XCTAssertEqual(store.loadSnapshot(tabID: "t0")?.cgImage?.width, 1080)
+
+        // A later removal still wins over the save queued before it.
+        store.saveSnapshot(image, tabID: "t0")
+        store.saveSnapshot(nil, tabID: "t0")
+        XCTAssertNil(store.loadSnapshot(tabID: "t0"))
+    }
+
+    func testATabPictureIsAsWideAsItsOverviewCard() async throws {
+        let tab = app.tabs.currentTab
+        tab.browser.load(server.url("/tall/1"))
+        try await waitUntil(description: "page loaded") {
+            tab.browser.pageTitle == "Tall Tab 1" && !tab.browser.isLoading
+        }
+        let host = try XCTUnwrap(webHostView)
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        // The device's portrait screen (the test window is narrower than an iPad).
+        let screen = try XCTUnwrap(host.window).screen.bounds.size
+        let width = min(screen.width, screen.height)
+        host.autoresizingMask = []
+        host.frame = CGRect(x: 0, y: 0, width: width, height: max(screen.width, screen.height))
+        host.layoutIfNeeded()
+        try await waitUntil(description: "web view fills the screen") { tab.browser.webView.bounds.width == width }
+        // The grid's own padding and spacing (TabOverviewView).
+        let card = isPad ? (width - 80 - 3 * 24) / 4 : (width - 32 - 14) / 2
+
+        let picture = await tab.browser.captureTabSnapshot()
+        let captured = try XCTUnwrap(picture).size.width
+        print("SNAPSHOT-WIDTH card \(card) captured \(captured)")
+        XCTAssertGreaterThanOrEqual(captured, card)
+        XCTAssertEqual(captured, isPad ? 360 : 200, accuracy: 1)
+
+        // A landscape page keeps the wider picture: its cards are wider.
+        host.frame = CGRect(x: 0, y: 0, width: 700, height: 350)
+        host.layoutIfNeeded()
+        try await waitUntil(description: "web view is landscape") {
+            tab.browser.webView.bounds.width > tab.browser.webView.bounds.height
+        }
+        let landscape = await tab.browser.captureTabSnapshot()
+        XCTAssertEqual(try XCTUnwrap(landscape).size.width, 360, accuracy: 1)
+    }
+
     private func makeRestorableApp(store: PersistentStore) -> AppModel {
         let created = AppModel(
             store: store,

@@ -22,8 +22,6 @@ final class SiteRecognitionTests: XCTestCase {
         XCTAssertEqual(facts.meta["og:site_name"], "Example Forum")
         XCTAssertEqual(facts.elements["data-discourse-setup"]?["baseUri"], "/forum")
         XCTAssertEqual(facts.matches, [".current-user"])
-        XCTAssertTrue(facts.hasClass("logged-in"))
-        XCTAssertFalse(facts.hasClass("logged"), "whole class tokens only")
         XCTAssertEqual(facts.iconURL?.lastPathComponent, "icon-180.png")
 
         let (adapter, match) = try XCTUnwrap(SiteRegistry.standard.recognize(facts: facts, url: facts.url))
@@ -32,9 +30,6 @@ final class SiteRecognitionTests: XCTestCase {
             siteURL: "https://forum.example.com/forum", basePath: "/forum", forumName: "Example Forum",
             kind: .discourse, platformName: "Discourse", topicID: "42"
         ))
-        let session = try XCTUnwrap(adapter.capabilities.session).session(from: facts)
-        XCTAssertTrue(session.authenticated)
-        XCTAssertEqual(session.username, "alice")
     }
 
     func testAMalformedBaseURIFallsBackToThePageOrigin() throws {
@@ -50,12 +45,9 @@ final class SiteRecognitionTests: XCTestCase {
         }
     }
 
-    func testAPlainPageIsNoSiteAndNobodyIsSignedIn() throws {
+    func testAPlainPageIsNoSite() throws {
         let facts = PageFacts(probe: try fixture("plain-page"), fallbackURL: fallback)
         XCTAssertNil(SiteRegistry.standard.recognize(facts: facts, url: facts.url))
-        let session = try XCTUnwrap(DiscourseAdapter().capabilities.session).session(from: facts)
-        XCTAssertFalse(session.authenticated)
-        XCTAssertNil(session.username)
     }
 
     func testMissingKeysReadAsEmpty() throws {
@@ -66,7 +58,6 @@ final class SiteRecognitionTests: XCTestCase {
         XCTAssertTrue(empty.meta.isEmpty && empty.links.isEmpty && empty.elements.isEmpty && empty.matches.isEmpty)
         XCTAssertEqual(empty.htmlClass + empty.bodyClass, "")
         XCTAssertNil(empty.iconURL)
-        XCTAssertFalse(empty.hasClass("logged-in"))
         XCTAssertNil(DiscourseRecognizer().recognize(facts: empty, url: fallback))
 
         // Wrong types and unsafe icon schemes are ignored, not fatal.
@@ -82,7 +73,7 @@ final class SiteRecognitionTests: XCTestCase {
         XCTAssertNil(odd.iconURL)
 
         // The Discourse fixture with the optional keys dropped is still Discourse
-        // (from the generator), with no name, no user and the base path from the meta.
+        // (from the generator), with no name and the base path from the meta.
         var probe = try fixture("discourse-topic")
         for key in ["links", "elements", "matches", "htmlClass", "bodyClass", "iconURL", "title"] { probe[key] = nil }
         probe["meta"] = ["generator": "Discourse 3.4.0", "discourse-base-uri": "/forum"]
@@ -90,9 +81,6 @@ final class SiteRecognitionTests: XCTestCase {
         let match = try XCTUnwrap(DiscourseRecognizer().recognize(facts: facts, url: facts.url))
         XCTAssertEqual(match.siteURL, "https://forum.example.com/forum")
         XCTAssertEqual(match.forumName, "")
-        let session = DiscourseSession().session(from: facts)
-        XCTAssertFalse(session.authenticated)
-        XCTAssertNil(session.username)
     }
 
     func testDiscourseRuleIsGeneratorOrBaseURIMetaOrSetupElement() {
@@ -116,19 +104,6 @@ final class SiteRecognitionTests: XCTestCase {
         XCTAssertNil(DiscourseRecognizer().recognize(
             facts: PageFacts(url: url, meta: ["discourse-base-uri": "/other"]), url: url
         ))
-    }
-
-    func testSignedInFromTheClassTheCurrentUserElementOrNeither() {
-        let url = URL(string: "https://forum.example.com/")!
-        func state(_ facts: PageFacts) -> Bool { DiscourseSession().session(from: facts).authenticated }
-        XCTAssertTrue(state(PageFacts(url: url, htmlClass: "desktop logged-in")))
-        XCTAssertTrue(state(PageFacts(url: url, bodyClass: "logged-in")))
-        XCTAssertTrue(state(PageFacts(url: url, matches: ["[data-current-user]"])))
-        XCTAssertFalse(state(PageFacts(url: url, htmlClass: "anon", bodyClass: "not-logged-in")))
-        // A name without the signed-in signals is not a session.
-        XCTAssertNil(DiscourseSession().session(from: PageFacts(
-            url: url, elements: ["data-preloaded": [DiscourseRecognizer.preloadedUsername: ""]]
-        )).username)
     }
 
     // MARK: Registry
@@ -237,8 +212,8 @@ final class SiteRecognitionTests: XCTestCase {
         let keys = registry.factKeys
         // The union, in registry order, without repeats.
         XCTAssertEqual(keys.meta, ["og:title", "generator", "discourse-base-uri", "og:site_name", "fake-site", "fake-topic"])
-        XCTAssertEqual(keys.selectors, DiscourseRecognizer.currentUserSelectors)
-        XCTAssertEqual(Set(keys.elements.keys), ["data-discourse-setup", "data-preloaded"])
+        XCTAssertEqual(keys.selectors, [])
+        XCTAssertEqual(Set(keys.elements.keys), ["data-discourse-setup"])
         var standardKeys = PageFactKeys.common
         standardKeys.formUnion(DiscourseRecognizer().factKeys)
         standardKeys.formUnion(WordPressRecognizer().factKeys)
@@ -352,10 +327,6 @@ final class RouteObserverWebKitTests: XCTestCase {
         XCTAssertEqual(match.siteURL, "https://forum.example.com/forum")
         XCTAssertEqual(match.forumName, "Example Forum")
         XCTAssertEqual(adapter.recognizer.topicID(fromURL: facts.url, basePath: match.basePath), "42")
-        let session = try XCTUnwrap(adapter.capabilities.session).session(from: facts)
-        XCTAssertTrue(session.authenticated)
-        XCTAssertEqual(session.username, "alice")
-
         // A route change of the same document: the URL only.
         let before = recorder.messages.count
         _ = try await webView.evaluateJavaScript("history.pushState({}, '', '/forum/t/other/9')")
@@ -365,12 +336,12 @@ final class RouteObserverWebKitTests: XCTestCase {
         XCTAssertEqual((route["url"] as? String).flatMap(URL.init(string:))?.path, "/forum/t/other/9")
         XCTAssertTrue(route["probe"] is NSNull)
 
-        // The signed-in state lives in the classes: a change posts the facts again.
+        // A class change (signing in or out) posts the facts again.
         let routes = recorder.messages.count
         _ = try await webView.evaluateJavaScript("document.documentElement.classList.remove('logged-in')")
         try await waitUntil("the new facts") { recorder.facts.count == 2 && recorder.messages.count > routes }
         let again = PageFacts(probe: try XCTUnwrap(recorder.facts.last), fallbackURL: facts.url)
-        XCTAssertFalse(DiscourseSession().session(from: again).authenticated)
+        XCTAssertFalse(again.htmlClass.contains("logged-in"))
     }
 
     private static func describe(_ browser: ForumBrowserModel) -> String {

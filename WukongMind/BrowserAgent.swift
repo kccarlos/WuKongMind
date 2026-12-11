@@ -186,6 +186,12 @@ extension AgentModelClient {
     }
 }
 
+/// The wait before a model turn's next request, for the status line (design-agent-recovery.md).
+struct ModelRetry: Equatable, Sendable {
+    var attempt: Int
+    var of: Int
+}
+
 // MARK: - System Prompt
 
 /// What the page context says about the run's forum: the site's own words
@@ -1000,6 +1006,8 @@ struct AgentLoopEvents: Sendable {
     var onAssistantText: @MainActor @Sendable (String) -> Void = { _ in }
     var onTokenUsage: @MainActor @Sendable (AgentTokenUsage) -> Void = { _ in }
     var onHistoryUpdated: @MainActor @Sendable ([AgentModelTurn]) -> Void = { _ in }
+    /// A model request is being sent again; nil once the turn has its answer.
+    var onRetry: @MainActor @Sendable (ModelRetry?) -> Void = { _ in }
     /// Before each model request: the turn number, system prompt, history and tool list.
     var onModelRequest: @Sendable (Int, String, [AgentModelTurn], [AgentToolDefinition]) async -> Void = { _, _, _, _ in }
     /// After each model response, with the same turn number.
@@ -1115,6 +1123,7 @@ struct AgentLoop: Sendable {
             modelTurnCount += 1
 
             let response: AgentModelTurnResponse
+            let tries = ModelTurnTries { await events.onRetry($0) }
             await events.onModelRequest(modelTurnCount, systemPrompt, history, registry.definitions)
             do {
                 // The recovery table's row (a) (design-agent-recovery.md): too long for the
@@ -1124,19 +1133,21 @@ struct AgentLoop: Sendable {
                     if !cutText.isEmpty {
                         messages += [.assistant(text: cutText, toolCalls: []), .user(Self.continuePrompt)]
                     }
-                    return try await modelClient.completeToolTurn(
-                        system: systemPrompt,
-                        messages: messages,
-                        tools: registry.definitions,
-                        configuration: configuration,
-                        provider: provider,
-                        maxTokens: maxTokensPerTurn,
-                        recorder: wireRecorder
-                    )
+                    return try await ModelTurnTries.$current.withValue(tries) {
+                        try await modelClient.completeToolTurn(
+                            system: systemPrompt,
+                            messages: messages,
+                            tools: registry.definitions,
+                            configuration: configuration,
+                            provider: provider,
+                            maxTokens: maxTokensPerTurn,
+                            recorder: wireRecorder
+                        )
+                    }
                 }
                 do {
                     response = try await send()
-                } catch where AgentHistoryPruner.isContextOverflow(error) {
+                } catch where AgentHistoryPruner.isContextOverflow(error) && tries.requests < ModelTurnTries.requestLimit {
                     budget = budget.halved
                     response = try await send()
                 }
@@ -1159,6 +1170,7 @@ struct AgentLoop: Sendable {
                 throw error
             }
 
+            await events.onRetry(nil)
             await events.onModelResponse(modelTurnCount, response)
             if response.usage != .zero {
                 totalUsage.add(response.usage)
@@ -1496,6 +1508,8 @@ final class BrowserAgentSession {
     private(set) var history: [AgentModelTurn] = []
     /// Raw request and response sizes in bytes per model turn, keyed by `wireKey(taskID:turn:)`.
     private(set) var wireSizes: [String: (request: Int, response: Int)] = [:]
+    /// The model request being sent again, for the status line.
+    private(set) var retry: ModelRetry?
     /// Shown under the composer when starting a run is refused (for example when 3 runs are going).
     private(set) var runLimitNotice: String?
     /// In-memory ID of the last finished run the user has seen (panel open when it ended or opened afterwards).
@@ -1730,6 +1744,7 @@ final class BrowserAgentSession {
         let wasSessionRunning = isRunning, wasRunRunning = runs[idx].state.isRunning
         Self.finish(run: &runs[idx], as: endState, duration: duration)
         guard wasRunRunning, !runs[idx].state.isRunning else { return }
+        retry = nil
         if idx == runs.count - 1 {
             switch runs[idx].state {
             case .stepLimitReached, .failed: crossSite?.end(keepingReads: true)
@@ -2179,6 +2194,10 @@ final class BrowserAgentSession {
                 onHistoryUpdated: { @MainActor [weak self] updatedHistory in
                     guard let self, self.activeGeneration == generation else { return }
                     self.history = updatedHistory
+                },
+                onRetry: { @MainActor [weak self] retry in
+                    guard let self, self.activeGeneration == generation else { return }
+                    self.retry = retry
                 }
             )
 

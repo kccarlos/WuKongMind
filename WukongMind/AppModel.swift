@@ -1017,6 +1017,9 @@ final class AppModel: ObservableObject {
         self.tabs.onTabsMutated = { [weak self] in
             self?.saveSettings()
         }
+        self.tabs.onRunningTabsChanged = { [weak self] in
+            self?.endBackgroundWorkIfIdle()
+        }
         self.tabs.onTabClosed = { [weak self] closedTab in
             self?.handleTabClosed(closedTab)
         }
@@ -1070,7 +1073,7 @@ final class AppModel: ObservableObject {
            self.browser.existingWebView?.url == nil,
            !Self.loadsOnlySamplePage,
            !Self.isRunningTests {
-            self.loadHome(silentOnFailure: true)
+            self.loadHome()
         }
         openURLObserver = NotificationCenter.default.addObserver(
             forName: WatchNotifier.openURLNotification,
@@ -2436,6 +2439,10 @@ final class AppModel: ObservableObject {
                 + agentRuns.filter({ $0.siteURL == siteURL }).map({ "a:" + $0.id.uuidString }) {
                 historyArchive.delete(key: key)
             }
+            for key in sessions.values.filter({ $0.siteURL == siteURL }).map(\.topicKey)
+                + activities.filter({ $0.siteURL == siteURL }).map(\.topicKey) {
+                aiService.summarySections.drop(job: key)
+            }
             sessions = sessions.filter { $0.value.siteURL != siteURL }
             activities.removeAll { $0.siteURL == siteURL }
             agentRuns.removeAll { $0.siteURL == siteURL }
@@ -2647,6 +2654,7 @@ final class AppModel: ObservableObject {
     }
 
     func deleteArchived(key: String) {
+        if key.hasPrefix("s:") { aiService.summarySections.drop(job: String(key.dropFirst(2))) }
         historyArchive.delete(key: key)
         enqueueHistoryIndex { await $0.delete(itemKey: key) }
     }
@@ -2917,7 +2925,31 @@ final class AppModel: ObservableObject {
         #endif
         let created = HistoryStore(url: file, archive: historyArchive)
         historyStoreInstance = created
+        finishPendingHistoryClears(beside: file)
         return created
+    }
+
+    private var ownClearRecords: Set<String> = []
+
+    /// The first use of the store finishes any Clear a kill cut short.
+    private func finishPendingHistoryClears(beside file: URL) {
+        // Listed off the main thread: this is on the way to the first page record and address-bar lookup.
+        Task.detached(priority: .utility) { [weak self] in
+            for pending in PendingHistoryClear.all(beside: file) {
+                await self?.finish(pending.clear, record: pending.file)
+            }
+        }
+    }
+
+    private func finish(_ pending: PendingHistoryClear, record: URL) async {
+        // The listing can come after this model's own clear wrote its record: that clear is still running.
+        guard !ownClearRecords.contains(record.lastPathComponent) else { return }
+        // Whatever is dated at or after the Clear's end was made after it (a topic summarized again has the same
+        // key): the live records, and the index rows of those already archived.
+        let to = pending.plan.to
+        guard let rows = await historyStore().contents(from: to, to: .distantFuture) else { return }
+        let live = sessions.values.filter { $0.historyDate >= to }.map { "s:" + $0.topicKey }
+        await clearHistory(pending.plan.excluding(Set(rows.itemKeys + live)), compacting: pending.compacting, record: record)
     }
 
     /// Evicted summaries and answers, next to `state.json` (HistoryArchive.swift).
@@ -3003,17 +3035,28 @@ final class AppModel: ObservableObject {
     /// Deletes what `plan` counted: the live records in memory (one `save()`), then the visits, item rows and archive
     /// files behind earlier index writes, so no older diff brings a row back. Kept, open, followed and running topics
     /// are checked again here. `pruning` (the retention pass) tells sync the records left this device rather than
-    /// were deleted; `compacting` (Clear All) also vacuums the file.
-    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false) async {
+    /// were deleted; `compacting` (Clear All) also vacuums the file. `record` is the one a killed clear left.
+    func clearHistory(_ plan: HistoryClearPlan, compacting: Bool = false, pruning: Bool = false, record: URL? = nil) async {
         let plan = plan.excluding(protectedItemKeys().union(sessions.values.filter(\.kept).map { "s:" + $0.topicKey }))
         // Nothing counted: no save, no index write.
-        guard plan.count > 0 else { return }
+        guard plan.count > 0 else {
+            record.map { try? FileManager.default.removeItem(at: $0) }
+            return
+        }
+        let store = historyStore()
+        // A retention pass needs no record: it runs again by itself.
+        let record = record ?? (pruning ? nil : PendingHistoryClear(plan: plan, compacting: compacting).write(beside: store.url))
+        if let record { ownClearRecords.insert(record.lastPathComponent) }
+        let end = holdBackgroundTime(backgroundGrace, name: "clear history")
+        defer { end() }
         var gone: [SyncKind: [String]] = [:]
         var doomedRuns = Set<UUID>(), doomedRecords = Set<UUID>()
         for key in plan.itemKeys {
             let id = String(key.dropFirst(2))
             switch key.prefix(2) {
-            case "s:": if sessions.removeValue(forKey: id) != nil { gone[.session, default: []].append(id) }
+            case "s:":
+                aiService.summarySections.drop(job: id)
+                if sessions.removeValue(forKey: id) != nil { gone[.session, default: []].append(id) }
             case "a:": UUID(uuidString: id).map { _ = doomedRuns.insert($0) }
             case "f:": UUID(uuidString: id).map { _ = doomedRecords.insert($0) }
             default: break
@@ -3022,17 +3065,26 @@ final class AppModel: ObservableObject {
         let runs = agentRuns.filter { doomedRuns.contains($0.id) && $0.isFinished }
         gone[.run] = runs.map(\.id.uuidString)
         agentRuns.removeAll { run in runs.contains { $0.id == run.id } }
+        for record in activities where doomedRecords.contains(record.id) && record.type == .summary {
+            aiService.summarySections.drop(job: record.topicKey)
+        }
         activities.removeAll { doomedRecords.contains($0.id) && $0.status.isTerminal }
         if pruning { for (kind, ids) in gone { cloudSync.notePruned(kind: kind, ids: ids) } }
         save()
         // Only the item rows need the index queue's order; the visits go beside it, so opening History during a long
         // pass does not wait for them.
-        let store = historyStore()
         enqueueHistoryIndex { await $0.deleteItems(keys: plan.itemKeys) }
         _ = await plan.deleteVisits(on: store)
         await flushHistoryIndex()
         if compacting { await store.compact() }
+        // A cancelled or failed pass keeps its record.
+        let left = plan.kinds.contains(.pages) ? await store.contents(from: plan.from, to: plan.to)?.visits : 0
         historyClears += 1
+        if left == 0, let record {
+            // Not before state.json is without them: a kill would bring them back with nothing left to remove them.
+            await self.store.flushed()
+            try? FileManager.default.removeItem(at: record)
+        }
     }
 
     /// Keep history: the retention pass, at most once a day and the first time the store is used after launch (a
@@ -3098,17 +3150,23 @@ final class AppModel: ObservableObject {
         Self.loadsOnlySamplePage ? nil : bookmarkStore()
     }
 
-    /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread
-    /// only asks the system for the time. Writes are atomic: if it runs out, the old file stays whole.
-    private func finishWritesInBackground() {
-        let grace = saveGrace, store = store, tabStateStore = tabStateStore, recorder = historyRecorder
+    /// Asks for time to finish if the app leaves the foreground; call the result when done.
+    private func holdBackgroundTime(_ grace: BackgroundGracing, name: String) -> @MainActor () -> Void {
         var task = UIBackgroundTaskIdentifier.invalid
         let end = { @MainActor in
             guard task != .invalid else { return }
             grace.end(task)
             task = .invalid
         }
-        task = grace.begin(name: "flush") { MainActor.assumeIsolated(end) }
+        task = grace.begin(name: name) { MainActor.assumeIsolated(end) }
+        return end
+    }
+
+    /// What is scheduled and the last visit must reach the disk before the app is suspended; the main thread
+    /// only asks the system for the time. Writes are atomic: if it runs out, the old file stays whole.
+    private func finishWritesInBackground() {
+        let store = store, tabStateStore = tabStateStore, recorder = historyRecorder
+        let end = holdBackgroundTime(saveGrace, name: "flush")
         Task {
             await recorder?.flush()
             await store.flushed()
@@ -3253,6 +3311,7 @@ final class AppModel: ObservableObject {
         summaryFeeds.removeValue(forKey: record.id)?.cancel()
         streams.remove(record.id)
         progress.remove(record.id)
+        if record.type == .summary { aiService.summarySections.drop(job: record.topicKey) }
         Task {
             await limiter.cancel(workID: record.id)
         }
@@ -3279,6 +3338,7 @@ final class AppModel: ObservableObject {
         else {
             return
         }
+        if record.type == .summary { aiService.summarySections.drop(job: record.topicKey) }
         activities.removeAll { $0.id == id }
         save()
     }
@@ -3341,6 +3401,7 @@ final class AppModel: ObservableObject {
             presentError(String(localized: "Cancel this topic’s active tasks before deleting it."))
             return
         }
+        aiService.summarySections.drop(job: topicKey)
         sessions.removeValue(forKey: topicKey)
         historyArchive.delete(key: "s:" + topicKey)
         save()
@@ -3804,7 +3865,7 @@ final class AppModel: ObservableObject {
         if isCurrentLaunch(recordID, token: token) { runningTasks.removeValue(forKey: recordID) }
         // Nothing runs any more (finished or paused): the grace period is
         // not needed.
-        if backgroundWork != nil, runningTasks.isEmpty { endBackgroundWork() }
+        endBackgroundWorkIfIdle()
         let current = activities.first { $0.id == recordID }
         if current == nil || current?.status.isTerminal == true {
             resumeRecordWaiters(recordID, with: current)
@@ -3813,10 +3874,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Background
 
-    /// The app left the foreground: running work goes on for the grace
-    /// period the system gives, then pauses (`pauseActiveWork`).
+    /// The app left the foreground: running work and Agent runs go on for the
+    /// grace period the system gives, then queued work pauses (`pauseActiveWork`)
+    /// and a run's cut request is sent again on return.
     private func workEnteredBackground() {
-        guard !runningTasks.isEmpty, backgroundWork == nil else { return }
+        guard !runningTasks.isEmpty || !tabs.runningTabIDs.isEmpty, backgroundWork == nil else { return }
         let id = backgroundGrace.begin(name: "WukongMind work") { [weak self] in
             // On the main thread; the task must end before the handler returns.
             MainActor.assumeIsolated {
@@ -3840,6 +3902,10 @@ final class AppModel: ObservableObject {
             mutateRecord(record.id) { $0.statusText = WorkRecord.waitingStatusText }
             launch(recordID: record.id)
         }
+    }
+
+    private func endBackgroundWorkIfIdle() {
+        if runningTasks.isEmpty, tabs.runningTabIDs.isEmpty { endBackgroundWork() }
     }
 
     private func endBackgroundWork() {
@@ -3993,6 +4059,7 @@ final class AppModel: ObservableObject {
                 $0.statusText = String(localized: "Completed", comment: "Status of finished AI work")
                 $0.completedAt = Date()
             }
+            if record.type == .summary { aiService.summarySections.drop(job: record.topicKey) }
         } catch is CancellationError {
             // A paused job is back in the queue (or already running again):
             // it stays there. `cancel(record:)` wrote its own status.
@@ -4127,20 +4194,22 @@ final class AppModel: ObservableObject {
         let content = fetch.content
         feed.setInputCharacters(content.count)
         streams.start(recordID)
-        let summary = try await aiService.generateSummary(
-            content: content,
-            configuration: context.configuration,
-            provider: context.provider,
-            customPrompt: context.topicInstructions,
-            discussion: adapter.discussion,
-            batchLimit: context.batchLimit,
-            onDelta: { delta in
-                // Deltas of a cancelled job must not recreate its stream.
-                guard self.isLive(recordID) else { return }
-                self.streams.append(delta, to: recordID)
-            },
-            onProgress: { feed.handle($0) }
-        )
+        let summary = try await SummarySectionCache.$job.withValue(record.topicKey) {
+            try await aiService.generateSummary(
+                content: content,
+                configuration: context.configuration,
+                provider: context.provider,
+                customPrompt: context.topicInstructions,
+                discussion: adapter.discussion,
+                batchLimit: context.batchLimit,
+                onDelta: { delta in
+                    // Deltas of a cancelled job must not recreate its stream.
+                    guard self.isLive(recordID) else { return }
+                    self.streams.append(delta, to: recordID)
+                },
+                onProgress: { feed.handle($0) }
+            )
+        }
 
         try ensureLive(recordID)
         feed.finish()

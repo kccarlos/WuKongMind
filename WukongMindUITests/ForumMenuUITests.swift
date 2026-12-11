@@ -32,6 +32,10 @@ final class ForumMenuUITests: DCUITestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'menuToggleAdsOnSite' OR label CONTAINS 'Block Ads on This Site'")).firstMatch
     }
 
+    private func siteRow(_ identifier: String, _ label: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ OR label CONTAINS %@", identifier, label)).firstMatch
+    }
+
     private func forumHomeRow(in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label ENDSWITH ' home'")).firstMatch
     }
@@ -79,24 +83,20 @@ final class ForumMenuUITests: DCUITestCase {
         XCTAssertFalse(forumAccountRow(in: app).exists, "An account row on the start page.")
     }
 
-    func testForumPageHasBlockAdsAndItsHomeInTheSiteSubmenu() {
+    func testForumPageHasTheSiteRowAndNoForumHomeOrAccountRow() {
         let app = launch(["-dc-sample", "-dc-page-state", "topic"])
         showBrowser(in: app)
         _ = openMenuWithOneHome(in: app)
         XCTAssertFalse(blockAdsRow(in: app).exists, "Block Ads belongs in the site submenu.")
-        XCTAssertTrue(forumAccountRow(in: app).exists, "No account row on a forum page.")
+        XCTAssertFalse(forumAccountRow(in: app).exists, "A sign-in or account row on a forum page.")
         capture("mn3-forum-menu")
         openSiteRow("meta.discourse.org", in: app)
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'menuTextSize' OR label BEGINSWITH 'Text Size'")).firstMatch.exists, "No Text Size.")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'menuToggleAppLinksOnSite' OR label CONTAINS 'Open links in apps'")).firstMatch.exists, "No app-link switch.")
+        XCTAssertTrue(siteRow("menuToggleAppLinksOnSite", "Open links in apps", in: app).exists, "No app-link switch.")
+        let desktopTitle = UIDevice.current.userInterfaceIdiom == .pad ? "Request Mobile Site" : "Request Desktop Site"
+        XCTAssertTrue(siteRow("menuToggleDesktopSite", desktopTitle, in: app).exists, "No desktop site switch.")
+        XCTAssertTrue(siteRow("menuTextSize", "Text Size", in: app).exists, "No Text Size.")
+        XCTAssertFalse(forumHomeRow(in: app).exists, "The forum home row is still in the site submenu.")
         capture("mn3-forum-site")
-        let forumHome = forumHomeRow(in: app)
-        XCTAssertTrue(forumHome.exists, "The forum's own home is not in the site submenu.")
-        forumHome.tap()
-        app.buttons["browserTitle"].firstMatch.tap()
-        let field = app.textFields["addressField"]
-        XCTAssertTrue(waitOrDump(field, timeout: 10, in: app), "No address field.")
-        XCTAssertTrue(wait(timeout: 10) { (field.value as? String)?.contains("/latest") == true }, "Forum home did not open /latest: \(field.value ?? "")")
     }
 
     func testTheHouseOnAForumPageOpensTheStartPage() {
@@ -104,18 +104,6 @@ final class ForumMenuUITests: DCUITestCase {
         showBrowser(in: app)
         openMenuWithOneHome(in: app).tap()
         XCTAssertTrue(waitOrDump(any(app, "home"), timeout: 10, in: app), "The house did not open the start page.")
-    }
-
-    /// A forum with a sign-in page, signed out (the offline sample): its menu
-    /// signs in and has no separate help for it.
-func testSignedOutForumRowOffersSignInAndNoSignInHelp() {
-        let app = launch(["-dc-sample", "-dc-page-state", "topic"])
-        showBrowser(in: app)
-        openForumMenu(in: app)
-        let account = forumAccountRow(in: app)
-        XCTAssertTrue(waitOrDump(account, timeout: 10, in: app), "No forum account row in the page menu.")
-        XCTAssertTrue(account.label.hasPrefix("Sign in") && account.label.contains("Not signed in"), "Row: \(account.label)")
-        XCTAssertFalse(app.buttons["Sign-in help"].exists, "Sign-in help is still in the menu.")
     }
 
     func testAddBookmarkShowsTheToastAndASecondTapSaysAlreadySaved() throws {

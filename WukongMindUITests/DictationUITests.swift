@@ -26,7 +26,7 @@ final class DictationUITests: DCUITestCase {
         // Listening: the ring becomes the cinnabar stop button.
         let stop = app.buttons["composerMicStop"].firstMatch
         XCTAssertTrue(stop.waitForExistence(timeout: 10))
-        let input = app.textFields["agentPromptInput"].firstMatch
+        let input = app.textViews["agentPromptInput"].firstMatch
         XCTAssertTrue(wait(timeout: 10) { (input.value as? String)?.contains("make this page dark") == true },
                       "The transcript never reached the input box: \(String(describing: input.value))")
         capture("dictation-listening")
@@ -80,7 +80,7 @@ final class DictationUITests: DCUITestCase {
         mic.tap()
         app.tap() // lets the interruption monitor answer the prompts
 
-        let input = app.textFields["agentPromptInput"].firstMatch
+        let input = app.textViews["agentPromptInput"].firstMatch
         let heard = wait(timeout: 60) {
             if app.alerts.count > 0 { app.tap() }
             return !((input.value as? String) ?? "").isEmpty && (input.value as? String) != "Ask the Agent…" && (input.value as? String) != "Listening…"

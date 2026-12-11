@@ -473,13 +473,12 @@ final class DrawerPerformanceTests: XCTestCase {
     /// The composer by itself, its draft in a small view of its own: what a keystroke costs
     /// when nothing else is invalidated (the target for the isolated input).
     private struct ComposerOnly: View {
-        @State private var draft = ""
-        @FocusState private var focused: Bool
+        @StateObject private var draft = ComposerDraft()
 
         var body: some View {
             VStack {
                 Spacer()
-                AssistantComposer(draft: $draft, focused: $focused, isRunning: false, onSend: {}, onStop: {})
+                AssistantComposer(draft: draft, isRunning: false, onSend: {}, onStop: {})
                     .padding(14)
             }
         }

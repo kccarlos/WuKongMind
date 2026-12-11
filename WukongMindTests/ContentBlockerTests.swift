@@ -79,7 +79,7 @@ final class ContentBlockerRulesTests: XCTestCase {
             DiscourseRoutes.latestURL(siteURL: site, json: true),
             DiscourseRoutes.basicInfoURL(siteURL: site),
             DiscourseRoutes.aboutURL(siteURL: site),
-            DiscourseRoutes.loginURL(siteURL: site),
+            URL(string: "https://meta.discourse.org/login"),
             URL(string: "https://meta.discourse.org/session/csrf"),
             URL(string: "https://meta.discourse.org/auth/google_oauth2/callback?code=1"),
             URL(string: "https://meta.discourse.org/u/sam.json"),

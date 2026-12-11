@@ -240,7 +240,7 @@ class DCUITestCase: XCTestCase {
         done.tap()
     }
 
-    /// On iPhone the home, account, sign-in and page controls live in the
+    /// On iPhone the home and page controls live in the
     /// forum menu (the bar's avatar).
     func openBrowserMenuIfCompact(in app: XCUIApplication) {
         openForumMenu(in: app)
@@ -255,7 +255,7 @@ class DCUITestCase: XCTestCase {
         _ = app.buttons["Downloads"].waitForExistence(timeout: 5)
     }
 
-    /// The page menu's "Sign in" / "Open account" button (forum pages only);
+    /// A "Sign in" / "Open account" row in the page menu, which must not exist;
     /// menu rows can lose their identifiers, so the label counts too.
     func forumAccountRow(in app: XCUIApplication) -> XCUIElement {
         // The menu's own buttons only: a web page can have a "Sign in" too.

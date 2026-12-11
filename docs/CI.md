@@ -77,7 +77,7 @@ always runs somewhere:
 Only `SuggestionRowUITests` and `ScriptManagerUITests` run in CI; the longer
 multi-launch, perf and live suites stay local, and the unit shards skip the
 measurement-only `DrawerPerformanceTests` and the timed
-`HistoryRetentionTriggerPerfTests` (`UNIT_MANUAL` in `run-tests.sh`)
+`HistoryRetentionTriggerPerfTests` and `PastedBookPerformanceTests` (`UNIT_MANUAL` in `run-tests.sh`)
 ([DEVELOPMENT.md](DEVELOPMENT.md#ui-tests)). CI no longer catches a slower
 history cleanup; the [release steps](wukongmind/README.md#versions-and-releases)
 require that test before a tag. `AgentSpeedTests` (record and tool-output

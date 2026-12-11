@@ -33,11 +33,14 @@ extension VoiceAudioIO {
 @MainActor
 protocol VoiceClock: AnyObject {
     var now: Date { get }
+    /// Waits; cancelling the task ends it at once.
+    func sleep(for seconds: TimeInterval) async throws
 }
 
 final class SystemVoiceClock: VoiceClock {
     nonisolated init() {}
     var now: Date { Date() }
+    func sleep(for seconds: TimeInterval) async throws { try await Task.sleep(for: .seconds(seconds)) }
 }
 
 /// Low-level noise like a real microphone's floor (±8 LSB). Sent for about

@@ -148,7 +148,7 @@ final class DrawerUITests: DCUITestCase {
             XCTAssertTrue(drawerState(in: app).waitForExistence(timeout: 20))
             XCTAssertTrue(wait(timeout: 5) { drawerState(in: app).label == "detent=\(detent)" })
             let title = any(app, "drawerTitle")
-            let field = app.textFields["agentPromptInput"]
+            let field = app.textViews["agentPromptInput"]
             XCTAssertTrue(field.waitForExistence(timeout: 5))
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "ax5-drawer-summary-\(detent)"
@@ -182,7 +182,7 @@ final class DrawerUITests: DCUITestCase {
         dragDrawer(in: app, to: 0.08)
         let marker = app.buttons["retrySummary"].firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
-        let field = app.textFields["agentPromptInput"]
+        let field = app.textViews["agentPromptInput"]
         field.tap()
         let before = marker.frame.minY
         field.typeText("Follow-up with more details")
@@ -195,7 +195,7 @@ final class DrawerUITests: DCUITestCase {
         let app = launch(sample)
         XCTAssertTrue(waitOrDump(any(app, "askBox"), timeout: 20, in: app))
         dragDrawer(in: app, to: 0.08)
-        let field = app.textFields["agentPromptInput"].firstMatch
+        let field = app.textViews["agentPromptInput"].firstMatch
         field.tap()
         field.typeText("Follow up")
         app.buttons["agentSendButton"].tap()
@@ -212,6 +212,40 @@ final class DrawerUITests: DCUITestCase {
         shot.name = "jump-button"
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    func testReturnSendsFromTheKeyboard() throws {
+        let app = launch(sample)
+        XCTAssertTrue(waitOrDump(any(app, "askBox"), timeout: 20, in: app))
+        dragDrawer(in: app, to: 0.08)
+        let field = app.textViews["agentPromptInput"].firstMatch
+        field.tap()
+        field.typeText("Follow up\n")
+        XCTAssertTrue(any(app, "agentUserMessage").waitForExistence(timeout: 10))
+    }
+
+    func testALongPromptIsCutAndShowAllOpensIt() throws {
+        let app = launch(["-dc-browser-agent-fixture-page", "-dc-browser-agent-demo", "recorded",
+                          "-dc-drawer-detent", "large"])
+        showAssistant(in: app)
+        XCTAssertTrue(any(app, "agentUserMessage").waitForExistence(timeout: 30))
+        let field = app.textViews["agentPromptInput"].firstMatch
+        XCTAssertTrue(waitForHittable(field))
+        field.tap()
+        field.typeText(String(repeating: "word ", count: 420) + "end")
+        app.buttons["agentSendButton"].tap()
+        let showAll = app.buttons["agentUserMessageShowAll"]
+        XCTAssertTrue(showAll.waitForExistence(timeout: 20))
+        for _ in 0..<4 where !showAll.isHittable { any(app, "agentScroll").swipeDown() }
+        showAll.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'word end'")).firstMatch.waitForExistence(timeout: 10))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "show-all"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(wait(timeout: 10) { !app.buttons["Done"].exists })
     }
 
     func testNewConversationHeaderButtonClearsConversation() throws {
@@ -233,9 +267,9 @@ final class DrawerUITests: DCUITestCase {
                           "-dc-drawer-detent", "large"])
         showAssistant(in: app)
         let status = any(app, "agentStatusLine")
-        let input = app.textFields["agentPromptInput"].firstMatch
+        let input = app.textViews["agentPromptInput"].firstMatch
         let send = app.buttons["agentSendButton"].firstMatch
-        let focusedInput = app.textFields.matching(NSPredicate(format: "identifier == 'agentPromptInput' AND hasKeyboardFocus == 1")).firstMatch
+        let focusedInput = app.textViews.matching(NSPredicate(format: "identifier == 'agentPromptInput' AND hasKeyboardFocus == 1")).firstMatch
         // Fill the conversation until it scrolls.
         for _ in 0..<5 {
             XCTAssertTrue(wait(timeout: 40) { status.exists && status.label.contains("Done ·") })
@@ -744,7 +778,7 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(forumSeal.waitForExistence(timeout: 5))
         XCTAssertTrue(any(app, "agentEmptyState").waitForExistence(timeout: 10), "Unsummarized forum topic should show the unified wave mascot empty state.")
         XCTAssertFalse(any(app, "agentStatusLine").exists, "Status line must stay hidden while idle.")
-        XCTAssertTrue(app.textFields["agentPromptInput"].exists)
+        XCTAssertTrue(app.textViews["agentPromptInput"].exists)
         XCTAssertTrue(app.buttons["composerMic"].exists)
 
         // Open This page popover on a forum thread: shows This topic Following + Block ads here + Site settings.
@@ -767,7 +801,7 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertFalse(any(app, "agentStatusLine").exists)
         XCTAssertTrue(app.buttons["composerMic"].exists)
 
-        let promptInput = app.textFields["agentPromptInput"].firstMatch
+        let promptInput = app.textViews["agentPromptInput"].firstMatch
         XCTAssertTrue(waitForHittable(promptInput, timeout: 10))
         promptInput.tap()
         promptInput.typeText("Make this page dark and hide the sidebar")
@@ -824,7 +858,7 @@ final class DrawerUITests: DCUITestCase {
 
             // 3. Typed question running the Agent through AssistantComposer -> completed turn + Done status line.
             if suffix == "light" || !isPhone {
-                let input = webApp.textFields["agentPromptInput"].firstMatch
+                let input = webApp.textViews["agentPromptInput"].firstMatch
                 XCTAssertTrue(waitForHittable(input, timeout: 10))
                 input.tap()
                 input.typeText("Make this page dark and hide the sidebar")

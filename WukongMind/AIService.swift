@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import UIKit
 
 /// Token use of streamed completions (`streamText`, so `complete` and `generateSummary`), for the
 /// One loop comparison's report (design-one-loop.md "Token reporting"). Only one provider family
@@ -38,17 +40,66 @@ final class TokenUsageSink: @unchecked Sendable {
     }
 }
 
-/// An overloaded answer that is still safe to retry, carrying the error to show if retrying ends.
-struct OverloadedResponse: Error {
-    let error: AssistantError
-    /// The server's `Retry-After` in seconds, when it gave one.
-    let retryAfter: TimeInterval?
+/// Finished section texts of long summaries, in memory only (gone on quit), so that a summary made
+/// again after a pause or a failure does not ask for them again. `AppModel` drops a topic's sections
+/// when its summary completes, is cancelled or is deleted.
+final class SummarySectionCache {
+    /// The topic whose summary is being made; nil keeps and reuses nothing.
+    @TaskLocal static var job: String?
+    static let maxSections = 60
+    static let maxBytes = 1_000_000
 
-    /// 529, or 503 whose body says "overloaded" (a plain 503 is not an overload).
+    /// Oldest first.
+    @MainActor private var kept: [(key: SHA256.Digest, job: String, text: String)] = []
+
+    static func key(provider: AIProvider, model: String, prompt: String, section: String) -> SHA256.Digest {
+        SHA256.hash(data: Data([provider.rawValue, model, prompt, section].joined(separator: "\0").utf8))
+    }
+
+    @MainActor func text(for key: SHA256.Digest) -> String? {
+        kept.first { $0.key == key }?.text
+    }
+
+    @MainActor func store(_ text: String, for key: SHA256.Digest, job: String) {
+        // A cancelled or paused job's late (maybe cut off) answer is not a finished section.
+        guard !Task.isCancelled else { return }
+        kept.append((key, job, text))
+        while kept.count > Self.maxSections || kept.reduce(0, { $0 + $1.text.utf8.count }) > Self.maxBytes {
+            kept.removeFirst()
+        }
+    }
+
+    @MainActor func drop(job: String) { kept.removeAll { $0.job == job } }
+
+    @MainActor func removeAll() { kept = [] }
+}
+
+/// A failed request that another try may fix, carrying the error to show if retrying ends.
+struct RetryableFailure: Error {
+    let error: any Error
+    /// The server's `Retry-After` in seconds, when it gave one.
+    var retryAfter: TimeInterval?
+
+    /// A request that never got an answer: row (e) applies.
+    var transport: URLError? { error as? URLError }
+
+    /// A tool turn's request that got no answer; nil once it was cancelled.
+    init?(transport error: URLError) {
+        guard error.code != .cancelled else { return nil }
+        self.error = error
+    }
+
+    /// Row (c)'s statuses, for a tool turn.
     init?(status: Int, detail: String, retryAfterHeader: String?) {
-        guard status == 529 || (status == 503 && detail.localizedCaseInsensitiveContains("overloaded")) else { return nil }
-        error = .http(status, detail)
+        guard [429, 500, 502, 503, 504, 529].contains(status) else { return nil }
+        error = AssistantError.http(status, detail)
         retryAfter = retryAfterHeader.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }.map { max(0, $0) }
+    }
+
+    /// A stream retries overload only: 529, or 503 whose body says "overloaded".
+    init?(overloaded status: Int, detail: String, retryAfterHeader: String?) {
+        guard status == 529 || (status == 503 && detail.localizedCaseInsensitiveContains("overloaded")) else { return nil }
+        self.init(status: status, detail: detail, retryAfterHeader: retryAfterHeader)
     }
 
     /// An error event in the stream, `{"type":"error","error":{"type":"overloaded_error",…}}`.
@@ -60,46 +111,108 @@ struct OverloadedResponse: Error {
               let failure = json["error"] as? [String: Any],
               failure["type"] as? String == "overloaded_error"
         else { return nil }
-        error = .http(529, (failure["message"] as? String) ?? "Overloaded")
-        retryAfter = nil
+        error = AssistantError.http(529, (failure["message"] as? String) ?? "Overloaded")
+    }
+}
+
+/// The requests one model turn has made (rows (c) to (f) of design-agent-recovery.md). The agent
+/// loop shares one across its context-length resend; used by one request at a time.
+final class ModelTurnTries: @unchecked Sendable {
+    static let requestLimit = 5
+    @TaskLocal static var current: ModelTurnTries?
+
+    var requests = 0
+    var retries = 0
+    var retriedTimeout = false
+    var resentAfterBackground = false
+    let onRetry: @Sendable (ModelRetry) async -> Void
+
+    init(onRetry: @escaping @Sendable (ModelRetry) async -> Void = { _ in }) {
+        self.onRetry = onRetry
+    }
+}
+
+/// Whether the app is in front, for row (e) of the recovery table; tests fake it.
+@MainActor
+protocol AppForeground: AnyObject, Sendable {
+    /// How often the app has gone to the background.
+    var departures: Int { get }
+    var isInBackground: Bool { get }
+}
+
+@MainActor
+private final class SystemForeground: AppForeground {
+    static let shared = SystemForeground()
+    private(set) var departures = 0
+    var isInBackground: Bool { UIApplication.shared.applicationState == .background }
+
+    private init() {
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.departures += 1 }
+        }
     }
 }
 
 /// Not final so tests can stand in for the provider (streams, gated answers).
 class AIService: @unchecked Sendable {
     private let session: URLSession
+    /// Nil is the app itself; tests pass a fake.
+    var foreground: AppForeground?
+    let summarySections = SummarySectionCache()
     /// How the overload retry waits; tests pass a recorder. Cancelling the task ends the wait at once.
     var overloadWait: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
-    /// Retries `attempt` when it throws `OverloadedResponse`, then rethrows the underlying error.
-    /// Rules:
-    /// 1. Only before anything of the turn has streamed: an attempt throws `OverloadedResponse` for a
-    ///    529/503-overloaded HTTP answer, or an `overloaded_error` stream event before the first delta.
-    /// 2. After any delta it throws a plain error instead, which is never retried; the person's
-    ///    `retryLastTurn()` stays the way to retry.
-    /// 3. At most 3 retries, after 1 s, 2 s, 4 s or the server's `Retry-After`; a wait over 20 s
-    ///    is not taken, and the error ends the turn as before.
-    /// 4. Stop cancels the task, which ends the wait with `CancellationError` (the normal stopped state).
-    /// 5. Nothing is shown while waiting beyond the existing "working" state.
-    private func retryingOverload<T>(_ attempt: () async throws -> T) async throws -> T {
-        let delays: [TimeInterval] = [1, 2, 4]
+    @MainActor private var app: AppForeground { foreground ?? SystemForeground.shared }
+
+    /// Sends `attempt` again while it throws `RetryableFailure` and the recovery table allows
+    /// (design-agent-recovery.md, rows (c) to (f)), then rethrows the underlying error.
+    /// A stream only throws it before anything of the turn has streamed; after a delta it throws a
+    /// plain error, and the person's `retryLastTurn()` stays the way to retry. Stop cancels the
+    /// task, which ends a wait with `CancellationError`.
+    private func retrying<T>(_ attempt: () async throws -> T) async throws -> T {
+        let delays: [TimeInterval] = [2, 6]
         let longestWait: TimeInterval = 20
-        var retries = 0
+        let turn = ModelTurnTries.current ?? ModelTurnTries()
+        let app = await app
         while true {
+            let departures = await app.departures
+            let startedAway = await app.isInBackground
+            turn.requests += 1
             do {
                 return try await attempt()
-            } catch let overloaded as OverloadedResponse {
-                let wait = overloaded.retryAfter ?? (retries < delays.count ? delays[retries] : longestWait + 1)
-                guard retries < delays.count, wait <= longestWait else { throw overloaded.error }
+            } catch let failed as RetryableFailure {
+                guard turn.requests < ModelTurnTries.requestLimit else { throw failed.error }
+                if let transport = failed.transport {
+                    let left = await app.departures != departures
+                    let away = await app.isInBackground
+                    if startedAway || left || away, !turn.resentAfterBackground {
+                        turn.resentAfterBackground = true
+                        while await app.isInBackground { try await Task.sleep(for: .milliseconds(500)) }
+                        continue
+                    }
+                    if transport.code == .timedOut {
+                        guard !turn.retriedTimeout else { throw transport }
+                        turn.retriedTimeout = true
+                        await turn.onRetry(ModelRetry(attempt: 2, of: 2))
+                        continue
+                    }
+                    guard NetworkFailure.classify(transport) != nil else { throw transport }
+                }
+                guard turn.retries < delays.count else { throw failed.error }
+                let wait = failed.retryAfter ?? delays[turn.retries]
+                guard wait <= longestWait else { throw failed.error }
+                turn.retries += 1
+                await turn.onRetry(ModelRetry(attempt: turn.retries + 1, of: delays.count + 1))
                 try await overloadWait(wait)
-                retries += 1
             }
         }
     }
 
     private func overloaded(_ error: AssistantError, _ response: URLResponse) -> Error {
         guard case .http(let status, let detail) = error, let http = response as? HTTPURLResponse,
-              let signal = OverloadedResponse(status: status, detail: detail, retryAfterHeader: http.value(forHTTPHeaderField: "Retry-After"))
+              let signal = RetryableFailure(overloaded: status, detail: detail, retryAfterHeader: http.value(forHTTPHeaderField: "Retry-After"))
         else { return error }
         return signal
     }
@@ -277,16 +390,25 @@ class AIService: @unchecked Sendable {
                 : String(localized: "Reading level \(level) section \(index + 1) of \(chunks.count)…", comment: "Shown in a very long summary while section summaries are condensed again; level is 2, 3, …")
             await onDelta("\n\n_\(reading)_\n")
             await onProgress(.batchStarted(level: level, index: index, count: chunks.count))
-            let partial = try await streamReply(
-                system: PromptBuilder.chunkPrompt(discussion),
-                messages: [ChatMessage(role: .user, content: chunk)],
-                configuration: configuration,
-                provider: provider,
-                // Batch text is not shown; its length still moves the bar.
-                onDelta: Self.counting({ _ in }, onProgress: onProgress)
-            )
-            partials.append(partial.text)
-            wasCut = wasCut || partial.isCut
+            let system = PromptBuilder.chunkPrompt(discussion)
+            let job = SummarySectionCache.job
+            let key = SummarySectionCache.key(provider: provider, model: configuration.model, prompt: system, section: chunk)
+            if job != nil, let kept = await summarySections.text(for: key) {
+                partials.append(kept)
+            } else {
+                let partial = try await streamReply(
+                    system: system,
+                    messages: [ChatMessage(role: .user, content: chunk)],
+                    configuration: configuration,
+                    provider: provider,
+                    // Batch text is not shown; its length still moves the bar.
+                    onDelta: Self.counting({ _ in }, onProgress: onProgress)
+                )
+                // A cut section is not finished: it is asked for again.
+                if let job, !partial.isCut { await summarySections.store(partial.text, for: key, job: job) }
+                partials.append(partial.text)
+                wasCut = wasCut || partial.isCut
+            }
             await onProgress(.batchFinished(level: level, index: index, count: chunks.count))
         }
         return partials
@@ -577,7 +699,8 @@ class AIService: @unchecked Sendable {
         return reply.text + AgentModelTurnResponse.cutNotice
     }
 
-    private func streamReply(
+    /// Not private so tests can stand in for the provider, cut replies included.
+    func streamReply(
         system: String,
         messages: [ChatMessage],
         configuration: ProviderConfiguration,
@@ -609,7 +732,7 @@ class AIService: @unchecked Sendable {
         }
         var budgetIndex = 0
 
-        return try await retryingOverload { () async throws -> (text: String, isCut: Bool) in
+        return try await retrying { () async throws -> (text: String, isCut: Bool) in
         while true {
             let requestedMaxTokens = tokenBudgets[budgetIndex]
             let request = try makeRequest(
@@ -650,7 +773,7 @@ class AIService: @unchecked Sendable {
             var usage = AgentTokenUsage.zero
             for try await line in bytes.lines {
                 try Task.checkCancellation()
-                if let signal = OverloadedResponse(streamLine: line) {
+                if let signal = RetryableFailure(streamLine: line) {
                     throw result.isEmpty ? signal : signal.error
                 }
                 if sink != nil, TokenUsageSink.covers(provider) {
@@ -951,16 +1074,23 @@ class AIService: @unchecked Sendable {
             provider: provider,
             maxTokens: maxTokens
         )
-        let data = try await retryingOverload { () async throws -> Data in
-            let (data, response) = try await session.data(for: request)
+        let data = try await retrying { () async throws -> Data in
+            let data: Data, response: URLResponse
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch let error as URLError {
+                throw RetryableFailure(transport: error) ?? error as Error
+            }
             try Task.checkCancellation()
             if let recorder {
                 await recorder.record(AgentWireExchange(
                     request: request, response: response, data: data, secrets: [configuration.apiKey]
                 ))
             }
-            do { try validate(response: response, data: data) } catch let error as AssistantError {
-                throw overloaded(error, response)
+            do { try validate(response: response, data: data) } catch AssistantError.http(let status, let detail) {
+                let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+                throw RetryableFailure(status: status, detail: detail, retryAfterHeader: header)
+                    ?? AssistantError.http(status, detail) as Error
             }
             return data
         }

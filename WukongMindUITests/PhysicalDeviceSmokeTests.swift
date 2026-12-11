@@ -17,26 +17,27 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         let app = try launchOnForum()
         try waitForForumDetected(in: app)
 
-        openBrowserMenuIfCompact(in: app)
-        // iPhone: the forum menu's header row is the account ("host · Not
-        // signed in" / "Logged in as …").
-        let accountButton = app.buttons.matching(label(contains: "Signed in")).firstMatch
-        let loggedIn = app.buttons.matching(label(contains: "Logged in as")).firstMatch
-        if accountButton.waitForExistence(timeout: 5) || loggedIn.exists {
-            // Signed in from an earlier run: the account button opens the forum home.
-            dismissMenuIfCompact(in: app)
-        } else {
-            let signInButton = app.buttons.matching(label(contains: "Not signed in")).firstMatch
-            XCTAssertTrue(signInButton.waitForExistence(timeout: 10))
-            signInButton.tap()
+        app.buttons["browserTitle"].firstMatch.tap()
+        let field = app.textFields["addressField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        field.typeText("https://\(Self.forumHost)/login\n")
 
-            let loginURL = address(containing: "\(Self.forumHost)/login", in: app)
-            if !loginURL.waitForExistence(timeout: 30) {
-                attachTree(app, named: "Login accessibility tree")
-                XCTFail("Forum login did not load in the persistent embedded browser.")
-                return
-            }
+        // The login page focuses its field by itself once it has rendered:
+        // no keyboard comes up, so the bar (and its address) stays.
+        let formShown = app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 30)
+        let loginURL = address(containing: "\(Self.forumHost)/login", in: app)
+        // A signed-in forum redirects away from /login once the address is submitted.
+        if !formShown, !field.exists, !loginURL.exists {
+            throw XCTSkip("Signed in from an earlier run: the forum left /login.")
         }
+        if !formShown || !loginURL.exists {
+            attachTree(app, named: "Login accessibility tree")
+            XCTFail("Forum login did not load in the persistent embedded browser.")
+            return
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(5))
+        XCTAssertTrue(loginURL.exists, "The bar left a login page with no keyboard up.")
     }
 
     func testExpandedWorkspacesRenderMarkdownAndKeepChatComposerVisible() throws {
@@ -81,7 +82,7 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         XCTAssertTrue(waitForGone(app.navigationBars["Post & responses"], timeout: 10))
 
         // The one prompt field stays pinned and visible.
-        let prompt = app.textFields["agentPromptInput"]
+        let prompt = app.textViews["agentPromptInput"]
         XCTAssertTrue(waitForHittable(prompt, timeout: 10), "The prompt field must stay pinned and visible.")
 
         // Manage is the drawer menu's History for now; Settings is in the
@@ -472,23 +473,17 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
                 NSPredicate(format: "label == %@ OR label == %@", "Reload", "Stop loading")
             ).firstMatch.exists
         )
-        let account = forumAccountRow(in: app)
-        XCTAssertTrue(
-            account.exists && ["signed in", "Signed in", "Logged in as"].contains { account.label.contains($0) },
-            "The account row or its account line is missing."
-        )
         XCTAssertTrue(menu.buttons["Settings"].exists)
         XCTAssertTrue(menu.buttons["Share"].exists, "The Share submenu is missing.")
         XCTAssertTrue(menu.buttons["Home"].exists)
         XCTAssertTrue(menu.buttons["History"].exists)
 
-        // The forum's home and the per-site ad switch are in the site row's submenu.
+        // The per-site ad switch is in the site row's submenu.
         menu.buttons[Self.forumHost].tap()
         XCTAssertTrue(
             app.descendants(matching: .any).matching(label(contains: "Block Ads on This Site")).firstMatch.waitForExistence(timeout: 5),
             "Block Ads on This Site is missing from the site submenu."
         )
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", " home")).firstMatch.exists, "Forum home is missing.")
         dismissMenu(in: app)
 
         // Long-pressing Back lists the history.

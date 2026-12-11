@@ -76,13 +76,15 @@ struct SavedAnswerView: View {
                     }
                     .accessibilityElement(children: .combine)
 
-                    Text(verbatim: run.goal)
+                    let question = UserPromptBubble.preview(of: run.goal)
+                    Text(verbatim: question ?? run.goal)
                         .font(.system(.title, weight: .bold))
                         .foregroundStyle(DCTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("savedAnswerQuestion")
+                    if question != nil { ShowAllButton(text: run.goal) }
 
                     MarkdownView(AgentSources.annotate(Self.mainAnswer(of: run), sources: sources, parse: parse))
                         .font(.subheadline)
@@ -135,13 +137,15 @@ struct SavedAnswerView: View {
     @ViewBuilder
     private func followUp(_ message: ChatMessage) -> some View {
         if message.role == .user {
-            Text(verbatim: message.content)
+            let question = UserPromptBubble.preview(of: message.content)
+            Text(verbatim: question ?? message.content)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(DCTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(.top, 6)
                 .accessibilityIdentifier("savedAnswerFollowUpQuestion")
+            if question != nil { ShowAllButton(text: message.content) }
         } else {
             MarkdownView(AgentSources.annotate(message.content, sources: sources, parse: parse))
                 .font(.subheadline)

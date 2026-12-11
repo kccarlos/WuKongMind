@@ -49,12 +49,15 @@ enum BrowserAgentPanelView {
     static func statusText(
         runState: BrowserAgentRunState,
         developerMode: Bool,
-        totalTokens: Int
+        totalTokens: Int,
+        retry: ModelRetry? = nil
     ) -> String? {
         let base: String
         switch runState {
         case .running(let step, _):
-            if step <= 0 {
+            if let retry {
+                base = String(localized: "Reconnecting, \(retry.attempt) of \(retry.of)", comment: "Agent status line while a model request is sent again after a network or server error; the numbers are the try and the most tries")
+            } else if step <= 0 {
                 base = String(localized: "Thinking…", comment: "Agent status line while waiting on the first model step")
             } else {
                 base = String(localized: "Working · step \(step)", comment: "Agent status line while executing a step")
@@ -97,7 +100,8 @@ struct AgentStatusLine: View {
             : BrowserAgentPanelView.statusText(
                 runState: state,
                 developerMode: developerMode,
-                totalTokens: session.tokenUsage.totalTokens
+                totalTokens: session.tokenUsage.totalTokens,
+                retry: session.retry
             ) {
             let singleLineLimit: Int? = dynamicTypeSize.isAccessibilitySize ? nil : 1
             let isCompleted: Bool = {
@@ -563,7 +567,7 @@ private struct AgentRunSectionView: View, Equatable {
         VStack(alignment: .leading, spacing: 10) {
             // A hand-off's request already shows as the voice bubble before it.
             if run.origin != .voice {
-                userBubble(run.prompt)
+                UserPromptBubble(text: run.prompt)
             }
 
             if !run.toolCalls.isEmpty {
@@ -670,20 +674,6 @@ private struct AgentRunSectionView: View, Equatable {
             }
         }
         return entries
-    }
-
-    private func userBubble(_ text: String) -> some View {
-        HStack {
-            Spacer(minLength: 44)
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(DCTheme.ink)
-                .textSelection(.enabled)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(DCTheme.surfaceRaised, in: DCUserBubbleShape())
-                .accessibilityIdentifier("agentUserMessage")
-        }
     }
 
     @ViewBuilder
@@ -1087,6 +1077,111 @@ struct ThreadSummaryCardFooter {
 
 extension EnvironmentValues {
     @Entry var threadSummaryCardFooter: ThreadSummaryCardFooter?
+}
+
+/// The question as asked. A pasted book is cut to its opening: one `Text` of a
+/// megabyte holds the main thread for most of a second each time it is laid out.
+struct UserPromptBubble: View {
+    let text: String
+
+    static let previewLength = 2_000
+
+    /// The opening of a long prompt, nil when the whole of it fits. Reads no further than the cut.
+    static func preview(of text: String) -> String? {
+        guard let end = text.index(text.startIndex, offsetBy: previewLength, limitedBy: text.endIndex),
+              end < text.endIndex else { return nil }
+        return text[..<end] + "…"
+    }
+
+    var body: some View {
+        let preview = Self.preview(of: text)
+        HStack {
+            Spacer(minLength: 44)
+            VStack(alignment: .trailing, spacing: DCTheme.space2) {
+                Text(preview ?? text)
+                    .font(.subheadline)
+                    .foregroundStyle(DCTheme.ink)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("agentUserMessage")
+                if preview != nil { ShowAllButton(text: text) }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(DCTheme.surfaceRaised, in: DCUserBubbleShape())
+        }
+    }
+}
+
+/// Under a cut question: opens the whole of it.
+struct ShowAllButton: View {
+    let text: String
+    @State private var showsAll = false
+
+    var body: some View {
+        Button { showsAll = true } label: {
+            Text("Show all", comment: "Button under a long chat message that was cut short; opens the whole text")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(DCTheme.goldInk)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("agentUserMessageShowAll")
+        .sheet(isPresented: $showsAll) { FullTextSheet(text: text) }
+    }
+}
+
+/// A long text, scrollable. It is laid out in pieces, and only the ones on screen:
+/// one text view takes many seconds for a megabyte without a line break.
+struct FullTextSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let text: String
+    /// Cut off the main thread: it walks the whole text.
+    @State private var pieces: [Substring] = []
+
+    /// At most `UserPromptBubble.previewLength` characters each, cut after a line break where there is one.
+    nonisolated static func pieces(of text: String) -> [Substring] {
+        var pieces: [Substring] = []
+        var rest = text[...]
+        while !rest.isEmpty {
+            var piece = rest.prefix(UserPromptBubble.previewLength)
+            if piece.endIndex < rest.endIndex, let newline = piece.lastIndex(where: \.isNewline) {
+                piece = piece[...newline]
+            }
+            pieces.append(piece)
+            rest = rest[piece.endIndex...]
+        }
+        return pieces
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(pieces.indices, id: \.self) { index in
+                        // The break that ended the piece is the gap to the next one.
+                        Text(pieces[index].last?.isNewline == true ? pieces[index].dropLast() : pieces[index])
+                            .font(.subheadline)
+                            .foregroundStyle(DCTheme.ink)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(DCTheme.space3)
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "Copy")) {
+                        UIPasteboard.general.string = text
+                        DCHaptics.success()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Done")) { dismiss() }
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .task { pieces = await Task.detached { [text] in Self.pieces(of: text) }.value }
+    }
 }
 
 private struct CapabilityThreadSummaryCard: View {
