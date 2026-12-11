@@ -385,7 +385,14 @@ final class CloudSyncTests: CloudSyncTestCase {
                 a.app.setKept(true, runID: try XCTUnwrap(UUID(uuidString: kept)))
                 a.app.deleteAgentRun(id: try XCTUnwrap(UUID(uuidString: deleted)))
             }
-            while let task = a.app.evictionTask { await task.value }
+            var batches: [Int] = []
+            while let task = a.app.evictionTask {
+                let before = gone().count
+                await task.value
+                batches.append(gone().count - before)
+            }
+            // 60 over, less the first batch, the kept item and the deleted one.
+            XCTAssertEqual(batches, [AppModel.evictionBatch, 8], "\(kind): later batches")
 
             let evicted = gone().filter { $0 != deleted }
             XCTAssertEqual(evicted.count, over - 2, "\(kind): all that is over the cap")
