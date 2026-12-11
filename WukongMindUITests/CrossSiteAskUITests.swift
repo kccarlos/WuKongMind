@@ -44,7 +44,7 @@ final class CrossSiteAskUITests: DCUITestCase {
     }
 
     private func sendPrompt(_ prompt: String, in app: XCUIApplication) {
-        let input = app.textFields["agentPromptInput"]
+        let input = app.textViews["agentPromptInput"]
         for _ in 0..<4 where !input.exists {
             showAssistant(in: app)
             _ = input.waitForExistence(timeout: 8)

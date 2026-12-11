@@ -156,7 +156,7 @@ final class OneLoopLiveAcceptanceUITests: DCUITestCase {
         openRow(row)
         XCTAssertTrue(waitOrDump(any(app, "savedAnswerView"), timeout: 10, in: app), "SavedAnswerView did not open.")
         XCTAssertTrue(any(app, "savedAnswerQuestion").exists && any(app, "savedAnswerText").exists)
-        XCTAssertFalse(app.textViews["agentPromptInput"].exists || app.textFields["agentPromptInput"].exists, "A saved answer has no composer.")
+        XCTAssertFalse(app.textViews["agentPromptInput"].exists, "A saved answer has no composer.")
         capture("check8-saved-answer-cited")
         evidence("check8-cited", "question: \(any(app, "savedAnswerQuestion").label)\nsources: \(any(app, "savedAnswerSources").exists)")
     }

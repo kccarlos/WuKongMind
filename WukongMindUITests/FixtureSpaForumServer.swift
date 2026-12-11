@@ -632,7 +632,7 @@ extension DCUITestCase {
         XCTAssertTrue(waitOrDump(any(app, "agentPanel"), timeout: 15, in: app), "Browser agent panel did not open.")
         XCTAssertTrue(any(app, "pageCapabilitiesSeal").waitForExistence(timeout: 10), "This page seal is missing in Agent panel.")
 
-        let promptInput = app.textFields["agentPromptInput"].firstMatch
+        let promptInput = app.textViews["agentPromptInput"].firstMatch
         XCTAssertTrue(waitForHittable(promptInput, timeout: 10), "Agent prompt input is not hittable.")
         promptInput.tap()
         promptInput.typeText("from now on, show only the original poster on this site")

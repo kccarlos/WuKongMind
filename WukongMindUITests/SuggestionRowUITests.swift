@@ -148,7 +148,7 @@ final class SuggestionRowUITests: DCUITestCase {
         let app = launch(thread)
         showAssistant(in: app)
         scrollToChip(app, "searchForum").tap()
-        let input = app.textViews["agentPromptInput"].exists ? app.textViews["agentPromptInput"] : app.textFields["agentPromptInput"]
+        let input = app.textViews["agentPromptInput"]
         XCTAssertTrue(wait(timeout: 5) { (input.value as? String) == "Search this site " }, "Got \(String(describing: input.value)).")
         XCTAssertFalse(chip(app, "summarizeThread").exists, "The row hides once the box has text.")
         input.typeText("for streaming bugs")
