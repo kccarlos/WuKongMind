@@ -2394,8 +2394,12 @@ final class BrowserTabsTests: XCTestCase {
         _ = try await browser.agentReload(timeout: 15) // the Agent's reload_page
         try await waitUntil(description: "reloaded") { finished }
         XCTAssertEqual(web.url, url)
-        let y = try await web.evaluateJavaScript("window.scrollY") as? Double
-        XCTAssertEqual(y ?? -1, 900, accuracy: 3)
+        // The saved place is put back after the load event, so wait for it instead of reading once.
+        var y = -1.0
+        try await waitUntil(description: "scrolled back to the saved place, last seen: \(y)") {
+            y = try await web.evaluateJavaScript("window.scrollY") as? Double ?? -1
+            return abs(y - 900) <= 3
+        }
     }
 
     func testUnloadedTabShownOfflineIsSavedWithItsAddressTitleAndPlaceAndReloads() async throws {
