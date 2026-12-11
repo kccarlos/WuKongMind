@@ -98,7 +98,7 @@ final class NextStepsLoopTests: XCTestCase {
                 box.toolNames.append(tools.map(\.name))
             }
             _ = try await AgentLoop(modelClient: client, registry: Dispatcher(), maxSteps: 5).run(
-                systemPrompt: "Answer." + AgentNextSteps.promptRule, initialHistory: [.user("Hi")],
+                systemPrompt: BrowserAgentPrompt.system(), initialHistory: [.user("Hi")],
                 configuration: Self.configuration, provider: provider, events: events
             )
             XCTAssertEqual(box.systems[0].contains("suggest_next"), provider == .anthropic, provider.rawValue)
