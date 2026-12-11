@@ -1,9 +1,9 @@
 name: CI
 
 # Tiers (docs/CI.md):
-#   pull_request    lint, project drift, then one build and 2 test jobs: unit
-#                   tests in two halves, a UI smoke set with the lighter half.
-#                   At most 3 macOS jobs per run (the free plan runs 5 at once).
+#   pull_request    lint, project drift and one build; no test job. The author
+#                   runs the unit suite with scripts/remote-test.sh first and
+#                   main runs everything after the merge.
 #   push to main, tags v*, nightly, manual (tier "full" by default)
 #                   the whole unit suite, the CI UI suites in two shards, and
 #                   the unsigned Release build.
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: 'pr (what a pull request runs) or full (main, tags, nightly)'
+        description: 'pr (what a pull request runs: lint, drift, build) or full (main, tags, nightly)'
         type: choice
         options: [full, pr]
         default: full
@@ -149,6 +149,8 @@ jobs:
       # jobs, which must find the first attempt's products. A full re-run
       # rebuilds and overwrites them.
       - name: Upload test products
+        # Only the full tier has test jobs that download them.
+        if: needs.changes.outputs.tier == 'full'
         uses: actions/upload-artifact@v7
         with:
           name: test-products-${{ github.run_id }}
@@ -161,7 +163,8 @@ jobs:
   test:
     name: ${{ matrix.name }}
     needs: [changes, build]
-    if: needs.changes.outputs.code == 'true'
+    # The pr tier has an empty matrix, and GitHub rejects an empty matrix.
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tier == 'full'
     runs-on: ${{ vars.CI_MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
