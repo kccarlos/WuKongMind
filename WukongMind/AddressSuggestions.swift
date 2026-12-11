@@ -253,21 +253,15 @@ enum AddressSuggestionAnnouncement {
     }
 }
 
-struct AddressSuggestionsList: View, Equatable {
+struct AddressSuggestionsList: View {
     let app: AppModel
-    /// Not observed, and the list is rebuilt from above only when `currentURL` changes: a page loading
-    /// behind the list does not work the rows out again.
-    let currentURL: URL?
+    /// Not observed: a page loading behind the list does not work the rows out again.
     let browser: ForumBrowserModel
     @ObservedObject var editState: AddressEditState
     @ObservedObject var siteVisits: SiteVisitStore
     let actions: BrowserActions
 
     @State private var lastDefaultKind: AddressInput.ActionKind?
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.browser === rhs.browser && lhs.currentURL == rhs.currentURL
-    }
 
     private var trimmedDraft: String {
         AddressInput.shortened(editState.draft).trimmingCharacters(in: .whitespacesAndNewlines)

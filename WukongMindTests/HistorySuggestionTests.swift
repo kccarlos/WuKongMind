@@ -243,26 +243,29 @@ final class HistorySuggestionTests: XCTestCase {
     // MARK: The overlay (hosted)
 
     /// Hosts the app on an open page with the address bar editing and Home mounted over it.
-    /// `scrollViews` counts the page-sized lists outside the web view, Home's among them.
+    /// `scrollViews` are the page-sized lists outside the web view, Home's among them.
     @MainActor
-    private func editingOverAPage() async throws -> (app: AppModel, window: UIWindow, scrollViews: () -> Int) {
+    private func editingOverAPage() async throws -> (app: AppModel, window: UIWindow, scrollViews: () -> [UIView]) {
         let app = DrawerPerformanceTests.makeApp(.init(name: "address-overlay", runs: 0))
         app.browser.simulatePageUpdateForTesting(url: try XCTUnwrap(URL(string: "https://example.com/page")), title: "Page")
+        // No first-run cover over the page: a tap must reach what is under it.
+        app.settings.hasCompletedOnboarding = true
+        app.acceptTerms()
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: .zero)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         window.rootViewController = UIHostingController(rootView: ContentView(app: app))
         window.makeKeyAndVisible()
-        func count(_ view: UIView) -> Int {
-            if view is WKWebView { return 0 }
-            let own = view is UIScrollView && view.bounds.height > 400 ? 1 : 0
-            return view.subviews.reduce(own) { $0 + count($1) }
+        func lists(_ view: UIView) -> [UIView] {
+            if view is WKWebView { return [] }
+            let own = view is UIScrollView && view.bounds.height > 400 ? [view] : []
+            return own + view.subviews.flatMap(lists)
         }
         PerfProbe.isEnabled = true
         PerfProbe.reset()
         app.browser.setEditingAddress(true)
         try await wait { (PerfProbe.snapshot.counts["HomeList.body"] ?? 0) > 0 }
-        return (app, window, { count(window) })
+        return (app, window, { lists(window) })
     }
 
     @MainActor
@@ -278,11 +281,24 @@ final class HistorySuggestionTests: XCTestCase {
         defer { PerfProbe.isEnabled = false; window.isHidden = true; window.rootViewController = nil }
         window.layoutIfNeeded()
         let withHome = scrollViews()
+        // The lists a tap in the middle of the page would land in.
+        func tapped() -> [UIView] {
+            let hit = window.hitTest(CGPoint(x: window.bounds.midX, y: window.bounds.midY), with: nil)
+            return withHome.filter { hit?.isDescendant(of: $0) == true }
+        }
+        // Home takes taps once it has faded in.
+        try await wait { !tapped().isEmpty }
+        let before = tapped()
         app.browser.setEditingAddress(false)
         // One turn of the run loop renders the change; the fade ends many frames later.
         RunLoop.current.run(until: Date())
-        XCTAssertEqual(scrollViews(), withHome, "Home was cut, not faded")
-        try await wait { scrollViews() == withHome - 1 }
+        XCTAssertEqual(scrollViews().count, withHome.count, "Home was cut, not faded")
+        let during = tapped()
+        try await wait { scrollViews().count == withHome.count - 1 }
+        let left = scrollViews()
+        let home = try XCTUnwrap(withHome.first { !left.contains($0) })
+        XCTAssertTrue(before.contains(home), "the point is not on Home")
+        XCTAssertFalse(during.contains(home), "Home takes the tap while it fades")
     }
 
     @MainActor
@@ -293,7 +309,14 @@ final class HistorySuggestionTests: XCTestCase {
         app.browser.addressEditState.draft = "swift"
         try await wait { (PerfProbe.snapshot.counts["AddressSuggestionsList.body"] ?? 0) > 0 }
         await app.browser.addressEditState.settleHistory()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        // The draft's own rebuilds reach the list late on a slow runner: wait for a quiet half second.
+        var quiet = false
+        for _ in 0..<20 where !quiet {
+            PerfProbe.reset()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            quiet = PerfProbe.snapshot.counts["AddressSuggestionsList.body"] == nil
+        }
+        XCTAssertTrue(quiet, "The list never stopped redrawing")
         PerfProbe.reset()
         for step in 1...5 {
             app.browser.simulatePageUpdateForTesting(url: app.browser.currentURL, title: "Loading \(step)")

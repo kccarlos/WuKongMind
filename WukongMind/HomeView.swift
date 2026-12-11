@@ -53,13 +53,11 @@ private struct HomeOrSuggestions: View {
         if isEditingAddress, editState.showsSuggestions {
             AddressSuggestionsList(
                 app: app,
-                currentURL: currentURL,
                 browser: browser,
                 editState: editState,
                 siteVisits: app.siteVisits,
                 actions: actions
             )
-            .equatable()
         } else {
             HomeList(
                 app: app,

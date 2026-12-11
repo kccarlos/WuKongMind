@@ -420,7 +420,7 @@ struct BrowserContent: View {
                 )
                     .safeAreaPadding(.top, floatingTopBarInset)
                     .safeAreaPadding(.bottom, homeBottomInset ?? cardsBottomInset)
-                    .transition(.opacity)
+                    .transition(FadeOutOfTheWay())
                     .zIndex(1)
                     .accessibilityAction(.escape) {
                         if browser.isEditingAddress {
@@ -576,6 +576,15 @@ private struct BrowseDebugState: View {
             .allowsHitTesting(false)
             .accessibilityLabel(Text(verbatim: state))
             .accessibilityIdentifier("browseDebugState")
+    }
+}
+
+/// Home's fade. Leaving, it lets taps through to the page at once.
+private struct FadeOutOfTheWay: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .allowsHitTesting(phase != .didDisappear)
     }
 }
 
@@ -752,7 +761,7 @@ struct LoadingLine: View {
             .transition(.identity)
             .frame(height: 2.5)
             .opacity(isLoading ? 1 : 0)
-            .animation(isLoading ? nil : DCMotion.quick, value: isLoading)
+            .animation(isLoading ? nil : DCMotion.respecting(reduceMotion, DCMotion.quick), value: isLoading)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
