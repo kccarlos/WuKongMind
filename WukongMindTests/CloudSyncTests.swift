@@ -948,6 +948,12 @@ final class CloudSyncTests: CloudSyncTestCase {
         let plan = await a.sync.engine.plan(local: state, remote: .init(), now: Date())
         XCTAssertNil(plan.operations[SyncRecord.recordKey(kind: .run, id: running.id.uuidString)])
         XCTAssertNil(server.records()[name(.run, running.id.uuidString)])
+
+        // Nor does a remote delete take it away while it runs here.
+        a.app.replaceSyncedData(sessions: [:], agentRuns: [running], watchedTopics: [], forums: [])
+        let skipped = a.app.applyRemote(SyncChanges(runs: [.init(id: running.id.uuidString, expected: running, value: nil)]))
+        XCTAssertEqual(skipped, [SyncRecord.recordKey(kind: .run, id: running.id.uuidString)])
+        XCTAssertEqual(a.app.agentRuns, [running])
     }
 
     func testTombstonesAreDeletedFromTheServerAfterSixtyDays() async throws {
