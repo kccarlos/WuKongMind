@@ -1364,7 +1364,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
             PerfProbe.hit("publish.browser.caller.routeMessageRouteOnly")
             // Another route of the same document: its facts still hold.
             lastFacts?.url = url
-            lastFacts?.title = BrowseText.pageTitle(title)
+            lastFacts?.title = title
         } else {
             PerfProbe.hit("publish.browser.caller.routeMessageNoFacts")
         }
@@ -1661,7 +1661,7 @@ private final class ForumRouteMessageHandler: NSObject, WKScriptMessageHandler {
         else {
             return
         }
-        let title = body["title"] as? String ?? ""
+        let title = BrowseText.pageTitle(body["title"] as? String)
         let method = (body["method"] as? String).flatMap(HistoryRouteMethod.init) ?? .replace
         let probe = body["probe"] as? [String: Any]
         nonisolated(unsafe) let sendableProbe = probe

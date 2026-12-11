@@ -674,7 +674,7 @@ extension AppModel {
            let docTitle = await browser.webView.bounded(.seconds(2), {
                browser.webView.evaluateJavaScript("document.title", in: nil, in: AgentBridge.isolatedWorld, completionHandler: $0)
            }) as? String {
-            rawTitle = docTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            rawTitle = BrowseText.pageTitle(docTitle)
         }
         rawTitle = rawTitle.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
         let title = (rawTitle.isEmpty || rawTitle == ForumBrowserModel.defaultPageTitle || (outcome.timedOut && rawTitle == previousTitle)) ? nil : rawTitle
