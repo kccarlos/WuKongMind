@@ -64,6 +64,16 @@ struct SettingsRootView: View {
         .navigationDestination(item: $pushed) { page in
             SettingsDestination(app: app, page: page)
         }
+        // A script review opens inside Settings, whichever page is showing (`AppModel.rootPresentation`).
+        .sheet(
+            isPresented: Binding(
+                get: { app.scriptImporter.activeSessionID != nil },
+                set: { if !$0 { app.scriptImporter.dismissImport() } }
+            )
+        ) {
+            ScriptImportSheet(app: app)
+                .tint(DCTheme.goldInk)
+        }
         .accessibilityIdentifier("settingsRoot")
     }
 
