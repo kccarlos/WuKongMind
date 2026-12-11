@@ -4530,13 +4530,13 @@ final class AppModel: ObservableObject {
         save()
     }
 
-    /// Every synced record the app holds, as "kind/id" (to notice deletes).
     /// Why the saved state did not load at launch (nil: it did).
     var stateLoadFailure: PersistentStore.LoadFailure? { store.loadFailure }
 
     /// Waits for state.json; false when the last write of it failed.
     func stateIsSaved() async -> Bool { await store.flushed() }
 
+    /// Every synced record the app holds, as "kind/id" (to notice deletes).
     func syncRecordKeys() -> Set<String> {
         var keys = Set<String>(
             minimumCapacity: sessions.count + agentRuns.count + watchedTopics.count

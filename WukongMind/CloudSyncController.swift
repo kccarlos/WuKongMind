@@ -43,9 +43,9 @@ import UIKit
 // docs/SYNC.md for the record model and merge rules.
 //
 // Local deletes are noticed at save time (records gone since the last save,
-// minus pruned ones (docs/wukongmind/sync-states.md) and remote deletes being applied) and logged with their
-// real time in `cloudsync-deletions.json` until a pass has turned them into
-// tombstones. Turning sync off (or signing out) clears the log.
+// minus pruned ones and remote deletes being applied; the rules are in
+// docs/wukongmind/sync-states.md) and logged with their real time in
+// `cloudsync-deletions.json` until a pass has turned them into tombstones. Turning sync off (or signing out) clears the log.
 //
 // Without `CLOUDKIT_ENABLED` (builds made with DC_ENABLE_CLOUDKIT=NO, CI, unit tests) there is no
 // transport and `status` is `.unavailable("This build doesn't include iCloud")`.
