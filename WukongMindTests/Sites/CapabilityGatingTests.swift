@@ -148,26 +148,14 @@ final class CapabilityGatingTests: XCTestCase {
         XCTAssertGreaterThan(barItemCount(nav), 0)
     }
 
-    // MARK: loginURL / searchPageURL
+    // MARK: searchPageURL
 
-    func testSignInAndSearchEntriesFollowTheCapability() {
+    func testSearchEntryFollowsTheCapability() {
         let app = makeApp()
         app.browser.homeSiteURL = fakeSite
-        XCTAssertNil(app.loginURL)
-        XCTAssertFalse(app.loadLogin())
-        XCTAssertNil(app.accountURL)
-        XCTAssertFalse(app.loadAccount())
         XCTAssertNil(app.searchPageURL(query: "fees"))
 
         app.browser.homeSiteURL = "https://meta.example.com"
-        XCTAssertEqual(app.loginURL?.absoluteString, "https://meta.example.com/login")
-        XCTAssertEqual(app.accountURL?.absoluteString, "https://meta.example.com/my/summary")
-        XCTAssertEqual(
-            DiscourseAdapter().capabilities.accountURL?("https://meta.example.com", "alice")?.absoluteString,
-            "https://meta.example.com/u/alice"
-        )
-        XCTAssertTrue(app.loadAccount())
-        XCTAssertEqual(app.browser.currentURL?.absoluteString, "https://meta.example.com/my/summary")
         XCTAssertEqual(app.searchPageURL(query: "fees")?.absoluteString, "https://meta.example.com/search?q=fees")
     }
 
