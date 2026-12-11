@@ -160,16 +160,10 @@ enum RowSuggestion: Hashable {
 }
 
 /// The row of suggestion chips: outlined, `radius-md`, at most about four
-/// visible, more scroll sideways. The tapped chip flies down into the box
-/// (≤ 250 ms; a fade under Reduce Motion) before it runs.
+/// visible, more scroll sideways. A tap runs at once; the footer fades the row.
 struct SuggestionRowView: View {
     let suggestions: [RowSuggestion]
     let onTap: (RowSuggestion) -> Void
-    @State private var flying: RowSuggestion?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    static let flightDuration = 0.22
-
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DCTheme.space2) {
@@ -185,17 +179,14 @@ struct SuggestionRowView: View {
         .accessibilityIdentifier("suggestionRow")
     }
 
+    func tap(_ suggestion: RowSuggestion) {
+        DCHaptics.tap()
+        onTap(suggestion)
+    }
+
     private func chip(_ suggestion: RowSuggestion) -> some View {
-        let isFlying = flying == suggestion
-        return Button {
-            guard flying == nil else { return }
-            DCHaptics.tap()
-            withDCAnimation { flying = suggestion }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(Self.flightDuration))
-                onTap(suggestion)
-                flying = nil
-            }
+        Button {
+            tap(suggestion)
         } label: {
             HStack(spacing: 6) {
                 if let symbol = suggestion.systemImage {
@@ -220,8 +211,6 @@ struct SuggestionRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .offset(y: isFlying && !reduceMotion ? 44 : 0)
-        .opacity(isFlying ? 0 : 1)
         .accessibilityIdentifier(suggestion.accessibilityIdentifier)
     }
 }

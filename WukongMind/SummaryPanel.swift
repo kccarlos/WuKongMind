@@ -714,7 +714,8 @@ struct DrawerHeader: View, Equatable {
     private var headerStatusOrPageSeal: some View {
         if let step = model.foldedStep {
             HStack(spacing: 6) {
-                DCAgentRing(state: .working, size: 14, lineWidth: 2)
+                // Still: the panel's ToolRow is the one that turns.
+                DCAgentRing(state: .working, size: 14, lineWidth: 2, panelVisible: true)
                 Text("Step \(step)", comment: "Folded header status during an Agent run while the keyboard is up; placeholder is step number")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(DCTheme.goldInk)
@@ -1946,8 +1947,7 @@ private struct ChatThread: View, Equatable {
                         session: session,
                         follow: follow,
                         expandedToolRowIDs: $expandedToolRowIDs,
-                        onEvent: { apply($0, proxy: proxy) },
-                        onAnnounce: announceAgentStateIfNeeded
+                        onEvent: { apply($0, proxy: proxy) }
                     )
                 }
                 .onAppear {
@@ -2000,23 +2000,6 @@ private struct ChatThread: View, Equatable {
             ThreadSummaryCardFooter(rowID: $0, content: AnyView(summaryObserver(isCardFooter: true)))
         })
         .id(ObjectIdentifier(session))
-    }
-
-    private func announceAgentStateIfNeeded(_ state: BrowserAgentRunState) {
-        switch state {
-        case .failed(let message):
-            UIAccessibility.post(notification: .announcement, argument: message)
-        case .stepLimitReached(let limit):
-            UIAccessibility.post(
-                notification: .announcement,
-                argument: String(
-                    localized: "Stopped after \(limit) steps",
-                    comment: "Browser agent step limit card title; placeholder is the step limit integer"
-                )
-            )
-        default:
-            break
-        }
     }
 
     private func scrollUnanimated(_ id: String = "chatBottom", anchor: UnitPoint = .bottom, proxy: ScrollViewProxy) {
@@ -2921,7 +2904,6 @@ private struct TranscriptSessionEvents: View {
     let follow: TranscriptFollowPlumbing
     @Binding var expandedToolRowIDs: Set<UUID>
     let onEvent: (TranscriptFollow.Event) -> Void
-    let onAnnounce: (BrowserAgentRunState) -> Void
 
     var body: some View {
         let runs = session.runs
@@ -2951,9 +2933,6 @@ private struct TranscriptSessionEvents: View {
                     DispatchQueue.main.async { follow.finishingLayoutTurn = false }
                 }
                 onEvent(.runStepChanged)
-                if newStep.state != oldStep.state {
-                    onAnnounce(newStep.state)
-                }
             }
     }
 }

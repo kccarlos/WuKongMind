@@ -21,6 +21,16 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(DCMotion.respecting(false, DCMotion.quick), DCMotion.quick)
     }
 
+    /// The tap reaches the Agent before it returns: nothing waits on an animation.
+    /// Edge cases: a double tap sends once because `BrowserAgentSession.send` ignores a second turn while
+    /// one runs; a "…" suggestion only fills the box, so tapping it twice is harmless.
+    func testATappedSuggestionRunsAtOnce() {
+        var ran: [RowSuggestion] = []
+        let suggestion = RowSuggestion.next("Summarize the ferry thread")
+        SuggestionRowView(suggestions: [suggestion]) { ran.append($0) }.tap(suggestion)
+        XCTAssertEqual(ran, [suggestion])
+    }
+
     /// Motion lives in `DesignSystem.swift`: elsewhere no bare curve and no token that ignores
     /// Reduce Motion. A scale or move written first in `.transition(` fails too.
     ///
