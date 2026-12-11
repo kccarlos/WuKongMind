@@ -430,6 +430,7 @@ final class CapabilityToolsTests: XCTestCase {
         app.setConfiguration(ollama, for: .ollama)
         addTeardownBlock { @MainActor in
             for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
+            app.unloadWebViewsForTeardown()
             app.podcast.cancelReadAloud(); ai.gated = false; ai.releaseAll(); session.invalidateAndCancel()
             try? FileManager.default.removeItem(at: folder)
         }

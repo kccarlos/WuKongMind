@@ -42,6 +42,7 @@ final class SiteJobTests: XCTestCase {
         app.browser.onPageContextChanged = nil
         addTeardownBlock { @MainActor in
             for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
+            app.unloadWebViewsForTeardown()
         }
         return Harness(app: app, ai: ai)
     }

@@ -713,6 +713,7 @@ final class CoreTests: XCTestCase {
         handler?(page)
         addTeardownBlock { @MainActor in
             for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
+            app.unloadWebViewsForTeardown()
             app.browser.stopLoading()
             urlSession.invalidateAndCancel()
         }
@@ -2147,6 +2148,7 @@ final class LazyMarkdownTests: XCTestCase {
         handler?(pageA)
         addTeardownBlock { @MainActor in
             for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
+            app.unloadWebViewsForTeardown()
             app.browser.stopLoading()
             try? FileManager.default.removeItem(at: directory)
         }

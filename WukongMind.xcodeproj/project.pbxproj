@@ -910,6 +910,7 @@
 		F94310FB98036F98DC1297DB5755A6E1 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-41d897069e8c.json in Resources */ = {isa = PBXBuildFile; fileRef = B9B5AD7594E116CDC772BE422FC0A71F /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-41d897069e8c.json */; };
 		F95DFDFF9870DE809B7AEC95A392D741 /* ScriptStoreWebTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50EB265697F82AF4AEF5D348A0C73F37 /* ScriptStoreWebTests.swift */; };
 		FA0F820C6B87979CA9CC25656C165FA8 /* HistorySiteSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45997A6E5BB5EA38FE004CDACBFDCA0F /* HistorySiteSheet.swift */; };
+		FB5A4137335655F237772A40E3070F22 /* AppModel+Teardown.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C3B4B95EF834498587706EA1133621 /* AppModel+Teardown.swift */; };
 		FB761578986498DC36111BA83E611E55 /* WordPressUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49ACBEF5C3F23731890FB5D8A695896A /* WordPressUITests.swift */; };
 		FBA41C1CA094A2A5944F27B61DA030BF /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-31d84363d429.json in Resources */ = {isa = PBXBuildFile; fileRef = AAC4AA3EE4A9463B60A91D6B6D041C63 /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-31d84363d429.json */; };
 		FBAEACC57F0722B83A5CB7823C09E1B4 /* LiveBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BA39DEF6DAE81A7DFDE38841CF5721C /* LiveBudget.swift */; };
@@ -1793,6 +1794,7 @@
 		F372DC5B74E7E0CEA0361BC326DE7119 /* run-H1.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "run-H1.json"; path = "Fixtures/Comparison/runs/run-H1.json"; sourceTree = "<group>"; };
 		F3899E1AD6A01D5A91205F361D38FD7D /* discourse-meta-appinn-net-search-json-71e5fc3b5d5d.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-search-json-71e5fc3b5d5d.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-search-json-71e5fc3b5d5d.json"; sourceTree = "<group>"; };
 		F38B5C07A0D01AF2ECAE6453B90F717A /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F3C3B4B95EF834498587706EA1133621 /* AppModel+Teardown.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = "AppModel+Teardown.swift"; path = "Support/AppModel+Teardown.swift"; sourceTree = "<group>"; };
 		F42A8107B554C6601ECDA87A478C4816 /* LearningPromptTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LearningPromptTests.swift; sourceTree = "<group>"; };
 		F446077D5EE24AAD71E7D983BD655FB1 /* HistoryClearMenu.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistoryClearMenu.swift; sourceTree = "<group>"; };
 		F45F3B23879F1FE8E64A13E4A97966FF /* GMBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GMBridge.swift; sourceTree = "<group>"; };
@@ -2431,6 +2433,7 @@
 				977B891A3C6B18DDF0DA1A8E0BDA2E4A /* SuggestionRoutingTests.swift */,
 				E19506241C089C80696790343EB94227 /* SuggestionSyncTests.swift */,
 				1CFB1AE2FE165EE6C1B7E3DE4534AF9A /* SummaryPresentationTests.swift */,
+				F3C3B4B95EF834498587706EA1133621 /* AppModel+Teardown.swift */,
 				8685F87FB8AD262E728B8C0951D0B6E6 /* FixturePageDriver.swift */,
 				FF691968783B407193F50291AA90A19B /* ForumSnapshotProtocol.swift */,
 				8165E64160987319D946090410EB86DF /* ModelAuditProtocol.swift */,
@@ -3602,6 +3605,7 @@
 				D5BFCC83BB35BD5E86A0AE77D65E8994 /* SuggestionRoutingTests.swift in Sources */,
 				5D623B4C2F60A9517E8E1F4B153A73D6 /* SuggestionSyncTests.swift in Sources */,
 				657B251630A0929EEDC24710AC952B7C /* SummaryPresentationTests.swift in Sources */,
+				FB5A4137335655F237772A40E3070F22 /* AppModel+Teardown.swift in Sources */,
 				D02F1A85553B8E0109B60B2D86D14CF7 /* FixturePageDriver.swift in Sources */,
 				480CEC076ABB93414A18C0A6ACB87C79 /* ForumSnapshotProtocol.swift in Sources */,
 				49C1E45F1B76BD791995E54BD0C376FE /* ModelAuditProtocol.swift in Sources */,

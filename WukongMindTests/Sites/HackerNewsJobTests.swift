@@ -28,6 +28,7 @@ final class HackerNewsJobTests: XCTestCase {
         app.settings.forumRequestPace = .fast
         addTeardownBlock { @MainActor in
             for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
+            app.unloadWebViewsForTeardown()
             app.browser.stopLoading()
             app.podcast.cancelReadAloud()
             app.podcast.player.unload()
@@ -226,6 +227,7 @@ final class HackerNewsJobTests: XCTestCase {
         liveApp.browser.onPageContextChanged = nil
         addTeardownBlock { @MainActor in
             for r in liveApp.activities where !r.status.isTerminal { liveApp.cancel(record: r) }
+            liveApp.unloadWebViewsForTeardown()
         }
 
         // Control: Discourse http:// -> https:// 301 redirect starts Summarize
