@@ -141,6 +141,199 @@ final class CloudSyncTests: CloudSyncTestCase {
         SyncRecord.recordName(kind: kind, id: id)
     }
 
+    // MARK: Damaged and half-saved state (docs/wukongmind/sync-states.md)
+
+    private func syncFiles(_ directory: URL) -> [String: Data] {
+        var files: [String: Data] = [:]
+        let enumerator = FileManager.default.enumerator(atPath: directory.path)
+        while let name = enumerator?.nextObject() as? String {
+            guard name.hasPrefix("cloudsync") else { continue }
+            files[name] = try? Data(contentsOf: directory.appendingPathComponent(name))
+        }
+        return files
+    }
+
+    private func permissions(_ mode: Int, _ url: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+    }
+
+    /// No record changed, no tombstone, nothing sent since `writes`.
+    private func assertCloudUntouched(
+        _ plaintexts: [String: String], writes: Int, _ row: String, line: UInt = #line
+    ) throws {
+        XCTAssertEqual(server.writes, writes, "\(row): server writes", line: line)
+        XCTAssertEqual(try serverPlaintexts(), plaintexts, "\(row): server records", line: line)
+    }
+
+    func testALaunchThatCannotLoadTheStateNeverDeletesFromICloud() async throws {
+        enum Row: String, CaseIterable { case unreadable, undecodableWithoutCopy, undecodableWithCopy }
+        for row in Row.allCases {
+            server = FakeCloudServer()
+            let a = try makeDevice(AppSnapshot(
+                sessions: [session("1", summary: "S1")],
+                forums: [Forum(siteURL: site, kind: .discourse, name: "Example")]
+            ))
+            a.app.settings.systemPrompt = "Be brief."
+            a.app.flushPendingSaves()
+            let b = try makeDevice()
+            await sync(a, b)
+            let plaintexts = try serverPlaintexts()
+            let writes = server.writes
+            let state = a.directory.appendingPathComponent("state.json")
+            let good = try Data(contentsOf: state)
+            let sidecar = a.directory.appendingPathComponent("TabConversations/\(UUID().uuidString).json")
+            try FileManager.default.createDirectory(at: sidecar.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("{}".utf8).write(to: sidecar)
+            let files = syncFiles(a.directory)
+
+            switch row {
+            case .unreadable: try permissions(0o000, state)
+            case .undecodableWithoutCopy, .undecodableWithCopy:
+                try Data(#"{"sessions":[{"topicID":1}]}"#.utf8).write(to: state)
+                if row == .undecodableWithoutCopy { try permissions(0o500, a.directory) }
+            }
+            let damaged = launch(directory: a.directory, providerKeys: a.providerKeys)
+            try permissions(0o700, a.directory)
+            await sync(damaged)
+            damaged.app.flushPendingSaves()
+
+            try assertCloudUntouched(plaintexts, writes: writes, row.rawValue)
+            switch row {
+            case .unreadable, .undecodableWithoutCopy:
+                XCTAssertEqual(damaged.transport.fetches, 0, "\(row): sync must not start")
+                XCTAssertEqual(syncFiles(a.directory), files, "\(row): sync files")
+                // Readable again: the old baseline still holds.
+                try permissions(0o600, state)
+                try good.write(to: state)
+                let healed = launch(directory: a.directory, providerKeys: a.providerKeys)
+                await sync(healed)
+                try assertCloudUntouched(plaintexts, writes: writes, "\(row) healed")
+                XCTAssertEqual(healed.app.sessions.count, 1, "\(row)")
+            case .undecodableWithCopy:
+                XCTAssertEqual(damaged.app.sessions.values.map(\.summary), ["S1"], "the server's copy wins")
+                XCTAssertEqual(damaged.app.settings.systemPrompt, "Be brief.", "settings included")
+                // The next launch restores tabs; the files the kept copy refers to stay.
+                damaged.app.save()
+                damaged.app.flushPendingSaves()
+                let next = relaunch(damaged)
+                next.app.flushPendingSaves()
+                XCTAssertTrue(FileManager.default.fileExists(atPath: sidecar.path), "orphan prune while a copy exists")
+            }
+        }
+    }
+
+    func testAKillOrFailedWriteWhileEvictingOrReceivingNeverDeletes() async throws {
+        enum Row: String, CaseIterable {
+            case killedBeforeStateWrite, killedBeforeBaseline, baselineWriteFailed, prunedKeyWriteFailed
+            case runCapKilledBeforeBaseline, runCapPrunedKeyWriteFailed
+            case receivedStateWriteFailed, receivedKilledBeforeBaseline
+        }
+        let key = topic("1").topicKey
+        let recordKey = SyncRecord.recordKey(kind: .session, id: key)
+        for row in Row.allCases {
+            server = FakeCloudServer()
+            // Oldest first: the first visit and the first answer are the next ones over their caps.
+            let visits = (1...SessionRetention.visitLimit).map { session("\($0)", minutesAgo: Double(1000 - $0)) }
+            let runs = (1...AppModel.agentRunLimit).map { run(goal: "Goal \($0)", minutesAgo: Double(1000 - $0), steps: 0) }
+            let capped = row == .runCapKilledBeforeBaseline || row == .runCapPrunedKeyWriteFailed
+            let a = try makeDevice(capped ? AppSnapshot(agentRuns: runs) : AppSnapshot(sessions: visits))
+            await sync(a)
+            let state = a.directory.appendingPathComponent("state.json")
+            let baseline = a.directory.appendingPathComponent("cloudsync.json")
+            let pruned = a.directory.appendingPathComponent("cloudsync-pruned.json")
+            var snapshot = PersistentStore(fileURL: state, keys: a.providerKeys).load()
+            var plaintexts = try serverPlaintexts()
+            var writes = server.writes
+            func save(_ snapshot: AppSnapshot) throws {
+                try PersistentStore(fileURL: state, keys: a.providerKeys).save(snapshot)
+            }
+            func evictFirst() throws {
+                try SyncCoding.data([recordKey: Date()]).write(to: pruned)
+                snapshot.sessions.removeAll { $0.topicKey == key }
+                try save(snapshot)
+            }
+            let next: Device
+            switch row {
+            case .killedBeforeStateWrite:
+                try SyncCoding.data([recordKey: Date()]).write(to: pruned)
+                next = launch(directory: a.directory, providerKeys: a.providerKeys)
+            case .killedBeforeBaseline:
+                try evictFirst()
+                next = launch(directory: a.directory, providerKeys: a.providerKeys)
+            case .baselineWriteFailed:
+                let old = try Data(contentsOf: baseline)
+                try evictFirst()
+                let failing = launch(directory: a.directory, providerKeys: a.providerKeys)
+                try FileManager.default.removeItem(at: baseline)
+                try FileManager.default.createDirectory(at: baseline, withIntermediateDirectories: false)
+                await sync(failing)
+                try FileManager.default.removeItem(at: baseline)
+                try old.write(to: baseline)
+                next = launch(directory: a.directory, providerKeys: a.providerKeys)
+            case .prunedKeyWriteFailed:
+                // One visit more than the cap, so this launch evicts the oldest.
+                try FileManager.default.createDirectory(at: pruned, withIntermediateDirectories: false)
+                snapshot.sessions.append(session("new", minutesAgo: 1))
+                try save(snapshot)
+                next = launch(directory: a.directory, providerKeys: a.providerKeys)
+                XCTAssertNotNil(next.app.sessions[key], "\(row): kept until the eviction can be recorded")
+            case .runCapKilledBeforeBaseline, .runCapPrunedKeyWriteFailed:
+                let failed = row == .runCapPrunedKeyWriteFailed
+                if failed { try FileManager.default.createDirectory(at: pruned, withIntermediateDirectories: false) }
+                let live = launch(directory: a.directory, providerKeys: a.providerKeys)
+                XCTAssertNotNil(live.app.saveAgentAnswer(BrowserAgentAnswer(
+                    question: "New", text: String(repeating: "A long answer sentence. ", count: 10), shapes: [],
+                    provider: .ollama, model: "m", origin: .typed, pageURL: "https://news.example.org/1", startedAt: Date()
+                )))
+                XCTAssertEqual(live.app.agentRuns.count, AppModel.agentRunLimit + (failed ? 1 : 0), "\(row)")
+                next = relaunch(live)
+            case .receivedStateWriteFailed, .receivedKilledBeforeBaseline:
+                let b = try makeDevice()
+                await sync(b)
+                let c = launch(directory: a.directory, providerKeys: a.providerKeys)
+                c.app.pin(Forum(siteURL: other, kind: .discourse, name: "Other"))
+                c.app.flushPendingSaves()
+                await sync(c)
+                plaintexts = try serverPlaintexts()
+                writes = server.writes
+                let bState = b.directory.appendingPathComponent("state.json")
+                let oldState = try Data(contentsOf: bState)
+                let bBaseline = b.directory.appendingPathComponent("cloudsync.json")
+                let oldBaseline = try Data(contentsOf: bBaseline)
+                if row == .receivedStateWriteFailed {
+                    try FileManager.default.removeItem(at: bState)
+                    try FileManager.default.createDirectory(at: bState, withIntermediateDirectories: false)
+                }
+                await sync(b)
+                XCTAssertNotNil(b.app.forum(for: other), "\(row): received")
+                b.app.flushPendingSaves()
+                if row == .receivedStateWriteFailed {
+                    try FileManager.default.removeItem(at: bState)
+                    try oldState.write(to: bState)
+                } else {
+                    try oldBaseline.write(to: bBaseline)
+                }
+                next = launch(directory: b.directory, providerKeys: b.providerKeys)
+            }
+
+            await sync(next)
+            next.app.flushPendingSaves()
+            await sync(next)
+
+            // A new answer or visit may be sent; what iCloud already had is as it was, and nothing is a tombstone.
+            let records = try serverPlaintexts()
+            for (name, plaintext) in plaintexts { XCTAssertEqual(records[name], plaintext, "\(row): server record") }
+            XCTAssertTrue(server.records().values.allSatisfy { $0.deletedAt == nil }, "\(row): tombstones")
+            if !capped, row != .prunedKeyWriteFailed { XCTAssertEqual(server.writes, writes, "\(row): server writes") }
+            switch row {
+            case .killedBeforeStateWrite: XCTAssertNotNil(next.app.sessions[key], "\(row): still live")
+            case .killedBeforeBaseline, .baselineWriteFailed: XCTAssertNil(next.app.sessions[key], "\(row): stays evicted")
+            case .runCapKilledBeforeBaseline: XCTAssertEqual(next.app.agentRuns.count, AppModel.agentRunLimit, "\(row)")
+            default: break
+            }
+        }
+    }
+
     // MARK: Convergence
 
     func testTwoDevicesConvergeAndThenSendNothing() async throws {
