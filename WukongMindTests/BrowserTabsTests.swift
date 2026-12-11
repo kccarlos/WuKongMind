@@ -2268,10 +2268,14 @@ final class BrowserTabsTests: XCTestCase {
     private func killWebProcess(of tab: BrowserTab) async throws {
         let heard = tab.browser.contentTerminations.count
         let webView = try XCTUnwrap(tab.browser.existingWebView)
-        // The signal itself, not `_killWebContentProcess`: that only asks, and a simulator may refuse and report nothing.
+        // The signal itself where it may be sent: `_killWebContentProcess` only asks, and a simulator may refuse
+        // and report nothing. A device's sandbox forbids signalling another process, so there WebKit is asked.
         let pid = try XCTUnwrap(webView.value(forKey: "_webProcessIdentifier") as? Int32)
         XCTAssertGreaterThan(pid, 0)
-        XCTAssertEqual(kill(pid, SIGKILL), 0)
+        if kill(pid, SIGKILL) != 0 {
+            XCTAssertEqual(errno, EPERM)
+            webView.perform(NSSelectorFromString("_killWebContentProcess"))
+        }
         try await waitUntil(description: "the killed process reported") { tab.browser.contentTerminations.count != heard }
     }
 
@@ -2288,6 +2292,20 @@ final class BrowserTabsTests: XCTestCase {
         try await waitUntil(description: "crash banner") { front.browser.showsCrashNotice }
         XCTAssertEqual(front.url, server.url("/tall/1"))
         front.browser.retryAfterCrash()
+        try await waitForTall(1, in: front, scrolledTo: 2000)
+    }
+
+    /// A reloaded page's scroll view still reports the floored viewport size as its content size when the restore runs.
+    func testRestoreDoesNotClampTheOffsetToAStaleContentSize() async throws {
+        let front = app.tabs.currentTab
+        try await loadTall(1, in: front)
+        let webView = try XCTUnwrap(front.browser.existingWebView)
+
+        webView.scrollView.contentSize = webView.bounds.size
+        await front.browser.restoreScrollPosition(CGPoint(x: 0, y: 2000), in: webView)
+        for _ in 0..<20 { await Task.yield() } // the model records the offset on a task of its own
+
+        XCTAssertEqual(front.browser.scrollPosition.y, 2000, accuracy: 3)
         try await waitForTall(1, in: front, scrolledTo: 2000)
     }
 
