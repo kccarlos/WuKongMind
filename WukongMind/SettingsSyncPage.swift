@@ -182,7 +182,8 @@ struct SettingsSyncPage: View {
                         Button {
                             sync.syncNow()
                         } label: {
-                            Label(status == .syncing ? "Syncing…" : "Sync now", systemImage: "arrow.triangle.2.circlepath")
+                            // The status row says "Syncing…", once a sync has taken a moment.
+                            Label("Sync now", systemImage: "arrow.triangle.2.circlepath")
                         }
                         .disabled(status == .syncing)
                         .accessibilityIdentifier("syncNow")
@@ -280,8 +281,23 @@ struct SettingsSyncPage: View {
 struct SyncStatusRow: View {
     let presentation: SyncStatusPresentation
     let perform: () -> Void
+    /// The last status that was not a sync in progress: it stays up while a sync has only just started.
+    @State private var settled: SyncStatusPresentation?
 
     var body: some View {
+        DelayedProgressView(isLoading: presentation.isBusy) { phase in
+            switch phase {
+            case .waiting: row(settled ?? presentation).opacity(settled == nil ? 0 : 1)
+            case .spinner: row(SyncStatusPresentation(.syncing))
+            case .done: row(presentation)
+            }
+        }
+        .onChange(of: presentation, initial: true) { _, new in
+            if !new.isBusy { settled = new }
+        }
+    }
+
+    private func row(_ presentation: SyncStatusPresentation) -> some View {
         VStack(alignment: .leading, spacing: DCTheme.spacingS) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: DCTheme.spacingS) {

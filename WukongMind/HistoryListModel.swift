@@ -54,14 +54,25 @@ final class HistoryListModel: ObservableObject {
     func sites(prefix: String) async -> [String] { await store.sites(prefix: prefix) }
 
     /// One visit of a page (the timeline's row); a search result is a whole page, so the view does not offer it.
-    func deleteVisit(_ row: HistoryRow) async {
-        await store.delete(visitID: row.rowID)
+    /// The row goes before this returns; the task is false, and the row is back, when the store could not delete it.
+    func deleteVisit(_ row: HistoryRow) -> Task<Bool, Never> {
+        let index = rows.firstIndex { $0.id == row.id } ?? 0
+        let shown = (type, host, query)
         remove(row)
+        return Task {
+            if await store.delete(visitID: row.rowID) { return true }
+            // Not into another filter's list, and not twice after a reload.
+            if shown == (type, host, query), !rows.contains(where: { $0.id == row.id }) {
+                rows.insert(row, at: min(index, rows.count))
+                withDCAnimation { publish() }
+            }
+            return false
+        }
     }
 
     func remove(_ row: HistoryRow) {
         rows.removeAll { $0.id == row.id }
-        publish()
+        withDCAnimation { publish() }
     }
 
     func setKept(_ kept: Bool, for row: HistoryRow) {

@@ -47,14 +47,14 @@ final class WebsiteDataModel: ObservableObject {
     func remove(_ site: WebsiteDataSite) async {
         removing.insert(site.id)
         await client.remove(records: [site], kinds: Set(WebsiteDataKind.allCases))
-        sites.removeAll { $0.id == site.id }
+        withDCAnimation { sites.removeAll { $0.id == site.id } }
         removing.remove(site.id)
     }
 
     func removeAll() async {
         removing = Set(sites.map(\.id))
         await client.remove(kinds: Set(WebsiteDataKind.allCases), since: .distantPast)
-        sites = []
+        withDCAnimation { sites = [] }
         removing = []
     }
 
@@ -81,25 +81,25 @@ struct WebsiteDataPage: View {
     private var runningWork: Bool { app.tabs.runningTabCount > 0 }
 
     var body: some View {
-        List {
-            switch model.phase {
-            case .loading:
-                Section {
-                    HStack(spacing: DCTheme.spacingM) {
-                        ProgressView()
-                        Text("Loading…").foregroundStyle(.secondary)
+        DelayedProgressView(isLoading: model.phase == .loading) { progress in
+            List {
+                if progress != .done {
+                    Section {
+                        HStack(spacing: DCTheme.spacingM) {
+                            ProgressView()
+                            Text("Loading…").foregroundStyle(.secondary)
+                        }
+                        .opacity(progress == .spinner ? 1 : 0)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("websiteDataLoading")
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("websiteDataLoading")
-                }
-            case .failed:
-                Section {
-                    Text("Couldn’t load website data.").foregroundStyle(.secondary)
-                    Button("Try again") { Task { await model.load() } }
-                        .accessibilityIdentifier("websiteDataRetry")
-                }
-            case .loaded:
-                if model.sites.isEmpty {
+                } else if model.phase == .failed {
+                    Section {
+                        Text("Couldn’t load website data.").foregroundStyle(.secondary)
+                        Button("Try again") { Task { await model.load() } }
+                            .accessibilityIdentifier("websiteDataRetry")
+                    }
+                } else if model.sites.isEmpty {
                     Section {
                         Text("No sites have stored data.").foregroundStyle(.secondary)
                     }

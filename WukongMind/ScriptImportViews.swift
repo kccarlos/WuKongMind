@@ -469,7 +469,13 @@ struct ScriptImportSheet: View {
     }
 
     private func footerContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
+        VStack(spacing: 8) {
+            if let saveError = importer.saveError {
+                bannerView(symbol: "exclamationmark.triangle", symbolColor: DCTheme.danger, text: saveError, isDangerFill: true)
+                    .accessibilityIdentifier("scriptImportSaveError")
+            }
+            content()
+        }
             .padding(.horizontal, isRegularLayout ? 20 : 16).padding(.vertical, 12)
             .background {
                 DCTheme.surface
@@ -479,9 +485,11 @@ struct ScriptImportSheet: View {
     }
 
     private func confirmImport(review: ScriptImportReview, sessionID: UUID?, turnOn: Bool) {
-        DCHaptics.success()
-        do { _ = try importer.confirmImport(turnOn: turnOn, expectedSessionID: sessionID, expectedReview: review) }
-        catch { app.presentError(error.localizedDescription) }
+        do {
+            if try importer.confirmImport(turnOn: turnOn, expectedSessionID: sessionID, expectedReview: review) != nil {
+                DCHaptics.success()
+            }
+        } catch { DCHaptics.warning() }
     }
 
     private func bannerView(symbol: String, symbolColor: Color, text: String, isDangerFill: Bool) -> some View {

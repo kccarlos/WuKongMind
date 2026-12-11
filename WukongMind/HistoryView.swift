@@ -460,7 +460,12 @@ struct HistoryView: View {
     private func delete(_ row: HistoryRow, confirmed: Bool) {
         switch row.kind {
         case nil:
-            Task { await list.deleteVisit(row) }
+            let deletion = list.deleteVisit(row)
+            Task {
+                if await deletion.value { return DCHaptics.success() }
+                DCHaptics.warning()
+                app.presentError(String(localized: "Couldn’t delete it from History.", comment: "Alert when deleting one History row failed; the row comes back"))
+            }
             return
         case .summary:
             guard confirmed else { pendingDeletion = row; return }
