@@ -18,17 +18,11 @@ struct AssistantFooter: View {
     /// Provider and run-limit checks, then the send.
     let onSend: (_ prompt: String, _ attachedBlock: String?) -> ComposerSendOutcome
 
-    @State private var draft = ""
-    @FocusState private var composerFocused: Bool
+    @StateObject private var draft = ComposerDraft()
     /// The composer's microphone: speech to text in `draft`, nothing else.
     @State private var dictation = DictationController(backend: DictationBackends.make())
-    /// What was typed when dictation began; the transcript is added after it.
-    /// Nil when no dictation owns the draft.
-    @State private var dictationBase: String?
     /// Dictation paused the podcast and owes it a resume.
     @State private var dictationSuspendedPodcast = false
-    /// The draft as dictation last wrote it; typing makes it differ.
-    @State private var dictatedDraft = ""
     @State private var showsCompletedStatus = false
     @State private var completedStatusTask: Task<Void, Never>?
     @State private var observedAgentID: ObjectIdentifier?
@@ -42,7 +36,7 @@ struct AssistantFooter: View {
     }
 
     private var showsFooterStatusLine: Bool {
-        (session.isRunning && !(isKeyboardVisible && composerFocused))
+        (session.isRunning && !(isKeyboardVisible && draft.isFocused))
             || (showsCompletedStatus && isBrowserAgentCompleted)
     }
 
@@ -85,10 +79,9 @@ struct AssistantFooter: View {
             }
 
             AssistantComposer(
-                draft: $draft,
-                focused: $composerFocused,
+                draft: draft,
                 isRunning: session.isRunning,
-                onSend: { send(draft) },
+                onSend: { send(draft.text) },
                 onStop: { session.stop() },
                 isListening: dictation.isBusy,
                 onDictate: startDictation,
@@ -113,7 +106,7 @@ struct AssistantFooter: View {
             if phase == .idle {
                 // Last words, then the draft is the user's again.
                 applyDictation()
-                dictationBase = nil
+                draft.endDictation()
                 resumePodcastAfterDictation()
             }
         }
@@ -121,22 +114,15 @@ struct AssistantFooter: View {
         .onChange(of: voice.isActive) { _, active in
             if active { stopDictation(keepingText: false) }
         }
-        .onChange(of: draft) { _, draft in
-            // Typing while listening: the typed text wins, listening ends.
-            if dictation.isListening, draft != dictatedDraft {
-                dictationBase = nil
-                dictation.toggle(voiceBusy: false)
-            }
-        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { stopDictation(keepingText: true) }
         }
-        .onChange(of: composerFocused) { _, focused in onFocusChange(focused) }
+        .onChange(of: draft.isFocused) { _, focused in onFocusChange(focused) }
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: dictation.failure)
         // A question kept for later (Shortcuts, examples) lands in the composer.
         .onChange(of: drafts.goal, initial: true) { _, goal in
             guard !goal.isEmpty else { return }
-            draft = goal
+            draft.set(goal)
             drafts.goal = ""
         }
         .onChange(of: ObjectIdentifier(session)) { _, newID in
@@ -151,7 +137,11 @@ struct AssistantFooter: View {
         }
         .onAppear {
             // A kept question already taken on mount (onChange initial) wins over the parked draft.
-            if draft.isEmpty { draft = drafts.parked }
+            // Typing, or a write that isn't dictation's: the microphone gives way.
+            draft.onDictationOverridden = { [dictation] in
+                if dictation.isBusy { dictation.toggle(voiceBusy: false) }
+            }
+            if draft.isEmpty { draft.set(drafts.parked) }
             drafts.parked = ""
             drafts.handler = { perform($0) }
             observedAgentID = ObjectIdentifier(session)
@@ -164,9 +154,9 @@ struct AssistantFooter: View {
             stopDictation(keepingText: true)
             // The microphone does not outlive the box.
             if dictation.isBusy || dictation.phase == .finishing { dictation.cancel() }
-            dictationBase = nil
+            draft.endDictation()
             resumePodcastAfterDictation()
-            drafts.parked = draft
+            drafts.parked = draft.text
             drafts.handler = nil
         }
         .padding(.horizontal, 14)
@@ -185,15 +175,15 @@ struct AssistantFooter: View {
     private func perform(_ command: ComposerCommand) {
         switch command {
         case .fill(let text):
-            draft = text
-            composerFocused = true
+            draft.set(text)
+            draft.isFocused = true
         case .focus:
-            composerFocused = true
+            draft.isFocused = true
         case .blur:
-            composerFocused = false
+            draft.isFocused = false
         case .clearAndBlur:
-            draft = ""
-            composerFocused = false
+            draft.set("")
+            draft.isFocused = false
         case .stopDictation:
             stopDictation(keepingText: false)
         case .send(let text, let block):
@@ -210,10 +200,10 @@ struct AssistantFooter: View {
         stopDictation(keepingText: false)
         switch onSend(prompt, attachedBlock) {
         case .sent:
-            draft = ""
-            composerFocused = false
+            draft.set("")
+            draft.isFocused = false
         case .needsProvider:
-            composerFocused = false
+            draft.isFocused = false
         case .blocked:
             break
         }
@@ -223,9 +213,8 @@ struct AssistantFooter: View {
 
     private func startDictation() {
         guard !dictation.isBusy else { return }
-        composerFocused = false
-        dictationBase = draft
-        dictatedDraft = draft
+        draft.isFocused = false
+        draft.beginDictation()
         // Dictation takes the shared audio session: an episode pauses, like
         // for a voice session, and goes on afterwards.
         let podcast = app.podcast.player
@@ -236,7 +225,7 @@ struct AssistantFooter: View {
         dictation.toggle(voiceBusy: voice.isActive)
         // Nothing started (voice busy): no draft to own.
         if dictation.phase == .idle {
-            dictationBase = nil
+            draft.endDictation()
             resumePodcastAfterDictation()
         }
     }
@@ -249,10 +238,7 @@ struct AssistantFooter: View {
     }
 
     private func applyDictation() {
-        guard let base = dictationBase, !dictation.transcript.isEmpty else { return }
-        let text = DictationText.joined(base: base, transcript: dictation.transcript)
-        dictatedDraft = text
-        draft = text
+        draft.apply(transcript: dictation.transcript)
     }
 
     /// Ends dictation. Words already heard stay in the box when asked to.
@@ -263,10 +249,10 @@ struct AssistantFooter: View {
                 dictation.toggle(voiceBusy: false)
             } else {
                 dictation.cancel()
-                dictationBase = nil
+                draft.endDictation()
             }
         } else {
-            dictationBase = nil
+            draft.endDictation()
             dictation.cancel()
         }
     }

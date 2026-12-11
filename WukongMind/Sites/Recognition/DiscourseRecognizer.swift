@@ -13,18 +13,9 @@ struct DiscourseRecognizer: SiteRecognizer {
     var factKeys: PageFactKeys {
         PageFactKeys(
             meta: ["generator", "discourse-base-uri", "og:site_name"],
-            elements: [
-                "data-discourse-setup": ["baseUri"],
-                "data-preloaded": [Self.preloadedUsername]
-            ],
-            selectors: Self.currentUserSelectors
+            elements: ["data-discourse-setup": ["baseUri"]]
         )
     }
-
-    /// The signed-in user, from the page's preloaded data (a JSON string).
-    static let preloadedUsername = "preloaded:currentUser.username"
-    /// Present on a signed-in page.
-    static let currentUserSelectors = [".current-user", "[data-current-user]"]
 
     func recognize(facts: PageFacts, url: URL) -> SitePageMatch? {
         let setup = facts.elements["data-discourse-setup"]

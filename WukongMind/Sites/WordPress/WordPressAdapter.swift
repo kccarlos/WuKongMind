@@ -9,7 +9,7 @@ struct WordPressAdapter: SiteAdapter {
     var recognizer: any SiteRecognizer { WordPressRecognizer() }
     var links: any SiteLinks { WordPressLinks() }
 
-    /// No topic filters, sign-in page or session reader. Search
+    /// No topic filters. Search
     /// is WordPress's own `?s=` page, on every install. A post's text by
     /// number is page arithmetic; the digest reads recent comments and the newest posts.
     var capabilities: SiteCapabilities {
@@ -22,9 +22,7 @@ struct WordPressAdapter: SiteAdapter {
                 body: ".comment-content, .wp-block-comment-content, .wpd-comment-text, .comment-body",
                 number: "Number((row.id.match(/^(?:comment-|wpd-comm-)([0-9]+)/) || [])[1])"
             ),
-            loginURL: nil,
             searchPageURL: { ForumSite.url(siteURL: $0, path: "/", query: [URLQueryItem(name: "s", value: $1)]) },
-            session: nil,
             firstPartyPathPatterns: Self.firstPartyPathPatterns
         )
     }

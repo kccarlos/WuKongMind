@@ -16,10 +16,7 @@ struct DiscourseAdapter: SiteAdapter {
             pageBridge: PageBridgeProfile(
                 bridgeInstaller: DiscourseDOM.bridgeInstaller
             ),
-            loginURL: { DiscourseRoutes.loginURL(siteURL: $0) },
-            accountURL: { DiscourseRoutes.accountURL(siteURL: $0, username: $1) },
             searchPageURL: { DiscourseRoutes.searchPageURL(siteURL: $0, query: $1) },
-            session: DiscourseSession(),
             firstPartyPathPatterns: Self.firstPartyPathPatterns
         )
     }
@@ -146,17 +143,6 @@ struct DiscourseLinks: SiteLinks {
 
     func lastPostURL(topicURL: URL) -> URL? {
         DiscourseRoutes.topicPageURL(topicURL).appendingPathComponent("last")
-    }
-}
-
-/// Signed in: the `logged-in` class on `html` or `body`, or the current-user
-/// element; the name is in the page's preloaded data.
-struct DiscourseSession: SessionReader {
-    func session(from facts: PageFacts) -> (authenticated: Bool, username: String?) {
-        let authenticated = facts.hasClass("logged-in")
-            || DiscourseRecognizer.currentUserSelectors.contains { facts.matches.contains($0) }
-        let username = facts.elements["data-preloaded"]?[DiscourseRecognizer.preloadedUsername]
-        return (authenticated, username?.isEmpty == false ? username : nil)
     }
 }
 
