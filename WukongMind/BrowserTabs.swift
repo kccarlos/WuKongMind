@@ -141,8 +141,8 @@ final class BrowserTab: ObservableObject, Identifiable {
         if !trimmed.isEmpty, trimmed != ForumBrowserModel.defaultPageTitle {
             return trimmed
         }
-        if let liveTitle = browser.existingWebView?.title?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !liveTitle.isEmpty {
+        let liveTitle = BrowseText.pageTitle(browser.existingWebView?.title)
+        if !liveTitle.isEmpty {
             return liveTitle
         }
         if let host = browser.currentURL?.host, !host.isEmpty {
