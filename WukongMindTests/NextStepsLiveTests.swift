@@ -5,8 +5,7 @@ import XCTest
 
 /// Live measurement of `suggest_next`: real turns through `BrowserAgentSession`, each question once with
 /// the tool and once without it (the test's client drops the tool and its rule), for the seconds added.
-/// Skipped without a key. Run with `--secret VERTEX_API_KEY=TEST_RUNNER_VERTEX_API_KEY` (optional
-/// `TEST_RUNNER_VERTEX_MODEL`) or `--secret ANTHROPIC_API_KEY=TEST_RUNNER_ANTHROPIC_API_KEY` (claude-haiku-5-5 only).
+/// Skipped without a key. Run with `--secret NAME=TEST_RUNNER_GEMINI_API_KEY` (AI Studio, 25 turns) or `--secret ANTHROPIC_API_KEY=TEST_RUNNER_ANTHROPIC_API_KEY` (claude-haiku-5-5 only).
 @MainActor
 final class NextStepsLiveTests: XCTestCase {
     private static let questions = [
@@ -19,25 +18,26 @@ final class NextStepsLiveTests: XCTestCase {
         "Hello"
     ]
 
-    func testLiveVertexGemini() async throws {
+    func testLiveGemini() async throws {
         let env = ProcessInfo.processInfo.environment
-        guard let key = env["VERTEX_API_KEY"], !key.isEmpty else { throw XCTSkip("Set TEST_RUNNER_VERTEX_API_KEY.") }
-        try await measure(.vertexAI, model: env["VERTEX_MODEL"] ?? "gemini-3.8-flash", key: key, turns: 20)
+        guard let key = env["GEMINI_API_KEY"], !key.isEmpty else { throw XCTSkip("Set TEST_RUNNER_GEMINI_API_KEY.") }
+        // AI Studio (the Vertex project is gone), capped at 25 turns: only the first 5 also run without the tool.
+        try await measure(.gemini, model: "gemini-3.8-flash", key: key, turns: 20, baselines: 5)
     }
 
     func testLiveHaiku() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let key = env["ANTHROPIC_API_KEY"], !key.isEmpty else { throw XCTSkip("Set TEST_RUNNER_ANTHROPIC_API_KEY.") }
-        try await measure(.anthropic, model: "claude-haiku-5-5", key: key, turns: 10)
+        try await measure(.anthropic, model: "claude-haiku-5-5", key: key, turns: 10, baselines: 10)
     }
 
-    private func measure(_ provider: AIProvider, model: String, key: String, turns: Int) async throws {
+    private func measure(_ provider: AIProvider, model: String, key: String, turns: Int, baselines: Int) async throws {
         var added: [Double] = []
         var called = 0, withoutText = 0, shown = 0, failed = 0
         for (index, question) in Self.questions.prefix(turns).enumerated() {
             var seconds: [Bool: Double] = [:]
             // Alternate which goes first, so neither variant always gets the warm cache.
-            for offered in index.isMultiple(of: 2) ? [true, false] : [false, true] {
+            for offered in index.isMultiple(of: 2) ? [true, false] : [false, true] where offered || index < baselines {
                 let client = MeasuringClient(offered: offered)
                 let session = Self.session(client, provider: provider, model: model, key: key)
                 let start = Date()
@@ -81,7 +81,12 @@ final class NextStepsLiveTests: XCTestCase {
 
 /// The real client, noting what each response did with `suggest_next`.
 private final class MeasuringClient: AgentModelClient, @unchecked Sendable {
-    private let base = AIService()
+    /// The test page is made up, so the consent backstop is off.
+    private let base: AIService = {
+        var service = AIService()
+        service.consentCheck = { _, _ in }
+        return service
+    }()
     private let offered: Bool
     private let lock = NSLock()
     private(set) var turns = 0
