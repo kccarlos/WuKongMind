@@ -408,6 +408,8 @@ OnboardingFlow
 | Voice session active | Five level bars follow live audio levels | `TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion))`; Reduce Motion: still |
 | Dictating in the composer | A cinnabar halo pulses on the mic stop button while the microphone is open | `repeatForever(autoreverses: false)`; Reduce Motion: still |
 | Job in progress | `AssistantProgressBar` sweeps (or fills determinately), and system `ProgressView()` spinners turn | `TimelineView(.animation(minimumInterval: 1 / 60))`; Reduce Motion: indeterminate bar keeps a slow opacity pulse |
+| A list or a status loads | The spinner and its words appear after 300 ms and, once there, stay at least 500 ms; before that the place is empty and nothing claims a result ("No tools on this page.") early. A cached model list stays up while it is fetched again, with a small spinner in Refresh; a sync shows the last status until it has run 300 ms | `DelayedProgressView` |
+| A delete | The History row leaves at once and comes back, with a warning haptic and an alert, if the store could not delete it; a website data row leaves when WebKit is done | `withDCAnimation` |
 | A run ends | The ring stops and becomes the check. Success haptic; the mascot swaps to `cheer` for about 3 s (a swap, not an animation). With the panel closed, a collapsed bar springs open once no finger is on the page, and the Dock shows "Answer ready" | `DCHaptics.success()` |
 | A run fails or hits the step limit | Warning haptic. The explanation appears in the conversation and is announced | `DCHaptics.warning()` |
 | Open This page, Settings, the code sheet | The system popover and sheet transitions; Settings push and pop | `.popover`, `.sheet`, `NavigationStack` |

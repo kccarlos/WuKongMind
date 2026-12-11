@@ -216,6 +216,29 @@ final class ScriptImportTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testAFailedImportSaveSaysSoAndKeepsTheReview() throws {
+        let review = ScriptImportReview(
+            mode: .create(duplicateNameHost: nil),
+            candidate: UserScript(id: "", name: "Tidy", matchRules: ["https://example.org/*"], js: "1"),
+            rawSource: "1", installURL: "https://example.org/t.user.js", finalHost: "example.org",
+            upstreamHash: "h", libraries: [], unsupportedItems: []
+        )
+        importer.presentDebugPhase(.ready(review))
+        // A file where the scripts folder should be: nothing can be written.
+        let folder = tempRoot.appendingPathComponent("Scripts")
+        try? FileManager.default.removeItem(at: folder)
+        try Data().write(to: folder)
+
+        XCTAssertThrowsError(try importer.confirmImport(turnOn: false))
+        XCTAssertNotNil(importer.saveError)
+        XCTAssertEqual(importer.phase, .ready(review), "the sheet stays on the review")
+
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertNotNil(try importer.confirmImport(turnOn: false))
+        XCTAssertNil(importer.saveError)
+    }
+
     // MARK: - Check 6: Import from a link, @require, GM values, Isolated World & Export Round-Trip
 
     func testImportWithRequireAndGMValuesNeverRunsBeforeConfirmThenRunsInOwnWorld() async throws {

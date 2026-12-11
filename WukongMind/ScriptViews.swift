@@ -2507,11 +2507,8 @@ struct ScriptDetailView: View {
         let shouldRunJS = (currentDraft.js != script.js)
             || (currentDraft.environment != script.environment)
             || (currentDraft.ruleItems.map(\.pattern) != script.matchRules)
-        if let updated = try? store.update(
-            id: script.id,
-            patch: patch,
-            origin: .editedByUser
-        ) {
+        do {
+            let updated = try store.update(id: script.id, patch: patch, origin: .editedByUser)
             draft = ScriptDetailDraft(script: updated)
             Task { @MainActor in
                 if updated.isEnabled {
@@ -2523,6 +2520,10 @@ struct ScriptDetailView: View {
                     await app.scriptWebController.removeLiveScript(id: updated.id)
                 }
             }
+        } catch {
+            // The draft stays, still unsaved.
+            DCHaptics.warning()
+            app.presentError(error.localizedDescription)
         }
     }
 

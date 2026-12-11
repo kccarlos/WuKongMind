@@ -102,6 +102,18 @@ final class MotionTests: XCTestCase {
         XCTAssertEqual(AgentWaitingRow.delay, .milliseconds(300))
     }
 
+    /// A spinner waits 300 ms before it appears, and once there stays 500 ms.
+    func testTheDelayedSpinnerWaitsThenStays() {
+        func wait(_ isLoading: Bool, shownFor: Int?) -> Duration? {
+            DelayedProgressRule.wait(isLoading: isLoading, shownFor: shownFor.map { .milliseconds($0) })
+        }
+        XCTAssertEqual(wait(true, shownFor: nil), .milliseconds(300), "a load that ends sooner shows nothing")
+        XCTAssertNil(wait(true, shownFor: 100), "loading again while it shows: it stays")
+        XCTAssertNil(wait(false, shownFor: nil), "nothing was shown")
+        XCTAssertEqual(wait(false, shownFor: 50), .milliseconds(450), "held for the rest of the 500 ms")
+        XCTAssertEqual(wait(false, shownFor: 2000), .zero, "long enough: it goes at once")
+    }
+
     /// A card rises when it arrives on an open thread, never when the drawer opens, the person
     /// scrolls back, or the same card is built again after the run ends.
     func testOnlyACardThatArrivesOnAnOpenThreadRisesOnce() {

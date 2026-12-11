@@ -259,7 +259,7 @@ How it behaves:
   - An added model appears at the top of the list marked "added by name". Use it with ⋯ like any row.
   - This replaces the per-role text field for most cases.
 - **The states, one row each:**
-  - **Loading:** a spinner and "Loading models…".
+  - **Loading** (nothing cached): a spinner and "Loading models…", after 300 ms. A refresh keeps the list and spins in the Refresh button.
   - **No key yet** (key-based providers only): "Add your API key above to see this provider's models", plus the add row.
   - **Fetch failed:** the warning colour and icon, "Couldn't load models", and the reason (for example "The key was refused (401). Check it above.") with **Try again**, plus the add row.
   - **Nothing listed** (neutral, no warning colour): the server has no models endpoint (404) or returned an empty list, as some gateways do. It reads "This server doesn't list its models. Add one by name.", plus the add row.

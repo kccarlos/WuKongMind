@@ -122,6 +122,8 @@ final class ScriptImporter: ObservableObject {
     @Published var activeSessionID: UUID?
     @Published private(set) var presentsInSettings = false
     @Published private(set) var phase: ScriptImportSheetPhase?
+    /// Why the last confirm could not save; the sheet shows it.
+    @Published private(set) var saveError: String?
     @Published private(set) var availableUpdates: [String: ScriptAvailableUpdate] = [:]
     @Published private(set) var checkingScriptIDs: Set<String> = []
     private(set) var lastForegroundCheckAt: Date?
@@ -210,6 +212,7 @@ final class ScriptImporter: ObservableObject {
 
     func openImport(from url: URL, targetScriptID: String? = nil, inSettings: Bool = false) {
         activeLoadTask?.cancel()
+        saveError = nil
         presentsInSettings = inSettings
         retryTarget = (url, targetScriptID, inSettings)
         let isUpdate = targetScriptID != nil || existingScript(forInstallURL: url) != nil
@@ -247,6 +250,7 @@ final class ScriptImporter: ObservableObject {
     }
 
     func dismissImport() {
+        saveError = nil
         if let pending = pendingAgentApproval {
             pendingAgentApproval = nil
             pending.continuation.resume(returning: .declined)
@@ -316,6 +320,7 @@ final class ScriptImporter: ObservableObject {
         guard case .ready(let review) = phase else { return nil }
         if let expectedSessionID, activeSessionID != expectedSessionID { return nil }
         if let expectedReview, review != expectedReview { return nil }
+        saveError = nil
         if let pending = pendingAgentApproval, pending.sessionID == activeSessionID {
             pendingAgentApproval = nil
             dismissImport()
@@ -323,19 +328,24 @@ final class ScriptImporter: ObservableObject {
             return nil
         }
         let saved: UserScript
-        switch review.mode {
-        case .create:
-            saved = try scriptStore.saveImportedScript(
-                review.candidate, installURL: review.installURL, sourceHost: review.finalHost,
-                upstreamHash: review.upstreamHash, libraries: review.libraries, turnOn: turnOn
-            )
-        case .update(let existing, _):
-            saved = try scriptStore.applyImportedUpdate(
-                id: existing.id, candidate: review.candidate, sourceHost: review.finalHost,
-                upstreamHash: review.upstreamHash, libraries: review.libraries
-            )
-            availableUpdates.removeValue(forKey: existing.id)
-            savePersistedState()
+        do {
+            switch review.mode {
+            case .create:
+                saved = try scriptStore.saveImportedScript(
+                    review.candidate, installURL: review.installURL, sourceHost: review.finalHost,
+                    upstreamHash: review.upstreamHash, libraries: review.libraries, turnOn: turnOn
+                )
+            case .update(let existing, _):
+                saved = try scriptStore.applyImportedUpdate(
+                    id: existing.id, candidate: review.candidate, sourceHost: review.finalHost,
+                    upstreamHash: review.upstreamHash, libraries: review.libraries
+                )
+                availableUpdates.removeValue(forKey: existing.id)
+                savePersistedState()
+            }
+        } catch {
+            saveError = error.localizedDescription
+            throw error
         }
         dismissImport()
         return saved

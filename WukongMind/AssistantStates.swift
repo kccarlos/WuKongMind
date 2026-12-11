@@ -243,6 +243,41 @@ struct ProviderSetupCardBody: View, Equatable {
     }
 }
 
+// MARK: - Delayed spinner
+
+/// When a spinner changes: it waits before it appears, and once there stays long enough to be read.
+enum DelayedProgressRule {
+    static let delay = Duration.milliseconds(300)
+    static let minimum = Duration.milliseconds(500)
+
+    /// How long until the spinner appears (while loading) or goes (after); nil when it stays as it is.
+    /// `shownFor` is nil while no spinner shows.
+    static func wait(isLoading: Bool, shownFor: Duration?) -> Duration? {
+        guard let shownFor else { return isLoading ? delay : nil }
+        return isLoading ? nil : max(.zero, minimum - shownFor)
+    }
+}
+
+enum DelayedProgressPhase { case waiting, spinner, done }
+
+/// Follows `isLoading` by `DelayedProgressRule`. It stays mounted when loading ends, so the content can keep
+/// the spinner up for its minimum; while `waiting`, draw neither the spinner nor the result.
+struct DelayedProgressView<Content: View>: View {
+    let isLoading: Bool
+    @ViewBuilder let content: (DelayedProgressPhase) -> Content
+    @State private var shownAt: ContinuousClock.Instant?
+
+    var body: some View {
+        content(shownAt != nil ? .spinner : isLoading ? .waiting : .done)
+            .task(id: isLoading) {
+                let shownFor = shownAt.map { ContinuousClock.now - $0 }
+                guard let wait = DelayedProgressRule.wait(isLoading: isLoading, shownFor: shownFor),
+                      (try? await Task.sleep(for: wait)) != nil else { return }
+                shownAt = isLoading ? .now : nil
+            }
+    }
+}
+
 // MARK: - Progress
 
 /// Determinate bar that animates to its value, or a sliding indeterminate one.

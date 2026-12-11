@@ -245,9 +245,11 @@ struct ModelListSheet: View {
     let scope: ModelScope
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var loading = false
+    /// Nil until the sheet has asked: it is loading if there is no cached list.
+    @State private var loading: Bool?
     @State private var error: String?
 
+    private var isLoading: Bool { loading ?? (app.discoveredModels[bindings.provider] == nil) }
     private var bindings: ModelScopeBindings { ModelScopeBindings(app: app, scope: scope) }
     private var discovered: [DiscoveredModel] { app.discoveredModels[bindings.provider] ?? [] }
 
@@ -284,34 +286,37 @@ struct ModelListSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Suggested") {
-                    ForEach(suggestions) { row($0) }
-                }
-                Section {
-                    if loading {
-                        HStack(spacing: DCTheme.spacingS) {
-                            ProgressView()
-                            Text("Loading models…").foregroundStyle(.secondary)
-                        }
-                    } else if let error {
-                        VStack(alignment: .leading, spacing: 6) {
-                            SwiftUI.Label("Couldn’t load models", systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(DCTheme.warning)
-                            Text(error).font(.footnote).foregroundStyle(.secondary)
-                            Button("Try again") { Task { await load() } }
-                        }
-                    } else if filtered.isEmpty {
-                        Text(query.isEmpty ? "No models found." : "No models match “\(query)”.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(filtered) { row($0) }
+            DelayedProgressView(isLoading: isLoading) { phase in
+                List {
+                    Section("Suggested") {
+                        ForEach(suggestions) { row($0) }
                     }
-                } header: {
-                    Text("Available from \(bindings.provider.displayName)")
-                } footer: {
-                    if bindings.provider.requiresAPIKey && bindings.providerBindings.configuration.apiKey.isEmpty {
-                        Text("Add your API key to see every model.")
+                    Section {
+                        if phase != .done {
+                            HStack(spacing: DCTheme.spacingS) {
+                                ProgressView()
+                                Text("Loading models…").foregroundStyle(.secondary)
+                            }
+                            .opacity(phase == .spinner ? 1 : 0)
+                        } else if let error {
+                            VStack(alignment: .leading, spacing: 6) {
+                                SwiftUI.Label("Couldn’t load models", systemImage: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(DCTheme.warning)
+                                Text(error).font(.footnote).foregroundStyle(.secondary)
+                                Button("Try again") { Task { await load() } }
+                            }
+                        } else if filtered.isEmpty {
+                            Text(query.isEmpty ? "No models found." : "No models match “\(query)”.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(filtered) { row($0) }
+                        }
+                    } header: {
+                        Text("Available from \(bindings.provider.displayName)")
+                    } footer: {
+                        if bindings.provider.requiresAPIKey && bindings.providerBindings.configuration.apiKey.isEmpty {
+                            Text("Add your API key to see every model.")
+                        }
                     }
                 }
             }
@@ -325,7 +330,7 @@ struct ModelListSheet: View {
                 }
             }
             .task {
-                if app.discoveredModels[bindings.provider] == nil { await load() }
+                if app.discoveredModels[bindings.provider] == nil { await load() } else { loading = false }
             }
         }
         .presentationDetents([.medium, .large])

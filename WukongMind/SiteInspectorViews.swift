@@ -124,6 +124,7 @@ struct SiteInspectorView: View {
     @State private var pageURL = ""
     @State private var state: SiteToolState?
     @State private var tools: [SiteInspectorTool] = []
+    @State private var toolsLoaded = false
     @State private var auditTasks: [String: AuditTask] = [:]
     @State private var selectedSlot: SiteToolSlot = .readTopic
     @State private var openTask: AuditTask?
@@ -134,13 +135,15 @@ struct SiteInspectorView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                toolsSection
-                readingSection
-                lastCheckSection
-                logSection
-                notesSection
-                forgetSection
+            DelayedProgressView(isLoading: !toolsLoaded) { phase in
+                List {
+                    toolsSection(phase)
+                    readingSection
+                    lastCheckSection
+                    logSection
+                    notesSection
+                    forgetSection
+                }
             }
             .listStyle(.insetGrouped)
             .dcGroupedBackground()
@@ -180,6 +183,7 @@ struct SiteInspectorView: View {
         if AssistantDebug.has("-dc-site-inspector-seed") { snapshot = .inspectorSeed }
         #endif
         tools = SiteInspectorTool.rows(snapshot: snapshot, state: state, scripts: app.scriptStore.scripts)
+        toolsLoaded = true
         let log = app.auditLog
         let ids = Set((state?.log ?? []).compactMap(\.taskID))
         auditTasks = await Task.detached { Dictionary(uniqueKeysWithValues: log.days().flatMap(\.tasks).filter { ids.contains($0.id) }.map { ($0.id, $0) }) }.value
@@ -187,12 +191,19 @@ struct SiteInspectorView: View {
 
     // MARK: Sections
 
-    private var toolsSection: some View {
+    private func toolsSection(_ phase: DelayedProgressPhase) -> some View {
         Section {
-            if tools.isEmpty {
+            if phase != .done {
+                HStack(spacing: DCTheme.spacingM) {
+                    ProgressView()
+                    Text("Loading…").foregroundStyle(.secondary)
+                }
+                .opacity(phase == .spinner ? 1 : 0)
+                .accessibilityElement(children: .combine)
+            } else if tools.isEmpty {
                 Text("No tools on this page.", comment: "Site inspector: nothing registered").foregroundStyle(.secondary)
             }
-            ForEach(tools) { tool in
+            ForEach(phase == .done ? tools : []) { tool in
                 NavigationLink(value: tool.id) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: tool.tool.prefixedName).font(DCType.code.weight(.semibold))
@@ -207,7 +218,7 @@ struct SiteInspectorView: View {
             HStack {
                 Text("Tools on this page", comment: "Site inspector section title")
                 Spacer()
-                Text(verbatim: "\(tools.count)")
+                if phase == .done { Text(verbatim: "\(tools.count)") }
             }
         }
     }
