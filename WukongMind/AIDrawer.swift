@@ -327,7 +327,7 @@ private struct AIDrawerContent: View {
 
     private func setDetent(_ detent: DrawerDetent) {
         guard router.drawerDetent != detent else { return }
-        withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) { router.drawerDetent = detent }
+        withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) { router.drawerDetent = detent }
     }
 
     private static func windowBottomInset() -> CGFloat {

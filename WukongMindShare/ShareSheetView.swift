@@ -48,7 +48,6 @@ struct ShareSheetView: View {
                             title: "Saved — open WukongMind to continue",
                             detail: "Your page will be waiting when the app opens."
                         )
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     case .failed:
                         MessageRow(
                             symbol: "exclamationmark.triangle.fill",
@@ -63,7 +62,6 @@ struct ShareSheetView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
-                .animation(.snappy, value: model.phase)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("WukongMind")
@@ -265,7 +263,6 @@ private struct ShareActionButtonStyle: ButtonStyle {
             }
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.55)
-            .animation(.snappy(duration: 0.15), value: configuration.isPressed)
     }
 }
 

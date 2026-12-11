@@ -299,7 +299,7 @@ struct AssistantProgressBar: View {
                 }
             }
             .clipShape(Capsule())
-            .animation(.easeInOut(duration: 0.3), value: value == nil)
+            .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: value == nil)
         }
         .frame(height: 6)
         .accessibilityElement()

@@ -1495,7 +1495,7 @@ struct ScriptManagerView: View {
                 .transition(reduceMotion ? .opacity : DCMotion.slide(.bottom, reduceMotion: false))
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: deletedToastScript?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: deletedToastScript?.id)
         .onAppear {
             consumeRequestedScriptIDIfNeeded()
         }
@@ -3200,7 +3200,7 @@ struct ScriptHistoryView: View {
                 .transition(reduceMotion ? .opacity : DCMotion.slide(.bottom, reduceMotion: false))
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: restoreToastState?.message)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: restoreToastState?.message)
     }
 
     private func historyRow(_ entry: ScriptHistoryEntry, parent: UserScript) -> some View {

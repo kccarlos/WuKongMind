@@ -16,7 +16,7 @@ private struct DCRiseIn: ViewModifier {
             .opacity(shown ? 1 : 0)
             .offset(y: shown || reduceMotion ? 0 : 8)
             .onAppear {
-                withAnimation(.easeOut(duration: reduceMotion ? 0.15 : 0.22)) { shown = true }
+                withDCAnimation { shown = true }
             }
     }
 }

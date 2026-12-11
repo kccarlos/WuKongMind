@@ -534,7 +534,7 @@ struct AssistantPanel: View {
 
     private func openInBrowser(_ url: URL) {
         if app.router.drawerPhase == .shown, app.router.drawerDetent == .large {
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) { app.router.drawerDetent = .medium }
+            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) { app.router.drawerDetent = .medium }
         }
         app.openLink(url)
         onOpenURL?(url)
@@ -566,7 +566,7 @@ private struct FeedbackToastBody: View, Equatable {
                     .onTapGesture { app.feedbackToast = nil }
             }
         }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.spring), value: toast?.id)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: toast?.id)
     }
 }
 
@@ -1195,7 +1195,7 @@ private struct TopicPanelBody: View, Equatable {
         if app.router.drawerPhase == .shown,
            app.router.drawerDetent == .large,
            !dynamicTypeSize.isAccessibilitySize {
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) {
+            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) {
                 app.router.drawerDetent = .medium
             }
         }
@@ -1486,7 +1486,7 @@ struct DrawerSummary: View, Equatable {
                 .animation(DCMotion.respecting(reduceMotion), value: model.activeSummary?.id)
                 .animation(DCMotion.respecting(reduceMotion), value: model.activePull?.id)
                 .animation(DCMotion.respecting(reduceMotion), value: model.summaryRun)
-                .animation(.easeOut(duration: 0.25), value: model.parsed.sections)
+                .animation(DCMotion.respecting(reduceMotion), value: model.parsed.sections)
                 .task(id: model.streamInput) {
                     guard let streamInput = model.streamInput else { renderedSummary = nil; return }
                     if let updated = await ThrottledParse.refreshed(from: renderedSummary, to: streamInput, parse: DrawerSummarySections.parsed) {
@@ -1988,7 +1988,7 @@ private struct ChatThread: View, Equatable {
                     .buttonStyle(.plain)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .transition(.scale(scale: 0.7).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
                     .accessibilityLabel("Scroll to latest message")
                     .accessibilityIdentifier("chatScrollToBottom")
                 }
@@ -2073,7 +2073,7 @@ private struct ChatThread: View, Equatable {
                 defer { ChatScrollProbe.end(token) }
                 #endif
                 if UIView.areAnimationsEnabled {
-                    withAnimation(.easeOut(duration: reduceMotion ? 0.04 : 0.16)) {
+                    withAnimation(reduceMotion ? nil : DCMotion.quick) {
                         proxy.scrollTo(targetID, anchor: .bottom)
                     }
                     try? await Task.sleep(for: .milliseconds(reduceMotion ? 50 : 180))
@@ -2702,6 +2702,7 @@ private struct SummaryFailedCard: View {
 }
 
 struct WorkProgressCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let record: WorkRecord
     @ObservedObject var progress: ProgressStore
     let cancel: () -> Void
@@ -2729,7 +2730,7 @@ struct WorkProgressCard: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .contentTransition(.opacity)
-                        .animation(DCMotion.quick, value: record.statusText)
+                        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: record.statusText)
                 }
                 Spacer(minLength: 4)
                 if showsPercent {
@@ -2741,7 +2742,7 @@ struct WorkProgressCard: View {
                             Text(fraction, format: .percent.precision(.fractionLength(0)))
                                 .foregroundStyle(tint)
                                 .contentTransition(.numericText(countsDown: false))
-                                .animation(DCMotion.quick, value: fraction)
+                                .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: fraction)
                         }
                     }
                     .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -3211,7 +3212,7 @@ private struct DrawerCardsChip: View {
     /// The page jumps to the card: a large drawer steps down so it shows.
     private func move(_ jump: @escaping @MainActor () async -> Void) {
         if router.drawerDetent == .large {
-            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.smooth)) { router.drawerDetent = .medium }
+            withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) { router.drawerDetent = .medium }
         }
         Task { await jump() }
     }

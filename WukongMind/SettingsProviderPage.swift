@@ -431,6 +431,7 @@ private struct FavoriteModelRow: View {
 /// Picks one role's provider and model: provider, key when missing, the
 /// model (typed, from the provider's list, or a favorite), and a test.
 struct ModelRolePage: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var app: AppModel
     let role: ModelRole
     private var testState: ProviderTestState { app.providerTestState(for: provider, model: selection.model) }
@@ -505,7 +506,7 @@ struct ModelRolePage: View {
         .formStyle(.grouped)
         .dcGroupedBackground()
         .tint(DCTheme.goldInk)
-        .animation(DCMotion.quick, value: testState)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: testState)
         .navigationTitle(role.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { app.saveSettings() }
@@ -730,6 +731,7 @@ struct ModelRolePage: View {
 /// A provider's key, server address, and connection test. Both roles use
 /// these.
 struct ProviderSettingsPage: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var app: AppModel
     let provider: AIProvider
     var scrollToModels = false
@@ -885,7 +887,7 @@ struct ProviderSettingsPage: View {
         .formStyle(.grouped)
         .dcGroupedBackground()
         .tint(DCTheme.goldInk)
-        .animation(DCMotion.quick, value: testState)
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: testState)
         .navigationTitle(provider.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { app.saveSettings() }

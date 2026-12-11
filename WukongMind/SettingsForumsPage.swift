@@ -24,7 +24,7 @@ struct SettingsForumsPage: View {
                         forumRow(forum)
                             .swipeActions(edge: .trailing) {
                                 Button("Remove", role: .destructive) { removing = forum }
-                                Button("Unpin") { withAnimation { app.unpin(forum) } }
+                                Button("Unpin") { withDCAnimation { app.unpin(forum) } }
                                     .tint(.orange)
                             }
                     }
@@ -54,7 +54,7 @@ struct SettingsForumsPage: View {
                         forumRow(forum)
                             .swipeActions(edge: .trailing) {
                                 Button("Remove", role: .destructive) { removing = forum }
-                                Button("Pin") { withAnimation { app.pin(forum) } }
+                                Button("Pin") { withDCAnimation { app.pin(forum) } }
                                     .tint(DCTheme.goldInk)
                             }
                     }
@@ -75,10 +75,10 @@ struct SettingsForumsPage: View {
             presenting: removing
         ) { forum in
             Button("Remove and delete saved data", role: .destructive) {
-                withAnimation { app.removeForum(forum, deleteData: true) }
+                withDCAnimation { app.removeForum(forum, deleteData: true) }
             }
             Button("Remove, keep saved data") {
-                withAnimation { app.removeForum(forum, deleteData: false) }
+                withDCAnimation { app.removeForum(forum, deleteData: false) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { forum in
@@ -106,7 +106,7 @@ struct SettingsForumsPage: View {
             Spacer(minLength: DCTheme.spacingS)
             if !forum.isPinned {
                 Button {
-                    withAnimation(DCMotion.quick) { app.togglePin(forum) }
+                    withDCAnimation(DCMotion.quick) { app.togglePin(forum) }
                 } label: {
                     PinPill()
                 }
@@ -186,11 +186,11 @@ struct SettingsForumsPage: View {
         Task {
             do {
                 let forum = try await app.addForum(fromAddress: trimmed, pin: pinNew)
-                withAnimation { addedName = forum.displayName }
+                withDCAnimation { addedName = forum.displayName }
                 address = ""
                 addressFocused = false
             } catch {
-                withAnimation { addError = error.localizedDescription }
+                withDCAnimation { addError = error.localizedDescription }
             }
             adding = false
         }

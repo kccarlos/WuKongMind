@@ -60,7 +60,7 @@ What changes against today's rule ("the turning ring is the only continuous anim
   | idle | no run, or a run the user stopped | open gold ring | none | none |
   | working | `runState.isRunning`, `activeResearch != nil` | gold arc on a hairline track | turns, 1.1 s (today's) | "Working" |
   | needsYou | the current tab's `AgentConfirmationGate.pending` is not empty (it is `@Observable`) | gold ring with a question mark inside (not a dot: the new-replies dot is already a gold dot on this button) | none | "Needs your answer" |
-  | done | the current tab's last `BrowserAgentRun` is `.completed` and not yet seen (see "Seen" below) | closed gold ring with a check | once: the gap closes in 250 ms, then the check | "Answer ready" |
+  | done | the current tab's last `BrowserAgentRun` is `.completed` and not yet seen (see "Seen" below) | closed gold ring with a check | once: the gap closes into the check, 250 ms in all | "Answer ready" |
   | failed | the last run is `.failed` or `.stepLimitReached` and not yet seen | ring with the warning mark, `warning` colour | none | "Stopped with a problem" |
   | unavailable | today's `isAvailable` is false (no page to work on) | `ink-faint` ring | none | none (the button loses its button trait, as today) |
 

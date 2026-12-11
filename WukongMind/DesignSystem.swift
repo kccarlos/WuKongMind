@@ -219,13 +219,15 @@ enum DCType {
 
 enum DCMotion {
     /// Short functional transitions (≤ 250ms) on standard curves; no decorative bounces.
+    static let press = Animation.easeOut(duration: 0.08)
     static let quick = Animation.easeOut(duration: 0.18)
-    static let smooth = Animation.snappy(duration: 0.24)
-    static let spring = Animation.snappy(duration: 0.24)
+    static let standard = Animation.smooth(duration: 0.24)
+    /// The fade that replaces them all with Reduce Motion.
+    static let reduced = Animation.easeOut(duration: 0.15)
 
     /// `animation`, or a quick fade when Reduce Motion is enabled.
-    static func respecting(_ reduceMotion: Bool, _ animation: Animation = DCMotion.smooth) -> Animation? {
-        reduceMotion ? .easeOut(duration: 0.15) : animation
+    static func respecting(_ reduceMotion: Bool, _ animation: Animation = DCMotion.standard) -> Animation? {
+        reduceMotion ? reduced : animation
     }
 
     /// Slide + fade, or a plain fade with Reduce Motion.
@@ -237,6 +239,12 @@ enum DCMotion {
     static func screen(reduceMotion: Bool) -> AnyTransition {
         .opacity
     }
+}
+
+/// `withAnimation` that knows Reduce Motion.
+@MainActor
+func withDCAnimation<Result>(_ animation: Animation = DCMotion.standard, _ body: () throws -> Result) rethrows -> Result {
+    try withAnimation(DCMotion.respecting(UIAccessibility.isReduceMotionEnabled, animation), body)
 }
 
 enum DCHaptics {
@@ -690,7 +698,7 @@ struct DCSwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button {
             DCHaptics.selection()
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) {
+            withAnimation(reduceMotion ? nil : DCMotion.standard) {
                 configuration.isOn.toggle()
             }
         } label: {
@@ -939,7 +947,7 @@ enum AgentRingState: Equatable, Hashable, CaseIterable, Sendable {
 /// - `idle`: open gold ring
 /// - `working`: gold arc on a hairline track (turns at ~1.1 s unless Reduce Motion or panel visible)
 /// - `needsYou`: gold ring with a question mark inside
-/// - `done`: closed gold ring with a check (one-shot 250 ms gap close unless Reduce Motion)
+/// - `done`: closed gold ring with a check (one-shot gap close and check, 250 ms, unless Reduce Motion)
 /// - `failed`: warning ring with an exclamation mark inside
 /// - `unavailable`: `inkFaint` ring
 struct DCAgentRing: View {
@@ -956,7 +964,8 @@ struct DCAgentRing: View {
     @State private var didPlayAppearDone = false
 
     static let turnPeriod: TimeInterval = 1.1
-    static let doneCloseDuration: TimeInterval = 0.25
+    /// The check then fades in with `press`: 250 ms together.
+    static let doneCloseDuration: TimeInterval = 0.17
     static let workingArcFraction: CGFloat = 0.74
 
     private var activeMotion: AgentRingState.Motion {
@@ -1003,9 +1012,9 @@ struct DCAgentRing: View {
             doneTrim = 1
         }
         doneRevealTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .seconds(Self.doneCloseDuration))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.12)) {
+            withAnimation(DCMotion.press) {
                 showsDoneCheck = true
             }
         }
