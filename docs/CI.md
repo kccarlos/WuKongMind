@@ -5,7 +5,7 @@ in `scripts/ci/` also run locally.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | Pull requests (fast tier); push to `main`, tags `v*`, nightly, manual (full tier) | Lint, project drift, one build, unit tests, UI tests (smoke set on PRs, both CI suites otherwise), unsigned Release build (full tier) |
+| `ci.yml` | Pull requests (pr tier); push to `main`, tags `v*`, nightly, manual (full tier) | Pull requests: lint, project drift, one build, no tests. Full tier: also unit tests, both CI UI suites and the unsigned Release build |
 | `release.yml` | Tags `v*`, or manual (`workflow_dispatch`) | TestFlight upload, unsigned simulator build, and (for tags) GitHub Release |
 | `update-filter-lists.yml` | Mondays, or manual | Refreshes the ad-blocking rules and opens a PR ([AD_BLOCKING.md](AD_BLOCKING.md)) |
 
@@ -36,8 +36,8 @@ flowchart LR
 | `lint` | `ubuntu-latest` | Validates tracked `.plist`, `.entitlements`, and `.xcprivacy` files (`lint-plists.sh`); validates App Store metadata limits and banned terms (`check-appstore-metadata.sh`); ShellChecks `scripts/ci` and `scripts/adblock`; checks `fastlane/Fastfile` syntax; runs the ad-blocking converter tests; runs `actionlint`. |
 | `project-drift` | `ubuntu-latest` | Runs `scripts/generate_project.rb` in a temporary copy and fails if the committed `WukongMind.xcodeproj` differs (`check-project-drift.sh`); checks the site-adapter layering boundary (`check-site-layering.sh`). |
 | `changes` ("Plan (tier, docs-only)") | `ubuntu-latest` | `scripts/ci/plan.sh`: picks the tier and the test matrix, and sets `code=false` for a pull request that only touches `*.md`, `docs/**`, images or the Chrome extension (`Extension/**`, tested by `extension-ci.yml`). |
-| `build` ("Build for testing") | `xcode-27` | `scripts/ci/build-for-testing.sh`: one unsigned `xcodebuild build-for-testing` for the runner's simulator, then zips `Debug-iphonesimulator/` and the `.xctestrun` (about 35 MB) as a three-day artifact named `test-products-<run id>` (no attempt number, so "Re-run failed jobs" finds it). 25 min timeout. |
-| `test` (one job per shard) | `xcode-27` | Downloads and unpacks the products, picks and boots its own simulator (UDIDs differ per runner; the `.xctestrun` isn't tied to one), then `scripts/ci/run-tests.sh <shard>` runs `xcodebuild test-without-building -xctestrun …`. Retries the run once if the test runner never launched ("Lost pending connection"). Prints the raw xcodebuild tail and uploads the `.xcresult` on failure. |
+| `build` ("Build for testing") | `xcode-27` | `scripts/ci/build-for-testing.sh`: one unsigned `xcodebuild build-for-testing` for the runner's simulator, then zips `Debug-iphonesimulator/` and the `.xctestrun` (about 35 MB) and, in the full tier only, uploads them as a three-day artifact named `test-products-<run id>` (no attempt number, so "Re-run failed jobs" finds it). 25 min timeout. |
+| `test` (one job per shard) | `xcode-27` | Full tier only. Downloads and unpacks the products, picks and boots its own simulator (UDIDs differ per runner; the `.xctestrun` isn't tied to one), then `scripts/ci/run-tests.sh <shard>` runs `xcodebuild test-without-building -xctestrun …`. Retries the run once if the test runner never launched ("Lost pending connection"). Prints the raw xcodebuild tail and uploads the `.xcresult` on failure. |
 | `release-build` | `xcode-27` | Full tier only. Builds the **Release** configuration for a generic iOS device, unsigned, to catch errors that only show up in Release (for example, code that is only compiled in DEBUG), then runs `scripts/audit-release-binary.sh` (~50 s) on `WukongMind.app` (and any embedded `.appex`) to fail on private frameworks, underscore-prefixed selectors, runtime-swizzling imports, DEBUG-only symbols, or DEBUG launch arguments (and refuses a stripped binary). |
 | `ci` ("CI") | `ubuntu-latest` | The summary check above. |
 
@@ -48,12 +48,17 @@ drift failure never starts a macOS job.
 
 | Trigger | Tier | Test jobs (check names) | macOS jobs |
 | --- | --- | --- | --- |
-| `pull_request` | `pr` | "Unit tests (1/2)", "Unit tests (2/2) + UI smoke" | 3 (build + 2) |
+| `pull_request` | `pr` | none | 1 (build) |
 | push to `main`, tags `v*`, nightly 07:41 UTC, manual | `full` | "Unit tests", "UI tests (1/2)", "UI tests (2/2)", plus "Release build (device, unsigned)" | 5 (at most 4 at once) |
 
-Pull request runs stay at 3 macOS jobs: GitHub's free plan runs 5 macOS jobs
-at once, so a PR run and a run on `main` fit side by side, and wider PR runs
-only queue. Run either tier by hand with
+**A pull request runs lint, project drift and "Build for testing", and no
+test job** (the build catches compile errors in the app and both test
+bundles). The author runs the whole unit suite on their branch with
+`scripts/remote-test.sh` before reporting ready, and `main` runs everything
+after the merge. The `test` job is skipped through its `if` (an empty matrix
+is an error in GitHub Actions), the products are not uploaded, and `CI` still
+passes on the skipped job but fails if the build fails or is cancelled. Run
+either tier by hand with
 `gh workflow run ci.yml --ref <branch> -f tier=pr` (or `-f tier=full`).
 
 **Shards** are defined in `scripts/ci/run-tests.sh` (print one with
@@ -61,18 +66,10 @@ only queue. Run either tier by hand with
 (the suite minus that list with `-skip-testing`), so a new or renamed test
 always runs somewhere:
 
-- `unit-a`: the slowest unit suites (16 of them; together with the warm-up the
-  `unit-b` job pays first, the two PR jobs come out about even);
-  `unit-b`: all other unit tests; `unit`: all of `WukongMindTests`.
+- `unit`: all of `WukongMindTests` except `UNIT_MANUAL`.
 - `ui-1`: the three long `ScriptManagerUITests` tests (about 500 s);
   `ui-2`: the rest of `SuggestionRowUITests` and `ScriptManagerUITests`.
   The two suites take 17 and 5 minutes, so the split is by test, not by class.
-- `ui-smoke` (with `unit-b` on pull requests, about 2.5 min): the suggestion
-  row on a forum thread and on an ordinary page, handing a search to the
-  agent, the page-scripts popover, and the script manager with its history.
-  The slowest and most often retried UI tests stay out of it and run on
-  `main`, nightly and tags, so a UI regression outside the smoke set shows up
-  there, not on the PR.
 
 Only `SuggestionRowUITests` and `ScriptManagerUITests` run in CI; the longer
 multi-launch, perf and live suites stay local, and the unit shards skip the
@@ -343,7 +340,7 @@ repositories. While the repository is private, Actions minutes are billed
 (macOS minutes count about 10x Linux minutes against the included quota), and
 runs fail to start if billing is blocked. To keep macOS time low anyway, lint
 and drift checks run on Linux, the app is built once per run, pull requests
-run a UI smoke set and no Release build, docs-only pull requests skip macOS,
+run no tests and no Release build, docs-only pull requests skip macOS,
 and superseded pull request runs are cancelled.
 
 ## Running the checks locally
@@ -357,7 +354,7 @@ actionlint
 EVENT=pull_request BASE=origin/main scripts/ci/plan.sh   # what CI would run
 # Simulator work goes to the Mac mini (DEVELOPMENT.md); locally only when it is unreachable:
 DESTINATION=$(scripts/ci/pick-simulator.sh) scripts/ci/build-for-testing.sh
-DESTINATION=$(scripts/ci/pick-simulator.sh) scripts/ci/run-tests.sh unit-a
+DESTINATION=$(scripts/ci/pick-simulator.sh) scripts/ci/run-tests.sh unit
 ```
 
 To upload from your Mac instead of CI (with the same environment variables
