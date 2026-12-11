@@ -2538,15 +2538,42 @@ final class AppModel: ObservableObject {
     /// The newest records kept in `agentRuns`, Research and Agent together. Kept answers are exempt and do not count.
     static let agentRunLimit = 50
 
+    /// The most items one main-actor turn writes to the archive.
+    static let evictionBatch = 25
+    /// Evicts the next batch; nil when none is waiting.
+    private(set) var evictionTask: Task<Void, Never>?
+
     /// Puts a new record first and applies the shared cap and its sync prune.
     private func insertAgentRun(_ run: AgentRun) {
         agentRuns.insert(run, at: 0)
+        capAgentRuns()
+    }
+
+    private func capAgentRuns() {
         // The oldest finished runs go to the archive first; one whose file cannot be written stays until the next cap.
-        let evicted = Array(agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit))
+        let over = agentRuns.filter { !$0.kept }.dropFirst(Self.agentRunLimit)
+        let evicted = Array(over.suffix(Self.evictionBatch))
         let archived = Set(archive(evicted.compactMap(HistoryArchive.Entry.init)).map(\.item.ref))
         let dropped = evicted.filter { !$0.isFinished || archived.contains($0.id.uuidString) }
         guard cloudSync.notePruned(kind: .run, ids: dropped.map(\.id.uuidString)) else { return }
         agentRuns.removeAll { run in dropped.contains { $0.id == run.id } }
+        // No progress, no next batch: a write that keeps failing waits for the next cap.
+        if over.count > evicted.count, !dropped.isEmpty { evictLater() }
+    }
+
+    /// The next batch in a turn of its own, so touches and frames get in between. It starts again from what is
+    /// in memory then: an item deleted or kept in between stays that way.
+    private func evictLater() {
+        guard evictionTask == nil else { return }
+        evictionTask = Task { [weak self] in
+            // A sleep, not a yield: the run loop turns before the next batch.
+            try? await Task.sleep(for: .milliseconds(1))
+            guard let self else { return }
+            evictionTask = nil
+            capAgentRuns()
+            pruneSessions()
+            save()
+        }
     }
 
     /// Whether an answer needs saving: it cites a source (a Markdown link; a
@@ -4455,7 +4482,7 @@ final class AppModel: ObservableObject {
             retention: HistoryRetention.current(),
             now: now
         )
-        let toArchive = archiving ? plan.archive : []
+        let toArchive = archiving ? Array(plan.archive.prefix(Self.evictionBatch)) : []
         guard !plan.remove.isEmpty || !toArchive.isEmpty || !plan.dropPages.isEmpty else { return }
         // Past the cap, a summary is written to the archive first; one whose file cannot be written stays until the next prune.
         let archived = archive(toArchive.compactMap { sessions[$0] }.compactMap(HistoryArchive.Entry.init)).map(\.item.ref)
@@ -4468,6 +4495,7 @@ final class AppModel: ObservableObject {
             kept[key]?.dropFetchedText()
         }
         sessions = kept
+        if archiving, plan.archive.count > toArchive.count, !gone.isEmpty { evictLater() }
     }
 
     /// Saves the snapshot (and any changed API keys). Data changes save at

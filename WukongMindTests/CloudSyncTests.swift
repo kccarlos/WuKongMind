@@ -335,6 +335,78 @@ final class CloudSyncTests: CloudSyncTestCase {
         }
     }
 
+    func testALargeEvictionRunsInWholeBatchesThatADeleteOrKeepCanComeBetween() async throws {
+        let over = 2 * AppModel.evictionBatch + 10
+        for kind in [SyncKind.session, .run] {
+            server = FakeCloudServer()
+            // Oldest first, so the first `over` are past the cap. The new answer is the last one past the run cap.
+            let sessions = (0..<(kind == .session ? SessionRetention.summaryLimit + over : 0)).map {
+                session("\($0)", summary: "S\($0)", minutesAgo: Double(1000 - $0))
+            }
+            let runs = (0..<(kind == .run ? AppModel.agentRunLimit + over - 1 : 0)).map {
+                run(goal: "Goal \($0)", minutesAgo: Double(1000 - $0), steps: 0)
+            }
+            let ids = sessions.map(\.topicKey) + runs.map(\.id.uuidString)
+            let a = try makeDevice(AppSnapshot(sessions: sessions, agentRuns: runs))
+            await sync(a)
+
+            func gone() -> [String] {
+                let live = Set(a.app.sessions.keys).union(a.app.agentRuns.map(\.id.uuidString))
+                return ids.filter { !live.contains($0) }
+            }
+            func isArchived(_ id: String) -> Bool { a.app.archivedEntry(key: (kind == .session ? "s:" : "a:") + id) != nil }
+            func logged(_ file: String) throws -> Set<String> {
+                let data = try Data(contentsOf: a.directory.appendingPathComponent(file))
+                return Set(try SyncCoding.makeDecoder().decode([String: Date].self, from: data).keys)
+            }
+            func recordKeys(_ ids: [String]) -> Set<String> { Set(ids.map { SyncRecord.recordKey(kind: kind, id: $0) }) }
+
+            if kind == .session {
+                a.app.pruneSessions()
+            } else {
+                XCTAssertNotNil(a.app.saveAgentAnswer(BrowserAgentAnswer(
+                    question: "New", text: String(repeating: "A long answer sentence. ", count: 10), shapes: [],
+                    provider: .ollama, model: "m", origin: .typed, pageURL: "https://news.example.org/1", startedAt: Date()
+                )))
+            }
+            // The caller's turn: one batch, whole.
+            let first = gone()
+            XCTAssertEqual(first.count, AppModel.evictionBatch, "\(kind): first batch")
+            XCTAssertTrue(first.allSatisfy(isArchived), "\(kind): archived")
+            XCTAssertEqual(try logged("cloudsync-pruned.json"), recordKeys(first), "\(kind): pruned keys")
+
+            // Between batches, the user keeps one item still waiting and deletes another.
+            let waiting = ids.prefix(over).filter { !first.contains($0) }
+            let (kept, deleted) = (waiting[0], waiting[1])
+            if kind == .session {
+                a.app.setKept(true, topicKey: kept)
+                a.app.deleteSession(topicKey: deleted)
+            } else {
+                a.app.setKept(true, runID: try XCTUnwrap(UUID(uuidString: kept)))
+                a.app.deleteAgentRun(id: try XCTUnwrap(UUID(uuidString: deleted)))
+            }
+            while let task = a.app.evictionTask { await task.value }
+
+            let evicted = gone().filter { $0 != deleted }
+            XCTAssertEqual(evicted.count, over - 2, "\(kind): all that is over the cap")
+            XCTAssertFalse(evicted.contains(kept), "\(kind): kept stays")
+            XCTAssertTrue(gone().contains(deleted), "\(kind): deleted stays deleted")
+            XCTAssertFalse(isArchived(deleted), "\(kind): deleted is not archived")
+            XCTAssertTrue(evicted.allSatisfy(isArchived), "\(kind): archived")
+            XCTAssertEqual(try logged("cloudsync-pruned.json"), recordKeys(evicted), "\(kind): pruned keys")
+            XCTAssertEqual(try logged("cloudsync-deletions.json"), recordKeys([deleted]), "\(kind): deletion key")
+            _ = await a.app.stateIsSaved()
+            let saved = PersistentStore(fileURL: a.directory.appendingPathComponent("state.json"), keys: a.providerKeys).load()
+            XCTAssertTrue(
+                Set(saved.sessions.map(\.topicKey) + saved.agentRuns.map(\.id.uuidString)).isDisjoint(with: gone()),
+                "\(kind): state.json")
+
+            await sync(a)
+            let tombstones = server.records().filter { $0.value.deletedAt != nil }.map(\.key)
+            XCTAssertEqual(tombstones, [name(kind, deleted)], "\(kind): only the delete reaches iCloud")
+        }
+    }
+
     // MARK: Deleting what the caps archived (docs/wukongmind/sync-states.md)
 
     func testDeletingAnArchivedItemReachesICloudAndEvictionDoesNot() async throws {
