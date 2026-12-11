@@ -669,8 +669,10 @@ extension AppModel {
         // `-dc-forums-home` keeps the Forums home up: no page load at all.
         // A topic shows the sample's own page at the topic's address (invented
         // posts and usernames, nothing loaded), so no real person appears.
-        if let url = context.url, state != .maybe, !AssistantDebug.has("-dc-forums-home") {
-            if state == .topic {
+        if let url = context.url, !AssistantDebug.has("-dc-forums-home") {
+            if state == .maybe {
+                browser.loadSamplePage("<h1>Welcome to our community</h1>", at: url)
+            } else if state == .topic {
                 let isOpenAI = openForum.siteURL == openAI.siteURL
                 browser.loadSamplePage(text.topicPageHTML(
                     forum: isOpenAI ? text.openAI : text.meta, title: openTopic.title,
