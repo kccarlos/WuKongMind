@@ -2356,7 +2356,8 @@ final class BrowserTabsTests: XCTestCase {
 
     /// Edge cases: a failed first load of a restored tab and of an unloaded one (their two load paths, a URL load and
     /// the kept back/forward list); a load started from Home still ends with no address (HomeTests); a link tapped
-    /// before the load event; a drag before it, and one on the still-blank view. Not covered: another address that
+    /// before the load event, or an address the page sets itself; a drag or a status bar tap before it, and a drag on
+    /// the still-blank view. Not covered: another address that
     /// also fails offline brings the saved one back at the top; a saved address that redirects loses its offset;
     /// keyboard scrolling is not seen.
     func testRestoredTabThatFailsToLoadOfflineKeepsItsAddressAndTitleAndReloads() async throws {
@@ -2384,7 +2385,7 @@ final class BrowserTabsTests: XCTestCase {
         webHostView.addSubview(web)
         var finished = false
         browser.onDidFinishPageLoad = { finished = true }
-        browser.reload()
+        _ = try await browser.agentReload(timeout: 15) // the Agent's reload_page
         try await waitUntil(description: "reloaded") { finished }
         XCTAssertEqual(web.url, url)
         let y = try await web.evaluateJavaScript("window.scrollY") as? Double
@@ -2427,6 +2428,14 @@ final class BrowserTabsTests: XCTestCase {
                 _ = try await web.evaluateJavaScript("window.scrollTo(0, 100); 0")
                 self.server.releaseHeld()
             }, "/tall/held", 100),
+            ("the page changes its own address before the load event", false, { _, web in
+                _ = try await web.evaluateJavaScript("history.pushState(0, '', '/tall/2'); 0")
+                self.server.releaseHeld()
+            }, "/tall/2", 0),
+            ("a status bar tap before the load event", false, { browser, web in
+                _ = browser.barMorph.scrollViewShouldScrollToTop(web.scrollView)
+                self.server.releaseHeld()
+            }, "/tall/held", 0),
             ("a drag on the view before the page shows", true, { _, _ in self.server.releaseHeld() }, "/tall/held", 900),
         ]
         for row in rows {

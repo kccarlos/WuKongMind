@@ -1890,9 +1890,13 @@ extension ForumBrowserModel: WKNavigationDelegate {
         finishAgentNavigation(.finished)
         Task { @MainActor in
             guard self.deferredLoad == nil, self.activeNavigation == nil else { return }
-            // Read only now: the person may have scrolled since the load event.
-            if let restoreOffset = self.pendingScrollRestore?.offset {
-                await self.restoreScrollPosition(restoreOffset, in: webView)
+            // Read only now: the person may have scrolled, or the page changed its own address (no commit), since.
+            if let pending = self.pendingScrollRestore {
+                if Self.isSamePage(pending.url, webView.url, registry: self.sites) {
+                    await self.restoreScrollPosition(pending.offset, in: webView)
+                } else {
+                    self.pendingScrollRestore = nil
+                }
             }
             // A full load starts a fresh bridge: mark the landing post again.
             await self.probeCurrentPage()
@@ -2372,17 +2376,12 @@ extension ForumBrowserModel: AgentPageNavigating {
 
     func agentReload(timeout: TimeInterval) async throws -> AgentNavigationOutcome {
         try await awaitAgentNavigation(timeout: timeout) { [weak self] in
-            guard let self else { return false }
-            if self.webView.url != nil {
-                self.reload()
-                self.suppressLoadError = true
-                return true
+            guard let self, self.webView.url != nil || self.currentURL.map(Self.isBrowsableURL) == true else {
+                return false
             }
-            if let url = self.currentURL, Self.isBrowsableURL(url) {
-                self.load(url, silentOnFailure: true)
-                return true
-            }
-            return false
+            self.reload()
+            self.suppressLoadError = true
+            return true
         }
     }
 
