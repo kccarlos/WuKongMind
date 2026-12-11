@@ -15,6 +15,7 @@ final class TranscriptFollowTests: XCTestCase {
         let streamGrewOffBottom = G(nearBottom: false, contentHeight: 1_080, viewportHeight: 500, offsetTenths: 5_000)
         let viewportExpanded = G(nearBottom: true, contentHeight: 1_000, viewportHeight: 700, offsetTenths: 3_500)
         let shortContent = G(nearBottom: true, contentHeight: 320, viewportHeight: 500, offsetTenths: 0)
+        let run = UUID()
 
         let table: [(String, F, F.Event, F.Phase, Bool, Bool, F.Effect)] = [
             // VStack.onGeometryChange (`contentGrew`)
@@ -129,7 +130,30 @@ final class TranscriptFollowTests: XCTestCase {
              .detached(scrolledUp: false), false, false, .none),
             ("anchor-disappeared-fallback", F(), .bottomAnchorChanged(isVisible: false),
              .detached(scrolledUp: false), false, false, .none),
-            ("disappeared-cancels-settle", F(phase: .settling()), .disappeared, .following, false, true, .none)
+            ("disappeared-cancels-settle", F(phase: .settling()), .disappeared, .following, false, true, .none),
+
+            // onChange(of: step) when a run completes (`runFinished`): a tall answer is read from its beginning.
+            // The view is 500 pt, so 300 pt is the line: taller stops at the answer's first line.
+            ("run-finished-tall-answer-stops-at-its-beginning", F(viewportHeight: 500), .runFinished(run: run, answerHeight: 301),
+             .detached(scrolledUp: true), false, false, .scrollNow(.answer(run))),
+            ("run-finished-answer-at-60-percent-is-short", F(viewportHeight: 500), .runFinished(run: run, answerHeight: 300),
+             .following, false, true, .none),
+            ("run-finished-short-answer-keeps-bottom", F(viewportHeight: 500), .runFinished(run: run, answerHeight: 120),
+             .following, false, true, .none),
+            ("run-finished-no-answer-keeps-bottom", F(viewportHeight: 500), .runFinished(run: run, answerHeight: 0),
+             .following, false, true, .none),
+            ("run-finished-unmeasured-view-keeps-bottom", F(), .runFinished(run: run, answerHeight: 900),
+             .following, false, true, .none),
+            ("run-finished-tall-answer-after-pin-still-stops-at-its-beginning",
+             F(phase: .pinning(), nearBottom: false, viewportHeight: 500), .runFinished(run: run, answerHeight: 900),
+             .detached(scrolledUp: true), false, false, .scrollNow(.answer(run))),
+            ("run-finished-tall-answer-scrolled-up-stays-put",
+             F(phase: .detached(scrolledUp: true), nearBottom: false, viewportHeight: 500), .runFinished(run: run, answerHeight: 900),
+             .detached(scrolledUp: true), false, false, .none),
+            ("run-finished-tall-answer-while-dragging-stays-put", F(isUserScrolling: true, viewportHeight: 500),
+             .runFinished(run: run, answerHeight: 900), .following, true, true, .none),
+            ("run-finished-tall-answer-while-settling-stays-put", F(phase: .settling(), viewportHeight: 500),
+             .runFinished(run: run, answerHeight: 900), .settling(), false, true, .none)
         ]
 
         for (label, initial, event, wantPhase, wantUserScrolling, wantAtBottom, wantEffect) in table {
@@ -139,6 +163,13 @@ final class TranscriptFollowTests: XCTestCase {
             XCTAssertEqual(next.isAtBottom, wantAtBottom, label)
             XCTAssertEqual(effect, wantEffect, label)
         }
+    }
+
+    func testTheViewHeightIsRememberedFromTheScrollGeometry() {
+        let keyboardUp = G(nearBottom: false, contentHeight: 1_000, viewportHeight: 260, offsetTenths: 5_000)
+        let bottom = G(nearBottom: true, contentHeight: 1_000, viewportHeight: 500, offsetTenths: 5_000)
+        let next = F(viewportHeight: 500).transition(.geometryChanged(old: bottom, new: keyboardUp, isRunning: false)).state
+        XCTAssertEqual(next.viewportHeight, 260)
     }
 
     func testScrolledUpWhileRunStreamsStaysPutAndNewRunJumpsToBottom() {
