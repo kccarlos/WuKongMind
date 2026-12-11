@@ -471,16 +471,17 @@ struct AssistantPanel: View {
         .overlay(alignment: .bottom) { FeedbackToastObserver(slice: relay.feedbackToast, app: app) }
         .background { PanelCommandsObserver(slice: relay.commands, app: app) }
         .background(Color.clear)
-        .environment(\.citationHover, CitationHoverAction { number in
-            Task { await app.browser.highlight([], flash: PostFlash(number: number)) }
+        .environment(\.citationHover, CitationHoverAction { [weak app] number in
+            Task { await app?.browser.highlight([], flash: PostFlash(number: number)) }
         })
-        .environment(\.openURL, OpenURLAction { url in
+        .environment(\.openURL, OpenURLAction { [weak app, reduceMotion, onOpenURL] url in
+            guard let app else { return .discarded }
             if let number = PostCitations.postNumber(from: url) {
                 app.jumpToCitation(number)
                 return .handled
             }
             guard ForumBrowserModel.isBrowsableURL(url) else { return .systemAction }
-            openInBrowser(url)
+            Self.openInBrowser(url, app: app, reduceMotion: reduceMotion, onOpenURL: onOpenURL)
             return .handled
         })
         .onChange(of: exporting) { _, shown in
@@ -533,6 +534,12 @@ struct AssistantPanel: View {
     }
 
     private func openInBrowser(_ url: URL) {
+        Self.openInBrowser(url, app: app, reduceMotion: reduceMotion, onOpenURL: onOpenURL)
+    }
+
+    /// Static, so the environment actions above do not hold the panel (and with it the app model) while a
+    /// stale view of a closed window keeps its environment.
+    private static func openInBrowser(_ url: URL, app: AppModel, reduceMotion: Bool, onOpenURL: ((URL) -> Void)?) {
         if app.router.drawerPhase == .shown, app.router.drawerDetent == .large {
             withAnimation(DCMotion.respecting(reduceMotion, DCMotion.standard)) { app.router.drawerDetent = .medium }
         }
