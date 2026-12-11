@@ -464,6 +464,20 @@ final class FirstRunTests: XCTestCase {
             XCTAssertEqual(app.rootPresentation, testCase.afterReport, "\(testCase.name), after the report")
         }
 
+        // An import opened from the browser leaves Settings alone, whichever way Settings was opened (menus, Home, ⌘,).
+        for open in [{ (app: AppModel) in app.requestedSettingsPage = .provider }, { $0.router.item = .expanded(.settings) }] {
+            let app = try model()
+            app.settings.acceptedTermsVersion = TermsOfUse.currentVersion
+            app.settings.hasCompletedOnboarding = true
+            open(app)
+            let settings = try XCTUnwrap(app.rootPresentation)
+            app.router.sheetOnScreen = settings.id
+            // A scheme the importer rejects without a request: only the state right after the call is read.
+            app.openScriptImportFromBrowser(URL(string: "ftp://invalid.test/a.user.js")!)
+            XCTAssertNotNil(app.scriptImporter.activeSessionID)
+            XCTAssertEqual(app.rootPresentation, settings, "the import opens inside Settings")
+        }
+
         // Terms and onboarding are one cover on iPhone (one id: its content cross-fades); on iPad onboarding is a sheet.
         XCTAssertEqual(
             RootPresentation.termsGate.id == RootPresentation.onboarding.id,

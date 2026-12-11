@@ -1316,8 +1316,8 @@ final class AppModel: ObservableObject {
     /// so a page behind the sheet can never swap what the person is reviewing.
     func openScriptImportFromBrowser(_ url: URL) {
         guard scriptImporter.activeSessionID == nil, scriptImporter.phase == nil else { return }
-        // With Settings up (any page) the review opens inside it; otherwise any sheet goes first.
-        if requestedSettingsPage == nil { router.item = nil }
+        // With Settings up (any page, however opened) the review opens inside it; otherwise any sheet goes first.
+        if requestedSettingsPage == nil, router.item != .expanded(.settings) { router.item = nil }
         scriptImporter.openImport(from: url)
     }
 
