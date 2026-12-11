@@ -98,14 +98,14 @@ final class AddressEditState: ObservableObject {
     private var clearing: Task<Void, Never>?
 
     /// Ends the edit like `end()`, but with suggestions showing the list keeps its draft and rows for the length of the
-    /// overlay's fade (a little over `DCMotion.quick`), so it fades with what it showed instead of Home's tiles.
+    /// overlay's fade (`DCMotion.quickDuration` and a beat), so it fades with what it showed instead of Home's tiles.
     func endAfterFade() {
         guard showsSuggestions else { end(); return }
         historyLookup?.cancel()
         historyLookup = nil
         clearing?.cancel()
         clearing = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: .seconds(DCMotion.quickDuration) + .milliseconds(70))
             guard !Task.isCancelled else { return }
             self?.end()
         }

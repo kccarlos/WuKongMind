@@ -254,6 +254,8 @@ final class PresentationRouter: ObservableObject {
     /// How long a dismissed sheet takes to leave for good before a cover can
     /// be presented in its place.
     static var settleDelay: Duration = .milliseconds(450)
+    /// How long a root presentation may take to appear before it is taken as dropped.
+    static var appearanceDeadline: Duration = .seconds(1)
     /// How long a replay waits for the sheet's dismissal to report before
     /// showing the walkthrough anyway.
     static var dismissalFallback: Duration = .seconds(2)
@@ -505,6 +507,11 @@ struct RouterHost: ViewModifier {
     @ObservedObject var aiConsent: AIConsentGate
     @ObservedObject var voice: VoiceController
     let active: Bool
+    /// The presentation whose content appeared. UIKit drops a presentation asked for while another one is still
+    /// animating (a drawer sheet just up) without a word: the binding stays set and nothing shows.
+    @State private var appeared: String?
+    /// Takes the presentation away for a beat, so the next one is a fresh ask.
+    @State private var representing = false
     /// A forum was added from the Add forum sheet.
     var onForumAdded: (Forum) -> Void = { _ in }
 
@@ -525,11 +532,14 @@ struct RouterHost: ViewModifier {
     private func binding(fullScreen: Bool) -> Binding<RootPresentation?> {
         Binding(
             get: {
-                guard active, let current = app.rootPresentation, current.isFullScreen == fullScreen else { return nil }
+                guard active, !representing, let current = app.rootPresentation, current.isFullScreen == fullScreen else { return nil }
+                #if DEBUG
+                if fullScreen, AIDrawerDebug.holdsCoverBack() { return nil }
+                #endif
                 return current
             },
             set: { newValue in
-                guard newValue == nil, active, let current = app.rootPresentation,
+                guard newValue == nil, active, !representing, let current = app.rootPresentation,
                       current.isFullScreen == fullScreen else { return }
                 app.dismissRootPresentation(current)
             }
@@ -538,17 +548,39 @@ struct RouterHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .task(id: active ? app.rootPresentation?.id : nil) { await representUnlessShown(app.rootPresentation?.id) }
             .sheet(item: binding(fullScreen: false), onDismiss: { app.rootSheetDismissed() }) { presentation in
                 view(for: presentation)
                     .tint(DCTheme.goldInk)
+                    .onAppear { appeared = presentation.id }
+                    .onDisappear { if appeared == presentation.id { appeared = nil } }
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
             }
             .fullScreenCover(item: binding(fullScreen: true)) { presentation in
                 view(for: presentation)
                     .tint(DCTheme.goldInk)
+                    .onAppear { appeared = presentation.id }
+                    .onDisappear { if appeared == presentation.id { appeared = nil } }
                     .modifier(RootAlertModifier(app: app, active: active, presentation: presentation))
             }
             .modifier(RootAlertModifier(app: app, active: active, presentation: nil))
+    }
+
+    /// A presentation that has not appeared a beat after it was asked for was dropped: asked for again. The AI
+    /// consent page is one of them, and a run waits on it.
+    private func representUnlessShown(_ id: String?) async {
+        guard let id else { return }
+        for _ in 0..<PresentationRouter.maximumDroppedPresentations {
+            try? await Task.sleep(for: PresentationRouter.appearanceDeadline)
+            guard !Task.isCancelled, appeared != id else { return }
+            representing = true
+            #if DEBUG
+            AIDrawerDebug.askedCoverAgain()
+            #endif
+            try? await Task.sleep(for: PresentationRouter.settleDelay)
+            representing = false
+            guard !Task.isCancelled else { return }
+        }
     }
 
     // MARK: Views
