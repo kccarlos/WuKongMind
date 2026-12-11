@@ -100,10 +100,15 @@ struct SettingsSuggestionsPage: View {
             VStack(alignment: .leading, spacing: DCTheme.spacingXS) {
                 HStack(spacing: DCTheme.space3) {
                     // A built-in keeps its icon; the others line up with it.
-                    Image(systemName: entry.text == nil ? PageSuggestion(rawValue: entry.id)?.systemImage ?? "" : "")
-                        .foregroundStyle(DCTheme.goldInk)
-                        .frame(width: 20)
-                        .accessibilityHidden(true)
+                    Group {
+                        if entry.text == nil, let symbol = PageSuggestion(rawValue: entry.id)?.systemImage {
+                            Image(systemName: symbol).foregroundStyle(DCTheme.goldInk)
+                        } else {
+                            Color.clear.frame(height: 1)
+                        }
+                    }
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
                     Text(verbatim: SuggestionList.text(of: entry))
                         .foregroundStyle(DCTheme.ink)
                 }
