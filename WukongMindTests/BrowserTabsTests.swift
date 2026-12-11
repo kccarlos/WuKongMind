@@ -25,6 +25,13 @@ final class BrowserTabsTests: XCTestCase {
         private let queue = DispatchQueue(label: "BrowserTabsTests.LoopbackServer")
         private let logLock = NSLock()
         private var loggedPaths: [String] = []
+        private var offline = false
+        private var held: [NWConnection] = []
+        /// Drops every request unanswered, as a lost network does.
+        var isOffline: Bool {
+            get { logLock.withLock { offline } }
+            set { logLock.withLock { offline = newValue } }
+        }
         private(set) var port: UInt16 = 0
 
         init() throws {
@@ -75,6 +82,12 @@ final class BrowserTabsTests: XCTestCase {
             listener.cancel()
         }
 
+        /// Answers the held `/hold` image, so its page's load event fires.
+        func releaseHeld() {
+            let connections = logLock.withLock { defer { held = [] }; return held }
+            connections.forEach { respond(path: "/hold-released", cookieHeader: "", on: $0) }
+        }
+
         private func handle(_ connection: NWConnection) {
             connection.start(queue: queue)
             connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, _, _ in
@@ -93,7 +106,13 @@ final class BrowserTabsTests: XCTestCase {
                 if path != "/favicon.ico" {
                     self.logLock.withLock { self.loggedPaths.append(path) }
                 }
-                self.respond(path: path, cookieHeader: cookieHeader, on: connection)
+                if self.isOffline {
+                    connection.cancel()
+                } else if path == "/hold" {
+                    self.logLock.withLock { self.held.append(connection) }
+                } else {
+                    self.respond(path: path, cookieHeader: cookieHeader, on: connection)
+                }
             }
         }
 
@@ -256,6 +275,7 @@ final class BrowserTabsTests: XCTestCase {
                   <div style="height:3600px;background:linear-gradient(#e2e8f0,#94a3b8);padding:24px;">
                     <h1 id="heading">Tall Tab \(suffix)</h1>
                     <div id="target">content-\(suffix)</div>
+                    \(suffix == "held" ? "<img src='/hold'>" : "")
                   </div>
                 </body>
                 </html>
@@ -2323,6 +2343,102 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertTrue(tab.browser.canGoForward)
         tab.browser.goBack()
         try await waitForTall(1, in: tab)
+    }
+
+    /// Runs `start` and returns once the load it begins has ended.
+    private func awaitLoadEnd(of browser: ForumBrowserModel, _ start: () -> Void) async throws {
+        var states: [Bool] = []
+        let sink = browser.$isLoading.dropFirst().sink { states.append($0) }
+        defer { sink.cancel() }
+        start()
+        try await waitUntil(description: "the load ended, isLoading \(states)") { states.suffix(2) == [true, false] }
+    }
+
+    func testRestoredTabThatFailsToLoadOfflineKeepsItsAddressAndTitleAndReloads() async throws {
+        let url = server.url("/tall/1")
+        server.isOffline = true
+        let browser = ForumBrowserModel(
+            startsUnloaded: true, restoredURL: url, restoredTitle: "Saved Title",
+            restoredScrollPosition: CGPoint(x: 0, y: 900)
+        )
+        defer { browser.existingWebView?.removeFromSuperview() }
+
+        try await awaitLoadEnd(of: browser) { browser.loadIfNeeded() }
+
+        XCTAssertEqual(browser.currentURL, url)
+        XCTAssertEqual(browser.pageTitle, "Saved Title")
+        XCTAssertFalse(browser.showsForumsHome)
+
+        server.isOffline = false
+        let web = browser.webView
+        web.frame = webHostView.bounds
+        webHostView.addSubview(web)
+        var finished = false
+        browser.onDidFinishPageLoad = { finished = true }
+        browser.reload()
+        try await waitUntil(description: "reloaded") { finished }
+        XCTAssertEqual(web.url, url)
+        let y = try await web.evaluateJavaScript("window.scrollY") as? Double
+        XCTAssertEqual(y ?? -1, 900, accuracy: 3)
+    }
+
+    func testUnloadedTabShownOfflineIsSavedWithItsAddressTitleAndPlaceAndReloads() async throws {
+        let tab = app.tabs.currentTab
+        try await loadTall(1, in: tab, scrolledTo: 900)
+        _ = try XCTUnwrap(app.tabs.openTab(inFront: true))
+        tab.unloadWebView()
+        server.isOffline = true
+
+        try await awaitLoadEnd(of: tab.browser) { _ = app.tabs.switchToTab(id: tab.id) }
+
+        let saved = tab.exportSavedTab()
+        XCTAssertEqual(saved.url, server.url("/tall/1"))
+        XCTAssertEqual(saved.title, "Tall Tab 1")
+        XCTAssertEqual(saved.scrollPosition.y, 900, accuracy: 3)
+
+        server.isOffline = false
+        tab.browser.reload()
+        try await waitForTall(1, in: tab, scrolledTo: 900)
+    }
+
+    func testSavedScrollPositionIsDroppedOnAnotherPageOrOnceTheUserScrolls() async throws {
+        let held = server.url("/tall/held")
+        let rows: [(name: String, act: (ForumBrowserModel, WKWebView) async throws -> Void, path: String, y: Double)] = [
+            ("a link tapped before the load event", { _, web in
+                _ = try await web.evaluateJavaScript("location.href = '/tall/2'; 0")
+            }, "/tall/2", 0),
+            ("the user scrolls before the load event", { browser, web in
+                browser.barMorph.scrollViewWillBeginDragging(web.scrollView)
+                _ = try await web.evaluateJavaScript("window.scrollTo(0, 100); 0")
+                self.server.releaseHeld()
+            }, "/tall/held", 100),
+        ]
+        for row in rows {
+            server.resetRequestLog()
+            let browser = ForumBrowserModel(
+                startsUnloaded: true, restoredURL: held, restoredScrollPosition: CGPoint(x: 0, y: 900)
+            )
+            let web = browser.webView
+            web.frame = webHostView.bounds
+            webHostView.addSubview(web)
+            defer { web.removeFromSuperview() }
+            var finished = false
+            browser.onDidFinishPageLoad = { finished = true }
+            // `webView` already built it, so `loadIfNeeded` would not load.
+            browser.load(held, restoringScroll: browser.scrollPosition)
+            try await waitUntil(description: "\(row.name): the page shown, its image held") {
+                guard self.server.requestedPaths.contains("/hold"), web.url == held else { return false }
+                return (try? await web.evaluateJavaScript("document.body.scrollHeight")) as? Int ?? 0 > 3000
+            }
+
+            try await row.act(browser, web)
+
+            try await waitUntil(description: "\(row.name): loaded") { finished }
+            XCTAssertEqual(web.url?.path, row.path, row.name)
+            let y = try await web.evaluateJavaScript("window.scrollY") as? Double
+            XCTAssertEqual(y ?? -1, row.y, accuracy: 3, row.name)
+            browser.stopLoading()
+        }
     }
 
     func testAnAddressLoadedInAnUnloadedTabIsNotReplacedByItsOldPage() async throws {
