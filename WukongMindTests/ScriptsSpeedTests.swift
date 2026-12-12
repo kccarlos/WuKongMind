@@ -124,8 +124,10 @@ final class ScriptsSpeedTests: XCTestCase {
     func testSearchKeystrokeCostWithThreeHundredScripts() throws {
         let app = try makeApp(.full, name: "search")
         let importer = app.scriptImporter
-        let model = ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil })
+        // As the page builds it: with the browser's page, so Current site is matched against all 300 scripts.
+        let model = ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil }, currentURL: { app.currentBrowserScriptURL })
         XCTAssertEqual(model.layout.sites.count, 101)
+        XCTAssertNotNil(model.layout.currentSite, "the seeded page matches scripts, so the match pass runs")
         var typed = ""
         var samples: [Double] = []
         for key in "seed script quote" {

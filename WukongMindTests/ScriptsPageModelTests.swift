@@ -91,7 +91,7 @@ final class ScriptsPageModelTests: XCTestCase {
     }
 
     /// Current site (the scripts matching the page, on or off) and Needs attention are pinned above the sites, and
-    /// leave while searching or filtering, when the home page is shown, and when no script matches the page.
+    /// leave while searching or filtering and when the home page is shown; on an unrelated page only all-sites scripts match.
     func testCurrentSiteAndNeedsAttentionArePinnedOnTop() throws {
         let page = URL(string: "https://\(ScriptSeedGenerator.host(5))/t/1")!
         let (model, store) = try makeModel(scripts: 12, updated: ["seed-0009"], currentURL: page)

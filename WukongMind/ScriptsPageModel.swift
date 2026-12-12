@@ -79,16 +79,16 @@ final class ScriptsPageModel {
             for host in hosts(of: script) { buckets[host, default: []].append(script) }
         }
         let groups = buckets.map { ScriptStore.ManagerScriptGroup(host: $0.key, scripts: ScriptStore.sortedByName($0.value)) }
-        let lastRuns = Dictionary(uniqueKeysWithValues: groups.map { group in
-            (group.id, group.scripts.compactMap { store.lastExecutedAt[$0.id] }.max() ?? Date.distantPast)
-        })
+        let lastRuns = Dictionary(groups.map { group in
+            (group.host, group.scripts.compactMap { store.lastExecutedAt[$0.id] }.max() ?? Date.distantPast)
+        }, uniquingKeysWith: { first, _ in first })
         return groups.sorted { lhs, rhs in
             switch (lhs.host, rhs.host) {
             case (nil, nil): return false
             case (nil, _): return true
             case (_, nil): return false
             case let (left?, right?):
-                if siteOrder == .recentlyUsed, let l = lastRuns[lhs.id], let r = lastRuns[rhs.id], l != r { return l > r }
+                if siteOrder == .recentlyUsed, let l = lastRuns[lhs.host], let r = lastRuns[rhs.host], l != r { return l > r }
                 return left.localizedStandardCompare(right) == .orderedAscending
             }
         }
