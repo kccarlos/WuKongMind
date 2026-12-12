@@ -298,6 +298,16 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// restored if provisional navigation fails so a failed tap from Home never
     /// dumps the reader onto an unrelated earlier page.
     private var loadStartedFromForumsHome = false
+    /// Home stays up from a site opened on it until the page commits, then fades (a new tab has its URL at
+    /// once, and the web view under Home shows its own base, not the page, until the first paint). A failed or
+    /// cancelled load ends it, so a failure still shows. Not for a restored page (`restoringScroll`, `history`:
+    /// launch must not flash Home) and unlike `holdsHomeOverLoad` it ends at commit, not at finish.
+    var holdsHomeUntilCommit: Bool {
+        homeIsHeldForLoad && (activeNavigation != nil || deferredLoad != nil || isLoading)
+    }
+    private var homeIsHeldForLoad = false {
+        willSet { if newValue != homeIsHeldForLoad { objectWillChange.send() } }
+    }
     /// Suppresses the error alert for the automatic background restore at launch.
     private var suppressLoadError = false
     #if DEBUG
@@ -694,6 +704,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
 
         let createdWebView = WKWebView(frame: .zero, configuration: configuration)
+        createdWebView.backgroundColor = DCTheme.groundUIColor
+        createdWebView.scrollView.backgroundColor = DCTheme.groundUIColor
         createdWebView.customUserAgent = LinkPolicy.userAgent(isPad: UIDevice.current.userInterfaceIdiom == .pad)
         let blocker = ContentBlocker(
             controller: configuration.userContentController,
@@ -945,6 +957,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         hideForumsHome()
         expandChrome(deferIfTracking: true)
         loadStartedFromForumsHome = startedFromHome
+        homeIsHeldForLoad = startedFromHome && restoringScroll == nil && history == nil
         suppressLoadError = silentOnFailure
         // The first load (the restored forum at launch) would otherwise leave
         // `currentURL` nil until WebKit reports the navigation, so the Forums
@@ -1093,6 +1106,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         hideForumsHome()
         expandChrome(deferIfTracking: true)
         loadStartedFromForumsHome = startedFromHome
+        homeIsHeldForLoad = false
         suppressLoadError = false
         activeNavigation = webView.go(to: item)
         activeNavigationStarted = false
@@ -1171,6 +1185,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     }
 
     func stopLoading() {
+        homeIsHeldForLoad = false
         deferredLoad = nil
         activeNavigation = nil
         activeNavigationStarted = false
@@ -1859,6 +1874,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
         restoredPage = nil
         if pendingScrollRestore?.url != webView.url { pendingScrollRestore = nil }
         loadStartedFromForumsHome = false
+        homeIsHeldForLoad = false
         suppressLoadError = false
         appOpenPrompt = nil
         if isPageFormInputFocused {
@@ -1936,6 +1952,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
         }
         activeNavigation = nil
         activeNavigationStarted = false
+        homeIsHeldForLoad = false
         let heldHome = holdsHomeOverLoad
         let silent = suppressLoadError
         holdsHomeOverLoad = false
@@ -1962,6 +1979,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
         }
         activeNavigation = nil
         activeNavigationStarted = false
+        homeIsHeldForLoad = false
         let heldHome = holdsHomeOverLoad
         let silent = suppressLoadError
         holdsHomeOverLoad = false

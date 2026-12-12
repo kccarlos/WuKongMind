@@ -403,11 +403,12 @@ struct BrowserContent: View {
 
     var body: some View {
         let showsHomeOverlay = browser.isEditingAddress && !browser.showsForumsHome
-        let showsHome = browser.showsForumsHome || (showsHomeOverlay && isHomeOverlayMounted)
-        let blocksWebView = browser.showsForumsHome || showsHomeOverlay
+        let holdsHome = browser.holdsHomeUntilCommit
+        let showsHome = browser.showsForumsHome || holdsHome || (showsHomeOverlay && isHomeOverlayMounted)
+        let blocksWebView = browser.showsForumsHome || holdsHome || showsHomeOverlay
         ZStack {
             BrowserTabsWebHost(tabs: app.tabs, router: app.router)
-                .background(Color(uiColor: .systemBackground))
+                .background(DCTheme.ground)
                 .ignoresSafeArea(.container, edges: webViewIgnoresBottomSafeArea ? .bottom : [])
                 .ignoresSafeArea(.keyboard, edges: .bottom)
                 .allowsHitTesting(!blocksWebView)
@@ -433,6 +434,8 @@ struct BrowserContent: View {
         }
         // Keyed on what puts Home on screen, so leaving it fades too.
         .animation(UIView.areAnimationsEnabled ? DCMotion.respecting(reduceMotion, DCMotion.quick) : nil, value: showsHomeOverlay && isHomeOverlayMounted)
+        // Home held over a new page's load fades when the page commits.
+        .animation(UIView.areAnimationsEnabled ? DCMotion.respecting(reduceMotion, DCMotion.quick) : nil, value: holdsHome)
         .onChange(of: showsHomeOverlay, initial: true) { _, shown in
             if shown {
                 DispatchQueue.main.async {

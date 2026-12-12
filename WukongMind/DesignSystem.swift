@@ -68,7 +68,8 @@ extension UIColor {
 
 enum DCTheme {
     // Surfaces — warm paper in light, lacquer black in dark (never pure white or pure black)
-    static let ground = Color(light: 0xF7F3EA, dark: 0x14110E)
+    static let groundUIColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x14110E) : UIColor(hex: 0xF7F3EA) }
+    static let ground = Color(uiColor: groundUIColor)
     static let surface = Color(light: 0xFFFDF8, dark: 0x1F1B16)
     static let surfaceRaised = Color(light: 0xEFE9DC, dark: 0x2A251E)
 
