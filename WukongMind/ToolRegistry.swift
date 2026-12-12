@@ -1726,7 +1726,7 @@ extension ToolRegistry {
                 saveScriptsWithoutAsking: saveScriptsWithoutAsking,
                 scriptApprover: scriptApprover
             ),
-            makeScriptListTool(scriptStore: scriptStore),
+            makeScriptListTool(bridge: bridge, scriptStore: scriptStore),
             makeScriptReadTool(scriptStore: scriptStore),
             makeScriptUpdateTool(
                 bridge: bridge,
@@ -2005,18 +2005,27 @@ extension ToolRegistry {
         )
     }
 
-    private static func makeScriptListTool(scriptStore: ScriptStore) -> AgentTool {
+    /// Without a domain, at most this many scripts go into the model's context per call.
+    static let scriptListPageSize = 50
+
+    private static func makeScriptListTool(bridge: AgentPageDriving, scriptStore: ScriptStore) -> AgentTool {
         let definition = AgentToolDefinition(
             name: "script_list",
             description: """
             List saved userscripts, optionally filtered to scripts whose @match patterns \
-            apply to a given domain.
+            apply to a given domain. Without a domain it lists at most 50 scripts, those for the \
+            current page first, and says how many more there are; pass a domain or a page number to see them.
             """,
             parameters: [
                 ToolParameterSchema(
                     name: "domain",
                     type: .string,
                     description: "Optional domain (e.g. 'example.com' or 'sub.example.com') to filter matching scripts."
+                ),
+                ToolParameterSchema(
+                    name: "page",
+                    type: .integer,
+                    description: "Page of 50 scripts when no domain is given (default 1)."
                 )
             ],
             required: []
@@ -2033,10 +2042,24 @@ extension ToolRegistry {
             },
             execute: { args in
                 let rawDomain = args["domain"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let (globalEnabled, items, count): (Bool, [JSONValue], Int) = await MainActor.run {
-                    let matching = rawDomain.isEmpty
-                        ? scriptStore.scripts
-                        : scriptStore.scripts(matchingDomain: rawDomain)
+                let pageURL = rawDomain.isEmpty ? await bridge.currentPageMetadata().url : ""
+                let page = max(1, args["page"]?.strictIntValue ?? 1)
+                let (globalEnabled, items, count, more): (Bool, [JSONValue], Int, Int) = await MainActor.run {
+                    var matching: [UserScript]
+                    var more = 0
+                    if rawDomain.isEmpty {
+                        let current = Set(scriptStore.scripts(matchingURLString: pageURL, includeDisabled: true).map(\.id))
+                        matching = scriptStore.scripts.filter { current.contains($0.id) }
+                            + scriptStore.scripts.filter { !current.contains($0.id) }
+                    } else {
+                        matching = scriptStore.scripts(matchingDomain: rawDomain)
+                    }
+                    let total = matching.count
+                    if rawDomain.isEmpty {
+                        let start = min((page - 1) * scriptListPageSize, total)
+                        matching = Array(matching[start..<min(start + scriptListPageSize, total)])
+                        more = total - start - matching.count
+                    }
                     let encodedItems: [JSONValue] = matching.map { script in
                         var obj: [String: JSONValue] = [
                             "script_id": .string(script.id),
@@ -2058,7 +2081,7 @@ extension ToolRegistry {
                         }
                         return .object(obj)
                     }
-                    return (scriptStore.isGlobalEnabled, encodedItems, matching.count)
+                    return (scriptStore.isGlobalEnabled, encodedItems, total, more)
                 }
 
                 var payload: [String: JSONValue] = [
@@ -2068,6 +2091,9 @@ extension ToolRegistry {
                 ]
                 if !rawDomain.isEmpty {
                     payload["domain"] = .string(rawDomain)
+                } else if more > 0 {
+                    payload["more"] = .int(Int64(more))
+                    payload["note"] = .string("\(more) more; pass a domain or page \(page + 1)")
                 }
                 let summary = count == 1 ? "1 script" : "\(count) scripts"
                 return ToolExecutionOutput(
