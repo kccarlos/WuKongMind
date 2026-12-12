@@ -467,6 +467,13 @@ final class BrowserTabsUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(countLabel, timeout: 5, in: app))
         XCTAssertEqual(countLabel.label, "3 tabs")
 
+        // One tap on a non-current card (t2) from a fresh overview shows that tab and leaves the overview.
+        any(app, "tabOverviewCard-t2").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitForGone(overview, timeout: 5), "One tap on a card must leave the overview.")
+        XCTAssertTrue(waitOrDump(companionHeading, timeout: 10, in: app))
+        tapTabsButton(in: app)
+        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app), "Tab overview did not reopen.")
+
         // Tap `+` (New tab): opens Tab 4 on Home and closes the overview.
         let newTabButton = app.buttons["tabOverviewNewTab"].firstMatch
         XCTAssertTrue(waitOrDump(newTabButton, timeout: 5, in: app))
