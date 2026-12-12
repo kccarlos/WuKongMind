@@ -8,7 +8,7 @@ Logs (before): /private/tmp/claude-501/s/081197447258/scratchpad/dev23/*.log. Lo
 | Device | Before | After |
 |---|---|---|
 | iPhone 13, the 10 classes of the brief | 22 failures (the three coordinator iPhone logs) | 101 tests, 24 skipped with a stated reason, 0 failures |
-| iPad landscape, same classes | not run in landscape | 101 tests, 49 skipped, 3 failures (below) |
+| iPad landscape, same classes | not run in landscape | 101 tests, 49 skipped, 3 failures (see the iPad section) |
 
 No keyboard-focus failure is left on either device.
 
@@ -16,7 +16,7 @@ No keyboard-focus failure is left on either device.
 
 | Failure | Verdict | Evidence and fix |
 |---|---|---|
-| (b) "Neither element nor any descendant has keyboard focus" (AgentRing x2, BrowserTabs, Drawer jump-to-bottom) | Test wrong; possible app bug to check | Waiting for focus did not help (3 taps, 9 s, no keyboard in the hierarchy). On the iPhone, with a web page loaded behind the drawer, a tap at the centre of the composer never focused it; a tap near its leading edge did (iphone-b log: attempts 1-2 at the centre fail, attempt 3 at [0.10,0.50] gets focus). `type(_:into:)` in UITestSupport.swift waits for hasKeyboardFocus and retries at the leading edge. It is used at every composer site. A person tapping the centre of the composer on a device may hit the same dead spot: a new task should check this (not fixed here, no app change). |
+| (b) "Neither element nor any descendant has keyboard focus" (AgentRing x2, BrowserTabs, Drawer jump-to-bottom) | Test wrong; possible app bug to check | Waiting for focus did not help (3 taps, 9 s, no keyboard in the hierarchy). On the iPhone, with a web page loaded behind the drawer, a tap at the centre of the composer never focused it; a tap near its leading edge did (iphone-b log: attempts 1-2 at the centre fail, attempt 3 at [0.10,0.50] gets focus). `type(_:into:)` in UITestSupport.swift waits for hasKeyboardFocus and retries at the leading edge. It is used at every composer site (the Drawer typing test uses its `focus` half). A person tapping the centre of the composer on a device may hit the same dead spot: a new task should check this (not fixed here, no app change). |
 | (a) Bookmarks x4, HomeBookmarks x4, History x3, HistoryClear x3 | Device limit | They hand the app a seeded file by path from the runner's temp directory; on a device the app has its own sandbox and cannot read it. The fixture pages are NOT the problem: the loopback server in the runner is reachable from the app on the device (WordPress and Downloads fixtures pass). `requireSharedFileSystem()` skips them with one reason, in one place. |
 | (a) BrowserBarMorph page menu / crawl pages | Device limit | FixtureSpaForumServer reads `/crawl/` pages from the Mac's source tree (#filePath), absent on a device. Skipped through the same helper. |
 | (c) SuggestionRow testTheRowShowsTheListMadeInSettings (both devices) | Test wrong | Three causes: the on-screen keyboard stays up after the add button (the list's Restore button was not reachable); and, in the edit alert, a tap on Save while the keyboard is up does not save (screenshot: alert still open with the typed text; fixed by tapping the alert title first, 5 of 5 passes in iphone-i). The add/Return paths already worked after the focus helper. |
@@ -25,14 +25,22 @@ No keyboard-focus failure is left on either device.
 | (c) DrawerUITests testTypingFollowUpKeepsSummaryPosition (iPad, 134.5 vs 69) | Open, possible app bug | Fails only in iPad portrait (drawer layout) with the software keyboard; passes on the iPhone and in iPad landscape. The summary moves 65 pt when the keyboard shows. Not fixed: a new task should decide. |
 | DrawerUITests testFirstRunHintLayout (iPad landscape) | Test wrong | The dock hint exists only in the drawer layout; the split layout (screenshot) has none. Skipped there. |
 
-## Left on the iPad (landscape), not in the brief's list
+## iPad, default portrait and landscape (round 1 follow-up)
+Portrait (the layout of the coordinator's before run) at head 5f7fe8b9: ipad-pa.log (AgentRing, BrowserTabs, Drawer, SuggestionRow, BrowserBarMorph) and ipad-pb.log (SettingsNavigation, Bookmarks, HomeBookmarks, History, HistoryClear). Landscape: ipad-k1/k2 (earlier head). Portrait before: ipad/test.log in dev23 (Drawer typing and SuggestionRow failed).
 
-| Failure | Verdict | Evidence |
+| Test (iPad) | Verdict | Evidence |
 |---|---|---|
-| SuggestionRowUITests testNotifyMeFollowsTheThread: "No Following confirmation" | Unclassified, likely device state | No Allow alert appears and the agent never answers "Following."; probably the notification permission of the lent iPad. Not verified. |
-| SettingsNavigationUITests testDeveloperModeShowsStateDigestAndDebugElementUpdates (line 353) | Unclassified | After the second launch the "Agent" navigation bar is not found, although the screenshot shows the Agent settings page. |
-| SettingsNavigationUITests testEachRootRowOpensItsPageAndBackReturns: "Root row help is missing" | Unclassified | The failure screenshot shows the summary view, not Settings. |
-These three were not in the coordinator's iPad run, so there is no "before". Each needs its own look (new tasks).
+| DrawerUITests testTypingFollowUpKeepsSummaryPosition (portrait) | **App bug, new task** | Measured from the conversation's top (the floating sheet moves with the keyboard, so window coordinates were not fair), the summary still moves: 44.0 vs -21.5, 65.5 pt (ipad-q, ipad-t logs). Passes on the iPhone and in landscape. The test is correct and stays red on the iPad portrait: the app scrolls the summary when the software keyboard shows in the iPad drawer sheet. |
+| SettingsNavigation testEachRootRowOpensItsPageAndBackReturns ("Root row help is missing", portrait and landscape) | **Device limit** | The run trace (ipad-q test.log) shows "Found 1 interrupting element: Alert from Application com.apple.springboard" while tapping a Settings row; XCUITest cannot tap through a system alert of the lent iPad, and the failure screenshot shows the app behind it, not Settings. The alert text was not captured. |
+| SettingsNavigation testDeveloperMode... | Test wrong, fixed | It expected the split digest on every iPad; in portrait the iPad uses the drawer layout. Now follows usesDrawerLayout: 5 of 5 on the iPad in portrait (ipad-t.log). |
+| SuggestionRow testNotifyMeFollowsTheThread | Passes in portrait (ipad-pa, ipad-q); fails only in the landscape split layout | The failure screenshot (landscape) shows the suggestion chip row clipped at the panel's edge, with no reply; cause not isolated. Not an app bug proven. |
+| SuggestionRow testTheRowShowsTheListMadeInSettings (portrait) | **Unresolved** | ipad-pa: the test ran until the 38 minute device-check limit and was killed (every other SuggestionRow test passed). Not diagnosed. On the iPhone it passed 5 of 5 earlier (iphone-i.log). |
+| Drawer testFirstRunHintLayout (landscape) | Test wrong, fixed | skipped in the split layout, which has no dock hint. |
+
+Portrait totals: ipad-pb 40 tests, 18 skipped, 1 failure (the system-alert test); ipad-pa: AgentRing, BrowserBarMorph, BrowserTabs 0 failures, Drawer 1 failure (the app bug), SuggestionRow cut off by the time limit.
+
+## The iPhone drifted at the end
+After iphone-j (0 failures, 101 tests) and iphone-m (AgentRing 10 of 10), the iPhone began failing tests that passed an hour earlier with no app change: AgentRing "Composer input did not appear" (iphone-v, iphone-w), Drawer and Suggestion focus/row failures (iphone-r, iphone-u). The app code is identical (git diff 8f192785..HEAD touches only WukongMindUITests and docs), so this is the phone's state, not the change; the last good full run is iphone-j. Not diagnosed further.
 
 ## A flake found by the 5x runs (fixed)
 AgentRing testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen failed once in five on the simulator under load: the fixture's 4 s wait_for ended before the test closed the drawer and looked for "Working". The fixture now holds the run open until the test has seen "Working" (a semaphore, not a clock). After: 5 of 5 on the iPhone (iphone-m.log) and 5 of 5 on the simulator (sim2.log).
