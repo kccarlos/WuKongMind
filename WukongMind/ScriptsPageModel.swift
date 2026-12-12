@@ -26,6 +26,23 @@ final class ScriptsPageModel {
         var isEmpty: Bool { currentSite == nil && needsAttention.isEmpty && sites.isEmpty }
     }
 
+    /// One site's page: its scripts, the learned read tools with their state, and the all-sites scripts that run there too.
+    struct SitePage: Equatable {
+        struct Tool: Equatable {
+            enum Status { case learned, broken, notLearned }
+            var slot: SiteToolSlot
+            var status: Status
+            /// The reader script behind a learned or broken tool; `nil` once it was deleted.
+            var script: UserScript?
+            var failure: String?
+        }
+
+        var host: String?
+        var scripts: [UserScript]
+        var tools: [Tool]
+        var alsoRunsHere: [UserScript]
+    }
+
     /// Below this many scripts the filter is hidden and only search shows.
     static let filterThreshold = 8
 
@@ -39,8 +56,11 @@ final class ScriptsPageModel {
     /// Parsing a rule compiles a regex, so a script's hosts are kept until its rules change.
     @ObservationIgnored private var hostCache: [String: (rules: [String], hosts: [String?])] = [:]
 
-    init(store: ScriptStore, hasUpdate: @escaping (String) -> Bool, currentURL: @escaping () -> URL? = { nil }) {
+    @ObservationIgnored private let toolState: (String) -> SiteToolState?
+
+    init(store: ScriptStore, hasUpdate: @escaping (String) -> Bool, currentURL: @escaping () -> URL? = { nil }, toolState: @escaping (String) -> SiteToolState? = { _ in nil }) {
         self.store = store
+        self.toolState = toolState
         self.hasUpdate = hasUpdate
         self.currentURL = currentURL
     }
@@ -62,6 +82,28 @@ final class ScriptsPageModel {
             (text.isEmpty || Self.matches(script, text: text)) && passes(script, activeFilter)
         }
         return Layout(currentSite: nil, needsAttention: [], sites: sites(of: kept))
+    }
+
+    /// `host` is a site of the list, `nil` for All sites. Tool state is read once, for this site only; only a concrete
+    /// host can have learned tools, and All sites has nothing else running there.
+    func sitePage(host: String?) -> SitePage {
+        let scripts = ScriptStore.sortedByName(store.scripts.filter { hosts(of: $0).contains(host) })
+        guard let host else { return SitePage(host: nil, scripts: scripts, tools: [], alsoRunsHere: []) }
+        let everywhere = ScriptStore.sortedByName(store.scripts.filter { hosts(of: $0).contains(nil) })
+        guard !host.contains("*") else { return SitePage(host: host, scripts: scripts, tools: [], alsoRunsHere: everywhere) }
+        let state = toolState(host)
+        let tools = SiteToolSlot.allCases.map { slot -> SitePage.Tool in
+            let slotState = state?.slot(slot) ?? SiteSlotState()
+            switch slotState.status {
+            case .learned:
+                return .init(slot: slot, status: .learned, script: slotState.scriptID.flatMap(store.script(id:)), failure: nil)
+            case .broken:
+                return .init(slot: slot, status: .broken, script: slotState.scriptID.flatMap(store.script(id:)), failure: slotState.failure?.sentence)
+            case .untried, .failed, .notApplicable:
+                return .init(slot: slot, status: .notLearned, script: nil, failure: nil)
+            }
+        }
+        return SitePage(host: host, scripts: scripts, tools: tools, alsoRunsHere: everywhere)
     }
 
     /// The scripts of the page being browsed, on or off; `nil` on the home page or when none match.

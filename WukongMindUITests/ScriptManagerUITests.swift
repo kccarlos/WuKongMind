@@ -155,8 +155,11 @@ final class ScriptManagerUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(any(app, "scriptManager"), timeout: 15, in: app))
         XCTAssertTrue(any(app, "scriptsGlobalToggle").waitForExistence(timeout: 5))
 
+        let newsSite = app.buttons["scriptSite-news.example.org"].firstMatch
+        XCTAssertTrue(reveal(newsSite, in: app, swipes: 4), "The news.example.org site row is missing.")
+        newsSite.tap()
         let opRow = app.buttons["scriptRow-op-only"].firstMatch
-        XCTAssertTrue(reveal(opRow, in: app, swipes: 4), "Original poster only row is missing.")
+        XCTAssertTrue(waitOrDump(opRow, timeout: 8, in: app), "Original poster only row is missing on its site page.")
         opRow.tap()
 
         XCTAssertTrue(waitOrDump(any(app, "scriptDetail"), timeout: 8, in: app))
@@ -176,6 +179,34 @@ final class ScriptManagerUITests: DCUITestCase {
             "Undo toast did not appear after restoring version 1."
         )
     }
+
+    /// A site page lists the site's scripts, its learned read tools with their state, and the all-sites scripts that
+    /// also run there; a broken tool offers the Agent to fix it; a script opens its detail and back returns to the site.
+    func testSitePageListsScriptsToolsAndAllSitesScripts() throws {
+        let app = launch([
+            "-dc-sample", "-dc-show-settings", "scripts",
+            "-dc-scripts-sample", "manager", "-dc-site-inspector-seed"
+        ])
+        let newsSite = app.buttons["scriptSite-news.example.org"].firstMatch
+        XCTAssertTrue(waitOrDump(newsSite, timeout: 15, in: app), "The news.example.org site row is missing.")
+        newsSite.tap()
+
+        XCTAssertTrue(waitOrDump(any(app, "scriptSitePage"), timeout: 8, in: app))
+        XCTAssertTrue(app.buttons["scriptRow-op-only"].firstMatch.waitForExistence(timeout: 5), "The site's script is missing.")
+        let learned = any(app, "siteTool-read_topic"), broken = any(app, "siteTool-list_latest"), notLearned = any(app, "siteTool-search_forum")
+        XCTAssertTrue(waitOrDump(learned, timeout: 5, in: app))
+        XCTAssertTrue(learned.label.contains("Learned"), learned.label)
+        XCTAssertTrue(broken.label.contains("Broken"), broken.label)
+        XCTAssertTrue(notLearned.label.contains("Not learned"), notLearned.label)
+        XCTAssertTrue(app.buttons["siteToolFix-list_latest"].firstMatch.exists, "A broken tool offers the Agent to fix it.")
+        XCTAssertFalse(app.buttons["siteToolFix-search_forum"].firstMatch.exists)
+        XCTAssertTrue(reveal(app.buttons["scriptRow-reading-spacing"].firstMatch, in: app, swipes: 4), "An all-sites script is missing under Also runs here.")
+        capture("site-page")
+
+        app.buttons["scriptRow-op-only"].firstMatch.tap()
+        XCTAssertTrue(waitOrDump(any(app, "scriptDetail"), timeout: 8, in: app))
+        tapNavigationBack(in: app)
+        XCTAssertTrue(waitOrDump(any(app, "scriptSitePage"), timeout: 8, in: app), "Back from a script returns to its site page.")    }
 
     func testSpaForumPersistReloadReopenRouteAndManagerToggleOff() throws {
         try runM2SpaForumAcceptanceFlow(
@@ -366,8 +397,11 @@ final class ScriptManagerUITests: DCUITestCase {
             XCTAssertTrue(waitOrDump(any(settingsApp, "scriptManager"), timeout: 10, in: settingsApp), "Script manager did not appear.")
             let aiSwitch = settingsApp.switches["scriptsAIEnabledToggle"].firstMatch
             XCTAssertTrue(reveal(aiSwitch, in: settingsApp, swipes: 8), "AI in scripts toggle missing.")
+            let newsSite = settingsApp.buttons["scriptSite-news.example.org"].firstMatch
+            XCTAssertTrue(reveal(newsSite, in: settingsApp, swipes: 5), "news.example.org site row missing.")
+            newsSite.tap()
             let foldRow = settingsApp.buttons["scriptRow-fold-empty-replies"].firstMatch
-            XCTAssertTrue(reveal(foldRow, in: settingsApp, swipes: 5), "Fold empty replies row missing.")
+            XCTAssertTrue(waitOrDump(foldRow, timeout: 8, in: settingsApp), "Fold empty replies row missing.")
             XCTAssertTrue(foldRow.label.contains("Uses AI"), "Expected Uses AI in row label, got: \(foldRow.label)")
             captureIfRequested("m4-scripts-manager-\(suffix)")
 

@@ -1312,6 +1312,8 @@ struct PageCapabilitiesView: View {
 struct ScriptManagerView: View {
     @ObservedObject var app: AppModel
     @State private var pushedScriptID: String?
+    @State private var pushedSite: PushedSite?
+    @State private var pushedSiteScriptID: String?
     @State private var deletedToastScript: UserScript?
     @State private var toastDismissTask: Task<Void, Never>?
     @State private var showingImportLinkAlert = false
@@ -1324,7 +1326,7 @@ struct ScriptManagerView: View {
     init(app: AppModel) {
         self.app = app
         let importer = app.scriptImporter
-        _page = State(initialValue: ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil }, currentURL: { [weak app] in app?.currentBrowserScriptURL }))
+        _page = State(initialValue: ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil }, currentURL: { [weak app] in app?.currentBrowserScriptURL }, toolState: { [weak app] in app?.siteToolStateStore.state(forHost: $0) }))
     }
 
     private var store: ScriptStore { app.scriptStore }
@@ -1395,7 +1397,7 @@ struct ScriptManagerView: View {
             } else {
                 if let current = layout.currentSite {
                     Section {
-                        scriptRows(current.scripts)
+                        scriptRows(current.scripts, open: openFromList)
                     } header: {
                         Text("Current site · \(current.host ?? "")", comment: "Scripts page header of the pinned section with the scripts that match the page being browsed; the placeholder is its host")
                             .accessibilityIdentifier("scriptsCurrentSite")
@@ -1403,7 +1405,7 @@ struct ScriptManagerView: View {
                 }
                 if !layout.needsAttention.isEmpty {
                     Section {
-                        scriptRows(layout.needsAttention)
+                        scriptRows(layout.needsAttention, open: openFromList)
                     } header: {
                         Text("Needs attention", comment: "Scripts page header of the pinned section with scripts that have an error, were turned off by the app, or have an update")
                             .accessibilityIdentifier("scriptsNeedsAttention")
@@ -1412,26 +1414,24 @@ struct ScriptManagerView: View {
                 if !layout.sites.isEmpty {
                     Section {} header: { siteOrderMenu }
                 }
-                ForEach(Array(layout.sites.enumerated()), id: \.element.id) { index, group in
-                    Section {
-                        scriptRows(group.scripts)
-                    } header: {
-                        HStack {
-                            if let host = group.host {
-                                Text(verbatim: host)
-                            } else {
-                                Text("All sites", comment: "Script manager group header for scripts that run on all sites")
+                if page.isFiltering {
+                    // Search and filter results are scripts, grouped by site.
+                    ForEach(Array(layout.sites.enumerated()), id: \.element.id) { index, group in
+                        Section {
+                            scriptRows(group.scripts, open: openFromList)
+                        } header: {
+                            siteHeader(group)
+                        } footer: {
+                            if index == layout.sites.count - 1 {
+                                Text("Tap a script to edit it, see its versions or export it. Swipe left to delete.", comment: "Footer below the last script group in Settings › Scripts")
                             }
-                            Spacer()
-                            Text(verbatim: "\(group.scripts.count)")
-                                .monospacedDigit()
                         }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("scriptGroup-\(group.identifierHost)")
+                    }
+                } else if !layout.sites.isEmpty {
+                    Section {
+                        ForEach(layout.sites) { group in siteRow(group) }
                     } footer: {
-                        if index == layout.sites.count - 1 {
-                            Text("Tap a script to edit it, see its versions or export it. Swipe left to delete.", comment: "Footer below the last script group in Settings › Scripts")
-                        }
+                        Text("Tap a site to see its scripts and tools.", comment: "Footer below the list of sites in Settings › Scripts")
                     }
                 }
             }
@@ -1445,34 +1445,11 @@ struct ScriptManagerView: View {
             if !Task.isCancelled { page.query = searchText }
         }
         .accessibilityIdentifier("scriptManager")
-        .navigationDestination(item: $pushedScriptID) { scriptID in
-            ScriptDetailView(
-                app: app,
-                scriptID: scriptID,
-                onDeleted: { deleted in
-                    presentUndoToast(for: deleted)
-                }
-            )
+        .navigationDestination(item: $pushedSite) { site in
+            sitePageView(site.host)
         }
-        .overlay(alignment: .bottom) {
-            if let deleted = deletedToastScript {
-                ScriptToastBanner(
-                    symbol: "trash",
-                    message: String(localized: "‘\(deleted.name)’ deleted", comment: "Toast and accessibility announcement when a userscript is deleted"),
-                    undoAction: {
-                        undoDelete(deleted)
-                    },
-                    dismissAction: {
-                        dismissUndoToast()
-                    }
-                )
-                .accessibilityIdentifier("scriptUndoToast")
-                .padding(.horizontal, DCTheme.spacingL)
-                .padding(.bottom, DCTheme.spacingM)
-                .transition(reduceMotion ? .opacity : DCMotion.slide(.bottom, reduceMotion: false))
-            }
-        }
-        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: deletedToastScript?.id)
+        .navigationDestination(item: $pushedScriptID) { scriptDetail($0) }
+        .undoToast(deletedToastScript, reduceMotion: reduceMotion, undo: undoDelete, dismiss: dismissUndoToast)
         .onAppear {
             consumeRequestedScriptIDIfNeeded()
         }
@@ -1534,6 +1511,125 @@ struct ScriptManagerView: View {
         }
     }
 
+    private func openFromList(_ scriptID: String) { pushedScriptID = scriptID }
+
+    private struct PushedSite: Hashable {
+        /// `nil` is All sites.
+        var host: String?
+    }
+
+    private func siteHeader(_ group: ScriptStore.ManagerScriptGroup) -> some View {
+        HStack {
+            if let host = group.host {
+                Text(verbatim: host)
+            } else {
+                Text("All sites", comment: "Script manager group header for scripts that run on all sites")
+            }
+            Spacer()
+            Text(verbatim: "\(group.scripts.count)")
+                .monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("scriptGroup-\(group.identifierHost)")
+    }
+
+    /// A site of the list: its name and how many scripts run there; tapping it opens the site page.
+    private func siteRow(_ group: ScriptStore.ManagerScriptGroup) -> some View {
+        Button {
+            DCHaptics.tap()
+            pushedSite = PushedSite(host: group.host)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let host = group.host {
+                        Text(verbatim: host)
+                    } else {
+                        Text("All sites", comment: "Script manager group header for scripts that run on all sites")
+                    }
+                    Text("\(group.scripts.count) scripts", comment: "Scripts page site row: how many scripts run on the site")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .opacity(isGlobalOn ? 1 : 0.45)
+        .accessibilityIdentifier("scriptSite-\(group.identifierHost)")
+    }
+
+    /// One site: its scripts, the read tools the Agent learned there, and the all-sites scripts that run there too.
+    private func sitePageView(_ host: String?) -> some View {
+        let site = page.sitePage(host: host)
+        return Form {
+            Section {
+                scriptRows(site.scripts, open: { pushedSiteScriptID = $0 })
+            } header: {
+                Text("Scripts", comment: "Site page header above the scripts of the site")
+            }
+            if !site.tools.isEmpty {
+                Section {
+                    ForEach(site.tools, id: \.slot) { siteToolRow($0) }
+                } header: {
+                    Text("Tools", comment: "Site page header above the read tools the Agent learned on the site")
+                } footer: {
+                    Text("Tools the site itself offers are in This page.", comment: "Site page footer: site-provided tools are not listed here")
+                }
+            }
+            if !site.alsoRunsHere.isEmpty {
+                Section {
+                    scriptRows(site.alsoRunsHere, open: { pushedSiteScriptID = $0 })
+                } header: {
+                    Text("Also runs here", comment: "Site page header above the all-sites scripts that also run on the site")
+                        .accessibilityIdentifier("scriptsAlsoRunsHere")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(host ?? String(localized: "All sites", comment: "Script manager group header for scripts that run on all sites"))
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("scriptSitePage")
+        .navigationDestination(item: $pushedSiteScriptID) { scriptDetail($0) }
+        .undoToast(deletedToastScript, reduceMotion: reduceMotion, undo: undoDelete, dismiss: dismissUndoToast)
+    }
+
+    private func siteToolRow(_ tool: ScriptsPageModel.SitePage.Tool) -> some View {
+        let name = SiteInspectorText.slot(tool.slot)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: name)
+            switch tool.status {
+            case .learned:
+                Text(tool.script.map { String(localized: "Learned · from “\($0.name)”", comment: "Site page tool state; the placeholder is the script that reads the site") }
+                    ?? String(localized: "Learned", comment: "Site page tool state: the Agent learned this tool"))
+                    .font(.caption).foregroundStyle(DCTheme.success)
+            case .broken:
+                Text(String(localized: "Broken · \(tool.failure ?? "")", comment: "Site page tool state; the reason follows"))
+                    .font(.caption).foregroundStyle(DCTheme.warning)
+                if let script = tool.script {
+                    Button {
+                        DCHaptics.tap()
+                        app.startScriptRepair(script)
+                    } label: {
+                        Label(String(localized: "Ask the Agent to fix “\(name)”", comment: "Site page button under a broken tool that asks the Agent to repair its script; the placeholder is the tool name"), systemImage: "sparkles")
+                    }
+                    .buttonStyle(DCAgentFixButtonStyle())
+                    .accessibilityIdentifier("siteToolFix-\(tool.slot.rawValue)")
+                }
+            case .notLearned:
+                Text("Not learned", comment: "Site page tool state: the Agent has not learned this tool here")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("siteTool-\(tool.slot.rawValue)")
+    }
+
     /// "Sites" with the order of the list: recently used or A-Z.
     private var siteOrderMenu: some View {
         HStack {
@@ -1550,9 +1646,14 @@ struct ScriptManagerView: View {
         }
     }
 
-    private func scriptRows(_ scripts: [UserScript]) -> some View {
+    private func scriptDetail(_ scriptID: String) -> some View {
+        ScriptDetailView(app: app, scriptID: scriptID, onDeleted: { presentUndoToast(for: $0) })
+    }
+
+    /// `open` pushes a script's detail; the list and a site page each push their own, so back returns to where it came from.
+    private func scriptRows(_ scripts: [UserScript], open: @escaping (String) -> Void) -> some View {
         ForEach(scripts) { script in
-            managerRow(for: script)
+            managerRow(for: script, open: open)
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
                         deleteScriptWithUndo(script)
@@ -1694,11 +1795,11 @@ struct ScriptManagerView: View {
     }
 
     @ViewBuilder
-    private func managerRow(for script: UserScript) -> some View {
+    private func managerRow(for script: UserScript, open: @escaping (String) -> Void) -> some View {
         let error = store.error(for: script.id)
         let openDetail = {
             DCHaptics.tap()
-            pushedScriptID = script.id
+            open(script.id)
         }
         let toggleView = Toggle(
             script.name,
@@ -1923,6 +2024,27 @@ struct ScriptManagerView: View {
 }
 
 // MARK: - Shared Undo Toast Banner
+
+private extension View {
+    /// The "deleted · Undo" banner at the bottom, for the script list and a site page.
+    func undoToast(_ deleted: UserScript?, reduceMotion: Bool, undo: @escaping (UserScript) -> Void, dismiss: @escaping () -> Void) -> some View {
+        overlay(alignment: .bottom) {
+            if let deleted {
+                ScriptToastBanner(
+                    symbol: "trash",
+                    message: String(localized: "‘\(deleted.name)’ deleted", comment: "Toast and accessibility announcement when a userscript is deleted"),
+                    undoAction: { undo(deleted) },
+                    dismissAction: dismiss
+                )
+                .accessibilityIdentifier("scriptUndoToast")
+                .padding(.horizontal, DCTheme.spacingL)
+                .padding(.bottom, DCTheme.spacingM)
+                .transition(reduceMotion ? .opacity : DCMotion.slide(.bottom, reduceMotion: false))
+            }
+        }
+        .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: deleted?.id)
+    }
+}
 
 struct ScriptToastBanner: View {
     let symbol: String

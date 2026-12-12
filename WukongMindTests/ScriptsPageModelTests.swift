@@ -30,6 +30,45 @@ final class ScriptsPageModelTests: XCTestCase {
         Set(model.layout.sites.flatMap(\.scripts).map(\.id)).sorted()
     }
 
+    /// A site page lists the site's scripts (not the all-sites ones, which are listed as "Also runs here") and the three
+    /// read tools: learned, broken (only with its script still there) or not learned, whatever the other states are.
+    func testSitePageListsScriptsToolStatesAndAllSitesScripts() throws {
+        let store = ScriptStore(directoryURL: directory.appendingPathComponent("Scripts", isDirectory: true))
+        try store.create(id: "everywhere", name: "Readable spacing", matchRules: ["*://*/*"], css: "body { line-height: 1.6; }")
+        try store.create(id: "reader", name: "Thread reader", matchRules: ["https://www.forum.example.org/*"], js: "void 0;")
+        try store.create(id: "other", name: "Other", matchRules: ["https://forum.example.org/*", "https://elsewhere.example.org/*"], js: "void 0;")
+        let states = SiteToolStateStore(directoryURL: directory.appendingPathComponent("SiteTools", isDirectory: true))
+        var forum = SiteToolState(host: "forum.example.org")
+        forum.setSlot(SiteSlotState(status: .learned, scriptID: "reader"), for: .readTopic)
+        forum.setSlot(SiteSlotState(status: .broken, scriptID: "reader", failure: SiteSlotFailure(code: .shape)), for: .listLatest)
+        forum.setSlot(SiteSlotState(status: .failed, failure: SiteSlotFailure(code: .gaveUp)), for: .searchForum)
+        try states.save(forum)
+        var gone = SiteToolState(host: "elsewhere.example.org")
+        gone.setSlot(SiteSlotState(status: .broken, scriptID: "deleted"), for: .readTopic)
+        gone.setSlot(SiteSlotState(status: .untried), for: .listLatest)
+        gone.setSlot(SiteSlotState(status: .notApplicable), for: .searchForum)
+        try states.save(gone)
+        let model = ScriptsPageModel(store: store, hasUpdate: { _ in false }, toolState: { states.state(forHost: $0) })
+
+        let page = model.sitePage(host: "www.forum.example.org")
+        XCTAssertEqual(page.scripts.map(\.id), ["reader"])
+        XCTAssertEqual(page.alsoRunsHere.map(\.id), ["everywhere"])
+        XCTAssertEqual(page.tools.map(\.slot), SiteToolSlot.allCases)
+        XCTAssertEqual(page.tools.map(\.status), [.learned, .broken, .notLearned])
+        XCTAssertEqual(page.tools.map { $0.script?.id }, ["reader", "reader", nil])
+        XCTAssertEqual(page.tools[1].failure, SiteFailureCode.shape.appSentence)
+
+        XCTAssertEqual(model.sitePage(host: "forum.example.org").scripts.map(\.id), ["other"])
+        let removed = model.sitePage(host: "elsewhere.example.org")
+        XCTAssertEqual(removed.tools.map(\.status), [.broken, .notLearned, .notLearned])
+        XCTAssertNil(removed.tools[0].script, "a broken tool whose script is gone has nothing to fix")
+        XCTAssertEqual(model.sitePage(host: "no-state.example.org").tools.map(\.status), [.notLearned, .notLearned, .notLearned])
+
+        let all = model.sitePage(host: nil)
+        XCTAssertEqual(all.scripts.map(\.id), ["everywhere"])
+        XCTAssertTrue(all.tools.isEmpty && all.alsoRunsHere.isEmpty, "All sites has no tools and nothing else running there")
+    }
+
     func testSearchFindsNameRuleDescriptionAndToolName() {
         var script = UserScript(id: "s", name: "Fold Quotes", matchRules: ["https://Forum.example.org/t/*"])
         script.metadata.lines.append(.init(key: "@description", value: "Collapses long replies"))

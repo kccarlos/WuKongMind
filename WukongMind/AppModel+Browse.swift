@@ -832,6 +832,17 @@ extension AppModel {
             }
         }
 
+        if AssistantDebug.has("-dc-site-inspector-seed") {
+            // The site page's tools: a learned and a broken reader (both the sample script), a search not learned.
+            var state = SiteToolState.inspectorSeed(host: "news.example.org")
+            for slot in [SiteToolSlot.readTopic, .listLatest] {
+                var slotState = state.slot(slot)
+                slotState.scriptID = "op-only"
+                state.setSlot(slotState, for: slot)
+            }
+            try? siteToolStateStore.save(state)
+        }
+
         if AssistantDebug.has("-dc-scripts-sheet") {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(450))

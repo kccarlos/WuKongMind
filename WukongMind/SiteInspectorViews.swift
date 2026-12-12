@@ -4,7 +4,7 @@ import SwiftUI
 // part 2"; artboards LearnInspector*). Developer mode only: the entry is a row in `DevPageLogRows`.
 // Tool names, reasons and returned text come from pages and models: always `verbatim`.
 
-private enum SiteInspectorText {
+enum SiteInspectorText {
     static func slot(_ slot: SiteToolSlot) -> String {
         switch slot {
         case .readTopic: String(localized: "Read a thread", comment: "Site inspector: the thread-reading slot")
