@@ -75,9 +75,7 @@ final class ScriptsSpeedTests: XCTestCase {
         let fullMs = medianMilliseconds(runs: 50) { _ = full.toolbarScriptBadgeSummary }
         record("badge", "scripts_10_median_ms", smallMs)
         record("badge", "scripts_300_median_ms", fullMs)
-        XCTExpectFailure("Gate not met yet: every @match is recompiled on each call (design 'rules compiled once')") {
-            XCTAssertLessThanOrEqual(fullMs, 0.1)
-        }
+        XCTAssertLessThanOrEqual(fullMs, 0.1)
     }
 
     /// Gate: ScriptStore takes 1 ms or less of the main thread at launch (today it reads every file and old version).
