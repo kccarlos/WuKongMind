@@ -87,6 +87,42 @@ struct ScriptRuntimeError: Codable, Equatable, Sendable {
     }
 }
 
+/// Settings › Scripts › Keep old versions: how many old versions each script keeps. Per device, in UserDefaults, not
+/// synced. The current version and the imported original are never deleted and do not count against the limit.
+enum ScriptVersionRetention: Int, CaseIterable {
+    case all = 0
+    case last50 = 50
+    case last20 = 20
+    case last10 = 10
+
+    static let defaultsKey = "wk.scriptVersionLimit"
+
+    /// A missing or unknown stored value means All.
+    static func current(_ defaults: UserDefaults = .standard) -> ScriptVersionRetention {
+        ScriptVersionRetention(rawValue: defaults.integer(forKey: defaultsKey)) ?? .all
+    }
+
+    /// nil at All.
+    var limit: Int? { self == .all ? nil : rawValue }
+
+    var title: String {
+        self == .all ? String(localized: "All", comment: "Keep old versions option") : String(localized: "Last \(rawValue)", comment: "Keep old versions option; the placeholder is 50, 20 or 10")
+    }
+
+    /// All is the longest limit.
+    func isShorter(than other: ScriptVersionRetention) -> Bool {
+        (self == .all ? Int.max : rawValue) < (other == .all ? Int.max : other.rawValue)
+    }
+}
+
+/// The old versions a limit would delete, per script id. The alert counts it and the delete applies it, so the number
+/// shown is the number deleted.
+struct ScriptVersionTrimPlan: Equatable, Sendable {
+    var versions: [String: [Int]] = [:]
+    var versionCount: Int { versions.values.reduce(0) { $0 + $1.count } }
+    var scriptCount: Int { versions.count }
+}
+
 enum ScriptVersionOrigin: Codable, Equatable, Sendable {
     case savedByAgent(userPrompt: String)
     case changedByAgent(userPrompt: String)
@@ -1011,6 +1047,83 @@ struct ScriptMetadata: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Code and Old Versions Read on First Use
+
+/// The JS and CSS of a script. A script found at launch holds only where its text is: the text is read the first time
+/// something asks for it (injecting the script, opening its code, saving it). Copies of a script share one box,
+/// so a text is read once. `hasJS` and `hasCSS` are known up front, for the lists that only show a badge.
+final class ScriptCode: @unchecked Sendable, Equatable {
+    private let lock = NSLock()
+    private var text: (js: String, css: String)?
+    private let reader: (@Sendable () -> (js: String, css: String))?
+    let hasJS: Bool
+    let hasCSS: Bool
+
+    init(js: String, css: String) {
+        text = (js, css)
+        reader = nil
+        hasJS = !js.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        hasCSS = !css.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    init(hasJS: Bool, hasCSS: Bool, reader: @escaping @Sendable () -> (js: String, css: String)) {
+        self.hasJS = hasJS
+        self.hasCSS = hasCSS
+        self.reader = reader
+    }
+
+    var isRead: Bool {
+        lock.withLock { text != nil }
+    }
+
+    var value: (js: String, css: String) {
+        lock.withLock {
+            if let text { return text }
+            let read = reader?() ?? ("", "")
+            text = read
+            return read
+        }
+    }
+
+    static func == (lhs: ScriptCode, rhs: ScriptCode) -> Bool {
+        lhs === rhs || lhs.value == rhs.value
+    }
+}
+
+/// The old versions of a script, read from `versions/<id>/` the first time something asks for them
+/// (Version history, a save that archives the current version).
+final class ScriptArchive: @unchecked Sendable, Equatable {
+    private let lock = NSLock()
+    private var loaded: [UserScriptVersion]?
+    private let reader: (@Sendable () -> [UserScriptVersion])?
+
+    init(_ versions: [UserScriptVersion]) {
+        loaded = versions
+        reader = nil
+    }
+
+    init(reader: @escaping @Sendable () -> [UserScriptVersion]) {
+        self.reader = reader
+    }
+
+    var isRead: Bool {
+        lock.withLock { loaded != nil }
+    }
+
+    var versions: [UserScriptVersion] {
+        lock.withLock {
+            if let loaded { return loaded }
+            let read = reader?() ?? []
+            loaded = read
+            return read
+        }
+    }
+
+    static func == (lhs: ScriptArchive, rhs: ScriptArchive) -> Bool {
+        lhs === rhs || lhs.versions == rhs.versions
+    }
+}
+
 // MARK: - Compiled match rules
 
 /// A script's `@match` and `@exclude` patterns, compiled once. `ScriptStore` keeps one per script and rebuilds it only
@@ -1094,8 +1207,6 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
     var id: String
     var name: String
     var matchRules: [String]
-    var js: String
-    var css: String
     var injectionTime: ScriptInjectionTime
     var environment: AgentExecutionEnvironment
     var isEnabled: Bool
@@ -1103,10 +1214,31 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
     var version: Int
     var createdAt: Date
     var updatedAt: Date
-    var versions: [UserScriptVersion]
     var versionOrigin: ScriptVersionOrigin?
     var disabledReason: String?
     var metadata: ScriptMetadata
+    private(set) var code: ScriptCode
+    private(set) var archive: ScriptArchive
+
+    var js: String {
+        get { code.value.js }
+        set { code = ScriptCode(js: newValue, css: code.value.css) }
+    }
+
+    var css: String {
+        get { code.value.css }
+        set { code = ScriptCode(js: code.value.js, css: newValue) }
+    }
+
+    var versions: [UserScriptVersion] {
+        get { archive.versions }
+        set { archive = ScriptArchive(newValue.sorted { $0.version < $1.version }) }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, matchRules, js, css, injectionTime, environment, isEnabled, source, version
+        case createdAt, updatedAt, versions, versionOrigin, disabledReason, metadata
+    }
 
     init(
         id: String,
@@ -1129,8 +1261,7 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.name = name
         self.matchRules = matchRules
-        self.js = js
-        self.css = css
+        self.code = ScriptCode(js: js, css: css)
         self.injectionTime = injectionTime
         self.environment = environment
         self.isEnabled = isEnabled
@@ -1138,7 +1269,7 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
         self.version = max(1, version)
         self.createdAt = createdAt
         self.updatedAt = updatedAt
-        self.versions = versions.sorted { $0.version < $1.version }
+        self.archive = ScriptArchive(versions.sorted { $0.version < $1.version })
         self.versionOrigin = versionOrigin
         self.disabledReason = disabledReason
         self.metadata = metadata
@@ -1149,8 +1280,10 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
         matchRules = try container.decode([String].self, forKey: .matchRules)
-        js = try container.decode(String.self, forKey: .js)
-        css = try container.decode(String.self, forKey: .css)
+        code = ScriptCode(
+            js: try container.decode(String.self, forKey: .js),
+            css: try container.decode(String.self, forKey: .css)
+        )
         injectionTime = try container.decode(ScriptInjectionTime.self, forKey: .injectionTime)
         environment = try container.decode(AgentExecutionEnvironment.self, forKey: .environment)
         isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
@@ -1158,19 +1291,59 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
         version = max(1, try container.decode(Int.self, forKey: .version))
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
-        versions = (try container.decodeIfPresent([UserScriptVersion].self, forKey: .versions) ?? [])
-            .sorted { $0.version < $1.version }
+        archive = ScriptArchive(
+            (try container.decodeIfPresent([UserScriptVersion].self, forKey: .versions) ?? [])
+                .sorted { $0.version < $1.version }
+        )
         versionOrigin = try container.decodeIfPresent(ScriptVersionOrigin.self, forKey: .versionOrigin)
         disabledReason = try container.decodeIfPresent(String.self, forKey: .disabledReason)
         metadata = try container.decodeIfPresent(ScriptMetadata.self, forKey: .metadata) ?? ScriptMetadata()
     }
 
-    var hasJS: Bool {
-        !js.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(matchRules, forKey: .matchRules)
+        try container.encode(js, forKey: .js)
+        try container.encode(css, forKey: .css)
+        try container.encode(injectionTime, forKey: .injectionTime)
+        try container.encode(environment, forKey: .environment)
+        try container.encode(isEnabled, forKey: .isEnabled)
+        try container.encode(source, forKey: .source)
+        try container.encode(version, forKey: .version)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encode(versions, forKey: .versions)
+        try container.encodeIfPresent(versionOrigin, forKey: .versionOrigin)
+        try container.encodeIfPresent(disabledReason, forKey: .disabledReason)
+        try container.encode(metadata, forKey: .metadata)
     }
 
-    var hasCSS: Bool {
-        !css.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    var hasJS: Bool { code.hasJS }
+
+    var hasCSS: Bool { code.hasCSS }
+
+    /// Drops the text held in memory and reads it from `fileURL` the first time it is asked for.
+    /// `hasJS` and `hasCSS` stay as they are.
+    mutating func readCodeFromFile(_ fileURL: URL) {
+        let hasJS = hasJS, hasCSS = hasCSS, fallbackID = id
+        code = ScriptCode(hasJS: hasJS, hasCSS: hasCSS) {
+            guard let raw = try? String(contentsOf: fileURL, encoding: .utf8),
+                  let parsed = try? UserScript.parseUserScriptFile(raw, fallbackID: fallbackID) else { return ("", "") }
+            return (parsed.js, parsed.css)
+        }
+    }
+
+    /// Reads the old versions from `reader` the first time they are asked for.
+    mutating func readArchiveLazily(_ reader: @escaping @Sendable () -> [UserScriptVersion]) {
+        archive = ScriptArchive(reader: reader)
+    }
+
+    /// Reads the text and old versions now, so a file about to change or go can no longer change what this copy holds.
+    func readEverything() {
+        _ = code.value
+        _ = archive.versions
     }
 
     var primarySite: String {
@@ -2020,6 +2193,9 @@ final class ScriptStore {
         return ids
     }
 
+    /// The Keep old versions limit: a save trims the saved script's oldest versions beyond it. All does nothing.
+    var versionRetention: ScriptVersionRetention = .all
+
     @ObservationIgnored
     private var attachedControllers: [WeakScriptWebController] = []
 
@@ -2027,11 +2203,38 @@ final class ScriptStore {
         weak var controller: ScriptWebController?
     }
 
+    /// When the scripts are read: before `init` returns, or on a background queue while the main thread goes on.
+    enum Loading {
+        case immediately
+        case inBackground
+    }
+
+    /// The scan that `.inBackground` started. `finishLoading()` waits for it and takes its result.
+    private final class PendingLoad: @unchecked Sendable {
+        private let done = DispatchSemaphore(value: 0)
+        private var result: [UserScript] = []
+
+        func finish(_ scripts: [UserScript]) {
+            result = scripts
+            done.signal()
+        }
+
+        func wait() -> [UserScript] {
+            done.wait()
+            done.signal()
+            return result
+        }
+    }
+
+    @ObservationIgnored
+    private var pendingLoad: PendingLoad?
+
     init(
         directoryURL: URL = ScriptStore.defaultDirectoryURL(),
         valuesDirectoryURL: URL? = nil,
         aiCacheDirectoryURL: URL? = nil,
-        isGlobalEnabled: Bool = true
+        isGlobalEnabled: Bool = true,
+        loading: Loading = .immediately
     ) {
         self.directoryURL = directoryURL
         let baseDir = directoryURL.lastPathComponent == "Scripts" ? directoryURL.deletingLastPathComponent() : directoryURL
@@ -2044,8 +2247,33 @@ final class ScriptStore {
         self.aiLimiter = GMAiLimiter(storageURL: resolvedAICacheDir.appendingPathComponent(".limiter-today.state", isDirectory: false))
         self.isGlobalEnabled = isGlobalEnabled
         self.aiCache.onChanged = { [weak self] in self?.onStoreChanged?() }
-        reloadFromDisk()
+        switch loading {
+        case .immediately:
+            reloadFromDisk()
+        case .inBackground:
+            let load = PendingLoad()
+            pendingLoad = load
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                load.finish(Self.scanScripts(in: directoryURL))
+                Task { @MainActor in self?.finishLoading() }
+            }
+        }
     }
+
+    /// Takes the scripts of a background scan, waiting for it if it is still running. It does nothing when no scan is
+    /// pending. Everything that changes or looks up one script starts here, so a save, an import or a sync made
+    /// before the scan lands is never written over by it. Lists that only show scripts do not wait: they read an
+    /// empty list and update when the scan lands.
+    func finishLoading() {
+        guard let load = pendingLoad else { return }
+        pendingLoad = nil
+        apply(load.wait())
+        onLoaded?()
+    }
+
+    /// Called once when a background scan has landed (not for `.immediately`).
+    @ObservationIgnored
+    var onLoaded: (@MainActor () -> Void)?
 
     nonisolated static func defaultDirectoryURL(fileManager: FileManager = .default) -> URL {
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -2105,8 +2333,16 @@ final class ScriptStore {
 
     // MARK: Queries (Tools + M2 UI)
 
+    /// Every script, once a background scan has landed. For callers that decide something from the whole list
+    /// (duplicates, sync, pruning); lists that only show scripts read `scripts`.
+    func allScripts() -> [UserScript] {
+        finishLoading()
+        return scripts
+    }
+
     func script(id: String) -> UserScript? {
-        scripts.first { $0.id == id }
+        finishLoading()
+        return scripts.first { $0.id == id }
     }
 
     /// Scripts whose `@match` rules match `url`. Pass `includeDisabled: true`
@@ -2132,6 +2368,7 @@ final class ScriptStore {
     }
 
     func scripts(matchingDomain domain: String) -> [UserScript] {
+        finishLoading()
         let trimmed = domain.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return scripts }
         let index = hostIndex()
@@ -2206,6 +2443,53 @@ final class ScriptStore {
         script(id: scriptID)?.versions ?? []
     }
 
+    // MARK: Keep Old Versions
+
+    /// The old versions beyond `limit`, oldest first. The imported original stays and does not count.
+    nonisolated static func versionsBeyond(limit: Int, in versions: [UserScriptVersion]) -> [Int] {
+        // The original is the imported first version; a first version with no origin recorded (made before origins were) stays too.
+        versions.filter { $0.origin != .imported && !($0.version == 1 && $0.origin == nil) }.map(\.version).sorted().dropLast(limit)
+    }
+
+    /// What `limit` would delete across all scripts, read from disk off the main thread.
+    func versionTrimPlan(keeping limit: Int) async -> ScriptVersionTrimPlan {
+        finishLoading()
+        let ids = scripts.map(\.id)
+        let directoryURL = directoryURL
+        return await Task.detached(priority: .utility) {
+            var plan = ScriptVersionTrimPlan()
+            for id in ids {
+                let old = Self.loadArchivedVersions(in: Self.versionsDirectoryURL(in: directoryURL, for: id), scriptID: id)
+                let beyond = Self.versionsBeyond(limit: limit, in: old)
+                if !beyond.isEmpty { plan.versions[id] = beyond }
+            }
+            return plan
+        }.value
+    }
+
+    /// Deletes the versions a plan counted.
+    func trimVersions(_ plan: ScriptVersionTrimPlan) {
+        finishLoading()
+        for (id, numbers) in plan.versions { removeArchivedVersions(numbers, of: id) }
+    }
+
+    /// After a save: the saved script's versions beyond the limit go.
+    private func trimVersions(of id: String) {
+        guard let limit = versionRetention.limit, let script = scripts.first(where: { $0.id == id }) else { return }
+        removeArchivedVersions(Self.versionsBeyond(limit: limit, in: script.versions), of: id)
+    }
+
+    private func removeArchivedVersions(_ numbers: [Int], of id: String) {
+        guard !numbers.isEmpty, let idx = scripts.firstIndex(where: { $0.id == id }) else { return }
+        let gone = Set(numbers)
+        // An old-version list nobody read yet stays unread: it reads the files that are left.
+        if scripts[idx].archive.isRead { scripts[idx].versions = scripts[idx].versions.filter { !gone.contains($0.version) } }
+        for number in numbers {
+            try? FileManager.default.removeItem(at: versionFileURL(for: id, version: number))
+            try? FileManager.default.removeItem(at: versionRequireDirectoryURL(for: id, version: number))
+        }
+    }
+
     // MARK: CRUD, Versioning & Rollback
 
     struct ProspectiveUpdate {
@@ -2232,6 +2516,7 @@ final class ScriptStore {
         testURLs: [String] = [],
         now: Date = Date()
     ) throws -> UserScript {
+        finishLoading()
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
             throw ScriptStoreError.emptyName
@@ -2285,6 +2570,7 @@ final class ScriptStore {
 
     @discardableResult
     func commitCreated(_ created: UserScript) throws -> UserScript {
+        finishLoading()
         pendingCandidateIDs.removeValue(forKey: created.name)
         valuesStore.discardDeletedSnapshot(id: created.id)
         deletedRequireSnapshots.removeValue(forKey: created.id)
@@ -2308,6 +2594,7 @@ final class ScriptStore {
         turnOn: Bool,
         now: Date = Date()
     ) throws -> UserScript {
+        finishLoading()
         var script = candidate
         let existingIDs = Set(scripts.map(\.id))
         script.id = Self.makeSlugID(from: script.name, existingIDs: existingIDs)
@@ -2353,6 +2640,7 @@ final class ScriptStore {
         libraries: [ScriptLoadedLibrary],
         now: Date = Date()
     ) throws -> UserScript {
+        finishLoading()
         guard let idx = scripts.firstIndex(where: { $0.id == id }) else {
             throw ScriptStoreError.scriptNotFound(id)
         }
@@ -2398,6 +2686,7 @@ final class ScriptStore {
 
         scripts[idx] = updated
         sortScriptsInPlace()
+        trimVersions(of: id)
         clearError(for: id)
         syncAttachedUserScripts()
         if updated.isEnabled {
@@ -2465,6 +2754,7 @@ final class ScriptStore {
         preferredID: String? = nil,
         now: Date = Date()
     ) throws -> UserScript {
+        finishLoading()
         var parsed = try UserScript.parseUserScriptFile(
             fileContent,
             fallbackID: preferredID,
@@ -2490,6 +2780,7 @@ final class ScriptStore {
         origin: ScriptVersionOrigin? = nil,
         now: Date = Date()
     ) throws -> ProspectiveUpdate {
+        finishLoading()
         guard let existing = scripts.first(where: { $0.id == id }) else {
             throw ScriptStoreError.scriptNotFound(id)
         }
@@ -2567,6 +2858,7 @@ final class ScriptStore {
 
     @discardableResult
     func commitUpdated(_ prospective: ProspectiveUpdate, clearErrors: Bool = true) throws -> UserScript {
+        finishLoading()
         let id = prospective.previous.id
         if !prospective.touchesVersionedFields {
             let committed: UserScript
@@ -2589,6 +2881,7 @@ final class ScriptStore {
 
         scripts[idx] = prospective.updated
         sortScriptsInPlace()
+        trimVersions(of: id)
         if clearErrors {
             clearError(for: id)
         }
@@ -2615,6 +2908,7 @@ final class ScriptStore {
         runLiveJS: Bool = false,
         now: Date = Date()
     ) throws -> UserScript {
+        finishLoading()
         guard let idx = scripts.firstIndex(where: { $0.id == id }) else {
             throw ScriptStoreError.scriptNotFound(id)
         }
@@ -2693,6 +2987,7 @@ final class ScriptStore {
         toVersion targetVersion: Int? = nil,
         now: Date = Date()
     ) throws -> UserScript {
+        finishLoading()
         guard let idx = scripts.firstIndex(where: { $0.id == id }) else {
             throw ScriptStoreError.scriptNotFound(id)
         }
@@ -2758,6 +3053,7 @@ final class ScriptStore {
 
         scripts[idx] = restored
         sortScriptsInPlace()
+        trimVersions(of: id)
         clearError(for: id)
         syncAttachedUserScripts()
         for entry in attachedControllers {
@@ -2776,12 +3072,14 @@ final class ScriptStore {
 
     @discardableResult
     func delete(id: String) throws -> UserScript {
+        finishLoading()
         guard let idx = scripts.firstIndex(where: { $0.id == id }) else {
             throw ScriptStoreError.scriptNotFound(id)
         }
         pendingLibrarySyncTasks[id]?.cancel()
         pendingLibrarySyncTasks.removeValue(forKey: id)
         let removed = scripts.remove(at: idx)
+        removed.readEverything()
         clearError(for: id)
         valuesStore.removeValuesForDeletedScript(id: id)
         deletedRequireSnapshots[id] = readStoredRequiredLibraries(for: id)
@@ -2804,6 +3102,7 @@ final class ScriptStore {
     }
 
     func restore(_ script: UserScript) throws {
+        finishLoading()
         guard Self.isValidScriptID(script.id) else {
             throw ScriptStoreError.invalidScriptID(script.id)
         }
@@ -2811,6 +3110,8 @@ final class ScriptStore {
         try Self.validateBody(js: script.js, css: script.css)
 
         let versionDir = versionsDirectoryURL(for: script.id)
+        script.readEverything()
+        scripts.first(where: { $0.id == script.id })?.readEverything()
         if FileManager.default.fileExists(atPath: versionDir.path) {
             try? FileManager.default.removeItem(at: versionDir)
         }
@@ -2986,6 +3287,10 @@ final class ScriptStore {
     }
 
     func versionsDirectoryURL(for id: String) -> URL {
+        Self.versionsDirectoryURL(in: directoryURL, for: id)
+    }
+
+    nonisolated private static func versionsDirectoryURL(in directoryURL: URL, for id: String) -> URL {
         directoryURL
             .appendingPathComponent("versions", isDirectory: true)
             .appendingPathComponent(id, isDirectory: true)
@@ -3052,9 +3357,57 @@ final class ScriptStore {
     }
 
     func loadVerifiedRequiredCode(for script: UserScript) -> VerifiedRequireResult {
+        Self.verifiedRequiredCode(for: script, in: directoryURL)
+    }
+
+    /// The checks of `@require` libraries already made, kept in memory. A library is read and hashed again only when
+    /// its file, or the manifest, changed (size, modification time or file identity) since it was last checked.
+    private final class RequireCheckCache: @unchecked Sendable {
+        struct Entry {
+            var required: [String]
+            var stamps: [String?]
+            var result: VerifiedRequireResult
+        }
+
+        private let lock = NSLock()
+        private var entries: [String: Entry] = [:]
+
+        func entry(for key: String) -> Entry? {
+            lock.withLock { entries[key] }
+        }
+
+        func store(_ entry: Entry, for key: String) {
+            lock.withLock { entries[key] = entry }
+        }
+    }
+
+    nonisolated private static let requireChecks = RequireCheckCache()
+
+    nonisolated private static func fileStamp(_ url: URL) -> String? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        let identity = (attributes[.systemFileNumber] as? NSNumber)?.int64Value ?? 0
+        return "\(modified)/\(size)/\(identity)"
+    }
+
+    /// Safe off the main thread.
+    nonisolated private static func verifiedRequiredCode(for script: UserScript, in directoryURL: URL) -> VerifiedRequireResult {
         let required = script.metadata.requireURLs
         guard !required.isEmpty else { return .success([]) }
-        let dir = requireDirectoryURL(for: script.id)
+        let dir = directoryURL.appendingPathComponent("\(script.id).require", isDirectory: true)
+        let manifestURL = dir.appendingPathComponent("manifest.json", isDirectory: false)
+        let stamps = [manifestURL] + required.indices.map { dir.appendingPathComponent("\($0).js", isDirectory: false) }
+        let currentStamps = stamps.map(fileStamp)
+        if let cached = requireChecks.entry(for: dir.path), cached.required == required, cached.stamps == currentStamps {
+            return cached.result
+        }
+        let result = readAndVerifyRequiredCode(required: required, dir: dir)
+        requireChecks.store(.init(required: required, stamps: currentStamps, result: result), for: dir.path)
+        return result
+    }
+
+    nonisolated private static func readAndVerifyRequiredCode(required: [String], dir: URL) -> VerifiedRequireResult {
         let manifestURL = dir.appendingPathComponent("manifest.json", isDirectory: false)
         guard let manifestData = try? Data(contentsOf: manifestURL),
               let manifest = try? JSONDecoder().decode([ScriptRequiredLibrary].self, from: manifestData),
@@ -3074,7 +3427,7 @@ final class ScriptStore {
                   let code = String(data: data, encoding: .utf8) else {
                 return .failure("Missing required library from \(host).")
             }
-            guard Self.sha256Hex(data).lowercased() == entry.sha256.lowercased() else {
+            guard sha256Hex(data).lowercased() == entry.sha256.lowercased() else {
                 return .failure("Required library hash changed for \(host).")
             }
             bodies.append(code)
@@ -3083,6 +3436,7 @@ final class ScriptStore {
     }
 
     func disableForLibraryFailure(id: String, reason: String, now: Date = Date()) {
+        finishLoading()
         guard let idx = scripts.firstIndex(where: { $0.id == id }), scripts[idx].isEnabled else { return }
         var updated = scripts[idx]
         updated.isEnabled = false
@@ -3234,6 +3588,7 @@ final class ScriptStore {
         replacedLocalEdit: Bool,
         now: Date = Date()
     ) -> RemoteSyncOutcome {
+        finishLoading()
         if verifyingScriptIDs.contains(id) {
             return .skipped
         }
@@ -3292,6 +3647,7 @@ final class ScriptStore {
             try? writeScriptFile(updated)
             scripts[idx] = updated
             sortScriptsInPlace()
+            trimVersions(of: id)
             clearError(for: id)
             syncAttachedUserScripts()
             for entry in attachedControllers {
@@ -3392,6 +3748,7 @@ final class ScriptStore {
     }
 
     func waitForPendingLibrarySyncs() async {
+        finishLoading()
         while let (_, task) = pendingLibrarySyncTasks.first {
             await task.value
         }
@@ -3404,6 +3761,7 @@ final class ScriptStore {
         enableOnSuccess: Bool,
         runLiveJS: Bool = false
     ) {
+        finishLoading()
         guard !Task.isCancelled,
               let idx = scripts.firstIndex(where: { $0.id == id }),
               readRequiredLibraryManifest(for: id) == pins else { return }
@@ -3437,6 +3795,7 @@ final class ScriptStore {
         reason: String,
         hashMismatch: Bool = false
     ) {
+        finishLoading()
         guard !Task.isCancelled,
               let idx = scripts.firstIndex(where: { $0.id == id }),
               readRequiredLibraryManifest(for: id) == pins else { return }
@@ -3453,15 +3812,22 @@ final class ScriptStore {
     }
 
     func reloadFromDisk() {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: directoryURL.path) else {
-            if !scripts.isEmpty {
-                scripts = []
-            }
-            syncAttachedUserScripts()
-            return
-        }
+        pendingLoad = nil
+        apply(Self.scanScripts(in: directoryURL))
+    }
 
+    private func apply(_ loaded: [UserScript]) {
+        if !(loaded.isEmpty && scripts.isEmpty) {
+            scripts = loaded
+        }
+        syncAttachedUserScripts()
+    }
+
+    /// Reads every `.user.js` in `directoryURL`, sorted as the store keeps them. Safe off the main thread. Each script
+    /// comes with its header and where its text and old versions are; they are read when first asked for.
+    nonisolated private static func scanScripts(in directoryURL: URL) -> [UserScript] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directoryURL.path) else { return [] }
         let entries: [URL]
         do {
             entries = try fm.contentsOfDirectory(
@@ -3470,16 +3836,15 @@ final class ScriptStore {
                 options: [.skipsHiddenFiles]
             )
         } catch {
-            Self.log.error("Failed listing scripts directory: \(error.localizedDescription, privacy: .public)")
-            scripts = []
-            return
+            log.error("Failed listing scripts directory: \(error.localizedDescription, privacy: .public)")
+            return []
         }
 
         var loaded: [UserScript] = []
         for fileURL in entries where fileURL.lastPathComponent.hasSuffix(".user.js") {
             let filename = fileURL.lastPathComponent
             let fallbackID = String(filename.dropLast(".user.js".count))
-            guard Self.isValidScriptID(fallbackID) else { continue }
+            guard isValidScriptID(fallbackID) else { continue }
             do {
                 let raw = try String(contentsOf: fileURL, encoding: .utf8)
                 let mtime = (try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
@@ -3488,27 +3853,25 @@ final class ScriptStore {
                     fallbackID: fallbackID,
                     defaultTimestamp: mtime
                 )
-                script.versions = loadArchivedVersions(for: script.id)
-                if script.isEnabled, case .failure(let reason) = loadVerifiedRequiredCode(for: script) {
+                script.readCodeFromFile(fileURL)
+                let versionsDirectory = versionsDirectoryURL(in: directoryURL, for: script.id)
+                script.readArchiveLazily { loadArchivedVersions(in: versionsDirectory, scriptID: fallbackID) }
+                if script.isEnabled, case .failure(let reason) = verifiedRequiredCode(for: script, in: directoryURL) {
                     script.isEnabled = false
                     script.disabledReason = reason
                 }
                 loaded.append(script)
             } catch {
-                Self.log.error(
+                log.error(
                     "Skipping unreadable userscript \(filename, privacy: .public): \(error.localizedDescription, privacy: .public)"
                 )
             }
         }
-
-        scripts = loaded
-        sortScriptsInPlace()
-        syncAttachedUserScripts()
+        return loaded.sorted(by: isCreatedBefore)
     }
 
-    private func loadArchivedVersions(for scriptID: String) -> [UserScriptVersion] {
+    nonisolated private static func loadArchivedVersions(in versionDir: URL, scriptID: String) -> [UserScriptVersion] {
         let fm = FileManager.default
-        let versionDir = versionsDirectoryURL(for: scriptID)
         guard fm.fileExists(atPath: versionDir.path),
               let files = try? fm.contentsOfDirectory(
                   at: versionDir,
@@ -3549,6 +3912,8 @@ final class ScriptStore {
 
     private func writeScriptFile(_ script: UserScript) throws {
         let fm = FileManager.default
+        // Copies of the script still point at the file for their text: read it before the file changes.
+        _ = scripts.first(where: { $0.id == script.id })?.code.value
         do {
             try fm.createDirectory(at: directoryURL, withIntermediateDirectories: true)
             let data = Data(script.toUserScriptFileContent().utf8)
@@ -3560,6 +3925,7 @@ final class ScriptStore {
 
     private func writeVersionArchive(for script: UserScript) throws {
         let fm = FileManager.default
+        _ = scripts.first(where: { $0.id == script.id })?.archive.versions
         let versionDir = versionsDirectoryURL(for: script.id)
         let currentReq = requireDirectoryURL(for: script.id)
         let versionReq = versionRequireDirectoryURL(for: script.id, version: script.version)
@@ -3615,12 +3981,14 @@ final class ScriptStore {
     }
 
     private func sortScriptsInPlace() {
-        scripts.sort { lhs, rhs in
-            if lhs.createdAt != rhs.createdAt {
-                return lhs.createdAt < rhs.createdAt
-            }
-            return lhs.id < rhs.id
+        scripts.sort(by: Self.isCreatedBefore)
+    }
+
+    nonisolated private static func isCreatedBefore(_ lhs: UserScript, _ rhs: UserScript) -> Bool {
+        if lhs.createdAt != rhs.createdAt {
+            return lhs.createdAt < rhs.createdAt
         }
+        return lhs.id < rhs.id
     }
 
     // MARK: Validation Helpers

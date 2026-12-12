@@ -182,7 +182,7 @@ struct SiteInspectorView: View {
         #if DEBUG
         if AssistantDebug.has("-dc-site-inspector-seed") { snapshot = .inspectorSeed }
         #endif
-        tools = SiteInspectorTool.rows(snapshot: snapshot, state: state, scripts: app.scriptStore.scripts)
+        tools = SiteInspectorTool.rows(snapshot: snapshot, state: state, scripts: app.scriptStore.allScripts())
         toolsLoaded = true
         let log = app.auditLog
         let ids = Set((state?.log ?? []).compactMap(\.taskID))

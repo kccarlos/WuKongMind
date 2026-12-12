@@ -416,7 +416,7 @@ extension ToolRegistry {
                 return ToolExecutionOutput(content: "Error: Site state store is unavailable.", summary: "Unavailable", isError: true)
             }
             let scriptsByID = await MainActor.run {
-                Dictionary(uniqueKeysWithValues: context.scriptStore.scripts.map { ($0.id, $0) })
+                Dictionary(uniqueKeysWithValues: context.scriptStore.allScripts().map { ($0.id, $0) })
             }
             if let existing = stateStore.state(forHost: host) {
                 let s = existing.slot(slot)

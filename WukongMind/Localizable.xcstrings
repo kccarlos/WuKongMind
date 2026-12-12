@@ -28637,6 +28637,125 @@
           }
         }
       }
+    },
+    "Last %lld" : {
+      "comment" : "Keep old versions option; the placeholder is 50, 20 or 10",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 %lld 个"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 %lld 個"
+          }
+        }
+      }
+    },
+    "Keep old versions" : {
+      "comment" : "Settings › Scripts: how many old versions each script keeps",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留旧版本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留舊版本"
+          }
+        }
+      }
+    },
+    "The current version and the version you imported are always kept. This is set for this device only." : {
+      "comment" : "Settings › Scripts footer under Keep old versions",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前版本和你导入时的原版始终保留。此设置只用于这台设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前版本和你匯入時的原版一律保留。此設定僅用於這部裝置。"
+          }
+        }
+      }
+    },
+    "Delete %lld old versions?" : {
+      "comment" : "Alert title; the placeholder is a count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %lld 个旧版本？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除 %lld 個舊版本？"
+          }
+        }
+      }
+    },
+    "Delete %lld" : {
+      "comment" : "Button; the placeholder is a count",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %lld 个"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除 %lld 個"
+          }
+        }
+      }
+    },
+    "Keeps the last %lld versions of each script, which changes %lld scripts. The scripts and their current versions stay. This can’t be undone." : {
+      "comment" : "Alert message; the first placeholder is the limit, the second a count of scripts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每个脚本只保留最近 %lld 个旧版本，涉及 %lld 个脚本。脚本和当前版本不变，删除后无法恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每個腳本只保留最近 %lld 個舊版本，涉及 %lld 個腳本。腳本和目前版本不變，刪除後無法復原。"
+          }
+        }
+      }
+    },
+    "Only the last %lld old versions are kept. Change this in Scripts settings." : {
+      "comment" : "Version history footer when Keep old versions has a limit; the placeholder is 50, 20 or 10",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只保留最近 %lld 个旧版本。可在脚本设置里更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只保留最近 %lld 個舊版本。可在腳本設定裡更改。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

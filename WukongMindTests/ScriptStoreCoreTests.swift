@@ -212,6 +212,37 @@ final class ScriptStoreCoreTests: XCTestCase {
         XCTAssertEqual(try UserScript.parseUserScriptFile(jsOnly.toUserScriptFileContent()), jsOnly)
     }
 
+    /// A store opened in the background holds each script's header only. A save made before the scan lands, and a toggle
+    /// of a script whose text was never read, both leave every script's code and old versions as they were.
+    @MainActor
+    func testBackgroundOpenReadsHeadersAndNoWriteLosesCodeOrVersions() throws {
+        let first = ScriptStore(directoryURL: tempDirectory)
+        let created = try first.create(
+            id: "dark-reader", name: "Dark Reader", matchRules: ["*://*.example.com/*"],
+            js: "document.body.dataset.ver = '1';", css: "body { background: #111; }"
+        )
+        _ = try first.update(id: created.id, patch: ScriptUpdatePatch(js: "document.body.dataset.ver = '2';"))
+
+        let store = ScriptStore(directoryURL: tempDirectory, loading: .inBackground)
+        // A save before the scan lands waits for it, so the script on disk is neither missed nor written over.
+        _ = try store.create(id: "second", name: "Second", matchRules: ["*://*.example.org/*"], js: "1;")
+        XCTAssertEqual(store.scripts.map(\.id).sorted(), ["dark-reader", "second"])
+        let opened = try XCTUnwrap(store.scripts.first { $0.id == "dark-reader" })
+        XCTAssertTrue(opened.hasJS && opened.hasCSS)
+        XCTAssertFalse(opened.code.isRead, "opening read the code")
+        XCTAssertFalse(opened.archive.isRead, "opening read the old versions")
+
+        _ = try store.setEnabled(id: "dark-reader", isEnabled: false)
+
+        let reopened = ScriptStore(directoryURL: tempDirectory)
+        let script = try XCTUnwrap(reopened.script(id: "dark-reader"))
+        XCTAssertFalse(script.isEnabled)
+        XCTAssertEqual(script.js, "document.body.dataset.ver = '2';")
+        XCTAssertEqual(script.css, "body { background: #111; }")
+        XCTAssertEqual(reopened.versions(for: "dark-reader").map(\.version), [1])
+        XCTAssertEqual(reopened.versions(for: "dark-reader").first?.js, "document.body.dataset.ver = '1';")
+    }
+
     @MainActor
     func testImportingExternalTampermonkeyUserScriptUsesSensibleDefaults() throws {
         let store = ScriptStore(directoryURL: tempDirectory)
@@ -726,6 +757,79 @@ final class ScriptStoreCoreTests: XCTestCase {
 
         try store.update(id: "broken-js", patch: ScriptUpdatePatch(js: "console.log('fixed');"), origin: .editedByUser)
         XCTAssertNil(store.error(for: "broken-js"))
+    }
+
+    // MARK: - Keep old versions (SC7)
+
+    /// A script made by the importer: its first version carries the `.imported` origin.
+    @MainActor
+    private func importedScript(_ store: ScriptStore, name: String) throws -> UserScript {
+        let candidate = UserScript(id: name, name: name, matchRules: ["*://example.com/*"], js: "1;")
+        return try store.saveImportedScript(
+            candidate, installURL: "https://example.com/\(name).user.js", upstreamHash: "h", libraries: [], turnOn: true
+        )
+    }
+
+    @MainActor
+    private func saveEdits(_ store: ScriptStore, id: String, count: Int) throws {
+        for n in 0..<count {
+            _ = try store.update(id: id, patch: ScriptUpdatePatch(js: "\(n + 2);"))
+        }
+    }
+
+    @MainActor
+    private func archivedFiles(_ store: ScriptStore, id: String) -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: store.versionsDirectoryURL(for: id).path)) ?? []
+        return names.filter { $0.hasSuffix(".user.js") }.sorted()
+    }
+
+    @MainActor
+    func testSavingKeepsOnlyTheLimitButNeverTheCurrentVersionOrTheImportedOriginal() throws {
+        let store = ScriptStore(directoryURL: tempDirectory)
+        XCTAssertEqual(store.versionRetention, .all, "the default keeps every version")
+        let keptAll = try importedScript(store, name: "keeps-all")
+        try saveEdits(store, id: keptAll.id, count: 14)
+        XCTAssertEqual(store.versions(for: keptAll.id).count, 14)
+
+        store.versionRetention = .last10
+        let trimmed = try importedScript(store, name: "trimmed")
+        try saveEdits(store, id: trimmed.id, count: 14)
+
+        let current = try XCTUnwrap(store.script(id: trimmed.id))
+        XCTAssertEqual(current.version, 15)
+        // The original (v1) does not count against the limit; the 10 newest old versions are v5...v14.
+        XCTAssertEqual(current.versions.map(\.version), [1] + Array(5...14))
+        XCTAssertEqual(archivedFiles(store, id: trimmed.id), ([1] + Array(5...14)).map { "v\($0).user.js" }.sorted())
+        let reloaded = ScriptStore(directoryURL: tempDirectory)
+        XCTAssertEqual(reloaded.versions(for: trimmed.id).map(\.version), [1] + Array(5...14))
+        XCTAssertEqual(reloaded.versions(for: keptAll.id).count, 14, "a script saved before the limit keeps its old versions until it is saved again")
+    }
+
+    @MainActor
+    func testTheCountShownBeforeDeletingEqualsWhatIsDeleted() async throws {
+        let store = ScriptStore(directoryURL: tempDirectory)
+        let big = try importedScript(store, name: "big")
+        try saveEdits(store, id: big.id, count: 14)
+        let medium = try store.create(id: "medium", name: "Medium", matchRules: ["*://example.org/*"], js: "1;")
+        try saveEdits(store, id: medium.id, count: 12)
+        let small = try store.create(id: "small", name: "Small", matchRules: ["*://example.net/*"], js: "1;")
+        try saveEdits(store, id: small.id, count: 3)
+        let ids = [big.id, medium.id, small.id]
+        let before = ids.map { archivedFiles(store, id: $0).count }
+        XCTAssertEqual(before, [14, 12, 3])
+
+        let plan = await store.versionTrimPlan(keeping: 10)
+        // big: 14 old versions, original kept outside the limit, so 13 count against it and 3 go; medium: v1 has no origin and is kept too, so 1 of 11 goes; small: none.
+        XCTAssertEqual(plan.versionCount, 4)
+        XCTAssertEqual(plan.scriptCount, 2)
+
+        store.trimVersions(plan)
+        let after = ids.map { archivedFiles(store, id: $0).count }
+        XCTAssertEqual(zip(before, after).map { $0 - $1 }.reduce(0, +), plan.versionCount)
+        XCTAssertEqual(store.versions(for: big.id).map(\.version).prefix(1), [1])
+        XCTAssertEqual(store.script(id: big.id)?.version, 15)
+        let againPlan = await store.versionTrimPlan(keeping: 10)
+        XCTAssertEqual(againPlan.versionCount, 0)
     }
 
     @MainActor

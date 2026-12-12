@@ -149,7 +149,7 @@ enum SiteToolVerifier {
         }
         var callStats: [(durationMs: Double, bytes: Int)] = []
 
-        let scriptsByID = await MainActor.run { Dictionary(uniqueKeysWithValues: scriptStore.scripts.map { ($0.id, $0) }) }
+        let scriptsByID = await MainActor.run { Dictionary(uniqueKeysWithValues: scriptStore.allScripts().map { ($0.id, $0) }) }
         let snapshot = await pageToolBridge.collectTools()
         for slot in providedSlots where !snapshot.scriptTools.contains(where: { $0.ownerID == candidate.id && $0.name == slot.rawValue }) {
             return fail(1, slot: slot, code: .threw, "no tool named \(slot.rawValue) was registered")

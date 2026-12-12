@@ -921,10 +921,12 @@ final class AppModel: ObservableObject {
             #endif
             resolvedScriptStore = ScriptStore(
                 directoryURL: scriptsDirectory,
-                isGlobalEnabled: loadedSettings.browserScriptsEnabled
+                isGlobalEnabled: loadedSettings.browserScriptsEnabled,
+                loading: .inBackground
             )
         }
         self.scriptStore = resolvedScriptStore
+        resolvedScriptStore.versionRetention = .current()
         if let siteToolStateStore {
             self.siteToolStateStore = siteToolStateStore
         } else {
@@ -1164,6 +1166,13 @@ final class AppModel: ObservableObject {
         // Launch: what grew while the app ran last (and data from before
         // sessions were pruned at all) goes before anything reads it.
         pruneSessions(archiving: false)
+        self.scriptStore.onLoaded = { [weak self] in
+            guard let self else { return }
+            self.cloudSync.noteScriptsLoaded(self.scriptStore.scripts.map(\.id))
+            if !Self.loadsOnlySamplePage {
+                self.scriptStore.retryUnresolvedSyncedLibraries()
+            }
+        }
         self.cloudSync.attach(self)
         // The consent backstop before every third-party AI request.
         aiService.consentCheck = { [weak self] provider, configuration in
@@ -1171,6 +1180,7 @@ final class AppModel: ObservableObject {
             try self.settings.requireAIConsent(for: provider, baseURL: configuration.baseURL)
         }
         if !Self.loadsOnlySamplePage {
+            // A store opened in the background is empty here; `onLoaded` retries when its scan lands.
             self.scriptStore.retryUnresolvedSyncedLibraries()
         }
         // Launch: bring Spotlight up to date (only the difference, or
@@ -1383,7 +1393,7 @@ final class AppModel: ObservableObject {
             truncationLimit: settings.browserAgentTruncationLimit,
             customInstructions: settings.systemPrompt,
             redactedSecrets: secrets,
-            allScripts: scriptStore.scripts
+            allScripts: scriptStore.allScripts()
         )
     }
 
@@ -3165,6 +3175,14 @@ final class AppModel: ObservableObject {
         await clearHistory(plan, pruning: true)
     }
 
+    /// Settings › Scripts › Keep old versions: stores the choice. `deleting` is the plan the alert counted: the person
+    /// confirmed it, so exactly those versions go.
+    func setScriptVersionRetention(_ retention: ScriptVersionRetention, deleting plan: ScriptVersionTrimPlan? = nil) {
+        UserDefaults.standard.set(retention.rawValue, forKey: ScriptVersionRetention.defaultsKey)
+        scriptStore.versionRetention = retention
+        if let plan { scriptStore.trimVersions(plan) }
+    }
+
     /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
     /// queued or running work.
     /// An unfinished run or record is no history yet: its row is never counted or deleted.
@@ -4378,7 +4396,7 @@ final class AppModel: ObservableObject {
         guard let url = candidateURL,
               let host = SiteToolState.normalizedHost(from: url) else { return nil }
         var state = siteToolStateStore.state(forHost: host) ?? SiteToolState(host: host)
-        if state.adoptSyncedReaders(from: scriptStore.scripts) { try? siteToolStateStore.save(state) }
+        if state.adoptSyncedReaders(from: scriptStore.allScripts()) { try? siteToolStateStore.save(state) }
         let scope = LearnedRunScope(
             readBudget: { [weak self] in self?.settings.agentMaxTopicReads ?? AgentLimits.defaultMaxTopicReads },
             readLimit: settings.agentReadLimit
@@ -4582,16 +4600,19 @@ final class AppModel: ObservableObject {
     func stateIsSaved() async -> Bool { await store.flushed() }
 
     /// Every synced record the app holds, as "kind/id" (to notice deletes).
-    func syncRecordKeys() -> Set<String> {
+    /// `waitingForScripts: false` is for launch: the script keys come from `CloudSyncController.noteScriptsLoaded`
+    /// when the background scan lands.
+    func syncRecordKeys(waitingForScripts: Bool = true) -> Set<String> {
+        let scripts = waitingForScripts ? scriptStore.allScripts() : scriptStore.scripts
         var keys = Set<String>(
             minimumCapacity: sessions.count + agentRuns.count + watchedTopics.count
-                + forums.count + scriptStore.scripts.count + 1
+                + forums.count + scripts.count + 1
         )
         for key in sessions.keys { keys.insert(SyncRecord.recordKey(kind: .session, id: key)) }
         for run in agentRuns { keys.insert(SyncRecord.recordKey(kind: .run, id: run.id.uuidString)) }
         for watched in watchedTopics { keys.insert(SyncRecord.recordKey(kind: .watched, id: watched.topicKey)) }
         for forum in forums { keys.insert(SyncRecord.recordKey(kind: .forum, id: forum.siteURL)) }
-        for script in scriptStore.scripts { keys.insert(SyncRecord.recordKey(kind: .script, id: script.id)) }
+        for script in scripts { keys.insert(SyncRecord.recordKey(kind: .script, id: script.id)) }
         return keys
     }
 

@@ -346,7 +346,7 @@ final class ScriptImporter: ObservableObject {
 
     func existingScript(forInstallURL url: URL) -> UserScript? {
         let target = Self.canonicalURLString(url)
-        return scriptStore.scripts.first {
+        return scriptStore.allScripts().first {
             guard let raw = $0.metadata.installURL, let parsed = URL(string: raw) else { return false }
             return Self.canonicalURLString(parsed) == target
         }
@@ -401,7 +401,7 @@ final class ScriptImporter: ObservableObject {
                 author: parsed.author, libraries: libraries, unsupportedItems: parsed.unsupported
             ))
         }
-        let duplicateHost = scriptStore.scripts.first {
+        let duplicateHost = scriptStore.allScripts().first {
             $0.name.caseInsensitiveCompare(parsed.script.name) == .orderedSame
         }.map { $0.metadata.sourceHost ?? $0.metadata.installURL.flatMap { URL(string: $0)?.host } ?? String(localized: "this device", comment: "Fallback host label when a duplicate-named script was created locally on this device") }
         return .success(ScriptImportReview(
@@ -677,7 +677,7 @@ final class ScriptImporter: ObservableObject {
     func availableUpdate(for scriptID: String) -> ScriptAvailableUpdate? { availableUpdates[scriptID] }
 
     func pruneDeletedScripts() {
-        let validIDs = Set(scriptStore.scripts.map(\.id))
+        let validIDs = Set(scriptStore.allScripts().map(\.id))
         let filtered = availableUpdates.filter { validIDs.contains($0.key) }
         if filtered.count != availableUpdates.count { availableUpdates = filtered; savePersistedState() }
     }
@@ -687,7 +687,7 @@ final class ScriptImporter: ObservableObject {
         if let last = lastForegroundCheckAt, now.timeIntervalSince(last) < Self.dailyCheckInterval { return }
         lastForegroundCheckAt = now
         savePersistedState()
-        for script in scriptStore.scripts where script.isEnabled && script.source == .imported && Self.preferredCheckURL(for: script) != nil {
+        for script in scriptStore.allScripts() where script.isEnabled && script.source == .imported && Self.preferredCheckURL(for: script) != nil {
             _ = await checkForUpdate(script: script, now: now)
         }
     }
