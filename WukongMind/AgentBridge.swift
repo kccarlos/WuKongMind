@@ -232,6 +232,37 @@ protocol AgentPageNavigating: AnyObject {
 /// - CSS injection uses `CSSStyleSheet` + `replaceSync` + `adoptedStyleSheets`
 ///   across `document` and open shadow roots (never `<style>` or `style=`), so
 ///   strict `style-src` policies never block it.
+/// A still picture of the visible page laid over the web view as its sibling while a full-page capture scrolls it.
+/// `takeSnapshot` reads the web content only, so the picture is not in the capture. It blocks touches under it
+/// and is never laid for a web view that is not on screen.
+@MainActor
+final class PageCaptureCover {
+    let view: UIImageView
+
+    private init(_ image: UIImage, over webView: WKWebView, in host: UIView) {
+        view = UIImageView(image: image)
+        view.frame = webView.frame
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.isUserInteractionEnabled = true
+        host.insertSubview(view, aboveSubview: webView)
+    }
+
+    static func lay(over webView: WKWebView, image: UIImage) -> PageCaptureCover? {
+        guard webView.window != nil, let host = webView.superview else { return nil }
+        return PageCaptureCover(image, over: webView, in: host)
+    }
+
+    func removeNow() { view.removeFromSuperview() }
+
+    /// Fades with the quick token; Reduce Motion removes it at once.
+    func fadeOut() {
+        guard !UIAccessibility.isReduceMotionEnabled else { return removeNow() }
+        UIView.animate(withDuration: DCMotion.quickDuration, animations: { self.view.alpha = 0 }, completion: { _ in
+            self.view.removeFromSuperview()
+        })
+    }
+}
+
 @MainActor
 final class AgentBridge: NSObject, AgentPageDriving {
     nonisolated static let isolatedWorldName = "WukongAgent"
@@ -394,6 +425,13 @@ final class AgentBridge: NSObject, AgentPageDriving {
             )
         }
 
+        // The page scrolls under a still picture of what the person sees; every exit takes the picture off.
+        var cover: PageCaptureCover?
+        if webView.window != nil, let still = try? await takeViewportSnapshot(of: webView, timeout: try remainingScreenshotBudget(since: started)) {
+            cover = PageCaptureCover.lay(over: webView, image: still)
+        }
+        defer { cover?.removeNow() }
+
         let docHeight = await measuredDocumentHeight(of: webView, fallback: viewportHeight)
         let maxHeight = viewportHeight * CGFloat(Self.maxFullPageScreens)
         let wasCapped = docHeight > maxHeight + 0.5
@@ -423,6 +461,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
             "window.scrollTo(\(Int(max(0, savedOffset.x).rounded())), \(Int(max(0, savedOffset.y + topInset).rounded())));",
             in: webView, world: Self.isolatedWorld
         )
+        cover?.fadeOut()
+        cover = nil
 
         let nativeScale = max(1.0, webView.window?.screen.scale ?? UITraitCollection.current.displayScale)
         let maxWidthPx = min(CGFloat(Self.maxScreenshotPixelWidth), max(1, (viewportWidth * nativeScale).rounded()))

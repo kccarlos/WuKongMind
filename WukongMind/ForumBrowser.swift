@@ -297,7 +297,15 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     /// Whether the active provisional navigation started from the Forums home;
     /// restored if provisional navigation fails so a failed tap from Home never
     /// dumps the reader onto an unrelated earlier page.
-    private var loadStartedFromForumsHome = false
+    private var loadStartedFromForumsHome = false {
+        willSet { if newValue != loadStartedFromForumsHome { objectWillChange.send() } }
+    }
+    /// A load began from Home: Home stays up until the page commits, then fades (a new tab has its URL at once,
+    /// and the web view under Home shows its own base, not the page, until the first paint). A failed or
+    /// cancelled load ends it, so a failure still shows. Unlike `holdsHomeOverLoad` it ends at commit.
+    var holdsHomeUntilCommit: Bool {
+        loadStartedFromForumsHome && (activeNavigation != nil || deferredLoad != nil || isLoading)
+    }
     /// Suppresses the error alert for the automatic background restore at launch.
     private var suppressLoadError = false
     #if DEBUG
@@ -694,6 +702,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         }
 
         let createdWebView = WKWebView(frame: .zero, configuration: configuration)
+        createdWebView.backgroundColor = DCTheme.groundUIColor
+        createdWebView.scrollView.backgroundColor = DCTheme.groundUIColor
         createdWebView.customUserAgent = LinkPolicy.userAgent(isPad: UIDevice.current.userInterfaceIdiom == .pad)
         let blocker = ContentBlocker(
             controller: configuration.userContentController,

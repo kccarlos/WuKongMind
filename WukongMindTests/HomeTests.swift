@@ -472,6 +472,8 @@ final class HomeTests: XCTestCase {
         // First load from Home to an unreachable server: returns to Home and surfaces an error.
         let unreachable = try Self.closedLoopbackURL()
         app.browser.load(unreachable)
+        // A new tab has a URL the moment it loads, yet Home stays until the page commits.
+        XCTAssertTrue(app.browser.holdsHomeUntilCommit, "Home left before the page committed.")
 
         let firstDeadline = ContinuousClock.now + .seconds(30)
         while (app.browser.isLoading || !app.browser.showsForumsHome || app.presentedError == nil),
@@ -481,6 +483,7 @@ final class HomeTests: XCTestCase {
         XCTAssertTrue(app.browser.showsForumsHome)
         XCTAssertNil(app.browser.currentURL)
         XCTAssertNotNil(app.presentedError, "Failed first navigation from Home gave no error.")
+        XCTAssertFalse(app.browser.holdsHomeUntilCommit, "A failed load kept holding Home.")
         app.dismissPresentedError()
         XCTAssertNil(app.presentedError)
 
@@ -509,6 +512,23 @@ final class HomeTests: XCTestCase {
 
         XCTAssertTrue(app.browser.showsForumsHome, "Failed load from Home dumped the user onto Forum A.")
         XCTAssertNotNil(app.presentedError, "Failed subsequent navigation from Home gave no error.")
+        XCTAssertFalse(app.browser.holdsHomeUntilCommit)
+
+        // A load that commits: Home stays over Forum A until the new page commits, then the page shows.
+        let server = try await LocalHTTPServer.start()
+        addTeardownBlock { server.stop() }
+        let page = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/page"))
+        app.browser.load(page)
+        XCTAssertTrue(app.browser.holdsHomeUntilCommit, "Home left before the page committed.")
+        let commitDeadline = ContinuousClock.now + .seconds(30)
+        while app.browser.holdsHomeUntilCommit, ContinuousClock.now < commitDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(app.browser.holdsHomeUntilCommit)
+        XCTAssertFalse(app.browser.showsForumsHome)
+        XCTAssertEqual(app.browser.webView.url, page)
+        // The web view's own base is paper too, not white, until the first paint.
+        XCTAssertEqual(app.browser.webView.backgroundColor, DCTheme.groundUIColor)
     }
 
     func testCitationJumpWhileOnHomeDismissesHomeAndShowsTopic() async throws {
