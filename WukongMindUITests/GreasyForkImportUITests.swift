@@ -11,6 +11,10 @@ final class GreasyForkImportUITests: DCUITestCase {
             let app = launch(["-dc-show-settings", "scripts"])
             guard any(app, "scriptManager").waitForExistence(timeout: 15) else { return }
             let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'scriptRow-'")).firstMatch
+            if !row.waitForExistence(timeout: 5) {
+                // Scripts are listed under their sites.
+                app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'scriptSite-'")).firstMatch.tap()
+            }
             guard row.waitForExistence(timeout: 5) else { app.terminate(); return }
             row.tap()
             let delete = app.buttons["scriptDelete"].firstMatch
