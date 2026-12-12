@@ -1,5 +1,24 @@
 import SwiftUI
 
+extension View {
+    /// Floats `pill` just above this view's top edge as an overlay: it takes no layout space, so what is
+    /// above never moves or resizes when it comes or goes. Fades out in 150 ms (`animation` nil: removed).
+    func doneLinePill<Pill: View>(shown: Bool, animation: Animation?, @ViewBuilder _ pill: () -> Pill) -> some View {
+        let content = pill()
+        return overlay(alignment: .top) {
+            if shown {
+                content
+                    .padding(.horizontal, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(DCTheme.hairline, lineWidth: DCTheme.hairlineWidth))
+                    .alignmentGuide(.top) { $0[.bottom] + 6 }
+                    .transition(.opacity)
+            }
+        }
+        .animation(animation, value: shown)
+    }
+}
+
 /// The Agent panel's sticky footer: the status line, the suggestion row, the dictation
 /// notice, the composer and the run-limit notice. It owns the draft, the focus and dictation, so a keystroke re-renders this view and nothing around it
 /// (design-performance-and-state.md, cause 2). The panel reaches the box through
@@ -26,9 +45,13 @@ struct AssistantFooter: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerBottomInset) private var bottomInset
 
-    /// While a run goes, and after one that finished here until the next send (no timer).
+    /// While a run goes, in the layout. The Done pill after it floats instead (`doneLinePill`).
     private var showsFooterStatusLine: Bool {
-        (session.isRunning || session.showsDoneLine) && !(isKeyboardVisible && draft.isFocused)
+        session.isRunning && !(isKeyboardVisible && draft.isFocused)
+    }
+
+    private var showsDonePill: Bool {
+        session.showsDoneLine && !(isKeyboardVisible && draft.isFocused)
     }
 
     /// The last answer's next steps, then the page's suggestions. First-run step 3 offers only its prompts.
@@ -109,7 +132,10 @@ struct AssistantFooter: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { stopDictation(keepingText: true) }
         }
-        .onChange(of: draft.isFocused) { _, focused in onFocusChange(focused) }
+        .onChange(of: draft.isFocused) { _, focused in
+            onFocusChange(focused)
+            if focused { session.dismissDoneLine() }
+        }
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: dictation.failure)
         // A question kept for later (Shortcuts, examples) lands in the composer.
         .onChange(of: drafts.goal, initial: true) { _, goal in
@@ -142,6 +168,11 @@ struct AssistantFooter: View {
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: showsSuggestionRow)
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: session.runLimitNotice)
         .dcStickyFooter()
+        .doneLinePill(shown: showsDonePill, animation: reduceMotion ? nil : .easeOut(duration: 0.15)) {
+            AgentStatusLine(session: session, developerMode: app.settings.agentDeveloperMode)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .task(id: session.showsDoneLine) { await session.holdDoneLine() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("askBox")
     }

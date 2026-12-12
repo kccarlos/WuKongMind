@@ -38,7 +38,7 @@ class DCUITestCase: XCTestCase {
         let app = XCUIApplication()
         let wantsOnboarding = arguments.contains("-dc-reset")
             || arguments.contains("-dc-onboarding-step")
-        app.launchArguments = (wantsOnboarding ? [] : ["-dc-skip-onboarding"])
+        app.launchArguments = (wantsOnboarding ? [] : ["-dc-skip-onboarding"]) + ["-dc-keep-done-line"]
             + (disablesAnimations ? ["-dc-no-animations"] : []) + arguments
         app.launch()
         return app
