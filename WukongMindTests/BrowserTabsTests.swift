@@ -16,6 +16,11 @@ import XCTest
 ///   and navigation) after switching the active tab to tab B.
 /// - Tapping a `target="_blank"` link opens a new front tab right after the current
 ///   tab, while non-gesture `window.open` stays blocked.
+/// A keyboard "select" press (Return or Space on a focused item).
+private final class SelectPress: UIPress {
+    override var type: UIPress.PressType { .select }
+}
+
 @MainActor
 final class BrowserTabsTests: XCTestCase {
     // MARK: - Loopback HTTP Server
@@ -1660,7 +1665,19 @@ final class BrowserTabsTests: XCTestCase {
         let card = try XCTUnwrap(TabCardAccessibilityInspector.findElement(withIdentifier: "tabOverviewCard-\(t1.id)", in: hostedRoot) as? UIView)
         XCTAssertTrue(card.gestureRecognizers?.contains { $0 is UIHoverGestureRecognizer } == true, "A card must react to the pointer.")
         XCTAssertTrue(card.canBecomeFocused, "A card must take keyboard focus.")
+        // Return or Space on a focused card opens that tab.
+        let card2 = try XCTUnwrap(TabCardAccessibilityInspector.findElement(withIdentifier: "tabOverviewCard-\(t2.id)", in: hostedRoot) as? UIView)
+        XCTAssertEqual(app.tabs.currentTab.id, t1.id)
+        card2.pressesEnded([SelectPress()], with: nil)
+        XCTAssertEqual(app.tabs.currentTab.id, t2.id, "Return on a focused card must open that tab.")
         let tabsButton = BrowserTabsButton.ControlView()
+        var tabsOpened = 0
+        tabsButton.onTap = { tabsOpened += 1 }
+        tabsButton.pressesEnded([SelectPress()], with: nil)
+        tabsButton.canActivate = false
+        tabsButton.pressesEnded([SelectPress()], with: nil)
+        tabsButton.canActivate = true
+        XCTAssertEqual(tabsOpened, 1, "Return opens the overview from the Tabs button only while it can.")
         XCTAssertTrue(tabsButton.interactions.contains { $0 is UIPointerInteraction }, "The Tabs button must react to the pointer.")
         XCTAssertTrue(tabsButton.canBecomeFocused, "The Tabs button takes keyboard focus while it can open the overview.")
         tabsButton.canActivate = false
