@@ -281,11 +281,13 @@ struct SettingsSyncPage: View {
 struct SyncStatusRow: View {
     let presentation: SyncStatusPresentation
     let perform: () -> Void
+    /// A sync shows "Syncing…" only once it has taken this long.
+    static let delay = Duration.milliseconds(400)
     /// The last status that was not a sync in progress: it stays up while a sync has only just started.
     @State private var settled: SyncStatusPresentation?
 
     var body: some View {
-        DelayedProgressView(isLoading: presentation.isBusy) { phase in
+        DelayedProgressView(isLoading: presentation.isBusy, delay: SyncStatusRow.delay) { phase in
             switch phase {
             case .waiting: row(settled ?? presentation).opacity(settled == nil ? 0 : 1)
             case .spinner: row(SyncStatusPresentation(.syncing))

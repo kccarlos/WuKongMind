@@ -13,6 +13,8 @@ extension View {
                     .overlay(Capsule().strokeBorder(DCTheme.hairline, lineWidth: DCTheme.hairlineWidth))
                     .alignmentGuide(.top) { $0[.bottom] + 6 }
                     .transition(.opacity)
+                    // A status, not a control: a tap goes to the chip or the transcript under it.
+                    .allowsHitTesting(false)
             }
         }
         .animation(animation, value: shown)
