@@ -176,8 +176,7 @@ final class BrowserTabsUITests: DCUITestCase {
 
             let input = app.textViews["agentPromptInput"].firstMatch
             XCTAssertTrue(waitOrDump(input, timeout: 20, in: app), "Agent composer input missing (\(style)).")
-            input.tap()
-            input.typeText("Summarize the main points")
+            type("Summarize the main points", into: input)
 
             let sendButton = app.buttons["agentSendButton"].firstMatch
             XCTAssertTrue(waitForHittable(sendButton, timeout: 10), "Send button not hittable (\(style)).")

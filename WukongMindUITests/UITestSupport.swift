@@ -84,6 +84,43 @@ class DCUITestCase: XCTestCase {
         if !isPhone { throw XCTSkip(reason) }
     }
 
+    /// Skips on a real device. A test that needs a file from the Mac (a fixture read from the
+    /// source tree) or hands the app a file by path (a seeded history or bookmarks file in the
+    /// runner's temp directory) needs the runner and the app to share the Mac's file system;
+    /// on a device each has its own sandbox, so the file is not there or the app cannot read it.
+    func requireSharedFileSystem() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The test needs files from the Mac or the runner's sandbox, which a device does not have; simulator only.")
+        #endif
+    }
+
+    // MARK: Keyboard
+
+    /// Taps a text field and types once it has keyboard focus. Typing before the field has
+    /// focus fails with "Neither element nor any descendant has keyboard focus". On the
+    /// iPhone 13, with a web page loaded behind the drawer, a tap at the centre of the
+    /// composer never focused it while a tap near its leading edge did (see the DV1 report);
+    /// so this waits for focus (a state) and retries at the leading edge.
+    func type(_ text: String, into field: XCUIElement) {
+        focus(field)
+        field.typeText(text)
+    }
+
+    /// Taps a text field until it has keyboard focus (see `type`). After 3 failed tries it
+    /// fails the test, naming the field and where each tap landed, instead of typing without focus.
+    func focus(_ field: XCUIElement) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == 1")
+        var taps: [String] = []
+        for attempt in 0..<3 {
+            let offset = attempt == 0 ? CGVector(dx: 0.5, dy: 0.5) : CGVector(dx: 0.1, dy: 0.5)
+            let point = field.coordinate(withNormalizedOffset: offset)
+            if attempt == 0 { field.tap() } else { point.tap() }
+            taps.append("try \(attempt + 1) at [\(offset.dx), \(offset.dy)] = screen (\(Int(point.screenPoint.x)), \(Int(point.screenPoint.y)))")
+            if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 3) == .completed { return }
+        }
+        XCTFail("The field \(field.identifier.isEmpty ? field.debugDescription : field.identifier) (frame \(field.frame)) never got keyboard focus: \(taps.joined(separator: "; ")).")
+    }
+
     // MARK: Network
 
     /// Skips the test when meta.discourse.org can't be reached from the host.

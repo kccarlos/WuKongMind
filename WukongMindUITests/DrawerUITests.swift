@@ -61,6 +61,8 @@ final class DrawerUITests: DCUITestCase {
 
     func testFirstRunHintLayout() throws {
         let app = launch(sample + ["-dc-drawer-first-run", "-dc-no-summary"])
+        // The hint is the drawer's dock; the split layout (iPad landscape) has none.
+        if !usesDrawerLayout(app) { throw XCTSkip("The first-run hint belongs to the drawer layout.") }
         XCTAssertTrue(app.buttons["dockHintText"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.webViews.staticTexts.matching(label(contains: "forum_team")).firstMatch.waitForExistence(timeout: 30))
         captureAuditScreen("base-drawer-nosummary-hint", in: app)
@@ -183,10 +185,13 @@ final class DrawerUITests: DCUITestCase {
         let marker = app.buttons["retrySummary"].firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         let field = app.textViews["agentPromptInput"]
-        field.tap()
-        let before = marker.frame.minY
+        // Measured from the conversation's own top: the iPad's floating sheet moves with the keyboard.
+        let scroll = any(app, "agentScroll")
+        func offset() -> CGFloat { marker.frame.minY - scroll.frame.minY }
+        focus(field)
+        let before = offset()
         field.typeText("Follow-up with more details")
-        XCTAssertEqual(marker.frame.minY, before, accuracy: 2, "Typing must not scroll the summary")
+        XCTAssertEqual(offset(), before, accuracy: 2, "Typing must not scroll the summary")
     }
 
     /// The scroll-to-bottom button floats over the text: the scroll view keeps its full
@@ -196,8 +201,7 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(any(app, "askBox"), timeout: 20, in: app))
         dragDrawer(in: app, to: 0.08)
         let field = app.textViews["agentPromptInput"].firstMatch
-        field.tap()
-        field.typeText("Follow up")
+        type("Follow up", into: field)
         app.buttons["agentSendButton"].tap()
         XCTAssertTrue(any(app, "agentUserMessage").waitForExistence(timeout: 10))
         let scroll = any(app, "agentScroll")
@@ -219,8 +223,7 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(any(app, "askBox"), timeout: 20, in: app))
         dragDrawer(in: app, to: 0.08)
         let field = app.textViews["agentPromptInput"].firstMatch
-        field.tap()
-        field.typeText("Follow up\n")
+        type("Follow up\n", into: field)
         XCTAssertTrue(any(app, "agentUserMessage").waitForExistence(timeout: 10))
     }
 
@@ -231,8 +234,7 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(any(app, "agentUserMessage").waitForExistence(timeout: 30))
         let field = app.textViews["agentPromptInput"].firstMatch
         XCTAssertTrue(waitForHittable(field))
-        field.tap()
-        field.typeText(String(repeating: "word ", count: 420) + "end")
+        type(String(repeating: "word ", count: 420) + "end", into: field)
         app.buttons["agentSendButton"].tap()
         let showAll = app.buttons["agentUserMessageShowAll"]
         XCTAssertTrue(showAll.waitForExistence(timeout: 20))
@@ -269,16 +271,11 @@ final class DrawerUITests: DCUITestCase {
         let status = any(app, "agentStatusLine")
         let input = app.textViews["agentPromptInput"].firstMatch
         let send = app.buttons["agentSendButton"].firstMatch
-        let focusedInput = app.textViews.matching(NSPredicate(format: "identifier == 'agentPromptInput' AND hasKeyboardFocus == 1")).firstMatch
         // Fill the conversation until it scrolls.
         for _ in 0..<5 {
             XCTAssertTrue(wait(timeout: 40) { status.exists && status.label.contains("Done ·") })
             XCTAssertTrue(input.waitForExistence(timeout: 10))
-            for _ in 0..<3 where !focusedInput.exists {
-                input.tap()
-                _ = focusedInput.waitForExistence(timeout: 1)
-            }
-            input.typeText("Another step please")
+            type("Another step please", into: input)
             XCTAssertTrue(send.waitForExistence(timeout: 5))
             send.tap()
         }
@@ -803,8 +800,7 @@ final class DrawerUITests: DCUITestCase {
 
         let promptInput = app.textViews["agentPromptInput"].firstMatch
         XCTAssertTrue(waitForHittable(promptInput, timeout: 10))
-        promptInput.tap()
-        promptInput.typeText("Make this page dark and hide the sidebar")
+        type("Make this page dark and hide the sidebar", into: promptInput)
 
         let sendButton = app.buttons["agentSendButton"].firstMatch
         XCTAssertTrue(sendButton.waitForExistence(timeout: 5), "Typing in composer must switch mic ring to Send.")
@@ -860,8 +856,7 @@ final class DrawerUITests: DCUITestCase {
             if suffix == "light" || !isPhone {
                 let input = webApp.textViews["agentPromptInput"].firstMatch
                 XCTAssertTrue(waitForHittable(input, timeout: 10))
-                input.tap()
-                input.typeText("Make this page dark and hide the sidebar")
+                type("Make this page dark and hide the sidebar", into: input)
                 let send = webApp.buttons["agentSendButton"].firstMatch
                 XCTAssertTrue(send.waitForExistence(timeout: 5))
                 if send.isHittable {

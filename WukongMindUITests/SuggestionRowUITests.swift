@@ -96,9 +96,10 @@ final class SuggestionRowUITests: DCUITestCase {
             }
             let field = app.textFields["suggestionAddField"]
             func add(_ text: String) {
-                field.tap()
-                field.typeText(text)
+                type(text, into: field)
                 app.buttons["suggestionAdd"].tap()
+                // A device keeps its keyboard up over the list (the simulator has none): wait for it, then Return puts it away.
+                if app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.typeText("\n") }
                 XCTAssertTrue(entry(text).waitForExistence(timeout: 10), "\(text) was not added.")
             }
             XCTAssertTrue(waitOrDump(entry("Make it dark"), timeout: 10, in: app), "Missing the built-ins.")
@@ -119,8 +120,7 @@ final class SuggestionRowUITests: DCUITestCase {
             XCTAssertTrue(waitForGone(entry("Make it dark"), timeout: 10), "Delete kept the built-in.")
 
             // Return adds too, and puts the keyboard away so the whole list can be dragged.
-            field.tap()
-            field.typeText("Translate to Chinese\n")
+            type("Translate to Chinese\n", into: field)
             XCTAssertTrue(entry("Translate to Chinese").waitForExistence(timeout: 10), "Return did not add it.")
             XCTAssertTrue(waitForGone(app.keyboards.firstMatch, timeout: 10))
             captureIfRequested("suggestions-added-\(style.lowercased())")
@@ -130,7 +130,11 @@ final class SuggestionRowUITests: DCUITestCase {
             XCTAssertTrue(editor.waitForExistence(timeout: 10), "Tapping a row did not edit it.")
             editor.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
             editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Remove distractions".count) + "Hide the ads…")
-            app.alerts.buttons["Save"].tap()
+            // On a device a tap on Save while the keyboard is up does not save: tap the title first.
+            let save = app.alerts.buttons["Save"]
+            XCTAssertTrue(wait(timeout: 10) { editor.value as? String == "Hide the ads…" && save.isHittable }, "The typed text did not reach the alert.")
+            app.alerts.firstMatch.staticTexts["Edit Suggestion"].tap()
+            save.tap()
             XCTAssertTrue(entry("Hide the ads…").waitForExistence(timeout: 10), "The edit was not saved.")
 
             let edit = app.navigationBars.buttons["Edit"]

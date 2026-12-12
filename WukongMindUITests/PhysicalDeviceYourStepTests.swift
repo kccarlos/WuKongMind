@@ -26,8 +26,7 @@ final class PhysicalDeviceYourStepTests: DCUITestCase {
             _ = input.waitForExistence(timeout: 8)
         }
         XCTAssertTrue(waitOrDump(input, timeout: 10, in: app), "Composer input did not appear")
-        input.tap()
-        input.typeText("Pay for my order")
+        type("Pay for my order", into: input)
         app.buttons["agentSendButton"].tap()
 
         let card = any(app, "agentYourStepCard")
@@ -39,8 +38,7 @@ final class PhysicalDeviceYourStepTests: DCUITestCase {
         // The person taps the page's own field above the drawer: the keyboard comes up.
         let field = app.webViews.textFields["Card number"].firstMatch
         XCTAssertTrue(waitForHittable(field), "The card field is not usable above the drawer.")
-        field.tap()
-        field.typeText("4929000012345678")
+        type("4929000012345678", into: field)
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "The keyboard did not come up.")
         capture("your-step-2-keyboard-up-ax5")

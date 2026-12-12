@@ -530,6 +530,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
 
     func testPageMenuInsideAddressFieldForwardInMenuAndBackLongPressAndReloadWorks() throws {
         try skipUnlessPhone("B2 covers the iPhone address field's page menu, reload, and back/forward history.")
+        try requireSharedFileSystem()  // The crawl pages are read from the Mac's source tree.
 
         let server = FixtureSpaForumServer()
         try server.start()
