@@ -3589,6 +3589,7 @@ final class ScriptStore {
     }
 
     func waitForPendingLibrarySyncs() async {
+        finishLoading()
         while let (_, task) = pendingLibrarySyncTasks.first {
             await task.value
         }
