@@ -170,6 +170,7 @@ struct AssistantFooter: View {
         .dcStickyFooter()
         .doneLinePill(shown: showsDonePill, animation: reduceMotion ? nil : .easeOut(duration: 0.15)) {
             AgentStatusLine(session: session, developerMode: app.settings.agentDeveloperMode)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .task(id: session.showsDoneLine) { await session.holdDoneLine() }
         .accessibilityElement(children: .contain)

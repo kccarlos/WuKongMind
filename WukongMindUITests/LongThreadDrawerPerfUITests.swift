@@ -88,7 +88,7 @@ final class LongThreadDrawerPerfUITests: DCUITestCase {
         // The card shows while the thread is still being read: wait for the saved summary.
         let saved = wait(timeout: summaryTimeout) { (self.probe(app)["summary_chars"] ?? 0) > 0 }
         let status = any(app, "agentStatusLine")
-        // The Done line stays after the run: wait for it, not for it to vanish.
+        // UI tests launch with -dc-keep-done-line: the Done pill stays after the run, wait for it.
         _ = wait(timeout: 120) { !status.exists || status.label.contains("Done") }
         var report: [String] = []
         func note(_ line: String) {
@@ -251,7 +251,7 @@ final class LongThreadDrawerPerfUITests: DCUITestCase {
         }, "The summary did not appear.")
         _ = wait(timeout: summaryTimeout) { (self.probe(app)["summary_chars"] ?? 0) > 0 }
         let status = any(app, "agentStatusLine")
-        // The Done line stays after the run: wait for it, not for it to vanish.
+        // UI tests launch with -dc-keep-done-line: the Done pill stays after the run, wait for it.
         _ = wait(timeout: 120) { !status.exists || status.label.contains("Done") }
         let sizes = probe(app)
         note("source_chars=\(sizes["source_chars"] ?? 0) summary_chars=\(sizes["summary_chars"] ?? 0) posts=\(sizes["posts"] ?? 0) runs=\(sizes["runs"] ?? 0)")

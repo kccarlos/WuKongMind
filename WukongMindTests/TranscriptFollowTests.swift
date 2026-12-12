@@ -9,6 +9,7 @@ final class TranscriptFollowTests: XCTestCase {
         final class Model: ObservableObject {
             @Published var shown = false
             var transcriptHeight: CGFloat = 0
+            var pillHeight: CGFloat = 0
         }
         struct Screen: View {
             @ObservedObject var model: Model
@@ -18,7 +19,8 @@ final class TranscriptFollowTests: XCTestCase {
                         .frame(maxHeight: .infinity)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.transcriptHeight = $0 }
                     Text(verbatim: "composer").frame(height: 60)
-                        .doneLinePill(shown: model.shown, animation: nil) { Text(verbatim: "Done · 3 steps").frame(height: 40) }
+                        .doneLinePill(shown: model.shown, animation: nil) { Text(verbatim: "Done · 3 steps").frame(height: 40)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.pillHeight = $0 } }
                 }
             }
         }
@@ -32,6 +34,7 @@ final class TranscriptFollowTests: XCTestCase {
         XCTAssertGreaterThan(hidden, 0, "the transcript has laid out")
         model.shown = true
         host.view.layoutIfNeeded()
+        XCTAssertEqual(model.pillHeight, 40, "the pill rendered")
         XCTAssertEqual(model.transcriptHeight, hidden, "the pill takes no space")
         model.shown = false
         host.view.layoutIfNeeded()

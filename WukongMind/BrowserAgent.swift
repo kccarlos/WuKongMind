@@ -1633,11 +1633,15 @@ final class BrowserAgentSession {
         return false
     }
 
-    func dismissDoneLine() { dismissedDoneRunID = completedLiveRunID }
+    func dismissDoneLine() {
+        // A write publishes: only for a change (scroll and focus call this often).
+        if dismissedDoneRunID != completedLiveRunID { dismissedDoneRunID = completedLiveRunID }
+    }
 
     /// Waits `doneLineHold`, then dismisses the pill. A cancelled wait (the pill went by other means) dismisses nothing.
     func holdDoneLine(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
-        guard showsDoneLine, (try? await sleep(Self.doneLineHold)) != nil else { return }
+        // UI tests wait for the Done text: `-dc-keep-done-line` keeps the pill until a scroll, focus or send.
+        guard showsDoneLine, !ProcessInfo.processInfo.arguments.contains("-dc-keep-done-line"), (try? await sleep(Self.doneLineHold)) != nil else { return }
         dismissDoneLine()
     }
 
