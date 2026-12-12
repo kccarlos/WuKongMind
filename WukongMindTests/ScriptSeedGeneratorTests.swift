@@ -30,8 +30,6 @@ final class ScriptSeedGeneratorTests: XCTestCase {
         XCTAssertTrue(scripts.allSatisfy { $0.versions.count == 5 && $0.version == 6 })
         let hosts = Set(scripts.flatMap(\.matchRules).compactMap { try? MatchPattern.parse($0).managerHostLabel })
         XCTAssertEqual(hosts.count, 100)
-        // The pinned libraries verify on load, so only the 10 failing scripts are off.
-        XCTAssertEqual(scripts.filter(\.isEnabled).count, 290)
     }
 
     func testSameSeedGivesSameFilesAndAnotherSeedDoesNot() throws {

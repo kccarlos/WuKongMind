@@ -14,6 +14,7 @@ import XCTest
 final class ScriptsSpeedTests: XCTestCase {
     private var root: URL!
     private var windows: [UIWindow] = []
+    private var apps: [AppModel] = []
 
     override func setUpWithError() throws {
         try super.setUpWithError()
@@ -24,6 +25,7 @@ final class ScriptsSpeedTests: XCTestCase {
     override func tearDownWithError() throws {
         windows.forEach { $0.isHidden = true; $0.rootViewController = nil }
         windows.removeAll()
+        apps.removeAll()
         try? FileManager.default.removeItem(at: root)
         try super.tearDownWithError()
     }
@@ -35,9 +37,15 @@ final class ScriptsSpeedTests: XCTestCase {
     private func makeApp(_ spec: ScriptSeedGenerator.Spec, name: String) throws -> AppModel {
         let base = root.appendingPathComponent(name, isDirectory: true)
         try ScriptSeedGenerator.build(into: base.appendingPathComponent("Scripts", isDirectory: true), spec: spec, seed: 42)
-        let app = AppModel(store: PersistentStore(fileURL: base.appendingPathComponent("state.json")))
+        // A browser that starts unloaded already shows the URL and allocates no web view.
+        let browser = ForumBrowserModel(
+            startsUnloaded: true,
+            restoredURL: URL(string: "https://\(ScriptSeedGenerator.host(7))/t/1")!,
+            restoredTitle: "Seed page"
+        )
+        let app = AppModel(store: PersistentStore(fileURL: base.appendingPathComponent("state.json")), browser: browser)
         app.suppressesPersistence = true
-        app.browser.loadSamplePage("<html><body>seed</body></html>", at: URL(string: "https://\(ScriptSeedGenerator.host(7))/t/1")!)
+        apps.append(app)
         return app
     }
 
@@ -62,6 +70,7 @@ final class ScriptsSpeedTests: XCTestCase {
         let small = try makeApp(.small, name: "small")
         let full = try makeApp(.full, name: "full")
         XCTAssertGreaterThan(full.toolbarScriptBadgeSummary.count, small.toolbarScriptBadgeSummary.count)
+        // The 10-script number is context only: it sits on the gate's own noise floor, so it is not asserted.
         let smallMs = medianMilliseconds(runs: 50) { _ = small.toolbarScriptBadgeSummary }
         let fullMs = medianMilliseconds(runs: 50) { _ = full.toolbarScriptBadgeSummary }
         record("badge", "scripts_10_median_ms", smallMs)
@@ -87,17 +96,24 @@ final class ScriptsSpeedTests: XCTestCase {
     func testScriptsPageTimeToFirstRows() throws {
         let app = try makeApp(.full, name: "page")
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
-        windows.append(window)
-        let start = DispatchTime.now().uptimeNanoseconds
-        let host = UIHostingController(rootView: NavigationStack { ScriptManagerView(app: app) })
-        window.rootViewController = host
-        window.isHidden = false
-        host.view.layoutIfNeeded()
-        let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
-        XCTAssertFalse(host.view.subviews.isEmpty)
-        record("page", "first_rows_300_ms", ms)
+        // A fresh window and hosting controller each time; the first (warm-up) run pays SwiftUI's one-time costs.
+        func openPage() -> Double {
+            let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            windows.append(window)
+            let start = DispatchTime.now().uptimeNanoseconds
+            let host = UIHostingController(rootView: NavigationStack { ScriptManagerView(app: app) })
+            window.rootViewController = host
+            window.isHidden = false
+            host.view.layoutIfNeeded()
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+            let rows = DrawerPerformanceTests.descendants(of: host.view, as: UICollectionView.self).first?.visibleCells.count ?? 0
+            XCTAssertGreaterThan(rows, 0, "no row was laid out")
+            return ms
+        }
+        _ = openPage()
+        let ms = (0..<5).map { _ in openPage() }.sorted()[2]
+        record("page", "first_rows_300_median_ms", ms)
         XCTExpectFailure("Gate not met yet: the page lays out all 300 scripts under 100 site headers on open") {
             XCTAssertLessThanOrEqual(ms, 100)
         }
