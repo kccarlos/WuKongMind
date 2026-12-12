@@ -170,7 +170,7 @@ final class BrowserTab: ObservableObject, Identifiable {
     }
 
     @discardableResult
-    func captureSnapshotIfAvailable() async -> UIImage? {
+    func captureSnapshotIfAvailable(applyingAfter delay: Duration = .zero) async -> UIImage? {
         if showsHome {
             snapshot = nil
             return nil
@@ -178,6 +178,8 @@ final class BrowserTab: ObservableObject, Identifiable {
         guard let captured = await browser.captureTabSnapshot() else {
             return snapshot
         }
+        // The overview's zoom shows the old thumbnail to its end; the new one replaces it afterwards.
+        if delay > .zero { try? await Task.sleep(for: delay) }
         snapshot = captured
         return captured
     }

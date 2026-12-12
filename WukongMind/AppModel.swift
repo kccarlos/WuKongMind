@@ -1476,8 +1476,9 @@ final class AppModel: ObservableObject {
         let activeTab = tabs.currentTab
         if activeTab.isWebViewLoaded {
             activeTab.browser.refreshScrollPositionFromWebView()
+            let zoomEnd = Duration.seconds(TabOverviewTransitionMetrics.duration(reduceMotion: resolvedReduceMotion))
             Task { @MainActor [weak activeTab] in
-                _ = await activeTab?.captureSnapshotIfAvailable()
+                _ = await activeTab?.captureSnapshotIfAvailable(applyingAfter: zoomEnd)
             }
         }
         guard !router.isTabOverviewPresented else { return }

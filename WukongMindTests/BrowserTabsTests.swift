@@ -1581,6 +1581,27 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(TabOverviewTransitionMetrics.columnCount(isPadOverview: true, isAccessibilitySize: false), 4)
         XCTAssertEqual(TabOverviewTransitionMetrics.columnCount(isPadOverview: true, isAccessibilitySize: true), 2)
 
+        // The zoom lands the page on the current card's preview, whatever the tab count and scroll position:
+        // first card, a card the grid centres, the last card clamped at the bottom, and iPad's four columns.
+        let phone = TabOverviewGridLayout(containerWidth: 390, isPadOverview: false, columnCount: 2, isLandscapePhone: false, safeAreaBottom: 34, hasNotice: false)
+        let pad = TabOverviewGridLayout(containerWidth: 1024, isPadOverview: true, columnCount: 4, isLandscapePhone: false, safeAreaBottom: 20, hasNotice: false)
+        let zoomRows: [(name: String, index: Int, count: Int, size: CGSize, grid: TabOverviewGridLayout, scale: CGFloat, center: CGPoint)] = [
+            ("one tab", 0, 1, CGSize(width: 390, height: 844), phone, 172.0 / 390, CGPoint(x: 102, y: 119)),
+            ("centred row", 8, 12, CGSize(width: 390, height: 844), phone, 172.0 / 390, CGPoint(x: 102, y: 402)),
+            ("last card, scroll clamped", 11, 12, CGSize(width: 390, height: 844), phone, 172.0 / 390, CGPoint(x: 288, y: 587)),
+            ("iPad first row", 2, 3, CGSize(width: 1024, height: 1366), pad, 218.0 / 1024, CGPoint(x: 633, y: 190)),
+        ]
+        for row in zoomRows {
+            let target = TabOverviewTransitionMetrics.cardZoomTarget(index: row.index, tabCount: row.count, pageSize: row.size, grid: row.grid)
+            XCTAssertEqual(target.scale, row.scale, accuracy: 0.001, row.name)
+            // Where the page's middle ends up when scaled by `scale` about `anchor`.
+            let anchor = CGPoint(x: target.anchor.x * row.size.width, y: target.anchor.y * row.size.height)
+            let landedX = anchor.x + target.scale * (row.size.width / 2 - anchor.x)
+            let landedY = anchor.y + target.scale * (row.size.height / 2 - anchor.y)
+            XCTAssertEqual(landedX, row.center.x, accuracy: 0.5, row.name)
+            XCTAssertEqual(landedY, row.center.y, accuracy: 0.5, row.name)
+        }
+
         // Exact VoiceOver label format from spec §2 ("Accessibility (tabs)").
         let label = TabOverviewTransitionMetrics.cardAccessibilityLabel(
             title: "Night ferries ease the summer rush",

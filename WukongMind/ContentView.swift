@@ -283,21 +283,30 @@ private struct ContentWorkspaceStage: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         let liveWidth = router.windowWidth > 0 ? router.windowWidth : containerSize.width
         let overviewShown = router.isTabOverviewPresented
         let isPadOverview = UIDevice.current.userInterfaceIdiom == .pad && liveWidth >= 680
-        let cols = TabOverviewTransitionMetrics.columnCount(
+        let grid = TabOverviewGridLayout(
+            containerWidth: liveWidth,
             isPadOverview: isPadOverview,
-            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+            columnCount: TabOverviewTransitionMetrics.columnCount(
+                isPadOverview: isPadOverview,
+                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+            ),
+            isLandscapePhone: !isPadOverview && verticalSizeClass == .compact,
+            safeAreaBottom: safeBottom,
+            hasNotice: app.tabClosedToast != nil || !tabs.canOpenTab
         )
-        let activeIndex = tabs.index(of: tabs.currentTabID) ?? 0
-        let zoomAnchor = TabOverviewTransitionMetrics.cardZoomAnchor(
-            index: activeIndex,
-            columnCount: cols,
-            isPadOverview: isPadOverview
+        let zoom = TabOverviewTransitionMetrics.cardZoomTarget(
+            index: tabs.index(of: tabs.currentTabID) ?? 0,
+            tabCount: tabs.tabs.count,
+            pageSize: CGSize(width: liveWidth, height: containerSize.height),
+            grid: grid
         )
+        let zoomAnchor = zoom.anchor
         let usesZoom = TabOverviewTransitionMetrics.usesZoom(reduceMotion: reduceMotion)
         let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: liveWidth)
         let barPosition = isSplit ? BrowserBarPosition.top : app.settings.browserBarPosition.resolved(isSplit: false)
@@ -313,7 +322,7 @@ private struct ContentWorkspaceStage: View {
                 addressFocusRequest: addressFocusRequest,
                 onOpenURL: { _ in onShowBrowser() }
             )
-            .scaleEffect(overviewShown && usesZoom ? 0.52 : 1.0, anchor: zoomAnchor)
+            .scaleEffect(overviewShown && usesZoom ? zoom.scale : 1.0, anchor: zoomAnchor)
             .opacity(overviewShown ? 0 : 1)
             .allowsHitTesting(!overviewShown)
             .environment(\.agentRingsCovered, overviewShown)
