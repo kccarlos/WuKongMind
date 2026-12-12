@@ -1168,6 +1168,9 @@ final class AppModel: ObservableObject {
         self.scriptStore.onLoaded = { [weak self] in
             guard let self else { return }
             self.cloudSync.noteScriptsLoaded(self.scriptStore.scripts.map(\.id))
+            if !Self.loadsOnlySamplePage {
+                self.scriptStore.retryUnresolvedSyncedLibraries()
+            }
         }
         self.cloudSync.attach(self)
         // The consent backstop before every third-party AI request.
@@ -1176,6 +1179,7 @@ final class AppModel: ObservableObject {
             try self.settings.requireAIConsent(for: provider, baseURL: configuration.baseURL)
         }
         if !Self.loadsOnlySamplePage {
+            // A store opened in the background is empty here; `onLoaded` retries when its scan lands.
             self.scriptStore.retryUnresolvedSyncedLibraries()
         }
         // Launch: bring Spotlight up to date (only the difference, or
