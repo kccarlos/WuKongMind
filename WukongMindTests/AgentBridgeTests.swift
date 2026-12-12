@@ -896,4 +896,34 @@ extension AgentBridgeTests {
         XCTAssertTrue(allowedValue.contains("theme=sepia"), allowedValue)
         XCTAssertTrue(allowedValue.contains("session_tok=real-cookie-secret-99"), allowedValue)
     }
+
+    // MARK: - Screenshot encoding
+
+    /// The stitch and JPEG encode of a full-page capture is plain image work that runs off the main thread
+    /// (it is `nonisolated`, so the detached task below must compile and run without the main actor) and still
+    /// yields the same stitched JPEG: width capped by the pixel limit, slices clipped to their rows.
+    func testFullPageEncodeRunsOffMainThreadAndStitchesSlices() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func slice(_ color: UIColor, yStart: CGFloat, yEnd: CGFloat) -> AgentBridge.ScreenshotSlice {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100), format: format).image { ctx in
+                color.setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+            }
+            return AgentBridge.ScreenshotSlice(yStart: yStart, yEnd: yEnd, offsetY: yStart, image: image)
+        }
+        let slices = [slice(.red, yStart: 0, yEnd: 100), slice(.blue, yStart: 100, yEnd: 150)]
+        let (encoded, onMain) = try await Task.detached {
+            let image = try AgentBridge.encodeFullPage(
+                slices: slices, viewportWidth: 100, viewportHeight: 100, targetHeight: 150, nativeScale: 1
+            )
+            return (image, Thread.isMainThread)
+        }.value
+        XCTAssertFalse(onMain)
+        XCTAssertEqual(encoded.mediaType, "image/jpeg")
+        let data = try XCTUnwrap(Data(base64Encoded: encoded.data))
+        let decoded = try XCTUnwrap(UIImage(data: data)?.cgImage)
+        XCTAssertEqual(decoded.width, 100)
+        XCTAssertEqual(decoded.height, 150)
+    }
 }

@@ -385,7 +385,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         if area == .visible {
             let raw = try await takeViewportSnapshot(of: webView, timeout: try remainingScreenshotBudget(since: started))
             return AgentScreenshot(
-                image: try Self.encodeJPEG(raw),
+                image: try await Task.detached(priority: .userInitiated) { try Self.encodeJPEG(raw) }.value,
                 url: meta.url,
                 widthPt: Int(viewportWidth.rounded()),
                 heightPt: Int(viewportHeight.rounded()),
@@ -403,7 +403,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         let stepHeight = max(1, viewportHeight - topInset)
         let maxDocScrollY = max(0, docHeight - stepHeight)
 
-        var slices: [(yStart: CGFloat, yEnd: CGFloat, offsetY: CGFloat, image: UIImage)] = []
+        var slices: [ScreenshotSlice] = []
         var yCursor: CGFloat = 0
         do {
             while yCursor < targetHeight - 0.5 {
@@ -411,7 +411,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
                 let yEnd = min(yCursor + stepHeight, targetHeight)
                 let offsetY = await scrollDocument(webView, docX: max(0, savedOffset.x), docY: min(yCursor, maxDocScrollY), topInset: topInset)
                 let shot = try await takeViewportSnapshot(of: webView, timeout: try remainingScreenshotBudget(since: started))
-                slices.append((yCursor, yEnd, offsetY, shot))
+                slices.append(ScreenshotSlice(yStart: yCursor, yEnd: yEnd, offsetY: offsetY, image: shot))
                 yCursor = yEnd
             }
         } catch {
@@ -425,30 +425,14 @@ final class AgentBridge: NSObject, AgentPageDriving {
         )
 
         let nativeScale = max(1.0, webView.window?.screen.scale ?? UITraitCollection.current.displayScale)
-        let maxWidthPx = min(CGFloat(Self.maxScreenshotPixelWidth), max(1, (viewportWidth * nativeScale).rounded()))
-        let pxPerPt = min(maxWidthPx / viewportWidth, CGFloat(Self.maxScreenshotPixelHeight) / targetHeight)
-        let outWidth = min(CGFloat(Self.maxScreenshotPixelWidth), max(1, (viewportWidth * pxPerPt).rounded()))
-        let outHeight = min(CGFloat(Self.maxScreenshotPixelHeight), max(1, (targetHeight * pxPerPt).rounded()))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        format.opaque = true
-        let composite = UIGraphicsImageRenderer(size: CGSize(width: outWidth, height: outHeight), format: format).image { ctx in
-            for slice in slices {
-                ctx.cgContext.saveGState()
-                ctx.cgContext.clip(to: CGRect(
-                    x: 0, y: slice.yStart * pxPerPt, width: outWidth, height: (slice.yEnd - slice.yStart) * pxPerPt
-                ))
-                slice.image.draw(in: CGRect(
-                    x: 0, y: slice.offsetY * pxPerPt, width: outWidth, height: viewportHeight * pxPerPt
-                ))
-                ctx.cgContext.restoreGState()
-            }
-        }
-        guard let jpeg = composite.jpegData(compressionQuality: Self.screenshotJPEGQuality) else {
-            throw AgentBridgeError.screenshotFailed("Failed to encode full-page screenshot as JPEG.")
-        }
+        let encoded = try await Task.detached(priority: .userInitiated) {
+            try Self.encodeFullPage(
+                slices: slices, viewportWidth: viewportWidth, viewportHeight: viewportHeight,
+                targetHeight: targetHeight, nativeScale: nativeScale
+            )
+        }.value
         return AgentScreenshot(
-            image: AgentImage(mediaType: "image/jpeg", data: jpeg.base64EncodedString()),
+            image: encoded,
             url: meta.url,
             widthPt: Int(viewportWidth.rounded()),
             heightPt: Int(targetHeight.rounded()),
@@ -542,6 +526,44 @@ final class AgentBridge: NSObject, AgentPageDriving {
             throw AgentBridgeError.screenshotFailed("WKWebView returned an empty snapshot.")
         }
         return image
+    }
+
+    /// One viewport snapshot placed at `offsetY` and clipped to the page rows `yStart..<yEnd`.
+    struct ScreenshotSlice: Sendable {
+        var yStart: CGFloat
+        var yEnd: CGFloat
+        var offsetY: CGFloat
+        var image: UIImage
+    }
+
+    /// Stitches the slices and encodes the JPEG. Pure image work: callers run it off the main thread.
+    nonisolated static func encodeFullPage(
+        slices: [ScreenshotSlice], viewportWidth: CGFloat, viewportHeight: CGFloat,
+        targetHeight: CGFloat, nativeScale: CGFloat
+    ) throws -> AgentImage {
+        let maxWidthPx = min(CGFloat(maxScreenshotPixelWidth), max(1, (viewportWidth * nativeScale).rounded()))
+        let pxPerPt = min(maxWidthPx / viewportWidth, CGFloat(maxScreenshotPixelHeight) / targetHeight)
+        let outWidth = min(CGFloat(maxScreenshotPixelWidth), max(1, (viewportWidth * pxPerPt).rounded()))
+        let outHeight = min(CGFloat(maxScreenshotPixelHeight), max(1, (targetHeight * pxPerPt).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        let composite = UIGraphicsImageRenderer(size: CGSize(width: outWidth, height: outHeight), format: format).image { ctx in
+            for slice in slices {
+                ctx.cgContext.saveGState()
+                ctx.cgContext.clip(to: CGRect(
+                    x: 0, y: slice.yStart * pxPerPt, width: outWidth, height: (slice.yEnd - slice.yStart) * pxPerPt
+                ))
+                slice.image.draw(in: CGRect(
+                    x: 0, y: slice.offsetY * pxPerPt, width: outWidth, height: viewportHeight * pxPerPt
+                ))
+                ctx.cgContext.restoreGState()
+            }
+        }
+        guard let jpeg = composite.jpegData(compressionQuality: screenshotJPEGQuality) else {
+            throw AgentBridgeError.screenshotFailed("Failed to encode full-page screenshot as JPEG.")
+        }
+        return AgentImage(mediaType: "image/jpeg", data: jpeg.base64EncodedString())
     }
 
     private nonisolated static func encodeJPEG(_ image: UIImage) throws -> AgentImage {
