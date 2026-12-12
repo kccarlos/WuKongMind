@@ -1509,10 +1509,10 @@ final class AppModel: ObservableObject {
 
     func selectTabFromOverview(id: String, reduceMotion: Bool? = nil) {
         let resolvedReduceMotion = reduceMotion ?? UIAccessibility.isReduceMotionEnabled
-        _ = tabs.switchToTab(id: id)
         withAnimation(DCMotion.respecting(resolvedReduceMotion, DCMotion.standard)) {
             router.isTabOverviewPresented = false
         }
+        _ = tabs.switchToTab(id: id)
         PerfProbe.mark("tab.switch")
     }
 
