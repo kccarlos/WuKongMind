@@ -106,13 +106,19 @@ class DCUITestCase: XCTestCase {
         field.typeText(text)
     }
 
-    /// Taps a text field until it has keyboard focus (see `type`).
+    /// Taps a text field until it has keyboard focus (see `type`). After 3 failed tries it
+    /// fails the test, naming the field and where each tap landed, instead of typing without focus.
     func focus(_ field: XCUIElement) {
         let focused = NSPredicate(format: "hasKeyboardFocus == 1")
+        var taps: [String] = []
         for attempt in 0..<3 {
-            if attempt == 0 { field.tap() } else { field.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap() }
-            if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 3) == .completed { break }
+            let offset = attempt == 0 ? CGVector(dx: 0.5, dy: 0.5) : CGVector(dx: 0.1, dy: 0.5)
+            let point = field.coordinate(withNormalizedOffset: offset)
+            if attempt == 0 { field.tap() } else { point.tap() }
+            taps.append("try \(attempt + 1) at [\(offset.dx), \(offset.dy)] = screen (\(Int(point.screenPoint.x)), \(Int(point.screenPoint.y)))")
+            if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 3) == .completed { return }
         }
+        XCTFail("The field \(field.identifier.isEmpty ? field.debugDescription : field.identifier) (frame \(field.frame)) never got keyboard focus: \(taps.joined(separator: "; ")).")
     }
 
     // MARK: Network
