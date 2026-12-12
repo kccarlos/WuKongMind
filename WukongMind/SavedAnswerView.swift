@@ -76,15 +76,15 @@ struct SavedAnswerView: View {
                     }
                     .accessibilityElement(children: .combine)
 
-                    let question = UserPromptBubble.preview(of: run.goal)
-                    Text(verbatim: question ?? run.goal)
+                    let question = HomeRecent.headline(of: run.goal)
+                    Text(verbatim: question.title)
                         .font(.system(.title, weight: .bold))
                         .foregroundStyle(DCTheme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("savedAnswerQuestion")
-                    if question != nil { ShowAllButton(text: run.goal) }
+                    if question.isCut { ShowAllButton(text: run.goal) }
 
                     MarkdownView(AgentSources.annotate(Self.mainAnswer(of: run), sources: sources, parse: parse))
                         .font(.subheadline)

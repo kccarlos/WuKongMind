@@ -372,12 +372,18 @@ enum HomeRecent {
         return Array(items.sorted { $0.date > $1.date }.prefix(limit))
     }
 
+    /// The one-line title of a conversation for History and the saved answer, and whether
+    /// the goal has more than that line (so the whole question can still be opened).
+    static func headline(of goal: String) -> (title: String, isCut: Bool) {
+        let title = firstWords(goal)
+        return (title, title != goal)
+    }
+
     /// The text cut at a word near `titleLength`, on one line. It reads only
     /// the first line's first `titleLength` characters, not the whole text.
     static func firstWords(_ text: String) -> String {
-        func isBlank(_ c: Character) -> Bool { c.isWhitespace && !c.isNewline }
-        guard let start = text.firstIndex(where: { !$0.isNewline }) else { return "" }
-        let line = text[start...].drop(while: isBlank)
+        guard let start = text.firstIndex(where: { !$0.isWhitespace }) else { return "" }
+        let line = text[start...]
         let head = line.prefix(titleLength).prefix(while: { !$0.isNewline })
         let rest = line.dropFirst(titleLength).prefix(while: { !$0.isNewline })
         let trimmedHead = String(head).trimmingCharacters(in: .whitespacesAndNewlines)
