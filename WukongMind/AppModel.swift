@@ -143,6 +143,8 @@ final class ReopenAvailability: ObservableObject {
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// A person's tap on a summary card, kept while the app lives (not saved): open or collapsed.
+    let summaryCardChoices = SummaryCardChoices()
     /// Save as PDF from the page menu: the work, its pill and its share sheet.
     let pdfExport = PagePDFExport()
     /// Edits apply at once: work that has not started yet uses them, work
