@@ -412,6 +412,18 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(HomeRecent.firstWords("a\nb"), "a")
     }
 
+    func testHeadlineIsOneShortLineForHistoryAndSavedAnswer() {
+        let book = HomeRecent.headline(of: String(repeating: "word ", count: 200_000))
+        XCTAssertTrue(book.isCut)
+        XCTAssertLessThan(book.title.count, HomeRecent.titleLength + 2)
+        let blank = HomeRecent.headline(of: "\n\n  \nWhat is new?\nMore")
+        XCTAssertEqual(blank.title, "What is new?")
+        XCTAssertTrue(blank.isCut)
+        let normal = HomeRecent.headline(of: "Which card is best?")
+        XCTAssertEqual(normal.title, "Which card is best?")
+        XCTAssertFalse(normal.isCut)
+    }
+
     func testRecentDoesNotScanWholeConversations() {
         let huge = String(repeating: "word ", count: 200_000)
         let sessions = (0..<200).map { index -> TopicSession in
