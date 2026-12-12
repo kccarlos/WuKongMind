@@ -7,7 +7,7 @@ import Observation
 @MainActor
 @Observable
 final class ScriptsPageModel {
-    enum Filter: CaseIterable {
+    enum Filter {
         case all, on, needsAttention
     }
 
