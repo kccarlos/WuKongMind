@@ -1641,7 +1641,11 @@ final class BrowserAgentSession {
     /// Waits `doneLineHold`, then dismisses the pill. A cancelled wait (the pill went by other means) dismisses nothing.
     func holdDoneLine(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         // UI tests wait for the Done text: `-dc-keep-done-line` keeps the pill until a scroll, focus or send.
-        guard showsDoneLine, !ProcessInfo.processInfo.arguments.contains("-dc-keep-done-line"), (try? await sleep(Self.doneLineHold)) != nil else { return }
+        guard showsDoneLine else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-dc-keep-done-line") { return }
+        #endif
+        guard (try? await sleep(Self.doneLineHold)) != nil else { return }
         dismissDoneLine()
     }
 
