@@ -397,7 +397,7 @@ struct HistoryView: View {
     /// The matched words of a search in bold.
     private func highlighted(_ title: String) -> AttributedString {
         // A pasted book is a title too: a search would mark every match in all of it.
-        var text = AttributedString(UserPromptBubble.preview(of: title) ?? title)
+        var text = AttributedString(HomeRecent.firstWords(title))
         for word in list.trimmedQuery.split(whereSeparator: \.isWhitespace) {
             var from = text.startIndex
             while let range = text[from...].range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) {

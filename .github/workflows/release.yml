@@ -40,13 +40,16 @@ env:
   # certificate; if omitted or not yet created on the portal, falls back to
   # automatic signing with the App Store Connect API key.
   PROFILE_APP: ${{ vars.PROFILE_APP || 'WukongMind App Store' }}
+  # Share extension App Store profile; used only when DC_ENABLE_SHARE_EXTENSION is YES.
+  PROFILE_SHARE: ${{ vars.PROFILE_SHARE || '' }}
   BUNDLE_ID_PREFIX: ${{ vars.BUNDLE_ID_PREFIX || 'io.github.kccarlos.wukongmind' }}
   DC_ENABLE_PCC: ${{ vars.DC_ENABLE_PCC || 'NO' }}
-  # Share extension and iCloud sync stay off until their portal identifiers are
-  # registered.
+  # Share extension and iCloud sync stay off until their portal identifiers (and,
+  # for the extension, PROFILE_SHARE) are set.
   DC_ENABLE_CLOUDKIT: ${{ vars.DC_ENABLE_CLOUDKIT || 'NO' }}
   DC_ENABLE_SHARE_EXTENSION: ${{ vars.DC_ENABLE_SHARE_EXTENSION || 'NO' }}
-  DC_ENABLE_APP_GROUP: ${{ vars.DC_ENABLE_APP_GROUP || 'NO' }}
+  # Empty: follows DC_ENABLE_SHARE_EXTENSION (the extension needs the group).
+  DC_ENABLE_APP_GROUP: ${{ vars.DC_ENABLE_APP_GROUP || '' }}
 
 jobs:
   # `secrets` can't be used in a job-level `if:`, so compute what can run here.
@@ -236,11 +239,13 @@ jobs:
         id: profile
         run: |
           rc=0
-          ruby scripts/ci/fetch-profiles.rb "$PROFILE_APP" || rc=$?
+          profiles=("$PROFILE_APP")
+          [[ "$DC_ENABLE_SHARE_EXTENSION" == YES ]] && profiles+=("$PROFILE_SHARE")
+          ruby scripts/ci/fetch-profiles.rb "${profiles[@]}" || rc=$?
           if [[ "$rc" -eq 0 ]]; then
             echo "manual=true" >>"$GITHUB_OUTPUT"
           elif [[ "$rc" -eq 2 ]]; then
-            echo "::notice::No active profile named '$PROFILE_APP'; using automatic signing with App Store Connect API key."
+            echo "::notice::No active profile found (see fetch-profiles output); using automatic signing with App Store Connect API key."
             echo "manual=false" >>"$GITHUB_OUTPUT"
           else
             exit "$rc"
@@ -261,6 +266,7 @@ jobs:
               'PROVISIONING_PROFILE_SPECIFIER=$(DC_PROFILE_$(TARGET_NAME))'
               DC_PROFILE_WukongMind="$PROFILE_APP"
             )
+            [[ "$DC_ENABLE_SHARE_EXTENSION" == YES ]] && signing_args+=(DC_PROFILE_WukongMindShare="$PROFILE_SHARE")
           else
             signing_args=(
               CODE_SIGN_STYLE=Automatic
@@ -288,7 +294,9 @@ jobs:
         run: |
           set -o pipefail
           if [[ "$MANUAL_SIGNING" == true ]]; then
-            PROFILE_APP="$PROFILE_APP" PROFILE_SHARE="" scripts/ci/write-export-options.sh build/ExportOptions.plist
+            share=""
+            [[ "$DC_ENABLE_SHARE_EXTENSION" == YES ]] && share="$PROFILE_SHARE"
+            PROFILE_APP="$PROFILE_APP" PROFILE_SHARE="$share" scripts/ci/write-export-options.sh build/ExportOptions.plist
             export_auth=()
           else
             PROFILE_APP="" PROFILE_SHARE="" scripts/ci/write-export-options.sh build/ExportOptions.plist
