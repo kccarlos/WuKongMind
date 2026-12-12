@@ -252,7 +252,7 @@ enum DelayedProgressRule {
 
     /// How long until the spinner appears (while loading) or goes (after); nil when it stays as it is.
     /// `shownFor` is nil while no spinner shows.
-    static func wait(isLoading: Bool, shownFor: Duration?) -> Duration? {
+    static func wait(isLoading: Bool, shownFor: Duration?, delay: Duration = delay) -> Duration? {
         guard let shownFor else { return isLoading ? delay : nil }
         return isLoading ? nil : max(.zero, minimum - shownFor)
     }
@@ -264,6 +264,8 @@ enum DelayedProgressPhase { case waiting, spinner, done }
 /// the spinner up for its minimum; while `waiting`, draw neither the spinner nor the result.
 struct DelayedProgressView<Content: View>: View {
     let isLoading: Bool
+    /// How long a load runs before its spinner appears.
+    var delay = DelayedProgressRule.delay
     @ViewBuilder let content: (DelayedProgressPhase) -> Content
     @State private var shownAt: ContinuousClock.Instant?
 
@@ -271,7 +273,7 @@ struct DelayedProgressView<Content: View>: View {
         content(shownAt != nil ? .spinner : isLoading ? .waiting : .done)
             .task(id: isLoading) {
                 let shownFor = shownAt.map { ContinuousClock.now - $0 }
-                guard let wait = DelayedProgressRule.wait(isLoading: isLoading, shownFor: shownFor),
+                guard let wait = DelayedProgressRule.wait(isLoading: isLoading, shownFor: shownFor, delay: delay),
                       (try? await Task.sleep(for: wait)) != nil else { return }
                 shownAt = isLoading ? .now : nil
             }
