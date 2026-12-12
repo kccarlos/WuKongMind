@@ -48,7 +48,8 @@ env:
   # for the extension, PROFILE_SHARE) are set.
   DC_ENABLE_CLOUDKIT: ${{ vars.DC_ENABLE_CLOUDKIT || 'NO' }}
   DC_ENABLE_SHARE_EXTENSION: ${{ vars.DC_ENABLE_SHARE_EXTENSION || 'NO' }}
-  DC_ENABLE_APP_GROUP: ${{ vars.DC_ENABLE_APP_GROUP || 'NO' }}
+  # Empty: follows DC_ENABLE_SHARE_EXTENSION (the extension needs the group).
+  DC_ENABLE_APP_GROUP: ${{ vars.DC_ENABLE_APP_GROUP || '' }}
 
 jobs:
   # `secrets` can't be used in a job-level `if:`, so compute what can run here.
@@ -244,7 +245,7 @@ jobs:
           if [[ "$rc" -eq 0 ]]; then
             echo "manual=true" >>"$GITHUB_OUTPUT"
           elif [[ "$rc" -eq 2 ]]; then
-            echo "::notice::No active profile named '${profiles[*]}'; using automatic signing with App Store Connect API key."
+            echo "::notice::No active profile found (see fetch-profiles output); using automatic signing with App Store Connect API key."
             echo "manual=false" >>"$GITHUB_OUTPUT"
           else
             exit "$rc"
