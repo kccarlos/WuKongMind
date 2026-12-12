@@ -520,6 +520,12 @@ final class AddressInputTests: XCTestCase {
         state.moveSelection(delta: 1, rowCount: 1)
         XCTAssertEqual(state.selectedSuggestionIndex, 0)
 
+        // The pointer sets the selected row, and the arrow keys carry on from it.
+        state.select(index: 2)
+        XCTAssertEqual(state.selectedSuggestionIndex, 2)
+        state.moveSelection(delta: -1, rowCount: 3)
+        XCTAssertEqual(state.selectedSuggestionIndex, 1)
+
         state.end()
         XCTAssertNil(state.selectedSuggestionIndex)
     }

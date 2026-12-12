@@ -145,6 +145,13 @@ final class AddressEditState: ObservableObject {
         }
     }
 
+    /// The pointer selects the row it is over, so the pointer and the arrow keys never mark two rows.
+    func select(index: Int) {
+        if selectedSuggestionIndex != index {
+            selectedSuggestionIndex = index
+        }
+    }
+
     /// Moves keyboard selection across suggestion rows. Starting from `nil`
     /// (Row 1 is already the default), pressing down selects Row 2 when one
     /// exists, and pressing up highlights Row 1.
@@ -335,6 +342,9 @@ struct AddressSuggestionsList: View {
                         .padding(.horizontal, DCTheme.spacingM)
                         .padding(.vertical, 10)
                         .background(index == selectedIndex ? DCTheme.goldWash : Color.clear)
+                        .onHover { hovering in
+                            if hovering { editState.select(index: index) }
+                        }
                     }
                 }
                 .background(DCTheme.surface, in: RoundedRectangle(cornerRadius: DCTheme.cardCornerRadius, style: .continuous))

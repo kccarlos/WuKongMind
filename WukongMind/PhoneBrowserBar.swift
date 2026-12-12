@@ -1652,7 +1652,7 @@ private struct PhoneForwardButton: View {
                 .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DCIconButtonStyle(cornerRadius: DCTheme.radiusMd))
         .disabled(!isEnabled)
         .accessibilityLabel("Forward")
         .accessibilityShowsLargeContentViewer {
@@ -1688,7 +1688,7 @@ private struct PhoneReloadButton: View {
                 .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DCIconButtonStyle(cornerRadius: DCTheme.radiusMd))
         .disabled(!isEnabled)
         .accessibilityLabel(isStopping ? Text("Stop loading") : Text("Reload"))
         .accessibilityShowsLargeContentViewer {
@@ -1767,7 +1767,7 @@ private struct PhoneAddressTitleButton: View {
             .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: minHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DCIconButtonStyle(cornerRadius: DCTheme.radiusMd))
         .allowsHitTesting(isActive)
         .accessibilityHidden(!isActive)
         .accessibilityLabel(accessibilityLabelText)
@@ -1807,7 +1807,7 @@ private struct SolvedAnswerChip: View {
             .frame(minHeight: DCTheme.controlHeight)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DCIconButtonStyle(cornerRadius: DCTheme.controlHeight / 2))
         .accessibilityLabel(Text("Solved · answer at #\(postNumber)", comment: "iPhone bar hint: the topic has an accepted answer; the placeholder is its post number"))
         .accessibilityHint(Text("Jumps to the answer", comment: "Accessibility hint of the solved hint in the iPhone bar"))
         .accessibilityIdentifier("acceptedAnswerHint")
