@@ -365,7 +365,7 @@ final class ScriptManagerUITests: DCUITestCase {
             // 2. Settings › Scripts (AI in scripts switch + Uses AI subtitle)
             XCTAssertTrue(waitOrDump(any(settingsApp, "scriptManager"), timeout: 10, in: settingsApp), "Script manager did not appear.")
             let aiSwitch = settingsApp.switches["scriptsAIEnabledToggle"].firstMatch
-            XCTAssertTrue(waitOrDump(aiSwitch, timeout: 8, in: settingsApp), "AI in scripts toggle missing.")
+            XCTAssertTrue(reveal(aiSwitch, in: settingsApp, swipes: 8), "AI in scripts toggle missing.")
             let foldRow = settingsApp.buttons["scriptRow-fold-empty-replies"].firstMatch
             XCTAssertTrue(reveal(foldRow, in: settingsApp, swipes: 5), "Fold empty replies row missing.")
             XCTAssertTrue(foldRow.label.contains("Uses AI"), "Expected Uses AI in row label, got: \(foldRow.label)")

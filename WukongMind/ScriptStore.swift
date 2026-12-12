@@ -1116,6 +1116,17 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
         return parsed.managerHostLabel
     }
 
+    /// Every site the script runs on: the written host of each `@match` rule once (`nil` for all sites). A script whose
+    /// rules do not parse counts as all-sites, as `managerGroupHost` always did.
+    var managerGroupHosts: [String?] {
+        var hosts: [String?] = []
+        for rule in matchRules {
+            let host = (try? MatchPattern.parse(rule))?.managerHostLabel
+            if !hosts.contains(where: { $0 == host }) { hosts.append(host) }
+        }
+        return hosts.isEmpty ? [nil] : hosts
+    }
+
     var isAllSitesRule: Bool {
         managerGroupHost == nil
     }
@@ -2064,40 +2075,6 @@ final class ScriptStore {
         return buckets.keys.sorted().map { site in
             (site: site, scripts: buckets[site] ?? [])
         }
-    }
-
-    /// Scripts grouped by the written host of their first `@match` rule (with
-    /// "All sites" last) and sorted by name within each group, per `design-m2.md`.
-    var managerGroups: [ManagerScriptGroup] { Self.managerGroups(of: scripts) }
-
-    static func managerGroups(of scripts: [UserScript]) -> [ManagerScriptGroup] {
-        var hostBuckets: [String: [UserScript]] = [:]
-        var allSitesBucket: [UserScript] = []
-        for script in scripts {
-            if let host = script.managerGroupHost {
-                hostBuckets[host, default: []].append(script)
-            } else {
-                allSitesBucket.append(script)
-            }
-        }
-        let sortedHosts = hostBuckets.keys.sorted {
-            $0.localizedStandardCompare($1) == .orderedAscending
-        }
-        var result: [ManagerScriptGroup] = sortedHosts.map { host in
-            ManagerScriptGroup(
-                host: host,
-                scripts: Self.sortedByName(hostBuckets[host] ?? [])
-            )
-        }
-        if !allSitesBucket.isEmpty {
-            result.append(
-                ManagerScriptGroup(
-                    host: nil,
-                    scripts: Self.sortedByName(allSitesBucket)
-                )
-            )
-        }
-        return result
     }
 
     /// Matching scripts for `url`, sorted by name (same order as `ScriptManagerView`).
