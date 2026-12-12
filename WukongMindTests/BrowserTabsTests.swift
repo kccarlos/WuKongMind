@@ -1572,8 +1572,6 @@ final class BrowserTabsTests: XCTestCase {
 
     func testOverviewTransitionMetricsAndHostedVoiceOverCardCustomActions() throws {
         // Transition & grid column rules.
-        XCTAssertEqual(TabOverviewTransitionMetrics.duration(reduceMotion: false), 0.25, accuracy: 0.001)
-        XCTAssertEqual(TabOverviewTransitionMetrics.duration(reduceMotion: true), 0.20, accuracy: 0.001)
         XCTAssertTrue(TabOverviewTransitionMetrics.usesZoom(reduceMotion: false))
         XCTAssertFalse(TabOverviewTransitionMetrics.usesZoom(reduceMotion: true))
         XCTAssertEqual(TabOverviewTransitionMetrics.columnCount(isPadOverview: false, isAccessibilitySize: false), 2)

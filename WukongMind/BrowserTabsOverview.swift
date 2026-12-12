@@ -27,17 +27,6 @@ struct TabClosedToastState: Identifiable, Equatable {
 }
 
 enum TabOverviewTransitionMetrics {
-    static let standardDuration: Double = 0.25
-    static let reduceMotionDuration: Double = 0.2
-
-    static func duration(reduceMotion: Bool) -> Double {
-        reduceMotion ? reduceMotionDuration : standardDuration
-    }
-
-    static func animation(reduceMotion: Bool) -> Animation {
-        .easeInOut(duration: duration(reduceMotion: reduceMotion))
-    }
-
     static func usesZoom(reduceMotion: Bool) -> Bool {
         !reduceMotion
     }
