@@ -96,29 +96,20 @@ class DCUITestCase: XCTestCase {
 
     // MARK: Keyboard
 
-    /// Taps a text field and types once it has keyboard focus. Typing before the field has
-    /// focus fails with "Neither element nor any descendant has keyboard focus". On the
-    /// iPhone 13, with a web page loaded behind the drawer, a tap at the centre of the
-    /// composer never focused it while a tap near its leading edge did (see the DV1 report);
-    /// so this waits for focus (a state) and retries at the leading edge.
+    /// Taps the centre of a text field and types once it has keyboard focus. Typing before the
+    /// field has focus fails with "Neither element nor any descendant has keyboard focus".
     func type(_ text: String, into field: XCUIElement) {
         focus(field)
         field.typeText(text)
     }
 
-    /// Taps a text field until it has keyboard focus (see `type`). After 3 failed tries it
-    /// fails the test, naming the field and where each tap landed, instead of typing without focus.
+    /// Taps the centre of a text field and waits for keyboard focus; fails the test if it never comes.
     func focus(_ field: XCUIElement) {
         let focused = NSPredicate(format: "hasKeyboardFocus == 1")
-        var taps: [String] = []
-        for attempt in 0..<3 {
-            let offset = attempt == 0 ? CGVector(dx: 0.5, dy: 0.5) : CGVector(dx: 0.1, dy: 0.5)
-            let point = field.coordinate(withNormalizedOffset: offset)
-            if attempt == 0 { field.tap() } else { point.tap() }
-            taps.append("try \(attempt + 1) at [\(offset.dx), \(offset.dy)] = screen (\(Int(point.screenPoint.x)), \(Int(point.screenPoint.y)))")
-            if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 3) == .completed { return }
+        field.tap()
+        if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 5) != .completed {
+            XCTFail("The field \(field.identifier.isEmpty ? field.debugDescription : field.identifier) (frame \(field.frame)) never got keyboard focus after a tap at its centre.")
         }
-        XCTFail("The field \(field.identifier.isEmpty ? field.debugDescription : field.identifier) (frame \(field.frame)) never got keyboard focus: \(taps.joined(separator: "; ")).")
     }
 
     // MARK: Network
