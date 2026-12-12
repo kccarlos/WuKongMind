@@ -212,6 +212,37 @@ final class ScriptStoreCoreTests: XCTestCase {
         XCTAssertEqual(try UserScript.parseUserScriptFile(jsOnly.toUserScriptFileContent()), jsOnly)
     }
 
+    /// A store opened in the background holds each script's header only. A save made before the scan lands, and a toggle
+    /// of a script whose text was never read, both leave every script's code and old versions as they were.
+    @MainActor
+    func testBackgroundOpenReadsHeadersAndNoWriteLosesCodeOrVersions() throws {
+        let first = ScriptStore(directoryURL: tempDirectory)
+        let created = try first.create(
+            id: "dark-reader", name: "Dark Reader", matchRules: ["*://*.example.com/*"],
+            js: "document.body.dataset.ver = '1';", css: "body { background: #111; }"
+        )
+        _ = try first.update(id: created.id, patch: ScriptUpdatePatch(js: "document.body.dataset.ver = '2';"))
+
+        let store = ScriptStore(directoryURL: tempDirectory, loading: .inBackground)
+        // A save before the scan lands waits for it, so the script on disk is neither missed nor written over.
+        _ = try store.create(id: "second", name: "Second", matchRules: ["*://*.example.org/*"], js: "1;")
+        XCTAssertEqual(store.scripts.map(\.id).sorted(), ["dark-reader", "second"])
+        let opened = try XCTUnwrap(store.scripts.first { $0.id == "dark-reader" })
+        XCTAssertTrue(opened.hasJS && opened.hasCSS)
+        XCTAssertFalse(opened.code.isRead, "opening read the code")
+        XCTAssertFalse(opened.archive.isRead, "opening read the old versions")
+
+        _ = try store.setEnabled(id: "dark-reader", isEnabled: false)
+
+        let reopened = ScriptStore(directoryURL: tempDirectory)
+        let script = try XCTUnwrap(reopened.script(id: "dark-reader"))
+        XCTAssertFalse(script.isEnabled)
+        XCTAssertEqual(script.js, "document.body.dataset.ver = '2';")
+        XCTAssertEqual(script.css, "body { background: #111; }")
+        XCTAssertEqual(reopened.versions(for: "dark-reader").map(\.version), [1])
+        XCTAssertEqual(reopened.versions(for: "dark-reader").first?.js, "document.body.dataset.ver = '1';")
+    }
+
     @MainActor
     func testImportingExternalTampermonkeyUserScriptUsesSensibleDefaults() throws {
         let store = ScriptStore(directoryURL: tempDirectory)

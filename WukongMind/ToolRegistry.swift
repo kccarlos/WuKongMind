@@ -1932,7 +1932,7 @@ extension ToolRegistry {
                 var candidateToCommit = candidate
                 if !saveScriptsWithoutAsking {
                     let review = await MainActor.run {
-                        ScriptImporter.makeAgentCreateReview(candidate: candidate, existingScripts: scriptStore.scripts)
+                        ScriptImporter.makeAgentCreateReview(candidate: candidate, existingScripts: scriptStore.allScripts())
                     }
                     let decision = try await scriptApprover?(review) ?? .declined
                     switch decision {

@@ -45,6 +45,7 @@ final class ScriptsSpeedTests: XCTestCase {
         )
         let app = AppModel(store: PersistentStore(fileURL: base.appendingPathComponent("state.json")), browser: browser)
         app.suppressesPersistence = true
+        app.scriptStore.finishLoading()
         apps.append(app)
         return app
     }
@@ -80,14 +81,19 @@ final class ScriptsSpeedTests: XCTestCase {
         }
     }
 
-    /// Gate: ScriptStore takes 1 ms or less of the main thread at launch (today it reads every file and old version).
+    /// Gate: ScriptStore takes 1 ms or less of the main thread at launch, as the app opens it (`.inBackground`).
+    /// The scan still has to land with all 300 scripts, none of their code or old versions read.
     func testScriptStoreLaunchTimeOnTheMainThread() throws {
         let scripts = root.appendingPathComponent("launch/Scripts", isDirectory: true)
         try ScriptSeedGenerator.build(into: scripts, spec: .full, seed: 42)
-        let ms = medianMilliseconds(runs: 5) { _ = ScriptStore(directoryURL: scripts) }
+        var stores: [ScriptStore] = []
+        let ms = medianMilliseconds(runs: 5) { stores.append(ScriptStore(directoryURL: scripts, loading: .inBackground)) }
         record("launch", "script_store_init_300_median_ms", ms)
-        XCTExpectFailure("Gate not met yet: init reads all 300 scripts, 1,500 old versions and hashes the libraries") {
-            XCTAssertLessThanOrEqual(ms, 1)
+        XCTAssertLessThanOrEqual(ms, 1)
+        for store in stores {
+            store.finishLoading()
+            XCTAssertEqual(store.scripts.count, 300)
+            XCTAssertTrue(store.scripts.allSatisfy { !$0.code.isRead && !$0.archive.isRead }, "launch read code or old versions")
         }
     }
 
