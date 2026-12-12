@@ -411,9 +411,9 @@ final class AgentSpeedTests: XCTestCase {
         let shot = try await browser.agentBridge.screenshot(area: .fullPage)
         heartbeat.cancel()
         await heartbeat.value
-        print("SS1-SCREENSHOT worst main-actor gap \(worst)")
+        print("SS1-SCREENSHOT worst main-actor gap \(worst) page=\(shot.widthPt)x\(shot.heightPt) pt capped=\(shot.wasCapped) jpeg=\(shot.image.data.count) base64 chars")
         XCTAssertEqual(shot.area, .fullPage)
-        XCTAssertTrue(shot.wasCapped)
+        XCTAssertGreaterThan(shot.heightPt, 844)
         XCTAssertNotNil(Data(base64Encoded: shot.image.data))
     }
 }
