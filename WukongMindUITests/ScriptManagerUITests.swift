@@ -97,9 +97,19 @@ final class ScriptManagerUITests: DCUITestCase {
         manage.tap()
 
         XCTAssertTrue(
-            waitOrDump(any(app, "scriptManager"), timeout: 10, in: app),
-            "Manage scripts did not open Settings › Scripts."
+            waitOrDump(any(app, "scriptSitePage"), timeout: 10, in: app),
+            "Manage scripts did not open this site's page in Settings › Scripts."
         )
+        XCTAssertTrue(
+            any(app, "scriptRow-op-only").waitForExistence(timeout: 5),
+            "The site page did not list the page's script."
+        )
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(
+            waitOrDump(any(app, "scriptManager"), timeout: 10, in: app),
+            "Back from the site page did not return to the full list."
+        )
+        XCTAssertFalse(any(app, "scriptSitePage").exists)
     }
 
     func testAutoDisabledScriptShowsReasonAndFixButtonInThisPage() throws {

@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsForumsPage: View {
     @ObservedObject var app: AppModel
     @State private var removing: Forum?
+    @State private var scriptsSiteHost: String?
     @State private var address = ""
     @State private var pinNew = true
     @State private var adding = false
@@ -68,6 +69,7 @@ struct SettingsForumsPage: View {
             addSection
         }
         .listStyle(.insetGrouped)
+        .navigationDestination(item: $scriptsSiteHost) { ScriptManagerView(app: app, siteHost: $0) }
         .confirmationDialog(
             removing.map { String(localized: "Remove \($0.displayName)?", comment: "Confirmation title; the argument is a site name") } ?? "",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -120,6 +122,14 @@ struct SettingsForumsPage: View {
                 app.togglePin(forum)
             } label: {
                 Label(forum.isPinned ? "Unpin" : "Pin", systemImage: forum.isPinned ? "pin.slash" : "pin")
+            }
+            if forum.isPinned {
+                Button {
+                    scriptsSiteHost = forum.host
+                } label: {
+                    Label(String(localized: "Scripts for this site", comment: "Settings › Sites › Pinned sites: opens the scripts page of that site"), systemImage: "curlybraces")
+                }
+                .accessibilityIdentifier("settingsForumScripts-\(forum.host)")
             }
             Button(role: .destructive) {
                 // Present after the context menu has dismissed, or the

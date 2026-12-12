@@ -234,6 +234,8 @@ final class AppModel: ObservableObject {
     /// Script ID to open immediately in `ScriptManagerView` when pushed from
     /// `PageScriptsPopover`; cleared once `ScriptManagerView` consumes it.
     @Published var requestedScriptID: String?
+    /// Host whose site page `ScriptManagerView` opens at once (Manage scripts in `PageScriptsPopover`); consumed like `requestedScriptID`.
+    @Published var requestedScriptsSiteHost: String?
     /// Export toggles shared between AssistantPanel and RouterHost's ExportOptionsSheet.
     @Published var exportOptions = ExportOptions()
 
