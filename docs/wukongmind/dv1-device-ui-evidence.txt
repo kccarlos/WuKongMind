@@ -128,7 +128,7 @@ REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
     t =     6.82s "Finish Setting Up iPad" Alert from Application 'com.apple.springboard'
     t =     7.01s Default interruption handler attempting to dismiss alert by tapping "OK" Button.
     IPADP1-HIERARCHY-BEGIN ... 0 lines matching ProgressIndicator/ActivityIndicator ... IPADP1-HIERARCHY-END
-    screenshot: docs/wukongmind/dv1-ipad-p1-after-typing.png
+    (its screenshot was replaced by the ipad-dev4-4 one below; the ipad-dev2 hierarchy stays in the worker scratchpad)
 
 # DV1a review round 1
 ## ipad-dev3-3.log (iPad device, solo): stuck right after typing, no alert
