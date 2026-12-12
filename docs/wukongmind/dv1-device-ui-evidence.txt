@@ -129,3 +129,15 @@ REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
     t =     7.01s Default interruption handler attempting to dismiss alert by tapping "OK" Button.
     IPADP1-HIERARCHY-BEGIN ... 0 lines matching ProgressIndicator/ActivityIndicator ... IPADP1-HIERARCHY-END
     screenshot: docs/wukongmind/dv1-ipad-p1-after-return.png
+
+# DV1a review round 1
+## ipad-dev3-3.log (iPad device, solo): stuck right after typing, no alert
+    t =    21.07s Type 'Mine to lose' into "suggestionAddField" TextField
+    t =    21.83s     Wait for io.github.kccarlos.wukongmind to idle
+    t =    81.88s App animations complete notification not received, will attempt to continue.
+## ipad-dev4-4.log (iPad device, solo): snapshot while stuck, then tear-down idle wait fails
+    t =    23.63s Added attachment named 'ipad-p1-after-typing'  (screenshot: docs/wukongmind/dv1-ipad-p1-after-return.png)
+    hierarchy: TextField suggestionAddField "Keyboard Focused"; Button 'Keyboard'; Other label 'Typing Predictions'; no ProgressIndicator/ActivityIndicator
+    t =    83.73s     App animations complete notification not received, will attempt to continue.   (Tear Down, from 23.69 s)
+## focus-fail-sim.log (iPad simulator, remote-test.sh): temporary call of focus() on the non-editable button suggestionRestore (reverted)
+UITestSupport.swift:121: error: ... failed - The field suggestionRestore (frame (136.0, 857.0, 548.0, 52.0)) never got keyboard focus: try 1 at [0.5, 0.5] = screen (410, 883); try 2 at [0.1, 0.5] = screen (190, 883); try 3 at [0.1, 0.5] = screen (190, 883).
