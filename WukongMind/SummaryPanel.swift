@@ -1338,11 +1338,39 @@ private struct TranscriptSectionObserver: View {
     }
 }
 
+/// The writing card's one live line: the newest finished sentence of this call's stream. A leaf
+/// observer, so tokens re-evaluate only this view and never the conversation (`design-summary-card.md` §3).
+private struct SummaryStreamLine: View {
+    @ObservedObject var slice: SliceBox<SummaryAppSlice>
+    let app: AppModel
+    let arguments: String
+
+    var body: some View {
+        let s = slice.value
+        Text(verbatim: line(s) ?? String(localized: "Writing summary…"))
+            .font(.footnote)
+            .foregroundStyle(DCTheme.inkMuted)
+            .lineLimit(1)
+            .accessibilityHidden(true)
+            .accessibilityIdentifier("summaryCardLiveLine")
+    }
+
+    /// Nil unless the stream is the topic this call asked for: another thread's text is never shown.
+    private func line(_ s: SummaryAppSlice) -> String? {
+        guard let key = s.topicKey, let text = s.streamedSummary, let session = app.sessions[key],
+              let args = try? JSONValue.parseObjectJSON(arguments) else { return nil }
+        let isThisCall = args["url"]?.stringValue == session.url.absoluteString || args["topic_id"]?.stringValue == session.topicID
+        return isThisCall ? SummaryCardDisclosure.newestSentence(in: text) : nil
+    }
+}
+
 private struct SummarySectionObserver: View {
     @ObservedObject var slice: SliceBox<SummaryAppSlice>
     let app: AppModel
     let session: BrowserAgentSession
     let isCardFooter: Bool
+    /// The card above is collapsed: the footer keeps its failure and progress, not the meta and actions.
+    var isCollapsed = false
     let strippedSummaryCache: StrippedSummaryCache
     let exportShareAnchor: ExportShareAnchor
     @Binding var showsCitationTip: Bool
@@ -1355,7 +1383,7 @@ private struct SummarySectionObserver: View {
     var body: some View {
         let s = slice.value
         let model: DrawerSummary.Model = if isCardFooter {
-            makeCardModel(s)
+            makeCardModel(s, isCollapsed: isCollapsed)
         } else {
             makeTopModel(s)
         }
@@ -1376,10 +1404,10 @@ private struct SummarySectionObserver: View {
         )
     }
 
-    private func makeCardModel(_ s: SummaryAppSlice) -> DrawerSummary.Model {
+    private func makeCardModel(_ s: SummaryAppSlice, isCollapsed: Bool) -> DrawerSummary.Model {
         let presentation = resolve(s, hasStreamText: false)
         let showsSavedChrome: Bool = switch presentation.card {
-        case .saved, .failed: true
+        case .saved, .failed: !isCollapsed
         case .none, .running: false
         }
         return .init(
@@ -1875,9 +1903,9 @@ private struct ChatThread: View, Equatable {
         !model.hasLeadingContent && !hasConversationEntries
     }
 
-    private func summaryObserver(isCardFooter: Bool) -> SummarySectionObserver {
+    private func summaryObserver(isCardFooter: Bool, isCollapsed: Bool = false) -> SummarySectionObserver {
         SummarySectionObserver(
-            slice: summarySlice, app: app, session: session, isCardFooter: isCardFooter,
+            slice: summarySlice, app: app, session: session, isCardFooter: isCardFooter, isCollapsed: isCollapsed,
             strippedSummaryCache: strippedSummaryCache, exportShareAnchor: exportShareAnchor,
             showsCitationTip: $showsCitationTip, requestedProviderSetup: $requestedProviderSetup,
             onExport: onExport, onExpand: onExpand
@@ -2008,7 +2036,11 @@ private struct ChatThread: View, Equatable {
         .environment(\.activeCitation, model.activeCitation)
         .environment(\.answerExtents, follow.answers)
         .environment(\.threadSummaryCardFooter, model.cardRowID.map {
-            ThreadSummaryCardFooter(rowID: $0, content: AnyView(summaryObserver(isCardFooter: true)))
+            ThreadSummaryCardFooter(
+                rowID: $0,
+                content: { AnyView(summaryObserver(isCardFooter: true, isCollapsed: $0)) },
+                streamLine: { AnyView(SummaryStreamLine(slice: summarySlice, app: app, arguments: $0)) }
+            )
         })
         .id(ObjectIdentifier(session))
     }

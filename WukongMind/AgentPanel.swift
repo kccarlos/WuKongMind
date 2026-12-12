@@ -477,7 +477,8 @@ struct BrowserAgentRunsView: View {
                         activeCitation: hasSummaryCard ? context.activeCitation : nil,
                         cardRowID: ownsSummaryCard ? context.cardRowID : nil,
                         currentTopicSummary: hasSummaryCard ? context.currentTopicSummary : nil,
-                        scriptsModelDisplayName: hasScriptCards ? context.scriptsModelDisplayName : ""
+                        scriptsModelDisplayName: hasScriptCards ? context.scriptsModelDisplayName : "",
+                        newestSummaryRowID: run.toolCalls.contains { $0.toolName == "summarize_topic" } ? BrowserAgentRunsView.newestSummaryRowID(in: runs) : nil
                     ),
                     app: app, session: session, sourcesCache: sourcesCache,
                     onToggleSteps: { onToggleSteps(run.id) },
@@ -594,6 +595,8 @@ private struct AgentRunSectionView: View, Equatable {
         let cardRowID: UUID?
         let currentTopicSummary: TopicSummarySnapshot?
         let scriptsModelDisplayName: String
+        /// The newest `summarize_topic` card of the conversation: the only one open by default.
+        let newestSummaryRowID: UUID?
     }
 
     let model: Model
@@ -1044,15 +1047,12 @@ private struct AgentRunSectionView: View, Equatable {
         let isLazy = !run.state.isRunning
         Group {
             switch entry {
+            case .writing(let id, let title, let arguments):
+                CapabilityWritingSummaryCard(rowID: id, title: title, arguments: arguments)
             case .threadSummary(let id, let thread, let fallbackText):
-                CapabilityThreadSummaryCard(app: app, currentTopicSummary: model.currentTopicSummary, rowID: id, thread: thread, fallbackText: fallbackText, isLazy: isLazy)
-            case .textSummary(_, let title, let markdown):
-                DCResultCard(label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text", isLazy: isLazy) {
-                    if !title.isEmpty { Text(verbatim: title).font(.caption).lineLimit(1) }
-                } content: {
-                    MarkdownView(markdown).textSelection(.enabled)
-                }
-                .accessibilityIdentifier("capabilityTextSummaryCard")
+                CapabilityThreadSummaryCard(app: app, currentTopicSummary: model.currentTopicSummary, rowID: id, newestRowID: model.newestSummaryRowID, thread: thread, fallbackText: fallbackText, isLazy: isLazy)
+            case .textSummary(let id, let title, let markdown):
+                CapabilityTextSummaryCard(app: app, rowID: id, newestRowID: model.newestSummaryRowID, title: title, markdown: markdown, isLazy: isLazy)
             case .listen(_, let thread, let explicitID, let title, let fallbackDetail, let rawText, let workspacePath):
                 CapabilityListenCard(app: app, currentTopicSummary: model.currentTopicSummary, podcast: app.podcast, player: app.podcast.player,
                                      thread: thread, explicitID: explicitID, title: title, fallbackDetail: fallbackDetail, rawText: rawText, workspacePath: workspacePath)
@@ -1070,13 +1070,15 @@ extension BrowserAgentRunsView {
     // MARK: Capability Cards
 
     enum CapabilityResultEntry: Identifiable, Equatable {
+        /// A `summarize_topic` call still running: its card writes collapsed.
+        case writing(id: UUID, title: String, arguments: String)
         case threadSummary(id: UUID, thread: ThreadShape, fallbackText: String)
         case textSummary(id: UUID, title: String, markdown: String)
         case listen(id: UUID, thread: ThreadShape?, explicitID: String?, title: String, fallbackDetail: String, rawText: String?, workspacePath: String?)
 
         var id: UUID {
             switch self {
-            case .threadSummary(let id, _, _), .textSummary(let id, _, _), .listen(let id, _, _, _, _, _, _): id
+            case .writing(let id, _, _), .threadSummary(let id, _, _), .textSummary(let id, _, _), .listen(let id, _, _, _, _, _, _): id
             }
         }
     }
@@ -1097,7 +1099,24 @@ extension BrowserAgentRunsView {
 
     /// A `summarize_topic` call still running: its card is on the way.
     static func hasRunningThreadSummary(in runs: [BrowserAgentRun]) -> Bool {
-        runs.contains { $0.toolCalls.contains { $0.toolName == "summarize_topic" && $0.isRunning } }
+        runningThreadSummaryRowID(in: runs) != nil
+    }
+
+    static func runningThreadSummaryRowID(in runs: [BrowserAgentRun]) -> UUID? {
+        for run in runs.reversed() {
+            if let row = run.toolCalls.last(where: { $0.toolName == "summarize_topic" && $0.isRunning }) { return row.id }
+        }
+        return nil
+    }
+
+    /// The newest `summarize_topic` card of the conversation, writing or done: the only one open by default.
+    static func newestSummaryRowID(in runs: [BrowserAgentRun]) -> UUID? {
+        for run in runs.reversed() {
+            if let row = run.toolCalls.last(where: { $0.toolName == "summarize_topic" && !$0.isError && ($0.isRunning || capabilityEntry(for: $0) != nil) }) {
+                return row.id
+            }
+        }
+        return nil
     }
 
     static func capabilityEntries(in rows: [BrowserAgentToolCallRow]) -> [CapabilityResultEntry] {
@@ -1105,7 +1124,10 @@ extension BrowserAgentRunsView {
     }
 
     static func capabilityEntry(for row: BrowserAgentToolCallRow) -> CapabilityResultEntry? {
-        guard !row.isRunning, !row.isError else { return nil }
+        guard !row.isError else { return nil }
+        if row.isRunning {
+            return row.toolName == "summarize_topic" ? .writing(id: row.id, title: row.argumentSummary, arguments: row.argumentsJSON) : nil
+        }
         switch row.toolName {
         case "summarize_topic":
             if case .thread(let thread) = row.shape {
@@ -1153,7 +1175,10 @@ extension BrowserAgentRunsView {
 /// replies, progress), given by the drawer that owns them (WUKO-134).
 struct ThreadSummaryCardFooter {
     let rowID: UUID
-    let content: AnyView
+    /// The footer for an open card, or for a collapsed one (`true`: no meta, stale banner or actions).
+    let content: (_ isCollapsed: Bool) -> AnyView
+    /// The newest finished sentence of the stream, for the writing card of the call with these arguments.
+    let streamLine: (_ arguments: String) -> AnyView
 }
 
 extension EnvironmentValues {
@@ -1269,11 +1294,19 @@ private struct CapabilityThreadSummaryCard: View {
     let app: AppModel
     let currentTopicSummary: TopicSummarySnapshot?
     let rowID: UUID
+    let newestRowID: UUID?
     let thread: ThreadShape
     let fallbackText: String
     let isLazy: Bool
     @State private var parsedCache = ParsedSummaryCache()
+    @State private var choice: Bool?
     @Environment(\.threadSummaryCardFooter) private var footer
+
+    init(app: AppModel, currentTopicSummary: TopicSummarySnapshot?, rowID: UUID, newestRowID: UUID?, thread: ThreadShape, fallbackText: String, isLazy: Bool) {
+        self.app = app; self.currentTopicSummary = currentTopicSummary; self.rowID = rowID; self.newestRowID = newestRowID
+        self.thread = thread; self.fallbackText = fallbackText; self.isLazy = isLazy
+        _choice = State(initialValue: app.summaryCardChoices.values[rowID])
+    }
 
     var body: some View {
         let session = app.session(forThreadShape: thread)
@@ -1284,13 +1317,83 @@ private struct CapabilityThreadSummaryCard: View {
         let count = (isCurrent ? currentTopicSummary?.summaryPostCount : session?.summaryPostCount) ?? maxPost
         let parsed = parsedCache.parsed(for: .init(text: summaryText, maximumPost: maxPost))
         let showsFooter = footer?.rowID == rowID && isCurrent
+        let isOpen = SummaryCardDisclosure.isOpen(row: rowID, newest: newestRowID, choices: choice.map { [rowID: $0] } ?? [:])
         CapabilityThreadSummaryCardBody(
             model: .init(parsed: parsed, count: count, isCurrentTopic: isCurrent,
                          targetURL: (isCurrent ? currentTopicSummary?.url : session?.url) ?? URL(string: thread.url),
-                         footerRowID: showsFooter ? rowID : nil, isLazy: isLazy),
-            app: app, footer: showsFooter ? footer?.content : nil
+                         footerRowID: showsFooter ? rowID : nil, isLazy: isLazy,
+                         isOpen: isOpen, title: thread.title, takeaway: isOpen ? nil : SummaryCardDisclosure.takeaway(from: summaryText)),
+            app: app, footer: showsFooter ? footer?.content(!isOpen) : nil,
+            onToggle: { toggle(isOpen: isOpen) }
         )
         .equatable()
+    }
+}
+
+extension CapabilityThreadSummaryCard {
+    fileprivate func toggle(isOpen: Bool) {
+        choice = !isOpen
+        app.summaryCardChoices.values[rowID] = !isOpen
+    }
+}
+
+/// An Agent summary while it writes: collapsed to a fixed height, so tokens never change the layout.
+/// The progress row and the live line come from the drawer's footer (`ThreadSummaryCardFooter`).
+private struct CapabilityWritingSummaryCard: View {
+    let rowID: UUID
+    let title: String
+    let arguments: String
+    @Environment(\.threadSummaryCardFooter) private var footer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DCResultCard(label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text") {
+                DCAgentRing(state: .working, size: 16)
+            } content: {
+                if !title.isEmpty { Text(verbatim: title).font(.subheadline.weight(.semibold)).lineLimit(1) }
+                if let footer, footer.rowID == rowID {
+                    footer.streamLine(arguments)
+                } else {
+                    Text("Writing summary…").font(.footnote).foregroundStyle(DCTheme.inkMuted).lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Summary, writing", comment: "VoiceOver label of the summary card while the Agent writes it"))
+            .accessibilityIdentifier("capabilityWritingSummaryCard")
+            if let footer, footer.rowID == rowID { footer.content(false) }
+        }
+    }
+}
+
+private struct CapabilityTextSummaryCard: View {
+    let app: AppModel
+    let rowID: UUID
+    let newestRowID: UUID?
+    let title: String
+    let markdown: String
+    let isLazy: Bool
+    @State private var choice: Bool?
+
+    init(app: AppModel, rowID: UUID, newestRowID: UUID?, title: String, markdown: String, isLazy: Bool) {
+        self.app = app; self.rowID = rowID; self.newestRowID = newestRowID
+        self.title = title; self.markdown = markdown; self.isLazy = isLazy
+        _choice = State(initialValue: app.summaryCardChoices.values[rowID])
+    }
+
+    var body: some View {
+        let isOpen = SummaryCardDisclosure.isOpen(row: rowID, newest: newestRowID, choices: choice.map { [rowID: $0] } ?? [:])
+        DCResultCard(
+            label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text", isLazy: isLazy,
+            disclosure: .init(isOpen: isOpen, title: title, takeaway: SummaryCardDisclosure.takeaway(from: markdown)) {
+                choice = !isOpen
+                app.summaryCardChoices.values[rowID] = !isOpen
+            }
+        ) {
+            if !title.isEmpty { Text(verbatim: title).font(.caption).lineLimit(1) }
+        } content: {
+            MarkdownView(markdown).textSelection(.enabled)
+        }
+        .accessibilityIdentifier("capabilityTextSummaryCard")
     }
 }
 
@@ -1302,11 +1405,15 @@ private struct CapabilityThreadSummaryCardBody: View, Equatable {
         let targetURL: URL?
         let footerRowID: UUID?
         let isLazy: Bool
+        let isOpen: Bool
+        let title: String
+        let takeaway: String?
     }
 
     let model: Model
     let app: AppModel
     let footer: AnyView?
+    let onToggle: () -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.model == rhs.model && ObjectIdentifier(lhs.app) == ObjectIdentifier(rhs.app)
@@ -1314,7 +1421,10 @@ private struct CapabilityThreadSummaryCardBody: View, Equatable {
 
     var body: some View {
         if !model.parsed.rows.isEmpty {
-            DCResultCard(label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text", isLazy: model.isLazy) {
+            DCResultCard(
+                label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text", isLazy: model.isLazy,
+                disclosure: .init(isOpen: model.isOpen, title: model.title, takeaway: model.takeaway, onToggle: onToggle)
+            ) {
                 if let count = model.count, count > 0 { Text(String(localized: "\(count) posts")).font(.caption) }
             } content: {
                 DrawerSummarySections(rows: model.parsed.rows, layout: .singleColumn)

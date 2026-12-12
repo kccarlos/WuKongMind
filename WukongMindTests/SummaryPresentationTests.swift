@@ -21,8 +21,9 @@ final class SummaryPresentationTests: XCTestCase {
             ("top-failed-fresh", I(jobState: .failed(message: "Offline")), false, .failed(message: "Offline", showsSaved: false), .none, true, "failed"),
             ("top-failed-refresh", I(jobState: .failed(message: "Offline"), hasSavedSummary: true), false, .failed(message: "Offline", showsSaved: true), .none, true, "failed"),
             // WUKO-134 (1): summarize_topic hides cached top summary while pending, streams fresh run at top until card lands, then card owns summary + status
-            ("wuko134-pending-cached", I(hasSavedSummary: true, cardRow: .pending, hasConversation: true), false, .none, .none, true, "running"),
-            ("wuko134-pending-streaming", I(jobState: .running, hasStreamText: true, hasSavedSummary: true, cardRow: .pending, hasConversation: true), false, .running(streaming: true), .none, true, "running"),
+            ("wuko134-pending-cached", I(hasSavedSummary: true, cardRow: .pending(rowID), hasConversation: true), false, .none, .none, true, "running"),
+            ("su1-pending-streams-in-the-run", I(jobState: .running, hasStreamText: true, hasSavedSummary: true, cardRow: .pending(rowID), hasConversation: true), false, .none, .running(rowID: rowID), true, "running"),
+            ("su1-pending-failed-stays-on-top", I(jobState: .failed(message: "Offline"), cardRow: .pending(rowID), hasConversation: true), false, .failed(message: "Offline", showsSaved: false), .none, true, "running"),
             ("wuko134-card-landed", I(hasSavedSummary: true, cardRow: .card(rowID), hasConversation: true), false, .none, .saved(rowID: rowID), true, "card"),
             ("wuko134-card-retry-running", I(jobState: .running, hasStreamText: true, hasSavedSummary: true, cardRow: .card(rowID), hasConversation: true), false, .none, .running(rowID: rowID), true, "running"),
             ("wuko134-card-retry-failed", I(jobState: .failed(message: "Timeout"), hasSavedSummary: true, cardRow: .card(rowID), hasConversation: true), false, .none, .failed(rowID: rowID, message: "Timeout"), true, "card"),
@@ -52,13 +53,13 @@ final class SummaryPresentationTests: XCTestCase {
             (.idle, false), (.running, false), (.running, true), (.failed(message: "Err"), false)
         ]
         let cardAndConv: [(SummaryPresentation.CardRow, Bool)] = [
-            (.none, false), (.none, true), (.pending, true), (.card(rowID), true)
+            (.none, false), (.none, true), (.pending(rowID), true), (.card(rowID), true)
         ]
 
         var reachableCount = 0
         // 1. Off-topic combinations (12)
         for pageState in [PageContext.State.loading, .notForum, .maybe, .forumHome] {
-            for (cardRow, hasConv) in [(.none, false), (.none, true), (SummaryPresentation.CardRow.pending, true)] {
+            for (cardRow, hasConv) in [(.none, false), (.none, true), (SummaryPresentation.CardRow.pending(rowID), true)] {
                 let input = SummaryPresentation.Inputs(cardRow: cardRow, pageState: pageState, hasConversation: hasConv)
                 let out = SummaryPresentation.resolve(input)
                 XCTAssertFalse(out.showsPullProgress)
@@ -97,7 +98,7 @@ final class SummaryPresentationTests: XCTestCase {
             for job in [SummaryRunState.idle, .running, .failed(message: "Err")] {
                 for stream in [false, true] {
                     for saved in [false, true] {
-                        for card in [SummaryPresentation.CardRow.none, .pending, .card(rowID)] {
+                        for card in [SummaryPresentation.CardRow.none, .pending(rowID), .card(rowID)] {
                             for hidden in [false, true] {
                                 for pull in [false, true] {
                                     for conv in [false, true] {
