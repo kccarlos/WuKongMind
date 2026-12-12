@@ -427,6 +427,59 @@ struct DCIconButtonStyle: ButtonStyle {
     }
 }
 
+extension Set where Element == UIPress {
+    /// Return, Enter or Space on a focused item (the keyboard's "select").
+    var activatesFocusedItem: Bool {
+        contains { $0.type == .select || [.keyboardReturnOrEnter, .keyboardSpacebar].contains($0.key?.keyCode) }
+    }
+}
+
+/// Base of the UIKit bar buttons: the iPad pointer highlight, keyboard focus with the gold ring,
+/// and Return or Space to activate. Subclasses say when they are interactive and what activation does.
+class DCFocusableControl: UIControl, UIPointerInteractionDelegate {
+    /// False while disabled: no pointer effect and no focus.
+    var isInteractive: Bool { true }
+    func activateFromKeyboard() {}
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = DCTheme.radiusMd
+        layer.cornerCurve = .continuous
+        addInteraction(UIPointerInteraction(delegate: self))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var canBecomeFocused: Bool { isInteractive && !isHidden && isUserInteractionEnabled }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        let focused = context.nextFocusedItem === self
+        layer.borderWidth = focused ? DCTheme.ringWidth : 0
+        layer.borderColor = UIColor(DCTheme.goldInk).resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if !presses.activatesFocusedItem { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.activatesFocusedItem {
+            if isInteractive { activateFromKeyboard() }
+        } else {
+            super.pressesEnded(presses, with: event)
+        }
+    }
+
+    func pointerInteraction(_ interaction: UIPointerInteraction, styleFor region: UIPointerRegion) -> UIPointerStyle? {
+        guard isInteractive, bounds.width > 0 else { return nil }
+        let parameters = UIPreviewParameters()
+        parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: DCTheme.radiusMd)
+        return UIPointerStyle(effect: .highlight(UITargetedPreview(view: self, parameters: parameters)))
+    }
+}
+
 // MARK: - Forum Identity (unchanged 8-colour site tile palette)
 
 extension DCTheme {

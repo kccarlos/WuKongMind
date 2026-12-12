@@ -1333,7 +1333,7 @@ private struct PhoneBarGlassSurface: ViewModifier {
 /// long press presents the Back/Forward history menu (including Forward even when
 /// `canNavigateBack` is false), and at accessibility Dynamic Type sizes long press shows
 /// the system Large Content Viewer.
-private struct PhoneBackButton: UIViewRepresentable {
+struct PhoneBackButton: UIViewRepresentable {
     @ObservedObject var browser: ForumBrowserModel
     var isActive: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1392,10 +1392,12 @@ private struct PhoneBackButton: UIViewRepresentable {
         }
     }
 
-    final class ControlView: UIControl, UIGestureRecognizerDelegate, UILargeContentViewerInteractionDelegate {
+    final class ControlView: DCFocusableControl, UIGestureRecognizerDelegate, UILargeContentViewerInteractionDelegate {
         let iconView = UIImageView()
         weak var browser: ForumBrowserModel?
         var canNavigateBack = false
+        override var isInteractive: Bool { canNavigateBack }
+        override func activateFromKeyboard() { onBack?() }
         var onBack: (() -> Void)?
         private var isTapCandidate = false
         private var didTriggerForActiveTouch = false
