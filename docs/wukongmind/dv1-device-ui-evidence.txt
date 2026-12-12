@@ -142,7 +142,7 @@ REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
 ## focus-fail-sim.log (iPad simulator, remote-test.sh): temporary call of focus() on the non-editable button suggestionRestore (reverted)
 UITestSupport.swift:121: error: ... failed - The field suggestionRestore (frame (136.0, 857.0, 548.0, 52.0)) never got keyboard focus: try 1 at [0.5, 0.5] = screen (410, 883); try 2 at [0.1, 0.5] = screen (190, 883); try 3 at [0.1, 0.5] = screen (190, 883).
 
-# DV1b: iPhone 13 (00008110-…) re-proof at main 99bef895, scripts/device-check.sh (logs in the DV1b worker scratchpad dv1b*/)
+# DV1b: iPhone 13 (00008110-…) re-proof at main 99bef895, scripts/device-check.sh (logs in /private/tmp/claude-501/s/826618221046/scratchpad/dv1b*/, temporary: the raw lines below are what lasts)
 ## Smoke before the alert was cleared (AgentRing testAIButtonReadsNeedsYourAnswerOnConfirmation): exit 65, 4 lines "Interrupting element Alert, foreground application Application 'com.apple.springboard'" (dv1b/smoke, dv1b2/smoke), then "Composer input did not appear".
 ## Alert cleared at the owner's request relayed by the coordinator (dv1b3b/test.log): a temporary UI test (not committed) found the springboard alert with buttons ["Don’t Allow", "Allow"], tapped only "Don’t Allow"; after: alert exists=false.
 ## Smoke after (dv1b4/smoke/test.log): 0 lines "Interrupting element"; Executed 1 test, with 0 failures (0 unexpected) in 26.994 seconds
