@@ -507,7 +507,7 @@ struct MatchPattern: Equatable, Sendable {
         return matches(components: components)
     }
 
-    private func matches(components: URLComponents) -> Bool {
+    func matches(components: URLComponents) -> Bool {
         guard let scheme = components.scheme?.lowercased(),
               allowedSchemes.contains(scheme) else {
             return false
@@ -1011,6 +1011,83 @@ struct ScriptMetadata: Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Compiled match rules
+
+/// A script's `@match` and `@exclude` patterns, compiled once. `ScriptStore` keeps one per script and rebuilds it only
+/// when those rules change; the `UserScript` matching methods build a throwaway one.
+struct ScriptMatchRules: Sendable {
+    let includeRules: [String]
+    let excludeRules: [String]
+    let includes: [MatchPattern]
+    let excludes: [MatchPattern]
+
+    init(_ script: UserScript) {
+        includeRules = script.matchRules
+        excludeRules = script.metadata.excludePatterns
+        includes = includeRules.compactMap { try? MatchPattern.parse($0) }
+        excludes = excludeRules.compactMap { try? MatchPattern.parse($0) }
+    }
+
+    func isCompiled(from script: UserScript) -> Bool {
+        includeRules == script.matchRules && excludeRules == script.metadata.excludePatterns
+    }
+
+    func matches(components: URLComponents) -> Bool {
+        includes.contains { $0.matches(components: components) } && !excludes.contains { $0.matches(components: components) }
+    }
+
+    func matches(url: URL) -> Bool {
+        URLComponents(url: url, resolvingAgainstBaseURL: true).map(matches(components:)) ?? false
+    }
+
+    func matches(urlString: String) -> Bool {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let components = URLComponents(string: trimmed) else { return false }
+        return matches(components: components)
+    }
+
+    func matchesDomain(_ domain: String) -> Bool {
+        includes.contains { pattern in
+            pattern.matchesDomain(domain) && !excludes.contains { $0.vetoesDomain(domain, for: pattern) }
+        }
+    }
+}
+
+/// Scripts by the host their include rules name, so a page or domain only tries the scripts that could match it.
+/// `positions` index `ScriptStore.scripts`; `rules` run alongside it.
+struct ScriptHostIndex {
+    let rules: [ScriptMatchRules]
+    private var exact: [String: [Int]] = [:]
+    private var subdomain: [String: [Int]] = [:]
+    private var anyHost: [Int] = []
+
+    init(rules: [ScriptMatchRules]) {
+        self.rules = rules
+        for (position, entry) in rules.enumerated() {
+            for pattern in entry.includes {
+                switch pattern.hostRule {
+                case .any, .fileAny: anyHost.append(position)
+                case .exact(let host): exact[host, default: []].append(position)
+                case .subdomainOrExact(let base): subdomain[base, default: []].append(position)
+                }
+            }
+        }
+    }
+
+    /// Positions of the scripts with an include rule that could match `host`, in store order, each once.
+    func candidates(host: String) -> [Int] {
+        var found = Set(anyHost)
+        found.formUnion(exact[host] ?? [])
+        var suffix = Substring(host)
+        while true {
+            found.formUnion(subdomain[String(suffix)] ?? [])
+            guard let dot = suffix.firstIndex(of: ".") else { break }
+            suffix = suffix[suffix.index(after: dot)...]
+        }
+        return found.sorted()
+    }
+}
+
 // MARK: - UserScript Model & .user.js Serialization
 
 struct UserScript: Identifiable, Codable, Equatable, Sendable {
@@ -1184,34 +1261,14 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
 
     /// Excludes that are valid match patterns (`@exclude`, `@exclude-match`).
     var excludePatterns: [MatchPattern] {
-        metadata.excludePatterns.compactMap { try? MatchPattern.parse($0) }
+        ScriptMatchRules(self).excludes
     }
 
-    func matches(url: URL) -> Bool {
-        let included = matchRules.contains { rule in
-            (try? MatchPattern.parse(rule))?.matches(url: url) == true
-        }
-        return included && !excludePatterns.contains { $0.matches(url: url) }
-    }
+    func matches(url: URL) -> Bool { ScriptMatchRules(self).matches(url: url) }
 
-    func matches(urlString: String) -> Bool {
-        let included = matchRules.contains { rule in
-            (try? MatchPattern.parse(rule))?.matches(urlString: urlString) == true
-        }
-        return included && !excludePatterns.contains { $0.matches(urlString: urlString) }
-    }
+    func matches(urlString: String) -> Bool { ScriptMatchRules(self).matches(urlString: urlString) }
 
-    func matchesDomain(_ domain: String) -> Bool {
-        let excludes = excludePatterns
-        for rule in matchRules {
-            if let pattern = try? MatchPattern.parse(rule),
-               pattern.matchesDomain(domain),
-               !excludes.contains(where: { $0.vetoesDomain(domain, for: pattern) }) {
-                return true
-            }
-        }
-        return false
-    }
+    func matchesDomain(_ domain: String) -> Bool { ScriptMatchRules(self).matchesDomain(domain) }
 
     var runsInPageWorld: Bool {
         switch metadata.injectInto {
@@ -1867,8 +1924,15 @@ final class ScriptStore {
     @ObservationIgnored
     let aiLimiter: GMAiLimiter
     private(set) var scripts: [UserScript] = [] {
-        didSet { onStoreChanged?() }
+        didSet {
+            cachedHostIndex = nil
+            onStoreChanged?()
+        }
     }
+    @ObservationIgnored
+    private var compiledRules: [String: ScriptMatchRules] = [:]
+    @ObservationIgnored
+    private var cachedHostIndex: ScriptHostIndex?
     private(set) var scriptErrors: [String: ScriptRuntimeError] = [:] {
         didSet { onStoreChanged?() }
     }
@@ -2038,21 +2102,45 @@ final class ScriptStore {
     /// for UI surfaces (such as the toolbar badge popover) that list disabled
     /// matching scripts alongside enabled ones.
     func scripts(matching url: URL, includeDisabled: Bool = false) -> [UserScript] {
-        scripts.filter { script in
-            (includeDisabled || script.isEnabled) && script.matches(url: url)
-        }
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return [] }
+        return scripts(matching: components, includeDisabled: includeDisabled)
     }
 
     func scripts(matchingURLString urlString: String, includeDisabled: Bool = false) -> [UserScript] {
-        scripts.filter { script in
-            (includeDisabled || script.isEnabled) && script.matches(urlString: urlString)
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let components = URLComponents(string: trimmed) else { return [] }
+        return scripts(matching: components, includeDisabled: includeDisabled)
+    }
+
+    private func scripts(matching components: URLComponents, includeDisabled: Bool) -> [UserScript] {
+        let index = hostIndex()
+        return index.candidates(host: (components.host ?? "").lowercased()).compactMap { position in
+            let script = scripts[position]
+            return (includeDisabled || script.isEnabled) && index.rules[position].matches(components: components) ? script : nil
         }
     }
 
     func scripts(matchingDomain domain: String) -> [UserScript] {
         let trimmed = domain.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return scripts }
-        return scripts.filter { $0.matchesDomain(trimmed) }
+        let index = hostIndex()
+        return index.candidates(host: MatchPattern.extractNormalizedHost(from: trimmed)).compactMap { position in
+            index.rules[position].matchesDomain(trimmed) ? scripts[position] : nil
+        }
+    }
+
+    /// The host index over `scripts`, built on first use after a change. Rules of scripts whose `@match` and
+    /// `@exclude` lines did not change are reused, so a rename or a toggle compiles nothing.
+    private func hostIndex() -> ScriptHostIndex {
+        if let cachedHostIndex { return cachedHostIndex }
+        let rules = scripts.map { script -> ScriptMatchRules in
+            if let kept = compiledRules[script.id], kept.isCompiled(from: script) { return kept }
+            return ScriptMatchRules(script)
+        }
+        compiledRules = Dictionary(zip(scripts.map(\.id), rules), uniquingKeysWith: { first, _ in first })
+        let index = ScriptHostIndex(rules: rules)
+        cachedHostIndex = index
+        return index
     }
 
     /// Scripts grouped by primary site label for the M2 Script Manager UI.

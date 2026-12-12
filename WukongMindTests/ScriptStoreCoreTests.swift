@@ -1133,6 +1133,52 @@ extension ScriptStoreCoreTests {
         XCTAssertEqual(descriptors.filter { $0["exclude"] == nil }.count, 1)
     }
 
+    /// The store answers from its host index; for every URL and domain it must name the scripts a linear scan names,
+    /// in store order, and follow edits to a script's rules and enabled switch.
+    @MainActor
+    func testHostIndexAnswersLikeALinearScanAndFollowsEdits() throws {
+        let store = ScriptStore(directoryURL: tempDirectory)
+        func script(_ name: String, _ rules: [String], exclude: [String] = []) throws -> UserScript {
+            let lines = rules.map { "// @match \($0)" } + exclude.map { "// @exclude \($0)" }
+            return try store.importUserScript("// ==UserScript==\n// @name \(name)\n\(lines.joined(separator: "\n"))\n// ==/UserScript==\n1;")
+        }
+        _ = try script("Exact", ["https://example.org/*"])
+        _ = try script("Sub", ["*://*.example.org/*", "*://other.net/a/*"])
+        _ = try script("Everywhere", ["<all_urls>"])
+        _ = try script("Port", ["http://localhost:8080/*"])
+        _ = try script("Local file", ["file:///*"])
+        _ = try script("Excluded", ["*://*.example.org/*"], exclude: ["*://*.example.org/admin/*"])
+        let off = try script("Off", ["https://example.org/*"])
+        _ = try store.setEnabled(id: off.id, isEnabled: false)
+
+        let urls = ["https://example.org/", "https://www.example.org/admin/x", "https://a.b.example.org/p", "http://other.net/a/1",
+                    "http://other.net/b", "http://localhost:8080/x", "http://localhost:9/x", "file:///tmp/a.html", "https://EXAMPLE.org/Q",
+                    "https://notexample.org/", "about:blank"]
+        let domains = ["example.org", "www.example.org", "other.net", "localhost", "https://a.b.example.org/x", "unknown.dev"]
+        func assertAgrees(_ note: String) {
+            for raw in urls {
+                for includeDisabled in [false, true] {
+                    let expected = store.scripts.filter { (includeDisabled || $0.isEnabled) && $0.matches(urlString: raw) }.map(\.id)
+                    XCTAssertEqual(store.scripts(matchingURLString: raw, includeDisabled: includeDisabled).map(\.id), expected, "\(note): \(raw)")
+                    if let url = URL(string: raw) {
+                        XCTAssertEqual(store.scripts(matching: url, includeDisabled: includeDisabled).map(\.id), expected, "\(note): \(raw)")
+                    }
+                }
+            }
+            for domain in domains {
+                XCTAssertEqual(store.scripts(matchingDomain: domain).map(\.id), store.scripts.filter { $0.matchesDomain(domain) }.map(\.id), "\(note): \(domain)")
+            }
+        }
+        assertAgrees("fresh")
+        XCTAssertEqual(store.scripts(matching: URL(string: "https://www.example.org/admin/x")!).map(\.name).sorted(), ["Everywhere", "Sub"])
+
+        let sub = try XCTUnwrap(store.scripts.first { $0.name == "Sub" })
+        _ = try store.commitUpdated(try store.makeCandidateForUpdate(id: sub.id, patch: ScriptUpdatePatch(matchRules: ["https://moved.dev/*"])))
+        assertAgrees("after the rules changed")
+        XCTAssertTrue(store.scripts(matching: URL(string: "https://moved.dev/")!).contains { $0.id == sub.id })
+        XCTAssertFalse(store.scripts(matching: URL(string: "https://a.b.example.org/p")!).contains { $0.id == sub.id })
+    }
+
     @MainActor
     func testMetadataSurvivesUpdateReloadHistoryAndRollback() throws {
         let store = ScriptStore(directoryURL: tempDirectory)
