@@ -32,7 +32,8 @@ UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 # HistoryRetentionTriggerPerfTests must pass before each release tag (docs/wukongmind/README.md, release steps).
 # AgentSpeedTests likewise: run it on a quiet Mac mini after changing the scrubbers or what Send does.
 # HistoryForgetPerfTests too: after changing how HistoryStore deletes a site.
-UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests AgentSpeedTests PastedBookPerformanceTests HistoryForgetPerfTests)
+# ScriptsSpeedTests: the scripts page's speed gates on 300 seeded scripts; run it on a quiet Mac mini.
+UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests AgentSpeedTests PastedBookPerformanceTests HistoryForgetPerfTests ScriptsSpeedTests)
 
 # The three long ScriptManager tests (~500 s together) form UI shard 1.
 UI_1=(
