@@ -848,15 +848,15 @@ final class ScriptStoreCoreTests: XCTestCase {
         let big = try importedScript(store, name: "big")
         try saveEdits(store, id: big.id, count: 14)
         let medium = try store.create(id: "medium", name: "Medium", matchRules: ["*://example.org/*"], js: "1;")
-        try saveEdits(store, id: medium.id, count: 11)
+        try saveEdits(store, id: medium.id, count: 12)
         let small = try store.create(id: "small", name: "Small", matchRules: ["*://example.net/*"], js: "1;")
         try saveEdits(store, id: small.id, count: 3)
         let ids = [big.id, medium.id, small.id]
         let before = ids.map { archivedFiles(store, id: $0).count }
-        XCTAssertEqual(before, [14, 11, 3])
+        XCTAssertEqual(before, [14, 12, 3])
 
         let plan = await store.versionTrimPlan(keeping: 10)
-        // big: 14 old versions, original kept outside the limit, so 13 count against it and 3 go; medium: 1 goes; small: none.
+        // big: 14 old versions, original kept outside the limit, so 13 count against it and 3 go; medium: v1 has no origin and is kept too, so 1 of 11 goes; small: none.
         XCTAssertEqual(plan.versionCount, 4)
         XCTAssertEqual(plan.scriptCount, 2)
 

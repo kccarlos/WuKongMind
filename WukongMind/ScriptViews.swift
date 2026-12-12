@@ -3229,14 +3229,14 @@ struct ScriptKeepOldVersionsSection: View {
         .alert(
             Text("Delete \(pending?.plan.versionCount ?? 0) old versions?", comment: "Alert title; the placeholder is a count"),
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-            presenting: pending?.retention
-        ) { retention in
-            Button("Delete \(pending?.plan.versionCount ?? 0)", role: .destructive) {
-                if let plan = pending?.plan { app.setScriptVersionRetention(retention, deleting: plan) }
+            presenting: pending
+        ) { change in
+            Button("Delete \(change.plan.versionCount)", role: .destructive) {
+                app.setScriptVersionRetention(change.retention, deleting: change.plan)
             }
             Button("Cancel", role: .cancel) {}
-        } message: { retention in
-            Text("Keeps the last \(retention.rawValue) versions of each script, which changes \(pending?.plan.scriptCount ?? 0) scripts. The scripts and their current versions stay. This can’t be undone.", comment: "Alert message; the first placeholder is the limit, the second a count of scripts")
+        } message: { change in
+            Text("Keeps the last \(change.retention.rawValue) versions of each script, which changes \(change.plan.scriptCount) scripts. The scripts and their current versions stay. This can’t be undone.", comment: "Alert message; the first placeholder is the limit, the second a count of scripts")
         }
     }
 

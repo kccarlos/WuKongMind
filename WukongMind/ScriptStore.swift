@@ -2470,7 +2470,8 @@ final class ScriptStore {
 
     /// The old versions beyond `limit`, oldest first. The imported original stays and does not count.
     nonisolated static func versionsBeyond(limit: Int, in versions: [UserScriptVersion]) -> [Int] {
-        versions.filter { $0.origin != .imported }.map(\.version).sorted().dropLast(limit)
+        // The original is the imported first version; a first version with no origin recorded (made before origins were) stays too.
+        versions.filter { $0.origin != .imported && !($0.version == 1 && $0.origin == nil) }.map(\.version).sorted().dropLast(limit)
     }
 
     /// What `limit` would delete across all scripts, read from disk off the main thread.
@@ -2504,7 +2505,8 @@ final class ScriptStore {
     private func removeArchivedVersions(_ numbers: [Int], of id: String) {
         guard !numbers.isEmpty, let idx = scripts.firstIndex(where: { $0.id == id }) else { return }
         let gone = Set(numbers)
-        scripts[idx].versions = scripts[idx].versions.filter { !gone.contains($0.version) }
+        // An old-version list nobody read yet stays unread: it reads the files that are left.
+        if scripts[idx].archive.isRead { scripts[idx].versions = scripts[idx].versions.filter { !gone.contains($0.version) } }
         for number in numbers {
             try? FileManager.default.removeItem(at: versionFileURL(for: id, version: number))
             try? FileManager.default.removeItem(at: versionRequireDirectoryURL(for: id, version: number))
