@@ -51,7 +51,7 @@ final class ComposerTextViewTests: XCTestCase {
         let editor = try host(draft)
         let one = editor.bounds.height
         let font = try XCTUnwrap(editor.font)
-        func tall(_ lines: CGFloat) -> CGFloat { lines * font.lineHeight + (lines - 1) * font.leading }
+        func tall(_ lines: CGFloat) -> CGFloat { lines * font.lineHeight + (lines - 1) * font.leading + editor.textContainerInset.top + editor.textContainerInset.bottom }
         XCTAssertEqual(one, tall(1), accuracy: 1)
         editor.insertText("a\nb\nc".replacingOccurrences(of: "\n", with: "\u{2028}"))
         settle()

@@ -53,8 +53,6 @@ struct AssistantComposer: View {
 
     private var inputField: some View {
         ComposerTextView(draft: draft, isFocused: draft.isFocused, isRunning: isRunning, label: placeholder, onSend: onSend)
-            .padding(.horizontal, DCTheme.space3)
-            .padding(.vertical, 11)
             .frame(maxWidth: .infinity, minHeight: DCTheme.controlHeight, alignment: .leading)
             .background(alignment: .topLeading) {
                 // Footer transitions (suggestions/status appearing when a run ends)
