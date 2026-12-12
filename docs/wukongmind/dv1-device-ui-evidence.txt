@@ -141,3 +141,53 @@ REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
     t =    83.73s     App animations complete notification not received, will attempt to continue.   (Tear Down, from 23.69 s)
 ## focus-fail-sim.log (iPad simulator, remote-test.sh): temporary call of focus() on the non-editable button suggestionRestore (reverted)
 UITestSupport.swift:121: error: ... failed - The field suggestionRestore (frame (136.0, 857.0, 548.0, 52.0)) never got keyboard focus: try 1 at [0.5, 0.5] = screen (410, 883); try 2 at [0.1, 0.5] = screen (190, 883); try 3 at [0.1, 0.5] = screen (190, 883).
+
+# DV1b: iPhone 13 (00008110-…) re-proof at main 99bef895, scripts/device-check.sh (logs in the DV1b worker scratchpad dv1b*/)
+## Smoke before the alert was cleared (AgentRing testAIButtonReadsNeedsYourAnswerOnConfirmation): exit 65, 4 lines "Interrupting element Alert, foreground application Application 'com.apple.springboard'" (dv1b/smoke, dv1b2/smoke), then "Composer input did not appear".
+## Alert cleared at the owner's request relayed by the coordinator (dv1b3b/test.log): a temporary UI test (not committed) found the springboard alert with buttons ["Don’t Allow", "Allow"], tapped only "Don’t Allow"; after: alert exists=false.
+## Smoke after (dv1b4/smoke/test.log): 0 lines "Interrupting element"; Executed 1 test, with 0 failures (0 unexpected) in 26.994 seconds
+## Full run, the 10 classes once (dv1b5/full/test.log, exit 65):
+Test Suite 'AgentRingUITests' passed at 2026-12-11 20:24:10.424.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 56.684 (56.698) seconds
+Test Suite 'BookmarksUITests' passed at 2026-12-11 20:24:10.584.
+	 Executed 4 tests, with 4 tests skipped and 0 failures (0 unexpected) in 0.156 (0.159) seconds
+Test Suite 'BrowserBarMorphUITests' passed at 2026-12-11 20:27:13.615.
+	 Executed 11 tests, with 4 tests skipped and 0 failures (0 unexpected) in 183.006 (183.030) seconds
+Test Suite 'BrowserTabsUITests' passed at 2026-12-11 20:33:01.152.
+	 Executed 15 tests, with 3 tests skipped and 0 failures (0 unexpected) in 347.503 (347.535) seconds
+Test Suite 'DrawerUITests' failed at 2026-12-11 20:41:12.805.
+	 Executed 25 tests, with 1 test skipped and 1 failure (0 unexpected) in 491.590 (491.650) seconds
+Test Suite 'HistoryClearUITests' passed at 2026-12-11 20:41:28.549.
+	 Executed 4 tests, with 3 tests skipped and 0 failures (0 unexpected) in 15.742 (15.744) seconds
+Test Suite 'HistoryUITests' passed at 2026-12-11 20:41:36.691.
+	 Executed 4 tests, with 3 tests skipped and 0 failures (0 unexpected) in 8.139 (8.141) seconds
+Test Suite 'HomeBookmarksUITests' passed at 2026-12-11 20:41:36.798.
+	 Executed 4 tests, with 4 tests skipped and 0 failures (0 unexpected) in 0.103 (0.106) seconds
+Test Suite 'SettingsNavigationUITests' passed at 2026-12-11 20:54:00.157.
+	 Executed 24 tests, with 2 tests skipped and 0 failures (0 unexpected) in 743.320 (743.358) seconds
+Test Suite 'SuggestionRowUITests' passed at 2026-12-11 20:58:18.778.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 258.592 (258.620) seconds
+Executed 101 tests, with 24 tests skipped and 1 failure (0 unexpected) in 2104.834 (2105.056) seconds
+Test Case '-[WukongMindUITests.DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer]' failed.
+DrawerUITests.swift:575: error: testCitationJumpScrollsThePageAndLowersTheDrawer : XCTAssertTrue failed   (waitForHittable(citation) after drag to large + swipeUp)
+## Drawer x5 without retries (-test-iterations 3, then 2; dv1b6/A, dv1b6/B): every other Drawer test passed in every iteration; testCitationJumpScrollsThePageAndLowersTheDrawer failed in all 5 (and in the full run: 6 of 6 on the device)
+A: Executed 73 tests, with 1 test skipped and 3 failures (0 unexpected) in 1481.408 (1481.570) seconds
+B: Executed 49 tests, with 1 test skipped and 2 failures (0 unexpected) in 983.860 (983.984) seconds
+Test Case '-[WukongMindUITests.DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer]' failed.
+Test Case '-[WukongMindUITests.DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer]' failed.
+Test Case '-[WukongMindUITests.DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer]' failed.
+Test Case '-[WukongMindUITests.DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer]' failed.
+Test Case '-[WukongMindUITests.DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer]' failed.
+## AgentRing + SuggestionRow x5 without retries (-test-iterations 5; dv1b6/C, exit 0):
+Executed 50 tests, with 0 failures (0 unexpected) in 1579.456 (1579.652) seconds
+5 AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation]' passed.
+   5 AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen]' passed.
+   5 SuggestionRowUITests testEveryPageShowsTheSameSuggestions]' passed.
+   5 SuggestionRowUITests testNextStepsComeFirstAndATapSendsTheChipsText]' passed.
+   5 SuggestionRowUITests testNotifyMeFollowsTheThread]' passed.
+   5 SuggestionRowUITests testPageBrokenSuggestionPromotesFirstWhenCurrentPageScriptsHaveErrors]' passed.
+   5 SuggestionRowUITests testReadAloudWithoutASummarySummarizesFirst]' passed.
+   5 SuggestionRowUITests testSearchThisForumFillsTheBoxThenSendsToAgent]' passed.
+   5 SuggestionRowUITests testSummarizeThenReadAloudUseTheExistingEngines]' passed.
+   5 SuggestionRowUITests testTheRowShowsTheListMadeInSettings]' passed.
+## Same Drawer test on the iPhone simulator (remote-test.sh --sim iphone, one run): Executed 1 test, with 0 failures (0 unexpected) in 24.014 seconds
