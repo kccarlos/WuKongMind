@@ -1324,7 +1324,7 @@ struct ScriptManagerView: View {
     init(app: AppModel) {
         self.app = app
         let importer = app.scriptImporter
-        _page = State(initialValue: ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil }))
+        _page = State(initialValue: ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil }, currentURL: { [weak app] in app?.currentBrowserScriptURL }))
     }
 
     private var store: ScriptStore { app.scriptStore }
@@ -1334,8 +1334,8 @@ struct ScriptManagerView: View {
 
     @ViewBuilder
     var body: some View {
-        // Grouped once per render; the page model reads only script data.
-        let groups = page.groups
+        // Laid out once per render; the page model reads only script data.
+        let layout = page.layout
         Form {
             Section {
                 Toggle(
@@ -1376,96 +1376,45 @@ struct ScriptManagerView: View {
                 }
             }
 
-            Section {
-                Toggle(
-                    isOn: Binding(
-                        get: { app.settings.browserScriptsAIEnabled },
-                        set: { newValue in
-                            app.settings.browserScriptsAIEnabled = newValue
-                            app.saveSettings()
-                            ScriptUIFormatting.announce(
-                                newValue
-                                    ? String(localized: "AI in scripts on", comment: "VoiceOver announcement when AI in scripts is turned on")
-                                    : String(localized: "AI in scripts off", comment: "VoiceOver announcement when AI in scripts is turned off")
-                            )
-                        }
-                    )
-                ) {
-                    HStack(spacing: DCTheme.spacingM) {
-                        SettingsIcon(symbol: "sparkles", tint: DCTheme.goldInk)
-                        Text("AI in scripts", comment: "Settings › Scripts: switch allowing scripts with the GM_ai grant to ask the Scripts model")
-                    }
-                }
-                .disabled(!isGlobalOn)
-                .accessibilityIdentifier("scriptsAIEnabledToggle")
-            } footer: {
-                Text("Scripts with the GM_ai grant send page text to \(app.scriptsModelDisplayName). Off, they get no answer.", comment: "Settings › Scripts footer explaining the AI in scripts switch; placeholder is the active Scripts model name")
-            }
-
-            Section {
-                Toggle(
-                    isOn: $app.settings.checkScriptUpdatesEnabled
-                ) {
-                    Text("Check for updates", comment: "Settings › Scripts toggle enabling daily foreground update checks for imported scripts")
-                }
-                .accessibilityIdentifier("scriptsCheckUpdatesToggle")
-            } footer: {
-                Text("Updates: once a day for imported scripts that are on; sends no cookies.", comment: "Settings › Scripts footer explaining daily cookie-free update checks")
-            }
-
-            ScriptKeepOldVersionsSection(app: app)
-
             if totalCount > 0 {
                 searchAndFilterSection
             }
 
-            if groups.isEmpty && totalCount > 0 {
+            if layout.isEmpty && totalCount > 0 {
                 Section {
                     Text(noResultsText)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("scriptsNoResults")
                 }
-            } else if groups.isEmpty {
+            } else if layout.isEmpty {
                 Section {
                     emptyStateCard
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                         .listRowBackground(Color.clear)
                 }
             } else {
-                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                if let current = layout.currentSite {
                     Section {
-                        ForEach(group.scripts) { script in
-                            managerRow(for: script)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        deleteScriptWithUndo(script)
-                                    } label: {
-                                        Label(
-                                            String(localized: "Delete", comment: "Swipe and context menu action to delete a userscript"),
-                                            systemImage: "trash"
-                                        )
-                                    }
-                                }
-                                .contextMenu {
-                                    ShareLink(
-                                        item: UserScriptExportFile(script: script),
-                                        preview: SharePreview(UserScript.sanitizedExportFilename(from: script.name))
-                                    ) {
-                                        Label(
-                                            String(localized: "Export", comment: "Context menu action to export a .user.js file"),
-                                            systemImage: "square.and.arrow.up"
-                                        )
-                                    }
-                                    Button(role: .destructive) {
-                                        deleteScriptWithUndo(script)
-                                    } label: {
-                                        Label(
-                                            String(localized: "Delete", comment: "Swipe and context menu action to delete a userscript"),
-                                            systemImage: "trash"
-                                        )
-                                    }
-                                }
-                        }
+                        scriptRows(current.scripts)
+                    } header: {
+                        Text("Current site · \(current.host ?? "")", comment: "Scripts page header of the pinned section with the scripts that match the page being browsed; the placeholder is its host")
+                            .accessibilityIdentifier("scriptsCurrentSite")
+                    }
+                }
+                if !layout.needsAttention.isEmpty {
+                    Section {
+                        scriptRows(layout.needsAttention)
+                    } header: {
+                        Text("Needs attention", comment: "Scripts page header of the pinned section with scripts that have an error, were turned off by the app, or have an update")
+                            .accessibilityIdentifier("scriptsNeedsAttention")
+                    }
+                }
+                if !layout.sites.isEmpty {
+                    Section {} header: { siteOrderMenu }
+                }
+                ForEach(Array(layout.sites.enumerated()), id: \.element.id) { index, group in
+                    Section {
+                        scriptRows(group.scripts)
                     } header: {
                         HStack {
                             if let host = group.host {
@@ -1480,12 +1429,14 @@ struct ScriptManagerView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("scriptGroup-\(group.identifierHost)")
                     } footer: {
-                        if index == groups.count - 1 {
+                        if index == layout.sites.count - 1 {
                             Text("Tap a script to edit it, see its versions or export it. Swipe left to delete.", comment: "Footer below the last script group in Settings › Scripts")
                         }
                     }
                 }
             }
+
+            optionsSection
         }
         .formStyle(.grouped)
         .task(id: searchText) {
@@ -1581,6 +1532,100 @@ struct ScriptManagerView: View {
         } message: {
             Text("Paste the link to a .user.js file. You’ll see what it does before anything runs.", comment: "Alert message explaining that pasting a .user.js link opens a review before anything executes")
         }
+    }
+
+    /// "Sites" with the order of the list: recently used or A-Z.
+    private var siteOrderMenu: some View {
+        HStack {
+            Text("Sites", comment: "Scripts page header above the list of sites")
+            Spacer()
+            Picker(selection: $page.siteOrder) {
+                Text("Recently used", comment: "Scripts page site order: the site whose script ran last first").tag(ScriptsPageModel.SiteOrder.recentlyUsed)
+                Text("A-Z", comment: "Scripts page site order: alphabetical").tag(ScriptsPageModel.SiteOrder.alphabetical)
+            } label: {
+                Text("Sort sites", comment: "Accessibility label of the scripts page site order menu")
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("scriptsSiteOrder")
+        }
+    }
+
+    private func scriptRows(_ scripts: [UserScript]) -> some View {
+        ForEach(scripts) { script in
+            managerRow(for: script)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        deleteScriptWithUndo(script)
+                    } label: {
+                        Label(
+                            String(localized: "Delete", comment: "Swipe and context menu action to delete a userscript"),
+                            systemImage: "trash"
+                        )
+                    }
+                }
+                .contextMenu {
+                    ShareLink(
+                        item: UserScriptExportFile(script: script),
+                        preview: SharePreview(UserScript.sanitizedExportFilename(from: script.name))
+                    ) {
+                        Label(
+                            String(localized: "Export", comment: "Context menu action to export a .user.js file"),
+                            systemImage: "square.and.arrow.up"
+                        )
+                    }
+                    Button(role: .destructive) {
+                        deleteScriptWithUndo(script)
+                    } label: {
+                        Label(
+                            String(localized: "Delete", comment: "Swipe and context menu action to delete a userscript"),
+                            systemImage: "trash"
+                        )
+                    }
+                }
+        }
+    }
+
+    /// Below the list: the AI switch and the update check, behind the Run scripts switch on top.
+    @ViewBuilder
+    private var optionsSection: some View {
+        Section {
+            Toggle(
+                isOn: Binding(
+                    get: { app.settings.browserScriptsAIEnabled },
+                    set: { newValue in
+                        app.settings.browserScriptsAIEnabled = newValue
+                        app.saveSettings()
+                        ScriptUIFormatting.announce(
+                            newValue
+                                ? String(localized: "AI in scripts on", comment: "VoiceOver announcement when AI in scripts is turned on")
+                                : String(localized: "AI in scripts off", comment: "VoiceOver announcement when AI in scripts is turned off")
+                        )
+                    }
+                )
+            ) {
+                HStack(spacing: DCTheme.spacingM) {
+                    SettingsIcon(symbol: "sparkles", tint: DCTheme.goldInk)
+                    Text("AI in scripts", comment: "Settings › Scripts: switch allowing scripts with the GM_ai grant to ask the Scripts model")
+                }
+            }
+            .disabled(!isGlobalOn)
+            .accessibilityIdentifier("scriptsAIEnabledToggle")
+        } footer: {
+            Text("Scripts with the GM_ai grant send page text to \(app.scriptsModelDisplayName). Off, they get no answer.", comment: "Settings › Scripts footer explaining the AI in scripts switch; placeholder is the active Scripts model name")
+        }
+
+        Section {
+            Toggle(
+                isOn: $app.settings.checkScriptUpdatesEnabled
+            ) {
+                Text("Check for updates", comment: "Settings › Scripts toggle enabling daily foreground update checks for imported scripts")
+            }
+            .accessibilityIdentifier("scriptsCheckUpdatesToggle")
+        } footer: {
+            Text("Updates: once a day for imported scripts that are on; sends no cookies.", comment: "Settings › Scripts footer explaining daily cookie-free update checks")
+        }
+
+        ScriptKeepOldVersionsSection(app: app)
     }
 
     private var searchAndFilterSection: some View {

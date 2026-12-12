@@ -715,43 +715,6 @@ final class ScriptStoreCoreTests: XCTestCase {
 
     // MARK: - M2 UI Store Helpers
 
-    @MainActor
-    func testManagerGroupsSortByHostPreservingWildcardsAndAllSitesLast() throws {
-        let store = ScriptStore(directoryURL: tempDirectory)
-
-        try store.create(
-            id: "all-sites-css",
-            name: "Readable spacing",
-            matchRules: ["*://*/*"],
-            css: "body { line-height: 1.6; }"
-        )
-        try store.create(
-            id: "talk-b",
-            name: "Zebra quotes",
-            matchRules: ["https://talk.example.org/*"],
-            css: "blockquote { opacity: 0.9; }"
-        )
-        try store.create(
-            id: "talk-a",
-            name: "Alpha quotes",
-            matchRules: ["https://talk.example.org/t/*"],
-            css: "blockquote { border-left: 2px solid; }"
-        )
-        try store.create(
-            id: "wildcard-org",
-            name: "Subdomain helper",
-            matchRules: ["*://*.example.org/*"],
-            js: "void 0;"
-        )
-
-        let groups = store.managerGroups
-        XCTAssertEqual(groups.map(\.host), ["*.example.org", "talk.example.org", nil])
-        XCTAssertEqual(groups[0].scripts.map(\.id), ["wildcard-org"])
-        XCTAssertEqual(groups[1].scripts.map(\.id), ["talk-a", "talk-b"])
-        XCTAssertEqual(groups[2].scripts.map(\.id), ["all-sites-css"])
-        XCTAssertEqual(groups[2].identifierHost, "all")
-    }
-
     func testValidationErrorAndSanitizedExportFilename() {
         XCTAssertNil(MatchPattern.validationError("*://*.example.org/*"))
         XCTAssertNil(MatchPattern.validationError("<all_urls>"))
