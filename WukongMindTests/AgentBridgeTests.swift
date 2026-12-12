@@ -899,10 +899,9 @@ extension AgentBridgeTests {
 
     // MARK: - Screenshot encoding
 
-    /// The stitch and JPEG encode of a full-page capture is plain image work that runs off the main thread
-    /// (it is `nonisolated`, so the detached task below must compile and run without the main actor) and still
-    /// yields the same stitched JPEG: width capped by the pixel limit, slices clipped to their rows.
-    func testFullPageEncodeRunsOffMainThreadAndStitchesSlices() async throws {
+    /// The full-page stitch puts each slice on its own page rows and the result is a JPEG of the capped size.
+    /// (The encode is `nonisolated` and `screenshot(area:)` awaits it in a detached task, so it never blocks the main actor.)
+    func testFullPageEncodeStitchesSlicesOnTheirRows() async throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         func slice(_ color: UIColor, yStart: CGFloat, yEnd: CGFloat) -> AgentBridge.ScreenshotSlice {
@@ -913,17 +912,29 @@ extension AgentBridgeTests {
             return AgentBridge.ScreenshotSlice(yStart: yStart, yEnd: yEnd, offsetY: yStart, image: image)
         }
         let slices = [slice(.red, yStart: 0, yEnd: 100), slice(.blue, yStart: 100, yEnd: 150)]
-        let (encoded, onMain) = try await Task.detached {
-            let image = try AgentBridge.encodeFullPage(
+        let encoded = try await Task.detached {
+            try AgentBridge.encodeFullPage(
                 slices: slices, viewportWidth: 100, viewportHeight: 100, targetHeight: 150, nativeScale: 1
             )
-            return (image, Thread.isMainThread)
         }.value
-        XCTAssertFalse(onMain)
         XCTAssertEqual(encoded.mediaType, "image/jpeg")
         let data = try XCTUnwrap(Data(base64Encoded: encoded.data))
         let decoded = try XCTUnwrap(UIImage(data: data)?.cgImage)
         XCTAssertEqual(decoded.width, 100)
         XCTAssertEqual(decoded.height, 150)
+
+        func rgb(atRow row: Int) throws -> (r: Int, g: Int, b: Int) {
+            var px = [UInt8](repeating: 0, count: 4)
+            let ctx = try XCTUnwrap(CGContext(
+                data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            ctx.draw(decoded, in: CGRect(x: -50, y: -(150 - row - 1), width: 100, height: 150))
+            return (Int(px[0]), Int(px[1]), Int(px[2]))
+        }
+        let top = try rgb(atRow: 50)
+        let bottom = try rgb(atRow: 125)
+        XCTAssertTrue(top.r > 200 && top.b < 60, "rows 0..<100 are the red slice")
+        XCTAssertTrue(bottom.b > 200 && bottom.r < 60, "rows 100..<150 are the blue slice")
     }
 }
