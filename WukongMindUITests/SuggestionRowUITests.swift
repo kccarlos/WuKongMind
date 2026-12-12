@@ -98,8 +98,8 @@ final class SuggestionRowUITests: DCUITestCase {
             func add(_ text: String) {
                 type(text, into: field)
                 app.buttons["suggestionAdd"].tap()
-                // A device keeps its keyboard up over the list; the simulator has none.
-                if app.keyboards.firstMatch.exists { field.typeText("\n") }
+                // A device keeps its keyboard up over the list (the simulator has none): wait for it, then Return puts it away.
+                if app.keyboards.firstMatch.waitForExistence(timeout: 3) { field.typeText("\n") }
                 XCTAssertTrue(entry(text).waitForExistence(timeout: 10), "\(text) was not added.")
             }
             XCTAssertTrue(waitOrDump(entry("Make it dark"), timeout: 10, in: app), "Missing the built-ins.")

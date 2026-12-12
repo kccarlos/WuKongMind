@@ -185,10 +185,13 @@ final class DrawerUITests: DCUITestCase {
         let marker = app.buttons["retrySummary"].firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
         let field = app.textViews["agentPromptInput"]
-        field.tap()
-        let before = marker.frame.minY
+        // Measured from the conversation's own top: the iPad's floating sheet moves with the keyboard.
+        let scroll = any(app, "agentScroll")
+        func offset() -> CGFloat { marker.frame.minY - scroll.frame.minY }
+        focus(field)
+        let before = offset()
         field.typeText("Follow-up with more details")
-        XCTAssertEqual(marker.frame.minY, before, accuracy: 2, "Typing must not scroll the summary")
+        XCTAssertEqual(offset(), before, accuracy: 2, "Typing must not scroll the summary")
     }
 
     /// The scroll-to-bottom button floats over the text: the scroll view keeps its full

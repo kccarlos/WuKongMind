@@ -327,11 +327,11 @@ final class SettingsNavigationUITests: DCUITestCase {
     func testDeveloperModeShowsStateDigestAndDebugElementUpdates() throws {
         let app = launch(["-dc-sample", "-dc-developer-mode", "-dc-state-debug", "-dc-drawer-detent", "large"])
         let probe = any(app, "appStateDigest")
-        let expectedOpen = isPhone
+        let expectedOpen = usesDrawerLayout(app)
             ? "drawer=shown summary=saved run=idle page=topic voice=idle"
             : "drawer=split summary=saved run=idle page=topic voice=idle"
         XCTAssertTrue(wait(timeout: 15) { probe.exists && probe.label == expectedOpen }, "got: \(probe.label)")
-        if isPhone {
+        if usesDrawerLayout(app) {
             let drawerState = any(app, "drawerState")
             XCTAssertTrue(wait(timeout: 10) { drawerState.exists && drawerState.label == "detent=large" })
         }

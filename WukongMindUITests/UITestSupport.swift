@@ -102,12 +102,17 @@ class DCUITestCase: XCTestCase {
     /// composer never focused it while a tap near its leading edge did (see the DV1 report);
     /// so this waits for focus (a state) and retries at the leading edge.
     func type(_ text: String, into field: XCUIElement) {
+        focus(field)
+        field.typeText(text)
+    }
+
+    /// Taps a text field until it has keyboard focus (see `type`).
+    func focus(_ field: XCUIElement) {
         let focused = NSPredicate(format: "hasKeyboardFocus == 1")
         for attempt in 0..<3 {
             if attempt == 0 { field.tap() } else { field.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap() }
             if XCTWaiter().wait(for: [expectation(for: focused, evaluatedWith: field)], timeout: 3) == .completed { break }
         }
-        field.typeText(text)
     }
 
     // MARK: Network
