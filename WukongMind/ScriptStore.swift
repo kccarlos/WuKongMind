@@ -2158,7 +2158,9 @@ final class ScriptStore {
 
     /// Scripts grouped by the written host of their first `@match` rule (with
     /// "All sites" last) and sorted by name within each group, per `design-m2.md`.
-    var managerGroups: [ManagerScriptGroup] {
+    var managerGroups: [ManagerScriptGroup] { Self.managerGroups(of: scripts) }
+
+    static func managerGroups(of scripts: [UserScript]) -> [ManagerScriptGroup] {
         var hostBuckets: [String: [UserScript]] = [:]
         var allSitesBucket: [UserScript] = []
         for script in scripts {

@@ -1318,14 +1318,24 @@ struct ScriptManagerView: View {
     @State private var importLinkText = ""
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var page: ScriptsPageModel
+    @State private var searchText = ""
+
+    init(app: AppModel) {
+        self.app = app
+        let importer = app.scriptImporter
+        _page = State(initialValue: ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil }))
+    }
 
     private var store: ScriptStore { app.scriptStore }
     private var isGlobalOn: Bool { app.settings.browserScriptsEnabled }
-    private var groups: [ScriptStore.ManagerScriptGroup] { store.managerGroups }
     private var totalCount: Int { store.scripts.count }
     private var enabledCount: Int { store.scripts.filter(\.isEnabled).count }
 
+    @ViewBuilder
     var body: some View {
+        // Grouped once per render; the page model reads only script data.
+        let groups = page.groups
         Form {
             Section {
                 Toggle(
@@ -1403,7 +1413,17 @@ struct ScriptManagerView: View {
                 Text("Updates: once a day for imported scripts that are on; sends no cookies.", comment: "Settings › Scripts footer explaining daily cookie-free update checks")
             }
 
-            if groups.isEmpty {
+            if totalCount > 0 {
+                searchAndFilterSection
+            }
+
+            if groups.isEmpty && totalCount > 0 {
+                Section {
+                    Text(noResultsText)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("scriptsNoResults")
+                }
+            } else if groups.isEmpty {
                 Section {
                     emptyStateCard
                         .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -1466,6 +1486,11 @@ struct ScriptManagerView: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: searchText) {
+            // 200 ms debounce; clearing the field applies at once.
+            if !searchText.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+            if !Task.isCancelled { page.query = searchText }
+        }
         .accessibilityIdentifier("scriptManager")
         .navigationDestination(item: $pushedScriptID) { scriptID in
             ScriptDetailView(
@@ -1554,6 +1579,63 @@ struct ScriptManagerView: View {
         } message: {
             Text("Paste the link to a .user.js file. You’ll see what it does before anything runs.", comment: "Alert message explaining that pasting a .user.js link opens a review before anything executes")
         }
+    }
+
+    private var searchAndFilterSection: some View {
+        Section {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField(
+                    String(localized: "Search scripts, sites, tools", comment: "Placeholder of the search field on the scripts page"),
+                    text: $searchText
+                )
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .accessibilityIdentifier("scriptsSearch")
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text("Clear search", comment: "Accessibility label of the clear button in the scripts search field"))
+                }
+            }
+            if page.showsFilter {
+                filterControl
+            }
+        }
+    }
+
+    /// All / On / Needs attention: a segmented control, a menu at accessibility text sizes.
+    @ViewBuilder
+    private var filterControl: some View {
+        let attention = page.needsAttentionCount
+        let picker = Picker(selection: $page.filter) {
+            Text("All", comment: "Scripts page filter: every script").tag(ScriptsPageModel.Filter.all)
+            Text("On", comment: "Scripts page filter: scripts that are on").tag(ScriptsPageModel.Filter.on)
+            Text(attention > 0 ? "Needs attention \(attention)" : "Needs attention", comment: "Scripts page filter: scripts with errors, turned off by the app, or with an update; the number counts them")
+                .tag(ScriptsPageModel.Filter.needsAttention)
+        } label: {
+            Text("Show", comment: "Label of the scripts page filter")
+        }
+        if dynamicTypeSize.isAccessibilitySize {
+            Menu { picker } label: {
+                Label(String(localized: "Show", comment: "Label of the scripts page filter"), systemImage: "line.3.horizontal.decrease.circle")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .accessibilityIdentifier("scriptsFilterMenu")
+        } else {
+            picker.pickerStyle(.segmented).accessibilityIdentifier("scriptsFilterPicker")
+        }
+    }
+
+    private var noResultsText: String {
+        if !page.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return String(localized: "No scripts match “\(page.query)”. Search covers names, sites, descriptions and tool names.", comment: "Scripts page: nothing matches the search; the placeholder is the search text")
+        }
+        return page.filter == .on
+            ? String(localized: "No scripts are on.", comment: "Scripts page: the On filter has no scripts")
+            : String(localized: "Nothing needs attention.", comment: "Scripts page: the Needs attention filter has no scripts")
     }
 
     private func consumeRequestedScriptIDIfNeeded() {

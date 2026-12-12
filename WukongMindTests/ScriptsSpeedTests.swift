@@ -117,12 +117,29 @@ final class ScriptsSpeedTests: XCTestCase {
         }
     }
 
-    /// Gate: a search keystroke costs 4 ms or less of the main thread. There is no search yet, so this is measure-only:
-    /// it times the grouping the page recomputes on every render today, which a keystroke would repeat.
-    func testPageGroupingCostStandsInForKeystroke() throws {
-        let app = try makeApp(.full, name: "group")
-        let store = app.scriptStore
-        XCTAssertEqual(store.managerGroups.count, 101)
-        record("search", "groups_recompute_300_median_ms", medianMilliseconds(runs: 20) { _ = store.managerGroups })
+    /// Gate: a search keystroke costs 4 ms or less of the main thread: the page's groups for the applied text,
+    /// as it recomputes them when the debounced text lands (and in the worst case, the Needs attention filter).
+    func testSearchKeystrokeCostWithThreeHundredScripts() throws {
+        let app = try makeApp(.full, name: "search")
+        let importer = app.scriptImporter
+        let model = ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil })
+        XCTAssertEqual(model.groups.count, 101)
+        var typed = ""
+        var samples: [Double] = []
+        for key in "seed script quote" {
+            typed.append(key)
+            model.query = typed
+            let start = DispatchTime.now().uptimeNanoseconds
+            _ = model.groups
+            samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+        }
+        let keystrokeMs = samples.sorted()[samples.count / 2]
+        model.query = ""
+        model.filter = .needsAttention
+        let filterMs = medianMilliseconds(runs: 20) { _ = model.groups }
+        record("search", "keystroke_300_median_ms", keystrokeMs)
+        record("search", "needs_attention_300_median_ms", filterMs)
+        XCTAssertLessThanOrEqual(keystrokeMs, 4)
+        XCTAssertLessThanOrEqual(filterMs, 4)
     }
 }
