@@ -7,7 +7,7 @@ import Foundation
 extension AppModel {
     /// The synced part of the state (API keys stripped).
     func syncLocalState() -> SyncLocalState {
-        let localScripts = scriptStore.scripts.map { script -> SyncLocalScript in
+        let localScripts = scriptStore.allScripts().map { script -> SyncLocalScript in
             let content = scriptStore.syncedContent(for: script)
             return SyncLocalScript(
                 id: script.id,

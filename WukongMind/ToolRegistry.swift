@@ -1932,7 +1932,7 @@ extension ToolRegistry {
                 var candidateToCommit = candidate
                 if !saveScriptsWithoutAsking {
                     let review = await MainActor.run {
-                        ScriptImporter.makeAgentCreateReview(candidate: candidate, existingScripts: scriptStore.scripts)
+                        ScriptImporter.makeAgentCreateReview(candidate: candidate, existingScripts: scriptStore.allScripts())
                     }
                     let decision = try await scriptApprover?(review) ?? .declined
                     switch decision {
@@ -2047,6 +2047,7 @@ extension ToolRegistry {
                 let (globalEnabled, items, count, more): (Bool, [JSONValue], Int, Int) = await MainActor.run {
                     var matching: [UserScript]
                     var more = 0
+                    scriptStore.finishLoading()
                     if rawDomain.isEmpty {
                         let current = Set(scriptStore.scripts(matchingURLString: pageURL, includeDisabled: true).map(\.id))
                         matching = scriptStore.scripts.filter { current.contains($0.id) }
@@ -2837,7 +2838,7 @@ extension ToolRegistry {
         }
 
         let existingState = env.siteToolStateStore?.state(forHost: openHost)
-        let allScripts = await MainActor.run { env.scriptStore.scripts }
+        let allScripts = await MainActor.run { env.scriptStore.allScripts() }
         let scriptsByID = Dictionary(uniqueKeysWithValues: allScripts.map { ($0.id, $0) })
         for slot in providedSlots {
             let owner = existingState?.slot(slot).scriptID.flatMap { $0 == previousScript?.id ? nil : scriptsByID[$0] }
@@ -3383,7 +3384,7 @@ struct LearnedSiteContext: Sendable {
     init(host: String, state: SiteToolState, pageToolBridge: PageToolBridge, scriptStore: ScriptStore, scope: LearnedRunScope? = nil, stateStore: SiteToolStateStore? = nil) {
         self.host = SiteToolState.normalizedHost(host) ?? host.lowercased()
         self.state = state; self.stateStore = stateStore; self.pageToolBridge = pageToolBridge; self.scope = scope ?? LearnedRunScope()
-        self.promptState = SiteToolState.readingPromptState(state: state, scripts: scriptStore.scripts, pageToolsEnabled: pageToolBridge.isEnabled)
+        self.promptState = SiteToolState.readingPromptState(state: state, scripts: scriptStore.allScripts(), pageToolsEnabled: pageToolBridge.isEnabled)
     }
 }
 

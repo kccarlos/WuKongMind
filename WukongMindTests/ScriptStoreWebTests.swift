@@ -1311,6 +1311,7 @@ final class ScriptStoreWebTests: XCTestCase {
 
         let relaunchedDisabled = makeIsolatedApp()
         XCTAssertFalse(relaunchedDisabled.scriptStore.isGlobalEnabled)
+        relaunchedDisabled.scriptStore.finishLoading()
         XCTAssertEqual(relaunchedDisabled.scriptStore.scripts.count, 1)
 
         // Re-enabling via settings syncs back to scriptStore and auto-injects after reload in a fresh AppModel
