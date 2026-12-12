@@ -1413,6 +1413,8 @@ struct ScriptManagerView: View {
                 Text("Updates: once a day for imported scripts that are on; sends no cookies.", comment: "Settings › Scripts footer explaining daily cookie-free update checks")
             }
 
+            ScriptKeepOldVersionsSection(app: app)
+
             if totalCount > 0 {
                 searchAndFilterSection
             }
@@ -3206,6 +3208,56 @@ private struct ScriptHistoryEntry: Identifiable {
     var id: Int { version }
 }
 
+/// Settings › Scripts › Keep old versions. A shorter limit asks first, with the count of what it deletes; cancel keeps
+/// the setting. The count is made when the person picks, in the background.
+struct ScriptKeepOldVersionsSection: View {
+    @ObservedObject var app: AppModel
+    @AppStorage(ScriptVersionRetention.defaultsKey) private var stored = 0
+    @State private var pending: (retention: ScriptVersionRetention, plan: ScriptVersionTrimPlan)?
+
+    var body: some View {
+        Section {
+            Picker(selection: Binding(get: { ScriptVersionRetention(rawValue: stored) ?? .all }, set: choose)) {
+                ForEach(ScriptVersionRetention.allCases, id: \.self) { Text($0.title).tag($0) }
+            } label: {
+                Text("Keep old versions", comment: "Settings › Scripts: how many old versions each script keeps")
+            }
+            .accessibilityIdentifier("scriptsKeepOldVersionsPicker")
+        } footer: {
+            Text("The current version and the version you imported are always kept. This is set for this device only.", comment: "Settings › Scripts footer under Keep old versions")
+        }
+        .alert(
+            Text("Delete \(pending?.plan.versionCount ?? 0) old versions?", comment: "Alert title; the placeholder is a count"),
+            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+            presenting: pending
+        ) { change in
+            Button("Delete \(change.plan.versionCount)", role: .destructive) {
+                app.setScriptVersionRetention(change.retention, deleting: change.plan)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { change in
+            Text("Keeps the last \(change.retention.rawValue) versions of each script, which changes \(change.plan.scriptCount) scripts. The scripts and their current versions stay. This can’t be undone.", comment: "Alert message; the first placeholder is the limit, the second a count of scripts")
+        }
+    }
+
+    private func choose(_ option: ScriptVersionRetention) {
+        let current = ScriptVersionRetention(rawValue: stored) ?? .all
+        guard option != current else { return }
+        guard let limit = option.limit, option.isShorter(than: current) else {
+            app.setScriptVersionRetention(option)
+            return
+        }
+        Task {
+            let plan = await app.scriptStore.versionTrimPlan(keeping: limit)
+            if plan.versionCount == 0 {
+                app.setScriptVersionRetention(option)
+            } else {
+                pending = (option, plan)
+            }
+        }
+    }
+}
+
 struct ScriptHistoryView: View {
     @ObservedObject var app: AppModel
     let scriptID: String
@@ -3229,7 +3281,12 @@ struct ScriptHistoryView: View {
                             historyRow(entry, parent: script)
                         }
                     } footer: {
-                        Text("Restoring copies it as a new version, so nothing is lost.", comment: "Footer in Version history explaining non-destructive version restore")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Restoring copies it as a new version, so nothing is lost.", comment: "Footer in Version history explaining non-destructive version restore")
+                            if let limit = app.scriptStore.versionRetention.limit {
+                                Text("Only the last \(limit) old versions are kept. Change this in Scripts settings.", comment: "Version history footer when Keep old versions has a limit; the placeholder is 50, 20 or 10")
+                            }
+                        }
                     }
                 }
                 .listStyle(.insetGrouped)

@@ -87,6 +87,42 @@ struct ScriptRuntimeError: Codable, Equatable, Sendable {
     }
 }
 
+/// Settings › Scripts › Keep old versions: how many old versions each script keeps. Per device, in UserDefaults, not
+/// synced. The current version and the imported original are never deleted and do not count against the limit.
+enum ScriptVersionRetention: Int, CaseIterable {
+    case all = 0
+    case last50 = 50
+    case last20 = 20
+    case last10 = 10
+
+    static let defaultsKey = "wk.scriptVersionLimit"
+
+    /// A missing or unknown stored value means All.
+    static func current(_ defaults: UserDefaults = .standard) -> ScriptVersionRetention {
+        ScriptVersionRetention(rawValue: defaults.integer(forKey: defaultsKey)) ?? .all
+    }
+
+    /// nil at All.
+    var limit: Int? { self == .all ? nil : rawValue }
+
+    var title: String {
+        self == .all ? String(localized: "All", comment: "Keep old versions option") : String(localized: "Last \(rawValue)", comment: "Keep old versions option; the placeholder is 50, 20 or 10")
+    }
+
+    /// All is the longest limit.
+    func isShorter(than other: ScriptVersionRetention) -> Bool {
+        (self == .all ? Int.max : rawValue) < (other == .all ? Int.max : other.rawValue)
+    }
+}
+
+/// The old versions a limit would delete, per script id. The alert counts it and the delete applies it, so the number
+/// shown is the number deleted.
+struct ScriptVersionTrimPlan: Equatable, Sendable {
+    var versions: [String: [Int]] = [:]
+    var versionCount: Int { versions.values.reduce(0) { $0 + $1.count } }
+    var scriptCount: Int { versions.count }
+}
+
 enum ScriptVersionOrigin: Codable, Equatable, Sendable {
     case savedByAgent(userPrompt: String)
     case changedByAgent(userPrompt: String)
@@ -2146,6 +2182,9 @@ final class ScriptStore {
         return ids
     }
 
+    /// The Keep old versions limit: a save trims the saved script's oldest versions beyond it. All does nothing.
+    var versionRetention: ScriptVersionRetention = .all
+
     @ObservationIgnored
     private var attachedControllers: [WeakScriptWebController] = []
 
@@ -2427,6 +2466,53 @@ final class ScriptStore {
         script(id: scriptID)?.versions ?? []
     }
 
+    // MARK: Keep Old Versions
+
+    /// The old versions beyond `limit`, oldest first. The imported original stays and does not count.
+    nonisolated static func versionsBeyond(limit: Int, in versions: [UserScriptVersion]) -> [Int] {
+        // The original is the imported first version; a first version with no origin recorded (made before origins were) stays too.
+        versions.filter { $0.origin != .imported && !($0.version == 1 && $0.origin == nil) }.map(\.version).sorted().dropLast(limit)
+    }
+
+    /// What `limit` would delete across all scripts, read from disk off the main thread.
+    func versionTrimPlan(keeping limit: Int) async -> ScriptVersionTrimPlan {
+        finishLoading()
+        let ids = scripts.map(\.id)
+        let directoryURL = directoryURL
+        return await Task.detached(priority: .utility) {
+            var plan = ScriptVersionTrimPlan()
+            for id in ids {
+                let old = Self.loadArchivedVersions(in: Self.versionsDirectoryURL(in: directoryURL, for: id), scriptID: id)
+                let beyond = Self.versionsBeyond(limit: limit, in: old)
+                if !beyond.isEmpty { plan.versions[id] = beyond }
+            }
+            return plan
+        }.value
+    }
+
+    /// Deletes the versions a plan counted.
+    func trimVersions(_ plan: ScriptVersionTrimPlan) {
+        finishLoading()
+        for (id, numbers) in plan.versions { removeArchivedVersions(numbers, of: id) }
+    }
+
+    /// After a save: the saved script's versions beyond the limit go.
+    private func trimVersions(of id: String) {
+        guard let limit = versionRetention.limit, let script = scripts.first(where: { $0.id == id }) else { return }
+        removeArchivedVersions(Self.versionsBeyond(limit: limit, in: script.versions), of: id)
+    }
+
+    private func removeArchivedVersions(_ numbers: [Int], of id: String) {
+        guard !numbers.isEmpty, let idx = scripts.firstIndex(where: { $0.id == id }) else { return }
+        let gone = Set(numbers)
+        // An old-version list nobody read yet stays unread: it reads the files that are left.
+        if scripts[idx].archive.isRead { scripts[idx].versions = scripts[idx].versions.filter { !gone.contains($0.version) } }
+        for number in numbers {
+            try? FileManager.default.removeItem(at: versionFileURL(for: id, version: number))
+            try? FileManager.default.removeItem(at: versionRequireDirectoryURL(for: id, version: number))
+        }
+    }
+
     // MARK: CRUD, Versioning & Rollback
 
     struct ProspectiveUpdate {
@@ -2623,6 +2709,7 @@ final class ScriptStore {
 
         scripts[idx] = updated
         sortScriptsInPlace()
+        trimVersions(of: id)
         clearError(for: id)
         syncAttachedUserScripts()
         if updated.isEnabled {
@@ -2817,6 +2904,7 @@ final class ScriptStore {
 
         scripts[idx] = prospective.updated
         sortScriptsInPlace()
+        trimVersions(of: id)
         if clearErrors {
             clearError(for: id)
         }
@@ -2988,6 +3076,7 @@ final class ScriptStore {
 
         scripts[idx] = restored
         sortScriptsInPlace()
+        trimVersions(of: id)
         clearError(for: id)
         syncAttachedUserScripts()
         for entry in attachedControllers {
@@ -3581,6 +3670,7 @@ final class ScriptStore {
             try? writeScriptFile(updated)
             scripts[idx] = updated
             sortScriptsInPlace()
+            trimVersions(of: id)
             clearError(for: id)
             syncAttachedUserScripts()
             for entry in attachedControllers {
