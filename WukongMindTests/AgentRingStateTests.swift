@@ -256,15 +256,32 @@ final class AgentRingStateTests: XCTestCase {
         }
     }
 
-    /// The Done line belongs to a run that finished here and stays until the next send: no timer.
-    /// Edge cases: a restored chat shows none, a run that fails after it replaces it, a reset clears it.
-    func testTheDoneLineStaysForARunFinishedHereUntilTheNextSend() async {
+    /// The Done pill belongs to a run that finished here: none while it runs (the status line is in the
+    /// layout then), it goes when its timer ends (3 s, a clock the test controls), on a scroll or tap
+    /// (`dismissDoneLine`) and on the next send, and a later run shows its own.
+    /// Edge cases: a cancelled wait dismisses nothing, a restored chat shows none, a run that fails
+    /// after it shows none, a reset clears it.
+    func testTheDonePillGoesWhenItsTimerEndsOrOnTheNextSend() async {
         struct Refused: LocalizedError { var errorDescription: String? { "The model refused." } }
         let (app, _) = makeSignallingApp(reply: .success(AgentModelTurnResponse(text: "Done.")))
         let session = app.browserAgent
         XCTAssertFalse(session.showsDoneLine, "nothing has run")
         await session.sendAndWait("Check this page")
         XCTAssertTrue(session.showsDoneLine, "a run finished here")
+        var waits: [Duration] = []
+        await session.holdDoneLine { waits.append($0); throw CancellationError() }
+        XCTAssertEqual(waits, [.seconds(3)])
+        XCTAssertTrue(session.showsDoneLine, "a cancelled wait dismisses nothing")
+        await session.holdDoneLine { _ in }
+        XCTAssertFalse(session.showsDoneLine, "the timer ended")
+        session.configureDebugModelClient(RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))]))
+        await session.sendAndWait("Once more")
+        XCTAssertTrue(session.showsDoneLine, "a later run shows its own pill")
+        session.dismissDoneLine()
+        XCTAssertFalse(session.showsDoneLine, "a scroll or tap dismisses it")
+        session.configureDebugModelClient(RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))]))
+        await session.sendAndWait("And again")
+        XCTAssertTrue(session.showsDoneLine)
         let live = session.runs
         session.configureDebugModelClient(RecordedModelClient([.failure(Refused())]))
         await session.sendAndWait("Check again")

@@ -1944,7 +1944,10 @@ private struct ChatThread: View, Equatable {
                 }
                 .defaultScrollAnchor(.top)
                 .modifier(ChatScrollTracker(
-                    onEvent: { apply($0, proxy: proxy) },
+                    onEvent: {
+                        if case .dragBegan = $0 { session.dismissDoneLine() }
+                        apply($0, proxy: proxy)
+                    },
                     isRunning: { session.isRunning || follow.finishingLayoutTurn }
                 ))
                 .scrollDismissesKeyboard(.interactively)

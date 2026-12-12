@@ -1,7 +1,43 @@
+import SwiftUI
 import XCTest
 @testable import WukongMind
 
 final class TranscriptFollowTests: XCTestCase {
+    /// The Done pill is an overlay: the transcript above the footer keeps its height when it comes and goes.
+    @MainActor
+    func testTheDonePillTakesNoLayoutSpace() {
+        final class Model: ObservableObject {
+            @Published var shown = false
+            var transcriptHeight: CGFloat = 0
+        }
+        struct Screen: View {
+            @ObservedObject var model: Model
+            var body: some View {
+                VStack(spacing: 0) {
+                    Color.clear
+                        .frame(maxHeight: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.transcriptHeight = $0 }
+                    Text(verbatim: "composer").frame(height: 60)
+                        .doneLinePill(shown: model.shown, animation: nil) { Text(verbatim: "Done · 3 steps").frame(height: 40) }
+                }
+            }
+        }
+        let model = Model()
+        let host = UIHostingController(rootView: Screen(model: model))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        let hidden = model.transcriptHeight
+        XCTAssertGreaterThan(hidden, 0, "the transcript has laid out")
+        model.shown = true
+        host.view.layoutIfNeeded()
+        XCTAssertEqual(model.transcriptHeight, hidden, "the pill takes no space")
+        model.shown = false
+        host.view.layoutIfNeeded()
+        XCTAssertEqual(model.transcriptHeight, hidden, "nor does its going")
+    }
+
     typealias F = TranscriptFollow
     typealias G = TranscriptFollow.Geometry
 
