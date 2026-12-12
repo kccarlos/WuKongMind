@@ -1333,7 +1333,7 @@ private struct PhoneBarGlassSurface: ViewModifier {
 /// long press presents the Back/Forward history menu (including Forward even when
 /// `canNavigateBack` is false), and at accessibility Dynamic Type sizes long press shows
 /// the system Large Content Viewer.
-private struct PhoneBackButton: UIViewRepresentable {
+struct PhoneBackButton: UIViewRepresentable {
     @ObservedObject var browser: ForumBrowserModel
     var isActive: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

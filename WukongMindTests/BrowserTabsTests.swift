@@ -1662,11 +1662,14 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertTrue(card.canBecomeFocused, "A card must take keyboard focus.")
         let tabsButton = BrowserTabsButton.ControlView()
         XCTAssertTrue(tabsButton.interactions.contains { $0 is UIPointerInteraction }, "The Tabs button must react to the pointer.")
-        XCTAssertEqual(
-            [tabsButton.canBecomeFocused, { tabsButton.canActivate = false; return tabsButton.canBecomeFocused }()],
-            [true, false],
-            "The Tabs button takes keyboard focus only while it can open the overview."
-        )
+        XCTAssertTrue(tabsButton.canBecomeFocused, "The Tabs button takes keyboard focus while it can open the overview.")
+        tabsButton.canActivate = false
+        XCTAssertFalse(tabsButton.canBecomeFocused, "A disabled Tabs button takes no keyboard focus.")
+        let backButton = PhoneBackButton.ControlView()
+        XCTAssertTrue(backButton.interactions.contains { $0 is UIPointerInteraction }, "The Back button must react to the pointer.")
+        XCTAssertFalse(backButton.canBecomeFocused, "Back takes no keyboard focus with no page to go back to.")
+        backButton.canNavigateBack = true
+        XCTAssertTrue(backButton.canBecomeFocused, "Back takes keyboard focus once it can go back.")
         XCTAssertEqual(
             TabCardAccessibilityInspector.customActionNames(forCardID: t2.id, in: hostedRoot),
             ["Close", "Move earlier", "Move later"]
