@@ -1,4 +1,6 @@
 import Foundation
+import UIKit
+import WebKit
 import XCTest
 #if canImport(WukongMind)
 @testable import WukongMind
@@ -364,6 +366,55 @@ final class AgentSpeedTests: XCTestCase {
         let events = await store.events(taskID: id)
         XCTAssertEqual(events.filter { $0.type == "history" }.count, 1)
         XCTAssertEqual(session.runState.isRunning, false)
+    }
+
+    /// A full-page capture of a long page (8 screens, the cap) through `AgentBridge.screenshot(area:)`: the worst gap
+    /// between main-actor heartbeats while it runs. Printed, not asserted: the same test runs on the commit before the
+    /// encode moved off the main thread and on the one after, and the two numbers are the measurement.
+    @MainActor
+    func testFullPageScreenshotKeepsTheMainActorResponsive() async throws {
+        let browser = ForumBrowserModel(contentRules: ContentRuleLibrary(store: nil, directory: nil), websiteDataStore: .nonPersistent())
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let root = UIViewController()
+        root.view.frame = window.bounds
+        root.view.addSubview(browser.webView)
+        browser.webView.frame = root.view.bounds
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        defer {
+            browser.stopLoading()
+            browser.webView.removeFromSuperview()
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let bands = (1...10).map { i in
+            "<div style=\"height:900px;background:hsl(\(i * 33),70%,35%);color:#fff;font:bold 28px sans-serif\">Band \(i)</div>"
+        }.joined()
+        let page = FileManager.default.temporaryDirectory.appendingPathComponent("tall-\(UUID().uuidString).html")
+        try "<!doctype html><html><body style='margin:0'>\(bands)</body></html>".write(to: page, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: page) }
+        _ = try await browser.agentBridge.load(page, wait: true, timeout: 10)
+
+        var worst = Duration.zero
+        let heartbeat = Task { @MainActor in
+            var last = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2))
+                worst = max(worst, last.duration(to: .now))
+                last = .now
+            }
+        }
+        await Task.yield()
+        let shot = try await browser.agentBridge.screenshot(area: .fullPage)
+        heartbeat.cancel()
+        await heartbeat.value
+        print("SS1-SCREENSHOT worst main-actor gap \(worst)")
+        XCTAssertEqual(shot.area, .fullPage)
+        XCTAssertTrue(shot.wasCapped)
+        XCTAssertNotNil(Data(base64Encoded: shot.image.data))
     }
 }
 
