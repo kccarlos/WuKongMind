@@ -128,7 +128,7 @@ REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
     t =     6.82s "Finish Setting Up iPad" Alert from Application 'com.apple.springboard'
     t =     7.01s Default interruption handler attempting to dismiss alert by tapping "OK" Button.
     IPADP1-HIERARCHY-BEGIN ... 0 lines matching ProgressIndicator/ActivityIndicator ... IPADP1-HIERARCHY-END
-    screenshot: docs/wukongmind/dv1-ipad-p1-after-return.png
+    screenshot: docs/wukongmind/dv1-ipad-p1-after-typing.png
 
 # DV1a review round 1
 ## ipad-dev3-3.log (iPad device, solo): stuck right after typing, no alert
@@ -136,7 +136,7 @@ REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
     t =    21.83s     Wait for io.github.kccarlos.wukongmind to idle
     t =    81.88s App animations complete notification not received, will attempt to continue.
 ## ipad-dev4-4.log (iPad device, solo): snapshot while stuck, then tear-down idle wait fails
-    t =    23.63s Added attachment named 'ipad-p1-after-typing'  (screenshot: docs/wukongmind/dv1-ipad-p1-after-return.png)
+    t =    23.63s Added attachment named 'ipad-p1-after-typing'  (screenshot: docs/wukongmind/dv1-ipad-p1-after-typing.png)
     hierarchy: TextField suggestionAddField "Keyboard Focused"; Button 'Keyboard'; Other label 'Typing Predictions'; no ProgressIndicator/ActivityIndicator
     t =    83.73s     App animations complete notification not received, will attempt to continue.   (Tear Down, from 23.69 s)
 ## focus-fail-sim.log (iPad simulator, remote-test.sh): temporary call of focus() on the non-editable button suggestionRestore (reverted)
