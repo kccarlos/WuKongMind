@@ -181,7 +181,7 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
     /// Called at the end of `AppModel.init`; starts syncing when enabled.
     func attach(_ model: AppModel) {
         self.model = model
-        knownRecordKeys = model.syncRecordKeys()
+        knownRecordKeys = model.syncRecordKeys(waitingForScripts: false)
         switch model.stateLoadFailure {
         case .unreadable, .undecodable(copy: nil):
             isHeld = true
@@ -195,6 +195,11 @@ final class CloudSyncController: ObservableObject, CloudSyncTransportDelegate {
         }
         guard isEnabled, transport != nil else { return }
         startTask = Task { await start() }
+    }
+
+    /// Scripts found by the background scan are records the app already had, so a later delete is noticed.
+    func noteScriptsLoaded(_ ids: [String]) {
+        knownRecordKeys.formUnion(ids.map { SyncRecord.recordKey(kind: .script, id: $0) })
     }
 
     // MARK: Public actions

@@ -2154,7 +2154,12 @@ final class ScriptStore {
         guard let load = pendingLoad else { return }
         pendingLoad = nil
         apply(load.wait())
+        onLoaded?()
     }
+
+    /// Called once when a background scan has landed (not for `.immediately`).
+    @ObservationIgnored
+    var onLoaded: (@MainActor () -> Void)?
 
     nonisolated static func defaultDirectoryURL(fileManager: FileManager = .default) -> URL {
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -2242,6 +2247,7 @@ final class ScriptStore {
     }
 
     func scripts(matchingDomain domain: String) -> [UserScript] {
+        finishLoading()
         let trimmed = domain.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return scripts }
         return scripts.filter { $0.matchesDomain(trimmed) }

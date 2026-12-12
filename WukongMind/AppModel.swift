@@ -1165,6 +1165,10 @@ final class AppModel: ObservableObject {
         // Launch: what grew while the app ran last (and data from before
         // sessions were pruned at all) goes before anything reads it.
         pruneSessions(archiving: false)
+        self.scriptStore.onLoaded = { [weak self] in
+            guard let self else { return }
+            self.cloudSync.noteScriptsLoaded(self.scriptStore.scripts.map(\.id))
+        }
         self.cloudSync.attach(self)
         // The consent backstop before every third-party AI request.
         aiService.consentCheck = { [weak self] provider, configuration in
@@ -4583,16 +4587,19 @@ final class AppModel: ObservableObject {
     func stateIsSaved() async -> Bool { await store.flushed() }
 
     /// Every synced record the app holds, as "kind/id" (to notice deletes).
-    func syncRecordKeys() -> Set<String> {
+    /// `waitingForScripts: false` is for launch: the script keys come from `CloudSyncController.noteScriptsLoaded`
+    /// when the background scan lands.
+    func syncRecordKeys(waitingForScripts: Bool = true) -> Set<String> {
+        let scripts = waitingForScripts ? scriptStore.allScripts() : scriptStore.scripts
         var keys = Set<String>(
             minimumCapacity: sessions.count + agentRuns.count + watchedTopics.count
-                + forums.count + scriptStore.allScripts().count + 1
+                + forums.count + scripts.count + 1
         )
         for key in sessions.keys { keys.insert(SyncRecord.recordKey(kind: .session, id: key)) }
         for run in agentRuns { keys.insert(SyncRecord.recordKey(kind: .run, id: run.id.uuidString)) }
         for watched in watchedTopics { keys.insert(SyncRecord.recordKey(kind: .watched, id: watched.topicKey)) }
         for forum in forums { keys.insert(SyncRecord.recordKey(kind: .forum, id: forum.siteURL)) }
-        for script in scriptStore.allScripts() { keys.insert(SyncRecord.recordKey(kind: .script, id: script.id)) }
+        for script in scripts { keys.insert(SyncRecord.recordKey(kind: .script, id: script.id)) }
         return keys
     }
 

@@ -82,8 +82,20 @@ final class ScriptsSpeedTests: XCTestCase {
     }
 
     /// Gate: ScriptStore takes 1 ms or less of the main thread at launch, as the app opens it (`.inBackground`).
-    /// The scan still has to land with all 300 scripts, none of their code or old versions read.
+    /// The scan still has to land with all 300 scripts, none of their code or old versions read. Opening the whole app
+    /// (`AppModel.init`) must not wait for the scan either: the store is still empty when it returns.
     func testScriptStoreLaunchTimeOnTheMainThread() throws {
+        let appBase = root.appendingPathComponent("launch-app", isDirectory: true)
+        try ScriptSeedGenerator.build(into: appBase.appendingPathComponent("Scripts", isDirectory: true), spec: .full, seed: 42)
+        let app = AppModel(
+            store: PersistentStore(fileURL: appBase.appendingPathComponent("state.json")),
+            browser: ForumBrowserModel(startsUnloaded: true, restoredURL: URL(string: "https://example.com/")!, restoredTitle: "")
+        )
+        apps.append(app)
+        XCTAssertTrue(app.scriptStore.scripts.isEmpty, "AppModel.init waited for the scan")
+        app.scriptStore.finishLoading()
+        XCTAssertEqual(app.scriptStore.scripts.count, 300)
+
         let scripts = root.appendingPathComponent("launch/Scripts", isDirectory: true)
         try ScriptSeedGenerator.build(into: scripts, spec: .full, seed: 42)
         var stores: [ScriptStore] = []

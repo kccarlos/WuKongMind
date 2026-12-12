@@ -2035,7 +2035,7 @@ extension ToolRegistry {
                 let rawDomain = args["domain"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let (globalEnabled, items, count): (Bool, [JSONValue], Int) = await MainActor.run {
                     let matching = rawDomain.isEmpty
-                        ? scriptStore.scripts
+                        ? scriptStore.allScripts()
                         : scriptStore.scripts(matchingDomain: rawDomain)
                     let encodedItems: [JSONValue] = matching.map { script in
                         var obj: [String: JSONValue] = [
@@ -2811,7 +2811,7 @@ extension ToolRegistry {
         }
 
         let existingState = env.siteToolStateStore?.state(forHost: openHost)
-        let allScripts = await MainActor.run { env.scriptStore.scripts }
+        let allScripts = await MainActor.run { env.scriptStore.allScripts() }
         let scriptsByID = Dictionary(uniqueKeysWithValues: allScripts.map { ($0.id, $0) })
         for slot in providedSlots {
             let owner = existingState?.slot(slot).scriptID.flatMap { $0 == previousScript?.id ? nil : scriptsByID[$0] }
@@ -3357,7 +3357,7 @@ struct LearnedSiteContext: Sendable {
     init(host: String, state: SiteToolState, pageToolBridge: PageToolBridge, scriptStore: ScriptStore, scope: LearnedRunScope? = nil, stateStore: SiteToolStateStore? = nil) {
         self.host = SiteToolState.normalizedHost(host) ?? host.lowercased()
         self.state = state; self.stateStore = stateStore; self.pageToolBridge = pageToolBridge; self.scope = scope ?? LearnedRunScope()
-        self.promptState = SiteToolState.readingPromptState(state: state, scripts: scriptStore.scripts, pageToolsEnabled: pageToolBridge.isEnabled)
+        self.promptState = SiteToolState.readingPromptState(state: state, scripts: scriptStore.allScripts(), pageToolsEnabled: pageToolBridge.isEnabled)
     }
 }
 
