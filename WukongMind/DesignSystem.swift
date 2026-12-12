@@ -426,6 +426,19 @@ struct DCIconButtonStyle: ButtonStyle {
     }
 }
 
+/// Plain button that answers the pointer and the keyboard: hover highlight and focus ring, no scaling.
+struct DCPointerButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = DCTheme.radiusMd
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .hoverEffect(.highlight)
+            .dcFocusRing(isFocused, cornerRadius: cornerRadius)
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+}
+
 // MARK: - Forum Identity (unchanged 8-colour site tile palette)
 
 extension DCTheme {
