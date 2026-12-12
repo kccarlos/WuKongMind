@@ -247,8 +247,13 @@ final class PageCaptureCover {
         host.insertSubview(view, aboveSubview: webView)
     }
 
+    /// A background tab's web view stays in the host at alpha 0: a picture of it would cover the tab being read.
+    static func isOnScreen(_ webView: WKWebView) -> Bool {
+        webView.window != nil && webView.superview != nil && !webView.isHidden && webView.alpha > 0
+    }
+
     static func lay(over webView: WKWebView, image: UIImage) -> PageCaptureCover? {
-        guard webView.window != nil, let host = webView.superview else { return nil }
+        guard isOnScreen(webView), let host = webView.superview else { return nil }
         return PageCaptureCover(image, over: webView, in: host)
     }
 
@@ -427,7 +432,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
 
         // The page scrolls under a still picture of what the person sees; every exit takes the picture off.
         var cover: PageCaptureCover?
-        if webView.window != nil, let still = try? await takeViewportSnapshot(of: webView, timeout: try remainingScreenshotBudget(since: started)) {
+        if PageCaptureCover.isOnScreen(webView), let still = try? await takeViewportSnapshot(of: webView, timeout: try remainingScreenshotBudget(since: started)) {
             cover = PageCaptureCover.lay(over: webView, image: still)
         }
         defer { cover?.removeNow() }

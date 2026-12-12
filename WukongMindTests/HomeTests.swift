@@ -468,6 +468,12 @@ final class HomeTests: XCTestCase {
         app.browser.showForumsHome()
         XCTAssertTrue(app.browser.showsForumsHome)
         XCTAssertNil(app.browser.currentURL)
+        // Before the first paint the web view shows paper, not white.
+        let blank = try await app.browser.webView.takeSnapshot(configuration: nil)
+        let blankPixel = try XCTUnwrap(blank.cgImage?.dataProvider?.data as Data?)
+        var paper: (r: CGFloat, g: CGFloat, b: CGFloat) = (0, 0, 0)
+        DCTheme.groundUIColor.resolvedColor(with: app.browser.webView.traitCollection).getRed(&paper.r, green: &paper.g, blue: &paper.b, alpha: nil)
+        XCTAssertEqual(Double(blankPixel[0]) / 255, Double(paper.r), accuracy: 0.03, "the web view shows \(blankPixel[0]), \(blankPixel[1]), \(blankPixel[2])")
 
         // First load from Home to an unreachable server: returns to Home and surfaces an error.
         let unreachable = try Self.closedLoopbackURL()
@@ -527,6 +533,16 @@ final class HomeTests: XCTestCase {
         XCTAssertFalse(app.browser.holdsHomeUntilCommit)
         XCTAssertFalse(app.browser.showsForumsHome)
         XCTAssertEqual(app.browser.webView.url, page)
+
+        // Not held: a saved page restored at launch (no Home flash) and a load that was stopped.
+        app.browser.showForumsHome()
+        app.browser.load(page, restoringScroll: .zero)
+        XCTAssertFalse(app.browser.holdsHomeUntilCommit, "a restored page held Home")
+        app.browser.showForumsHome()
+        app.browser.load(page)
+        XCTAssertTrue(app.browser.holdsHomeUntilCommit)
+        app.browser.stopLoading()
+        XCTAssertFalse(app.browser.holdsHomeUntilCommit, "a stopped load kept holding Home")
         // The web view's own base is paper too, not white, until the first paint.
         XCTAssertEqual(app.browser.webView.backgroundColor, DCTheme.groundUIColor)
     }

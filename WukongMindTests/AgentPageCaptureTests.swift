@@ -5,6 +5,15 @@ import WebKit
 import XCTest
 @testable import WukongMind
 
+@MainActor
+private final class RecordingHost: UIView {
+    var onAdd: ((UIView) -> Void)?
+    override func didAddSubview(_ subview: UIView) {
+        super.didAddSubview(subview)
+        onAdd?(subview)
+    }
+}
+
 /// M3 task 2 tests: `screenshot`, `network_log`, page-world `consoleLog`, and
 /// before/after warning screenshots on a real `WKWebView` over loopback HTTP.
 @MainActor
@@ -419,23 +428,48 @@ final class AgentPageCaptureTests: XCTestCase {
     }
 
     /// A full-page capture scrolls the page under a still picture of it and leaves the web view as it was.
-    /// Edge cases: a coloured view laid over the web view does not enter the picture (`takeSnapshot` reads the
-    /// web content only) and every band of the page is there; the capture's own cover is gone afterwards.
-    func testFullPageCaptureShowsEveryBandAndNoCoverAndLeavesNoCoverBehind() async throws {
+    /// Rows: the picture goes in directly above the web view before the first scroll; a capture cancelled
+    /// after that takes it off at once (a failed one is the same exit); a finished one fades it away; a coloured
+    /// view laid over the web view does not enter the capture (`takeSnapshot` reads the web content only) and
+    /// every band of the page is in it.
+    func testFullPageCaptureCoversThePageEveryExitTakesItOffAndTheCaptureHasNoCover() async throws {
         let rect = CGRect(x: 0, y: 0, width: 700, height: 300)
         window?.frame = rect
+        let host = RecordingHost(frame: rect)
         window?.rootViewController?.view.frame = rect
+        window?.rootViewController?.view.addSubview(host)
+        host.addSubview(browser.webView)
         browser.webView.frame = rect
         browser.webView.layoutIfNeeded()
         _ = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("tall"), wait: true, timeout: 10)
-        let host = try XCTUnwrap(browser.webView.superview)
         let magenta = UIView(frame: rect)
         magenta.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
         host.addSubview(magenta)
         let before = host.subviews
+        let restingOffset = browser.webView.scrollView.contentOffset
+        let registry = makeRegistry(supportsImageInput: true)
 
-        let shot = try await makeRegistry(supportsImageInput: true)
-            .dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")])
+        var laid: [(isPicture: Bool, aboveWebView: Bool, offset: CGPoint)] = []
+        var capture: Task<ToolDispatchResult?, Never>?
+        var cancelsWhenLaid = true
+        host.onAdd = { [unowned self] added in
+            laid.append((
+                added is UIImageView,
+                host.subviews.firstIndex(of: added) == host.subviews.firstIndex(of: browser.webView).map { $0 + 1 },
+                browser.webView.scrollView.contentOffset
+            ))
+            if cancelsWhenLaid { capture?.cancel() }
+        }
+        capture = Task { try? await registry.dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")]) }
+        _ = await capture?.value
+        XCTAssertEqual(laid.count, 1, "the capture laid no picture, or more than one")
+        XCTAssertEqual(host.subviews, before, "a cancelled capture left its picture on the web view")
+
+        laid = []
+        cancelsWhenLaid = false
+        let shot = try await registry.dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")])
+        XCTAssertEqual(laid.count, 1)
+        XCTAssertTrue(laid.allSatisfy { $0.isPicture && $0.aboveWebView && $0.offset == restingOffset }, "\(laid)")
         let data = try XCTUnwrap(Data(base64Encoded: shot.images[0].data))
         let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
         let pixels = try XCTUnwrap(image.dataProvider?.data as Data?)
@@ -475,6 +509,7 @@ final class AgentPageCaptureTests: XCTestCase {
 
     /// The cover blocks touches under it and is not laid for a web view that is not on screen.
     func testTheCaptureCoverBlocksTouchesAndSkipsAWebViewOffScreen() throws {
+        defer { browser.webView.alpha = 1; browser.webView.isHidden = false }
         let webView = browser.webView
         let host = try XCTUnwrap(webView.superview)
         let cover = try XCTUnwrap(PageCaptureCover.lay(over: webView, image: UIImage()))
@@ -484,6 +519,13 @@ final class AgentPageCaptureTests: XCTestCase {
         XCTAssertNil(cover.view.superview)
         XCTAssertTrue(host.hitTest(CGPoint(x: 10, y: 10), with: nil) !== cover.view)
 
+        // A background tab's web view stays in the host at alpha 0, as the host parks it.
+        webView.alpha = 0
+        XCTAssertNil(PageCaptureCover.lay(over: webView, image: UIImage()))
+        webView.alpha = 1
+        webView.isHidden = true
+        XCTAssertNil(PageCaptureCover.lay(over: webView, image: UIImage()))
+        webView.isHidden = false
         webView.removeFromSuperview()
         XCTAssertNil(PageCaptureCover.lay(over: webView, image: UIImage()))
     }
