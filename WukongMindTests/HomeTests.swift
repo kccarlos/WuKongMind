@@ -412,6 +412,29 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(HomeRecent.firstWords("a\nb"), "a")
     }
 
+    func testRecentDoesNotScanWholeConversations() {
+        let huge = String(repeating: "word ", count: 200_000)
+        let sessions = (0..<200).map { index -> TopicSession in
+            var session = TopicSession(siteURL: "https://forum.example", topicID: "\(index)", url: URL(string: "https://forum.example/t/\(index)")!, title: huge)
+            session.summary = huge
+            session.updatedAt = Date(timeIntervalSince1970: TimeInterval(index))
+            return session
+        }
+        let runs = (0..<200).map { index -> AgentRun in
+            var run = AgentRun(siteURL: "https://forum.example", goal: huge, provider: .ollama, model: "m")
+            run.createdAt = Date(timeIntervalSince1970: TimeInterval(index) + 0.5)
+            return run
+        }
+        let start = ContinuousClock.now
+        let items = HomeRecent.items(sessions: sessions, runs: runs)
+        let elapsed = ContinuousClock.now - start
+        XCTAssertEqual(items.map(\.date.timeIntervalSince1970), [199.5, 199, 198.5])
+        XCTAssertEqual(items[1].id, "session-\(sessions[199].topicKey)")
+        XCTAssertTrue(items[0].title.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(items[0].title.count, HomeRecent.titleLength + 1)
+        XCTAssertLessThan(elapsed, .seconds(1))
+    }
+
     private static func closedLoopbackURL(path: String = "/latest") throws -> URL {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         XCTAssertGreaterThanOrEqual(fd, 0)

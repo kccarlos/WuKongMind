@@ -345,8 +345,11 @@ enum HomeRecent {
         runs: [AgentRun],
         limit: Int = limit
     ) -> [HomeRecentItem] {
+        // Newest first, and only the newest `limit` of each kind are turned into rows.
         var items: [HomeRecentItem] = []
-        for session in sessions where session.hasSummary {
+        var kept = 0
+        for session in sessions.sorted(by: { $0.updatedAt > $1.updatedAt }) where kept < limit && session.hasSummary {
+            kept += 1
             items.append(HomeRecentItem(
                 id: "session-\(session.topicKey)",
                 kind: .summary,
@@ -356,7 +359,7 @@ enum HomeRecent {
                 target: .topic(session.topicKey)
             ))
         }
-        for run in runs {
+        for run in runs.sorted(by: { $0.createdAt > $1.createdAt }).prefix(limit) {
             items.append(HomeRecentItem(
                 id: "run-\(run.id.uuidString)",
                 kind: run.loop == .agent ? .agent : .ask,
@@ -369,12 +372,17 @@ enum HomeRecent {
         return Array(items.sorted { $0.date > $1.date }.prefix(limit))
     }
 
-    /// The text cut at a word near `titleLength`, on one line.
+    /// The text cut at a word near `titleLength`, on one line. It reads only
+    /// the first line's first `titleLength` characters, not the whole text.
     static func firstWords(_ text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
-        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count > titleLength else { return trimmed }
-        let cut = trimmed.prefix(titleLength)
+        func isBlank(_ c: Character) -> Bool { c.isWhitespace && !c.isNewline }
+        guard let start = text.firstIndex(where: { !$0.isNewline }) else { return "" }
+        let line = text[start...].drop(while: isBlank)
+        let head = line.prefix(titleLength).prefix(while: { !$0.isNewline })
+        let rest = line.dropFirst(titleLength).prefix(while: { !$0.isNewline })
+        let trimmedHead = String(head).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard head.count == titleLength, !rest.allSatisfy(\.isWhitespace) else { return trimmedHead }
+        let cut = head
         if let space = cut.lastIndex(of: " "), cut.distance(from: cut.startIndex, to: space) > titleLength / 2 {
             return String(cut[..<space]) + "…"
         }
