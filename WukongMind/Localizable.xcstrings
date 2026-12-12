@@ -28535,6 +28535,108 @@
           }
         }
       }
+    },
+    "Needs attention" : {
+      "comment" : "Scripts page filter: scripts with errors, turned off by the app, or with an update; the number counts them",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要处理"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要處理"
+          }
+        }
+      }
+    },
+    "Needs attention %lld" : {
+      "comment" : "Scripts page filter: scripts with errors, turned off by the app, or with an update; the number counts them",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要处理 %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要處理 %lld"
+          }
+        }
+      }
+    },
+    "No scripts are on." : {
+      "comment" : "Scripts page: the On filter has no scripts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有已开启的脚本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有已開啟的腳本。"
+          }
+        }
+      }
+    },
+    "No scripts match “%@”. Search covers names, sites, descriptions and tool names." : {
+      "comment" : "Scripts page: nothing matches the search; the placeholder is the search text",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有匹配“%@”的脚本。搜索范围包括名称、站点、描述和工具名。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有符合「%@」的腳本。搜尋範圍包括名稱、網站、描述和工具名。"
+          }
+        }
+      }
+    },
+    "Nothing needs attention." : {
+      "comment" : "Scripts page: the Needs attention filter has no scripts",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有需要处理的脚本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有需要處理的腳本。"
+          }
+        }
+      }
+    },
+    "Search scripts, sites, tools" : {
+      "comment" : "Placeholder of the search field on the scripts page",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索脚本、站点、工具"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋腳本、網站、工具"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
