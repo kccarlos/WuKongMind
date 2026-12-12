@@ -1261,7 +1261,7 @@ struct UserScript: Identifiable, Codable, Equatable, Sendable {
 
     /// Excludes that are valid match patterns (`@exclude`, `@exclude-match`).
     var excludePatterns: [MatchPattern] {
-        ScriptMatchRules(self).excludes
+        metadata.excludePatterns.compactMap { try? MatchPattern.parse($0) }
     }
 
     func matches(url: URL) -> Bool { ScriptMatchRules(self).matches(url: url) }
@@ -2132,12 +2132,14 @@ final class ScriptStore {
     /// The host index over `scripts`, built on first use after a change. Rules of scripts whose `@match` and
     /// `@exclude` lines did not change are reused, so a rename or a toggle compiles nothing.
     private func hostIndex() -> ScriptHostIndex {
+        // Read `scripts` first so a caller observing the store is told of changes even when the cached index answers.
+        let current = scripts
         if let cachedHostIndex { return cachedHostIndex }
-        let rules = scripts.map { script -> ScriptMatchRules in
+        let rules = current.map { script -> ScriptMatchRules in
             if let kept = compiledRules[script.id], kept.isCompiled(from: script) { return kept }
             return ScriptMatchRules(script)
         }
-        compiledRules = Dictionary(zip(scripts.map(\.id), rules), uniquingKeysWith: { first, _ in first })
+        compiledRules = Dictionary(zip(current.map(\.id), rules), uniquingKeysWith: { first, _ in first })
         let index = ScriptHostIndex(rules: rules)
         cachedHostIndex = index
         return index
@@ -4051,7 +4053,7 @@ final class ScriptWebController: ScriptLiveApplying {
 
         var enabledScripts: [UserScript] = []
         if let domainKey, store.isGlobalEnabled {
-            var candidates = store.scripts.filter { $0.isEnabled && $0.matchesDomain(domainKey) }
+            var candidates = domainKey.isEmpty ? [] : store.scripts(matchingDomain: domainKey).filter(\.isEnabled)
             if let verification = activeVerification {
                 candidates.removeAll { script in
                     script.id == verification.candidate.id || script.id == verification.replacingScriptID
@@ -4354,7 +4356,7 @@ final class ScriptWebController: ScriptLiveApplying {
                 _ = await evalAsync(script: enableJS, arguments: [:], world: world)
             }
             if let currentURL = await currentLoadedURL(), !isDetached {
-                for script in store.scripts where script.isEnabled && script.matches(url: currentURL) && script.hasCSS {
+                for script in store.scripts(matching: currentURL) where script.hasCSS {
                     guard !isDetached else { return }
                     _ = await applyLiveScript(script, runJS: false)
                 }

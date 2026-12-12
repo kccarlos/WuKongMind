@@ -30,7 +30,7 @@ extension ToolRegistry {
     static func savedScriptCounter(_ store: ScriptStore) -> @MainActor @Sendable (String) -> Int {
         { url in
             guard store.isGlobalEnabled else { return 0 }
-            return store.scripts.filter { $0.isEnabled && $0.matches(urlString: url) }.count
+            return store.scripts(matchingURLString: url).count
         }
     }
 
