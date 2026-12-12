@@ -1236,8 +1236,6 @@ private struct TabCardTouchLayer: UIViewRepresentable {
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
             let id = parent.tabID
-            parent.draggingTabID = id
-            parent.lastDropTargetID = nil
             let provider = NSItemProvider(object: id as NSString)
             let item = UIDragItem(itemProvider: provider)
             item.localObject = id
@@ -1255,6 +1253,7 @@ private struct TabCardTouchLayer: UIViewRepresentable {
         func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: any UIDragSession) {
             DCHaptics.selection()
             parent.draggingTabID = parent.tabID
+            parent.lastDropTargetID = nil
         }
 
         func dragInteraction(_ interaction: UIDragInteraction, session: any UIDragSession, didEndWith operation: UIDropOperation) {

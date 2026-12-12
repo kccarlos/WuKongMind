@@ -629,6 +629,21 @@ final class BrowserTabsUITests: DCUITestCase {
         captureDark("rc2-\(deviceTag)-4-after-reopen-dark")
     }
 
+    /// One tap on a non-current card switches to it. On a phone a drag lift once swallowed the first tap.
+    func testOneTapOnANonCurrentCardSwitches() throws {
+        let server = LocalTabsUIFixture()
+        try server.start()
+        defer { server.stop() }
+        let app = try launchWithThreeFixtureTabs(server: server)
+        let overview = any(app, "tabOverview")
+
+        tapTabsButton(in: app)
+        XCTAssertTrue(waitOrDump(overview, timeout: 10, in: app))
+        any(app, "tabOverviewCard-t2").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(waitForGone(overview, timeout: 5), "One tap on a card must leave the overview.")
+        XCTAssertTrue(waitOrDump(app.webViews.staticTexts["Companion Ferry Schedule"].firstMatch, timeout: 10, in: app))
+    }
+
     /// Captures the open menu in dark appearance, then restores light.
     private func captureDark(_ name: String) {
         XCUIDevice.shared.appearance = .dark
