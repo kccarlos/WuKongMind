@@ -565,13 +565,19 @@ final class DrawerUITests: DCUITestCase {
         summarize.tap()
 
         let citation = app.buttons["citation-12"].firstMatch
-        XCTAssertTrue(waitOrDump(citation, timeout: 30, in: app), "The summary has no #12 citation.")
-        XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 15),
+        XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 30),
                       "The summary did not finish.")
 
         dragDrawer(in: app, to: 0.08)
         XCTAssertTrue(wait(timeout: 5) { state.label == "detent=large" }, "Got \(state.label), wanted large.")
-        if !citation.isHittable { app.swipeUp() }
+        // The #12 bullet is below the fold: the accessibility tree lists only the rows near
+        // the visible part of the drawer's scroll view (the iPhone 13 is shorter than the
+        // simulator's phone), so scroll the drawer until the chip exists and can be hit.
+        let scroll = any(app, "agentScroll")
+        for _ in 0..<8 where !(citation.exists && citation.isHittable) {
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(waitOrDump(citation, timeout: 10, in: app), "The summary has no #12 citation.")
         XCTAssertTrue(waitForHittable(citation))
         citation.tap()
 
