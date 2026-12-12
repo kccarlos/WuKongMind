@@ -739,7 +739,7 @@ struct PageCapabilitiesView: View {
     @State private var addingForum = false
     @State private var addForumError: String?
     /// Settings asked for from this popover; opened once the popover has gone (UIKit drops a sheet over a popover).
-    @State private var settingsHandOff: (page: SettingsPage, scriptID: String?)?
+    @State private var settingsHandOff: (page: SettingsPage, scriptID: String?, siteHost: String?)?
 
     private var effectiveURL: URL? {
         pageURL ?? app.browser.currentURL ?? app.pageContext.url
@@ -790,6 +790,7 @@ struct PageCapabilitiesView: View {
             guard let handOff = settingsHandOff else { return }
             settingsHandOff = nil
             app.requestedScriptID = handOff.scriptID
+            app.requestedScriptsSiteHost = handOff.siteHost
             app.requestedSettingsPage = handOff.page
         }
     }
@@ -952,7 +953,7 @@ struct PageCapabilitiesView: View {
 
             Button {
                 DCHaptics.tap()
-                openSettingsScripts(targetScriptID: nil)
+                openSettingsScripts(targetScriptID: nil, siteHost: app.currentBrowserScriptURL?.host(percentEncoded: false))
             } label: {
                 HStack {
                     Text("Manage scripts", comment: "Footer button in Scripts on this page popover opening Settings › Scripts")
@@ -1087,7 +1088,7 @@ struct PageCapabilitiesView: View {
     }
 
     private func openSettingsPage(_ page: SettingsPage) {
-        settingsHandOff = (page, nil)
+        settingsHandOff = (page, nil, nil)
         isPresented = false
     }
 
@@ -1103,7 +1104,7 @@ struct PageCapabilitiesView: View {
             HStack(spacing: 10) {
                 Button {
                     DCHaptics.tap()
-                    openSettingsScripts(targetScriptID: script.id)
+                    openSettingsScripts(targetScriptID: script.id, siteHost: nil)
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(script.name)
@@ -1301,8 +1302,8 @@ struct PageCapabilitiesView: View {
             : String(localized: "Off", comment: "State pill when a feature or script is disabled")
     }
 
-    private func openSettingsScripts(targetScriptID: String?) {
-        settingsHandOff = (.scripts, targetScriptID)
+    private func openSettingsScripts(targetScriptID: String?, siteHost: String?) {
+        settingsHandOff = (.scripts, targetScriptID, siteHost)
         isPresented = false
     }
 }
@@ -1323,8 +1324,10 @@ struct ScriptManagerView: View {
     @State private var page: ScriptsPageModel
     @State private var searchText = ""
 
-    init(app: AppModel) {
+    /// `siteHost` opens that site's page at once (Settings › Sites › Scripts for this site).
+    init(app: AppModel, siteHost: String? = nil) {
         self.app = app
+        _pushedSite = State(initialValue: siteHost.map { PushedSite(host: $0) })
         let importer = app.scriptImporter
         _page = State(initialValue: ScriptsPageModel(store: app.scriptStore, hasUpdate: { importer.availableUpdate(for: $0) != nil }, currentURL: { [weak app] in app?.currentBrowserScriptURL }, toolState: { [weak app] in app?.siteToolStateStore.state(forHost: $0) }))
     }
@@ -1787,6 +1790,10 @@ struct ScriptManagerView: View {
     }
 
     private func consumeRequestedScriptIDIfNeeded() {
+        if let host = app.requestedScriptsSiteHost {
+            app.requestedScriptsSiteHost = nil
+            pushedSite = PushedSite(host: host)
+        }
         guard let targetID = app.requestedScriptID else { return }
         app.requestedScriptID = nil
         if store.script(id: targetID) != nil {
