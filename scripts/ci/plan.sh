@@ -13,11 +13,11 @@
 #   code=true|false   false only for a pull request that touches docs/images or
 #                     the Chrome extension (Extension/**) only
 #   release=true|false  run the Release (device) build
-#   matrix=<JSON>     {"include":[{"shard":..,"name":..,"timeout":..}]}; empty for pr
+#   matrix=<JSON>     {"include":[{"shard":..,"name":..,"timeout":..}]}; unit tests only for pr
 #
 # Tiers (see docs/CI.md):
-#   pr    lint, project drift and the build; no test job (the matrix is empty).
-#         A PR author runs the unit suite with scripts/remote-test.sh first.
+#   pr    lint, project drift, the build and the unit tests (same job and suite
+#         as on main); no UI tests and no Release build.
 #   full  push to main, tags v*, nightly, manual: the whole unit suite, the CI
 #         UI suites in two shards, and the Release build.
 set -euo pipefail
@@ -52,7 +52,7 @@ release=false
 # Shard ids are defined in scripts/ci/run-tests.sh. Timeouts: a normal run
 # takes under half of them (job times in docs/CI.md).
 if [[ "$tier" == pr ]]; then
-  matrix='{"include":[]}'
+  matrix='{"include":[{"shard":"unit","name":"Unit tests","timeout":50}]}'
 else
   matrix='{"include":[
     {"shard":"unit","name":"Unit tests","timeout":50},
