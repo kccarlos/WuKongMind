@@ -113,3 +113,19 @@ REMOTE_TEST_RC=0
 	 Executed 1 test, with 1 failure (0 unexpected) in 17.010 (17.014) seconds
 DrawerUITests.swift:194: error: -[WukongMindUITests.DrawerUITests testTypingFollowUpKeepsSummaryPosition] : XCTAssertEqualWithAccuracy failed: ("24.5") is not equal to ("-21.5") +/- ("2.0") - Typing must not scroll the summary
 REMOTE_TEST_RC=143
+# Added in DV1a (iPad, portrait; logs in the DV1a worker scratchpad)
+## ipad-p1.log (simulator iPad Air 11-inch, remote-test.sh, SuggestionRow testTheRowShowsTheListMadeInSettings)
+Test Case '-[WukongMindUITests.SuggestionRowUITests testTheRowShowsTheListMadeInSettings]' passed (113.466 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 113.466 (113.473) seconds
+REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
+## ipad-dev.log (iPad device, solo, same test, timed out at 1200 s, exit 4)
+    t =     0.03s     Wait for com.apple.springboard to idle
+    t =    60.06s App animations complete notification not received, will attempt to continue.
+    t =    85.94s     Wait for io.github.kccarlos.wukongmind to idle     (after Tap suggestionAdd: idle fine)
+    t =    87.44s Type '\n' into "suggestionAddField" TextField         (Return puts the keyboard away)
+    t =   148.09s App animations complete notification not received, will attempt to continue.   (and 13 more, to t=1063 s)
+## ipad-dev2.log (iPad device, solo, stopped by a diagnostic right after Return, exit 65 by design)
+    t =     6.82s "Finish Setting Up iPad" Alert from Application 'com.apple.springboard'
+    t =     7.01s Default interruption handler attempting to dismiss alert by tapping "OK" Button.
+    IPADP1-HIERARCHY-BEGIN ... 0 lines matching ProgressIndicator/ActivityIndicator ... IPADP1-HIERARCHY-END
+    screenshot: docs/wukongmind/dv1-ipad-p1-after-return.png
