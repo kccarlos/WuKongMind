@@ -111,7 +111,7 @@ final class BrowserTabsUITests: DCUITestCase {
         let app = XCUIApplication()
         app.launchEnvironment["ANTHROPIC_API_KEY"] = apiKey
         app.launchArguments = [
-            "-dc-skip-onboarding",
+            "-dc-skip-onboarding", "-dc-keep-done-line",
             "-dc-open", server.guideURL,
             "-dc-browser-agent-live-model", "claude-haiku-5-5",
             "-dc-browser-agent-live-prompt",
@@ -330,7 +330,7 @@ final class BrowserTabsUITests: DCUITestCase {
         let app = XCUIApplication()
         app.launchEnvironment["ANTHROPIC_API_KEY"] = apiKey
         app.launchArguments = [
-            "-dc-skip-onboarding",
+            "-dc-skip-onboarding", "-dc-keep-done-line",
             "-dc-developer-mode",
             "-dc-open", server.guideURL,
             "-dc-browser-agent-live-model", "claude-haiku-5-5",

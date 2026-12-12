@@ -1619,10 +1619,30 @@ final class BrowserAgentSession {
     /// The run that last finished here, live. A restored chat has none, so it shows no Done line.
     private(set) var completedLiveRunID: UUID?
 
-    /// The status line keeps "Done · N steps" for the last run until the next send replaces it.
+    /// The run whose Done pill was dismissed (timer, scroll, tap, or the next send).
+    private(set) var dismissedDoneRunID: UUID?
+    /// How long the Done pill floats over the conversation.
+    static let doneLineHold = Duration.seconds(3)
+
+    /// A run finished here and its "Done · N steps" pill has not gone yet. Owner (2026-12-11): the pill
+    /// floats over the bottom of the conversation, takes no layout space, and goes by itself after
+    /// `doneLineHold`, at once on the next send, a scroll or a tap elsewhere. While a run goes the
+    /// status line stays in the layout; failure and "needs you" are not part of this.
     var showsDoneLine: Bool {
-        if case .completed = runState, let last = runs.last { return last.id == completedLiveRunID }
+        if case .completed = runState, let last = runs.last { return last.id == completedLiveRunID && last.id != dismissedDoneRunID }
         return false
+    }
+
+    func dismissDoneLine() {
+        // A write publishes: only for a change (scroll and focus call this often).
+        if dismissedDoneRunID != completedLiveRunID { dismissedDoneRunID = completedLiveRunID }
+    }
+
+    /// Waits `doneLineHold`, then dismisses the pill. A cancelled wait (the pill went by other means) dismisses nothing.
+    func holdDoneLine(sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
+        // UI tests wait for the Done text: `-dc-keep-done-line` keeps the pill until a scroll, focus or send.
+        guard showsDoneLine, !ProcessInfo.processInfo.arguments.contains("-dc-keep-done-line"), (try? await sleep(Self.doneLineHold)) != nil else { return }
+        dismissDoneLine()
     }
 
     var toolCalls: [BrowserAgentToolCallRow] { runs.flatMap(\.toolCalls) }

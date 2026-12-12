@@ -6,8 +6,8 @@ struct SummaryPresentation: Equatable {
     /// How the conversation's `summarize_topic` tool rows stand for the open thread.
     enum CardRow: Equatable {
         case none
-        /// A `summarize_topic` call is running and no card for this thread has finished yet.
-        case pending
+        /// A `summarize_topic` call (the row `UUID`) is running and no card for this thread has finished yet.
+        case pending(UUID)
         /// The newest finished `summarize_topic` card for the open thread (`rowID`).
         case card(UUID)
     }
@@ -109,7 +109,19 @@ struct SummaryPresentation: Equatable {
             )
         }
 
-        let isPendingCard = inputs.cardRow == .pending
+        let isPendingCard: Bool
+        if case .pending(let rowID) = inputs.cardRow {
+            // The Agent writes this summary in its card in the run: nothing streams above the bubble.
+            if inputs.jobState == .running {
+                return SummaryPresentation(
+                    showsPullProgress: inputs.isPulling, top: .none, card: .running(rowID: rowID),
+                    canStartNewConversation: true, isHiddenSummary: false
+                )
+            }
+            isPendingCard = true
+        } else {
+            isPendingCard = false
+        }
         let top: Top = switch inputs.jobState {
         case .running:
             .running(streaming: inputs.hasStreamText)
@@ -126,7 +138,8 @@ struct SummaryPresentation: Equatable {
     }
 
     func digestWord(cardRow: CardRow, isStale: Bool = false, hasTextSummaryCard: Bool = false) -> String {
-        if cardRow == .pending || showsPullProgress { return "running" }
+        if case .pending = cardRow { return "running" }
+        if showsPullProgress { return "running" }
         switch (top, card) {
         case (.running, _), (_, .running): return "running"
         case (_, .saved), (_, .failed): return "card"
@@ -143,7 +156,7 @@ struct SummaryPresentation: Equatable {
         if let id = BrowserAgentRunsView.latestThreadSummaryRowID(in: runs, topicKey: topicKey, app: app) {
             return .card(id)
         }
-        return BrowserAgentRunsView.hasRunningThreadSummary(in: runs) ? .pending : .none
+        return BrowserAgentRunsView.runningThreadSummaryRowID(in: runs).map(CardRow.pending) ?? .none
     }
 
     @MainActor

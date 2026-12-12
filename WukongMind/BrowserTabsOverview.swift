@@ -27,17 +27,6 @@ struct TabClosedToastState: Identifiable, Equatable {
 }
 
 enum TabOverviewTransitionMetrics {
-    static let standardDuration: Double = 0.25
-    static let reduceMotionDuration: Double = 0.2
-
-    static func duration(reduceMotion: Bool) -> Double {
-        reduceMotion ? reduceMotionDuration : standardDuration
-    }
-
-    static func animation(reduceMotion: Bool) -> Animation {
-        .easeInOut(duration: duration(reduceMotion: reduceMotion))
-    }
-
     static func usesZoom(reduceMotion: Bool) -> Bool {
         !reduceMotion
     }
@@ -49,31 +38,43 @@ enum TabOverviewTransitionMetrics {
         return isAccessibilitySize ? 1 : 2
     }
 
-    /// Approximate unit-point anchor of card `index` in the overview grid so opening zooms
-    /// the active page down toward its card and choosing a card zooms up from that card.
-    static func cardZoomAnchor(
-        index: Int,
-        columnCount: Int,
-        isPadOverview: Bool
-    ) -> UnitPoint {
-        let cols = max(1, columnCount)
-        let safeIndex = max(0, index)
+    /// Where the active page lands when the overview opens: the grid's formula puts the current card's
+    /// preview at `center` (in the page's own coordinates) with the page shrunk to the card's width, and
+    /// `anchor` is the scale anchor that carries the page's middle there.
+    struct CardZoomTarget: Equatable {
+        var anchor: UnitPoint
+        var scale: CGFloat
+    }
+
+    /// The overview opens scrolled so the current card sits mid-screen (clamped at either end of the grid),
+    /// so the target follows from the same numbers the grid is drawn with, whatever the tab count.
+    static func cardZoomTarget(index: Int, tabCount: Int, pageSize: CGSize, grid: TabOverviewGridLayout) -> CardZoomTarget {
+        let cols = max(1, grid.columnCount)
+        let safeIndex = min(max(0, index), max(0, tabCount - 1))
         let col = safeIndex % cols
-        let row = min(2, safeIndex / cols)
+        let row = safeIndex / cols
+        let rows = max(1, (max(1, tabCount) + cols - 1) / cols)
 
-        let x: CGFloat
-        if cols == 1 {
-            x = 0.5
-        } else {
-            let margin: CGFloat = isPadOverview ? 0.14 : 0.26
-            let span = 1 - 2 * margin
-            x = margin + span * (CGFloat(col) / CGFloat(cols - 1))
-        }
+        let cardWidth = max(1, (pageSize.width - 2 * grid.horizontalPadding - CGFloat(cols - 1) * grid.columnSpacing) / CGFloat(cols))
+        let rowHeight = grid.previewHeight + TabOverviewGridLayout.titleBlockHeight
+        let rowTop = grid.topPadding + CGFloat(row) * (rowHeight + grid.rowSpacing)
+        let contentHeight = grid.topPadding + CGFloat(rows) * rowHeight + CGFloat(rows - 1) * grid.rowSpacing + grid.bottomPadding
+        let viewportHeight = pageSize.height - grid.scrollTop
+        let offset = min(max(0, rowTop + rowHeight / 2 - viewportHeight / 2), max(0, contentHeight - viewportHeight))
 
-        let topBase: CGFloat = isPadOverview ? 0.28 : 0.24
-        let rowStep: CGFloat = isPadOverview ? 0.30 : 0.28
-        let y = min(0.84, topBase + CGFloat(row) * rowStep)
-        return UnitPoint(x: x, y: y)
+        let centerX = grid.horizontalPadding + CGFloat(col) * (cardWidth + grid.columnSpacing) + cardWidth / 2
+        let centerY = grid.scrollTop + rowTop + grid.previewHeight / 2 - offset
+
+        let scale = min(0.9, cardWidth / max(1, pageSize.width))
+        let pageCenterX = pageSize.width / 2
+        let pageCenterY = pageSize.height / 2
+        // The anchor P with P + scale * (pageCenter - P) = center.
+        let anchorX = (centerX - scale * pageCenterX) / (1 - scale)
+        let anchorY = (centerY - scale * pageCenterY) / (1 - scale)
+        return CardZoomTarget(
+            anchor: UnitPoint(x: anchorX / max(1, pageSize.width), y: anchorY / max(1, pageSize.height)),
+            scale: scale
+        )
     }
 
     static func cardAccessibilityLabel(
@@ -107,6 +108,45 @@ enum TabOverviewTransitionMetrics {
             )
         }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// The overview grid's measurements: drawn by `TabOverviewView` and read by `cardZoomTarget`, so the zoom lands where the card is.
+struct TabOverviewGridLayout: Equatable {
+    var columnCount: Int
+    var columnSpacing: CGFloat
+    var rowSpacing: CGFloat
+    var horizontalPadding: CGFloat
+    var previewHeight: CGFloat
+    var topPadding: CGFloat
+    var bottomPadding: CGFloat
+    /// Distance from the overview's top edge to the scroll view (the iPad's bar sits above it).
+    var scrollTop: CGFloat
+
+    /// The title row under a card's preview: the 6 pt gap and about two lines of footnote text.
+    static let titleBlockHeight: CGFloat = 40
+
+    /// The iPad's 30-tab banner under the bar: its 10 pt gap and one footnote line in an 8 pt padded box.
+    static let padLimitBannerHeight: CGFloat = 44
+
+    /// `hasNotice`: a toast or the 30-tab banner sits above the phone's bottom bar. `hasLimitBanner`: the 30-tab
+    /// banner pushes the iPad's grid down (the iPad's toast floats over it).
+    init(containerWidth: CGFloat, isPadOverview: Bool, columnCount: Int, isLandscapePhone: Bool, safeAreaBottom: CGFloat, hasNotice: Bool, hasLimitBanner: Bool) {
+        self.columnCount = columnCount
+        columnSpacing = isPadOverview ? (containerWidth < 900 ? 16 : 24) : 14
+        rowSpacing = isPadOverview ? 24 : 14
+        horizontalPadding = isPadOverview ? (containerWidth < 900 ? 24 : 40) : 16
+        previewHeight = isPadOverview ? 220 : 214
+        if isPadOverview {
+            topPadding = 24
+            bottomPadding = 40
+            scrollTop = 56 + (hasLimitBanner ? Self.padLimitBannerHeight : 0)
+        } else {
+            let barHeight: CGFloat = isLandscapePhone ? 48 : 56
+            topPadding = 12
+            bottomPadding = barHeight + max(8, safeAreaBottom - 4) + (hasNotice ? 84 : 24)
+            scrollTop = 0
+        }
     }
 }
 
@@ -472,27 +512,23 @@ struct TabOverviewView: View {
         )
     }
 
-    private var gridColumns: [GridItem] {
-        let spacing: CGFloat = isPadOverview ? (containerWidth < 900 ? 16 : 24) : 14
-        return Array(
-            repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: spacing, alignment: .top),
-            count: columnCount
+    private var grid: TabOverviewGridLayout {
+        TabOverviewGridLayout(
+            containerWidth: containerWidth,
+            isPadOverview: isPadOverview,
+            columnCount: columnCount,
+            isLandscapePhone: isLandscapePhone,
+            safeAreaBottom: safeAreaBottom,
+            hasNotice: app.tabClosedToast != nil || !tabs.canOpenTab,
+            hasLimitBanner: !tabs.canOpenTab
         )
     }
 
-    private var horizontalGridPadding: CGFloat {
-        if isPadOverview {
-            return containerWidth < 900 ? 24 : 40
-        }
-        return 16
-    }
-
-    private var gridRowSpacing: CGFloat {
-        isPadOverview ? 24 : 14
-    }
-
-    private var cardPreviewHeight: CGFloat {
-        isPadOverview ? 220 : 214
+    private var gridColumns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: grid.columnSpacing, alignment: .top),
+            count: columnCount
+        )
     }
 
     var body: some View {
@@ -527,7 +563,7 @@ struct TabOverviewView: View {
                     .padding(.horizontal, 24)
             }
 
-            cardsScrollView(topPadding: 24, bottomPadding: 40)
+            cardsScrollView
         }
         .overlay(alignment: .bottom) {
             if let toast = app.tabClosedToast {
@@ -544,10 +580,7 @@ struct TabOverviewView: View {
     private var phoneBody: some View {
         let bottomClearance = max(8, safeAreaBottom - 4)
         let barHeight: CGFloat = isLandscapePhone ? 48 : 56
-        return cardsScrollView(
-            topPadding: 12,
-            bottomPadding: barHeight + bottomClearance + (app.tabClosedToast != nil || !tabs.canOpenTab ? 84 : 24)
-        )
+        return cardsScrollView
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
                 if let toast = app.tabClosedToast {
@@ -570,10 +603,11 @@ struct TabOverviewView: View {
         .animation(DCMotion.respecting(reduceMotion, DCMotion.standard), value: app.tabClosedToast?.id)
     }
 
-    private func cardsScrollView(topPadding: CGFloat, bottomPadding: CGFloat) -> some View {
-        ScrollViewReader { proxy in
+    private var cardsScrollView: some View {
+        let grid = grid
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: gridRowSpacing) {
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: grid.rowSpacing) {
                     ForEach(Array(tabs.tabs.enumerated()), id: \.element.id) { index, tab in
                         TabOverviewCard(
                             app: app,
@@ -583,7 +617,7 @@ struct TabOverviewView: View {
                             isAgentWorking: tabs.runningTabIDs.contains(tab.id),
                             index: index,
                             totalCount: tabs.tabs.count,
-                            previewHeight: cardPreviewHeight,
+                            previewHeight: grid.previewHeight,
                             reduceTransparency: reduceTransparency,
                             increasedContrast: colorSchemeContrast == .increased,
                             draggingTabID: $draggingTabID,
@@ -626,15 +660,17 @@ struct TabOverviewView: View {
                         .id(tab.id)
                     }
                 }
-                .padding(.horizontal, horizontalGridPadding)
-                .padding(.top, topPadding)
-                .padding(.bottom, bottomPadding)
+                .padding(.horizontal, grid.horizontalPadding)
+                .padding(.top, grid.topPadding)
+                .padding(.bottom, grid.bottomPadding)
             }
             .accessibilityIdentifier("tabOverview")
             .onAppear {
-                let activeID = tabs.currentTabID
-                DispatchQueue.main.async {
-                    proxy.scrollTo(activeID, anchor: .center)
+                // Before the first frame: the zoom was aimed at where the card sits once scrolled here.
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    proxy.scrollTo(tabs.currentTabID, anchor: .center)
                 }
             }
         }

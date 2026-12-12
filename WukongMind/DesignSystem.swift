@@ -223,7 +223,8 @@ enum DCMotion {
     static let press = Animation.easeOut(duration: 0.08)
     static let quickDuration = 0.18
     static let quick = Animation.easeOut(duration: quickDuration)
-    static let standard = Animation.smooth(duration: 0.24)
+    static let standardDuration = 0.24
+    static let standard = Animation.smooth(duration: standardDuration)
     /// The fade that replaces them all with Reduce Motion.
     static let reduced = Animation.easeOut(duration: 0.15)
 
@@ -413,6 +414,7 @@ struct DCActionButtonStyle: ButtonStyle {
 
 /// Toolbar / inline icon button with a guaranteed 44×44pt hit target and no bounce.
 struct DCIconButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = DCTheme.radiusMd
     @Environment(\.isFocused) private var isFocused
 
     func makeBody(configuration: Configuration) -> some View {
@@ -420,7 +422,7 @@ struct DCIconButtonStyle: ButtonStyle {
             .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
             .contentShape(Rectangle())
             .hoverEffect(.highlight)
-            .dcFocusRing(isFocused, cornerRadius: DCTheme.radiusMd)
+            .dcFocusRing(isFocused, cornerRadius: cornerRadius)
             .opacity(configuration.isPressed ? 0.65 : 1)
     }
 }

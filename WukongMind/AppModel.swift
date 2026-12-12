@@ -143,6 +143,8 @@ final class ReopenAvailability: ObservableObject {
 
 @MainActor
 final class AppModel: ObservableObject {
+    /// A person's tap on a summary card, kept while the app lives (not saved): open or collapsed.
+    let summaryCardChoices = SummaryCardChoices()
     /// Save as PDF from the page menu: the work, its pill and its share sheet.
     let pdfExport = PagePDFExport()
     /// Edits apply at once: work that has not started yet uses them, work
@@ -1476,12 +1478,13 @@ final class AppModel: ObservableObject {
         let activeTab = tabs.currentTab
         if activeTab.isWebViewLoaded {
             activeTab.browser.refreshScrollPositionFromWebView()
+            let zoomEnd = Duration.seconds(DCMotion.standardDuration)
             Task { @MainActor [weak activeTab] in
-                _ = await activeTab?.captureSnapshotIfAvailable()
+                _ = await activeTab?.captureSnapshotIfAvailable(applyingAfter: zoomEnd)
             }
         }
         guard !router.isTabOverviewPresented else { return }
-        withAnimation(TabOverviewTransitionMetrics.animation(reduceMotion: resolvedReduceMotion)) {
+        withAnimation(DCMotion.respecting(resolvedReduceMotion, DCMotion.standard)) {
             router.isTabOverviewPresented = true
         }
     }
@@ -1489,7 +1492,7 @@ final class AppModel: ObservableObject {
     func dismissTabOverview(reduceMotion: Bool? = nil) {
         let resolvedReduceMotion = reduceMotion ?? UIAccessibility.isReduceMotionEnabled
         guard router.isTabOverviewPresented else { return }
-        withAnimation(TabOverviewTransitionMetrics.animation(reduceMotion: resolvedReduceMotion)) {
+        withAnimation(DCMotion.respecting(resolvedReduceMotion, DCMotion.standard)) {
             router.isTabOverviewPresented = false
         }
     }
@@ -1497,7 +1500,7 @@ final class AppModel: ObservableObject {
     func selectTabFromOverview(id: String, reduceMotion: Bool? = nil) {
         let resolvedReduceMotion = reduceMotion ?? UIAccessibility.isReduceMotionEnabled
         _ = tabs.switchToTab(id: id)
-        withAnimation(TabOverviewTransitionMetrics.animation(reduceMotion: resolvedReduceMotion)) {
+        withAnimation(DCMotion.respecting(resolvedReduceMotion, DCMotion.standard)) {
             router.isTabOverviewPresented = false
         }
         PerfProbe.mark("tab.switch")
@@ -1508,7 +1511,7 @@ final class AppModel: ObservableObject {
         let resolvedReduceMotion = reduceMotion ?? UIAccessibility.isReduceMotionEnabled
         guard let opened = tabs.openTab(inFront: true) else { return nil }
         if router.isTabOverviewPresented {
-            withAnimation(TabOverviewTransitionMetrics.animation(reduceMotion: resolvedReduceMotion)) {
+            withAnimation(DCMotion.respecting(resolvedReduceMotion, DCMotion.standard)) {
                 router.isTabOverviewPresented = false
             }
         }
@@ -1519,7 +1522,7 @@ final class AppModel: ObservableObject {
         let resolvedReduceMotion = reduceMotion ?? UIAccessibility.isReduceMotionEnabled
         _ = tabs.switchToTab(id: id)
         if router.isTabOverviewPresented {
-            withAnimation(TabOverviewTransitionMetrics.animation(reduceMotion: resolvedReduceMotion)) {
+            withAnimation(DCMotion.respecting(resolvedReduceMotion, DCMotion.standard)) {
                 router.isTabOverviewPresented = false
             }
         }

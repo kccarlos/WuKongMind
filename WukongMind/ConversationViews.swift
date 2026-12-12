@@ -338,28 +338,74 @@ struct DCStepsFold<Content: View>: View {
 /// A tool result the user reads: `surface`, hairline edge, `radius-lg`, with a jade header strip
 /// (jade means "this came from the website").
 struct DCResultCard<Trailing: View, Content: View>: View {
+    /// A card the person opens and collapses: the whole header strip is one 44 pt button, and
+    /// while it is collapsed `preview` (the title and one takeaway) stands in for the content.
+    struct Disclosure {
+        let isOpen: Bool
+        let title: String
+        let takeaway: String?
+        let onToggle: () -> Void
+    }
+
     let label: String
     var systemImage = "doc.text"
     var isLazy = false
+    var disclosure: Disclosure?
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage).font(.caption.weight(.semibold)).accessibilityHidden(true)
+            Text(verbatim: label).font(.caption.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            trailing().foregroundStyle(DCTheme.jade)
+            if let disclosure {
+                Image(systemName: disclosure.isOpen ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(DCTheme.jade)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: disclosure == nil ? nil : DCTheme.controlHeight, alignment: .leading)
+        .background(DCTheme.jadeWash)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: systemImage).font(.caption.weight(.semibold)).accessibilityHidden(true)
-                Text(verbatim: label).font(.caption.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 4)
-                trailing().foregroundStyle(DCTheme.jade)
+            if let disclosure {
+                Button {
+                    DCHaptics.tap()
+                    disclosure.onToggle()
+                } label: { header.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityValue(Text(disclosure.isOpen
+                    ? String(localized: "Expanded", comment: "VoiceOver value of an open summary card")
+                    : String(localized: "Collapsed", comment: "VoiceOver value of a collapsed summary card")))
+                .accessibilityHint(Text(disclosure.isOpen
+                    ? String(localized: "Collapses the summary", comment: "VoiceOver hint on the summary card header when open")
+                    : String(localized: "Expands the summary", comment: "VoiceOver hint on the summary card header when collapsed")))
+                .accessibilityIdentifier("summaryCardToggle")
+            } else {
+                header
             }
-            .foregroundStyle(DCTheme.jade)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(DCTheme.jadeWash)
 
             Group {
-                if isLazy {
+                if let disclosure, !disclosure.isOpen {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !disclosure.title.isEmpty {
+                            Text(verbatim: disclosure.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        }
+                        if let takeaway = disclosure.takeaway {
+                            Text(verbatim: takeaway).font(.footnote).foregroundStyle(DCTheme.inkMuted).lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("summaryCardCollapsed")
+                } else if isLazy {
                     LazyVStack(alignment: .leading, spacing: 12) { content() }
                 } else {
                     VStack(alignment: .leading, spacing: 12) { content() }
@@ -374,12 +420,14 @@ struct DCResultCard<Trailing: View, Content: View>: View {
             RoundedRectangle(cornerRadius: DCTheme.radiusLg, style: .continuous)
                 .strokeBorder(DCTheme.hairline, lineWidth: DCTheme.hairlineWidth)
         }
+        // Reduce Motion: no animation at all (the owner's rule for this card).
+        .animation(reduceMotion ? nil : DCMotion.standard, value: disclosure?.isOpen)
     }
 }
 
 extension DCResultCard where Trailing == EmptyView {
-    init(label: String, systemImage: String = "doc.text", isLazy: Bool = false, @ViewBuilder content: @escaping () -> Content) {
-        self.init(label: label, systemImage: systemImage, isLazy: isLazy, trailing: { EmptyView() }, content: content)
+    init(label: String, systemImage: String = "doc.text", isLazy: Bool = false, disclosure: Disclosure? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.init(label: label, systemImage: systemImage, isLazy: isLazy, disclosure: disclosure, trailing: { EmptyView() }, content: content)
     }
 }
 

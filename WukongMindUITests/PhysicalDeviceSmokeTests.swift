@@ -357,7 +357,7 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         let app = XCUIApplication()
         app.launchEnvironment["ANTHROPIC_API_KEY"] = apiKey
         app.launchArguments = [
-            "-dc-skip-onboarding",
+            "-dc-skip-onboarding", "-dc-keep-done-line",
             "-dc-browser-agent-live-prompt", "make this page dark and hide the sidebar",
             "-dc-browser-agent-live-model", "claude-haiku-5-5",
             "-dc-drawer-detent", "medium",

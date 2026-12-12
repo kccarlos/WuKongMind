@@ -5,7 +5,7 @@ in `scripts/ci/` also run locally.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | Pull requests (pr tier); push to `main`, tags `v*`, nightly, manual (full tier) | Pull requests: lint, project drift, one build, no tests. Full tier: also unit tests, both CI UI suites and the unsigned Release build |
+| `ci.yml` | Pull requests (pr tier); push to `main`, tags `v*`, nightly, manual (full tier) | Pull requests: lint, project drift, one build and the unit tests. Full tier: also both CI UI suites and the unsigned Release build |
 | `release.yml` | Tags `v*`, or manual (`workflow_dispatch`) | TestFlight upload, unsigned simulator build, and (for tags) GitHub Release |
 | `update-filter-lists.yml` | Mondays, or manual | Refreshes the ad-blocking rules and opens a PR ([AD_BLOCKING.md](AD_BLOCKING.md)) |
 
@@ -36,8 +36,8 @@ flowchart LR
 | `lint` | `ubuntu-latest` | Validates tracked `.plist`, `.entitlements`, and `.xcprivacy` files (`lint-plists.sh`); validates App Store metadata limits and banned terms (`check-appstore-metadata.sh`); ShellChecks `scripts/ci` and `scripts/adblock`; checks `fastlane/Fastfile` syntax; runs the ad-blocking converter tests; runs `actionlint`. |
 | `project-drift` | `ubuntu-latest` | Runs `scripts/generate_project.rb` in a temporary copy and fails if the committed `WukongMind.xcodeproj` differs (`check-project-drift.sh`); checks the site-adapter layering boundary (`check-site-layering.sh`). |
 | `changes` ("Plan (tier, docs-only)") | `ubuntu-latest` | `scripts/ci/plan.sh`: picks the tier and the test matrix, and sets `code=false` for a pull request that only touches `*.md`, `docs/**`, images or the Chrome extension (`Extension/**`, tested by `extension-ci.yml`). |
-| `build` ("Build for testing") | `xcode-27` | `scripts/ci/build-for-testing.sh`: one unsigned `xcodebuild build-for-testing` for the runner's simulator, then zips `Debug-iphonesimulator/` and the `.xctestrun` (about 35 MB) and, in the full tier only, uploads them as a three-day artifact named `test-products-<run id>` (no attempt number, so "Re-run failed jobs" finds it). 25 min timeout. |
-| `test` (one job per shard) | `xcode-27` | Full tier only. Downloads and unpacks the products, picks and boots its own simulator (UDIDs differ per runner; the `.xctestrun` isn't tied to one), then `scripts/ci/run-tests.sh <shard>` runs `xcodebuild test-without-building -xctestrun …`. Retries the run once if the test runner never launched ("Lost pending connection"). Prints the raw xcodebuild tail and uploads the `.xcresult` on failure. |
+| `build` ("Build for testing") | `xcode-27` | `scripts/ci/build-for-testing.sh`: one unsigned `xcodebuild build-for-testing` for the runner's simulator, then zips `Debug-iphonesimulator/` and the `.xctestrun` (about 35 MB) and, uploads them as a three-day artifact named `test-products-<run id>` (no attempt number, so "Re-run failed jobs" finds it). 25 min timeout. |
+| `test` (one job per shard) | `xcode-27` | Pull requests run the unit shard only; the full tier adds both UI shards. Downloads and unpacks the products, picks and boots its own simulator (UDIDs differ per runner; the `.xctestrun` isn't tied to one), then `scripts/ci/run-tests.sh <shard>` runs `xcodebuild test-without-building -xctestrun …`. Retries the run once if the test runner never launched ("Lost pending connection"). Prints the raw xcodebuild tail and uploads the `.xcresult` on failure. |
 | `release-build` | `xcode-27` | Full tier only. Builds the **Release** configuration for a generic iOS device, unsigned, to catch errors that only show up in Release (for example, code that is only compiled in DEBUG), then runs `scripts/audit-release-binary.sh` (~50 s) on `WukongMind.app` (and any embedded `.appex`) to fail on private frameworks, underscore-prefixed selectors, runtime-swizzling imports, DEBUG-only symbols, or DEBUG launch arguments (and refuses a stripped binary). |
 | `ci` ("CI") | `ubuntu-latest` | The summary check above. |
 
@@ -340,7 +340,7 @@ repositories. While the repository is private, Actions minutes are billed
 (macOS minutes count about 10x Linux minutes against the included quota), and
 runs fail to start if billing is blocked. To keep macOS time low anyway, lint
 and drift checks run on Linux, the app is built once per run, pull requests
-run no tests and no Release build, docs-only pull requests skip macOS,
+run only the unit tests and no Release build, docs-only pull requests skip macOS,
 and superseded pull request runs are cancelled.
 
 ## Running the checks locally

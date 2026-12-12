@@ -51,8 +51,6 @@ final class MotionTests: XCTestCase {
             ("BrandMark.swift", ".linear(duration: BrandLogoAssemblyTiming.assemblyDuration)"),
             // The microphone-on pulse is a continuous signal, not a transition; off with Reduce Motion.
             ("AskBox.swift", ".repeatForever("),
-            // Tab overview, until M9.
-            ("BrowserTabsOverview.swift", ".easeInOut(duration: duration(reduceMotion: reduceMotion))"),
         ]
         let bare = [
             // Curves. `.spring(target:` and `case .spring` are the bar morph's transition kind.
@@ -123,10 +121,11 @@ final class MotionTests: XCTestCase {
 
     /// A spinner waits 300 ms before it appears, and once there stays 500 ms.
     func testTheDelayedSpinnerWaitsThenStays() {
-        func wait(_ isLoading: Bool, shownFor: Int?) -> Duration? {
-            DelayedProgressRule.wait(isLoading: isLoading, shownFor: shownFor.map { .milliseconds($0) })
+        func wait(_ isLoading: Bool, shownFor: Int?, delay: Duration = DelayedProgressRule.delay) -> Duration? {
+            DelayedProgressRule.wait(isLoading: isLoading, shownFor: shownFor.map { .milliseconds($0) }, delay: delay)
         }
         XCTAssertEqual(wait(true, shownFor: nil), .milliseconds(300), "a load that ends sooner shows nothing")
+        XCTAssertEqual(wait(true, shownFor: nil, delay: SyncStatusRow.delay), .milliseconds(400), "a sync waits 400 ms")
         XCTAssertNil(wait(true, shownFor: 100), "loading again while it shows: it stays")
         XCTAssertNil(wait(false, shownFor: nil), "nothing was shown")
         XCTAssertEqual(wait(false, shownFor: 50), .milliseconds(450), "held for the rest of the 500 ms")

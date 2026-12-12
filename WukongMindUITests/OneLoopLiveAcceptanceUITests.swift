@@ -24,7 +24,7 @@ final class OneLoopLiveAcceptanceUITests: DCUITestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchEnvironment["ANTHROPIC_API_KEY"] = apiKey
-        app.launchArguments = ["-dc-skip-onboarding", "-dc-browser-agent-live-model", Self.model,
+        app.launchArguments = ["-dc-skip-onboarding", "-dc-keep-done-line", "-dc-browser-agent-live-model", Self.model,
                                "-dc-drawer-detent", "large", "-AppleInterfaceStyle", "Light"] + extra
         app.launch()
         return app

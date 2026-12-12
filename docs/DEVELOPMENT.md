@@ -298,10 +298,10 @@ scripts/remote-test.sh -only-testing:WukongMindTests/DrawerPerformanceTests/test
 
 ### Tests in CI
 
-Pull requests run lint, project drift and the build, and no tests: run the
-whole unit suite on your branch with `scripts/remote-test.sh` before you
-report ready. `main`, tags, the nightly run and manual runs run the unit suite,
-the CI UI suites and the Release build. The one check to require is `CI`. Tiers, shards and timings are
+Pull requests run lint, project drift, the build and the unit suite (no UI
+tests, no Release build): still run the suite on your branch with
+`scripts/remote-test.sh` before you report ready. `main`, tags, the nightly run
+and manual runs add the CI UI suites and the Release build. The one check to require is `CI`. Tiers, shards and timings are
 in [CI.md](CI.md#ciyml). To run a CI shard's exact test selection on the Mac
 mini:
 

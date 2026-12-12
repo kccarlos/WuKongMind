@@ -1,7 +1,57 @@
+import SwiftUI
 import XCTest
 @testable import WukongMind
 
 final class TranscriptFollowTests: XCTestCase {
+    /// The Done pill is an overlay: the transcript above the footer keeps its height when it comes and goes.
+    @MainActor
+    func testTheDonePillTakesNoLayoutSpace() {
+        final class Model: ObservableObject {
+            @Published var shown = false
+            var transcriptHeight: CGFloat = 0
+            var pillHeight: CGFloat = 0 // 0 while the pill is not on screen
+        }
+        struct Screen: View {
+            @ObservedObject var model: Model
+            var body: some View {
+                VStack(spacing: 0) {
+                    Color.clear
+                        .frame(maxHeight: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.transcriptHeight = $0 }
+                    Text(verbatim: "composer").frame(height: 60)
+                        .doneLinePill(shown: model.shown, animation: nil) { Text(verbatim: "Done · 3 steps").frame(height: 40)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.pillHeight = $0 }
+                            .onDisappear { model.pillHeight = 0 } }
+                }
+            }
+        }
+        let model = Model()
+        let host = UIHostingController(rootView: Screen(model: model))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
+        let hidden = model.transcriptHeight
+        XCTAssertGreaterThan(hidden, 0, "the transcript has laid out")
+        model.shown = true
+        XCTAssertTrue(settle(host) { model.pillHeight == 40 }, "the pill rendered")
+        XCTAssertEqual(model.transcriptHeight, hidden, "the pill takes no space")
+        model.shown = false
+        XCTAssertTrue(settle(host) { model.pillHeight == 0 }, "the pill went")
+        XCTAssertEqual(model.transcriptHeight, hidden, "nor does its going")
+    }
+
+    /// Lays out until `done` holds (SwiftUI applies a state change on a later run-loop turn); gives up after 5 s.
+    @MainActor
+    private func settle(_ host: UIViewController, _ done: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while !done(), Date() < deadline {
+            host.view.layoutIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        return done()
+    }
+
     typealias F = TranscriptFollow
     typealias G = TranscriptFollow.Geometry
 
