@@ -7,7 +7,7 @@ Logs (before): /private/tmp/claude-501/s/081197447258/scratchpad/dev23/*.log. Lo
 
 | Device | Before | After |
 |---|---|---|
-| iPhone 13, the 10 classes of the brief | 22 failures (the three coordinator iPhone logs) | **At main 99bef895: 101 tests, 24 skipped, 1 failure** (DV1b, dv1-device-ui-evidence.txt). AgentRing and SuggestionRow pass 5 of 5 without retries; Drawer passes every test 5 of 5 except DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer (waitForHittable of the citation after the drawer is at large, line 575), which fails 6 of 6 on the device and passes on the iPhone simulator. It is not a named device limit; cause not isolated (new task). The Apple Account alert was declined ("Don’t Allow") at the owner's request before these runs. |
+| iPhone 13, the 10 classes of the brief | 22 failures (the three coordinator iPhone logs) | **At main 99bef895: 101 tests, 24 skipped, 1 failure** (DV1b, dv1-device-ui-evidence.txt). AgentRing and SuggestionRow pass 5 of 5 without retries; Drawer passes every test 5 of 5 except DrawerUITests testCitationJumpScrollsThePageAndLowersTheDrawer (waitForHittable of the citation after the drawer is at large, line 575), which fails 6 of 6 on the device and passes on the iPhone simulator. It is not a named device limit; cause not isolated, filed as follow-up task DV2. The Apple Account alert was declined ("Don’t Allow") at the owner's request before these runs. |
 | iPad landscape, same classes | not run in landscape | 101 tests, 49 skipped, 3 failures (see the iPad section) |
 
 No keyboard-focus failure was left on either device in the last good runs, and none on the iPhone at main 99bef895 (DV1b).
