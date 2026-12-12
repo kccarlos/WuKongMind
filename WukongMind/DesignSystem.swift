@@ -414,25 +414,13 @@ struct DCActionButtonStyle: ButtonStyle {
 
 /// Toolbar / inline icon button with a guaranteed 44×44pt hit target and no bounce.
 struct DCIconButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = DCTheme.radiusMd
     @Environment(\.isFocused) private var isFocused
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(minWidth: DCTheme.controlHeight, minHeight: DCTheme.controlHeight)
             .contentShape(Rectangle())
-            .hoverEffect(.highlight)
-            .dcFocusRing(isFocused, cornerRadius: DCTheme.radiusMd)
-            .opacity(configuration.isPressed ? 0.65 : 1)
-    }
-}
-
-/// Plain button that answers the pointer and the keyboard: hover highlight and focus ring, no scaling.
-struct DCPointerButtonStyle: ButtonStyle {
-    var cornerRadius: CGFloat = DCTheme.radiusMd
-    @Environment(\.isFocused) private var isFocused
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
             .hoverEffect(.highlight)
             .dcFocusRing(isFocused, cornerRadius: cornerRadius)
             .opacity(configuration.isPressed ? 0.65 : 1)

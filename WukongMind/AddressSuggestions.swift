@@ -146,11 +146,9 @@ final class AddressEditState: ObservableObject {
     }
 
     /// The pointer selects the row it is over, so the pointer and the arrow keys never mark two rows.
-    func select(index: Int, rowCount: Int) {
-        guard rowCount > 0 else { return }
-        let clamped = min(max(0, index), rowCount - 1)
-        if selectedSuggestionIndex != clamped {
-            selectedSuggestionIndex = clamped
+    func select(index: Int) {
+        if selectedSuggestionIndex != index {
+            selectedSuggestionIndex = index
         }
     }
 
@@ -345,7 +343,7 @@ struct AddressSuggestionsList: View {
                         .padding(.vertical, 10)
                         .background(index == selectedIndex ? DCTheme.goldWash : Color.clear)
                         .onHover { hovering in
-                            if hovering { editState.select(index: index, rowCount: currentRows.count) }
+                            if hovering { editState.select(index: index) }
                         }
                     }
                 }
