@@ -541,6 +541,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
         slices: [ScreenshotSlice], viewportWidth: CGFloat, viewportHeight: CGFloat,
         targetHeight: CGFloat, nativeScale: CGFloat
     ) throws -> AgentImage {
+        dispatchPrecondition(condition: .notOnQueue(.main))
         let maxWidthPx = min(CGFloat(maxScreenshotPixelWidth), max(1, (viewportWidth * nativeScale).rounded()))
         let pxPerPt = min(maxWidthPx / viewportWidth, CGFloat(maxScreenshotPixelHeight) / targetHeight)
         let outWidth = min(CGFloat(maxScreenshotPixelWidth), max(1, (viewportWidth * pxPerPt).rounded()))
@@ -567,6 +568,7 @@ final class AgentBridge: NSObject, AgentPageDriving {
     }
 
     private nonisolated static func encodeJPEG(_ image: UIImage) throws -> AgentImage {
+        dispatchPrecondition(condition: .notOnQueue(.main))
         let pixelWidth = image.cgImage?.width ?? max(1, Int((image.size.width * image.scale).rounded()))
         let pixelHeight = image.cgImage?.height ?? max(1, Int((image.size.height * image.scale).rounded()))
         let targetImage: UIImage
