@@ -104,7 +104,7 @@ final class AddressSuggestionsUITests: DCUITestCase {
     /// address bar shows the full-screen AI consent page first before running.
     func testAskAgentFromAddressBarShowsConsentPageFirstWhenUndecided() throws {
         try skipUnlessPhone("Motion task 5 iPhone address suggestions + consent order")
-        let app = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-ask-ai-consent"])
+        let app = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-ask-ai-consent", "-dc-drop-first-cover"])
 
         // Sample opens the drawer automatically on iPhone; dismiss it to reach the bar.
         if any(app, "drawerHeader").waitForExistence(timeout: 10) {

@@ -610,6 +610,75 @@ final class DrawerRenderCountTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(counts["LoadingLine.body"] ?? 0, 50, "The loading line did not follow the load")
         XCTAssertEqual(counts["PhoneMorphingBar.body"] ?? 0, 0, "Progress redrew the whole bar")
         XCTAssertEqual(browserPublishes, 0, "Progress published ForumBrowserModel, redrawing every view that observes it")
+
+        // Each page's line starts at nothing and never falls. A new line (`page`) draws nothing of the last one.
+        let line = app.browser.loadProgressModel
+        line.setLoading(false)
+        XCTAssertEqual(line.progress, 1, "The finished line keeps its width while it fades")
+        // WebKit's usual order: the first report comes before `isLoading`.
+        var page = line.page
+        app.browser.showProgress(0.1)
+        line.setLoading(true)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0.1, 1])
+        // Another link while loading: a lower report is the next page.
+        app.browser.showProgress(0.56)
+        page = line.page
+        app.browser.showProgress(0.1)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0.1, 1])
+        // Reload turns `isLoading` on before WebKit's first report: the stopped line must not show.
+        app.browser.showProgress(0.56)
+        line.setLoading(false)
+        page = line.page
+        line.setLoading(true)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0, 1])
+
+        // The same through the browser's own `isLoading`, which is what the page's load drives.
+        app.browser.setLoadingForTesting(false)
+        page = line.page
+        app.browser.setLoadingForTesting(true)
+        XCTAssertEqual([line.progress, Double(line.page - page)], [0, 1], "isLoading does not reach the line")
+        app.browser.showProgress(0.3)
+        XCTAssertEqual(line.progress, 0.3)
+        app.browser.setLoadingForTesting(false)
+        XCTAssertEqual(line.progress, 0.3, "The finished line must keep its width while it fades")
+        // What is drawn: the gold line is the one layer 2.5 pt high that has a fill.
+        func drawn() -> (scale: Double, opacity: Float)? {
+            func find(_ l: CALayer) -> CALayer? {
+                if abs(l.bounds.height - 2.5) < 0.4, l.backgroundColor != nil { return l }
+                return (l.sublayers ?? []).lazy.compactMap(find).first
+            }
+            guard let found = find(window.layer) else { return nil }
+            let shown = found.presentation() ?? found
+            return (Double(shown.transform.m11), shown.opacity)
+        }
+        func settle(_ seconds: Double) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+        /// Runs the main loop until the condition holds (ten seconds at most).
+        func until(_ condition: () -> Bool) {
+            let deadline = Date().addingTimeInterval(10)
+            while !condition(), Date() < deadline { settle(0.01) }
+        }
+        app.browser.setLoadingForTesting(true)
+        until { drawn() != nil }
+        XCTAssertEqual(try XCTUnwrap(drawn()).scale, 0, accuracy: 0.02, "A new page's line must start at nothing")
+        var last = 0.0
+        for step in 1...12 {
+            app.browser.showProgress(Double(step) * 0.05)
+            settle(0.03)
+            let now = try XCTUnwrap(drawn()).scale
+            XCTAssertGreaterThanOrEqual(now, last - 0.001, "The line fell")
+            last = now
+        }
+        until { abs((drawn()?.scale ?? 0) - 0.6) < 0.01 }
+        XCTAssertEqual(try XCTUnwrap(drawn()).scale, 0.6, accuracy: 0.01)
+        // The load ends: the line keeps its width while it fades, then it is gone.
+        app.browser.setLoadingForTesting(false)
+        until { drawn().map { $0.opacity == 0 } ?? true }
+        XCTAssertTrue(drawn().map { $0.opacity == 0 } ?? true, "The line did not fade out")
+        // The next page starts again at nothing; it does not fall from the last width.
+        app.browser.setLoadingForTesting(true)
+        app.browser.showProgress(0.1)
+        until { drawn().map { $0.opacity > 0 } ?? false }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(drawn()).scale, 0.12, "The next page's line started from the last one's width")
     }
 
     // MARK: Lazy transcript (task 6)

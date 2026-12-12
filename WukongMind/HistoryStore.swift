@@ -31,6 +31,14 @@ struct HistorySuggestion: Sendable, Equatable, Identifiable {
     let title: String
     let host: String
     var id: String { url }
+
+    /// Whether the store would still find this row for `prefix`.
+    func matches(prefix: String) -> Bool {
+        let typed = HistoryStore.normalizedPrefix(prefix)
+        guard !typed.isEmpty else { return false }
+        guard HistoryStore.matchesURL(typed) else { return host.hasPrefix(typed) }
+        return HistoryStore.schemes.contains { url.hasPrefix($0 + typed) }
+    }
 }
 
 /// What the address bar needs from history; `HistoryStore` is the app's one conformer.
@@ -695,14 +703,13 @@ actor HistoryStore: HistorySuggesting {
         guard limit > 0, !typed.isEmpty, let db = connection() else { return [] }
         do {
             let statement = try Statement(db, Self.suggestionsSQL)
-            // A host has no "/" or ":", so those typed means the URL ranges; otherwise the host range is complete.
             // The unused ranges are bound empty (lo = hi), which the index answers without a row.
-            let byUrl = typed.contains("/") || typed.contains(":")
+            let byUrl = Self.matchesURL(typed)
             func bindRange(_ slot: Int32, _ lower: String, _ used: Bool) {
                 statement.bind(slot, lower); statement.bind(slot + 1, used ? lower + Self.rangeEnd : lower)
             }
             bindRange(1, typed, !byUrl)
-            for (slot, scheme) in ["https://", "http://", "https://www.", "http://www."].enumerated() {
+            for (slot, scheme) in Self.schemes.enumerated() {
                 bindRange(Int32(3 + slot * 2), scheme + typed, byUrl)
             }
             statement.bind(11, now.timeIntervalSince1970); statement.bind(12, Int64(limit))
@@ -723,13 +730,18 @@ actor HistoryStore: HistorySuggesting {
     }
 
     /// Trimmed, host part lowercased, without a scheme or leading `www.`.
-    private static func normalizedPrefix(_ text: String) -> String {
+    static func normalizedPrefix(_ text: String) -> String {
         var typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         for lead in ["https://", "http://", "www."] where typed.lowercased().hasPrefix(lead) { typed.removeFirst(lead.count) }
         // The host is stored lowercase; a path keeps the case it was typed in, as the URL index compares bytes.
         guard let slash = typed.firstIndex(of: "/") else { return typed.lowercased() }
         return typed[..<slash].lowercased() + typed[slash...]
     }
+
+    /// A host has no "/" or ":", so those typed means the URL ranges; otherwise the host range is complete.
+    static func matchesURL(_ typed: String) -> Bool { typed.contains("/") || typed.contains(":") }
+
+    static let schemes = ["https://", "http://", "https://www.", "http://www."]
 
     /// Sorts after every string that starts with the typed prefix, so `>= p AND < p + rangeEnd` is a prefix match.
     private static let rangeEnd = "\u{10FFFF}"

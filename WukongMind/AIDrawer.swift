@@ -408,6 +408,16 @@ private struct DrawerDebugState: View {
 enum AIDrawerDebug {
     private static var dropped = false
 
+    /// `-dc-drop-first-cover`: the first full-screen cover is not presented until it is asked for again, as when
+    /// UIKit drops it.
+    static func holdsCoverBack() -> Bool {
+        guard AssistantDebug.has("-dc-drop-first-cover") else { return false }
+        return !coverAskedAgain
+    }
+
+    static func askedCoverAgain() { coverAskedAgain = true }
+    private static var coverAskedAgain = false
+
     static func dropsThisPresentation() -> Bool {
         guard AssistantDebug.has("-dc-drawer-drop-first"), !dropped else { return false }
         dropped = true

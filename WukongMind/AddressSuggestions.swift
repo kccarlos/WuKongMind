@@ -21,10 +21,11 @@ final class AddressEditState: ObservableObject {
         historyLookup?.cancel()
         historyLookup = nil
         heldBookmarks = nil
-        if !historyRows.isEmpty { historyRows = [] }
         // A long paste is no address: nothing is looked up for it.
         let looksUp = showsSuggestions && !AddressInput.isLong(draft)
-        // A saved page that still matches stays, so its row is not torn down and built again on every key.
+        // A page that still matches stays, so its row is not torn down and built again on every key.
+        let keptHistory = looksUp ? historyRows.filter { $0.matches(prefix: draft) } : []
+        if keptHistory != historyRows { historyRows = keptHistory }
         let kept = looksUp ? bookmarkRows.filter { $0.matches(prefix: draft) } : []
         if kept != bookmarkRows { bookmarkRows = kept }
         guard looksUp else { return }
@@ -73,8 +74,8 @@ final class AddressEditState: ObservableObject {
         await warmUp?.value
     }
     @Published var selectedSuggestionIndex: Int?
-    /// Rows from page history for the current draft (design-page-history.md section 6). Empty until the lookup
-    /// for this exact draft answers; every draft change drops them, so a row is never for another draft.
+    /// Rows from page history for the current draft (design-page-history.md section 6). A row that still matches
+    /// stays through a draft change until the lookup for this exact draft answers; the others go at once.
     @Published private(set) var historyRows: [HistorySuggestion] = []
     /// Where history comes from; nil in tests and in the sample-page mode. Resolved when used, so launch does nothing.
     var history: (@MainActor () -> (any HistorySuggesting)?)?
@@ -94,9 +95,26 @@ final class AddressEditState: ObservableObject {
         draft.contains { !$0.isWhitespace } && draft != initialText
     }
 
+    private var clearing: Task<Void, Never>?
+
+    /// Ends the edit like `end()`, but with suggestions showing the list keeps its draft and rows for the length of the
+    /// overlay's fade (`DCMotion.quickDuration` and a beat), so it fades with what it showed instead of Home's tiles.
+    func endAfterFade() {
+        guard showsSuggestions else { end(); return }
+        historyLookup?.cancel()
+        historyLookup = nil
+        clearing?.cancel()
+        clearing = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(DCMotion.quickDuration) + .milliseconds(70))
+            guard !Task.isCancelled else { return }
+            self?.end()
+        }
+    }
+
     private var warmUp: Task<Void, Never>?
 
     func begin(initialText: String) {
+        if clearing != nil { end() }
         self.initialText = initialText
         let historySource = history?()
         let bookmarkSource = bookmarks?()
@@ -113,6 +131,8 @@ final class AddressEditState: ObservableObject {
     }
 
     func end() {
+        clearing?.cancel()
+        clearing = nil
         initialText = ""
         selectedSuggestionIndex = nil
         historyLookup?.cancel()
@@ -254,7 +274,8 @@ enum AddressSuggestionAnnouncement {
 
 struct AddressSuggestionsList: View {
     let app: AppModel
-    @ObservedObject var browser: ForumBrowserModel
+    /// Not observed: a page loading behind the list does not work the rows out again.
+    let browser: ForumBrowserModel
     @ObservedObject var editState: AddressEditState
     @ObservedObject var siteVisits: SiteVisitStore
     let actions: BrowserActions
@@ -324,7 +345,7 @@ struct AddressSuggestionsList: View {
             }
         }
         .scrollDismissesKeyboard(.immediately)
-        .modifier(HomeScrollKeyboardDismiss(isEditingAddress: browser.isEditingAddress))
+        .modifier(HomeScrollKeyboardDismiss(isEditingAddress: true))
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DCTheme.pageBackground.ignoresSafeArea())

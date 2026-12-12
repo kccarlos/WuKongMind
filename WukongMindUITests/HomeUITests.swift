@@ -166,13 +166,18 @@ final class HomeUITests: DCUITestCase {
         let title = app.buttons["browserTitle"]
         let debugState = any(app, "browserBarDebugState")
         XCTAssertTrue(waitForBarItem(title, timeout: 15) && debugState.waitForExistence(timeout: 10))
+        // A swipe before the fixture page has laid out scrolls nothing: wait until there is something to scroll.
+        XCTAssertTrue(
+            wait(timeout: 10) { barDebugValue("maxOffsetY", in: debugState.label) > 0 },
+            "The long fixture page never became scrollable: \(debugState.label)"
+        )
         app.webViews.firstMatch.swipeUp()
         if app.buttons["browserChromeStrip"].waitForExistence(timeout: 3) {
             tapBarItem(app.buttons["browserChromeStrip"])
             XCTAssertTrue(waitForGone(app.buttons["browserChromeStrip"], timeout: 5))
         }
         XCTAssertTrue(waitForBarItem(title, timeout: 5))
-        let offsetBefore = barDebugOffsetY(debugState.label)
+        let offsetBefore = barDebugValue("offsetY", in: debugState.label)
         XCTAssertGreaterThan(offsetBefore, 0)
 
         tapBarItem(title)
@@ -189,7 +194,7 @@ final class HomeUITests: DCUITestCase {
 
         app.buttons["addressCancel"].tap()
         XCTAssertTrue(waitForGone(home, timeout: 5))
-        XCTAssertEqual(barDebugOffsetY(debugState.label), offsetBefore, accuracy: 2)
+        XCTAssertEqual(barDebugValue("offsetY", in: debugState.label), offsetBefore, accuracy: 2)
 
         tapBarItem(title)
         XCTAssertTrue(home.waitForExistence(timeout: 5) && waitForHittable(app.buttons["homeSettings"], timeout: 5))
@@ -228,8 +233,8 @@ final class HomeUITests: DCUITestCase {
         }
     }
 
-    private func barDebugOffsetY(_ label: String) -> Double {
-        label.split(separator: " ").first { $0.hasPrefix("offsetY=") }.flatMap { Double($0.dropFirst(8)) } ?? -1
+    private func barDebugValue(_ key: String, in label: String) -> Double {
+        label.split(separator: " ").first { $0.hasPrefix(key + "=") }.flatMap { Double($0.dropFirst(key.count + 1)) } ?? -1
     }
 
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {
