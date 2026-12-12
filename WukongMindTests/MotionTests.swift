@@ -51,8 +51,6 @@ final class MotionTests: XCTestCase {
             ("BrandMark.swift", ".linear(duration: BrandLogoAssemblyTiming.assemblyDuration)"),
             // The microphone-on pulse is a continuous signal, not a transition; off with Reduce Motion.
             ("AskBox.swift", ".repeatForever("),
-            // Tab overview, until M9.
-            ("BrowserTabsOverview.swift", ".easeInOut(duration: duration(reduceMotion: reduceMotion))"),
         ]
         let bare = [
             // Curves. `.spring(target:` and `case .spring` are the bar morph's transition kind.
