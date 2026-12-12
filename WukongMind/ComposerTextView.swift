@@ -111,10 +111,11 @@ final class ComposerUITextView: UITextView {
     func height(for width: CGFloat) -> CGFloat {
         // As tall as a SwiftUI field: no leading under the last line.
         let line = font?.lineHeight ?? 0, leading = font?.leading ?? 0
-        let tallest = (line * Self.maxLines + leading * (Self.maxLines - 1)).rounded(.up)
+        let insets = textContainerInset.top + textContainerInset.bottom
+        let tallest = (line * Self.maxLines + leading * (Self.maxLines - 1) + insets).rounded(.up)
         guard textStorage.length <= Self.longestMeasured else { return tallest }
         let fits = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return min(tallest, max(fits - leading, line).rounded(.up))
+        return min(tallest, max(fits - leading, line + insets).rounded(.up))
     }
 
     func textChanged() {
@@ -155,7 +156,8 @@ struct ComposerTextView: UIViewRepresentable {
         view.adjustsFontForContentSizeCategory = true
         view.textColor = UIColor(DCTheme.ink)
         view.backgroundColor = .clear
-        view.textContainerInset = .zero
+        // The padding is the view's own, so a tap anywhere in the box lands on the text view.
+        view.textContainerInset = UIEdgeInsets(top: 11, left: DCTheme.space3, bottom: 11, right: DCTheme.space3)
         view.textContainer.lineFragmentPadding = 0
         // The status bar tap belongs to the chat above.
         view.scrollsToTop = false
