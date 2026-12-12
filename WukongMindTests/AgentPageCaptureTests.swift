@@ -5,6 +5,15 @@ import WebKit
 import XCTest
 @testable import WukongMind
 
+@MainActor
+private final class RecordingHost: UIView {
+    var onAdd: ((UIView) -> Void)?
+    override func didAddSubview(_ subview: UIView) {
+        super.didAddSubview(subview)
+        onAdd?(subview)
+    }
+}
+
 /// M3 task 2 tests: `screenshot`, `network_log`, page-world `consoleLog`, and
 /// before/after warning screenshots on a real `WKWebView` over loopback HTTP.
 @MainActor
@@ -184,7 +193,8 @@ final class AgentPageCaptureTests: XCTestCase {
                 let bands = (1...10).map { i in
                     #"<div style="height:300px;background:hsl(\#(i * 33),70%,35%);color:#fff;font:bold 28px sans-serif">Band \#(i)</div>"#
                 }.joined()
-                body = "<!doctype html><html><body style='margin:0'>\(bands)</body></html>"
+                // Without a viewport the page lays out 980 pt wide and shrinks, so its bands are not 300 pt on screen.
+                body = "<!doctype html><html><head><meta name='viewport' content='width=device-width'></head><body style='margin:0'>\(bands)</body></html>"
             case "/tall-phone":
                 let bands = (1...10).map { i in
                     #"<div style="height:900px;background:hsl(\#(i * 33),70%,35%);color:#fff;font:bold 28px sans-serif">Phone Band \#(i)</div>"#
@@ -415,6 +425,109 @@ final class AgentPageCaptureTests: XCTestCase {
         XCTAssertLessThanOrEqual(fullCG.width, 1_280)
         XCTAssertLessThanOrEqual(fullCG.height, 8_000)
         XCTAssertEqual(Double(fullCG.height) / Double(fullCG.width), 2400.0 / 700.0, accuracy: 0.05)
+    }
+
+    /// A full-page capture scrolls the page under a still picture of it and leaves the web view as it was.
+    /// Rows: the picture goes in directly above the web view before the first scroll; a capture cancelled
+    /// after that takes it off at once (a failed one is the same exit); a finished one fades it away; a coloured
+    /// view laid over the web view does not enter the capture (`takeSnapshot` reads the web content only) and
+    /// every band of the page is in it.
+    func testFullPageCaptureCoversThePageEveryExitTakesItOffAndTheCaptureHasNoCover() async throws {
+        let rect = CGRect(x: 0, y: 0, width: 700, height: 300)
+        window?.frame = rect
+        let host = RecordingHost(frame: rect)
+        window?.rootViewController?.view.frame = rect
+        window?.rootViewController?.view.addSubview(host)
+        host.addSubview(browser.webView)
+        browser.webView.frame = rect
+        browser.webView.layoutIfNeeded()
+        _ = try await browser.agentBridge.load(server.baseURL.appendingPathComponent("tall"), wait: true, timeout: 10)
+        let magenta = UIView(frame: rect)
+        magenta.backgroundColor = UIColor(red: 1, green: 0, blue: 1, alpha: 1)
+        host.addSubview(magenta)
+        let before = host.subviews
+        let restingOffset = browser.webView.scrollView.contentOffset
+        let registry = makeRegistry(supportsImageInput: true)
+
+        var laid: [(isPicture: Bool, aboveWebView: Bool, offset: CGPoint)] = []
+        var capture: Task<ToolDispatchResult?, Never>?
+        var cancelsWhenLaid = true
+        host.onAdd = { [unowned self] added in
+            laid.append((
+                added is UIImageView,
+                host.subviews.firstIndex(of: added) == host.subviews.firstIndex(of: browser.webView).map { $0 + 1 },
+                browser.webView.scrollView.contentOffset
+            ))
+            if cancelsWhenLaid { capture?.cancel() }
+        }
+        capture = Task { try? await registry.dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")]) }
+        _ = await capture?.value
+        XCTAssertEqual(laid.count, 1, "the capture laid no picture, or more than one")
+        XCTAssertEqual(host.subviews, before, "a cancelled capture left its picture on the web view")
+
+        laid = []
+        cancelsWhenLaid = false
+        let shot = try await registry.dispatch(toolName: "screenshot", arguments: ["area": .string("full_page")])
+        XCTAssertEqual(laid.count, 1)
+        XCTAssertTrue(laid.allSatisfy { $0.isPicture && $0.aboveWebView && $0.offset == restingOffset }, "\(laid)")
+        let data = try XCTUnwrap(Data(base64Encoded: shot.images[0].data))
+        let image = try XCTUnwrap(UIImage(data: data)?.cgImage)
+        let pixels = try XCTUnwrap(image.dataProvider?.data as Data?)
+        let bytesPerPixel = image.bitsPerPixel / 8
+        func rgb(atRow row: Int) -> (r: Int, g: Int, b: Int) {
+            let offset = row * image.bytesPerRow + (image.width / 2) * bytesPerPixel
+            return (Int(pixels[offset]), Int(pixels[offset + 1]), Int(pixels[offset + 2]))
+        }
+        let bands = 8 // the fixture has 10 bands of 300 pt; a capture stops at 8 screens of 300 pt
+        // hsl(h, 70%, 35%) as the fixture paints each band.
+        func expected(_ band: Int) -> (r: Int, g: Int, b: Int) {
+            let hue = Double(band * 33) / 60
+            let chroma = 0.49, m = 0.105
+            let x = chroma * (1 - abs(hue.truncatingRemainder(dividingBy: 2) - 1))
+            let sector: (Double, Double, Double) = switch Int(hue) % 6 {
+            case 0: (chroma, x, 0)
+            case 1: (x, chroma, 0)
+            case 2: (0, chroma, x)
+            case 3: (0, x, chroma)
+            case 4: (x, 0, chroma)
+            default: (chroma, 0, x)
+            }
+            return (Int((sector.0 + m) * 255), Int((sector.1 + m) * 255), Int((sector.2 + m) * 255))
+        }
+        for band in 1...bands {
+            let got = rgb(atRow: Int((Double(band) - 0.5) / Double(bands) * Double(image.height)))
+            let want = expected(band)
+            XCTAssertLessThan(abs(got.r - want.r) + abs(got.g - want.g) + abs(got.b - want.b), 45, "band \(band) is not the page's: \(got) vs \(want)")
+        }
+
+        let deadline = ContinuousClock.now + .seconds(10)
+        while host.subviews != before, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(host.subviews, before, "the capture's cover stayed on the web view")
+    }
+
+    /// The cover blocks touches under it and is not laid for a web view that is not on screen.
+    func testTheCaptureCoverBlocksTouchesAndSkipsAWebViewOffScreen() throws {
+        defer { browser.webView.alpha = 1; browser.webView.isHidden = false }
+        let webView = browser.webView
+        let host = try XCTUnwrap(webView.superview)
+        let cover = try XCTUnwrap(PageCaptureCover.lay(over: webView, image: UIImage()))
+        XCTAssertEqual(host.subviews.last, cover.view)
+        XCTAssertTrue(host.hitTest(CGPoint(x: 10, y: 10), with: nil) === cover.view, "a tap reached the page under the cover")
+        cover.removeNow()
+        XCTAssertNil(cover.view.superview)
+        XCTAssertTrue(host.hitTest(CGPoint(x: 10, y: 10), with: nil) !== cover.view)
+
+        // A background tab's web view stays in the host at alpha 0, as the host parks it.
+        webView.alpha = 0
+        XCTAssertNil(PageCaptureCover.lay(over: webView, image: UIImage()))
+        webView.alpha = 1
+        webView.isHidden = true
+        XCTAssertNil(PageCaptureCover.lay(over: webView, image: UIImage()))
+        webView.isHidden = false
+        webView.removeFromSuperview()
+        XCTAssertNil(PageCaptureCover.lay(over: webView, image: UIImage()))
     }
 
     func testWarningCarriesBeforeAndAfterImagesOnlyWhenModelSupportsImages() async throws {

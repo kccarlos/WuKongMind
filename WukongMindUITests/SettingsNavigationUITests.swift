@@ -170,6 +170,10 @@ final class SettingsNavigationUITests: DCUITestCase {
 
     func testSyncPageWithoutCloudKitShowsOffDisabledSwitch() throws {
         // Unsigned / CloudKit-off build reports "This build doesn't include iCloud".
+        // A signed device build has iCloud, so only the simulator build is unsigned.
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The device build includes iCloud; this checks the build without it.")
+        #endif
         let app = launch(["-AppleInterfaceStyle", "Dark", "-dc-skip-onboarding", "-dc-show-settings", "sync"])
         XCTAssertTrue(app.navigationBars["iCloud Sync"].waitForExistence(timeout: 20))
         let unsignedStatus = any(app, "syncStatus")
@@ -300,25 +304,34 @@ final class SettingsNavigationUITests: DCUITestCase {
         XCTAssertTrue(reveal(workspace, in: app), "Workspace row is missing.")
         workspace.tap()
 
-        // UIDocumentPickerViewController presents an out-of-process Files picker with a Cancel button.
+        // UIDocumentPickerViewController presents an out-of-process Files picker. The simulator's opens
+        // at its root with a Cancel button; a device reopens in the last folder (Open, no Cancel).
+        let picker = any(app, "Browse View (Picker)")
         let cancelButton = app.buttons["Cancel"]
         XCTAssertTrue(
-            cancelButton.waitForExistence(timeout: 15),
+            waitOrDump(picker, timeout: 15, in: app) || cancelButton.exists,
             "Tapping Workspace did not present the Files document picker."
         )
         capture("settings-agent-workspace-picker")
-        cancelButton.tap()
+        if cancelButton.exists {
+            cancelButton.tap()
+        } else {
+            // No Cancel in that browse view: drag the sheet down.
+            let top = app.windows.firstMatch
+            top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+                .press(forDuration: 0.05, thenDragTo: top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        }
         XCTAssertTrue(app.navigationBars["Agent"].waitForExistence(timeout: 10))
     }
 
     func testDeveloperModeShowsStateDigestAndDebugElementUpdates() throws {
         let app = launch(["-dc-sample", "-dc-developer-mode", "-dc-state-debug", "-dc-drawer-detent", "large"])
         let probe = any(app, "appStateDigest")
-        let expectedOpen = isPhone
+        let expectedOpen = usesDrawerLayout(app)
             ? "drawer=shown summary=saved run=idle page=topic voice=idle"
             : "drawer=split summary=saved run=idle page=topic voice=idle"
         XCTAssertTrue(wait(timeout: 15) { probe.exists && probe.label == expectedOpen }, "got: \(probe.label)")
-        if isPhone {
+        if usesDrawerLayout(app) {
             let drawerState = any(app, "drawerState")
             XCTAssertTrue(wait(timeout: 10) { drawerState.exists && drawerState.label == "detent=large" })
         }

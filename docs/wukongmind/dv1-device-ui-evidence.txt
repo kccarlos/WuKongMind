@@ -1,0 +1,143 @@
+# Raw lines from the named runs (full logs in the scratchpad of the DV1 worker)
+
+## iphone-j.log
+	 Executed 24 tests, with 2 tests skipped and 0 failures (0 unexpected) in 727.253 (727.286) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 251.228 (251.258) seconds
+	 Executed 101 tests, with 24 tests skipped and 0 failures (0 unexpected) in 2230.849 (2231.024) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 14:18:13.265.
+	 Executed 101 tests, with 24 tests skipped and 0 failures (0 unexpected) in 2230.849 (2231.027) seconds
+## ipad-k1.log
+SuggestionRowUITests.swift:245: error: -[WukongMindUITests.SuggestionRowUITests testNotifyMeFollowsTheThread] : XCTAssertTrue failed - No Following confirmation.
+	 Executed 8 tests, with 1 failure (0 unexpected) in 295.509 (295.514) seconds
+	 Executed 61 tests, with 31 tests skipped and 1 failure (0 unexpected) in 1042.507 (1042.557) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 13:58:55.222.
+	 Executed 61 tests, with 31 tests skipped and 1 failure (0 unexpected) in 1042.507 (1042.558) seconds
+## ipad-k2.log
+SettingsNavigationUITests.swift:47: error: -[WukongMindUITests.SettingsNavigationUITests testEachRootRowOpensItsPageAndBackReturns] : XCTAssertTrue failed - Root row help is missing.
+	 Executed 24 tests, with 3 tests skipped and 2 failures (0 unexpected) in 698.111 (698.127) seconds
+	 Executed 40 tests, with 18 tests skipped and 2 failures (0 unexpected) in 724.957 (724.985) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 14:11:07.528.
+	 Executed 40 tests, with 18 tests skipped and 2 failures (0 unexpected) in 724.957 (724.986) seconds
+## iphone-i.log
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.207) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.203) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.205) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 13:40:41.043.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 613.159 (613.207) seconds
+## iphone-m.log
+	 Executed 10 tests, with 0 failures (0 unexpected) in 272.201 (272.251) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 272.201 (272.252) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 15:09:23.368.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 272.201 (272.253) seconds
+## sim2.log
+	 Executed 10 tests, with 0 failures (0 unexpected) in 221.084 (221.090) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 511.754 (511.770) seconds
+	 Executed 15 tests, with 0 failures (0 unexpected) in 732.838 (732.863) seconds
+Test Suite 'Selected tests' passed at 2026-12-11 15:21:50.712.
+	 Executed 15 tests, with 0 failures (0 unexpected) in 732.838 (732.864) seconds
+## Before (coordinator, dev23): iphone/test.log, iphone2.log, iphone3.log held 22 failures; ipad/test.log held 2.
+
+## ipad-pa.log
+	 Executed 11 tests, with 8 tests skipped and 0 failures (0 unexpected) in 56.891 (56.895) seconds
+	 Executed 15 tests, with 3 tests skipped and 0 failures (0 unexpected) in 235.075 (235.089) seconds
+DrawerUITests.swift:194: error: -[WukongMindUITests.DrawerUITests testTypingFollowUpKeepsSummaryPosition] : XCTAssertEqualWithAccuracy failed: ("44.0") is not equal to ("-21.5") +/- ("2.0") - Typing must not scroll the summary
+	 Executed 25 tests, with 17 tests skipped and 1 failure (0 unexpected) in 159.247 (159.260) seconds
+---- device-check result: exit 4 ----
+## ipad-pb.log
+	 Executed 24 tests, with 3 tests skipped and 1 failure (0 unexpected) in 605.433 (605.450) seconds
+	 Executed 40 tests, with 18 tests skipped and 1 failure (0 unexpected) in 656.434 (656.471) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 17:08:09.487.
+	 Executed 40 tests, with 18 tests skipped and 1 failure (0 unexpected) in 656.434 (656.473) seconds
+---- device-check result: exit 65 ----
+## ipad-t.log
+	 Executed 5 tests, with 0 failures (0 unexpected) in 145.187 (145.194) seconds
+	 Executed 6 tests, with 1 failure (0 unexpected) in 159.175 (159.187) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 16:10:21.991.
+	 Executed 6 tests, with 1 failure (0 unexpected) in 159.175 (159.188) seconds
+---- device-check result: exit 65 ----
+## iphone-r.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 25.356 (25.359) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 62.896 (62.902) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 16:08:39.251.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 62.896 (62.906) seconds
+---- device-check result: exit 65 ----
+## iphone-w.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.576) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.578) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 16:18:32.731.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.580) seconds
+---- device-check result: exit 65 ----
+# Added in round 2
+
+## iphone-u.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 25.287 (25.289) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 35.359 (35.363) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 60.646 (60.654) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 60.646 (60.656) seconds
+DrawerUITests.swift:193: error: -[WukongMindUITests.DrawerUITests testTypingFollowUpKeepsSummaryPosition] : Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextView, {{32.9, 764.1}, {274.3, 
+SuggestionRowUITests.swift:91: error: -[WukongMindUITests.SuggestionRowUITests testTheRowShowsTheListMadeInSettings] : XCTAssertTrue failed - Missing the Suggestions row.
+## iphone-v.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 34.434 (34.438) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.511 (210.523) seconds
+	 Executed 3 tests, with 3 failures (0 unexpected) in 244.945 (244.964) seconds
+	 Executed 3 tests, with 3 failures (0 unexpected) in 244.945 (244.965) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+UITestSupport.swift:106: error: -[WukongMindUITests.DrawerUITests testScrollToBottomButtonFloatsOverTheConversation] : Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextView, {{32.9, 764.1
+## iphone-w.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.576) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.578) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.580) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+## iphone-x.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 212.417 (212.420) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 212.417 (212.421) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 212.417 (212.422) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+## iphone-y.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 211.087 (211.089) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 211.087 (211.091) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 211.087 (211.094) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+## sim-iphone2.log
+	 Executed 5 tests, with 0 failures (0 unexpected) in 67.435 (67.444) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 67.435 (67.446) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 67.435 (67.447) seconds
+REMOTE_TEST_RC=0
+## sim-ipad.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 17.010 (17.012) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 17.010 (17.013) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 17.010 (17.014) seconds
+DrawerUITests.swift:194: error: -[WukongMindUITests.DrawerUITests testTypingFollowUpKeepsSummaryPosition] : XCTAssertEqualWithAccuracy failed: ("24.5") is not equal to ("-21.5") +/- ("2.0") - Typing must not scroll the summary
+REMOTE_TEST_RC=143
+# Added in DV1a (iPad, portrait; logs in the DV1a worker scratchpad)
+## ipad-p1.log (simulator iPad Air 11-inch, remote-test.sh, SuggestionRow testTheRowShowsTheListMadeInSettings)
+Test Case '-[WukongMindUITests.SuggestionRowUITests testTheRowShowsTheListMadeInSettings]' passed (113.466 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 113.466 (113.473) seconds
+REMOTE_TEST_RC=0   (0 lines "App animations complete notification not received")
+## ipad-dev.log (iPad device, solo, same test, timed out at 1200 s, exit 4)
+    t =     0.03s     Wait for com.apple.springboard to idle
+    t =    60.06s App animations complete notification not received, will attempt to continue.
+    t =    85.94s     Wait for io.github.kccarlos.wukongmind to idle     (after Tap suggestionAdd: idle fine)
+    t =    87.44s Type '\n' into "suggestionAddField" TextField         (Return puts the keyboard away)
+    t =   148.09s App animations complete notification not received, will attempt to continue.   (and 13 more, to t=1063 s)
+## ipad-dev2.log (iPad device, solo, stopped by a diagnostic right after Return, exit 65 by design)
+    t =     6.82s "Finish Setting Up iPad" Alert from Application 'com.apple.springboard'
+    t =     7.01s Default interruption handler attempting to dismiss alert by tapping "OK" Button.
+    IPADP1-HIERARCHY-BEGIN ... 0 lines matching ProgressIndicator/ActivityIndicator ... IPADP1-HIERARCHY-END
+    (its screenshot was replaced by the ipad-dev4-4 one below; the ipad-dev2 hierarchy stays in the worker scratchpad)
+
+# DV1a review round 1
+## ipad-dev3-3.log (iPad device, solo): stuck right after typing, no alert
+    t =    21.07s Type 'Mine to lose' into "suggestionAddField" TextField
+    t =    21.83s     Wait for io.github.kccarlos.wukongmind to idle
+    t =    81.88s App animations complete notification not received, will attempt to continue.
+## ipad-dev4-4.log (iPad device, solo): snapshot while stuck, then tear-down idle wait fails
+    t =    23.63s Added attachment named 'ipad-p1-after-typing'  (screenshot: docs/wukongmind/dv1-ipad-p1-after-typing.png)
+    hierarchy: TextField suggestionAddField "Keyboard Focused"; Button 'Keyboard'; Other label 'Typing Predictions'; no ProgressIndicator/ActivityIndicator
+    t =    83.73s     App animations complete notification not received, will attempt to continue.   (Tear Down, from 23.69 s)
+## focus-fail-sim.log (iPad simulator, remote-test.sh): temporary call of focus() on the non-editable button suggestionRestore (reverted)
+UITestSupport.swift:121: error: ... failed - The field suggestionRestore (frame (136.0, 857.0, 548.0, 52.0)) never got keyboard focus: try 1 at [0.5, 0.5] = screen (410, 883); try 2 at [0.1, 0.5] = screen (190, 883); try 3 at [0.1, 0.5] = screen (190, 883).
