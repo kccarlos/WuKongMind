@@ -298,7 +298,8 @@ private struct ContentWorkspaceStage: View {
             ),
             isLandscapePhone: !isPadOverview && verticalSizeClass == .compact,
             safeAreaBottom: safeBottom,
-            hasNotice: app.tabClosedToast != nil || !tabs.canOpenTab
+            hasNotice: app.tabClosedToast != nil || !tabs.canOpenTab,
+            hasLimitBanner: !tabs.canOpenTab
         )
         let zoom = TabOverviewTransitionMetrics.cardZoomTarget(
             index: tabs.index(of: tabs.currentTabID) ?? 0,
@@ -306,7 +307,6 @@ private struct ContentWorkspaceStage: View {
             pageSize: CGSize(width: liveWidth, height: containerSize.height),
             grid: grid
         )
-        let zoomAnchor = zoom.anchor
         let usesZoom = TabOverviewTransitionMetrics.usesZoom(reduceMotion: reduceMotion)
         let isSplit = router.splitLayout ?? ContentView.usesSplitLayout(width: liveWidth)
         let barPosition = isSplit ? BrowserBarPosition.top : app.settings.browserBarPosition.resolved(isSplit: false)
@@ -322,7 +322,7 @@ private struct ContentWorkspaceStage: View {
                 addressFocusRequest: addressFocusRequest,
                 onOpenURL: { _ in onShowBrowser() }
             )
-            .scaleEffect(overviewShown && usesZoom ? zoom.scale : 1.0, anchor: zoomAnchor)
+            .scaleEffect(overviewShown && usesZoom ? zoom.scale : 1.0, anchor: zoom.anchor)
             .opacity(overviewShown ? 0 : 1)
             .allowsHitTesting(!overviewShown)
             .environment(\.agentRingsCovered, overviewShown)
@@ -336,7 +336,7 @@ private struct ContentWorkspaceStage: View {
                 )
                 .transition(
                     usesZoom
-                        ? .scale(scale: 1.08, anchor: zoomAnchor).combined(with: .opacity)
+                        ? .scale(scale: 1.08, anchor: zoom.anchor).combined(with: .opacity)
                         : .opacity
                 )
                 .zIndex(2)

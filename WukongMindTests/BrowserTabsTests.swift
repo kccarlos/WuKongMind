@@ -1583,13 +1583,15 @@ final class BrowserTabsTests: XCTestCase {
 
         // The zoom lands the page on the current card's preview, whatever the tab count and scroll position:
         // first card, a card the grid centres, the last card clamped at the bottom, and iPad's four columns.
-        let phone = TabOverviewGridLayout(containerWidth: 390, isPadOverview: false, columnCount: 2, isLandscapePhone: false, safeAreaBottom: 34, hasNotice: false)
-        let pad = TabOverviewGridLayout(containerWidth: 1024, isPadOverview: true, columnCount: 4, isLandscapePhone: false, safeAreaBottom: 20, hasNotice: false)
+        let phone = TabOverviewGridLayout(containerWidth: 390, isPadOverview: false, columnCount: 2, isLandscapePhone: false, safeAreaBottom: 34, hasNotice: false, hasLimitBanner: false)
+        let pad = TabOverviewGridLayout(containerWidth: 1024, isPadOverview: true, columnCount: 4, isLandscapePhone: false, safeAreaBottom: 20, hasNotice: false, hasLimitBanner: false)
+        let padAtLimit = TabOverviewGridLayout(containerWidth: 1024, isPadOverview: true, columnCount: 4, isLandscapePhone: false, safeAreaBottom: 20, hasNotice: true, hasLimitBanner: true)
         let zoomRows: [(name: String, index: Int, count: Int, size: CGSize, grid: TabOverviewGridLayout, scale: CGFloat, center: CGPoint)] = [
             ("one tab", 0, 1, CGSize(width: 390, height: 844), phone, 172.0 / 390, CGPoint(x: 102, y: 119)),
             ("centred row", 8, 12, CGSize(width: 390, height: 844), phone, 172.0 / 390, CGPoint(x: 102, y: 402)),
             ("last card, scroll clamped", 11, 12, CGSize(width: 390, height: 844), phone, 172.0 / 390, CGPoint(x: 288, y: 587)),
             ("iPad first row", 2, 3, CGSize(width: 1024, height: 1366), pad, 218.0 / 1024, CGPoint(x: 633, y: 190)),
+            ("iPad at the 30-tab limit, banner above the grid", 29, 30, CGSize(width: 1024, height: 1366), padAtLimit, 218.0 / 1024, CGPoint(x: 391, y: 1176)),
         ]
         for row in zoomRows {
             let target = TabOverviewTransitionMetrics.cardZoomTarget(index: row.index, tabCount: row.count, pageSize: row.size, grid: row.grid)

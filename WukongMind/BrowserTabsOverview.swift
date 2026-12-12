@@ -137,8 +137,12 @@ struct TabOverviewGridLayout: Equatable {
     /// The title row under a card's preview: the 6 pt gap and about two lines of footnote text.
     static let titleBlockHeight: CGFloat = 40
 
-    /// `hasNotice`: a toast or the 30-tab banner sits above the phone's bottom bar.
-    init(containerWidth: CGFloat, isPadOverview: Bool, columnCount: Int, isLandscapePhone: Bool, safeAreaBottom: CGFloat, hasNotice: Bool) {
+    /// The iPad's 30-tab banner under the bar: its 10 pt gap and one footnote line in an 8 pt padded box.
+    static let padLimitBannerHeight: CGFloat = 44
+
+    /// `hasNotice`: a toast or the 30-tab banner sits above the phone's bottom bar. `hasLimitBanner`: the 30-tab
+    /// banner pushes the iPad's grid down (the iPad's toast floats over it).
+    init(containerWidth: CGFloat, isPadOverview: Bool, columnCount: Int, isLandscapePhone: Bool, safeAreaBottom: CGFloat, hasNotice: Bool, hasLimitBanner: Bool) {
         self.columnCount = columnCount
         columnSpacing = isPadOverview ? (containerWidth < 900 ? 16 : 24) : 14
         rowSpacing = isPadOverview ? 24 : 14
@@ -147,7 +151,7 @@ struct TabOverviewGridLayout: Equatable {
         if isPadOverview {
             topPadding = 24
             bottomPadding = 40
-            scrollTop = 56
+            scrollTop = 56 + (hasLimitBanner ? Self.padLimitBannerHeight : 0)
         } else {
             let barHeight: CGFloat = isLandscapePhone ? 48 : 56
             topPadding = 12
@@ -526,7 +530,8 @@ struct TabOverviewView: View {
             columnCount: columnCount,
             isLandscapePhone: isLandscapePhone,
             safeAreaBottom: safeAreaBottom,
-            hasNotice: app.tabClosedToast != nil || !tabs.canOpenTab
+            hasNotice: app.tabClosedToast != nil || !tabs.canOpenTab,
+            hasLimitBanner: !tabs.canOpenTab
         )
     }
 
