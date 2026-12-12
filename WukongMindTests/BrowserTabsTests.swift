@@ -1575,6 +1575,7 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(fullNewTab.subtitle, "30 tabs open. Close one to open another")
     }
 
+    /// Also covers the iPad pointer and keyboard wiring of the Back and Tabs buttons and the tab cards.
     func testOverviewTransitionMetricsAndHostedVoiceOverCardCustomActions() throws {
         // Transition & grid column rules.
         XCTAssertTrue(TabOverviewTransitionMetrics.usesZoom(reduceMotion: false))
@@ -1685,8 +1686,13 @@ final class BrowserTabsTests: XCTestCase {
         let backButton = PhoneBackButton.ControlView()
         XCTAssertTrue(backButton.interactions.contains { $0 is UIPointerInteraction }, "The Back button must react to the pointer.")
         XCTAssertFalse(backButton.canBecomeFocused, "Back takes no keyboard focus with no page to go back to.")
+        var wentBack = 0
+        backButton.onBack = { wentBack += 1 }
+        backButton.pressesEnded([SelectPress()], with: nil)
         backButton.canNavigateBack = true
         XCTAssertTrue(backButton.canBecomeFocused, "Back takes keyboard focus once it can go back.")
+        backButton.pressesEnded([SelectPress()], with: nil)
+        XCTAssertEqual(wentBack, 1, "Return goes back only while Back can.")
         XCTAssertEqual(
             TabCardAccessibilityInspector.customActionNames(forCardID: t2.id, in: hostedRoot),
             ["Close", "Move earlier", "Move later"]
