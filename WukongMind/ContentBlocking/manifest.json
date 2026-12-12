@@ -1,22 +1,22 @@
 {
-  "version": "2026-11-16-8479a336e006",
-  "generatedAt": "2026-11-16T17:21:44Z",
+  "version": "2026-12-07-e313133f1134",
+  "generatedAt": "2026-12-07T06:43:22Z",
   "sources": [
     {
       "name": "EasyList",
       "url": "https://easylist.to/easylist/easylist.txt",
-      "listVersion": "202611161717",
+      "listVersion": "202612070638",
       "license": "CC BY-SA 3.0",
-      "lastModified": "16 Nov 2026 17:17 UTC",
-      "commit": "08cc2b70ceb861d4ec0ae2bc6d4783a74ea14199"
+      "lastModified": "07 Dec 2026 06:38 UTC",
+      "commit": "93edb44d16f04042d1ce55dadc4ede282b7be11a"
     },
     {
       "name": "EasyPrivacy",
       "url": "https://easylist.to/easylist/easyprivacy.txt",
-      "listVersion": "202611161717",
+      "listVersion": "202612070621",
       "license": "CC BY-SA 3.0",
-      "lastModified": "16 Nov 2026 17:17 UTC",
-      "commit": "08cc2b70ceb861d4ec0ae2bc6d4783a74ea14199"
+      "lastModified": "07 Dec 2026 06:21 UTC",
+      "commit": "acd5db586f51b7b1b9de7f55219d737e67046c82"
     }
   ],
   "lists": [
@@ -24,29 +24,36 @@
       "identifier": "ads-1",
       "category": "ads",
       "file": "ads-1.json",
-      "ruleCount": 49049,
-      "sha256": "75639ebdc68dc3d47c8b6ffaaf8a81c4102f3ce33791ca52c7a7d5eacbad2138"
+      "ruleCount": 27056,
+      "sha256": "4e570f79c632d3b8484d06b6bdfd87e7468c02866d4e1a29cb3afeff082a2bcb"
     },
     {
       "identifier": "ads-2",
       "category": "ads",
       "file": "ads-2.json",
-      "ruleCount": 13976,
-      "sha256": "af6494519b90ab1d846ac406d108da8d9245cc8c5fe8e1bd6ffbfe0143b2f043"
+      "ruleCount": 27056,
+      "sha256": "e4ad8a169c8d16a29f4c3cf442174a78e13cd636d71c417f55dd230326ddcf7e"
+    },
+    {
+      "identifier": "ads-3",
+      "category": "ads",
+      "file": "ads-3.json",
+      "ruleCount": 13973,
+      "sha256": "91674e0eb7a6323802fcba99d8a53d9d4936ce6ae8772d38111fb5a46c7742c5"
     },
     {
       "identifier": "privacy-1",
       "category": "privacy",
       "file": "privacy-1.json",
-      "ruleCount": 28710,
-      "sha256": "38e1564380fea68762df10035fb559981b47530fa92b944e3d73d9a10d42576a"
+      "ruleCount": 28859,
+      "sha256": "cd0dd33b24a6170f5a746382da8aba5447c09e37b694c0d392327d6acd2e65f5"
     },
     {
       "identifier": "privacy-2",
       "category": "privacy",
       "file": "privacy-2.json",
-      "ruleCount": 28709,
-      "sha256": "52653323f3ccabf7a43c817673eda5672e3f6a5704802eab5b1ef27fb5aff740"
+      "ruleCount": 28858,
+      "sha256": "46cb89a4d8bbb880242bda5ae539180f7d8c4ed2e8f31810da29d4ab5201a71c"
     },
     {
       "identifier": "privacy-3",
