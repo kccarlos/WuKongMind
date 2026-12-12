@@ -16,6 +16,11 @@ import XCTest
 ///   and navigation) after switching the active tab to tab B.
 /// - Tapping a `target="_blank"` link opens a new front tab right after the current
 ///   tab, while non-gesture `window.open` stays blocked.
+/// A keyboard "select" press (Return or Space on a focused item).
+private final class SelectPress: UIPress {
+    override var type: UIPress.PressType { .select }
+}
+
 @MainActor
 final class BrowserTabsTests: XCTestCase {
     // MARK: - Loopback HTTP Server
@@ -1570,6 +1575,7 @@ final class BrowserTabsTests: XCTestCase {
         XCTAssertEqual(fullNewTab.subtitle, "30 tabs open. Close one to open another")
     }
 
+    /// Also covers the iPad pointer and keyboard wiring of the Back and Tabs buttons and the tab cards.
     func testOverviewTransitionMetricsAndHostedVoiceOverCardCustomActions() throws {
         // Transition & grid column rules.
         XCTAssertTrue(TabOverviewTransitionMetrics.usesZoom(reduceMotion: false))
@@ -1656,6 +1662,37 @@ final class BrowserTabsTests: XCTestCase {
             TabCardAccessibilityInspector.customActionNames(forCardID: t1.id, in: hostedRoot),
             ["Close", "Move later"]
         )
+        // iPad pointer and keyboard: a card reacts to hover and takes focus; the Tabs button gets the pointer effect and focus.
+        let card = try XCTUnwrap(TabCardAccessibilityInspector.findElement(withIdentifier: "tabOverviewCard-\(t1.id)", in: hostedRoot) as? UIView)
+        XCTAssertTrue(card.gestureRecognizers?.contains { $0 is UIHoverGestureRecognizer } == true, "A card must react to the pointer.")
+        XCTAssertTrue(card.canBecomeFocused, "A card must take keyboard focus.")
+        // Return or Space on a focused card opens that tab.
+        let card2 = try XCTUnwrap(TabCardAccessibilityInspector.findElement(withIdentifier: "tabOverviewCard-\(t2.id)", in: hostedRoot) as? UIView)
+        XCTAssertEqual(app.tabs.currentTab.id, t1.id)
+        card2.pressesEnded([SelectPress()], with: nil)
+        XCTAssertEqual(app.tabs.currentTab.id, t2.id, "Return on a focused card must open that tab.")
+        let tabsButton = BrowserTabsButton.ControlView()
+        var tabsOpened = 0
+        tabsButton.onTap = { tabsOpened += 1 }
+        tabsButton.pressesEnded([SelectPress()], with: nil)
+        tabsButton.canActivate = false
+        tabsButton.pressesEnded([SelectPress()], with: nil)
+        tabsButton.canActivate = true
+        XCTAssertEqual(tabsOpened, 1, "Return opens the overview from the Tabs button only while it can.")
+        XCTAssertTrue(tabsButton.interactions.contains { $0 is UIPointerInteraction }, "The Tabs button must react to the pointer.")
+        XCTAssertTrue(tabsButton.canBecomeFocused, "The Tabs button takes keyboard focus while it can open the overview.")
+        tabsButton.canActivate = false
+        XCTAssertFalse(tabsButton.canBecomeFocused, "A disabled Tabs button takes no keyboard focus.")
+        let backButton = PhoneBackButton.ControlView()
+        XCTAssertTrue(backButton.interactions.contains { $0 is UIPointerInteraction }, "The Back button must react to the pointer.")
+        XCTAssertFalse(backButton.canBecomeFocused, "Back takes no keyboard focus with no page to go back to.")
+        var wentBack = 0
+        backButton.onBack = { wentBack += 1 }
+        backButton.pressesEnded([SelectPress()], with: nil)
+        backButton.canNavigateBack = true
+        XCTAssertTrue(backButton.canBecomeFocused, "Back takes keyboard focus once it can go back.")
+        backButton.pressesEnded([SelectPress()], with: nil)
+        XCTAssertEqual(wentBack, 1, "Return goes back only while Back can.")
         XCTAssertEqual(
             TabCardAccessibilityInspector.customActionNames(forCardID: t2.id, in: hostedRoot),
             ["Close", "Move earlier", "Move later"]

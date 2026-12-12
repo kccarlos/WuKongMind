@@ -209,11 +209,13 @@ struct BrowserTabsButton: UIViewRepresentable {
         view.accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
     }
 
-    final class ControlView: UIControl, UIGestureRecognizerDelegate, UILargeContentViewerInteractionDelegate {
+    final class ControlView: DCFocusableControl, UIGestureRecognizerDelegate, UILargeContentViewerInteractionDelegate {
         let iconView = UIImageView()
         weak var app: AppModel?
         var canActivate = true
         var onTap: (() -> Void)?
+        override var isInteractive: Bool { canActivate }
+        override func activateFromKeyboard() { onTap?() }
         private var isTapCandidate = false
         private var didTriggerForActiveTouch = false
         private var isShowingLargeContent = false
@@ -841,6 +843,8 @@ private struct TabOverviewCard: View {
     @State private var swipeOffsetX: CGFloat = 0
     /// Where a committed swipe leaves the card: from then on it is never drawn again, whatever the finger does.
     @State private var swipedTo: CGFloat?
+    @State private var isHovered = false
+    @State private var isKeyFocused = false
 
     private static let webPreviewPaper = Color(light: 0xFBFAF7, dark: 0x121212)
 
@@ -909,11 +913,12 @@ private struct TabOverviewCard: View {
             .frame(height: previewHeight)
             .overlay {
                 cardShape.strokeBorder(
-                    isCurrent ? DCTheme.ink : DCTheme.hairline,
-                    lineWidth: isCurrent ? 3 : DCTheme.hairlineWidth
+                    isCurrent ? DCTheme.ink : (isHovered ? DCTheme.borderStrong : DCTheme.hairline),
+                    lineWidth: isCurrent ? 3 : (isHovered ? 2 : DCTheme.hairlineWidth)
                 )
                 .allowsHitTesting(false)
             }
+            .dcFocusRing(isKeyFocused, cornerRadius: DCTheme.radiusLg)
             .accessibilityHidden(true)
 
             HStack(alignment: .center, spacing: 6) {
@@ -941,6 +946,8 @@ private struct TabOverviewCard: View {
                 lastDropTargetID: $lastDropTargetID,
                 onTapCard: onSelect,
                 onTapClose: onClose,
+                onHoverChanged: { isHovered = $0 },
+                onFocusChanged: { isKeyFocused = $0 },
                 onMoveEarlier: onMoveEarlier,
                 onMoveLater: onMoveLater,
                 onSwipeOffsetChanged: { dx in
@@ -1032,6 +1039,8 @@ private struct TabCardTouchLayer: UIViewRepresentable {
     @Binding var lastDropTargetID: String?
     let onTapCard: () -> Void
     let onTapClose: () -> Void
+    let onHoverChanged: (Bool) -> Void
+    let onFocusChanged: (Bool) -> Void
     let onMoveEarlier: () -> Void
     let onMoveLater: () -> Void
     let onSwipeOffsetChanged: (CGFloat) -> Void
@@ -1055,6 +1064,8 @@ private struct TabCardTouchLayer: UIViewRepresentable {
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
         pan.delegate = context.coordinator
         view.addGestureRecognizer(pan)
+
+        view.addGestureRecognizer(UIHoverGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleHover(_:))))
 
         let dragInteraction = UIDragInteraction(delegate: context.coordinator)
         dragInteraction.isEnabled = true
@@ -1081,6 +1092,7 @@ private struct TabCardTouchLayer: UIViewRepresentable {
         view.accessibilityIdentifier = "tabOverviewCard-\(tabID)"
         view.accessibilityLabel = voiceOverLabel
         view.onActivate = onTapCard
+        view.onFocusChanged = onFocusChanged
 
         let closeAction = UIAccessibilityCustomAction(
             name: String(localized: "Close", comment: "VoiceOver custom action on a tab card to close the tab")
@@ -1116,6 +1128,26 @@ private struct TabCardTouchLayer: UIViewRepresentable {
         var cardTabID: String = ""
         private var storedAccessibilityIdentifier: String?
         var onActivate: (() -> Void)?
+        var onFocusChanged: ((Bool) -> Void)?
+
+        override var canBecomeFocused: Bool { true }
+
+        override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+            super.didUpdateFocus(in: context, with: coordinator)
+            onFocusChanged?(context.nextFocusedItem === self)
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if !presses.activatesFocusedItem { super.pressesBegan(presses, with: event) }
+        }
+
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if presses.activatesFocusedItem {
+                onActivate?()
+            } else {
+                super.pressesEnded(presses, with: event)
+            }
+        }
 
         override var isAccessibilityElement: Bool {
             get { true }
@@ -1148,6 +1180,13 @@ private struct TabCardTouchLayer: UIViewRepresentable {
             let isRTL = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
             let x = isRTL ? 0 : max(0, view.bounds.width - parent.closeHitSize.width)
             return CGRect(x: x, y: 0, width: parent.closeHitSize.width, height: parent.closeHitSize.height)
+        }
+
+        @objc func handleHover(_ recognizer: UIHoverGestureRecognizer) {
+            switch recognizer.state {
+            case .began, .changed: parent.onHoverChanged(true)
+            default: parent.onHoverChanged(false)
+            }
         }
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
