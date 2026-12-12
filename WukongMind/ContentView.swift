@@ -551,6 +551,15 @@ private struct CoveredHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
+/// Home's fade. Leaving, it lets taps through to the page at once.
+private struct FadeOutOfTheWay: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .allowsHitTesting(phase != .didDisappear)
+    }
+}
+
 #if DEBUG
 /// `-dc-browse-debug`: the page position and the current list as an
 /// accessibility element for UI tests (`browseDebugState`). The highlighted
@@ -577,15 +586,6 @@ private struct BrowseDebugState: View {
             .allowsHitTesting(false)
             .accessibilityLabel(Text(verbatim: state))
             .accessibilityIdentifier("browseDebugState")
-    }
-}
-
-/// Home's fade. Leaving, it lets taps through to the page at once.
-private struct FadeOutOfTheWay: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content
-            .opacity(phase.isIdentity ? 1 : 0)
-            .allowsHitTesting(phase != .didDisappear)
     }
 }
 
