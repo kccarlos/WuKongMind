@@ -307,6 +307,18 @@ final class AgentSpeedTests: XCTestCase {
         XCTAssertFalse(out.contains(thirtyCookies[3].value))
     }
 
+    /// A long run of closing brackets and many links must not be rescanned once per trimmed character.
+    func testEmbeddedURLsStayLinearOnClosingBracketsAndLinks() {
+        let brackets = "https://a.example/t?code=1" + String(repeating: ")", count: 200_000)
+        let links = (0..<2_000).map { "(https://a.example/\($0)?token=\($0))" }.joined(separator: " ")
+        let elapsed = ContinuousClock().measure {
+            XCTAssertEqual(UntrustedWebContent.redactEmbeddedURLs(in: brackets), "https://a.example/t?code=[REDACTED]" + String(repeating: ")", count: 200_000))
+            XCTAssertEqual(UntrustedWebContent.redactEmbeddedURLs(in: links), (0..<2_000).map { "(https://a.example/\($0)?token=[REDACTED])" }.joined(separator: " "))
+        }
+        // Quadratic trimming took about 1100 s here; linear takes milliseconds.
+        XCTAssertLessThan(elapsed, .seconds(2))
+    }
+
     /// The history a run starts from is encoded for the record off the main actor: Send must not stall the screen.
     @MainActor
     func testSendWithTwentyScreenshotsInHistoryKeepsTheMainActorResponsive() async throws {
