@@ -36,3 +36,34 @@ Test Suite 'Selected tests' passed at 2026-12-11 15:09:23.368.
 Test Suite 'Selected tests' passed at 2026-12-11 15:21:50.712.
 	 Executed 15 tests, with 0 failures (0 unexpected) in 732.838 (732.864) seconds
 ## Before (coordinator, dev23): iphone/test.log, iphone2.log, iphone3.log held 22 failures; ipad/test.log held 2.
+
+## ipad-pa.log
+	 Executed 11 tests, with 8 tests skipped and 0 failures (0 unexpected) in 56.891 (56.895) seconds
+	 Executed 15 tests, with 3 tests skipped and 0 failures (0 unexpected) in 235.075 (235.089) seconds
+DrawerUITests.swift:194: error: -[WukongMindUITests.DrawerUITests testTypingFollowUpKeepsSummaryPosition] : XCTAssertEqualWithAccuracy failed: ("44.0") is not equal to ("-21.5") +/- ("2.0") - Typing must not scroll the summary
+	 Executed 25 tests, with 17 tests skipped and 1 failure (0 unexpected) in 159.247 (159.260) seconds
+---- device-check result: exit 4 ----
+## ipad-pb.log
+	 Executed 24 tests, with 3 tests skipped and 1 failure (0 unexpected) in 605.433 (605.450) seconds
+	 Executed 40 tests, with 18 tests skipped and 1 failure (0 unexpected) in 656.434 (656.471) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 17:08:09.487.
+	 Executed 40 tests, with 18 tests skipped and 1 failure (0 unexpected) in 656.434 (656.473) seconds
+---- device-check result: exit 65 ----
+## ipad-t.log
+	 Executed 5 tests, with 0 failures (0 unexpected) in 145.187 (145.194) seconds
+	 Executed 6 tests, with 1 failure (0 unexpected) in 159.175 (159.187) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 16:10:21.991.
+	 Executed 6 tests, with 1 failure (0 unexpected) in 159.175 (159.188) seconds
+---- device-check result: exit 65 ----
+## iphone-r.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 25.356 (25.359) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 62.896 (62.902) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 16:08:39.251.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 62.896 (62.906) seconds
+---- device-check result: exit 65 ----
+## iphone-w.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.576) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.578) seconds
+Test Suite 'Selected tests' failed at 2026-12-11 16:18:32.731.
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.580) seconds
+---- device-check result: exit 65 ----
