@@ -10,7 +10,7 @@ Logs (before): /private/tmp/claude-501/s/081197447258/scratchpad/dev23/*.log. Lo
 | iPhone 13, the 10 classes of the brief | 22 failures (the three coordinator iPhone logs) | 101 tests, 24 skipped with a stated reason, 0 failures |
 | iPad landscape, same classes | not run in landscape | 101 tests, 49 skipped, 3 failures (see the iPad section) |
 
-No keyboard-focus failure is left on either device.
+No keyboard-focus failure was left on either device in the last good runs (iphone-j, iphone-m, ipad-pa/pb at their heads). Since then the iPhone is blocked by a system dialog (see "The iPhone drifted at the end"), so no iPhone run at the final head can pass.
 
 ## What was wrong, one by one
 
@@ -39,8 +39,11 @@ Portrait (the layout of the coordinator's before run) at head 5f7fe8b9: ipad-pa.
 
 Portrait totals: ipad-pb 40 tests, 18 skipped, 1 failure (the system-alert test); ipad-pa: AgentRing, BrowserBarMorph, BrowserTabs 0 failures, Drawer 1 failure (the app bug), SuggestionRow cut off by the time limit.
 
-## The iPhone drifted at the end
-After iphone-j (0 failures, 101 tests) and iphone-m (AgentRing 10 of 10), the iPhone began failing tests that passed an hour earlier with no app change: AgentRing "Composer input did not appear" (iphone-v, iphone-w), Drawer and Suggestion focus/row failures (iphone-r, iphone-u). The app code is identical (git diff 8f192785..HEAD touches only WukongMindUITests and docs), so this is the phone's state, not the change; the last good full run is iphone-j. Not diagnosed further.
+## The iPhone drifted at the end: cause found
+The phone shows a system dialog, "Apple Account Sign In Requested" (a sign-in request from a device near Seattle, with Allow / Don't Allow), over the app (screenshot taken by the failing AgentRing run, iphone-z, attachment diag-nocomposer). It covers the screen, so the drawer button, the composer and the settings rows cannot be reached; that is the "Composer input did not appear", the focus failures and "Missing the Suggestions row" in iphone-r, -u, -v, -w, -x. The same test code that passed 5 of 5 on this phone (commit 914e365c, iphone-m) fails the same way now (iphone-y), so the change is not the cause. I did not tap Allow or Don't Allow: it is an account security prompt on the owner's lent phone. **Someone with the phone must dismiss it**, then the final-head iPhone runs (Drawer, AgentRing, SuggestionRow, 5 times each) can be repeated. The iPad's springboard alert (root-row test) is probably the same kind of prompt.
+
+## The Drawer typing test is sound (simulator proof at this head)
+iPhone simulator, 5 of 5 pass (sim-iphone2.log). iPad Air simulator, portrait: fails with 24.5 vs -21.5 (sim-ipad.log), the same bug as on the device (44.0 vs -21.5): the summary scrolls when the software keyboard shows in the iPad drawer sheet. So the app moves the summary on the iPad; the test is not what is wrong. Earlier claims "passes on the iPhone" rest on iphone-j and the simulator run above.
 
 ## A flake found by the 5x runs (fixed)
 AgentRing testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen failed once in five on the simulator under load: the fixture's 4 s wait_for ended before the test closed the drawer and looked for "Working". The fixture now holds the run open until the test has seen "Working" (a semaphore, not a clock). After: 5 of 5 on the iPhone (iphone-m.log) and 5 of 5 on the simulator (sim2.log).

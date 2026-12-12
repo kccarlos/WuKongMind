@@ -67,3 +67,49 @@ Test Suite 'Selected tests' failed at 2026-12-11 16:08:39.251.
 Test Suite 'Selected tests' failed at 2026-12-11 16:18:32.731.
 	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.580) seconds
 ---- device-check result: exit 65 ----
+# Added in round 2
+
+## iphone-u.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 25.287 (25.289) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 35.359 (35.363) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 60.646 (60.654) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 60.646 (60.656) seconds
+DrawerUITests.swift:193: error: -[WukongMindUITests.DrawerUITests testTypingFollowUpKeepsSummaryPosition] : Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextView, {{32.9, 764.1}, {274.3, 
+SuggestionRowUITests.swift:91: error: -[WukongMindUITests.SuggestionRowUITests testTheRowShowsTheListMadeInSettings] : XCTAssertTrue failed - Missing the Suggestions row.
+## iphone-v.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 34.434 (34.438) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.511 (210.523) seconds
+	 Executed 3 tests, with 3 failures (0 unexpected) in 244.945 (244.964) seconds
+	 Executed 3 tests, with 3 failures (0 unexpected) in 244.945 (244.965) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+UITestSupport.swift:106: error: -[WukongMindUITests.DrawerUITests testScrollToBottomButtonFloatsOverTheConversation] : Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextView, {{32.9, 764.1
+## iphone-w.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.576) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.578) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 210.574 (210.580) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+## iphone-x.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 212.417 (212.420) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 212.417 (212.421) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 212.417 (212.422) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+## iphone-y.log
+	 Executed 2 tests, with 2 failures (0 unexpected) in 211.087 (211.089) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 211.087 (211.091) seconds
+	 Executed 2 tests, with 2 failures (0 unexpected) in 211.087 (211.094) seconds
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonReadsNeedsYourAnswerOnConfirmation] : XCTAssertTrue failed - Composer input did not appear
+AgentRingUITests.swift:28: error: -[WukongMindUITests.AgentRingUITests testAIButtonTransitionsWorkingToAnswerReadyAndClearsOnOpen] : XCTAssertTrue failed - Composer input did not appear
+## sim-iphone2.log
+	 Executed 5 tests, with 0 failures (0 unexpected) in 67.435 (67.444) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 67.435 (67.446) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 67.435 (67.447) seconds
+REMOTE_TEST_RC=0
+## sim-ipad.log
+	 Executed 1 test, with 1 failure (0 unexpected) in 17.010 (17.012) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 17.010 (17.013) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 17.010 (17.014) seconds
+DrawerUITests.swift:194: error: -[WukongMindUITests.DrawerUITests testTypingFollowUpKeepsSummaryPosition] : XCTAssertEqualWithAccuracy failed: ("24.5") is not equal to ("-21.5") +/- ("2.0") - Typing must not scroll the summary
+REMOTE_TEST_RC=143
