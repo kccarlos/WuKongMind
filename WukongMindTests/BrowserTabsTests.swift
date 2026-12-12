@@ -1656,6 +1656,17 @@ final class BrowserTabsTests: XCTestCase {
             TabCardAccessibilityInspector.customActionNames(forCardID: t1.id, in: hostedRoot),
             ["Close", "Move later"]
         )
+        // iPad pointer and keyboard: a card reacts to hover and takes focus; the Tabs button gets the pointer effect and focus.
+        let card = try XCTUnwrap(TabCardAccessibilityInspector.findElement(withIdentifier: "tabOverviewCard-\(t1.id)", in: hostedRoot) as? UIView)
+        XCTAssertTrue(card.gestureRecognizers?.contains { $0 is UIHoverGestureRecognizer } == true, "A card must react to the pointer.")
+        XCTAssertTrue(card.canBecomeFocused, "A card must take keyboard focus.")
+        let tabsButton = BrowserTabsButton.ControlView()
+        XCTAssertTrue(tabsButton.interactions.contains { $0 is UIPointerInteraction }, "The Tabs button must react to the pointer.")
+        XCTAssertEqual(
+            [tabsButton.canBecomeFocused, { tabsButton.canActivate = false; return tabsButton.canBecomeFocused }()],
+            [true, false],
+            "The Tabs button takes keyboard focus only while it can open the overview."
+        )
         XCTAssertEqual(
             TabCardAccessibilityInspector.customActionNames(forCardID: t2.id, in: hostedRoot),
             ["Close", "Move earlier", "Move later"]

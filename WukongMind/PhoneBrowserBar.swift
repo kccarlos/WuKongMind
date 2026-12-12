@@ -1392,10 +1392,12 @@ private struct PhoneBackButton: UIViewRepresentable {
         }
     }
 
-    final class ControlView: UIControl, UIGestureRecognizerDelegate, UILargeContentViewerInteractionDelegate {
+    final class ControlView: DCFocusableControl, UIGestureRecognizerDelegate, UILargeContentViewerInteractionDelegate {
         let iconView = UIImageView()
         weak var browser: ForumBrowserModel?
         var canNavigateBack = false
+        override var isInteractive: Bool { canNavigateBack }
+        override func activateFromKeyboard() { onBack?() }
         var onBack: (() -> Void)?
         private var isTapCandidate = false
         private var didTriggerForActiveTouch = false
