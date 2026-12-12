@@ -25,8 +25,10 @@ final class ToolRegistryTests: XCTestCase {
             return WaitForResult(mode: .delay, matched: true, elapsedMs: ms ?? 0, selector: nil)
         }
 
+        var pageURL = "https://example.com/test"
+
         func currentPageMetadata() async -> AgentPageMetadata {
-            AgentPageMetadata(url: "https://example.com/test", title: "Test Page")
+            AgentPageMetadata(url: pageURL, title: "Test Page")
         }
 
         func readPage(mode: PageReadMode, selector: String?, maxLength: Int?) async throws -> String {
@@ -375,6 +377,53 @@ final class ToolRegistryTests: XCTestCase {
         XCTAssertEqual(driver.agentJSCalls, 0)
         _ = try await registry.dispatch(toolName: "run_js", arguments: ["code": .string("return 1")])
         XCTAssertEqual(driver.agentJSCalls, 1)
+    }
+
+    /// script_list without a domain puts at most 50 of 300 scripts in the model's context, the current site's first,
+    /// and says how many are left; a domain still lists every match.
+    @MainActor
+    func testScriptListWithoutADomainListsFiftyCurrentSiteFirstAndCountsTheRest() async throws {
+        let scripts = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ScriptListCap-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: scripts) }
+        try ScriptSeedGenerator.build(into: scripts, spec: .full, seed: 7)
+        let store = ScriptStore(directoryURL: scripts)
+        let driver = StubPageDriver()
+        driver.pageURL = "https://\(ScriptSeedGenerator.host(99))/page"
+        let registry = ToolRegistry.m3(context: AgentToolContext(
+            bridge: driver,
+            workspace: AgentWorkspace(root: scripts.appendingPathComponent("Docs", isDirectory: true)),
+            scriptStore: store,
+            settings: AgentToolSettings(truncationLimit: 1_000_000, redactedSecrets: [])
+        ))
+        let current = store.scripts(matchingURLString: driver.pageURL, includeDisabled: true).map(\.id)
+        XCTAssertTrue((21...50).contains(current.count), "the page must match some scripts but fewer than a page")
+
+        func list(_ arguments: [String: JSONValue]) async throws -> [String: JSONValue] {
+            let result = try await registry.dispatch(toolName: "script_list", arguments: arguments)
+            XCTAssertFalse(result.isError, result.output)
+            return try JSONValue.parseObjectJSON(result.output)
+        }
+        func ids(_ payload: [String: JSONValue]) -> [String] {
+            guard case .array(let items) = payload["scripts"] else { return [] }
+            return items.compactMap { $0.objectValue?["script_id"]?.stringValue }
+        }
+
+        let first = try await list([:])
+        XCTAssertEqual(ids(first).count, 50)
+        XCTAssertEqual(Array(ids(first).prefix(current.count)), store.scripts.map(\.id).filter(current.contains))
+        XCTAssertEqual(first["count"], .int(300))
+        XCTAssertEqual(first["more"], .int(250))
+        XCTAssertEqual(first["note"], .string("250 more; pass a domain or page 2"))
+
+        let last = try await list(["page": .int(6)])
+        XCTAssertEqual(ids(last).count, 50)
+        XCTAssertNil(last["more"])
+        XCTAssertEqual(Set(ids(first)).intersection(ids(last)).count, 0)
+
+        let byDomain = try await list(["domain": .string(ScriptSeedGenerator.host(99))])
+        XCTAssertEqual(ids(byDomain).count, current.count)
+        XCTAssertNil(byDomain["more"])
     }
 
     @MainActor
