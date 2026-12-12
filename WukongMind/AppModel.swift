@@ -926,6 +926,7 @@ final class AppModel: ObservableObject {
             )
         }
         self.scriptStore = resolvedScriptStore
+        resolvedScriptStore.versionRetention = .current()
         if let siteToolStateStore {
             self.siteToolStateStore = siteToolStateStore
         } else {
@@ -3172,6 +3173,14 @@ final class AppModel: ObservableObject {
             return
         }
         await clearHistory(plan, pruning: true)
+    }
+
+    /// Settings › Scripts › Keep old versions: stores the choice. `deleting` is the plan the alert counted: the person
+    /// confirmed it, so exactly those versions go.
+    func setScriptVersionRetention(_ retention: ScriptVersionRetention, deleting plan: ScriptVersionTrimPlan? = nil) {
+        UserDefaults.standard.set(retention.rawValue, forKey: ScriptVersionRetention.defaultsKey)
+        scriptStore.versionRetention = retention
+        if let plan { scriptStore.trimVersions(plan) }
     }
 
     /// The index keys of topics Clear and retention never touch: the open topic, followed topics, and topics with
