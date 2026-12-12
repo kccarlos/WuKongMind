@@ -168,7 +168,7 @@ struct AssistantFooter: View {
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: showsSuggestionRow)
         .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: session.runLimitNotice)
         .dcStickyFooter()
-        .doneLinePill(shown: showsDonePill, animation: reduceMotion ? nil : .easeOut(duration: 0.15)) {
+        .doneLinePill(shown: showsDonePill, animation: reduceMotion ? nil : DCMotion.reduced) {
             AgentStatusLine(session: session, developerMode: app.settings.agentDeveloperMode)
                 .fixedSize(horizontal: true, vertical: false)
         }
