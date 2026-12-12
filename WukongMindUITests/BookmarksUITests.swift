@@ -27,6 +27,7 @@ final class BookmarksUITests: DCUITestCase {
     }
 
     func testDeleteOneThenOpenTheOtherLoadsItInTheCurrentTab() throws {
+        try requireSharedFileSystem()
         let server = FixtureSpaForumServer()
         try server.start()
         defer { server.stop() }
@@ -62,6 +63,7 @@ final class BookmarksUITests: DCUITestCase {
     /// BM4 (section 4.4, board frame 9): a saved page shows in the address suggestions with its mark, light and dark,
     /// and Return runs it. The screenshots are attached for the PR.
     func testSavedPageAppearsInAddressSuggestionsAndOpens() throws {
+        try requireSharedFileSystem()
         let server = FixtureSpaForumServer()
         try server.start()
         defer { server.stop() }
@@ -85,6 +87,7 @@ final class BookmarksUITests: DCUITestCase {
     }
 
     func testDeleteAllAsksFirstThenEmptiesTheList() throws {
+        try requireSharedFileSystem()
         let server = FixtureSpaForumServer()
         try server.start()
         defer { server.stop() }
@@ -106,6 +109,7 @@ final class BookmarksUITests: DCUITestCase {
 
     /// Section 6: at AX5 the sheet opens at .large, the title is not cut to one line and Delete is reachable.
     func testAX5ShowsTheFullTitleAndTheDeleteSwipe() throws {
+        try requireSharedFileSystem()
         let server = FixtureSpaForumServer()
         try server.start()
         defer { server.stop() }

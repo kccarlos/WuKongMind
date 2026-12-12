@@ -41,6 +41,7 @@ final class HistoryUITests: DCUITestCase {
     }
 
     func testTheListPagesFiftyAtATimeAndTheTypeControlFilters() throws {
+        try requireSharedFileSystem()
         let app = launch(["-dc-sample", "-dc-forums-home", "-dc-history-file", historyFile.path], orientation: isPhone ? .portrait : .landscapeLeft)
         openHistoryFromHome(app)
         XCTAssertTrue(wait(timeout: 10) { self.loadedRows(app) == 50 }, "The first page is not 50 rows (\(loadedRows(app))).")
@@ -62,6 +63,7 @@ final class HistoryUITests: DCUITestCase {
     }
 
     func testSearchAndTheSiteFilterNarrowTheList() throws {
+        try requireSharedFileSystem()
         let app = launch(["-dc-sample", "-dc-forums-home", "-dc-history-file", historyFile.path], orientation: isPhone ? .portrait : .landscapeLeft)
         openHistoryFromHome(app)
         XCTAssertTrue(wait(timeout: 10) { self.loadedRows(app) == 50 })
@@ -107,6 +109,7 @@ final class HistoryUITests: DCUITestCase {
     }
 
     func testTheTypeControlCollapsesToAMenuAtAccessibilitySize() throws {
+        try requireSharedFileSystem()
         let app = launch(
             [
                 "-UIPreferredContentSizeCategoryName",
