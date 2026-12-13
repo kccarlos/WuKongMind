@@ -158,9 +158,6 @@ struct PhoneBrowser<Page: View>: View {
                 )
             }
         }
-        .onAppear {
-            app.barShowsTopicFacts = true
-        }
     }
 }
 
@@ -856,11 +853,6 @@ struct PhoneMorphingBar: View {
         browser.currentURL?.scheme?.lowercased() == "https"
     }
 
-    private var answerPost: Int? {
-        guard !browser.showsForumsHome, app.pageContext.state == .topic else { return nil }
-        return app.pageContext.acceptedAnswerPost
-    }
-
     var body: some View {
         let _ = PerfProbe.hit("PhoneMorphingBar.body")
         let _ = addressEditRevision
@@ -936,10 +928,6 @@ struct PhoneMorphingBar: View {
         let sealWidth = isAgentWorking && scriptBadge.isVisible
             ? BrowserBarMorphMetrics.sealWidth(scriptCount: scriptBadge.count)
             : 0
-        // The caption size is 1 pt under footnote at every Dynamic Type size up to the chip's XXXL cap.
-        let chipWidth = answerPost.map {
-            BrowserBarMorphMetrics.answerChipWidth(postNumber: $0, fontSize: collapsedFont - 1)
-        } ?? 0
         let address = BrowserBarMorphMetrics.addressText(
             progress: p,
             expandedWidth: expandedW,
@@ -947,7 +935,6 @@ struct PhoneMorphingBar: View {
             expandedTextWidth: domainWidth * expandedFont / collapsedFont,
             isSplit: isSplit,
             showsSplitVoice: app.showsVoiceButton,
-            answerChipWidth: chipWidth,
             leadingIconWidth: iconWidth,
             sealWidth: sealWidth
         )
@@ -971,7 +958,6 @@ struct PhoneMorphingBar: View {
                         p: snapsGeometry ? 0 : p,
                         barHeight: barHeight,
                         collapsedW: collapsedW,
-                        chipWidth: chipWidth,
                         fontSize: snapsGeometry ? expandedFont : fontSize,
                         isExpandedHalf: !isCollapsedHalf,
                         sideButtonsHitTarget: !isCollapsedHalf && (snapsGeometry || p < 0.35)
@@ -1112,7 +1098,6 @@ struct PhoneMorphingBar: View {
         p: CGFloat,
         barHeight: CGFloat,
         collapsedW: CGFloat,
-        chipWidth: CGFloat,
         fontSize: CGFloat,
         isExpandedHalf: Bool,
         sideButtonsHitTarget: Bool
@@ -1170,16 +1155,6 @@ struct PhoneMorphingBar: View {
                 onEdit: onEdit
             )
             .frame(maxWidth: .infinity, minHeight: rowHeight)
-
-            if isExpandedHalf, let answerPost, btnOpacity > 0.05 {
-                SolvedAnswerChip(postNumber: answerPost) {
-                    app.jumpToCitation(answerPost)
-                }
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .opacity(btnOpacity)
-                .scaleEffect(btnScale)
-                .frame(width: chipWidth)
-            }
 
             if isExpandedHalf {
                 PhoneReloadButton(browser: browser)
@@ -1786,33 +1761,6 @@ private struct PhoneAddressTitleButton: View {
             }
         }
         .accessibilityIdentifier("browserTitle")
-    }
-}
-
-private struct SolvedAnswerChip: View {
-    let postNumber: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.caption.weight(.semibold))
-                Text(verbatim: "#\(postNumber)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-            }
-            .fixedSize()
-            .foregroundStyle(DCTheme.success)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 30)
-            .background(DCTheme.success.opacity(0.12), in: Capsule())
-            .frame(minHeight: DCTheme.controlHeight)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(DCIconButtonStyle(cornerRadius: DCTheme.controlHeight / 2))
-        .accessibilityLabel(Text("Solved · answer at #\(postNumber)", comment: "iPhone bar hint: the topic has an accepted answer; the placeholder is its post number"))
-        .accessibilityHint(Text("Jumps to the answer", comment: "Accessibility hint of the solved hint in the iPhone bar"))
-        .accessibilityIdentifier("acceptedAnswerHint")
     }
 }
 
