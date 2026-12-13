@@ -88,15 +88,6 @@ struct DiscourseAPI: Sendable {
         return DiscourseParsing.parseTopicList(try await net.data(url), siteURL: siteURL)
     }
 
-    /// The day's (or another period's) top topics (`/top.json?period=`), in
-    /// the forum's order.
-    func topTopics(period: String = "daily") async throws -> [ForumTopicListing] {
-        guard let url = DiscourseRoutes.topURL(siteURL: siteURL, period: period) else {
-            throw AssistantError.invalidResponse
-        }
-        return DiscourseParsing.parseTopicList(try await net.data(url), siteURL: siteURL)
-    }
-
     /// Name and icon of a forum, which also confirms it runs Discourse:
     /// `/site/basic-info.json`, falling back to `/about.json`. The caller's
     /// network has no in-page loader: the forum may not be the open one yet.

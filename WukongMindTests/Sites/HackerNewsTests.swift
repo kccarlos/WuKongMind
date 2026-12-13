@@ -81,7 +81,6 @@ final class HackerNewsTests: XCTestCase {
         XCTAssertNotNil(a.capabilities.pageBridge)
         XCTAssertNil(a.capabilities.topicFilters)
         XCTAssertNotNil(a.capabilities.postLookup)
-        XCTAssertNotNil(a.capabilities.activeTopics)
     }
     func testRealTreePreservesEveryParentInModelTextAndAnchors() async throws {
         let fixture = HackerNewsFixture()
@@ -100,7 +99,7 @@ final class HackerNewsTests: XCTestCase {
         XCTAssertEqual(cached.content, result.content)
         XCTAssertTrue(cached.unchanged)
     }
-    func testSearchLatestAndDigestUseAuthoredHitsAndBudget() async throws {
+    func testSearchAndLatestUseAuthoredHits() async throws {
         let a = try adapter()
         let fixture = HackerNewsFixture()
         var options = SearchOptions(); options.page = 2
@@ -113,13 +112,6 @@ final class HackerNewsTests: XCTestCase {
         XCTAssertTrue(query.contains(.init(name: "page", value: "1")))
         let latest = try await a.run(.latest, net: fixture.network())
         XCTAssertEqual(latest.topics.count, 3)
-        let source = try XCTUnwrap(a.capabilities.activeTopics)
-        let zero = await source.activeTopics(siteURL: HackerNewsFixture.site, budget: 0, net: fixture.network())
-        XCTAssertEqual(zero.requests, 0)
-        let active = await source.activeTopics(siteURL: HackerNewsFixture.site, budget: 1, net: fixture.network())
-        XCTAssertEqual(active.requests, 1)
-        XCTAssertEqual(active.failures, 0)
-        XCTAssertFalse(active.topics?.isEmpty ?? true)
         XCTAssertEqual(try a.agent.query(ForumToolName.searchForum, ["query": "sqlite", "page": "2"]), .search(text: "sqlite", scope: .forum, options: options))
         XCTAssertThrowsError(try a.agent.query(ForumToolName.searchForum, ["query": " "]))
     }

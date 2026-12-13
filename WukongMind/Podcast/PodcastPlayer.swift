@@ -28,7 +28,7 @@ struct PodcastPlaylist: Equatable {
         var isReady: Bool { url != nil && duration != nil }
     }
 
-    /// The digest id, or "read-aloud:…"; positions are remembered by it.
+    /// The "read-aloud:…" id; positions are remembered by it.
     var id: String
     var title: String
     var items: [Item]

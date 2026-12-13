@@ -2,8 +2,8 @@ import Foundation
 import WebKit
 
 /// Why a request failed when the network is to blame. One answer for every
-/// job: the work queue, forum requests (which retry `.transient`), the daily
-/// digest and the podcast (which wait instead of failing).
+/// job: the work queue, forum requests (which retry `.transient`), the podcast
+/// (which waits instead of failing).
 enum NetworkFailure: Equatable {
     /// The device has no connection it may use: retrying now only fails
     /// again; wait for the connection.

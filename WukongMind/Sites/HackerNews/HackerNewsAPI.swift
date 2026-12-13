@@ -78,7 +78,7 @@ struct HackerNewsAPI: Sendable {
             }
         }
     }
-    func search(text: String, comments: Bool, options: SearchOptions, newest: Bool = false, active: Bool = false) async throws -> SiteQueryResult {
+    func search(text: String, comments: Bool, options: SearchOptions, newest: Bool = false) async throws -> SiteQueryResult {
         var query: [URLQueryItem] = [
             .init(name: "tags", value: comments ? "comment" : "story"),
             .init(name: "query", value: text),
@@ -88,7 +88,6 @@ struct HackerNewsAPI: Sendable {
         var filters: [String] = []
         if let date = options.after { filters.append("created_at_i>\(Int(date.timeIntervalSince1970))") }
         if let date = options.before { filters.append("created_at_i<\(Int(date.timeIntervalSince1970))") }
-        if active { filters.append("created_at_i>\(Int(Date().timeIntervalSince1970) - 86400)") }
         if !filters.isEmpty { query.append(.init(name: "numericFilters", value: filters.joined(separator: ","))) }
         let bytes = try await data(newest ? "/search_by_date" : "/search", query: query)
         guard let json = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
