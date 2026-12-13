@@ -126,7 +126,7 @@ private struct TranscriptAppSlice: Equatable {
     var activePull: WorkRecord?; var summaryRun: SummaryRunState = .idle
     var hasStreamText = false; var hiddenByReset = false
     var hasDefaultSetup = false; var hasRequestedSetup = false
-    var runsContext = AgentRunsContext(); var activeCitation: Int?
+    var runsContext = AgentRunsContext()
 }
 
 private struct SummaryAppSlice: Equatable {
@@ -287,7 +287,7 @@ private final class DrawerAppRelay {
             activePull: active.pull, summaryRun: active.summaryRun,
             hasStreamText: hasStreamText, hiddenByReset: hidden,
             hasDefaultSetup: sd.defaultSetupRole != nil, hasRequestedSetup: sd.requestedSetupRole != nil,
-            runsContext: AgentRunsContext(app: app, tabs: app.tabs), activeCitation: app.citationJump?.number
+            runsContext: AgentRunsContext(app: app, tabs: app.tabs)
         ))
         put(summary, SummaryAppSlice(
             topicKey: topic?.topicKey, hasCurrentTopic: topic != nil, pageState: pageState,
@@ -471,9 +471,6 @@ struct AssistantPanel: View {
         .overlay(alignment: .bottom) { FeedbackToastObserver(slice: relay.feedbackToast, app: app) }
         .background { PanelCommandsObserver(slice: relay.commands, app: app) }
         .background(Color.clear)
-        .environment(\.citationHover, CitationHoverAction { [weak app] number in
-            Task { await app?.browser.highlight([], flash: PostFlash(number: number)) }
-        })
         .environment(\.openURL, OpenURLAction { [weak app, reduceMotion, onOpenURL] url in
             guard let app else { return .discarded }
             if let number = PostCitations.postNumber(from: url) {
@@ -1322,7 +1319,7 @@ private struct TranscriptSectionObserver: View {
             return ChatThread.Model(
                 topicKey: s.topicKey, hasSummaryOnSession: s.hasSummaryOnSession, hasLeadingContent: hasLeading,
                 hasConversation: hasConv, runsContext: runsContext,
-                cardRowID: cardRowID, activeCitation: s.activeCitation,
+                cardRowID: cardRowID,
                 showsCitationTip: showsCitationTip, requestedProviderSetup: requestedProviderSetup,
                 expandedToolRowIDs: expandedToolRowIDs
             )
@@ -1872,7 +1869,7 @@ private struct ChatThread: View, Equatable {
     struct Model: Equatable {
         let topicKey: String; let hasSummaryOnSession: Bool; let hasLeadingContent: Bool; let hasConversation: Bool
         let runsContext: AgentRunsContext
-        let cardRowID: UUID?; let activeCitation: Int?; let showsCitationTip: Bool
+        let cardRowID: UUID?; let showsCitationTip: Bool
         let requestedProviderSetup: Bool; let expandedToolRowIDs: Set<UUID>
     }
 
@@ -2033,7 +2030,6 @@ private struct ChatThread: View, Equatable {
             }
             .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: !atBottom && hasConversationEntries)
         }
-        .environment(\.activeCitation, model.activeCitation)
         .environment(\.answerExtents, follow.answers)
         .environment(\.threadSummaryCardFooter, model.cardRowID.map {
             ThreadSummaryCardFooter(
@@ -3445,7 +3441,7 @@ struct DrawerSummarySections: View {
     @ViewBuilder
     private func rowList(_ items: [MarkdownRow]) -> some View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, row in
-            MarkdownBlockView(row: row, citations: true)
+            MarkdownBlockView(row: row)
                 .equatable()
                 .transition(.asymmetric(
                     insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)),

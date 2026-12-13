@@ -106,7 +106,7 @@ enum DrawerHint {
 }
 
 /// `#N` post citations in AI text. The summary prompt asks for them; the
-/// drawer turns each into a link (`wukongmind-post:N`) that renders as a chip
+/// drawer turns each into a link (`wukongmind-post:N`) that renders as an inline link
 /// and jumps to the post.
 enum PostCitations {
     static let scheme = "wukongmind-post"

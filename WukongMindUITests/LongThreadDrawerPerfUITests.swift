@@ -361,8 +361,8 @@ final class LongThreadDrawerPerfUITests: DCUITestCase {
         measureOpenShareExport("fixture-20", open: server.postURL, summaryTimeout: 120, settle: 6)
     }
 
-    /// The short thread with its summary in Chinese: a cited paragraph lays out one view per
-    /// Chinese character (`CitedText.tokens`), against one per word in English.
+    /// The short thread with its summary in Chinese: a cited paragraph used to lay out one view per
+    /// Chinese character, against one per word in English.
     func testOpenShareExportChineseSummary() {
         server.commentCount = 20
         server.commentBody = Self.comment
