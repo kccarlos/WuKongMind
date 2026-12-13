@@ -103,7 +103,7 @@ It follows roadmap v2, "Just ask" ([next-phase.md](next-phase.md), which v2 repl
 - **History is one paged timeline** with an All / Pages / AI filter ([design-history-page.md](design-history-page.md)), and Home's Recent rows show conversations.
 - **The old Research loop's model in One panel** has no row of its own. It follows the Agent model, and with no Agent model it falls back to the Summaries model (section 4).
 - **"Browser" stays a settings group of its own.** The bar position and what opens at launch fit no other group.
-- **The iPhone bar's forum menu (`ForumMenuButton`) becomes the browser menu.** It shows the site's icon. "Home" (the house, [design-page-menu.md](design-page-menu.md)) opens the start page, and the forum-only items move (migration list).
+- **The iPhone bar's forum menu (`ForumMenuButton`) becomes the browser menu.** It shows the same ⋯ button on every page (no forum icon), and its site row is the page's host. "Home" (the house, [design-page-menu.md](design-page-menu.md)) opens the start page, and the forum-only items move (migration list).
 - **The ad shield moves from the title capsule into This page.**
 - **"Watch" is renamed "Follow".** The suggestion reads "Notify me of new replies". The Agent's confirmation after it and the switch in This page both say **Following** ("Following. I'll tell you when new replies come in.").
 - **On iPad, onboarding steps 1 and 2 are a form sheet** instead of today's full-screen cover.
@@ -442,7 +442,7 @@ Kinds: **keep** (same place, maybe new words), **move** (same view, new place), 
 | `ResearchRing` | merge | Replaced by the turning gold Agent ring (section 6) |
 | `VoiceBarButton`, `VoiceDock`, `VoiceSessionBar`, `VoiceBarCloseButton`, `VoiceLevelBars`, `VoiceDisclosure` | keep | One panel: the forum voice entry stays where it is, and the composer's mic only dictates. One loop: the mic opens the session, which shares the Agent's tools. Controls stay in the Dock |
 | `AdShieldMenu` | move | This page › This site › Block ads here; the same setting is "Block Ads on This Site" in the page menu's "this site" row ([design-page-menu.md](design-page-menu.md)) |
-| `ForumMenuButton` (iPhone bar menu) | keep | Renamed browser menu, showing the site icon. One **Home**, the house in the icon row, opens the start page; a forum's own home is in the "this site" row ([design-page-menu.md](design-page-menu.md)). Back, Forward, Stop/Reload, Share page, Copy link, Downloads (above History), History and Settings stay; Report or block goes with the cleanup. *owner* |
+| `ForumMenuButton` (iPhone bar menu) | keep | Renamed browser menu, the same ⋯ button on every page. One **Home**, the house in the icon row, opens the start page; a forum's own home is in the "this site" row ([design-page-menu.md](design-page-menu.md)). Back, Forward, Stop/Reload, Share page, Copy link, Downloads (above History), History and Settings stay; Report or block goes with the cleanup. *owner* |
 | `ForumSwitcherPanel` | delete | Not used by any view today. Home's Sites grid covers pinned and recent sites |
 | `SplitNavigationButtons` | keep | Unchanged |
 | `SplitMoreMenu` (iPad ⋯) | keep | Items: All forums → **Home**; Add forum… → **Add site…**; History, Settings, Translate posts on screen stay; Report or block goes with the cleanup. No longer in the code: iPad shows the same page menu as iPhone ([design-page-menu.md](design-page-menu.md)) |
