@@ -18466,23 +18466,6 @@
         }
       }
     },
-    "Return searches this site" : {
-      "comment" : "VoiceOver announcement when Return in the address bar will search the current site",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回车将搜索此网站"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按下 Return 將搜尋此網站"
-          }
-        }
-      }
-    },
     "Returned" : {
       "comment" : "Trial run section title\nTrial run sheet title",
       "localizations" : {

@@ -45,7 +45,6 @@ struct FakeSiteAdapter: SiteAdapter {
             postLookup: nil,
             topicFilters: nil,
             pageBridge: pageBridge,
-            searchPageURL: nil,
             firstPartyPathPatterns: []
         )
     }

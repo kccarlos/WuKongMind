@@ -419,7 +419,7 @@ final class HistorySuggestionTests: XCTestCase {
         state.begin(initialText: "")
         state.draft = "h.com"
         await state.settleHistory()
-        let context = AddressInput.Context(currentSiteURL: nil, canAskAgent: false, forumSearchURL: nil, webSearchURL: { _ in nil })
+        let context = AddressInput.Context(currentSiteURL: nil, canAskAgent: false, webSearchURL: { _ in nil })
         let base = AddressSuggestionsBuilder.rows(for: "h.com", context: context, tiles: [])
         let merged = AddressSuggestionsBuilder.merging(base, bookmarks: [], history: state.historyRows)
         let index = merged.count - 1

@@ -140,7 +140,6 @@ enum SiteGoldens {
             line("rawPageURL page 3", DiscourseRoutes.rawPageURL(siteURL: s, topicID: "123", page: 3)),
             line("rawPageURL page 0", DiscourseRoutes.rawPageURL(siteURL: s, topicID: "123", page: 0)),
             line("searchURL", DiscourseRoutes.searchURL(siteURL: s, query: "gpu #cat topic:123 order:latest")),
-            line("searchPageURL", DiscourseRoutes.searchPageURL(siteURL: s, query: "gpu #cat topic:123")),
             line("latestURL", DiscourseRoutes.latestURL(siteURL: s)),
             line("latestURL json", DiscourseRoutes.latestURL(siteURL: s, json: true)),
             line("topURL", DiscourseRoutes.topURL(siteURL: s)),
@@ -1064,7 +1063,6 @@ rawPageURL = https://example.com/forum/raw/123?page=1
 rawPageURL page 3 = https://example.com/forum/raw/123?page=3
 rawPageURL page 0 = nil
 searchURL = https://example.com/forum/search.json?q=gpu%20%23cat%20topic:123%20order:latest
-searchPageURL = https://example.com/forum/search?q=gpu%20%23cat%20topic:123
 latestURL = https://example.com/forum/latest
 latestURL json = https://example.com/forum/latest.json
 topURL = https://example.com/forum/top.json?period=daily

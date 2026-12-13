@@ -341,8 +341,7 @@ sequenceDiagram
 This layer moves the page to a single post. What it needs from a platform is a
 capability of the adapter, present or nil: `pageBridge` (the in-page bridge
 script, `DiscourseDOM` for Discourse), `topicFilters` (top posts,
-one author), `postLookup` (post text by number from the API), `activeTopics`
-and `searchPageURL`. The app gates on the capability: with no `pageBridge` no
+one author), `postLookup` (post text by number from the API), and `activeTopics`. The app gates on the capability: with no `pageBridge` no
 script is sent to the page, and with no `topicFilters` the `top` landing falls
 back to the topic and the voice agent loses its author modes. Nothing gates on a
 platform flag for data the pages show (accepted answers, likes).

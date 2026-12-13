@@ -494,10 +494,6 @@ final class WordPressAdapterTests: XCTestCase {
         let capabilities = adapter.capabilities
         XCTAssertNil(capabilities.topicFilters)
         XCTAssertNotNil(capabilities.pageBridge)
-        XCTAssertEqual(
-            capabilities.searchPageURL?("https://example.com/blog", "sapphire bonus")?.absoluteString,
-            "https://example.com/blog/?s=sapphire%20bonus"
-        )
         for pattern in capabilities.firstPartyPathPatterns {
             XCTAssertNoThrow(try NSRegularExpression(pattern: pattern), pattern)
         }

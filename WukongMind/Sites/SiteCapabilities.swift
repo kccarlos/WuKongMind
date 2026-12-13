@@ -13,8 +13,6 @@ struct SiteCapabilities: Sendable {
     var topicFilters: (any TopicFilterSource)?
     /// The in-page bridge and anchor navigation.
     var pageBridge: PageBridgeProfile?
-    /// The site's own search page for typed words.
-    var searchPageURL: (@Sendable (_ siteURL: String, _ query: String) -> URL?)?
     /// First-party paths the content blocker must never block.
     var firstPartyPathPatterns: [String]
 }
