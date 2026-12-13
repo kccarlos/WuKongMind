@@ -10376,7 +10376,7 @@
       }
     },
     "Follow this discussion" : {
-      "comment" : "Suggestion above the Agent composer on a discussion page: follows it",
+      "comment" : "Follows the discussion: a suggestion above the Agent composer on a web page, and an item in the page menu",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
