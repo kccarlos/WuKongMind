@@ -155,8 +155,8 @@ final class SystemEntryTests: XCTestCase {
         for record in app.activities where !record.status.isTerminal { app.cancel(record: record) }
     }
 
-    /// Ask a Site opens the forum and, once its page is up, sends the
-    /// question to the Agent with that forum's tools (One loop 13).
+    /// Ask a Site opens the site and, once its page is up, sends the
+    /// question to the Agent with that site's tools (One loop 13).
     func testAskSendsTheQuestionToTheAgentOnceTheForumPageIsUp() async throws {
         let app = makeApp(ready: true)
         app.recordVisit(siteURL: site, kind: .discourse, name: "Example", iconURL: nil)

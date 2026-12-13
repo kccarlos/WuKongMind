@@ -25961,22 +25961,6 @@
         }
       }
     },
-    "Follow this discussion" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关注此讨论"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關注此討論"
-          }
-        }
-      }
-    },
     "Watching" : {
       "comment" : "Ask the forum step outcome: the topic was added to the watch list",
       "localizations" : {
