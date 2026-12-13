@@ -116,7 +116,7 @@ each other down, and first come first served across all work on that forum
 | Standard | 2 per second | 2 |
 | Fast | no limit | 4 (the behavior before pacing) |
 
-So at Gentle a 2,000-post topic (20 pages of 100 posts) takes about 20
+So at Gentle a page of 2,000 posts (20 pages of 100 posts) takes about 20
 seconds; pages already cached (`CachePlan`) are neither requested nor paced.
 A `429` gives the slot back and pushes that host's next start back by
 `Retry-After` (or an exponential backoff), on top of the pace. A job captures

@@ -804,7 +804,7 @@ struct SettingsWatchedPage: View {
                         }
                         .accessibilityIdentifier("settingsWatchedRow-\(watched.topicID)")
                         .swipeActions {
-                            Button("Unwatch", role: .destructive) {
+                            Button("Unfollow", role: .destructive) {
                                 withDCAnimation { app.unwatch(topicKey: watched.topicKey) }
                             }
                         }
@@ -812,7 +812,7 @@ struct SettingsWatchedPage: View {
                 }
             } header: {
                 HStack {
-                    Text("Watching · \(app.watchedTopics.count)", comment: "Settings › Watched topics section header with the number of watched topics")
+                    Text("Following · \(app.watchedTopics.count)", comment: "Settings › Watched topics section header with the number of watched topics")
                     Spacer()
                     if !app.watchedTopics.isEmpty {
                         if app.isCheckingWatches {

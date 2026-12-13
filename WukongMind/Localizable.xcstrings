@@ -24750,7 +24750,7 @@
         }
       }
     },
-    "Unwatch" : {
+    "Unfollow" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -25994,7 +25994,7 @@
         }
       }
     },
-    "Watching · %lld" : {
+    "Following · %lld" : {
       "comment" : "Settings › Watched topics section header with the number of watched topics",
       "localizations" : {
         "zh-Hans" : {
