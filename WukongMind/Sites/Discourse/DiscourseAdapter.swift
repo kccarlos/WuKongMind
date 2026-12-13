@@ -10,7 +10,6 @@ struct DiscourseAdapter: SiteAdapter {
 
     var capabilities: SiteCapabilities {
         SiteCapabilities(
-            activeTopics: DiscourseActiveTopics(),
             postLookup: DiscoursePostLookup(),
             topicFilters: DiscourseTopicFilters(),
             pageBridge: PageBridgeProfile(
@@ -142,32 +141,6 @@ struct DiscourseLinks: SiteLinks {
 
     func lastPostURL(topicURL: URL) -> URL? {
         DiscourseRoutes.topicPageURL(topicURL).appendingPathComponent("last")
-    }
-}
-
-/// Today's digest rule: the day's top topics, else the latest ones.
-struct DiscourseActiveTopics: ActiveTopicsSource {
-    func activeTopics(siteURL: String, budget: Int, net: SiteNetwork) async -> ActiveTopicsResult {
-        let api = DiscourseAPI(net: net)
-        var result = ActiveTopicsResult(topics: nil, requests: 0, failures: 0)
-        guard budget > 0 else { return result }
-        result.requests += 1
-        do {
-            result.topics = try await api.topTopics()
-        } catch {
-            if Task.isCancelled { return result }
-            result.failures += 1
-        }
-        // Top lists can be turned off or empty on a quiet day.
-        if result.topics?.isEmpty ?? true, result.requests < budget {
-            result.requests += 1
-            do {
-                result.topics = try await api.latestTopics()
-            } catch {
-                if !Task.isCancelled { result.failures += 1 }
-            }
-        }
-        return result
     }
 }
 

@@ -143,7 +143,6 @@ caller has it; a platform that links by number can ignore it.
 
 | Capability | Provide it when | What the app does when it is nil |
 | --- | --- | --- |
-| `activeTopics` | the site can list recently active topics cheaply (`activeTopics(siteURL:budget:net:)`, at most `budget` requests, reporting how many it used) | The daily digest and podcast skip the site. |
 | `postLookup` | a single post's text can be fetched by number when the page lacks it | Reading a post uses only text already on the page or read. |
 | `topicFilters` | a topic can be narrowed to its top posts or one author (`url`, `isFiltered`, `overview(filter:)`) | The `top` landing opens the topic; the voice agent loses its `user` and `op` focus modes. |
 | `pageBridge` | the app can script the page (`bridgeInstaller`, JavaScript that defines `window.__wukongmindBrowse`) | No script is ever sent to the page, and scrolling to a post loads its URL. |

@@ -11,10 +11,9 @@ struct WordPressAdapter: SiteAdapter {
 
     /// No topic filters. Search
     /// is WordPress's own `?s=` page, on every install. A post's text by
-    /// number is page arithmetic; the digest reads recent comments and the newest posts.
+    /// number is page arithmetic.
     var capabilities: SiteCapabilities {
         SiteCapabilities(
-            activeTopics: WordPressActiveTopics(),
             postLookup: WordPressPostLookup(),
             topicFilters: nil,
             pageBridge: .commentAnchors(

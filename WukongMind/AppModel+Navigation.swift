@@ -21,7 +21,7 @@ import WebKit
 // - `openCard(_:)`             a card of the current list
 // - `back()` / `forward()`     the browser's history
 // - `read(post:)`              a post's text: the page first, else posts.json
-// - `openLink(_:)`             a tapped forum link (Ask the forum, Today)
+// - `openLink(_:)`             a tapped forum link (Ask the forum)
 // - `pageChanges`              page context changes, debounced
 //
 // AppModel and `browseCursor` own this state; every action returns a
@@ -798,7 +798,7 @@ extension AppModel {
 
     // MARK: Typed paths
 
-    /// A forum link tapped in the app (Ask the forum, Today): a post link
+    /// A forum link tapped in the app (Ask the forum): a post link
     /// opens the topic at that post and highlights it; anything else loads.
     func openLink(_ url: URL) {
         guard let siteURL = siteURL(containing: url),
