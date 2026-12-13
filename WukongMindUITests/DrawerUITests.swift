@@ -539,8 +539,10 @@ final class DrawerUITests: DCUITestCase {
         // The run's last step re-renders the card; a press before "Done" can be lost.
         XCTAssertTrue(wait(timeout: 20) { any(app, "agentStatusLine").label.hasPrefix("Done") }, "The run did not finish.")
         XCTAssertTrue(wait(timeout: 5) { state.label == "detent=large" }, "Got \(state.label), wanted large.")
-        let paragraph = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'A staff post collecting'")).firstMatch
-        XCTAssertTrue(waitOrDump(paragraph, timeout: 10, in: app), "The cited paragraph is missing.")
+        // One element holds the whole paragraph up to its last citation, so a selection can span it.
+        let paragraph = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'A staff post collecting' AND label ENDSWITH '#1.'")).firstMatch
+        XCTAssertTrue(waitOrDump(paragraph, timeout: 10, in: app), "The cited paragraph is not one text.")
         var lastFrame = CGRect.null
         XCTAssertTrue(wait(timeout: 5) { defer { lastFrame = paragraph.frame }; return paragraph.frame == lastFrame },
                       "The paragraph kept moving.")
