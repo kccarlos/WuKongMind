@@ -333,7 +333,7 @@ final class AddressInputTests: XCTestCase {
                 lastVisitedAt: nil
             )
         }
-        let context = makeContext(currentSiteURL: nil, canAskAgent: true, supportsForumSearch: false)
+        let context = makeContext(currentSiteURL: nil, canAskAgent: true)
         let rows = AddressSuggestionsBuilder.rows(for: "swift", context: context, tiles: tiles)
 
         XCTAssertEqual(rows.count, AddressSuggestionsBuilder.limit)
