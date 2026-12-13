@@ -375,9 +375,6 @@ final class SiteContractTests: XCTestCase {
         for fixture in allFixtures() {
             let capabilities = fixture.adapter.capabilities
             let topic = TopicRef(siteURL: fixture.siteURL, topicID: fixture.topicID)
-            if let search = capabilities.searchPageURL {
-                XCTAssertNotNil(search(fixture.siteURL, "words"), fixture.name)
-            }
             if let bridge = capabilities.pageBridge, let installer = bridge.bridgeInstaller {
                 XCTAssertFalse(installer.isEmpty, fixture.name)
             }
@@ -419,7 +416,6 @@ final class SiteContractTests: XCTestCase {
         XCTAssertNil(capabilities.postLookup)
         XCTAssertNil(capabilities.topicFilters)
         XCTAssertNil(capabilities.pageBridge)
-        XCTAssertNil(capabilities.searchPageURL)
         XCTAssertTrue(capabilities.firstPartyPathPatterns.isEmpty)
     }
 

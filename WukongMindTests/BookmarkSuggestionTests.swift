@@ -276,7 +276,7 @@ final class BookmarkSuggestionTests: XCTestCase {
         state.begin(initialText: "")
         state.draft = "b.com"
         await state.settleHistory()
-        let context = AddressInput.Context(currentSiteURL: nil, canAskAgent: false, forumSearchURL: nil, webSearchURL: { _ in nil })
+        let context = AddressInput.Context(currentSiteURL: nil, canAskAgent: false, webSearchURL: { _ in nil })
         let base = AddressSuggestionsBuilder.rows(for: "b.com", context: context, tiles: [])
         let merged = AddressSuggestionsBuilder.merging(base, bookmarks: state.bookmarkRows, history: state.historyRows)
         let index = merged.count - 1

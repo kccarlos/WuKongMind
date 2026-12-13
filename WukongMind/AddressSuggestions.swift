@@ -177,7 +177,6 @@ enum AddressSuggestionRow: Identifiable, Equatable {
         switch self {
         case .action(.open(let url)): "action-open-\(url.absoluteString)"
         case .action(.askAgent): "action-ask"
-        case .action(.forumSearch(let url)): "action-forum-\(url.absoluteString)"
         case .action(.webSearch(let url)): "action-web-\(url.absoluteString)"
         case .site(let site): "site-\(site.id)"
         case .bookmark(let page): "bookmark-\(page.id)"
@@ -271,8 +270,6 @@ enum AddressSuggestionAnnouncement {
             return String(localized: "Return asks the Agent", comment: "VoiceOver announcement when Return in the address bar will ask the Agent")
         case .open:
             return String(localized: "Return opens address", comment: "VoiceOver announcement when Return in the address bar will open a web address")
-        case .forumSearch:
-            return String(localized: "Return searches this site", comment: "VoiceOver announcement when Return in the address bar will search the current site")
         case .webSearch:
             return String(localized: "Return searches the web", comment: "VoiceOver announcement when Return in the address bar will search the web")
         }
@@ -320,7 +317,6 @@ struct AddressSuggestionsList: View {
             nil
         }
         let query = trimmedDraft
-        let forumName = app.currentForumDisplayName(for: browser)
         let engineName = app.settings.searchEngine.displayName
 
         ScrollView {
@@ -336,7 +332,6 @@ struct AddressSuggestionsList: View {
                             isDefault: index == 0,
                             isSelected: index == selectedIndex,
                             query: query,
-                            forumName: forumName,
                             engineName: engineName
                         )
                         .padding(.horizontal, DCTheme.spacingM)
@@ -374,12 +369,11 @@ struct AddressSuggestionsList: View {
         isDefault: Bool,
         isSelected: Bool,
         query: String,
-        forumName: String,
         engineName: String
     ) -> some View {
         switch row {
         case .action(let action):
-            let title = actionTitle(for: action, query: query, forumName: forumName, engineName: engineName)
+            let title = actionTitle(for: action, query: query, engineName: engineName)
             Button {
                 DCHaptics.tap()
                 app.performSuggestionRow(row, in: browser, actions: actions)
@@ -501,7 +495,7 @@ struct AddressSuggestionsList: View {
                 .foregroundStyle(DCTheme.inkMuted)
         case .askAgent:
             DCAgentRing(size: 16, lineWidth: DCTheme.ringWidth)
-        case .forumSearch, .webSearch:
+        case .webSearch:
             Image(systemName: "magnifyingglass")
                 .font(.body)
                 .foregroundStyle(DCTheme.inkMuted)
@@ -511,7 +505,6 @@ struct AddressSuggestionsList: View {
     private func actionTitle(
         for action: AddressInput.Action,
         query: String,
-        forumName: String,
         engineName: String
     ) -> String {
         switch action {
@@ -522,8 +515,6 @@ struct AddressSuggestionsList: View {
         case .askAgent(let prompt):
             let prompt = AddressInput.shortened(prompt)
             return String(localized: "Ask the Agent: “\(prompt)”", comment: "Address bar suggestion: ask the Agent about the current page")
-        case .forumSearch:
-            return String(localized: "Search \(forumName) for “\(query)”", comment: "Address bar suggestion: search the current site")
         case .webSearch:
             return String(localized: "Search \(engineName) for “\(query)”", comment: "Address bar suggestion: search the web with the chosen search engine")
         }
@@ -533,7 +524,6 @@ struct AddressSuggestionsList: View {
         switch action {
         case .open: "addressSuggestion-open"
         case .askAgent: "addressSuggestion-askAgent"
-        case .forumSearch: "addressSuggestion-forumSearch"
         case .webSearch: "addressSuggestion-webSearch"
         }
     }
@@ -544,17 +534,8 @@ extension AppModel {
         AddressInput.Context(
             currentSiteURL: browser.homeSiteURL,
             canAskAgent: !browser.showsForumsHome,
-            forumSearchURL: browser.showsForumsHome ? nil : { [weak self] in self?.searchPageURL(query: $0) },
             webSearchURL: { [weak self] in self?.webSearchURL(query: $0) }
         )
-    }
-
-    func currentForumDisplayName(for browser: ForumBrowserModel) -> String {
-        guard let siteURL = browser.homeSiteURL else { return "" }
-        if let forum = forum(for: siteURL) {
-            return forum.displayName
-        }
-        return HomeSites.displayName(forOrigin: siteURL)
     }
 
     func performSuggestionRow(_ row: AddressSuggestionRow, in browser: ForumBrowserModel, actions: BrowserActions) {
@@ -585,7 +566,7 @@ extension AppModel {
 
     func performAddressAction(_ action: AddressInput.Action, in browser: ForumBrowserModel) {
         switch action {
-        case .open(let url), .forumSearch(let url), .webSearch(let url):
+        case .open(let url), .webSearch(let url):
             browser.load(url)
             browser.setEditingAddress(false)
             router.addressEditRevision &+= 1

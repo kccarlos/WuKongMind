@@ -7,18 +7,11 @@ final class AddressInputTests: XCTestCase {
     private func makeContext(
         currentSiteURL: String? = nil,
         canAskAgent: Bool = false,
-        supportsForumSearch: Bool = false,
         engine: SearchEngine = .duckDuckGo
     ) -> AddressInput.Context {
         AddressInput.Context(
             currentSiteURL: currentSiteURL,
             canAskAgent: canAskAgent,
-            forumSearchURL: supportsForumSearch
-                ? { query in
-                    guard let site = currentSiteURL else { return nil }
-                    return DiscourseRoutes.searchPageURL(siteURL: site, query: query)
-                }
-                : nil,
             webSearchURL: { query in
                 engine.searchURL(for: query)
             }
@@ -29,7 +22,6 @@ final class AddressInputTests: XCTestCase {
         enum ExpectedKind: Equatable {
             case open(String)
             case askAgent(String)
-            case forumSearch(String)
             case webSearch(String)
         }
 
@@ -38,7 +30,6 @@ final class AddressInputTests: XCTestCase {
                 switch action {
                 case .open(let url): return .open(url.absoluteString)
                 case .askAgent(let prompt): return .askAgent(prompt)
-                case .forumSearch(let url): return .forumSearch(url.absoluteString)
                 case .webSearch(let url): return .webSearch(url.absoluteString)
                 }
             }
@@ -49,14 +40,12 @@ final class AddressInputTests: XCTestCase {
             input: String,
             site: String?,
             canAskAgent: Bool,
-            forumSearch: Bool,
             expected: [ExpectedKind]
         )] = [
             (
                 "empty string",
                 "",
                 forumSite,
-                true,
                 true,
                 []
             ),
@@ -65,7 +54,6 @@ final class AddressInputTests: XCTestCase {
                 "   \n\t ",
                 forumSite,
                 true,
-                true,
                 []
             ),
             (
@@ -73,7 +61,6 @@ final class AddressInputTests: XCTestCase {
                 "https://example.com/path?q=1",
                 nil,
                 true,
-                false,
                 [
                     .open("https://example.com/path?q=1"),
                     .webSearch("https://duckduckgo.com/?q=https://example.com/path?q%3D1"),
@@ -84,7 +71,6 @@ final class AddressInputTests: XCTestCase {
                 "meta.discourse.org",
                 nil,
                 true,
-                false,
                 [
                     .open("https://meta.discourse.org"),
                     .webSearch("https://duckduckgo.com/?q=meta.discourse.org"),
@@ -95,7 +81,6 @@ final class AddressInputTests: XCTestCase {
                 "what.cd",
                 nil,
                 true,
-                false,
                 [
                     .open("https://what.cd"),
                     .webSearch("https://duckduckgo.com/?q=what.cd"),
@@ -106,7 +91,6 @@ final class AddressInputTests: XCTestCase {
                 "localhost:3000/posts",
                 nil,
                 true,
-                false,
                 [
                     .open("http://localhost:3000/posts"),
                     .webSearch("https://duckduckgo.com/?q=localhost:3000/posts"),
@@ -117,7 +101,6 @@ final class AddressInputTests: XCTestCase {
                 "127.0.0.1:8080/x",
                 nil,
                 true,
-                false,
                 [
                     .open("http://127.0.0.1:8080/x"),
                     .webSearch("https://duckduckgo.com/?q=127.0.0.1:8080/x"),
@@ -128,7 +111,6 @@ final class AddressInputTests: XCTestCase {
                 "example.com:8443/api",
                 nil,
                 true,
-                false,
                 [
                     .open("https://example.com:8443/api"),
                     .webSearch("https://duckduckgo.com/?q=example.com:8443/api"),
@@ -139,10 +121,8 @@ final class AddressInputTests: XCTestCase {
                 "/top",
                 forumSite,
                 true,
-                true,
                 [
                     .open("https://meta.discourse.org/top"),
-                    .forumSearch("https://meta.discourse.org/search?q=/top"),
                     .webSearch("https://duckduckgo.com/?q=/top"),
                 ]
             ),
@@ -150,7 +130,6 @@ final class AddressInputTests: XCTestCase {
                 "path without forum page",
                 "/top",
                 nil,
-                false,
                 false,
                 [
                     .webSearch("https://duckduckgo.com/?q=/top"),
@@ -161,9 +140,7 @@ final class AddressInputTests: XCTestCase {
                 "swift concurrency",
                 forumSite,
                 true,
-                true,
                 [
-                    .forumSearch("https://meta.discourse.org/search?q=swift%20concurrency"),
                     .webSearch("https://duckduckgo.com/?q=swift%20concurrency"),
                 ]
             ),
@@ -172,16 +149,14 @@ final class AddressInputTests: XCTestCase {
                 "swift concurrency",
                 nil,
                 true,
-                false,
                 [
                     .webSearch("https://duckduckgo.com/?q=swift%20concurrency"),
                 ]
             ),
             (
-                "plain search on Home with underlying forum (forumSearch nil)",
+                "plain search on Home with underlying forum",
                 "swift concurrency",
                 forumSite,
-                false,
                 false,
                 [
                     .webSearch("https://duckduckgo.com/?q=swift%20concurrency"),
@@ -192,7 +167,6 @@ final class AddressInputTests: XCTestCase {
                 "javascript:alert(1)",
                 nil,
                 true,
-                false,
                 [
                     .webSearch("https://duckduckgo.com/?q=javascript:alert(1)"),
                 ]
@@ -202,7 +176,6 @@ final class AddressInputTests: XCTestCase {
                 "which fanless box is quietest?",
                 nil,
                 true,
-                false,
                 [
                     .askAgent("which fanless box is quietest?"),
                     .webSearch("https://duckduckgo.com/?q=which%20fanless%20box%20is%20quietest?"),
@@ -213,7 +186,6 @@ final class AddressInputTests: XCTestCase {
                 "which fanless box is quietest?",
                 nil,
                 false,
-                false,
                 [
                     .webSearch("https://duckduckgo.com/?q=which%20fanless%20box%20is%20quietest?"),
                 ]
@@ -223,7 +195,6 @@ final class AddressInputTests: XCTestCase {
                 "how to geek",
                 nil,
                 true,
-                false,
                 [
                     .webSearch("https://duckduckgo.com/?q=how%20to%20geek"),
                 ]
@@ -233,7 +204,6 @@ final class AddressInputTests: XCTestCase {
                 "这篇文章讲了什么",
                 nil,
                 true,
-                false,
                 [
                     .askAgent("这篇文章讲了什么"),
                     .webSearch("https://duckduckgo.com/?q=%E8%BF%99%E7%AF%87%E6%96%87%E7%AB%A0%E8%AE%B2%E4%BA%86%E4%BB%80%E4%B9%88"),
@@ -244,8 +214,7 @@ final class AddressInputTests: XCTestCase {
         for testCase in cases {
             let context = makeContext(
                 currentSiteURL: testCase.site,
-                canAskAgent: testCase.canAskAgent,
-                supportsForumSearch: testCase.forumSearch
+                canAskAgent: testCase.canAskAgent
             )
             let actual = kinds(of: AddressInput.actions(for: testCase.input, context: context))
             XCTAssertEqual(actual, testCase.expected, "Case failed: \(testCase.name)")
@@ -347,7 +316,6 @@ final class AddressInputTests: XCTestCase {
         let context = AddressInput.Context(
             currentSiteURL: nil,
             canAskAgent: false,
-            forumSearchURL: nil,
             webSearchURL: { _ in nil }
         )
         XCTAssertEqual(AddressInput.actions(for: "plain words", context: context), [])
@@ -365,7 +333,7 @@ final class AddressInputTests: XCTestCase {
                 lastVisitedAt: nil
             )
         }
-        let context = makeContext(currentSiteURL: nil, canAskAgent: true, supportsForumSearch: false)
+        let context = makeContext(currentSiteURL: nil, canAskAgent: true)
         let rows = AddressSuggestionsBuilder.rows(for: "swift", context: context, tiles: tiles)
 
         XCTAssertEqual(rows.count, AddressSuggestionsBuilder.limit)
@@ -388,7 +356,6 @@ final class AddressInputTests: XCTestCase {
         let context = AddressInput.Context(
             currentSiteURL: forumSite,
             canAskAgent: true,
-            forumSearchURL: { _ in XCTFail("the paste was encoded for forum search"); return nil },
             webSearchURL: { _ in XCTFail("the paste was encoded for web search"); return nil }
         )
         let tiles = [HomeSite(

@@ -107,11 +107,6 @@ enum DiscourseRoutes {
         ForumSite.url(siteURL: siteURL, path: "/search.json", query: [URLQueryItem(name: "q", value: query)])
     }
 
-    /// The forum's search page in the browser (the iPhone bar's search).
-    static func searchPageURL(siteURL: String, query: String) -> URL? {
-        ForumSite.url(siteURL: siteURL, path: "/search", query: [URLQueryItem(name: "q", value: query)])
-    }
-
     /// `/latest` (the forum home in the browser) or `/latest.json`.
     static func latestURL(siteURL: String, json: Bool = false) -> URL? {
         ForumSite.url(siteURL: siteURL, path: json ? "/latest.json" : "/latest")

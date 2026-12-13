@@ -22,7 +22,6 @@ struct WordPressAdapter: SiteAdapter {
                 body: ".comment-content, .wp-block-comment-content, .wpd-comment-text, .comment-body",
                 number: "Number((row.id.match(/^(?:comment-|wpd-comm-)([0-9]+)/) || [])[1])"
             ),
-            searchPageURL: { ForumSite.url(siteURL: $0, path: "/", query: [URLQueryItem(name: "s", value: $1)]) },
             firstPartyPathPatterns: Self.firstPartyPathPatterns
         )
     }
