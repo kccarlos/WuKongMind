@@ -243,7 +243,6 @@ struct OnboardingFlow: View {
             if !text.isEmpty {
                 let context = AddressInput.Context(
                     currentSiteURL: nil,
-                    forumSearchURL: nil,
                     webSearchURL: { app.webSearchURL(query: $0) }
                 )
                 if let action = AddressInput.actions(for: text, context: context).first, let url = action.url {

@@ -10,28 +10,25 @@ enum AddressInput {
     enum ActionKind: Equatable {
         case open
         case askAgent
-        case forumSearch
         case webSearch
     }
 
     enum Action: Equatable {
         case open(URL)
         case askAgent(String)
-        case forumSearch(URL)
         case webSearch(URL)
 
         var kind: ActionKind {
             switch self {
             case .open: .open
             case .askAgent: .askAgent
-            case .forumSearch: .forumSearch
             case .webSearch: .webSearch
             }
         }
 
         var url: URL? {
             switch self {
-            case .open(let url), .forumSearch(let url), .webSearch(let url):
+            case .open(let url), .webSearch(let url):
                 return url
             case .askAgent:
                 return nil
@@ -43,7 +40,6 @@ enum AddressInput {
         var currentSiteURL: String?
         /// True when a web page is underneath the address overlay (never on an empty tab or onboarding).
         var canAskAgent: Bool = false
-        var forumSearchURL: ((String) -> URL?)?
         var webSearchURL: (String) -> URL?
     }
 
@@ -75,9 +71,6 @@ enum AddressInput {
             var result: [Action] = []
             if let url = ForumBrowserModel.resolveAddress(text, currentSiteURL: context.currentSiteURL) {
                 result.append(.open(url))
-                if let forumURL = context.forumSearchURL?(text) {
-                    result.append(.forumSearch(forumURL))
-                }
                 if let webURL = context.webSearchURL(text) {
                     result.append(.webSearch(webURL))
                 }
@@ -92,9 +85,6 @@ enum AddressInput {
                 return result
             }
 
-            if let forumURL = context.forumSearchURL?(text) {
-                result.append(.forumSearch(forumURL))
-            }
             if let webURL = context.webSearchURL(text) {
                 result.append(.webSearch(webURL))
             }

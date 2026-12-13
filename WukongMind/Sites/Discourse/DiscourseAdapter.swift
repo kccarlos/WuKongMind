@@ -16,7 +16,6 @@ struct DiscourseAdapter: SiteAdapter {
             pageBridge: PageBridgeProfile(
                 bridgeInstaller: DiscourseDOM.bridgeInstaller
             ),
-            searchPageURL: { DiscourseRoutes.searchPageURL(siteURL: $0, query: $1) },
             firstPartyPathPatterns: Self.firstPartyPathPatterns
         )
     }

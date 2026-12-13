@@ -16,13 +16,6 @@ extension AppModel {
         browser.loadHome(adapter: browser.homeSiteURL.flatMap { adapter(for: $0) }, silentOnFailure: true)
     }
 
-    /// The current forum's own search page for typed words; nil with no forum or
-    /// a site without one.
-    func searchPageURL(query: String) -> URL? {
-        guard let siteURL = browser.homeSiteURL else { return nil }
-        return adapter(for: siteURL)?.capabilities.searchPageURL?(siteURL, query)
-    }
-
     /// Web search URL using the search engine configured in Settings › Browser.
     func webSearchURL(query: String) -> URL? {
         settings.searchEngine.searchURL(for: query)

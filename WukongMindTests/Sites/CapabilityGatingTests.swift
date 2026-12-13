@@ -148,17 +148,6 @@ final class CapabilityGatingTests: XCTestCase {
         XCTAssertGreaterThan(barItemCount(nav), 0)
     }
 
-    // MARK: searchPageURL
-
-    func testSearchEntryFollowsTheCapability() {
-        let app = makeApp()
-        app.browser.homeSiteURL = fakeSite
-        XCTAssertNil(app.searchPageURL(query: "fees"))
-
-        app.browser.homeSiteURL = "https://meta.example.com"
-        XCTAssertEqual(app.searchPageURL(query: "fees")?.absoluteString, "https://meta.example.com/search?q=fees")
-    }
-
     // MARK: firstPartyPathPatterns
 
     func testTheContentBlockersExemptionsAreTheRegisteredSitesUnion() {

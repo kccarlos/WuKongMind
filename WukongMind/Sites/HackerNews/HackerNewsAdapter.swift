@@ -12,11 +12,7 @@ struct HackerNewsAdapter: SiteAdapter {
                          pageBridge: .commentAnchors(
                             rows: "tr.athing.comtr", body: ".commtext",
                             number: "Number(row.id)"
-                         ), searchPageURL: { _, query in
-            var parts = URLComponents(string: "https://hn.algolia.com/")!
-            parts.queryItems = [.init(name: "q", value: query)]
-            return parts.url
-        }, firstPartyPathPatterns: [])
+                         ), firstPartyPathPatterns: [])
     }
     func siteURLCandidates(fromAddress address: String) -> [String] {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
