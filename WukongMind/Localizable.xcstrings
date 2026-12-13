@@ -7041,8 +7041,8 @@
         }
       }
     },
-    "Following · %lld topics" : {
-      "comment" : "History: the row that opens the followed topics; the placeholder is how many",
+    "Following · %lld discussions" : {
+      "comment" : "History: the row that opens the followed discussions; the placeholder is how many",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -7050,13 +7050,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Following · %lld topic"
+                  "value" : "Following · %lld discussion"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Following · %lld topics"
+                  "value" : "Following · %lld discussions"
                 }
               }
             }
@@ -7068,7 +7068,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "关注 · %lld 个话题"
+                  "value" : "关注 · %lld 个讨论"
                 }
               }
             }
@@ -7080,7 +7080,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "追蹤 · %lld 個話題"
+                  "value" : "追蹤 · %lld 個討論"
                 }
               }
             }

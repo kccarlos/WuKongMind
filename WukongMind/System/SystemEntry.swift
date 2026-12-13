@@ -15,7 +15,7 @@ enum SystemEntryAction: Equatable {
     /// Summarize Link: open the topic and summarize it (the share
     /// extension's path).
     case summarize(URL)
-    /// Ask a Site: start Ask the forum on that forum.
+    /// Ask a Site: start Ask this site on that site.
     case ask(siteURL: String, question: String)
     /// Start voice, or open Settings › Voice.
     case startVoice

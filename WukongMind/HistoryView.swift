@@ -275,7 +275,7 @@ struct HistoryView: View {
             Section {
                 Button { showsFollowing = true } label: {
                     HStack {
-                        Label("Following · \(app.watchedTopics.count) topics", systemImage: "eye")
+                        Label("Following · \(app.watchedTopics.count) discussions", systemImage: "eye")
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
