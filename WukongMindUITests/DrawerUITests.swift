@@ -68,80 +68,6 @@ final class DrawerUITests: DCUITestCase {
         captureAuditScreen("base-drawer-nosummary-hint", in: app)
     }
 
-    func testSummaryCitationLayout() throws {
-        try skipUnlessPhone("Summary citation layout")
-        let app = launch(sample + ["-dc-drawer-detent", "large", "-AppleInterfaceStyle", "Light"])
-        XCTAssertTrue(drawerState(in: app).waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["citation-1"].firstMatch.waitForExistence(timeout: 10))
-        captureAuditScreen("base-drawer-summary-large", in: app)
-        try assertCitationChips(["citation-1", "citation-7", "citation-9", "citation-12"], in: app)
-        // The takeaways cite #1 again; at this size that chip wraps to the start of its line.
-        let window = app.windows.firstMatch
-        let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)),
-                   withVelocity: .slow, thenHoldForDuration: 0.3)
-        try assertCitationChips(["citation-1", "citation-14"], in: app)
-    }
-
-    /// Measures each visible chip with the given ID (the sample cites some posts twice):
-    /// its full stop touches it, and a chip that wrapped starts at the text column.
-    private func assertCitationChips(_ ids: [String], in app: XCUIApplication) throws {
-        let screen = app.windows.firstMatch.frame
-        // Between the drawer's header and its composer: chips scrolled under either are hidden.
-        let top = any(app, "drawerHeader").frame.maxY, bottom = any(app, "askBox").frame.minY
-        let chips = try ids.map { id in
-            (id, try XCTUnwrap(app.buttons.matching(identifier: id).allElementsBoundByIndex.first {
-                $0.frame.minY >= top && $0.frame.maxY <= bottom
-            }, "\(id): expected a visible citation chip"))
-        }
-        let cgImage = try XCTUnwrap(app.screenshot().image.cgImage)
-        let scale = CGFloat(cgImage.width) / screen.width
-        func pixels(in frame: CGRect) throws -> (px: [UInt8], w: Int, h: Int) {
-            let rect = CGRect(x: frame.minX * scale, y: frame.minY * scale,
-                              width: frame.width * scale, height: frame.height * scale).integral
-            let crop = try XCTUnwrap(cgImage.cropping(to: rect))
-            let w = crop.width, h = crop.height
-            var px = [UInt8](repeating: 255, count: w * h * 4)
-            px.withUnsafeMutableBytes { bytes in
-                CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
-                    .draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
-            }
-            return (px, w, h)
-        }
-        for (name, chip) in chips {
-            let (px, w, h) = try pixels(in: CGRect(x: 10, y: chip.frame.minY, width: chip.frame.maxX + 12 - 10, height: chip.frame.height))
-            func dark(_ i: Int) -> Bool { px[i] < 90 && px[i + 1] < 90 && px[i + 2] < 90 }
-            var pillMinX: Int?, pillMaxX: Int?
-            for y in 0..<h {
-                for x in 0..<w {
-                    let i = (y * w + x) * 4
-                    let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
-                    // Light-mode `DCTheme.jadeWash` (#DCEFEB = 220, 239, 235) citation seal fill.
-                    if abs(r - 220) <= 14 && abs(g - 239) <= 14 && abs(b - 235) <= 14 && g - r >= 10 {
-                        pillMinX = min(pillMinX ?? x, x)
-                        pillMaxX = max(pillMaxX ?? x, x)
-                    }
-                }
-            }
-            let start = try XCTUnwrap(pillMinX, "\(name): expected citation pill"), edge = pillMaxX!
-            // Dark body text before the pill on its line (blue list markers do not count).
-            let textBefore = (h / 4..<(3 * h / 4)).contains { y in (0..<start).contains { dark((y * w + $0) * 4) } }
-            if !textBefore {
-                // Wrapped: bullet (34 pt) or numbered (42 pt) text column, not indented past it.
-                XCTAssertLessThanOrEqual(10 + CGFloat(start) / scale, 43, "\(name): a wrapped citation chip must align with the list text column")
-            }
-            var dotMinX: Int?
-            for y in 0..<h {
-                for x in (edge + 1)..<w where dark((y * w + x) * 4) {
-                    dotMinX = min(dotMinX ?? x, x)
-                }
-            }
-            let gap = CGFloat(try XCTUnwrap(dotMinX, "\(name): expected trailing full stop on same line") - edge - 1) / scale
-            XCTAssertLessThanOrEqual(gap, 2.0, "\(name): full stop must touch its chip without a space (got \(gap) pt)")
-        }
-    }
-
     func testAccessibilityDrawerKeepsTitleAndComposerReadable() throws {
         try skipUnlessPhone("Drawer accessibility layout")
         for detent in ["medium", "large"] {
@@ -429,7 +355,7 @@ final class DrawerUITests: DCUITestCase {
         button.tap()
         XCTAssertTrue(state.waitForExistence(timeout: 10), "The hint row's button did not open the drawer.")
         XCTAssertTrue(wait(timeout: 5) { state.label == "detent=medium" }, "Got \(state.label).")
-        XCTAssertTrue(waitOrDump(app.buttons["citation-12"].firstMatch, timeout: 30, in: app),
+        XCTAssertTrue(waitOrDump(any(app, "capabilityThreadSummaryCard"), timeout: 30, in: app),
                       "The summary did not start.")
     }
 
@@ -564,7 +490,7 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(waitForHittable(summarize), "The summarize suggestion is missing.")
         summarize.tap()
 
-        let citation = app.buttons["citation-12"].firstMatch
+        let citation = app.links["#12"].firstMatch
         XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 30),
                       "The summary did not finish.")
 
@@ -572,13 +498,17 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertTrue(wait(timeout: 5) { state.label == "detent=large" }, "Got \(state.label), wanted large.")
         // The #12 bullet is below the fold: the accessibility tree lists only the rows near
         // the visible part of the drawer's scroll view (the iPhone 13 is shorter than the
-        // simulator's phone), so scroll the drawer until the chip exists and can be hit.
+        // simulator's phone), so scroll the drawer until the link exists and can be hit.
         let scroll = any(app, "agentScroll")
         for _ in 0..<8 where !(citation.exists && citation.isHittable) {
             scroll.swipeUp()
         }
         XCTAssertTrue(waitOrDump(citation, timeout: 10, in: app), "The summary has no #12 citation.")
         XCTAssertTrue(waitForHittable(citation))
+        // The 20 pt link must stop moving (scroll deceleration) before it is tapped.
+        var lastFrame = CGRect.null
+        XCTAssertTrue(wait(timeout: 5) { defer { lastFrame = citation.frame }; return citation.frame == lastFrame },
+                      "The #12 link kept moving.")
         citation.tap()
 
         XCTAssertTrue(wait(timeout: 5) { state.label == "detent=medium" },
@@ -592,6 +522,26 @@ final class DrawerUITests: DCUITestCase {
         }
         attachText(browse.label, named: "browse state")
         XCTAssertTrue(landed, "The page did not scroll to post 12 and mark it: \(browse.label)")
+    }
+
+    /// A long press on a cited summary paragraph selects text and offers Copy, as in the Agent
+    /// reply (the paragraph is one `Text`, its #N citations are inline links).
+    func testLongPressOnACitedSummaryParagraphOffersCopy() throws {
+        try skipUnlessPhone("The AI drawer is an iPhone behavior.")
+        let app = launch(sample + ["-dc-no-summary", "-dc-fake-summary", "-dc-browse-debug"])
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
+        XCTAssertTrue(waitForHittable(summarize, timeout: 30), "The summarize suggestion is missing.")
+        summarize.tap()
+        XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 30),
+                      "The summary did not finish.")
+        dragDrawer(in: app, to: 0.08)
+        let paragraph = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'A staff post collecting'")).firstMatch
+        XCTAssertTrue(waitOrDump(paragraph, timeout: 10, in: app), "The cited paragraph is missing.")
+        paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 1.2)
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5),
+                      "A long press on a cited paragraph must start a selection with Copy.")
+        capture("selection-cited-paragraph")
     }
 
     /// A summary run that fails shows the error in the drawer with Retry;

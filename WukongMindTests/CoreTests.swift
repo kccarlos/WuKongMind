@@ -38,412 +38,6 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(BrowserBarPosition.allCases, [.automatic, .top, .bottom])
     }
 
-    @MainActor
-    func testCitationPunctuationTouchesChipAndStaysOnItsLine() throws {
-        func render<V: View>(_ view: V, dynamicTypeSize: DynamicTypeSize, width: CGFloat, height: CGFloat) -> UIImage {
-            let content = view
-                .environment(\.dynamicTypeSize, dynamicTypeSize)
-                .environment(\.colorScheme, .light)
-                .foregroundStyle(Color.black)
-                .frame(width: width, alignment: .leading)
-                .background(Color.white)
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
-            let host = UIHostingController(rootView: content)
-            if dynamicTypeSize.isAccessibilitySize {
-                host.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-            }
-            window.rootViewController = host
-            window.makeKeyAndVisible()
-            host.view.frame = window.bounds
-            window.layoutIfNeeded()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 2
-            let image = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { ctx in
-                host.view.layer.render(in: ctx.cgContext)
-            }
-            window.isHidden = true
-            return image
-        }
-
-        struct PillMetric {
-            var pillMinX: CGFloat
-            var pillMaxX: CGFloat
-            var pillMinY: CGFloat
-            var pillMaxY: CGFloat
-            var gapBefore: CGFloat?
-            var prevWasPill: Bool
-            var gapAfter: CGFloat?
-            var dotMaxY: CGFloat?
-        }
-
-        func measurePills(in uiImage: UIImage) throws -> [PillMetric] {
-            let cgImage = try XCTUnwrap(uiImage.cgImage)
-            let scale = uiImage.scale
-            let w = cgImage.width, h = cgImage.height
-            var px = [UInt8](repeating: 255, count: w * h * 4)
-            px.withUnsafeMutableBytes { bytes in
-                let ctx = CGContext(
-                    data: bytes.baseAddress, width: w, height: h,
-                    bitsPerComponent: 8, bytesPerRow: w * 4,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                )
-                ctx?.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
-            }
-            let pillBG = UIColor(DCTheme.postHighlightBackground)
-                .resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
-            var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0, pa: CGFloat = 0
-            pillBG.getRed(&pr, green: &pg, blue: &pb, alpha: &pa)
-            let wantR = Int((pr * 255).rounded())
-            let wantG = Int((pg * 255).rounded())
-            let wantB = Int((pb * 255).rounded())
-            func isPill(_ x: Int, _ y: Int) -> Bool {
-                let i = (y * w + x) * 4
-                let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
-                return abs(r - wantR) <= 14 && abs(g - wantG) <= 14 && abs(b - wantB) <= 14 && g - r >= 10
-            }
-            func isInk(_ x: Int, _ y: Int) -> Bool {
-                let i = (y * w + x) * 4
-                let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
-                return r < 90 && g < 90 && b < 90
-            }
-
-            var metrics: [PillMetric] = []
-            var y = 0
-            while y < h {
-                guard (0..<w).contains(where: { isPill($0, y) }) else {
-                    y += 1
-                    continue
-                }
-                let bandTop = y
-                while y < h, (0..<w).contains(where: { isPill($0, y) }) { y += 1 }
-                let bandBottom = y - 1
-                guard bandBottom - bandTop >= Int(14 * scale), bandBottom - bandTop <= Int(70 * scale) else { continue }
-
-                // Find contiguous horizontal pill segments in this row band.
-                var x = 0
-                while x < w {
-                    guard (bandTop...bandBottom).contains(where: { isPill(x, $0) }) else {
-                        x += 1
-                        continue
-                    }
-                    let minX = x
-                    while x < w, (bandTop...bandBottom).contains(where: { isPill(x, $0) }) { x += 1 }
-                    let maxX = x - 1
-                    guard maxX - minX >= Int(20 * scale), maxX - minX <= Int(120 * scale) else { continue }
-
-                    var prevMaxX: Int?
-                    var prevWasPill = false
-                    let searchLeft = max(0, minX - Int(24 * scale))
-                    for by in bandTop...bandBottom {
-                        for sx in searchLeft..<minX where isInk(sx, by) || isPill(sx, by) {
-                            if prevMaxX == nil || sx >= prevMaxX! {
-                                prevMaxX = sx
-                                if isPill(sx, by) { prevWasPill = true }
-                            }
-                        }
-                    }
-
-                    // Search for trailing punctuation ink immediately to the right of the pill
-                    // (including up to 8 pt below bandBottom to detect AX5 baseline drop).
-                    var dotMinX: Int?
-                    var dotMaxY: Int?
-                    let searchRight = min(w, maxX + 1 + Int(14 * scale))
-                    let dotSearchBottom = min(h - 1, bandBottom + Int(8 * scale))
-                    if maxX + 1 < searchRight {
-                        // Stop at the first blank vertical column after the first ink blob so we only measure the punctuation mark.
-                        var foundDotInk = false
-                        for sx in (maxX + 1)..<searchRight {
-                            var colHasInk = false
-                            for by in bandTop...dotSearchBottom where isInk(sx, by) {
-                                colHasInk = true
-                                dotMinX = min(dotMinX ?? sx, sx)
-                                dotMaxY = max(dotMaxY ?? by, by)
-                            }
-                            if colHasInk {
-                                foundDotInk = true
-                            } else if foundDotInk {
-                                break
-                            }
-                        }
-                    }
-
-                    metrics.append(PillMetric(
-                        pillMinX: CGFloat(minX) / scale,
-                        pillMaxX: CGFloat(maxX) / scale,
-                        pillMinY: CGFloat(bandTop) / scale,
-                        pillMaxY: CGFloat(bandBottom) / scale,
-                        gapBefore: prevMaxX.map { CGFloat(minX - $0 - 1) / scale },
-                        prevWasPill: prevWasPill,
-                        gapAfter: dotMinX.map { CGFloat($0 - maxX - 1) / scale },
-                        dotMaxY: dotMaxY.map { CGFloat($0) / scale }
-                    ))
-                }
-            }
-            return metrics
-        }
-
-        for (name, summary, dts) in [
-            ("en-large", SampleContent.english.tipsSummary, DynamicTypeSize.large),
-            ("en-ax5", SampleContent.english.tipsSummary, DynamicTypeSize.accessibility5),
-            ("zh-large", SampleContent.simplifiedChinese.tipsSummary, DynamicTypeSize.large),
-            ("zh-ax5", SampleContent.simplifiedChinese.tipsSummary, DynamicTypeSize.accessibility5)
-        ] {
-            let rows = DrawerSummarySections.parsed(for: .init(text: summary, maximumPost: 88)).rows
-            let image = render(
-                VStack(alignment: .leading, spacing: 8) {
-                    DrawerSummarySections(rows: rows, layout: .singleColumn)
-                }
-                .padding(.horizontal, 14),
-                dynamicTypeSize: dts,
-                width: 390,
-                height: dts.isAccessibilitySize ? 4400 : 1100
-            )
-            let pills = try measurePills(in: image)
-            XCTAssertEqual(pills.count, 8, "\(name): expected all 8 sample summary citations (#1, #2, #7, #3, #12, #9, #1, #14)")
-            // Citations at indices 0 (#1), 2 (#7), 4 (#12), 5 (#9), 6 (#1), 7 (#14) have a trailing full stop.
-            for idx in [0, 2, 4, 5, 6, 7] where idx < pills.count {
-                let pill = pills[idx]
-                let gapAfter = try XCTUnwrap(pill.gapAfter, "\(name) pill[\(idx)]: trailing full stop must stay on the same line right after its chip")
-                // A space is several points wider even at default sizes; CI renders up to 0.5 pt looser.
-                XCTAssertLessThanOrEqual(gapAfter, 3.0, "\(name) pill[\(idx)]: full stop must touch the chip without a space (got \(gapAfter) pt)")
-                if let dotMaxY = pill.dotMaxY {
-                    XCTAssertLessThanOrEqual(dotMaxY, pill.pillMaxY + 1.5, "\(name) pill[\(idx)]: full stop must not drop below the chip pill")
-                }
-                if !dts.isAccessibilitySize {
-                    if let gapBefore = pill.gapBefore {
-                        let maxGapBefore: CGFloat = pill.prevWasPill ? 10.0 : 6.5
-                        XCTAssertLessThanOrEqual(gapBefore, maxGapBefore, "\(name) pill[\(idx)]: chip must not have extra leading touch-padding gap before it (got \(gapBefore) pt)")
-                    } else {
-                        // Wrapped to the start of a bullet (x=34) or numbered (x=42) line.
-                        let expectedStart: CGFloat = idx >= 6 ? 43.0 : 35.0
-                        XCTAssertLessThanOrEqual(pill.pillMinX, expectedStart, "\(name) pill[\(idx)]: wrapped chip at line start must align with text column, not indent (got x=\(pill.pillMinX) pt)")
-                    }
-                }
-            }
-        }
-
-        // Line-wrap boundary: when a line ends right at a cited full stop (including compound punctuation),
-        // the punctuation must never wrap onto a line below its chip.
-        for (name, sample, dts, wrapWidth) in [
-            ("wrap-en", "counts match [#3](wukongmind-post:3) [#7](wukongmind-post:7).", DynamicTypeSize.large, CGFloat(175)),
-            ("wrap-zh", "计数对得上了 [#3](wukongmind-post:3) [#7](wukongmind-post:7)。", DynamicTypeSize.large, CGFloat(175)),
-            ("wrap-zh-paren", "（见 [#7](wukongmind-post:7)）。", DynamicTypeSize.large, CGFloat(100))
-        ] {
-            let image = render(
-                MarkdownBlockView(row: MarkdownRow(content: .paragraph(sample), topSpacing: 0), citations: true),
-                dynamicTypeSize: dts,
-                width: wrapWidth,
-                height: 160
-            )
-            let pills = try measurePills(in: image)
-            let lastPill = try XCTUnwrap(pills.last, "\(name): expected citation pill")
-            let gapAfter = try XCTUnwrap(lastPill.gapAfter, "\(name): full stop must stay on the same line as its chip")
-            XCTAssertLessThanOrEqual(gapAfter, 2.0, "\(name): full stop must touch its chip")
-            // Verify there is no orphan ink below the last pill's line band.
-            let cgImage = try XCTUnwrap(image.cgImage)
-            let scale = image.scale
-            let w = cgImage.width, h = cgImage.height
-            var px = [UInt8](repeating: 255, count: w * h * 4)
-            px.withUnsafeMutableBytes { bytes in
-                let ctx = CGContext(
-                    data: bytes.baseAddress, width: w, height: h,
-                    bitsPerComponent: 8, bytesPerRow: w * 4,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                )
-                ctx?.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
-            }
-            let belowStart = min(h, Int((lastPill.pillMaxY + 4) * scale))
-            var orphanInkBelow = false
-            for y in belowStart..<h {
-                for x in 0..<w {
-                    let i = (y * w + x) * 4
-                    if px[i] < 90 && px[i + 1] < 90 && px[i + 2] < 90 {
-                        orphanInkBelow = true
-                    }
-                }
-            }
-            XCTAssertFalse(orphanInkBelow, "\(name): full stop must never drop onto its own line below the chip")
-        }
-
-        // Multi-line wrapped runs: a chip that fits on the last line of a wrapped run must
-        // follow the last line inline (never drop to a new line alone and never overlap text).
-        for (name, sample) in [
-            ("multiline-en", "The header moves by a few points when the avatar row wraps [#22](wukongmind-post:22)."),
-            ("multiline-zh", "输入框在敲下第一个字后会失去焦点，**仅限**手机端 [#23](wukongmind-post:23)。")
-        ] {
-            let image = render(
-                MarkdownBlockView(row: MarkdownRow(content: .paragraph(sample), topSpacing: 0), citations: true),
-                dynamicTypeSize: .large,
-                width: 340,
-                height: 160
-            )
-            let pills = try measurePills(in: image)
-            let pill = try XCTUnwrap(pills.first, "\(name): expected citation pill")
-            let gapBefore = try XCTUnwrap(
-                pill.gapBefore,
-                "\(name): chip after a multi-line run with room on the last line must stay inline, not drop onto its own line"
-            )
-            XCTAssertGreaterThanOrEqual(gapBefore, 1.0, "\(name): chip must not overlap preceding text (got \(gapBefore) pt)")
-            XCTAssertLessThanOrEqual(gapBefore, 8.0, "\(name): chip gap after wrapped last line must stay tight (got \(gapBefore) pt)")
-        }
-    }
-
-    @MainActor
-    func testCitedParagraphScalesWordSpacesAtAX5() throws {
-        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith:
-            UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
-        let wordsWidth = (["Hello", "world"].map {
-            ($0 as NSString).size(withAttributes: [.font: font]).width
-        }).reduce(0, +)
-        let renderWidth = wordsWidth + 6
-        // Six points fits the old hard-coded four-point gap, but cannot fit
-        // the native AX5 word space. The black words must occupy two lines.
-        let content = MarkdownBlockView(row: MarkdownRow(
-            content: .paragraph("Hello world [#1](wukongmind-post:1)"), topSpacing: 0), citations: true)
-            .environment(\.dynamicTypeSize, .accessibility5)
-            .environment(\.colorScheme, .light)
-            .foregroundStyle(Color.black)
-            .frame(width: renderWidth, alignment: .leading)
-            .background(Color.white)
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: renderWidth, height: 320))
-        let host = UIHostingController(rootView: content)
-        host.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-        window.rootViewController = host
-        window.frame = CGRect(x: 0, y: 0, width: renderWidth, height: 320)
-        window.makeKeyAndVisible()
-        host.view.frame = window.bounds
-        window.layoutIfNeeded()
-        let measuredHeight = max(240, ceil(host.sizeThatFits(in: CGSize(width: renderWidth, height: 2_000)).height) + 40)
-        window.frame = CGRect(x: 0, y: 0, width: renderWidth, height: measuredHeight)
-        host.view.frame = window.bounds
-        window.layoutIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        window.layoutIfNeeded()
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-            window.windowScene = nil
-        }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
-        let uiImage = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { ctx in
-            host.view.layer.render(in: ctx.cgContext)
-        }
-        let image = try XCTUnwrap(uiImage.cgImage)
-        let width = image.width, height = image.height
-        var pixels = [UInt8](repeating: 255, count: width * height * 4)
-        pixels.withUnsafeMutableBytes { bytes in
-            let context = CGContext(data: bytes.baseAddress, width: width, height: height,
-                bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            context?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        var bands = 0
-        var wasInk = false
-        for y in 0..<height {
-            let ink = (0..<width).contains { x in
-                let offset = (y * width + x) * 4
-                return pixels[offset] < 70 && pixels[offset + 1] < 70 && pixels[offset + 2] < 70
-            }
-            if ink && !wasInk { bands += 1 }
-            wasInk = ink
-        }
-        XCTAssertEqual(bands, 2, "AX5 spaces must grow with the words instead of collapsing to four points")
-        let attachment = XCTAttachment(image: UIImage(cgImage: image))
-        attachment.name = "AX5 cited word spacing"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    func testCitedTextGroupsRunsBetweenChipsAndCachesTokenization() {
-        CitedTextCache.removeAll()
-        MarkdownLayoutProbe.reset()
-
-        // English: styled runs between chips collapse into one wrapping text token,
-        // and trailing punctuation glues onto its chip.
-        let english = "Several people report **only** one jump with `layout pass` [#3](wukongmind-post:3), and a fix [#7](wukongmind-post:7) ."
-        let englishTokens = CitedText.tokens(english)
-        XCTAssertEqual(englishTokens.count, 4, "Expected [text, #3,, text, #7.]")
-        if case .text(let first, let spaceAfter) = englishTokens[0] {
-            XCTAssertEqual(String(first.characters), "Several people report only one jump with layout pass")
-            XCTAssertTrue(spaceAfter)
-        } else {
-            XCTFail("Expected leading text token")
-        }
-        if case .citation(let number, let suffix, let spaceAfter) = englishTokens[1] {
-            XCTAssertEqual(number, 3)
-            XCTAssertEqual(suffix.map { String($0.characters) }, ",")
-            XCTAssertTrue(spaceAfter)
-        } else {
-            XCTFail("Expected #3 citation token")
-        }
-        if case .text(let middle, let spaceAfter) = englishTokens[2] {
-            XCTAssertEqual(String(middle.characters), "and a fix")
-            XCTAssertTrue(spaceAfter)
-        } else {
-            XCTFail("Expected middle text token")
-        }
-        if case .citation(let number, let suffix, let spaceAfter) = englishTokens[3] {
-            XCTAssertEqual(number, 7)
-            XCTAssertEqual(suffix.map { String($0.characters) }, ".")
-            XCTAssertFalse(spaceAfter)
-        } else {
-            XCTFail("Expected #7 citation token")
-        }
-        XCTAssertEqual(
-            CitedText.plainText(english),
-            "Several people report only one jump with layout pass , and a fix ."
-        )
-
-        // Chinese: wide characters do not split tokens; compound trailing punctuation stays glued.
-        let chinese = "多数读者在规定时间内拿到了开户奖励 [#2](wukongmind-post:2)，少数人需要第二次存款（见 [#3](wukongmind-post:3)）。活动页面仍显示旧条款。"
-        let chineseTokens = CitedText.tokens(chinese)
-        XCTAssertEqual(chineseTokens.count, 5, "Expected [text, #2，, text, #3）。, text]")
-        if case .text(let first, let spaceAfter) = chineseTokens[0] {
-            XCTAssertEqual(String(first.characters), "多数读者在规定时间内拿到了开户奖励")
-            XCTAssertTrue(spaceAfter)
-        } else {
-            XCTFail("Expected Chinese leading text token")
-        }
-        if case .citation(let number, let suffix, let spaceAfter) = chineseTokens[1] {
-            XCTAssertEqual(number, 2)
-            XCTAssertEqual(suffix.map { String($0.characters) }, "，")
-            XCTAssertFalse(spaceAfter)
-        } else {
-            XCTFail("Expected Chinese #2 citation token")
-        }
-        if case .text(let middle, let spaceAfter) = chineseTokens[2] {
-            XCTAssertEqual(String(middle.characters), "少数人需要第二次存款（见")
-            XCTAssertTrue(spaceAfter)
-        } else {
-            XCTFail("Expected Chinese middle text token")
-        }
-        if case .citation(let number, let suffix, let spaceAfter) = chineseTokens[3] {
-            XCTAssertEqual(number, 3)
-            XCTAssertEqual(suffix.map { String($0.characters) }, "）。")
-            XCTAssertFalse(spaceAfter)
-        } else {
-            XCTFail("Expected Chinese #3 citation token")
-        }
-        if case .text(let tail, let spaceAfter) = chineseTokens[4] {
-            XCTAssertEqual(String(tail.characters), "活动页面仍显示旧条款。")
-            XCTAssertFalse(spaceAfter)
-        } else {
-            XCTFail("Expected Chinese trailing text token")
-        }
-
-        // Tokenization cache: repeated lookups do not re-tokenize.
-        XCTAssertEqual(MarkdownLayoutProbe.citedTokenizations, 2)
-        _ = CitedText.tokens(english)
-        _ = CitedText.tokens(chinese)
-        _ = CitedText.plainText(chinese)
-        XCTAssertEqual(MarkdownLayoutProbe.citedTokenizations, 2)
-    }
-
     func testMarkdownParserRecognizesStructuredBlocks() {
         let document = MarkdownDocument(
             source: """
@@ -557,10 +151,8 @@ final class CoreTests: XCTestCase {
         defer { window.isHidden = true }
 
         let initialBodies = MarkdownLayoutProbe.blockBodies
-        let initialCitations = MarkdownLayoutProbe.citationLayouts
         XCTAssertGreaterThan(initialBodies, 0)
         XCTAssertLessThan(initialBodies, 60, "Only on-screen rows should materialize in medium drawer; got \(initialBodies)/\(totalRows).")
-        XCTAssertLessThan(initialCitations, 120, "Offscreen cited bullets must not lay out; got \(initialCitations).")
 
         // Simulate 20 drag frames between medium (floating, ~4% narrower) and large.
         MarkdownLayoutProbe.reset()
@@ -574,10 +166,7 @@ final class CoreTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
         let dragBodies = MarkdownLayoutProbe.blockBodies
-        let dragCitations = MarkdownLayoutProbe.citationLayouts
-        // Eager layout of 240 cited bullets across 20 width steps would run >= 4,800 layouts.
         XCTAssertLessThan(dragBodies, 60, "Dragging medium->large should only materialize newly exposed rows; got \(dragBodies).")
-        XCTAssertLessThan(dragCitations, 900, "Dragging medium->large must only re-measure visible cited rows; got \(dragCitations).")
 
         // Single-section 200-bullet list (no intermediate ## headings) also stays lazy.
         let singleSection = "## Discussion\n" + (1...200).map {
@@ -2352,15 +1941,13 @@ final class LazyMarkdownTests: XCTestCase {
                 "Old 30-block saved summary evaluated during stream (blockBodies=\(MarkdownLayoutProbe.blockBodies))"
             )
             if app.streams.texts.values.contains(freshSummary),
-               MarkdownLayoutProbe.blockBodies >= 3,
-               MarkdownLayoutProbe.citationLayouts >= 2 {
+               MarkdownLayoutProbe.blockBodies >= 3 {
                 break
             }
         }
 
         XCTAssertTrue(app.streams.texts.values.contains(freshSummary), "Expected StreamStore to flush fresh summary")
         XCTAssertGreaterThanOrEqual(MarkdownLayoutProbe.blockBodies, 3, "Expected fresh streamed summary blocks to render")
-        XCTAssertGreaterThanOrEqual(MarkdownLayoutProbe.citationLayouts, 2, "Expected #1 and #2 citations from fresh streamed summary to lay out")
         XCTAssertLessThan(scrollView.contentSize.height, 650, "After stream flush, old summary must not appear")
 
         // Verify ThrottledParse post-flush window also keeps only the fresh summary.
@@ -2524,9 +2111,7 @@ final class LazyMarkdownTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         window.layoutIfNeeded()
 
-        // 1. Appending words to the active last bullet across 3 throttled flushes must only re-evaluate that 1 row per flush,
-        // and growing a word in place inside CitedText (same subview count) must refresh CitationFlowLayout's cache.
-        let scrollView = try XCTUnwrap(findScrollView(in: host.view))
+        // 1. Appending words to the active last bullet across 3 throttled flushes must only re-evaluate that 1 row per flush.
         MarkdownLayoutProbe.reset()
         for word in [" wordA", " wordB #4", " wordC #44"] {
             flushAndAwaitRender(word, minBodyDelta: 1)
@@ -2535,15 +2120,6 @@ final class LazyMarkdownTests: XCTestCase {
             MarkdownLayoutProbe.blockBodies,
             3,
             "Each stream flush extending the last bullet must invalidate only the 1 changed row, not all rows; got \(MarkdownLayoutProbe.blockBodies)."
-        )
-
-        flushAndAwaitRender(" stub", minBodyDelta: 1)
-        let heightBeforeInPlaceGrowth = scrollView.contentSize.height
-        flushAndAwaitRender("SupercalifragilisticexpialidociousRepeatedToForceAnExtraWrappedLineInCitedText", minBodyDelta: 1)
-        XCTAssertGreaterThan(
-            scrollView.contentSize.height,
-            heightBeforeInPlaceGrowth + 14,
-            "In-place token growth inside CitedText must update CitationFlowLayout cache and wrap onto a new line."
         )
 
         // 2. Reproduce testDragWhileStreaming: stream sections 2..10 (up to 65 rows, < 100) while dragging medium <-> large.
@@ -2586,16 +2162,10 @@ final class LazyMarkdownTests: XCTestCase {
         }
 
         let streamDragBodies = MarkdownLayoutProbe.blockBodies
-        let streamDragCitations = MarkdownLayoutProbe.citationLayouts
         XCTAssertLessThan(
             streamDragBodies,
             25,
             "Offscreen streaming rows (sections 3..10) must not materialize while dragging at top; got \(streamDragBodies) blockBodies."
-        )
-        XCTAssertLessThan(
-            streamDragCitations,
-            650,
-            "Dragging medium<->large while streaming < 100 rows must only lay out visible cited rows; got \(streamDragCitations) citationLayouts."
         )
     }
 

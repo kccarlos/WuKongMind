@@ -25,136 +25,6 @@ final class WordPressUITests: DCUITestCase {
         launch(["-dc-open", server.postURL, "-dc-fixture-model", server.baseURL])
     }
 
-    func testCitationTapTargets() throws {
-        let app = try citationSummary()
-        for offset in [CGFloat(0), -20, 20] {
-            assertCitationTaps(in: app, scenario: "vertical offset \(offset)", offset: offset)
-        }
-    }
-
-    func testCitationTapsWhileStreaming() throws {
-        let app = try citationSummary(streaming: true)
-        // Hold across multiple 0.12 s parse ticks, including touch-up.
-        assertCitationTaps(in: app, scenario: "streaming", duration: 0.25)
-    }
-
-    func testCitationTapsFromLargeDetent() throws {
-        let app = try citationSummary()
-        assertCitationTaps(in: app, scenario: "large") {
-            self.dragDrawer(in: app, to: 0.08)
-            XCTAssertTrue(self.wait(timeout: 5) { self.drawerState(in: app).label == "detent=large" })
-        }
-    }
-
-    func testCitationTapsWithKeyboardFocused() throws {
-        let app = try citationSummary()
-        assertCitationTaps(in: app, scenario: "keyboard") {
-            app.textViews["agentPromptInput"].tap()
-        }
-    }
-
-    func testCitationTapsAfterScrolling() throws {
-        let app = try citationSummary(long: true)
-        assertCitationTaps(in: app, scenario: "after scroll") {
-            self.dragDrawer(in: app, to: 0.08)
-            let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.4))
-            let end = start.withOffset(CGVector(dx: 0, dy: -100))
-            start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
-            end.press(forDuration: 0.01, thenDragTo: start, withVelocity: .fast, thenHoldForDuration: 0)
-        }
-    }
-
-    private func citationSummary(streaming: Bool = false, long: Bool = false) throws -> XCUIApplication {
-        try skipUnlessPhone("Citation touch targets")
-        continueAfterFailure = true
-        server.pageComments = """
-        <div style="height:2400px"></div>
-        <article class="comment" id="comment-5001"><b class="comment-author"><span class="fn">user1</span></b>
-        <p class="comment-content">CITATION TARGET 5001</p></article>
-        <div style="height:2400px"></div>
-        """
-        let text = "Readers cite #1 and #2. More words follow on the next line for comparison."
-        server.streamedSummary = streaming
-            ? ([text] + Array(repeating: " more", count: 3000), 0.12)
-            : ([text + (long ? String(repeating: "\n\nReaders compare their experiences and discuss the options.", count: 40) : "")], 0.01)
-        let app = launchOnPost()
-        showAssistant(in: app)
-        let summarize = app.buttons["suggestion-summarize"].firstMatch
-        XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app))
-        XCTAssertTrue(waitForHittable(summarize))
-        summarize.tap()
-        // A finished card is lazy, and the conversation rests at its end (WUKO-134): chips above
-        // the view do not exist until `visibleCitation` scrolls up to them.
-        if streaming {
-            XCTAssertTrue(app.buttons["citation-1"].firstMatch.waitForExistence(timeout: 60))
-        } else {
-            XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 60, in: app), "The summary run did not finish.")
-        }
-        return app
-    }
-
-    /// Reset to the opposite distant post before every probe, so a missed
-    /// tap cannot inherit an earlier result. Never retry the measured tap.
-    private func assertCitationTaps(
-        in app: XCUIApplication, scenario: String, offset: CGFloat = 0,
-        duration: TimeInterval = 0, beforeTap: () -> Void = {}
-    ) {
-        func landed(_ number: Int) -> Bool {
-            let target = app.webViews.staticTexts[number == 2 ? "CITATION TARGET 5001" : "Sample Cards"].firstMatch
-            return target.exists && target.frame.minY > 0 && target.frame.minY < app.frame.height / 2
-        }
-        func visibleCitation(_ number: Int) -> XCUIElement {
-            let chip = app.buttons["citation-\(number)"].firstMatch
-            for _ in 0..<12 where chip.exists && chip.frame.maxY > any(app, "askBox").frame.minY + 300 {
-                any(app, "agentScroll").swipeUp(velocity: .fast)
-            }
-            // The conversation rests at the end of a long summary card (WUKO-134), so #1 can
-            // start ~2,000 pt up: fast drags while it is far, then slow ones to land it.
-            for _ in 0..<24 {
-                guard chip.exists else {
-                    any(app, "agentScroll").swipeDown(velocity: .fast)
-                    continue
-                }
-                let top = any(app, "drawerHeader").frame.maxY
-                let bottom = any(app, "askBox").frame.minY
-                if chip.frame.minY >= top && chip.frame.maxY <= bottom { break }
-                let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: app.frame.width * 0.75, dy: (top + bottom) / 2))
-                let distance = min(160, (bottom - top) / 3)
-                let far = chip.frame.maxY < top - 600 || chip.frame.minY > bottom + 600
-                start.press(forDuration: 0.01, thenDragTo: start.withOffset(
-                    CGVector(dx: 0, dy: chip.frame.minY < top ? distance : -distance)),
-                    withVelocity: far ? .fast : .slow, thenHoldForDuration: 0)
-            }
-            XCTAssertGreaterThanOrEqual(chip.frame.minY, any(app, "drawerHeader").frame.maxY, "\(scenario): citation-\(number) is above the drawer content")
-            XCTAssertLessThanOrEqual(chip.frame.maxY, any(app, "askBox").frame.minY, "\(scenario): citation-\(number) is below the drawer content")
-            return chip
-        }
-        let pageLoads = server.requests.filter { $0.path == "/hello-world/" || $0.path == "/" }.count
-        var successes = 0
-        for index in 0..<20 {
-            let number = index.isMultiple(of: 2) ? 2 : 1
-            visibleCitation(number == 1 ? 2 : 1).tap()
-            XCTAssertTrue(wait(timeout: 3) { landed(number == 1 ? 2 : 1) })
-            beforeTap()
-            let chip = visibleCitation(number)
-            let frame = chip.frame
-            XCTAssertGreaterThanOrEqual(frame.width, 44)
-            XCTAssertGreaterThanOrEqual(frame.height, 44)
-            let point = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: frame.midX, dy: frame.midY + offset))
-            if duration > 0 { point.press(forDuration: duration) } else { point.tap() }
-            let jumped = wait(timeout: 2) { landed(number) }
-            if jumped { successes += 1 }
-            XCTAssertTrue(jumped, "\(scenario), tap=\(index + 1), post=\(number), chip=\(frame)")
-        }
-        XCTAssertEqual(server.requests.filter { $0.path == "/hello-world/" || $0.path == "/" }.count, pageLoads,
-                       "Article and comment citations must scroll without reloading")
-        attachText("\(successes)/20", named: "Citation \(scenario)")
-        print("CITATION RATE \(scenario): \(successes)/20")
-        capture("citation-" + scenario)
-    }
-
     func testGroupedCitationScrollsToItsNativeCommentWithoutReloading() throws {
         server.pageComments = """
         <div style="height:2400px"></div>
@@ -177,10 +47,10 @@ final class WordPressUITests: DCUITestCase {
             dragDrawer(in: app, to: 0.08)
             XCTAssertTrue(wait(timeout: 5) { self.drawerState(in: app).label == "detent=large" })
         }
-        let first = app.buttons["citation-2"].firstMatch
-        let last = app.buttons["citation-3"].firstMatch
+        let first = app.links["#2"].firstMatch
+        let last = app.links["#3"].firstMatch
         XCTAssertTrue(waitOrDump(first, timeout: 60, in: app))
-        XCTAssertTrue(last.exists, "Both bracketed citations must render as chips")
+        XCTAssertTrue(last.exists, "Both bracketed citations must render as inline links")
         let before = server.requests.filter { $0.path == "/hello-world/" }.count
         capture("grouped-citations-before-jump")
         first.tap()
