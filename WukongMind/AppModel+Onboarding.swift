@@ -245,7 +245,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .provider: String(localized: "Models", comment: "Settings page: AI models for Agent and Summaries, answer language, and provider keys")
-        case .agent: String(localized: "Agent", comment: "Settings page: Agent step limits, safety, audit log, developer mode and forum search")
+        case .agent: String(localized: "Agent", comment: "Settings page: Agent step limits, safety, audit log, developer mode and site search")
         case .scripts: String(localized: "Scripts & tools", comment: "Settings page: per-site userscripts and saved site tools")
         case .sites: String(localized: "Sites", comment: "Settings page: pinned sites, followed topics, reading pace and ad blocking")
         case .browser: String(localized: "Browser")

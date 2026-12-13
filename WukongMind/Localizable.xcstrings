@@ -2181,19 +2181,19 @@
         }
       }
     },
-    "A 2,000-post topic takes about 10 seconds." : {
+    "A page of 2,000 posts takes about 10 seconds." : {
       "comment" : "Reading pace footer for the Standard pace",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取一个 2,000 帖的话题约需 10 秒。"
+            "value" : "读取一个有 2,000 帖的页面约需 10 秒。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "讀取一個 2,000 則貼文的話題約需 10 秒。"
+            "value" : "讀取一個有 2,000 則貼文的頁面約需 10 秒。"
           }
         }
       }
@@ -3274,7 +3274,7 @@
       }
     },
     "Agent" : {
-      "comment" : "AI model role: the tool-calling model used by the Agent\nBrowser bar button that opens the Agent panel\nHome Recent: a forum search the Agent ran\nHome Recent: a saved Agent answer\nSettings page: Agent step limits, safety, audit log, developer mode and forum search\nSource badge on the script review sheet when the script was written by the Agent",
+      "comment" : "AI model role: the tool-calling model used by the Agent\nBrowser bar button that opens the Agent panel\nHome Recent: a site search the Agent ran\nHome Recent: a saved Agent answer\nSettings page: Agent step limits, safety, audit log, developer mode and site search\nSource badge on the script review sheet when the script was written by the Agent",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
@@ -12708,19 +12708,19 @@
         }
       }
     },
-    "Long topics take longer to read: a 2,000-post topic takes about 20 seconds." : {
+    "Long pages take longer to read: a page of 2,000 posts takes about 20 seconds." : {
       "comment" : "Reading pace footer for the Gentle pace (20 pages of 100 posts at 1 per second)",
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "长话题需要更久才能读完：一个 2,000 帖的话题约需 20 秒。"
+            "value" : "长页面需要更久才能读完：一个有 2,000 帖的页面约需 20 秒。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "長話題需要更久才能讀完：一個 2,000 則貼文的話題約需 20 秒。"
+            "value" : "長頁面需要更久才能讀完：一個有 2,000 則貼文的頁面約需 20 秒。"
           }
         }
       }
@@ -24766,18 +24766,18 @@
         }
       }
     },
-    "Unwatch topic" : {
+    "Unfollow discussion" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消关注话题"
+            "value" : "取消关注讨论"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "停止追蹤話題"
+            "value" : "停止追蹤討論"
           }
         }
       }
@@ -25961,18 +25961,18 @@
         }
       }
     },
-    "Watch this topic" : {
+    "Follow this discussion" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关注此话题"
+            "value" : "关注此讨论"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關注此話題"
+            "value" : "關注此討論"
           }
         }
       }
@@ -27029,18 +27029,18 @@
         }
       }
     },
-    "You’re not watching any topics yet." : {
+    "You’re not following any discussions yet." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你还没有关注任何话题。"
+            "value" : "你还没有关注任何讨论。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你還沒有追蹤任何話題。"
+            "value" : "你還沒有追蹤任何討論。"
           }
         }
       }

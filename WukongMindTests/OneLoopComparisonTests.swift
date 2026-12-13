@@ -212,7 +212,7 @@ final class OneLoopComparisonTests: XCTestCase {
     }
 
     /// H3: a query inside the named thread tells the model it covers that thread only, and the
-    /// prompt's rule asks for a forum search beyond it.
+    /// prompt's rule asks for a site search beyond it.
     func testInThreadQueryPointsToAForumSearch() async throws {
         let read = try await toolResult("H3", tool: "read_topic", arguments: ["topic_id": .string("44809166"), "query": .string("funnel")])
         Self.assertNoteBeforeWrapper(read.result.content, .queryInTopic(topic: "story"))

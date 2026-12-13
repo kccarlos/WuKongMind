@@ -137,9 +137,9 @@ private struct ForumRequestPaceSection: View {
         ]
         switch app.settings.forumRequestPace {
         case .gentle:
-            sentences.append(String(localized: "Long topics take longer to read: a 2,000-post topic takes about 20 seconds.", comment: "Reading pace footer for the Gentle pace (20 pages of 100 posts at 1 per second)"))
+            sentences.append(String(localized: "Long pages take longer to read: a page of 2,000 posts takes about 20 seconds.", comment: "Reading pace footer for the Gentle pace (20 pages of 100 posts at 1 per second)"))
         case .standard:
-            sentences.append(String(localized: "A 2,000-post topic takes about 10 seconds.", comment: "Reading pace footer for the Standard pace"))
+            sentences.append(String(localized: "A page of 2,000 posts takes about 10 seconds.", comment: "Reading pace footer for the Standard pace"))
         case .fast:
             sentences.append(String(localized: "Fast reads long threads quickest but puts the most load on the site. Use it on sites you run or where you know it’s welcome.", comment: "Reading pace footer for the Fast pace"))
         }
@@ -772,7 +772,7 @@ struct SettingsWatchedPage: View {
 
             Section {
                 if app.watchedTopics.isEmpty {
-                    Text("You’re not watching any topics yet.")
+                    Text("You’re not following any discussions yet.")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(app.watchedTopics) { watched in

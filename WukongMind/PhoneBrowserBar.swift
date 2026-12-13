@@ -2314,9 +2314,9 @@ struct ForumMenuButton: View {
             if let topic = app.currentTopic, self.topic != nil {
                 Button(action: app.toggleWatchCurrentTopic) {
                     if app.isWatched(topicKey: topic.topicKey) {
-                        Label("Unwatch topic", systemImage: "eye.slash")
+                        Label("Unfollow discussion", systemImage: "eye.slash")
                     } else {
-                        Label("Watch this topic", systemImage: "eye")
+                        Label("Follow this discussion", systemImage: "eye")
                     }
                 }
             }

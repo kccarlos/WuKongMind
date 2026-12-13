@@ -730,7 +730,7 @@ final class DrawerUITests: DCUITestCase {
         app = launch(["-dc-open", server.postURL, "-dc-fixture-model", server.baseURL])
         XCTAssertTrue(waitOrDump(app.buttons["forumSwitcher"].firstMatch, timeout: 25, in: app))
         openForumMenu(in: app)
-        XCTAssertTrue(app.buttons["Watch this topic"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Follow this discussion"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["menuTranslatePosts"].exists)
     }
 

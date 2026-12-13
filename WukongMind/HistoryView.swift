@@ -525,7 +525,7 @@ struct HistoryView: View {
         .accessibilityIdentifier("watchedTopicRow-\(watched.topicID)")
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button(role: .destructive) { app.unwatch(topicKey: watched.topicKey) } label: {
-                Label("Unwatch topic", systemImage: "eye.slash")
+                Label("Unfollow discussion", systemImage: "eye.slash")
             }
         }
     }

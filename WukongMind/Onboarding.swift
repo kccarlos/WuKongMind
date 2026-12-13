@@ -215,7 +215,7 @@ struct OnboardingFlow: View {
         }
     }
 
-    /// The Agent's model also runs summaries and forum search until Settings
+    /// The Agent's model also runs summaries and site search until Settings
     /// gives them their own.
     private func finishModel() {
         let selection = app.selection(for: .browserAgent)
