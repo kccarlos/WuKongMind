@@ -227,7 +227,7 @@ final class IPadLayoutUITests: DCUITestCase {
         let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize, timeout: 20), "The summarize suggestion is missing from the panel.")
         summarize.tap()
-        let citation = app.buttons["citation-12"].firstMatch
+        let citation = app.links["#12"].firstMatch
         XCTAssertTrue(waitOrDump(citation, timeout: 30, in: app), "The summary has no #12 citation.")
         XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 15),
                       "The summary did not finish.")

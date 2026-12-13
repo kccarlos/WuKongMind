@@ -307,7 +307,6 @@ struct AgentRunsContext: Equatable {
     var currentTabID = ""
     var pageSiteURL: String?
     var forumsCount = 0
-    var activeCitation: Int?
     var cardRowID: UUID?
     var currentTopicSummary: TopicSummarySnapshot?
     var scriptsModelDisplayName = ""
@@ -322,7 +321,6 @@ struct AgentRunsContext: Equatable {
         currentTabID = tabs.currentTabID
         pageSiteURL = app.pageContext.siteURL
         forumsCount = app.forums.count
-        activeCitation = app.citationJump?.number
         scriptsModelDisplayName = app.scriptsModelDisplayName
         if let topicKey = app.currentTopic?.topicKey {
             let s = app.currentSession
@@ -474,7 +472,6 @@ struct BrowserAgentRunsView: View {
                         stepsExpanded: manuallyExpandedRunIDs.contains(run.id),
                         expandedRowIDs: expandedToolRowIDs.isEmpty ? [] : Set(run.toolCalls.lazy.map(\.id).filter { expandedToolRowIDs.contains($0) }),
                         showableTabIDs: showableTabs, forumSiteURL: siteURL,
-                        activeCitation: hasSummaryCard ? context.activeCitation : nil,
                         cardRowID: ownsSummaryCard ? context.cardRowID : nil,
                         currentTopicSummary: hasSummaryCard ? context.currentTopicSummary : nil,
                         scriptsModelDisplayName: hasScriptCards ? context.scriptsModelDisplayName : "",
@@ -591,7 +588,6 @@ private struct AgentRunSectionView: View, Equatable {
         let expandedRowIDs: Set<UUID>
         let showableTabIDs: Set<String>
         let forumSiteURL: String
-        let activeCitation: Int?
         let cardRowID: UUID?
         let currentTopicSummary: TopicSummarySnapshot?
         let scriptsModelDisplayName: String
