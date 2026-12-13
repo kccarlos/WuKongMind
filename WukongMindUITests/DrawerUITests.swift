@@ -529,16 +529,25 @@ final class DrawerUITests: DCUITestCase {
     func testLongPressOnACitedSummaryParagraphOffersCopy() throws {
         try skipUnlessPhone("The AI drawer is an iPhone behavior.")
         let app = launch(sample + ["-dc-no-summary", "-dc-fake-summary", "-dc-browse-debug"])
+        let state = drawerState(in: app)
         let summarize = app.buttons["suggestion-summarize"].firstMatch
         XCTAssertTrue(waitForHittable(summarize, timeout: 30), "The summarize suggestion is missing.")
         summarize.tap()
         XCTAssertTrue(any(app, "capabilityThreadSummaryCard").waitForExistence(timeout: 30),
                       "The summary did not finish.")
         dragDrawer(in: app, to: 0.08)
-        let paragraph = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS 'A staff post collecting'")).firstMatch
+        // The run's last step re-renders the card; a press before "Done" can be lost.
+        XCTAssertTrue(wait(timeout: 20) { any(app, "agentStatusLine").label.hasPrefix("Done") }, "The run did not finish.")
+        XCTAssertTrue(wait(timeout: 5) { state.label == "detent=large" }, "Got \(state.label), wanted large.")
+        let paragraph = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'A staff post collecting'")).firstMatch
         XCTAssertTrue(waitOrDump(paragraph, timeout: 10, in: app), "The cited paragraph is missing.")
-        paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(forDuration: 1.2)
+        var lastFrame = CGRect.null
+        XCTAssertTrue(wait(timeout: 5) { defer { lastFrame = paragraph.frame }; return paragraph.frame == lastFrame },
+                      "The paragraph kept moving.")
+        let point = paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        // The first touch after the drawer drag is swallowed by the sheet's gesture handoff.
+        point.tap()
+        point.press(forDuration: 1.2)
         XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5),
                       "A long press on a cited paragraph must start a selection with Copy.")
         capture("selection-cited-paragraph")
