@@ -3,7 +3,7 @@ import NaturalLanguage
 
 // MARK: - Reading language (C3)
 //
-// Summaries, agent answers, digest cards and the posts on screen can be
+// Summaries, agent answers and the posts on screen can be
 // translated on the device with Apple's Translation framework (iOS 18+;
 // TranslationViews.swift). The target is the reading language in Settings
 // (`AppSettings.readingLanguage`; empty means the app's language). A

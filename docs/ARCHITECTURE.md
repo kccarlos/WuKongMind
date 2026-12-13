@@ -210,16 +210,6 @@ optionally queue a refresh. Each topic is one paced request; topics checked
 longest ago go first, and a background check stops after about 20 seconds
 (`backgroundWatchCheckBudget`), so the rest go first next time.
 
-**Daily digest.** A Today page with one card per topic: watched topics with
-new replies since the last digest (most new replies first), then the day's
-top topics of the pinned forums (`/top.json?period=daily`, else
-`/latest.json`; the forums take turns, pinned announcements are skipped).
-A topic appears once, and the digest has at most 8 cards (3–20 in
-Settings). Each card shows the forum, why it is there ("5 new replies",
-"Trending"), a two-to-three sentence summary, and links that open the topic
-at the first new reply, the accepted answer, or the most liked reply
-(`?filter=summary` for long topics when that isn't known).
-
 | Step | When | What runs |
 | --- | --- | --- |
 | Prefetch | A `BGProcessingTask` (`<prefix>.digestPrefetch`, needs network and external power, from 4:00), only while the daily digest is on; or on open when no fresh prefetch exists | Forum JSON only: each pinned forum's list (up to 8 forums), then the topic JSON of the planned cards, watched topics first. At most 24 requests, at the gentle pace in the background, saved after each request. No AI. |
@@ -341,7 +331,7 @@ sequenceDiagram
 This layer moves the page to a single post. What it needs from a platform is a
 capability of the adapter, present or nil: `pageBridge` (the in-page bridge
 script, `DiscourseDOM` for Discourse), `topicFilters` (top posts,
-one author), `postLookup` (post text by number from the API), and `activeTopics`. The app gates on the capability: with no `pageBridge` no
+one author), and `postLookup` (post text by number from the API). The app gates on the capability: with no `pageBridge` no
 script is sent to the page, and with no `topicFilters` the `top` landing falls
 back to the topic and the voice agent loses its author modes. Nothing gates on a
 platform flag for data the pages show (accepted answers, likes).

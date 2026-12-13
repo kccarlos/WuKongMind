@@ -1044,7 +1044,7 @@ struct ForumTopicListing: Codable, Equatable, Identifiable {
     var postsCount: Int?
     var lastPostedAt: String?
     var excerpt: String?
-    /// From topic lists (`/latest.json`, `/top.json`); nil from search.
+    /// From topic lists (`/latest.json`); nil from search.
     var isPinned: Bool?
     var likeCount: Int?
     var hasAcceptedAnswer: Bool?
