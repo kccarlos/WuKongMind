@@ -802,7 +802,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         XCTAssertEqual(forumMenu.label, "Page menu")
         XCTAssertTrue((forumMenu.value as? String ?? "").isEmpty, "The page menu carries no forum name.")
         XCTAssertEqual(forumTitle.label, "Address field: meta.discourse.org")
-        capture("b2-phone-forum-avatar")
+        capture("b2-phone-forum-page-menu")
     }
 
     func testIPadSplitScrollingCollapsesTopBarToPillCentredOnPageColumnAndTapExpands() throws {

@@ -274,11 +274,11 @@ class DCUITestCase: XCTestCase {
         openForumMenu(in: app)
     }
 
-    /// iPhone: taps the bar's forum avatar to open the forum menu.
+    /// iPhone: taps the bar's page menu button to open the forum menu.
     func openForumMenu(in app: XCUIApplication) {
         let avatar = app.buttons["forumSwitcher"]
         if !waitForBarItem(avatar, timeout: 15) { attachTree(app) }
-        XCTAssertTrue(avatar.exists, "The bar has no forum avatar.")
+        XCTAssertTrue(avatar.exists, "The bar has no page menu button.")
         tapBarItem(avatar)
         _ = app.buttons["Downloads"].waitForExistence(timeout: 5)
     }

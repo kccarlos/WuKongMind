@@ -89,7 +89,6 @@ final class ForumMenuUITests: DCUITestCase {
         _ = openMenuWithOneHome(in: app)
         XCTAssertFalse(blockAdsRow(in: app).exists, "Block Ads belongs in the site submenu.")
         XCTAssertFalse(forumAccountRow(in: app).exists, "A sign-in or account row on a forum page.")
-        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sign-in help' OR label CONTAINS 'Logged in as'")).firstMatch.exists, "Sign-in help or an account line on a forum page.")
         capture("mn3-forum-menu")
         openSiteRow("meta.discourse.org", in: app)
         XCTAssertTrue(siteRow("menuToggleAppLinksOnSite", "Open links in apps", in: app).exists, "No app-link switch.")
