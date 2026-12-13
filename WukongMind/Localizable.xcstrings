@@ -11759,23 +11759,6 @@
         }
       }
     },
-    "Jumps to the answer" : {
-      "comment" : "Accessibility hint of the solved hint in the iPhone bar",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳到答案"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳到答案"
-          }
-        }
-      }
-    },
     "Just open" : {
       "localizations" : {
         "zh-Hans" : {
@@ -20925,23 +20908,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "項目"
-          }
-        }
-      }
-    },
-    "Solved · answer at #%lld" : {
-      "comment" : "iPhone bar hint: the topic has an accepted answer; the placeholder is its post number",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已解决 · 答案在 #%lld"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已解決 · 答案在 #%lld"
           }
         }
       }
