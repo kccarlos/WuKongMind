@@ -6,7 +6,7 @@ import Translation
 // MARK: - Translate (iOS 18+, on the device)
 //
 // `TranslateButton` sits next to Copy / Share / Listen on summaries, agent
-// answers and digest cards; the browser's menu translates the posts on
+// answers; the browser's menu translates the posts on
 // screen (`PostsTranslationSheet`). Both open `TranslationSheet`, which
 // translates with a `TranslationSession` from `.translationTask` into the
 // reading language. The page itself is never rewritten. On iOS 17 there is

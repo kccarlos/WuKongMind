@@ -430,7 +430,6 @@
 		7504C2400117E20DD6158641AFD5EF15 /* AppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77153C07F2634A24DB09AA5C32E2EECE /* AppIntents.swift */; };
 		754D418C1E1410819E6CEC50E2672D6B /* BrowserTabsOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE44B43B8223BC1EA8C2F6071902D7D5 /* BrowserTabsOverview.swift */; };
 		76312B6CBFDE3E075784E84117011908 /* VoiceSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36630B4C78CDC352CF516FA1F9F6CD9 /* VoiceSessionTests.swift */; };
-		7664E47CB8164FC746B7F07357C39CBC /* WordPressActiveTopics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD86B4903B9F17599ABCD036133D871 /* WordPressActiveTopics.swift */; };
 		7699FC89223727CEA74EA240619BAD0B /* gate2-hackernews-hn-algolia-com-api-v1-items-50498151-78d63010151c.json in Resources */ = {isa = PBXBuildFile; fileRef = 54F887C08CD8148FA84574C8707A88E8 /* gate2-hackernews-hn-algolia-com-api-v1-items-50498151-78d63010151c.json */; };
 		769AE67F8F55955AA902F949E05196A8 /* AgentPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC6B5132F29689D04757B33B0AB4A8E /* AgentPanel.swift */; };
 		77201E5CDC8E3F7B6F6995200FDAD4EB /* discourse-meta-appinn-net-search-json-764510c031c3.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D5B5DB1E25E288FD6967F774FF15716 /* discourse-meta-appinn-net-search-json-764510c031c3.json */; };
@@ -1237,7 +1236,6 @@
 		4AA56C4EDD2605A29836F30E7ECA3405 /* ProviderModelsUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProviderModelsUITests.swift; sourceTree = "<group>"; };
 		4B5362C15E340E1FBD323AC043235437 /* CapabilityGatingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CapabilityGatingTests.swift; path = Sites/CapabilityGatingTests.swift; sourceTree = "<group>"; };
 		4BA45C9CD9F48A70C177FD937969229B /* discourse-meta-appinn-net-t-88526-json-7f099a083f33.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "discourse-meta-appinn-net-t-88526-json-7f099a083f33.json"; path = "Fixtures/Comparison/discourse/discourse-meta-appinn-net-t-88526-json-7f099a083f33.json"; sourceTree = "<group>"; };
-		4BD86B4903B9F17599ABCD036133D871 /* WordPressActiveTopics.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WordPressActiveTopics.swift; path = Sites/WordPress/WordPressActiveTopics.swift; sourceTree = "<group>"; };
 		4BDA17EE0B24B071D63CA3AA13B40C08 /* IPadLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IPadLayoutTests.swift; sourceTree = "<group>"; };
 		4BE4296E441A289114203ABA9F2A2C6B /* wordpress-www-doctorofcredit-com-wp-json-wp-v2-979d9ac276d4.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "wordpress-www-doctorofcredit-com-wp-json-wp-v2-979d9ac276d4.json"; path = "Fixtures/Comparison/wordpress/wordpress-www-doctorofcredit-com-wp-json-wp-v2-979d9ac276d4.json"; sourceTree = "<group>"; };
 		4C01106314F61214B73D5ACD1B4A378C /* TranslationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TranslationTests.swift; sourceTree = "<group>"; };
@@ -2191,7 +2189,6 @@
 				60133DECB491C07ABD9D94269FDCC973 /* SiteNetwork.swift */,
 				20147E4CF8C2DED582424D78881712CB /* SiteRegistry.swift */,
 				27656DCCB7A908B612238A9E6A3793E1 /* WordPressAPI.swift */,
-				4BD86B4903B9F17599ABCD036133D871 /* WordPressActiveTopics.swift */,
 				6A2F2451ECB4F5315643B5B2A9623E30 /* WordPressAdapter.swift */,
 				743887598349975475CE2EB4D571C6B7 /* WordPressAgent.swift */,
 				A88498FBF765751CCE32B8497C1E032D /* WordPressLinks.swift */,
@@ -3865,7 +3862,6 @@
 				AC4BDC6C0BDC08265E0120F5AF084054 /* SiteNetwork.swift in Sources */,
 				1574DC0D506B5A3227309F349F6A30E2 /* SiteRegistry.swift in Sources */,
 				3C39B044EB9E86D66F800C4DB2ED9430 /* WordPressAPI.swift in Sources */,
-				7664E47CB8164FC746B7F07357C39CBC /* WordPressActiveTopics.swift in Sources */,
 				938AFFFB079F3A76B85D8EA9CDAAC283 /* WordPressAdapter.swift in Sources */,
 				00A85712A21496290818639341259D2B /* WordPressAgent.swift in Sources */,
 				382244CE78684865ADA8D92D457357E8 /* WordPressLinks.swift in Sources */,
