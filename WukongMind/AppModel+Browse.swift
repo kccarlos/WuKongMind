@@ -4,8 +4,6 @@ import SwiftUI
 // MARK: - Browsing and Home (UI engineer A)
 //
 // - `showForumsHome()`             Home over the current page (HomeView.swift)
-// - `showsTodayPage`               the Today page pushed over Home
-// - `todayModuleState`             the Today module's state (HomeState.swift)
 // - `applyLaunchRuleIfNeeded()`    the first activation: Home or the last forum
 // - `askForum(_:)`                 opens the forum and the Agent, "Search this forum…" in the box
 // - `isCurrent(_:)`                forum of the current page (or the current forum)

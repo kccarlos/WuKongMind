@@ -3019,7 +3019,7 @@ private struct ChatScrollTracker: ViewModifier {
 // MARK: - AI drawer parts
 
 /// The drawer's optional 44 pt row under the grabber, only while something
-/// runs: voice, research progress, "Answer ready", or the Today podcast; and
+/// runs: voice, research progress, "Answer ready", or the podcast; and
 /// the result cards as a chip (the strip would be under the drawer).
 struct DrawerStatusRow: View {
     let app: AppModel

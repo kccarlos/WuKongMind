@@ -19,9 +19,6 @@ struct FakeSiteAdapter: SiteAdapter {
 
     """
 
-    /// Candidates for the digest; nil like the other optional capabilities.
-    var activeTopics: (any ActiveTopicsSource)?
-
     /// The generator meta its recognizer accepts.
     var generator = "FakeCMS"
     /// A host its recognizer claims whatever the path.
@@ -41,7 +38,6 @@ struct FakeSiteAdapter: SiteAdapter {
 
     var capabilities: SiteCapabilities {
         SiteCapabilities(
-            activeTopics: activeTopics,
             postLookup: nil,
             topicFilters: nil,
             pageBridge: pageBridge,
@@ -214,31 +210,6 @@ final class ReadGate: @unchecked Sendable {
         continuation = nil
         lock.unlock()
         pending?.resume()
-    }
-}
-
-/// An `ActiveTopicsSource` that makes `requests` requests (none really) and
-/// records the budget it was given.
-final class FakeActiveTopics: ActiveTopicsSource, @unchecked Sendable {
-    let requests: Int
-    private let lock = NSLock()
-    private var budgets: [Int] = []
-
-    init(requests: Int) {
-        self.requests = requests
-    }
-
-    var receivedBudgets: [Int] {
-        lock.lock()
-        defer { lock.unlock() }
-        return budgets
-    }
-
-    func activeTopics(siteURL: String, budget: Int, net: SiteNetwork) async -> ActiveTopicsResult {
-        lock.lock()
-        budgets.append(budget)
-        lock.unlock()
-        return ActiveTopicsResult(topics: [], requests: requests, failures: 0)
     }
 }
 

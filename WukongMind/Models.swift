@@ -469,7 +469,7 @@ struct TopicSession: Codable, Identifiable, Equatable {
     var chatUpdatedAt: Date?
     var lastCheckedAt: Date?
     /// When the user last opened the topic in the browser; nil when only
-    /// the agent (or a digest) read it. Continue reading, Spotlight and the
+    /// the agent read it. Continue reading, Spotlight and the
     /// Siri topic entities list only topics the user opened (or summaries).
     var openedByUserAt: Date?
 
@@ -1044,7 +1044,7 @@ struct ForumTopicListing: Codable, Equatable, Identifiable {
     var postsCount: Int?
     var lastPostedAt: String?
     var excerpt: String?
-    /// From topic lists (`/latest.json`, `/top.json`); nil from search.
+    /// From topic lists (`/latest.json`); nil from search.
     var isPinned: Bool?
     var likeCount: Int?
     var hasAcceptedAnswer: Bool?

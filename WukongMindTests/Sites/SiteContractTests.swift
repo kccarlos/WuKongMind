@@ -390,12 +390,6 @@ final class SiteContractTests: XCTestCase {
                     XCTAssertEqual(overview.postCount, 2, fixture.name)
                 }
             }
-            if let source = capabilities.activeTopics {
-                let net = fixture.network()
-                let result = await source.activeTopics(siteURL: fixture.siteURL, budget: 2, net: net)
-                XCTAssertNotNil(result.topics, fixture.name)
-                XCTAssertLessThanOrEqual(result.requests, 2, fixture.name)
-            }
             if let lookup = capabilities.postLookup {
                 let facts = TopicFacts(
                     stream: [1198342, 1172723],
@@ -412,7 +406,6 @@ final class SiteContractTests: XCTestCase {
 
     func testAdaptersWithoutCapabilitiesHaveNoneToCall() {
         let capabilities = FakeSiteAdapter().capabilities
-        XCTAssertNil(capabilities.activeTopics)
         XCTAssertNil(capabilities.postLookup)
         XCTAssertNil(capabilities.topicFilters)
         XCTAssertNil(capabilities.pageBridge)
@@ -420,24 +413,6 @@ final class SiteContractTests: XCTestCase {
     }
 
     // MARK: Discourse operations
-
-    func testDiscourseActiveTopicsFallsBackToLatestWithinTheBudget() async {
-        let fixture = discourseFixture()
-        let source = DiscourseActiveTopics()
-        var result = await source.activeTopics(siteURL: fixture.siteURL, budget: 0, net: fixture.network())
-        XCTAssertEqual(result.requests, 0)
-        XCTAssertNil(result.topics)
-
-        result = await source.activeTopics(siteURL: fixture.siteURL, budget: 1, net: fixture.network())
-        XCTAssertEqual(result.requests, 1)
-        XCTAssertEqual(fixture.requests(), ["/top.json?period=daily"])
-
-        result = await source.activeTopics(siteURL: fixture.siteURL, budget: 2, net: fixture.network())
-        XCTAssertEqual(result.requests, 2)
-        XCTAssertEqual(result.failures, 0)
-        XCTAssertEqual(result.topics?.map(\.id), [5])
-        XCTAssertEqual(fixture.requests(), ["/top.json?period=daily", "/latest.json"])
-    }
 
     func testDiscourseRunsSearchAndLatest() async throws {
         let fixture = discourseFixture()

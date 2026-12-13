@@ -5,8 +5,6 @@ import Foundation
 /// data the pages themselves show (accepted answers, scores):
 /// consumers gate on the data (`facts?.acceptedAnswer`, `likeCount > 0`).
 struct SiteCapabilities: Sendable {
-    /// Candidates for the digest and podcast.
-    var activeTopics: (any ActiveTopicsSource)?
     /// Post text by number from the API when the page doesn't have it.
     var postLookup: (any PostLookup)?
     /// Narrowed views of a topic (top posts, one author); nil = none.
@@ -15,17 +13,6 @@ struct SiteCapabilities: Sendable {
     var pageBridge: PageBridgeProfile?
     /// First-party paths the content blocker must never block.
     var firstPartyPathPatterns: [String]
-}
-
-protocol ActiveTopicsSource: Sendable {
-    /// At most `budget` requests. Reports how many it used, so the digest's cap holds.
-    func activeTopics(siteURL: String, budget: Int, net: SiteNetwork) async -> ActiveTopicsResult
-}
-
-struct ActiveTopicsResult: Sendable {
-    var topics: [ForumTopicListing]?
-    var requests: Int
-    var failures: Int
 }
 
 protocol PostLookup: Sendable {

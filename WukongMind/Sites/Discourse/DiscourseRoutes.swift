@@ -112,11 +112,6 @@ enum DiscourseRoutes {
         ForumSite.url(siteURL: siteURL, path: json ? "/latest.json" : "/latest")
     }
 
-    /// `/top.json?period=daily` (or another period): the period's top topics.
-    static func topURL(siteURL: String, period: String = "daily") -> URL? {
-        ForumSite.url(siteURL: siteURL, path: "/top.json", query: [URLQueryItem(name: "period", value: period)])
-    }
-
     static func basicInfoURL(siteURL: String) -> URL? {
         ForumSite.url(siteURL: siteURL, path: "/site/basic-info.json")
     }

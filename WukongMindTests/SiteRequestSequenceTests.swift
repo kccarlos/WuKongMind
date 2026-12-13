@@ -281,22 +281,6 @@ private enum Expected {
         "forum.example/forum/t/20.json",
         "forum.example/forum/t/30.json"
     ]
-    static let digestTop: [String] = [
-        "forum.example/forum/top.json?period=daily",
-        "forum.example/forum/t/7.json",
-        "forum.example/forum/t/8.json"
-    ]
-    static let digestLatestAfterFailure: [String] = [
-        "forum.example/forum/top.json?period=daily",
-        "forum.example/forum/latest.json",
-        "forum.example/forum/t/7.json",
-        "forum.example/forum/t/8.json"
-    ]
-    static let digestLatestAfterEmpty: [String] = [
-        "forum.example/forum/top.json?period=daily",
-        "forum.example/forum/latest.json",
-        "forum.example/forum/t/7.json"
-    ]
     static let focusOP: [String] = [
         "forum.example/forum/t/123.json",
         "forum.example/forum/t/123.json?username_filters=alice",

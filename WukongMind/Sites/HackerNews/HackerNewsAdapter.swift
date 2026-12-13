@@ -8,7 +8,7 @@ struct HackerNewsAdapter: SiteAdapter {
     var voice: VoiceSiteProfile { HackerNewsAgent.voice }
     var discussion: DiscussionProfile { HackerNewsAgent.discussion }
     var capabilities: SiteCapabilities {
-        SiteCapabilities(activeTopics: HackerNewsActiveTopics(), postLookup: HackerNewsPostLookup(), topicFilters: nil,
+        SiteCapabilities(postLookup: HackerNewsPostLookup(), topicFilters: nil,
                          pageBridge: .commentAnchors(
                             rows: "tr.athing.comtr", body: ".commtext",
                             number: "Number(row.id)"
@@ -77,15 +77,3 @@ struct HackerNewsPostLookup: PostLookup {
     }
 }
 
-struct HackerNewsActiveTopics: ActiveTopicsSource {
-    func activeTopics(siteURL: String, budget: Int, net: SiteNetwork) async -> ActiveTopicsResult {
-        guard budget > 0 else { return .init(topics: nil, requests: 0, failures: 0) }
-        do {
-            // Relevance search with no words ranks popular stories in the last day.
-            let result = try await HackerNewsAPI(net: net).search(text: "", comments: false, options: SearchOptions(), active: true)
-            return .init(topics: result.topics, requests: 1, failures: 0)
-        } catch {
-            return .init(topics: nil, requests: 1, failures: 1)
-        }
-    }
-}
