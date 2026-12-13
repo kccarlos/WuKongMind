@@ -792,7 +792,7 @@ final class BrowserBarMorphUITests: DCUITestCase {
         axApp.buttons["addressCancel"].tap()
         axApp.terminate()
 
-        // 4. Forum page shows the forum avatar inside the leading edge of the address field ("Page menu", value = forum name).
+        // 4. A forum page shows the same page menu button as any page: no forum icon, no forum name as its value.
         let forumApp = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-bar", "automatic", "-AppleInterfaceStyle", "Light"])
         RunLoop.current.run(until: Date().addingTimeInterval(1.2))
         showBrowser(in: forumApp)
@@ -800,9 +800,9 @@ final class BrowserBarMorphUITests: DCUITestCase {
         let forumTitle = forumApp.buttons["browserTitle"]
         XCTAssertTrue(waitForBarItem(forumMenu, timeout: 10))
         XCTAssertEqual(forumMenu.label, "Page menu")
-        XCTAssertEqual(forumMenu.value as? String, "Discourse Meta")
+        XCTAssertTrue((forumMenu.value as? String ?? "").isEmpty, "The page menu carries no forum name.")
         XCTAssertEqual(forumTitle.label, "Address field: meta.discourse.org")
-        capture("b2-phone-forum-avatar")
+        capture("b2-phone-forum-page-menu")
     }
 
     func testIPadSplitScrollingCollapsesTopBarToPillCentredOnPageColumnAndTapExpands() throws {

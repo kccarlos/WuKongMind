@@ -27,7 +27,7 @@ Looks come from the design system (https://claude.ai/artifact/5fGhnS4fmcmWYZbPoK
 
 - **One element.** The bar and the pill are the same glass shape. Scrolling down morphs its width, height, bottom inset, corner radius and text size. The side buttons fade and shrink inside it. Nothing swaps.
 - **Expanded (iPhone):** `back | address field | tabs | Agent ring`.
-  - The address field holds three things: the page menu at its leading edge (the forum avatar on forums, ⋯ elsewhere; today's `ForumMenuButton` moves here), the domain, and reload at its trailing edge.
+  - The address field holds three things: the page menu at its leading edge (⋯ on every page; today's `ForumMenuButton` moves here), the domain, and reload at its trailing edge.
   - The page menu sits inside the field because five 44 pt buttons beside a field leave the domain about 70 pt on a 390 pt phone, which truncates even `news.example.com`. With the menu inside, the domain gets about 140 pt. Safari's compact bar seems to make the same trade, but that is from memory; I haven't seen the owner's screenshots.
   - Forward goes in the page menu and in back's long-press history (today the history list is the title capsule's long press).
 - **Collapsed (iPhone):** a small centred glass pill holding the lock and the domain.

@@ -789,9 +789,6 @@ final class AppModel: ObservableObject {
     /// the page context. Off by default (one more request per topic); the
     /// voice layer turns it on. Navigation actions fetch them either way.
     var prefetchesTopicFacts = false
-    /// The iPhone bar shows "Solved · answer at #N" from the facts, so the
-    /// browser UI fetches them for every opened topic (unit tests don't).
-    var barShowsTopicFacts = false
 
     /// Loader that runs forum requests in the authenticated web view context.
     var webViewResourceLoader: (@MainActor (URL) async throws -> ForumResourceResponse)? {
@@ -1875,7 +1872,7 @@ final class AppModel: ObservableObject {
         pageUpdates.send(context)
         // Clean up any legacy references
         objectWillChange.send()
-        if prefetchesTopicFacts || barShowsTopicFacts, let topic = context.topic, context.state == .topic,
+        if prefetchesTopicFacts, let topic = context.topic, context.state == .topic,
            topicOverviews[topic.topicKey] == nil {
             Task { [weak self] in _ = await self?.topicOverview(siteURL: topic.siteURL, topicID: topic.topicID) }
         }
@@ -1905,7 +1902,7 @@ final class AppModel: ObservableObject {
         select(topic: context.topic)
         completePendingShare(with: context)
         pageUpdates.send(context)
-        if prefetchesTopicFacts || barShowsTopicFacts, let topic = context.topic, context.state == .topic,
+        if prefetchesTopicFacts, let topic = context.topic, context.state == .topic,
            topicOverviews[topic.topicKey] == nil {
             Task { [weak self] in _ = await self?.topicOverview(siteURL: topic.siteURL, topicID: topic.topicID) }
         }

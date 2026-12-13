@@ -158,9 +158,6 @@ struct PhoneBrowser<Page: View>: View {
                 )
             }
         }
-        .onAppear {
-            app.barShowsTopicFacts = true
-        }
     }
 }
 
@@ -856,11 +853,6 @@ struct PhoneMorphingBar: View {
         browser.currentURL?.scheme?.lowercased() == "https"
     }
 
-    private var answerPost: Int? {
-        guard !browser.showsForumsHome, app.pageContext.state == .topic else { return nil }
-        return app.pageContext.acceptedAnswerPost
-    }
-
     var body: some View {
         let _ = PerfProbe.hit("PhoneMorphingBar.body")
         let _ = addressEditRevision
@@ -936,10 +928,6 @@ struct PhoneMorphingBar: View {
         let sealWidth = isAgentWorking && scriptBadge.isVisible
             ? BrowserBarMorphMetrics.sealWidth(scriptCount: scriptBadge.count)
             : 0
-        // The caption size is 1 pt under footnote at every Dynamic Type size up to the chip's XXXL cap.
-        let chipWidth = answerPost.map {
-            BrowserBarMorphMetrics.answerChipWidth(postNumber: $0, fontSize: collapsedFont - 1)
-        } ?? 0
         let address = BrowserBarMorphMetrics.addressText(
             progress: p,
             expandedWidth: expandedW,
@@ -947,7 +935,6 @@ struct PhoneMorphingBar: View {
             expandedTextWidth: domainWidth * expandedFont / collapsedFont,
             isSplit: isSplit,
             showsSplitVoice: app.showsVoiceButton,
-            answerChipWidth: chipWidth,
             leadingIconWidth: iconWidth,
             sealWidth: sealWidth
         )
@@ -971,7 +958,6 @@ struct PhoneMorphingBar: View {
                         p: snapsGeometry ? 0 : p,
                         barHeight: barHeight,
                         collapsedW: collapsedW,
-                        chipWidth: chipWidth,
                         fontSize: snapsGeometry ? expandedFont : fontSize,
                         isExpandedHalf: !isCollapsedHalf,
                         sideButtonsHitTarget: !isCollapsedHalf && (snapsGeometry || p < 0.35)
@@ -1112,7 +1098,6 @@ struct PhoneMorphingBar: View {
         p: CGFloat,
         barHeight: CGFloat,
         collapsedW: CGFloat,
-        chipWidth: CGFloat,
         fontSize: CGFloat,
         isExpandedHalf: Bool,
         sideButtonsHitTarget: Bool
@@ -1170,16 +1155,6 @@ struct PhoneMorphingBar: View {
                 onEdit: onEdit
             )
             .frame(maxWidth: .infinity, minHeight: rowHeight)
-
-            if isExpandedHalf, let answerPost, btnOpacity > 0.05 {
-                SolvedAnswerChip(postNumber: answerPost) {
-                    app.jumpToCitation(answerPost)
-                }
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .opacity(btnOpacity)
-                .scaleEffect(btnScale)
-                .frame(width: chipWidth)
-            }
 
             if isExpandedHalf {
                 PhoneReloadButton(browser: browser)
@@ -1789,33 +1764,6 @@ private struct PhoneAddressTitleButton: View {
     }
 }
 
-private struct SolvedAnswerChip: View {
-    let postNumber: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.caption.weight(.semibold))
-                Text(verbatim: "#\(postNumber)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-            }
-            .fixedSize()
-            .foregroundStyle(DCTheme.success)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 30)
-            .background(DCTheme.success.opacity(0.12), in: Capsule())
-            .frame(minHeight: DCTheme.controlHeight)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(DCIconButtonStyle(cornerRadius: DCTheme.controlHeight / 2))
-        .accessibilityLabel(Text("Solved · answer at #\(postNumber)", comment: "iPhone bar hint: the topic has an accepted answer; the placeholder is its post number"))
-        .accessibilityHint(Text("Jumps to the answer", comment: "Accessibility hint of the solved hint in the iPhone bar"))
-        .accessibilityIdentifier("acceptedAnswerHint")
-    }
-}
-
 /// Ad blocking on the current site, for This page and the forum menu.
 @MainActor
 struct SiteBlocking {
@@ -2219,7 +2167,7 @@ struct NewRepliesDot: View {
 
 // MARK: - Forum menu
 
-/// The forum avatar; its menu (design-page-menu.md): this site, page
+/// The page menu button (ellipsis); its menu (design-page-menu.md): this site, page
 /// navigation with the one Home, page actions and the library.
 struct ForumMenuButton: View {
     @ObservedObject var app: AppModel
@@ -2227,11 +2175,6 @@ struct ForumMenuButton: View {
     let actions: BrowserActions
     var avatarSize: CGFloat = 28
 
-    private var forum: Forum? { app.barForum }
-    /// The forum the menu's leading icon shows: only when the page really is that forum (`barForum` falls back to the last forum).
-    private var headerForum: Forum? {
-        ForumMenuHeader.forum(barForum: forum, pageIsForum: browser.pageContext.isForum, showsHome: showsHome)
-    }
     @State private var showsShare = false
     private var showsHome: Bool { browser.showsForumsHome }
     private var pageURL: URL? { showsHome ? nil : browser.currentURL }
@@ -2314,7 +2257,6 @@ struct ForumMenuButton: View {
         }
         .pagePDFExport(app.pdfExport)
         .accessibilityLabel(Text("Page menu", comment: "Browser bar button opening the page and site menu"))
-        .accessibilityValue(headerForum.map { Text(verbatim: $0.displayName) } ?? Text(verbatim: ""))
         .accessibilityShowsLargeContentViewer {
             Label {
                 Text("Page menu", comment: "Browser bar button opening the page and site menu")
@@ -2332,18 +2274,11 @@ struct ForumMenuButton: View {
     }
 
     private var avatar: some View {
-        Group {
-            if let forum = headerForum {
-                ForumIcon(forum: forum, size: avatarSize)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            } else {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(DCTheme.ink)
-                    .frame(width: avatarSize, height: avatarSize)
-                    .accessibilityHidden(true)
-            }
-        }
+        Image(systemName: "ellipsis.circle")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(DCTheme.ink)
+            .frame(width: avatarSize, height: avatarSize)
+            .accessibilityHidden(true)
         .frame(width: DCTheme.controlHeight, height: DCTheme.controlHeight)
         .contentShape(Rectangle())
     }
@@ -2353,7 +2288,7 @@ struct ForumMenuButton: View {
     @ViewBuilder
     private var headerSection: some View {
         Section {
-            // This site: the same row on forum and ordinary pages.
+            // This site: the same row on every page.
             if let host = ForumMenuHeader.plainHost(pageURL) {
                 Menu {
                     if let blocks = SiteBlocking(app: app, url: pageURL).isBlockingHere {
@@ -2402,13 +2337,8 @@ struct ForumMenuButton: View {
 }
 
 
-/// What the browser menu's site row shows: the forum only while the page is
-/// that forum, otherwise the plain host (never a stale last forum).
+/// What the browser menu's site row shows: the page's host, on every page.
 enum ForumMenuHeader {
-    static func forum(barForum: Forum?, pageIsForum: Bool, showsHome: Bool) -> Forum? {
-        pageIsForum && !showsHome ? barForum : nil
-    }
-
     /// Nil also for a host the submenu's rows can't use, so the submenu is never empty.
     static func plainHost(_ url: URL?) -> String? {
         guard url?.host.flatMap(ContentBlockingRules.normalizedHost) != nil else { return nil }
