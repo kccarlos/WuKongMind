@@ -53,7 +53,9 @@ html.motion .r2:checked ~ .hero-fig .shot-a, html.motion .r1:checked ~ .hero-fig
   .hero-fig { justify-items: center; }
   .hero-shot { height: 34rem; height: clamp(20rem, 100svh - 11rem, 34rem); aspect-ratio: 600 / 1304; }
   .shot-a, .shot-b { object-position: 50% 0; }
-  .say { grid-column: 1; align-self: end; }
+  /* The chips follow the text they belong to. Held to the bottom of the picture's row they left a hole in the
+     column and sat under the bar on a short window. */
+  .say { grid-column: 1; align-self: start; margin-top: var(--s4); padding-top: var(--s5); border-top: 1px solid var(--line); }
 }
 /* Between the phone and the wide layout the text column is narrow: the button keeps to one line. */
 @container page (min-width: 37.5rem) and (max-width: 56.24rem) {
