@@ -1,0 +1,42 @@
+{
+  "_comment": "The request list of the home page (#ask). site/data.json says which requests exist, what in the repository shows the app can do each one, and which ones this website can run; this file says them in one language. say: the sentence as a person would say it (plain text, no markup). result: one line on what happens, only where pressing the request cannot show it (the requests this website cannot run). A request this website runs must match its keyword pattern in meta.json agent.kw, and the build's test runs every one of them.",
+  "_l10n": "Traditional Chinese. Where the app has the sentence, it is the app's own zh-Hant string (WukongMind/Localizable.xcstrings): remove-distractions, make-it-dark, easier-to-read, summarize-page, read-it. dark-and-sidebar is the request shown in appstore/screenshots/zh-Hant/iphone/01-change-page.png.",
+  "groups": {
+    "here": "在這裡試試。不會呼叫 AI。",
+    "app": "這些需要 App 和一個 AI"
+  },
+  "asks": {
+    "remove-distractions": {
+      "say": "移除干擾內容"
+    },
+    "make-it-dark": {
+      "say": "切換為深色"
+    },
+    "easier-to-read": {
+      "say": "讓此頁面更易閱讀"
+    },
+    "dark-and-sidebar": {
+      "say": "改成深色模式並隱藏側邊欄"
+    },
+    "summarize-page": {
+      "say": "總結這個頁面"
+    },
+    "read-it": {
+      "say": "讀給我聽"
+    },
+    "keep-it": {
+      "say": "就這樣保留"
+    },
+    "always-dark": {
+      "say": "這個網站每次都用深色"
+    },
+    "main-points": {
+      "say": "這個討論串的重點是什麼？",
+      "result": "長篇文章或討論串的重點。"
+    },
+    "follow-up": {
+      "say": "它怎麼說電池續航力？",
+      "result": "針對你打開的頁面繼續追問。"
+    }
+  }
+}

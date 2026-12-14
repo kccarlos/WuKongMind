@@ -1,0 +1,41 @@
+{
+  "_comment": "The request list of the home page (#ask). site/data.json says which requests exist, what in the repository shows the app can do each one, and which ones this website can run; this file says them in one language. say: the sentence as a person would say it (plain text, no markup). result: one line on what happens, only where pressing the request cannot show it (the requests this website cannot run). A request this website runs must match its keyword pattern in meta.json agent.kw, and the build's test runs every one of them.",
+  "groups": {
+    "here": "Try these here. No AI is called.",
+    "app": "These need the app and an AI"
+  },
+  "asks": {
+    "remove-distractions": {
+      "say": "Remove distractions"
+    },
+    "make-it-dark": {
+      "say": "Make it dark"
+    },
+    "easier-to-read": {
+      "say": "Make this page easier to read"
+    },
+    "dark-and-sidebar": {
+      "say": "Make it dark and hide the sidebar"
+    },
+    "summarize-page": {
+      "say": "Summarize this page"
+    },
+    "read-it": {
+      "say": "Read it to me"
+    },
+    "keep-it": {
+      "say": "Keep it that way"
+    },
+    "always-dark": {
+      "say": "Always make this site dark"
+    },
+    "main-points": {
+      "say": "What are the main points of this thread?",
+      "result": "The main points of a long article or discussion thread."
+    },
+    "follow-up": {
+      "say": "What does it say about battery life?",
+      "result": "Follow-up questions about the page you have open."
+    }
+  }
+}

@@ -1,0 +1,117 @@
+/* The developers page: /developers/. Loaded after styles.css, on this page only.
+
+   Narrow first. Below 56.25rem of page width every table is a stack: a row is a block, a cell is a line of
+   that block, and no cell has a width of its own, so nothing can push the page sideways. The column heads
+   are kept for assistive technology and hidden from sight, which is why every cell is written to be read
+   without its head. From 56.25rem the same markup is laid out as a table.
+
+   .rules, .rule, .limit and .warn are in styles.css, shared with the home page. Colours are the pairs
+   contrast.py allows: ink or muted on ground, surface and raised; gold ink for links; the warning colour
+   for the one warning. */
+
+.dv code { padding: .0625rem .25rem; border-radius: var(--r1); background: var(--raised); font: .9em var(--mono); overflow-wrap: anywhere; }
+/* Code wraps here instead of scrolling sideways: nothing on this page has a scroll region of its own. Copy gives the exact text. */
+.dv .code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dv h3 { margin-bottom: var(--s2); }
+.dv h4 { margin: var(--s5) 0 var(--s2); }
+.dv-p { max-width: 44rem; margin-bottom: var(--s3); }
+
+/* The top of the page: title, what the marks mean, contents */
+.dv-top { padding-block: var(--s6) var(--s7); }
+.dv-top h1 { max-width: 48rem; margin-bottom: var(--s4); font-size: clamp(1.75rem, 1.2rem + 2.6vw, 2.75rem); font-size: clamp(1.75rem, 1.2rem + 2.6cqi, 2.75rem); }
+.dv-top .fine { margin-top: var(--s3); }
+.dv-key { display: grid; gap: var(--s2); max-width: 44rem; margin-top: var(--s5); font-size: var(--t2); }
+.dv-key dt { margin-bottom: var(--s1); }
+.dv-key dd { margin: 0; color: var(--muted); }
+.dv-toc { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); font-size: var(--t2); }
+.dv-toc ol { display: grid; gap: var(--s1) var(--s5); margin: 0; padding-left: 1.5rem; }
+.dv-toc a { display: inline-block; padding-block: var(--s1); }
+
+/* A source: file and line, in the mono face, after the statement it backs */
+.dv-s { font: var(--t1)/1.5 var(--mono); overflow-wrap: anywhere; }
+
+/* Numbered steps: the loop, and the example run */
+.dv-steps { display: grid; gap: var(--s5); margin: 0; padding: 0; list-style: none; counter-reset: dv; }
+.dv-steps > li { padding-top: var(--s4); border-top: 1px solid var(--line); counter-increment: dv; }
+.dv-steps h3::before { content: counter(dv); display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; margin-right: var(--s2); border: 1px solid var(--strong); border-radius: var(--r1); font: 600 var(--t2) var(--mono); vertical-align: .1em; }
+.dv-steps p { max-width: 44rem; }
+.dv-steps .code { margin: var(--s3) 0; }
+.dv-fig { width: min(100%, 15rem); margin-top: var(--s4); }
+.dv-fig img { display: block; width: 100%; height: auto; }
+
+/* What leaves the device and what stays, under a step of the loop */
+.lanes { display: grid; gap: var(--s2); margin-top: var(--s4); }
+.lane { padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r2); font-size: var(--t2); }
+.lane dt { display: flex; align-items: center; gap: var(--s1); color: var(--muted); font-size: var(--t1); font-weight: 600; }
+.lane dd { margin: 0; }
+.lane .ico { width: 1rem; height: 1rem; }
+.lane-in { border-color: var(--strong); }
+
+/* The six states of the ring, each drawn still */
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: var(--s3); margin-top: var(--s4); padding: 0; list-style: none; }
+.states li { display: grid; align-content: start; gap: var(--s1); padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r3); font-size: var(--t2); }
+.states .ring { width: 2rem; height: 2rem; margin-bottom: var(--s1); }
+.states span { color: var(--muted); }
+
+/* Facts read from the repository: a name, the value, where it was read */
+.dv-facts { display: grid; gap: 0; max-width: 44rem; margin: var(--s3) 0 var(--s5); font-size: var(--t2); }
+.dv-facts div { display: grid; gap: var(--s1); padding-block: var(--s2); border-top: 1px solid var(--line); }
+.dv-facts dt { color: var(--muted); }
+.dv-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* What this visit asked of this website */
+.audit { display: grid; justify-items: start; gap: var(--s2); max-width: 44rem; margin-block: var(--s5); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r3); }
+.audit p { color: var(--muted); font-size: var(--t2); }
+.audit-list { display: grid; gap: var(--s1); padding-left: 1.25rem; font-size: var(--t2); }
+.audit .fine { font-size: var(--t1); }
+
+/* A sentence quoted from a file, word for word */
+.dv-q { max-width: 44rem; margin: var(--s3) 0; padding: var(--s2) 0 var(--s2) var(--s4); border-left: 2px solid var(--strong); font-size: var(--t2); }
+.dv-q p + p { margin-top: var(--s2); }
+
+/* Tables. The narrow form: a stack */
+.dv-t, .dv-t tbody, .dv-t tr, .dv-t th, .dv-t td { display: block; }
+.dv-t { width: 100%; margin-top: var(--s4); border-collapse: collapse; font-size: var(--t2); }
+.dv-t thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dv-t tr { padding-block: var(--s3); border-top: 1px solid var(--line); }
+.dv-t th { font-weight: 600; text-align: start; }
+.dv-t td { margin-top: var(--s1); color: var(--muted); }
+.dv-t .dv-g { padding-top: var(--s4); color: var(--faint); font-size: var(--t1); }
+/* The app's label under a tool's name: the one span a row header holds. */
+.dv-t th > span { display: block; color: var(--muted); font-size: var(--t1); font-weight: 400; }
+.dv-yes { color: var(--ink); font-weight: 600; }
+
+/* The saved script, line by line: the code, then what it means */
+.dv-lines { display: grid; gap: var(--s4); margin: var(--s4) 0; padding: 0; list-style: none; }
+.dv-lines > li { padding-top: var(--s3); border-top: 1px solid var(--line); }
+.dv-ln { margin-bottom: var(--s2); padding: var(--s2) var(--s3); border-radius: var(--r2); background: var(--raised); color: var(--ink); font: var(--t1)/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dv-lines p { color: var(--muted); font-size: var(--t2); }
+.dv-lines b { color: var(--ink); }
+.dv-fold { max-width: 50rem; margin-top: var(--s4); border-top: 1px solid var(--line); }
+.dv-fold summary { padding-block: var(--s3); font-weight: 600; cursor: pointer; }
+.dv-fold > :last-child { margin-bottom: var(--s4); }
+.dv-list { display: grid; gap: var(--s2); max-width: 44rem; margin: var(--s3) 0; padding-left: 1.25rem; font-size: var(--t2); }
+
+@container page (min-width: 37.5rem) {
+  /* Six states: three and three, never five and one. */
+  .states { grid-template-columns: repeat(3, 1fr); }
+  .dv-toc ol { grid-template-columns: 1fr 1fr; }
+  .dv-key { grid-template-columns: 1fr 1fr 1fr; gap: var(--s5); }
+  .lanes { grid-template-columns: 1fr 1fr; }
+  .dv-facts div { grid-template-columns: 16rem 1fr; }
+}
+@container page (min-width: 56.25rem) {
+  .dv-lines > li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--s5); align-items: start; }
+  .dv-ln { margin-bottom: 0; }
+  /* The wide form of the tables */
+  .dv-t { display: table; }
+  .dv-t thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+  .dv-t tbody { display: table-row-group; }
+  .dv-t tr { display: table-row; padding: 0; border: 0; }
+  .dv-t th, .dv-t td { display: table-cell; margin: 0; padding: var(--s3) var(--s4) var(--s3) 0; border-top: 1px solid var(--line); vertical-align: top; }
+  .dv-t thead th { border: 0; color: var(--faint); font-size: var(--t1); }
+  .dv-t tbody th { width: 12rem; }
+  /* The third column, in the tables that have one (tools, switches, providers). A selector, not a class on 41 cells. */
+  .dv-t tr > :nth-child(3) { width: 16rem; padding-right: 0; }
+  .dv-t .dv-g { width: auto; padding-top: var(--s5); border-top: 0; }
+}

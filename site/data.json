@@ -1,0 +1,811 @@
+{
+  "_comment": "Language-neutral facts behind the home page, and where in the repository each one is proven. build.py fails when a source no longer says what the page says.",
+  "tool_labels": "WukongMind/ConversationViews.swift",
+  "tools": {
+    "read": {
+      "name": "read_page",
+      "src": "WukongMind/ConversationViews.swift"
+    },
+    "style": {
+      "name": "inject_css",
+      "src": "WukongMind/ConversationViews.swift"
+    },
+    "run": {
+      "name": "run_js",
+      "src": "WukongMind/ConversationViews.swift"
+    },
+    "save": {
+      "name": "script_save",
+      "src": "WukongMind/ConversationViews.swift"
+    },
+    "aloud": {
+      "name": "read_aloud",
+      "src": "WukongMind/ConversationViews.swift"
+    }
+  },
+  "providers_src": "README.md",
+  "providers": {
+    "cloud": [
+      "OpenRouter",
+      "OpenAI",
+      "Anthropic",
+      "Google Gemini",
+      "Google Vertex AI",
+      "Groq",
+      "xAI (Grok)",
+      "DeepSeek",
+      "NVIDIA NIM"
+    ],
+    "local": [
+      "Ollama",
+      "LM Studio"
+    ],
+    "device": [
+      "Apple Intelligence"
+    ]
+  },
+  "build": {
+    "src": "docs/DEVELOPER.md",
+    "commands": [
+      "git clone {{repo_url}}.git",
+      "cd WuKongMind",
+      "gem install --user-install xcodeproj",
+      "ruby scripts/generate_project.rb",
+      "open WukongMind.xcodeproj"
+    ]
+  },
+  "facts": [
+    {
+      "key": "license",
+      "src": "LICENSE"
+    },
+    {
+      "key": "packages",
+      "src": "WukongMind.xcodeproj/project.pbxproj"
+    },
+    {
+      "key": "tests",
+      "src": "WukongMindTests"
+    },
+    {
+      "key": "min_os",
+      "src": "WukongMind.xcodeproj/project.pbxproj"
+    },
+    {
+      "key": "version",
+      "src": "WukongMind.xcodeproj/project.pbxproj"
+    }
+  ],
+  "quotes": [
+    {
+      "key": "safe.rules.0.p",
+      "src": "README.md",
+      "text": "actions are listed as they happen, and Stop stays on screen for the entire run."
+    },
+    {
+      "key": "safe.rules.1.p",
+      "src": "README.md",
+      "text": "by default the Agent asks before sending network requests, posting notifications, reading cookies, or sending your login to another site."
+    },
+    {
+      "key": "safe.rules.2.p",
+      "src": "README.md",
+      "text": "before anything is kept, you see which sites it runs on, what it can use, and its full code."
+    },
+    {
+      "key": "safe.warn_p",
+      "src": "README.md",
+      "text": "Web content can steer the agent, and the agent can use every login in the app. Do not log in to banking, payment, or main email accounts in WukongMind."
+    },
+    {
+      "key": "faq.items.3.a",
+      "src": "README.md",
+      "text": "Web content can steer the agent, and the agent can use every login in the app. Do not log in to banking, payment, or main email accounts in WukongMind."
+    },
+    {
+      "key": "faq.items.4.a",
+      "src": "PRIVACY.md",
+      "text": "The developer collects no data from"
+    },
+    {
+      "key": "hero.lead",
+      "src": "README.md",
+      "text": "Say what you want in one sentence. The Agent changes the page in front of you, and keeps the change only if you approve it."
+    },
+    {
+      "key": "hero.h1_a",
+      "src": "README.md",
+      "text": "Make any web page"
+    },
+    {
+      "key": "source.p",
+      "src": "README.md",
+      "text": "Native SwiftUI app for iPhone and iPad"
+    },
+    {
+      "key": "source.p",
+      "src": "README.md",
+      "text": "zero third-party dependencies"
+    }
+  ],
+  "_warning_src": "Where the warning on the home page (safe.warn_p) is quoted from, by language: a file of the repository and the heading above the warning. A language without a line links the English README. build.py checks that the file and the heading exist.",
+  "warning_src": {
+    "en": "README.md#safety",
+    "zh-Hans": "README.zh-Hans.md#安全提醒",
+    "zh-Hant": "README.zh-Hant.md#安全提醒"
+  },
+  "_local_pins": "Sentences a translated page gives as the repository's own words in that language, by language code. build.py fails when the source file no longer has the sentence exactly, or when a page listed under must (a path inside the language's folder) lacks it. The English pins below are not translated: where a page quotes the repository in its own language, the sentence is here.",
+  "local_pins": {
+    "zh-Hans": [
+      {"id": "warning", "src": "README.zh-Hans.md", "text": "网页内容可能会诱导智能体（提示词注入），且智能体可以使用你在本 App 中登录的所有会话。请勿在 WukongMind 中登录银行、支付或主力邮箱等高风险账户。", "probes": ["提示词注入", "高风险账户"], "must": ["index.html", "support/index.html"]},
+      {"id": "no-accounts", "src": "README.zh-Hans.md", "text": "没有 WukongMind 账号、后端服务器、统计分析或追踪。", "probes": ["统计分析或追踪"], "must": ["index.html"]},
+      {"id": "not-affiliated", "src": "appstore/metadata/zh-Hans/description.txt", "text": "与任何网站或 AI 提供方均无关联，亦未获其认可。", "probes": ["未获其认可"], "must": ["index.html"]},
+      {"id": "settings-js", "src": "WukongMind/Localizable.xcstrings", "text": "不会对当前页面上的 JavaScript 弹窗", "must": ["index.html", "developers/index.html"]},
+      {"id": "settings-path", "src": "WukongMind/Localizable.xcstrings", "text": "设置 › 模型", "must": ["index.html"]}
+    ],
+    "zh-Hant": [
+      {"id": "warning", "src": "README.zh-Hant.md", "text": "網頁內容可能會引導或操控代理（提示詞注入），且代理可以使用你在本 App 中登入的所有工作階段。請勿在 WukongMind 中登入銀行、付款或主要電子郵件等高風險帳號。", "probes": ["提示詞注入", "高風險帳號"], "must": ["index.html", "support/index.html"]},
+      {"id": "not-affiliated", "src": "appstore/metadata/zh-Hant/description.txt", "text": "與任何網站或 AI 供應商均無關聯，亦未獲其認可。", "probes": ["未獲其認可"], "must": ["index.html"]},
+      {"id": "settings-js", "src": "WukongMind/Localizable.xcstrings", "text": "不會對目前頁面上的 JavaScript 顯示提示", "must": ["index.html", "developers/index.html"]},
+      {"id": "settings-path", "src": "WukongMind/Localizable.xcstrings", "text": "設定 › 模型", "must": ["index.html"]}
+    ]
+  },
+  "_pins": "Sentences the pages give word for word. build.py fails when the source file no longer has the sentence exactly (capitals and punctuation included), when a page listed under must lacks it, or when any page uses one of its probes (a few telling words, matched without regard to case) outside an exact copy of a pinned sentence. A pinned sentence may start with a capital on the page. Its words are exempt from the voice rules, so the README's lower-case agent may stand inside the quoted warning and nowhere else.",
+  "pins": [
+    {
+      "id": "tagline",
+      "src": "README.md",
+      "text": "Make any web page work your way.",
+      "probes": [
+        "work your way"
+      ],
+      "must": [
+        "index.html"
+      ]
+    },
+    {
+      "id": "lead",
+      "src": "README.md",
+      "text": "Say what you want in one sentence. The Agent changes the page in front of you, and keeps the change only if you approve it.",
+      "probes": [
+        "keeps the change only if"
+      ],
+      "must": [
+        "index.html"
+      ]
+    },
+    {
+      "id": "warning",
+      "src": "README.md",
+      "text": "Web content can steer the agent, and the agent can use every login in the app. Do not log in to banking, payment, or main email accounts in WukongMind.",
+      "probes": [
+        "steer the agent",
+        "use every login",
+        "main email accounts"
+      ],
+      "must": [
+        "index.html",
+        "support/index.html"
+      ]
+    },
+    {
+      "id": "stop",
+      "src": "README.md",
+      "text": "actions are listed as they happen, and Stop stays on screen for the entire run.",
+      "probes": [
+        "on screen for the entire run"
+      ],
+      "must": [
+        "index.html"
+      ]
+    },
+    {
+      "id": "asks",
+      "src": "README.md",
+      "text": "by default the Agent asks before sending network requests, posting notifications, reading cookies, or sending your login to another site.",
+      "probes": [
+        "asks before sending",
+        "posting notifications"
+      ],
+      "must": [
+        "index.html"
+      ]
+    },
+    {
+      "id": "scripts",
+      "src": "README.md",
+      "text": "before anything is kept, you see which sites it runs on, what it can use, and its full code.",
+      "probes": [
+        "before anything is kept",
+        "and its full code"
+      ],
+      "must": [
+        "index.html"
+      ]
+    },
+    {
+      "id": "no-accounts",
+      "src": "README.md",
+      "text": "There are no WukongMind accounts, servers, analytics, or tracking.",
+      "probes": [
+        "no WukongMind accounts"
+      ],
+      "must": [
+        "index.html"
+      ]
+    },
+    {
+      "id": "non-affiliation",
+      "src": "README.md",
+      "text": "WukongMind is an independent open-source project and is not affiliated with or endorsed by Civilized Discourse Construction Kit, Inc. (\"Discourse\"), WordPress, Hacker News, or Tampermonkey.",
+      "probes": [
+        "not affiliated with or endorsed by"
+      ],
+      "must": []
+    },
+    {
+      "id": "non-affiliation-ai",
+      "src": "appstore/metadata/en-US/description.txt",
+      "text": "is not affiliated with or endorsed by any website or AI provider",
+      "probes": [
+        "not affiliated with or endorsed by"
+      ],
+      "must": [
+        "index.html",
+        "support/index.html",
+        "privacy/index.html",
+        "terms/index.html"
+      ]
+    },
+    {
+      "id": "collects-no-data",
+      "src": "PRIVACY.md",
+      "text": "The developer collects no data from this app.",
+      "probes": [
+        "collects no data"
+      ],
+      "must": [
+        "index.html",
+        "support/index.html",
+        "privacy/index.html"
+      ]
+    },
+    {
+      "id": "js-not-prompted",
+      "src": "WukongMind/SettingsAssistantPages.swift",
+      "text": "it does not prompt for JavaScript on the open page",
+      "probes": [
+        "does not prompt for JavaScript"
+      ],
+      "must": [
+        "index.html"
+      ]
+    }
+  ],
+  "_claims": "Statements the English pages make in their own words, each with the words of the repository file it rests on. build.py fails when the file no longer has those words (compared like quotes: no markup, any case), or when the string is gone. key is a path in home.json; meta: and asks: name the other strings files, and support: is the whole of support.html. Files under appstore/ are the App Store listing, not a user document: COPY-EDIT.md lists what rests on them.",
+  "claims": [
+    {
+      "key": "hero.eyebrow",
+      "src": "PRIVACY.md",
+      "text": "is an open-source AI-assisted web browser for iPhone and iPad"
+    },
+    {
+      "key": "hero.eyebrow",
+      "src": "appstore/review/notes.txt",
+      "text": "web browser with an AI assistant (\"Agent\") that reads and changes any web page"
+    },
+    {
+      "key": "hero.status",
+      "src": "README.md",
+      "text": "Try the beta on [TestFlight][testflight]"
+    },
+    {
+      "key": "hero.status",
+      "src": "TERMS.md",
+      "text": "a free, open-source AI-assisted web browser for iPhone and iPad"
+    },
+    {
+      "key": "hero.status",
+      "src": "README.md",
+      "text": "Bring your own key"
+    },
+    {
+      "key": "hero.status",
+      "src": "README.md",
+      "text": "Use it as a full browser"
+    },
+    {
+      "key": "hero.cap",
+      "src": "appstore/README.md",
+      "text": "invented non-forum articles and pages only, no network, no API keys"
+    },
+    {
+      "key": "how.s1.p",
+      "src": "README.md",
+      "text": "One gold ring in the browser bar"
+    },
+    {
+      "key": "how.s1.p",
+      "src": "README.md",
+      "text": "Say what you want in one sentence."
+    },
+    {
+      "key": "how.s2.p",
+      "src": "README.md",
+      "text": "actions are listed as they happen, and Stop stays on screen for the entire run"
+    },
+    {
+      "key": "how.s2.p",
+      "src": "docs/DEVELOPER.md",
+      "text": "each tool call appears as an expandable row with arguments, duration, and result summary"
+    },
+    {
+      "key": "how.s3.p",
+      "src": "docs/DEVELOPER.md",
+      "text": "the app runs them in `WKWebView`"
+    },
+    {
+      "key": "how.s4.p",
+      "src": "README.md",
+      "text": "save a fix as a small per-site script so it runs automatically every time you open that site, only after you review and approve it"
+    },
+    {
+      "key": "how.s4.p",
+      "src": "README.md",
+      "text": "you see which sites it runs on, what it can use, and its full code"
+    },
+    {
+      "key": "how.note",
+      "src": "appstore/README.md",
+      "text": "invented non-forum articles and pages only, no network, no API keys"
+    },
+    {
+      "key": "ask.p",
+      "src": "README.md",
+      "text": "Say what you want in one sentence."
+    },
+    {
+      "key": "ask.p",
+      "src": "TERMS.md",
+      "text": "Summaries, answers, and voice responses are generated by the AI provider you choose and can be wrong or incomplete. Check important information against the original web page"
+    },
+    {
+      "key": "ask.cap",
+      "src": "README.md",
+      "text": "Summarize and read aloud"
+    },
+    {
+      "key": "ask.cap",
+      "src": "appstore/README.md",
+      "text": "invented non-forum articles and pages only, no network, no API keys"
+    },
+    {
+      "key": "ai.h",
+      "src": "README.md",
+      "text": "Bring your own key"
+    },
+    {
+      "key": "ai.p",
+      "src": "README.md",
+      "text": "There are no WukongMind accounts, servers, analytics, or tracking."
+    },
+    {
+      "key": "ai.p1_p",
+      "src": "PRIVACY.md",
+      "text": "Remove or replace a provider's API key at any time in Settings › Models"
+    },
+    {
+      "key": "ai.p1_p",
+      "src": "README.md",
+      "text": "Cloud (API key):** OpenRouter, OpenAI, Anthropic, Google Gemini"
+    },
+    {
+      "key": "ai.p1_cost",
+      "src": "appstore/metadata/en-US/description.txt",
+      "text": "that provider may charge you for usage"
+    },
+    {
+      "key": "ai.p1_cost",
+      "src": "TERMS.md",
+      "text": "a free, open-source AI-assisted web browser"
+    },
+    {
+      "key": "ai.p2_p",
+      "src": "README.md",
+      "text": "Local network (no key): Ollama, LM Studio."
+    },
+    {
+      "key": "ai.p3_p",
+      "src": "README.md",
+      "text": "On-device (Summaries only): Apple Intelligence."
+    },
+    {
+      "key": "ai.p3_p",
+      "src": "appstore/metadata/en-US/description.txt",
+      "text": "On supported devices, Apple Intelligence can run page summaries with no key required"
+    },
+    {
+      "key": "ai.p3_p",
+      "src": "README.md",
+      "text": "Cloud (API key):** OpenRouter, OpenAI, Anthropic, Google Gemini"
+    },
+    {
+      "key": "ai.ledger.0.where",
+      "src": "README.md",
+      "text": "requests go straight from your device to the AI provider you choose"
+    },
+    {
+      "key": "ai.ledger.0.where",
+      "src": "PRIVACY.md",
+      "text": "are sent directly from your device to the provider you configured"
+    },
+    {
+      "key": "ai.ledger.0.where",
+      "src": "PRIVACY.md",
+      "text": "is retained and handled according to that provider's own terms and privacy policy"
+    },
+    {
+      "key": "ai.ledger.1.where",
+      "src": "PRIVACY.md",
+      "text": "Provider API keys live in the iOS Keychain (and optionally sync across your own devices via end-to-end encrypted iCloud Keychain), never in plaintext app state files"
+    },
+    {
+      "key": "ai.ledger.2.where",
+      "src": "PRIVACY.md",
+      "text": "are stored locally on your device by WebKit and sent only to their own sites"
+    },
+    {
+      "key": "safe.h",
+      "src": "README.md",
+      "text": "Watch every step"
+    },
+    {
+      "key": "safe.h",
+      "src": "docs/DEVELOPER.md",
+      "text": "Stop any time:"
+    },
+    {
+      "key": "safe.rules.0.limit",
+      "src": "docs/DEVELOPER.md",
+      "text": "cancels the loop immediately; runs also stop at a configurable step limit"
+    },
+    {
+      "key": "safe.rules.1.limit",
+      "src": "docs/DEVELOPER.md",
+      "text": "`run_js` runs JavaScript inside the current page"
+    },
+    {
+      "key": "safe.rules.1.limit",
+      "src": "WukongMind/SettingsAssistantPages.swift",
+      "text": "(it does not prompt for JavaScript on the open page)"
+    },
+    {
+      "key": "safe.rules.1.limit",
+      "src": "docs/DEVELOPER.md",
+      "text": "forms, and same-origin requests"
+    },
+    {
+      "key": "safe.rules.2.limit",
+      "src": "README.md",
+      "text": "so it runs automatically every time you open that site"
+    },
+    {
+      "key": "safe.rules.2.limit",
+      "src": "SECURITY.md",
+      "text": "Save scripts without asking are off by default"
+    },
+    {
+      "key": "get.steps.1.p",
+      "src": "README.md",
+      "text": "Try the beta on [TestFlight][testflight]"
+    },
+    {
+      "key": "get.steps.2.p",
+      "src": "PRIVACY.md",
+      "text": "in Settings › Models"
+    },
+    {
+      "key": "get.try_p",
+      "src": "README.md",
+      "text": "Browser bar with the gold Agent ring"
+    },
+    {
+      "key": "get.bug",
+      "src": "CONTRIBUTING.md",
+      "text": "Bugs and ideas: open an [issue]"
+    },
+    {
+      "key": "browser.p",
+      "src": "README.md",
+      "text": "Use it as a full browser"
+    },
+    {
+      "key": "browser.lines.0",
+      "src": "README.md",
+      "text": "tabs, pinned sites, history"
+    },
+    {
+      "key": "browser.lines.1",
+      "src": "README.md",
+      "text": "side-by-side browsing on iPad"
+    },
+    {
+      "key": "browser.lines.2",
+      "src": "README.md",
+      "text": "on-device translation (iOS 18+)"
+    },
+    {
+      "key": "browser.lines.2",
+      "src": "PRIVACY.md",
+      "text": "Apple on-device Translation all run locally on your device"
+    },
+    {
+      "key": "browser.lines.2",
+      "src": "appstore/metadata/en-US/description.txt",
+      "text": "Translate on-screen text or summaries on your device (iOS 18 or later)"
+    },
+    {
+      "key": "browser.lines.3",
+      "src": "docs/DEVELOPER.md",
+      "text": "(off by default; toggle in Settings › Browser)"
+    },
+    {
+      "key": "browser.lines.3",
+      "src": "README.md",
+      "text": "rules derived from [EasyList and EasyPrivacy]"
+    },
+    {
+      "key": "browser.lines.4",
+      "src": "README.md",
+      "text": "listen with Read aloud and live voice"
+    },
+    {
+      "key": "browser.lines.4",
+      "src": "PRIVACY.md",
+      "text": "Gemini Live voice sessions"
+    },
+    {
+      "key": "browser.lines.4",
+      "src": "PRIVACY.md",
+      "text": "live microphone audio while a voice session is active"
+    },
+    {
+      "key": "browser.lines.5",
+      "src": "README.md",
+      "text": "localized in English, Simplified Chinese (`zh-Hans`), and Traditional Chinese (`zh-Hant`)"
+    },
+    {
+      "key": "browser.lines.1",
+      "src": "README.md",
+      "text": "On iPad, the web page and the Agent sit side by side"
+    },
+    {
+      "key": "browser.cap",
+      "src": "appstore/README.md",
+      "text": "invented non-forum articles and pages only, no network, no API keys"
+    },
+    {
+      "key": "source.p",
+      "src": "NOTICE",
+      "text": "no Swift packages, CocoaPods, or Carthage dependencies"
+    },
+    {
+      "key": "source.p",
+      "src": "README.md",
+      "text": "is licensed under the [Apache License 2.0](LICENSE)"
+    },
+    {
+      "key": "source.p",
+      "src": "README.md",
+      "text": "WukongMind is an independent open-source project"
+    },
+    {
+      "key": "source.p",
+      "src": "NOTICE",
+      "text": "Copyright 2026 kccarlos and WukongMind contributors"
+    },
+    {
+      "key": "source.p",
+      "src": "README.md",
+      "text": "WukongMind is forked from [Forumind]"
+    },
+    {
+      "key": "faq.items.0.a",
+      "src": "TERMS.md",
+      "text": "a free, open-source AI-assisted web browser"
+    },
+    {
+      "key": "faq.items.0.a",
+      "src": "appstore/review/content_rights.md",
+      "text": "no in-app purchases, no subscriptions"
+    },
+    {
+      "key": "faq.items.0.a",
+      "src": "appstore/metadata/en-US/description.txt",
+      "text": "that provider may charge you for usage"
+    },
+    {
+      "key": "faq.items.0.a",
+      "src": "TERMS.md",
+      "text": "WukongMind has no accounts of its own"
+    },
+    {
+      "key": "faq.items.1.a",
+      "src": "README.md",
+      "text": "Local network (no key): Ollama, LM Studio."
+    },
+    {
+      "key": "faq.items.1.a",
+      "src": "README.md",
+      "text": "Bring your own key"
+    },
+    {
+      "key": "faq.items.4.a",
+      "src": "PRIVACY.md",
+      "text": "Pages load directly in `WKWebView` from each site"
+    },
+    {
+      "key": "faq.items.4.a",
+      "src": "PRIVACY.md",
+      "text": "are sent directly from your device to the provider you configured"
+    },
+    {
+      "key": "faq.items.4.a",
+      "src": "PRIVACY.md",
+      "text": "There are no WukongMind servers, user accounts, analytics, telemetry, crash-reporting SDKs, advertising, or cross-app tracking"
+    },
+    {
+      "key": "faq.items.6.a",
+      "src": "README.md",
+      "text": "is licensed under the [Apache License 2.0](LICENSE)"
+    },
+    {
+      "key": "faq.items.7.a",
+      "src": "TERMS.md",
+      "text": "Summaries, answers, and voice responses are generated by the AI provider you choose and can be wrong or incomplete. Check important information against the original web page"
+    },
+    {
+      "key": "faq.items.7.a",
+      "src": "TERMS.md",
+      "text": "The app is provided \"as is\", without warranty of any kind"
+    },
+    {
+      "key": "meta:ui.foot_note",
+      "src": "README.md",
+      "text": "WukongMind is an independent open-source project"
+    },
+    {
+      "key": "meta:ui.foot_note",
+      "src": "README.md",
+      "text": "is licensed under the [Apache License 2.0](LICENSE)"
+    },
+    {
+      "key": "meta:pages.privacy.description",
+      "src": "README.md",
+      "text": "There are no WukongMind accounts, servers, analytics, or tracking."
+    },
+    {
+      "key": "meta:pages.home.description",
+      "src": "appstore/review/notes.txt",
+      "text": "web browser with an AI assistant (\"Agent\") that reads and changes any web page"
+    },
+    {
+      "key": "support:",
+      "src": "TERMS.md",
+      "text": "a free, open-source AI-assisted web browser"
+    },
+    {
+      "key": "support:",
+      "src": "appstore/review/content_rights.md",
+      "text": "no in-app purchases, no subscriptions"
+    },
+    {
+      "key": "support:",
+      "src": "appstore/metadata/en-US/description.txt",
+      "text": "that provider may charge you for usage"
+    },
+    {
+      "key": "support:",
+      "src": "PRIVACY.md",
+      "text": "Pages load directly in `WKWebView` from each site"
+    },
+    {
+      "key": "support:",
+      "src": "PRIVACY.md",
+      "text": "are sent directly from your device to the provider you configured"
+    },
+    {
+      "key": "support:",
+      "src": "PRIVACY.md",
+      "text": "View, turn off, or delete saved userscripts in Settings › Scripts & tools"
+    },
+    {
+      "key": "support:",
+      "src": "TERMS.md",
+      "text": "The app is provided \"as is\", without warranty of any kind"
+    },
+    {
+      "key": "support:",
+      "src": "SECURITY.md",
+      "text": "Report them privately through GitHub Security Advisories"
+    },
+    {
+      "key": "meta:pages.home.title",
+      "src": "appstore/review/notes.txt",
+      "text": "web browser with an AI assistant (\"Agent\") that reads and changes any web page"
+    }
+  ],
+  "ask_groups": [
+    "here",
+    "app"
+  ],
+  "asks": [
+    {
+      "id": "remove-distractions",
+      "group": "here",
+      "runs": true,
+      "src": "WukongMind/SuggestionRow.swift",
+      "needle": "Remove distractions"
+    },
+    {
+      "id": "make-it-dark",
+      "group": "here",
+      "runs": true,
+      "src": "WukongMind/SuggestionRow.swift",
+      "needle": "Make it dark"
+    },
+    {
+      "id": "easier-to-read",
+      "group": "here",
+      "runs": true,
+      "src": "WukongMind/AppModel+Onboarding.swift",
+      "needle": "Make this page easier to read"
+    },
+    {
+      "id": "dark-and-sidebar",
+      "group": "here",
+      "runs": true,
+      "src": "appstore/screenshots/en-US/iphone/01-change-page.png"
+    },
+    {
+      "id": "summarize-page",
+      "group": "here",
+      "runs": true,
+      "src": "WukongMind/SuggestionRow.swift",
+      "needle": "Summarize this page"
+    },
+    {
+      "id": "read-it",
+      "group": "here",
+      "runs": true,
+      "src": "WukongMind/SuggestionRow.swift",
+      "needle": "Read it to me"
+    },
+    {
+      "id": "keep-it",
+      "group": "here",
+      "runs": true,
+      "src": "README.md",
+      "needle": "only after you review and approve it"
+    },
+    {
+      "id": "always-dark",
+      "group": "here",
+      "runs": true,
+      "src": "README.md",
+      "needle": "save a fix as a small per-site script"
+    },
+    {
+      "id": "main-points",
+      "group": "app",
+      "src": "README.md",
+      "needle": "main points of a long article or discussion thread"
+    },
+    {
+      "id": "follow-up",
+      "group": "app",
+      "src": "README.md",
+      "needle": "ask follow-up questions"
+    }
+  ]
+}

@@ -1,165 +1,273 @@
-<section class="hero">
-  <div>
-    <p class="eyebrow">{{t_eyebrow}}</p>
-    <h1>{{t_h1}}</h1>
-    <p class="lead">{{t_lead}}</p>
-    <div class="actions">
-{{testflight_button}}      <a class="button secondary" href="#how">{{t_see}}</a>
-      <a class="button secondary" href="{{repo_url}}">{{t_source}}</a>
+<section class="hero" id="top">
+  <div class="wrap hero-in">
+    <div class="hero-text">
+      <p class="kicker">{{t_hero_eyebrow}}</p>
+      <h1>{{t_hero_h1_a}} <span class="h1-b">{{t_hero_h1_b}}</span></h1>
+      <p class="lede" data-sum>{{t_hero_lead}}</p>
+      <!--if:tf--><p class="cta-row"><a class="btn gold big" data-cta href="{{testflight_url}}">{{t_hero_cta}}</a></p><!--/if:tf-->
+      <p class="status-line">{{t_hero_status}}</p>
+      <!--if:tf--><p class="hand-hint"><a href="#get">{{t_hero_hand}}</a></p><!--/if:tf-->
     </div>
-    <ul class="facts">
-      <li>{{t_fact1}}</li>
-      <li>{{t_fact2}}</li>
-      <li>{{t_fact3}}</li>
-    </ul>
-  </div>
-  <figure class="herodemo st" data-steps="900,500,1000,1700,600,1800" data-hold="3600">
-    <div class="was"><div class="mini" aria-hidden="true">{{article}}</div><p>{{t_before}}</p></div>
-    <p class="said ty" data-at="3">{{t_said}}</p>
-    <div class="phone" role="img" aria-label="{{t_hero_alt}}">
-      {{article}}
-      {{bar}}
-      <div class="drawer">
-        <p class="dh"><b>{{t_ui_agent}}</b><span>news.example.com</span></p>
-        <p class="ub" data-at="5">{{t_typed}}</p>
-        <div class="stack">
-          <ul class="tl">
-            <li class="is-done" data-at="5" data-ring="5:work 6:done">{{ring}}{{t_ui_reading}}</li>
-            <li class="is-done" data-at="5" data-ring="5:work 6:done">{{ring}}{{t_ui_running}}</li>
-          </ul>
-          <p class="fold">{{t_ui_steps}}<span class="gl">›</span></p>
+    <fieldset class="hero-stage sw">
+      <legend class="vh">{{t_hero_legend}}</legend>
+      <input class="r r1" type="radio" name="ba" id="ba-before">
+      <input class="r r2" type="radio" name="ba" id="ba-after" checked>
+      <figure class="hero-fig">
+        <div class="hero-shot">
+          <img class="shot-b" src="{{shots}}/iphone/06.webp" srcset="{{shots}}/iphone/06.webp 600w, {{shots}}/iphone/06-900.webp 900w" sizes="(min-width: 37.5em) 16rem, calc(100vw - 2rem)" width="600" height="1304" alt="{{t_hero_alt_before}}">
+          <img class="shot-a" src="{{shots}}/iphone/01.webp" srcset="{{shots}}/iphone/01.webp 600w, {{shots}}/iphone/01-900.webp 900w" sizes="(min-width: 37.5em) 16rem, calc(100vw - 2rem)" width="600" height="1304" alt="{{t_hero_alt_after}}" fetchpriority="high">
         </div>
-        <p class="at" data-at="6">{{t_hero_answer}}</p>
-        <p class="chips"><span>{{t_ui_chip_sum}}</span><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 8V6a4 4 0 0 1 8 0v2M2 7.5h1.5v3H2zM8.5 7.5H10v3H8.5z"/></svg>{{t_ui_chip_read}}</span><span>{{t_ui_chip_dark}}</span></p>
-        <p class="comp"><span class="fld"><span>{{t_ui_askagent}}</span><span class="typed"><span class="ty" data-at="3">{{t_typed}}</span><i class="caret"></i></span></span><span class="rb tap"></span></p>
-      </div>
-      <div class="kb"><i></i><i></i><i></i></div>
+        <figcaption class="hero-cap">
+          <span class="seg">
+            <label class="o1" for="ba-before">{{t_hero_before}}</label>
+            <label class="o2" for="ba-after">{{t_hero_after}}</label>
+          </span>
+          <span class="cap-t">{{t_hero_cap}}</span>
+        </figcaption>
+      </figure>
+    </fieldset>
+    <div class="say js-only">
+      <p class="say-h">{{t_hero_say_h}}</p>
+      <p class="say-chips">
+        <button type="button" class="chip" data-ask="{{u_say_dark}}" data-flip>{{u_say_dark}}</button>
+        <button type="button" class="chip" data-ask="{{u_say_focus}}">{{u_say_focus}}</button>
+        <button type="button" class="chip" data-ask="{{u_say_sum}}">{{u_say_sum}}</button>
+      </p>
+      <p class="fine"><span class="seal gold">{{u_demo}}</span> {{t_hero_say_note}}</p>
     </div>
-    <figcaption>{{t_hero_cap}}</figcaption>
-    <button class="pause" type="button">{{t_pause}}</button>
-  </figure>
-</section>
-
-<section id="features">
-  <h2 class="rv">{{t_pain_h}}</h2>
-  <p class="rv">{{t_pain_p}}</p>
-  <div class="cards">
-    <div class="card rv"><h3>{{t_p1_h}}</h3><p class="q">{{t_p1_q}}</p><p>{{t_p1_p}}</p></div>
-    <div class="card rv"><h3>{{t_p2_h}}</h3><p class="q">{{t_p2_q}}</p><p>{{t_p2_p}}</p></div>
-    <div class="card rv"><h3>{{t_p3_h}}</h3><p class="q">{{t_p3_q}}</p><p>{{t_p3_p}}</p></div>
-    <div class="card rv"><h3>{{t_p4_h}}</h3><p class="q">{{t_p4_q}}</p><p>{{t_p4_p}}</p></div>
   </div>
 </section>
 
-<section class="scrolly" id="how">
-  <div class="intro rv">
-    <h2>{{t_ask_h}}</h2>
-    <p>{{t_ask_p}}</p>
+<div class="nl js-only" data-clutter role="group" aria-label="{{t_nl_label}}">
+  <div class="wrap nl-in" data-nosnippet>
+    <p class="nl-t"><span class="seal">{{t_nl_tag}}</span> <b>{{t_nl_h}}</b></p>
+    <p class="nl-p">{{t_nl_p}}</p>
+    <button type="button" class="btn small" data-ask="{{t_nl_ask}}">{{t_nl_b}}</button>
   </div>
-  <figure class="sticky">
-    <div class="phone restyle st" role="img" aria-label="{{t_ask_alt}}">
-      {{article}}
-      {{bar}}
-      <div class="drawer">
-        <p class="dh"><b>{{t_ui_agent}}</b><span>news.example.com</span></p>
-        <p class="ub ty" data-at="1">{{t_ask_dark}}</p>
-        <div class="stack">
-          <ul class="tl">
-            <li class="is-done" data-at="2" data-ring="2:work 3:done">{{ring}}{{t_ui_reading}}</li>
-            <li class="is-done" data-at="2" data-ring="2:work 3:done">{{ring}}{{t_ui_running}}</li>
-          </ul>
-          <p class="fold">{{t_ui_steps}}<span class="gl">›</span></p>
+</div>
+
+<section class="sec" id="how">
+  <div class="wrap">
+    <h2 class="sec-h">{{t_how_h}}</h2>
+    <ol class="steps" role="list">
+      <li class="step">
+        <figure class="step-fig low">
+          <img src="{{shots}}/iphone/06.webp" srcset="{{shots}}/iphone/06.webp 600w, {{shots}}/iphone/06-900.webp 900w" sizes="(min-width: 37.5em) 15rem, 75vw" width="600" height="1304" alt="{{t_how_s1_alt}}" loading="lazy" decoding="async">
+        </figure>
+        <h3>{{t_how_s1_h}}</h3>
+        <p data-sum>{{t_how_s1_p}}</p>
+        <span class="did js-only" data-did="1" hidden>{{>check}}{{t_how_did}}</span>
+      </li>
+      <li class="step">
+        <figure class="step-fig top">
+          <img src="{{shots}}/iphone/02.webp" srcset="{{shots}}/iphone/02.webp 600w, {{shots}}/iphone/02-900.webp 900w" sizes="(min-width: 37.5em) 15rem, 75vw" width="600" height="1304" alt="{{t_how_s2_alt}}" loading="lazy" decoding="async">
+        </figure>
+        <h3>{{t_how_s2_h}}</h3>
+        <p>{{t_how_s2_p}}</p>
+        <span class="did js-only" data-did="2" hidden>{{>check}}{{t_how_did}}</span>
+      </li>
+      <li class="step">
+        <figure class="step-fig">
+          <img src="{{shots}}/iphone/01.webp" srcset="{{shots}}/iphone/01.webp 600w, {{shots}}/iphone/01-900.webp 900w" sizes="(min-width: 37.5em) 15rem, 75vw" width="600" height="1304" alt="{{t_how_s3_alt}}" loading="lazy" decoding="async">
+        </figure>
+        <h3>{{t_how_s3_h}}</h3>
+        <p>{{t_how_s3_p}}</p>
+        <span class="did js-only" data-did="3" hidden>{{>check}}{{t_how_did}}</span>
+      </li>
+      <li class="step">
+        <figure class="step-fig low">
+          <img src="{{shots}}/iphone/03.webp" srcset="{{shots}}/iphone/03.webp 600w, {{shots}}/iphone/03-900.webp 900w" sizes="(min-width: 37.5em) 15rem, 75vw" width="600" height="1304" alt="{{t_how_s4_alt}}" loading="lazy" decoding="async">
+        </figure>
+        <h3>{{t_how_s4_h}}</h3>
+        <p>{{t_how_s4_p}}</p>
+        <span class="did js-only" data-did="4" hidden>{{>check}}{{t_how_did}}</span>
+      </li>
+    </ol>
+    <p class="fine steps-n">{{t_how_note}}</p>
+  </div>
+</section>
+
+<section class="sec" id="ask">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_ask_kicker}}</p>
+      <h2>{{t_ask_h}}</h2>
+      <p class="lede" data-sum>{{t_ask_p}}</p>
+    </header>
+    <div class="asks">
+{{asks}}
+      <figure class="plate ask-fig">
+        <img src="{{shots}}/iphone/05.webp" srcset="{{shots}}/iphone/05.webp 600w, {{shots}}/iphone/05-900.webp 900w" sizes="(min-width: 56.25em) 27rem, (min-width: 37.5em) 36vw, calc(100vw - 2rem)" width="600" height="1304" alt="{{t_ask_alt}}" loading="lazy" decoding="async">
+        <figcaption>{{t_ask_cap}}</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="ai">
+  <div class="wrap">
+    <header class="sec-h">
+      <h2>{{t_ai_h}}</h2>
+      <p class="lede" data-sum>{{t_ai_p}}</p>
+      <p class="lede key-line">{{t_ai_key}}</p>
+    </header>
+    <fieldset class="sw">
+      <legend class="sw-q">{{t_ai_legend}}</legend>
+      <input class="r r1" type="radio" name="ai" id="ai-key" checked>
+      <input class="r r2" type="radio" name="ai" id="ai-local">
+      <input class="r r3" type="radio" name="ai" id="ai-none">
+      <div class="seg tall">
+        <label class="o1" for="ai-key">{{t_ai_t1}}</label>
+        <label class="o2" for="ai-local">{{t_ai_t2}}</label>
+        <label class="o3" for="ai-none">{{t_ai_t3}}</label>
+      </div>
+      <div class="panes">
+        <article class="path p1">
+          <h3>{{t_ai_p1_h}}</h3>
+          <p>{{t_ai_p1_p}}</p>
+          <p class="cost">{{t_ai_p1_cost}}</p>
+        </article>
+        <article class="path p2">
+          <h3>{{t_ai_p2_h}}</h3>
+          <p>{{t_ai_p2_p}}</p>
+        </article>
+        <article class="path p3">
+          <h3>{{t_ai_p3_h}}</h3>
+          <p>{{t_ai_p3_p}}</p>
+        </article>
+      </div>
+    </fieldset>
+    <table class="ledger">
+      <caption>{{t_ai_ledger_h}}</caption>
+      <thead><tr><th scope="col">{{t_ai_ledger_what}}</th><th scope="col">{{t_ai_ledger_where}}</th></tr></thead>
+      <tbody>
+        <!--each:ai_ledger--><tr><th scope="row">{{.what}}</th><td>{{.where}}</td></tr>
+        <!--/each:ai_ledger-->
+      </tbody>
+    </table>
+    <!--if:page-developers--><p class="links"><a href="{{page_developers}}#providers">{{t_ai_more}}</a></p><!--/if:page-developers-->
+  </div>
+</section>
+
+<section class="sec" id="safety">
+  <div class="wrap">
+    <div class="ink">
+      <header class="sec-h">
+        <p class="kicker">{{t_safe_kicker}}</p>
+        <h2>{{t_safe_h}}</h2>
+      </header>
+      <ol class="rules" role="list">
+        <!--each:safe_rules--><li class="rule">
+          <p class="rule-say" data-sum>{{.p}}</p>
+          <p class="limit"><b>{{t_safe_limit}}</b> {{.limit}}</p>
+        </li>
+        <!--/each:safe_rules-->
+      </ol>
+      <div class="warn" role="note">
+        <h3>{{t_safe_warn_h}}</h3>
+        <p class="warn-say">{{t_safe_warn_p}}</p>
+        <p class="fine"><a href="{{blob}}{{warning_src}}">{{t_safe_warn_src}}</a></p>
+      </div>
+      <div class="stop-demo js-only">
+        <h3>{{t_safe_stop_h}}</h3>
+        <button type="button" class="btn" data-ask="{{t_safe_stop_ask}}">{{t_safe_stop_b}}</button>
+        <span class="did" data-did="stop" hidden>{{>check}}{{t_safe_stop_did}}</span>
+      </div>
+      <p class="links">
+        <!--if:page-developers--><a href="{{page_developers}}#safety">{{t_safe_more}}</a><!--/if:page-developers-->
+        <a href="{{blob}}SECURITY.md">{{t_safe_l2}}</a>
+      </p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="get">
+  <div class="wrap">
+    <h2 class="sec-h">{{t_get_h}}</h2>
+    <div class="duo">
+      <div>
+        <ol class="tl" role="list">
+          <!--each:get_steps--><li><h3>{{.h}}</h3><p data-sum>{{.p}}</p></li>
+          <!--/each:get_steps--><li class="tl-end"><h3>{{t_get_try_h}}</h3><p>{{t_get_try_p}}</p><p class="first-say">{{t_get_try_say}}</p></li>
+        </ol>
+        <!--if:tf--><p class="cta-row"><a class="btn gold big" data-cta href="{{testflight_url}}">{{t_get_cta}}</a></p><!--/if:tf-->
+        <p class="fine get-bug">{{t_get_bug}}</p>
+      </div>
+      <!--if:tf--><aside class="hand" aria-labelledby="hand-h">
+        <h3 id="hand-h">{{t_get_hand_h}}</h3>
+        <p>{{t_get_hand_p}}</p>
+        <div class="qr" role="img" aria-label="{{t_get_qr_alt}}">{{qr_svg}}</div>
+        <p class="hand-url"><a href="{{testflight_url}}">{{testflight_url}}</a></p>
+        <p class="cta-row">
+          <button type="button" class="btn small" data-copy="{{testflight_url}}" data-done="{{t_get_copied}}" hidden>{{t_get_copy}}</button>
+          <a class="btn small" href="{{mailto}}">{{t_get_mail}}</a>
+        </p>
+      </aside><!--/if:tf-->
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="browser">
+  <div class="wrap">
+    <header class="sec-h">
+      <h2>{{t_browser_h}}</h2>
+      <p class="lede" data-sum>{{t_browser_p}}</p>
+    </header>
+    <div class="duo browser-in">
+      <ul class="lines" role="list">
+        <!--each:browser_lines--><li>{{.}}</li>
+        <!--/each:browser_lines-->
+      </ul>
+      <figure class="plate cmp">
+        <div class="cmp-frame">
+          <img src="{{shots}}/ipad/06.webp" srcset="{{shots}}/ipad/06.webp 1100w, {{shots}}/ipad/06-2200.webp 2200w" sizes="(min-width: 56.25em) 36rem, calc(100vw - 2rem)" width="1100" height="825" alt="{{t_browser_alt_before}}" loading="lazy" decoding="async">
+          <img class="cmp-a" src="{{shots}}/ipad/01.webp" srcset="{{shots}}/ipad/01.webp 1100w, {{shots}}/ipad/01-2200.webp 2200w" sizes="(min-width: 56.25em) 36rem, calc(100vw - 2rem)" width="1100" height="825" alt="{{t_browser_alt_after}}" loading="lazy" decoding="async">
+          <span class="tag tag-b">{{t_browser_before}}</span>
+          <span class="tag tag-a">{{t_browser_after}}</span>
+          <input class="cmp-range js-only" type="range" min="0" max="100" value="40" aria-label="{{t_browser_range}}" data-text="{{t_browser_valuetext}}">
+          <span class="cmp-line" aria-hidden="true"></span>
         </div>
-        <p class="at" data-at="3">{{t_demo_answer}}</p>
-        <p class="chips"><span>{{t_ui_chip_sum}}</span><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 8V6a4 4 0 0 1 8 0v2M2 7.5h1.5v3H2zM8.5 7.5H10v3H8.5z"/></svg>{{t_ui_chip_read}}</span><span>{{t_ui_chip_dark}}</span></p>
-        <p class="comp"><span class="fld">{{t_ui_askagent}}</span><span class="rb"></span></p>
-      </div>
+        <figcaption>{{t_browser_cap}}</figcaption>
+      </figure>
     </div>
-  </figure>
-  <ol class="steps">
-    <li class="step"><h3>{{t_step1_h}}</h3><p>{{t_step1_p}}</p></li>
-    <li class="step"><h3>{{t_step2_h}}</h3><p>{{t_step2_p}}</p></li>
-    <li class="step"><h3>{{t_step3_h}}</h3><p>{{t_step3_p}}</p></li>
-  </ol>
+  </div>
 </section>
 
-<section class="demo flip" id="keep">
-  <div class="rv">
-    <h2>{{t_script_h}}</h2>
-    <p>{{t_script_p}}</p>
+<section class="sec" id="source">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_source_kicker}}</p>
+      <h2>{{t_source_h}}</h2>
+      <p class="lede" data-sum>{{t_source_p}}</p>
+    </header>
+    <p class="facts">{{t_source_facts}}</p>
+    <h3 class="star-h">{{t_source_star_h}}</h3>
+    <p class="cta-row">
+      <a class="btn" href="{{repo_url}}">{{>star}}{{t_source_star}}<!--if:stars--> <span class="star-n">{{stars}}</span><!--/if:stars--></a>
+      <!--if:page-developers--><a class="more" href="{{page_developers}}">{{t_source_dev}}{{>out}}</a><!--/if:page-developers-->
+    </p>
   </div>
-  <figure>
-    <div class="phone scriptdemo st" data-steps="800,900,2200,900" data-hold="2600" role="img" aria-label="{{t_script_alt}}">
-      {{article}}
-      {{bar}}
-      <div class="scrim"></div>
-      <div class="sheet">
-        <p class="sh"><span class="cancel">{{t_ui_cancel}}</span><b>{{t_ui_addscript}}</b></p>
-        <p class="sid" data-at="2"><b class="tile">{}</b><span><b>Tidy Pages</b><small>{{t_ui_by}}</small><em>scripts.example.org</em></span></p>
-        <p class="cap" data-at="2">{{t_ui_runs}}</p>
-        <p class="crow mono" data-at="2">https://news.example.com/*</p>
-        <p class="cap" data-at="2">{{t_ui_canuse}}</p>
-        <p class="crow" data-at="2">{{t_ui_keeps}}</p>
-        <p class="cap" data-at="2">{{t_ui_code}}<span>{{t_ui_lines}}</span></p>
-        <p class="crow mono code" data-at="2" lang="en">// ==UserScript==<br>// @name   Tidy Pages<br>// @match  https://news.example.com/*<br>// @grant  GM_setValue<br>// ==/UserScript==</p>
-        <p class="pb tap">{{t_ui_addon}}</p>
-        <p class="sb">{{t_ui_addoff}}</p>
-      </div>
+</section>
+
+<section class="sec" id="faq">
+  <div class="wrap narrow">
+    <h2 class="sec-h">{{t_faq_h}}</h2>
+    <div class="faq">
+      <!--each:faq_items--><details id="faq-{{.id}}"><summary>{{.q}}</summary><p>{{.a}}</p></details>
+      <!--/each:faq_items-->
     </div>
-    <button class="pause" type="button">{{t_pause}}</button>
-  </figure>
-</section>
-
-<section class="gallery">
-  <div class="rv">
-    <h2>{{t_shots_h}}</h2>
-    <p>{{t_shots_p}}</p>
-  </div>
-  <div class="shots rv" tabindex="0" role="group" aria-label="{{t_shots_h}}">
-    <img src="{{root}}assets/shots/{{shots_lang}}/01.webp" alt="{{t_shot1}}" width="440" height="956" loading="lazy" decoding="async">
-    <img src="{{root}}assets/shots/{{shots_lang}}/02.webp" alt="{{t_shot2}}" width="440" height="956" loading="lazy" decoding="async">
-    <img src="{{root}}assets/shots/{{shots_lang}}/03.webp" alt="{{t_shot3}}" width="440" height="956" loading="lazy" decoding="async">
-    <img src="{{root}}assets/shots/{{shots_lang}}/04.webp" alt="{{t_shot4}}" width="440" height="956" loading="lazy" decoding="async">
-    <img src="{{root}}assets/shots/{{shots_lang}}/05.webp" alt="{{t_shot5}}" width="440" height="956" loading="lazy" decoding="async">
+    <p><a class="more" href="{{support}}">{{t_faq_more}}{{>out}}</a></p>
   </div>
 </section>
 
-<section id="trust">
-  <h2 class="rv">{{t_trust_h}}</h2>
-  <p class="rv">{{t_trust_p}}</p>
-  <ul class="states rv">
-    <li class="is-idle">{{ring}}<b>{{t_st_idle}}</b><span>{{t_st_idle_p}}</span></li>
-    <li class="is-work">{{ring}}<b>{{t_st_work}}</b><span>{{t_st_work_p}}</span></li>
-    <li class="is-ask">{{ring}}<b>{{t_st_ask}}</b><span>{{t_st_ask_p}}</span></li>
-    <li class="is-done">{{ring}}<b>{{t_st_done}}</b><span>{{t_st_done_p}}</span></li>
-  </ul>
-  <div class="cards">
-    <div class="card rv"><h3>{{t_t1_h}}</h3><p>{{t_t1_p}}</p></div>
-    <div class="card rv"><h3>{{t_t2_h}}</h3><p>{{t_t2_p}}</p></div>
-    <div class="card rv"><h3>{{t_t3_h}}</h3><p>{{t_t3_p}}</p></div>
-    <div class="card rv"><h3>{{t_t4_h}}</h3><p>{{t_t4_p}}</p></div>
-  </div>
-  <div class="note warn rv"><p><b>{{t_note_w}}</b> {{t_note}}</p></div>
-</section>
-
-<section id="also">
-  <h2 class="rv">{{t_also_h}}</h2>
-  <ul class="also rv">
-    <li>{{t_a1}}</li>
-    <li>{{t_a2}}</li>
-    <li>{{t_a3}}</li>
-    <li>{{t_a4}}</li>
-    <li>{{t_a5}}</li>
-    <li>{{t_a6}}</li>
-  </ul>
-</section>
-
-{{testflight_section}}
-<section class="end rv">
-  <div class="endring is-idle">{{ring}}</div>
-  <h2>{{t_end_h}}</h2>
-  <p>{{t_end_p}}</p>
-  <div class="actions">
-{{testflight_button}}      <a class="button secondary" href="{{repo_url}}">{{t_source}}</a>
+<section class="end" id="end">
+  <div class="wrap">
+    <h2>{{t_end_h}}</h2>
+    <p class="lede">{{t_end_p}}</p>
+    <p class="cta-row">
+      <!--if:tf--><a class="btn gold big" data-cta href="{{testflight_url}}">{{t_end_cta}}</a><!--/if:tf-->
+      <a class="btn plain" href="{{repo_url}}">{{>star}}{{t_end_star}}</a>
+    </p>
+    <img class="end-mascot" data-deco src="{{root}}assets/mascot/cheer.svg" width="96" height="96" alt="" loading="lazy">
   </div>
 </section>

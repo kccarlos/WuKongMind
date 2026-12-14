@@ -804,21 +804,116 @@ same coordinates; update it by hand.
 
 ## Website
 
-The public site (privacy policy, support, product page; English, 简体中文, 繁體中文) is plain
-HTML and CSS in `site/`, built by one standard-library script. No framework, no
-tracking, no third-party fonts or scripts. Only the home page has JavaScript: one small
-file for its demos.
+The public site (product page, Developers page, support, privacy policy, terms of use, and the
+page for an address that does not exist) is plain HTML, CSS and JavaScript in `site/`, built and
+checked by one standard-library script and the modules beside it in `scripts/site/`. No
+framework and no packages. The built pages set no cookies and load nothing from another host;
+the build fails if a page, a stylesheet or a script would. It is built in three languages,
+listed in `LANGS` in `scripts/site/build.py`: English at the root, Simplified Chinese under
+`/zh-Hans/` and Traditional Chinese under `/zh-Hant/` (see "Adding a language" below).
 
 ```sh
-python3 scripts/site/build.py --out _site   # build, then check every internal link, anchor, alt text, lang, file size
-python3 -m http.server 8000 -d _site        # preview at http://localhost:8000/ (zh-Hans/ and zh-Hant/ under it)
+python3 -I scripts/site/build.py --out _site   # build, check, then run the behaviour tests (needs Node; --no-tests skips them, --require-tests fails without them)
+python3 -m http.server 8000 -d _site           # preview at http://localhost:8000/
 ```
 
-- The privacy page is generated from `PRIVACY.md` (and a terms page from `TERMS.md` once that file exists): edit those files, never the site. The script only renders the small Markdown subset they use and fails on anything else. The Chinese pages show the English text under a short note, since the policy is English only.
-- Hand-written text is in `site/lang/<code>/` (`home.json`, support, one-line partials); the page frame is `site/layout.html`; colours and type come from the design system tokens in `site/styles.css`.
-- The home page is one template, `site/home.html`, filled with each language's `home.json` and the shared pieces in `site/partials/` (the ring, the browser bar, the demo article). Its demos (the ring's states, the scroll-driven restyle, Home over the page, the Add script sheet) are drawn in `site/home.css` from the design boards with the app's own strings and timings, and driven by `site/home.js`. The markup alone is every demo's finished frame: that is what shows without JavaScript and with reduced motion. Motion runs only under `html.anim`, which an inline script sets before first paint when motion is allowed. Animate only opacity, transform, colour and stroke inside the fixed-size frames, so nothing shifts. A new demo string goes in all three `home.json` files (the build fails on a missing one). The "In the app" strip shows the real App Store screenshots: `sh scripts/site/shots.sh` remakes `site/assets/shots/` from `appstore/screenshots/` (needs `cwebp`); run it and commit the result when the screenshots change.
-- `site/config.json` holds each changing value once: `support_email` and `testflight_url`. While one is a `*_TBD` placeholder the part of the page that needs it is not rendered (no TestFlight section, no email line); the build prints a note.
-- `.github/workflows/site.yml` builds on pull requests that touch these files and deploys `_site/` to GitHub Pages on `main`. Needs Settings › Pages › Source: "GitHub Actions" once. Live at https://kccarlos.github.io/WuKongMind/ (links are relative, so a custom domain works too).
+The build exits 1 on any problem. Fix the page or the source, not the check.
+
+- `site/layout.html` is the frame of every page: header, the glass browser bar, the Agent panel
+  and its sheets, footer. Every page loads `site/styles.css` and `site/site.js` (the bar and its
+  demo), and `site/head.js` is inlined in `<head>`: it applies the theme and the changes
+  a visitor kept before first paint. The home page adds `site/home.html`, `site/home.css` and
+  `site/home.js`. Colours and type are the design system tokens in `site/styles.css`.
+- Templates hold no sentences. Text is in `site/lang/<code>/`: `home.json` and `asks.json` for
+  the home page, `meta.json` for the frame, titles and the demo, `developers.json` for the
+  Developers page, `support.html` for the support page, and two one-line files, `email.html`
+  and `privacy_note.html`. In a template `{{name}}` is a value, `{{>name}}` a partial from `site/partials/` (the ring
+  and the icons), `<!--if:flag-->` a part built only when the flag is set, `<!--each:list-->` one
+  copy per item.
+- The privacy and terms pages are rendered from `PRIVACY.md` and `TERMS.md`: edit those files,
+  never the site. The script renders only the small Markdown subset they use and fails on
+  anything else.
+- The demo in the browser bar calls no AI and sends nothing. `read()` in `site/site.js` matches
+  a sentence against the patterns in `meta.json` (`agent.kw` and `agent.kw.faq`, data per
+  language, never code), and the change is made with code written in advance: a theme, or a
+  class on `<html>` from the registry in `site/head.js` (`wk-s-bigger`, `wk-s-focus`) whose rule
+  is in `site/styles.css`. No script adds style text to a page, and the build refuses one that
+  would. `scripts/site/matcher-corpus.json` holds the sentences, English and Chinese, that the
+  tests read through the matcher; add a line there before changing a pattern. A kept change or
+  a chosen theme is one entry in the browser's local storage (key `wukongmind.site`), written
+  by `save()` in `site/site.js`, read as untrusted input by `site/head.js`, and removed by
+  "Reset this page". With no JavaScript, or if `site.js` fails to start, the static page shows.
+- `scripts/site/meta.py` makes what a page needs around its content: the link-preview tags, the
+  Content-Security-Policy (a `<meta>` tag that allows the inline head script by its SHA-256 and
+  no inline style), structured data, `sitemap.xml` and `404.html`. The picture for link previews
+  is one file, `site/assets/social-preview.jpg`. `REQUIRE_LINKED_ADDRESSES` in that file is on:
+  the build fails when an address the app, the store listing or a README points to is not
+  built, and prints the addresses it found.
+- What the site says about the product is tied to the repository in `site/data.json`, and the
+  build checks it three ways:
+  - `pins`: sentences the site quotes word for word (the README warning about logins, the
+    privacy policy's "The developer collects no data from this app.", and others). Each must
+    stand in its source file exactly, and on every built English page any text that contains
+    one of a pin's `probes` must be the pinned sentence itself. A paraphrase that drifts close
+    to a pinned sentence fails the build, on any page, including a page added later.
+  - `quotes` and `claims`: for a string that paraphrases, the exact words in a repository file
+    it rests on. If the file stops saying them, the build fails and names the string. Change the
+    site string and its entry together.
+  - `tools`, `providers`, `build` and `asks`: the tool labels the demo shows, the provider
+    names, the build commands and the example requests taken from the app, each of which must
+    appear in the file named beside it.
+- Numbers on the page (version, minimum iOS, step limit, number of tests, commit) are read
+  from the project at build time by `repo_facts()` in `build.py`, not typed into a string.
+- `VOICE` in `build.py` is the list of wording the site does not use, each with its reason:
+  exclamation marks, "agent" without its capital A (except inside a pinned quotation), and
+  phrases that promise more than a document does, such as "anything sensitive" or "yet" beside
+  a store name. It runs on every string file and on `support.html`.
+- The other checks: structure, alt text, links and anchors of every page (links to repository
+  files are checked on disk), names shared by HTML, CSS and scripts (`cross_check`), colour
+  contrast, no inline event handlers, no metadata blocks in assets, and byte budgets (home page
+  HTML: aim 60,000 bytes, limit 100,000; the Developers page 100,000 and 130,000; all scripts
+  32,000; all CSS 70,000). `hooks_check` covers what the bar and the pages leave for each other
+  that is not a class or an id: `data-` attributes, the `wk:` events, the functions of
+  `window.WK`, every string `site.js` names, the header's links against the home page's
+  sections and their order, the questions the bar can open against the questions on the page,
+  and files under `assets/` that nothing uses. `scripts/site/domtest.js` then runs the built
+  scripts against a stand-in DOM and presses through every request, Stop, the keep sheet, the
+  Scripts list, reset and the theme control, on the home page and on the Developers page.
+- Screenshots are the app's own, from `appstore/screenshots/`.
+  `python3 scripts/site/shots.py` (needs Pillow with WebP support; the site build does not)
+  resizes them into `site/assets/shots/`, and writes the Chrome side panel picture and
+  `site/assets/social-preview.jpg` (from `docs/brand/social-preview.png`); run it and commit the
+  result when one of the originals changes. It writes only the pictures a page uses.
+- An extra page is a folder `site/pages/<name>/` holding `page.html`, with optional `page.css`
+  and `page.js` and its strings in `site/lang/<code>/<name>.json`. The navigation and footer
+  link to it only when it exists. The pins apply to it too. The Developers page also has
+  `facts.json` and `sample.user.js`, which `scripts/site/dev_checks.py` compares with the source.
+- Adding a language: a folder `site/lang/<code>/` with the same files, keys and list lengths as
+  `site/lang/en/` (the build stops on a difference; `html_lang` in its `meta.json` is the
+  folder's name), its screenshots under `site/assets/shots/<code>/`, and its code in `LANGS`
+  (and in `OG_LOCALE` in `meta.py` if it is not there). The patterns of `agent.kw` are copied
+  as they are and only gain words: the tests read the whole corpus, English and Chinese, through
+  every language's patterns, and the build fails if a language's copy differs from the English
+  one. The page checks and the behaviour tests then run on its pages too, and `domtest.js`
+  needs a line for the language in its `SAYS` table (the words it looks for in the notices).
+  The step labels (`agent.tool`, `agent.doing`) must be the app's own strings in that language
+  (`WukongMind/Localizable.xcstrings`). Sentences a language quotes from its own README, store
+  listing or app strings are held in `local_pins` in `data.json`, with `probes` as for `pins`.
+  A Chinese language's strings may hold no character that only the other script has
+  (`check_script`), and every page's language links and `hreflang` links must lead to the same
+  page in each language (`check_language_links`). English only are the `pins` and the source
+  checks (`data.json`), one scenario of English sentences in `domtest.js`, and `404.html`,
+  which the site has once.
+- `site/config.json` holds each changing value once: `base_url`, `repo_url`, `support_email`,
+  `testflight_url`. While `support_email` or `testflight_url` is a `*_TBD` placeholder, the part
+  of the page that needs it is not rendered and the build prints a note.
+- `.github/workflows/site.yml` runs the same command with `--require-tests` on pull requests and
+  deploys `_site/` to GitHub Pages on `main`. Needs Settings › Pages › Source: "GitHub Actions"
+  once. Its path filter lists everything the build reads: `site/**`, `scripts/site/**`, the
+  READMEs, `PRIVACY.md`, `TERMS.md`, `SECURITY.md`, `CONTRIBUTING.md`, `NOTICE`, `LICENSE`,
+  `docs/**`, `appstore/**`, the extension's README and manifest, the Xcode project file and the
+  Swift sources, so a change to a pinned source runs the build. Live at
+  https://kccarlos.github.io/WuKongMind/ (links are relative, so a custom domain works too).
 
 ## Platform notes
 

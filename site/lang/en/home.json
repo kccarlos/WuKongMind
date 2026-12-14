@@ -1,100 +1,236 @@
 {
- "see": "See how it works",
- "source": "View the source",
- "pause": "Pause animations",
- "play": "Play animations",
- "ui_agent": "Agent",
- "ui_reading": "Reading page",
- "ui_running": "Running script",
- "ui_steps": "Steps 2",
- "ui_askagent": "Ask the Agent…",
- "ui_chip_sum": "Summarize this page",
- "ui_chip_read": "Read it to me",
- "ui_chip_dark": "Make it dark",
- "ask_dark": "Make this page dark",
- "demo_answer": "Done. The page is dark now.",
- "ask_alt": "An iPhone showing a news article. The Agent panel is open: the request “Make this page dark”, two finished steps and the answer “Done. The page is dark now.” The article is now dark.",
- "ui_cancel": "Cancel",
- "step1_h": "Say what you want",
- "step2_h": "Watch every step",
- "step3_h": "The page changes",
- "step3_p": "The change happens on the page you are viewing. Like it? Ask the Agent to keep it for your next visit.",
- "script_alt": "An iPhone showing the Add script sheet for a script named Tidy Pages: its source, the site it runs on, what it can use, its code, and the buttons “Add and turn on” and “Add, keep off”.",
- "ui_addscript": "Add script",
- "ui_runs": "Runs on",
- "ui_canuse": "Can use",
- "ui_keeps": "Keeps its own settings",
- "ui_code": "Code",
- "ui_lines": "24 lines",
- "ui_addon": "Add and turn on",
- "ui_addoff": "Add, keep off",
- "ui_by": "1.2.0 · by mira",
- "shots_h": "In the app",
- "shots_p": "Screenshots from WukongMind on iPhone.",
- "shot1": "Screenshot: an article turned dark after asking the Agent “Make it dark and hide the sidebar”.",
- "shot2": "Screenshot: the Agent’s three steps listed in the conversation: Read page, Styled page, Ran script.",
- "shot3": "Screenshot: the Add script sheet showing the sites a script runs on and its full code before it is added.",
- "shot4": "Screenshot: the tab overview with four open pages.",
- "shot5": "Screenshot: a page summary with the read aloud player.",
- "note": "The Agent works inside the same browser sessions you use. Avoid signing in to banking, payment or main email accounts while you use it.",
- "end_h": "Just ask",
- "end_p": "Open any site and say what you want.",
- "st_work": "Working",
- "st_done": "Answer ready",
- "eyebrow": "WukongMind Browser for iPhone and iPad",
- "h1": "Make any web page work your way.",
- "lead": "Too cluttered, too hard to read, too long? Say what you want in one sentence. The Agent changes the page in front of you, and keeps the change only if you approve it.",
- "fact1": "Every step shown, with Stop always on screen",
- "fact2": "Your own AI: your key, or a model on your own network",
- "fact3": "No accounts, no tracking, open source",
- "before": "Before: a subscribe banner and a cookie box cover the article.",
- "said": "“Hide the banners”",
- "typed": "hide the banners",
- "hero_alt": "An iPhone showing a news article covered by a subscribe banner and a cookie box. A tap on the gold ring in the browser bar opens the Agent panel; “hide the banners” is typed in its “Ask the Agent…” box and sent. The panel lists two steps; then the banners are gone and the answer reads “Done. The banners are hidden.”",
- "hero_cap": "Tap the gold ring, type what you want and send. The Agent shows each step, and the page changes.",
- "st_idle": "Ready",
- "st_ask": "Needs your answer",
- "pain_h": "What gets in your way?",
- "pain_p": "Say it the way you would say it to a person. These are examples, not a menu.",
- "p1_h": "Pages buried in clutter",
- "p1_q": "“Hide the sidebar”",
- "p1_p": "Banners, sidebars and boxes you never asked for go away. The article stays.",
- "p2_h": "Hard on the eyes",
- "p2_q": "“Make this page dark and the text larger”",
- "p2_p": "Colours, sizes and spacing change on the page you have open, on any site.",
- "p3_h": "Too long to read now",
- "p3_q": "“Summarize this page”",
- "p3_p": "Get the main points, ask follow-up questions, or listen with Read aloud.",
- "p4_h": "The same fix on every visit",
- "p4_q": "“Keep it this way on this site”",
- "p4_p": "The change becomes a small script that runs each time you open that site. You approve it first.",
- "ask_h": "One sentence. Then watch.",
- "ask_p": "The Agent works on the page you have open, on any site. There are no menus to learn.",
- "step1_p": "Tap the gold ring to open the Agent, then type it or say it. A request typed where you type an address reaches the Agent too.",
- "step2_p": "The Agent reads the page, then writes a few lines of code and runs them on that page. Each step is listed as it happens, and Stop stays on screen.",
- "script_h": "Keep what works. You approve it first.",
- "script_p": "The Agent can keep a change as a small script for that site, so it runs on every visit. Before anything is saved you see where it comes from, the sites it runs on, what it can use and the full code. Switch it off or delete it whenever you like. Standard user scripts from a link go through the same check.",
- "trust_h": "Why you can trust it",
- "trust_p": "The gold ring is the Agent. One look tells you where things stand.",
- "st_idle_p": "An open ring. Nothing is running.",
- "st_work_p": "It turns only while the Agent is working.",
- "st_ask_p": "It has stopped to ask you. Nothing goes ahead until you answer.",
- "st_done_p": "The ring closes into a check when the work is done.",
- "t1_h": "You watch, and you can stop",
- "t1_p": "Changes to the open page are listed step by step as they happen, with the code that ran. Stop is always on screen.",
- "t2_h": "It asks before it acts for you",
- "t2_p": "By default the Agent stops and asks before it sends a network request, posts a notification or runs a script tool that can change things. Reading cookies and using your login on another site always need your Allow.",
- "t3_h": "Nothing is kept behind your back",
- "t3_p": "A script is saved or updated only after you have seen its code and approved it, unless you choose otherwise in Settings. Text on a web page is treated as content, not as instructions.",
- "t4_h": "Your AI, your data",
- "t4_p": "Use your own API key or a model on your own network; on supported devices Apple Intelligence can summarize pages with no key. There are no WukongMind servers, accounts, analytics or tracking. What the Agent needs goes straight from your device to the AI provider you chose. Read the <a href=\"{{privacy}}\">privacy policy</a>.",
- "note_w": "Take care.",
- "also_h": "And it is a full browser",
- "a1": "Tabs, a tab overview, history and pinned sites.",
- "a2": "On iPad, the page and the Agent side by side.",
- "a3": "Read aloud, and live voice with your own key.",
- "a4": "Translate what is on screen, on your device (iOS 18 or later).",
- "a5": "Optional ad and tracker blocking, off until you turn it on.",
- "a6": "Free and open source under the Apache License 2.0.",
- "hero_answer": "Done. The banners are hidden."
+  "_comment": "Text of the home page. One group per section of site/home.html, in page order; a list is repeated by the template once per item. Strings are HTML: keep &amp; and tags as they are. Do not translate: WukongMind, TestFlight, GitHub, Apple Intelligence, provider names, Settings paths must be the app's own wording in this language, and {{values}}. The sentences marked in site/data.json \"pins\" and \"quotes\" repeat the repository word for word and must keep doing so. What moved from this page to /developers/ in the second round is listed in the notes of that round; its sentences are in developers.json.",
+  "hero": {
+    "eyebrow": "A browser for iPhone and iPad with an AI assistant, the Agent, built in",
+    "h1_a": "Make any web page",
+    "h1_b": "work your way.",
+    "lead": "Say what you want in one sentence. The Agent changes the page in front of you, and keeps the change only if you approve it.",
+    "cta": "Get the beta",
+    "status": "Free. Public beta on TestFlight. The Agent needs an AI you connect; browsing does not.",
+    "hand": "On a computer? Send the link to your iPhone",
+    "alt_before": "Screenshot from WukongMind on iPhone: a news article on a bright page with an orange newsletter box under the text, and the glass browser bar with the gold Agent ring at the bottom.",
+    "alt_after": "Screenshot from WukongMind on iPhone: the same article, now dark. The Agent panel shows the request “Make it dark and hide the sidebar”, a count of three steps and the answer.",
+    "legend": "Show the page before or after the request",
+    "before": "Before",
+    "after": "After",
+    "cap": "<b>“Make it dark and hide the sidebar”</b> One request on a sample news page, in the app’s own screenshots.",
+    "say_h": "This website is a web page too. Try it:",
+    "say_note": "It really changes this page."
+  },
+  "nl": {
+    "label": "A box planted on this page",
+    "tag": "Planted box. Not a real offer.",
+    "h": "Daily briefing and partner offers",
+    "p": "Pages put boxes like this in your way. This one is here so you can remove it.",
+    "b": "Hide this box",
+    "ask": "Hide this newsletter box"
+  },
+  "how": {
+    "h": "Ask. Watch. Change. Keep.",
+    "did": "You did this here",
+    "note": "The pictures are the app’s own screenshots of a sample page.",
+    "s1": {
+      "h": "Ask",
+      "p": "Tap the gold ring in the browser bar and say what you want in one sentence.",
+      "alt": "Screenshot from WukongMind on iPhone: an article with the glass browser bar at the bottom and the gold Agent ring at its right end."
+    },
+    "s2": {
+      "h": "Watch",
+      "p": "The Agent’s steps appear one by one as they run, and Stop is on screen the whole time.",
+      "alt": "Screenshot from WukongMind on iPhone: the Agent panel with the request and its three steps, Read page, Styled page and Ran script, each with a check mark, and the answer under them."
+    },
+    "s3": {
+      "h": "Change",
+      "p": "The change is made to the page you have open. Not what you wanted? Reload the page and it is gone.",
+      "alt": "Screenshot from WukongMind on iPhone: the article, now dark, above the Agent panel with the request “Make it dark and hide the sidebar”."
+    },
+    "s4": {
+      "h": "Keep",
+      "p": "To keep a change, the Agent writes a script: a small piece of code that runs on that site each time you open it. You approve it before it is saved.",
+      "alt": "Screenshot from WukongMind on iPhone: the Add script sheet with the script’s code and the buttons “Add and turn on” and “Add, keep off”."
+    }
+  },
+  "ask": {
+    "kicker": "What you can ask",
+    "h": "Say it the way you would say it to a person.",
+    "p": "These are examples, not a menu: in the app the Agent takes requests in your own words. Results depend on the AI you connect and can be wrong.",
+    "alt": "Screenshot from WukongMind on iPhone: the request “Summarize this page and read it aloud”, a count of two steps, a Read aloud player, and the summary as a list.",
+    "cap": "Summarize and read aloud, on a sample page."
+  },
+  "ai": {
+    "h": "Bring your own AI.",
+    "p": "There are no WukongMind accounts, servers, analytics, or tracking. You connect an AI of your own.",
+    "key": "A key is a code your AI provider gives you. It lets the app send requests on your account.",
+    "legend": "Which one describes you?",
+    "t1": "I have an API key",
+    "t2": "I run a model on my network",
+    "t3": "I have neither",
+    "p1_h": "Paste a key from your provider",
+    "p1_p": "Add it in Settings › Models. It works with OpenAI, Anthropic, Google Gemini and others.",
+    "p1_cost": "Your provider may charge you for usage. WukongMind itself is free.",
+    "p2_h": "Point it at a model on your network",
+    "p2_p": "Ollama or LM Studio on a computer on your network needs no key, and requests go from your device to that computer.",
+    "p3_h": "Start without one",
+    "p3_p": "Browsing works without any AI. On devices that have Apple Intelligence, WukongMind can summarize pages with no key. To change pages and keep scripts, add a key later from a provider such as OpenAI, Anthropic or Google Gemini, or a model on your network.",
+    "ledger_h": "Where things go",
+    "ledger_what": "What",
+    "ledger_where": "Where it goes",
+    "ledger": [
+      {
+        "what": "What you ask, and the page content it needs",
+        "where": "Straight from your device to the AI you connected, and handled under that provider’s own terms."
+      },
+      {
+        "what": "Your API keys",
+        "where": "The iOS Keychain on your device, and iCloud Keychain if you turn that on."
+      },
+      {
+        "what": "Cookies and website logins",
+        "where": "Stored on your device by WebKit and sent only to their own sites."
+      }
+    ],
+    "more": "Every provider and every row, with its source"
+  },
+  "safe": {
+    "kicker": "Safety",
+    "h": "Watch every step. Stop any time.",
+    "limit": "Where it ends.",
+    "rules": [
+      {
+        "p": "Actions are listed as they happen, and Stop stays on screen for the entire run.",
+        "limit": "Stop cancels the rest of the run. To put a changed page back, reload it."
+      },
+      {
+        "p": "By default the Agent asks before sending network requests, posting notifications, reading cookies, or sending your login to another site.",
+        "limit": "It does not ask before running JavaScript on the page you have open. The app’s Settings say so: “it does not prompt for JavaScript on the open page” (<a href=\"{{blob}}WukongMind/SettingsAssistantPages.swift\">source code</a>; a beta build can be older than the source). That is how it changes a page, and such a script can also work with forms and send requests to the same site."
+      },
+      {
+        "p": "Before anything is kept, you see which sites it runs on, what it can use, and its full code.",
+        "limit": "A kept script then runs by itself each time you open that site. The setting “Save scripts without asking” removes the approval step. It is off by default."
+      }
+    ],
+    "warn_h": "Keep your most important logins out of it",
+    "warn_p": "“Web content can steer the agent, and the agent can use every login in the app. Do not log in to banking, payment, or main email accounts in WukongMind.”",
+    "warn_src": "The project’s own warning, word for word, from its README",
+    "stop_h": "A Stop you can press",
+    "stop_b": "Start a slow run",
+    "stop_ask": "Go through this page part by part, slowly",
+    "stop_did": "You stopped it here. Nothing else ran.",
+    "more": "All the rules and their limits",
+    "l2": "Security policy"
+  },
+  "get": {
+    "h": "On your iPhone or iPad in three steps.",
+    "steps": [
+      {
+        "h": "Get TestFlight",
+        "p": "Install TestFlight from the App Store."
+      },
+      {
+        "h": "Open the beta link",
+        "p": "On your iPhone or iPad, then follow what TestFlight shows."
+      },
+      {
+        "h": "Connect an AI, or browse first",
+        "p": "Browsing works without one. For the Agent, open Settings › Models and add a key or a model on your network."
+      }
+    ],
+    "try_h": "Then say your first sentence",
+    "try_p": "Open any article, tap the gold ring and try:",
+    "try_say": "Make this page easier to read",
+    "cta": "Get the beta",
+    "bug": "Found a bug? <a href=\"{{repo_url}}/issues\">Open an issue on GitHub</a>.",
+    "hand_h": "Reading this on a computer?",
+    "hand_p": "Point your phone’s camera at the code, or send yourself the link.",
+    "qr_alt": "QR code that opens the WukongMind beta invitation on TestFlight",
+    "copy": "Copy the link",
+    "copied": "Copied",
+    "mail": "Email it to myself",
+    "mail_subject": "WukongMind beta on TestFlight"
+  },
+  "browser": {
+    "h": "And it is still a browser.",
+    "p": "Use it as a full browser on iPhone and iPad.",
+    "lines": [
+      "Tabs, pinned sites and history",
+      "The page and the Agent side by side on iPad",
+      "On-device translation, on iOS 18 or later",
+      "Ad and tracker blocking, off until you turn it on",
+      "Read aloud, and live voice, which uses your own API key and sends microphone audio to that provider during a session",
+      "English, Simplified Chinese and Traditional Chinese"
+    ],
+    "before": "Before",
+    "after": "After",
+    "range": "How much of the picture shows the page before the request",
+    "valuetext": "{n} percent before, the rest after",
+    "alt_before": "Screenshot from WukongMind on iPad: the bright news article on the left, and the Agent panel on the right, empty, with suggested requests.",
+    "alt_after": "Screenshot from WukongMind on iPad: the same article, now dark, and the Agent panel with the request “Make it dark and hide the sidebar”, a count of three steps and the answer.",
+    "cap": "Drag across the picture: the request from the top of this page, on iPad. A sample page."
+  },
+  "source": {
+    "kicker": "Open source",
+    "h": "Read every line of it.",
+    "p": "WukongMind is a native SwiftUI app for iPhone and iPad with zero third-party dependencies. <a href=\"{{repo_url}}\">Its code is on GitHub</a> under the Apache License 2.0. It is an independent open-source project by kccarlos and WukongMind contributors, forked from Forumind.",
+    "facts": "{{f_license}} · {{f_packages}} third-party packages · iOS {{f_min_os}} or later · this page read the source at commit {{f_commit}}",
+    "star_h": "If it is useful to you, star it",
+    "star": "Star on GitHub",
+    "dev": "For developers: how it works, how to build it, and the Chrome extension"
+  },
+  "faq": {
+    "h": "Questions before you install.",
+    "items": [
+      {
+        "id": "cost",
+        "q": "Does it cost anything?",
+        "a": "WukongMind is free, with no accounts, subscriptions or in-app purchases. The AI provider you connect may charge you for usage."
+      },
+      {
+        "id": "key",
+        "q": "Do I need an API key?",
+        "a": "The Agent needs an AI you connect: your own key with a hosted provider, or a model on your local network, which needs no key. Browsing works without any of these."
+      },
+      {
+        "id": "devices",
+        "q": "Which devices does it run on?",
+        "a": "iPhone and iPad with iOS or iPadOS {{f_min_os}} or later."
+      },
+      {
+        "id": "signin",
+        "q": "Is it safe to sign in to sites?",
+        "a": "The project’s own warning, word for word: “Web content can steer the agent, and the agent can use every login in the app. Do not log in to banking, payment, or main email accounts in WukongMind.”"
+      },
+      {
+        "id": "data",
+        "q": "Where does my data go?",
+        "a": "“The developer collects no data from this app.” Pages load directly from their own sites. What you ask the Agent, and the page content it needs, go straight from your device to the AI provider you chose. The <a href=\"{{privacy}}\">privacy policy</a> lists every case."
+      },
+      {
+        "id": "appstore",
+        "q": "Is it on the App Store?",
+        "a": "WukongMind is not on the App Store at this time. The beta installs through TestFlight."
+      },
+      {
+        "id": "source",
+        "q": "Is it open source?",
+        "a": "Yes, under the Apache License 2.0. The code is on <a href=\"{{repo_url}}\">GitHub</a>."
+      },
+      {
+        "id": "wrong",
+        "q": "What can go wrong?",
+        "a": "AI output can be wrong or incomplete, so check important information against the original page. A web page can also mislead the AI: the warning in <a href=\"#safety\">Safety</a> says which logins to keep out. The app is provided “as is”, without warranty of any kind."
+      },
+      {
+        "id": "demo",
+        "q": "Did an AI just change this website?",
+        "a": "No. The bar on this website is a demo, and no AI is called. It matches a few requests by their words and changes this page with code written in advance. In the app, the Agent uses the AI you connect and takes requests in your own words."
+      }
+    ],
+    "more": "More help on the Support page"
+  },
+  "end": {
+    "h": "Just ask.",
+    "p": "Open any site and say what you want.",
+    "cta": "Get the beta",
+    "star": "Star on GitHub"
+  }
 }

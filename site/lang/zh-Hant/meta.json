@@ -1,35 +1,229 @@
 {
+  "_comment": "Text of the frame of every page (ui), page titles (pages; \"404\" is the page GitHub Pages shows for an address that does not exist), and everything the browser bar and Agent panel say and match (agent). Keys starting with _ are notes. Do not translate: WukongMind, GitHub, TestFlight, the {name} placeholders, {{values}}, and the tool labels under agent.tool and agent.doing, which are the app's own strings (WukongMind/ConversationViews.swift) and must be the app's translation of them.",
+  "_l10n": "Traditional Chinese in the usage the app ships (Taiwan). Names a visitor later sees in the app are the app's own zh-Hant strings from WukongMind/Localizable.xcstrings, character for character: agent.tool and agent.doing (the build compares them), and in ui: agent, ask, placeholder, stop, send, close, cancel, done, undo, add_title, add_name, add_runs, add_on, add_off. agent.kw is the same pattern set as site/lang/en/meta.json; change both together.",
   "html_lang": "zh-Hant",
   "label": "繁體中文",
-  "short": "繁",
-  "skip": "跳到內文",
-  "nav_label": "頁面",
-  "lang_label": "語言",
-  "footer_label": "頁尾",
-  "footer_note": "WukongMind 是開源軟體。原始碼、問題回報與發佈請見 <a href=\"{{repo_url}}\">GitHub</a>。",
-  "nav": {
-    "features": "功能",
-    "privacy": "隱私權",
-    "support": "支援",
-    "terms": "條款"
-  },
-  "home": "首頁",
   "pages": {
     "home": {
-      "title": "WukongMind 瀏覽器：任何網頁上的 AI 代理",
-      "description": "網頁太亂、看得吃力、太長？在 iPhone 和 iPad 上用 WukongMind 瀏覽器，說一句話，讓代理當面把網頁改好。不用帳號、沒有追蹤，使用你自己的 AI。"
+      "title": "WukongMind：內建 AI 代理的 iPhone 與 iPad 瀏覽器",
+      "description": "說一句話，瀏覽器內建的 AI 代理就在你面前修改網頁。免費、開放原始碼。iPhone 與 iPad 公開測試版在 TestFlight，需要 iOS {{f_min_os}} 或以上版本。",
+      "short": "首頁"
     },
     "privacy": {
-      "title": "隱私權 | WukongMind 瀏覽器",
-      "description": "WukongMind 收集什麼（什麼都不收集），以及使用 AI 代理時資料的去向。"
+      "title": "隱私權政策 · WukongMind",
+      "description": "WukongMind 沒有伺服器、帳號、分析或追蹤。哪些資料留在你的裝置上，哪些會送到你造訪的網站和你選擇的 AI 供應商。",
+      "short": "隱私權"
     },
     "support": {
-      "title": "支援 | WukongMind 瀏覽器",
-      "description": "取得 WukongMind 的協助：聯絡方式、問題回報與常見問題。"
+      "title": "支援 · WukongMind",
+      "description": "如何取得 WukongMind 的協助、回報錯誤，以及常見問題的解答。",
+      "short": "支援"
     },
     "terms": {
-      "title": "條款 | WukongMind 瀏覽器",
-      "description": "使用 WukongMind 的條款。"
+      "title": "使用條款 · WukongMind",
+      "description": "在 iPhone 與 iPad 上使用 WukongMind 瀏覽器的條款。",
+      "short": "條款"
+    },
+    "404": {
+      "title": "找不到頁面 · WukongMind",
+      "description": "WukongMind 網站上沒有這個網址的頁面。",
+      "short": "找不到",
+      "h": "這個頁面不存在",
+      "p": "網址可能打錯了，或是頁面已經搬移。",
+      "home": "前往首頁"
+    }
+  },
+  "nav": [
+    [
+      "how",
+      "運作方式"
+    ],
+    [
+      "ai",
+      "你的 AI"
+    ],
+    [
+      "safety",
+      "安全"
+    ],
+    [
+      "source",
+      "開放原始碼"
+    ]
+  ],
+  "ui": {
+    "skip": "跳到主要內容",
+    "skip_agent": "跳到代理列",
+    "nav": "頁面章節",
+    "star": "在 GitHub 按 Star",
+    "cta_short": "取得測試版",
+    "menu": "選單",
+    "foot_note": "內建代理的 iPhone 與 iPad 瀏覽器。免費，並以 Apache License 2.0 開放原始碼。WukongMind 是獨立的開放原始碼專案，與任何網站或 AI 供應商均無關聯，亦未獲其認可。",
+    "foot_product": "產品",
+    "foot_beta": "取得測試版",
+    "foot_project": "專案",
+    "foot_issues": "問題回報",
+    "foot_guide": "開發者指南",
+    "foot_legal": "法律資訊",
+    "foot_security": "安全政策",
+    "foot_license": "授權條款",
+    "foot_site": "本網站",
+    "theme": "本網站的外觀",
+    "theme_auto": "自動",
+    "theme_light": "淺色",
+    "theme_dark": "深色",
+    "scripts": "此網站的指令碼",
+    "reset": "重設此頁面",
+    "colophon": "本網站的頁面不設定 Cookie，也不向任何其他主機發出請求；只要有頁面或指令碼會這麼做，建置就會失敗。只有當你在示範中保留修改，或在這裡選擇外觀時，才會在這個瀏覽器的本機儲存空間寫入一筆很小的資料，按「重設此頁面」就會移除。建置自 {{f_commit_date}} 的提交 {{f_commit}}。",
+    "keep": "保留…",
+    "undo": "復原",
+    "steps": "查看步驟",
+    "hint": "這一列可以在本頁使用。試試：",
+    "ask": "就這個頁面提問",
+    "open": "打開代理",
+    "agent": "瀏覽器代理",
+    "demo": "示範，沒有呼叫 AI。",
+    "close": "關閉",
+    "log": "與代理的對話",
+    "empty": "說出你想怎麼改這個頁面。這是示範：它只懂幾種要求，不會呼叫 AI。",
+    "stop": "停止",
+    "placeholder": "讓代理幫你處理…",
+    "send": "傳送",
+    "add_title": "加入指令碼",
+    "add_p": "代理寫了這個指令碼來保留你的修改。請先讀過。只有你加入，它才會保留下來。",
+    "add_name": "名稱",
+    "add_runs": "適用網站",
+    "add_size": "大小",
+    "add_code": "程式碼",
+    "add_note": "在本網站上，保留的指令碼只以名稱和開關標記存在這個瀏覽器裡，不會存到別處。",
+    "cancel": "取消",
+    "add_off": "加入但保持關閉",
+    "add_on": "加入並開啟",
+    "scripts_p": "你為本網站保留的指令碼。它們只存在這個瀏覽器裡。",
+    "scripts_empty": "還沒有指令碼。先要求一項修改，再說「就這樣保留」。",
+    "done": "完成"
+  },
+  "agent": {
+    "_comment": "say: the sentences of the suggestion chips. kw: one regular expression per reading, matched without regard to case against what the visitor typed (at most 200 characters, spaces collapsed); write them for the words people use in this language, and keep the words of the other site languages in them, because a visitor types in any of them. In dark and light, the first group in brackets holds the strong phrases (too bright, dark mode off): a strong match beats a plain one, and of two equal matches the longer wins. no = a refusal (nothing is done), q = a question (nothing is changed), ask = a polite request that only looks like a question, and = two requests in one sentence. kw.faq: one pattern per Question on the home page, by the end of its id (faq-cost → cost), tried in this order; the answer is read from the page, never from here. scripts/site/matcher-corpus.json says what every pattern must read; add a sentence there first. The rest is what the panel shows.",
+    "say": {
+      "dark": "切換為深色",
+      "light": "切換為淺色",
+      "bigger": "把文字放大",
+      "normal": "恢復原來的文字大小",
+      "focus": "移除干擾內容",
+      "sum": "總結這個頁面",
+      "read": "讀給我聽",
+      "keep": "就這樣保留",
+      "undo": "復原剛才的修改",
+      "long": "一段一段慢慢看完這個頁面"
+    },
+    "kw": {
+      "dark": "(less bright|too bright|not so bright|darker|(dark|night) mode|dim (it|this|the)|太亮|[调調变變]暗|暗一[点點]|深色|暗色|夜[间間]|黑暗|刺眼|黑色|黑底|整暗|暗啲)|\\b(dark|night|black)\\b",
+      "light": "((turn|switch) off (the )?(dark|night) mode|(dark|night) mode off|too dark|less dark|not so dark|lighter|brighter|(light|day) mode|太暗|[调調变變]亮|亮一[点點]|[浅淺]色|亮色|白天|日[间間]|[关關][闭閉掉]深色|[关關][闭閉掉]夜[间間])|\\b(light|bright|white)\\b",
+      "bigger": "\\b(larger|bigger|enlarge|zoom in)\\b|easier to read|hard to read|can[’']?t read|too small|(increase|raise) the (text|font|type)|太小|放大|[调調变變加]大|大一[点點]|看不清|[弄搞]大|大[点點]|更易[阅閱][读讀]|(更|容)易[读讀看]|[更容不]易[阅閱]?[读讀]|大啲",
+      "normal": "(text|type|font) size back|\\b(smaller|normal|usual|original|default|regular) (text|type|font|size)|(text|type|font|letters|words)( size)?( is| are)? (too (big|large)|smaller)|too (big|large)|zoom out|(reduce|decrease|shrink) the (text|font|type)|太大|[缩縮]小|[调調变變]小|小一[点點]|(恢[复復]|[还還]原)(原[来來]的)?(文字|字[体體号號]?)|(文字|字[体體号號]?)(大小)?(恢[复復]|[还還]原)|回[复復]原[本来來](的)?(文字|字)",
+      "focus": "\\b(clutter|declutter|distract\\w*|reader (mode|view))\\b|everything but|just the (article|text|recipe|content)|clean (up )?(this|the) page|\\b(hide|remove|close|block|kill|get rid of|no more|no)\\b[^.;!?]{0,24}?\\b(banners?|pop[- ]?ups?|sidebars?|newsletters?|ads?|adverts?|distractions?)\\b|干[扰擾]|[广廣]告|[弹彈]窗|[横橫]幅|[侧側][边邊]?[栏欄]|[杂雜][乱亂]|只[看留要](正文|文章)|[阅閱][读讀]模式|[订訂][阅閱]框|只想[看留要](正文|文章)|千[扰擾]|[弹彈]出[视視]窗|只(保留|留下?|看|要)([内內]文|正文|文章)",
+      "sum": "\\b(summar\\w*|main points|key points|gist|tl;?dr)\\b|what is this (page|site) about|[总總][结結]|摘要|概括|要[点點]|重[点點]|[页頁]面(是)?[讲講说說]了?(什[么麼])|[这這]([个個])?[页頁篇](面|文章)?(是)?[讲講说說]了?(什[么麼]|啥)|[总總]節|(篇|[页頁站]|文章?)(到底)?在[讲講说說](什[么麼]|啥)|[讲講][咩乜]",
+      "read": "\\bread (it|this|that|the page) (to me|aloud|out)\\b|^read (it|this|that|the page)\\b|\\b(please|you) read (it|this|that|the page)\\b|\\b(aloud|listen)\\b|[读讀念][给給]我|朗[读讀]|[读讀念]出[来來]|[读讀念唸][俾畀]我|唸[给給]我|唸出[来來]",
+      "quiet": "\\bstop (reading|talking|speaking)\\b|\\b(be quiet|silence|shut up)\\b|[别別][读讀念]了|停止朗[读讀]|不要[读讀念]了|安[静靜]|[别別]唸了|不要唸了",
+      "keep": "\\bkeep (it|this|that|these|them|the changes?|my changes?)( (that|this) way| like (this|that))?( please)?[.]?$|\\b(always|every time|each time|every visit)\\b|\\bsave (it|this|that)[.]?$|\\bsave (the|my|this) (script|changes?)\\b|\\bremember (it|this|that|my choice)[.]?$|一直|[总總]是|每次|保持([这這][样樣])?$|就[这這][样樣]吧?$|保存([这這][个個])?([脚腳]本|更改|修改|[设設][置定])|[记記]住([这這][个個]|它)?$|以[后後]都|保留([这這][个個项項些]|此)?(修改|更改|[变變]更|[设設]定|[样樣]子)?$|留下[来來]$|[储儲]存([这這][个個])?([脚腳]本|指令[码碼]|更改|修改|[变變]更|[设設]定)|以[后後][^，,。]{0,8}都",
+      "undo": "\\b(undo|revert)\\b|\\b(put|change) (it|this|that|the page) back\\b|撤[销銷回]|恢[复復]原[样樣]|[改变變]回[去来來]|撤消|[还還]原成?原[来來]的?[样樣]子|恢[复復]原[状狀]|(^|[^恢])[复復]原(?![来來本先始有])|[还還]原(?!(原[来來]的)?(文字|字))|回到原[本来來先]|[变變改]回原[本来來样樣状狀]",
+      "long": "\\b(slowly|part by part|every part|step by step)\\b|一段一段|逐段|慢慢",
+      "no": "\\b(don[’']?t|do not|never|no need|not now)\\b|不要|[别別]把|不用|不必|[请請]勿|[别別](再)?(保存|保留|[隐隱]藏|[改删刪动動])",
+      "q": "^(is|are|am|was|were|does|do|did|what|why|how|who|where|when|which|whose)\\b|[?？]\\s*$|[吗嗎]|什[么麼]|怎[么麼]|是不是|多少",
+      "ask": "^(can|could|would|will) you\\b|^(please|pls)\\b|^([请請]|能|可以|[帮幫]|麻[烦煩])|^(可[不唔]可以|唔該|拜託)",
+      "and": "\\b(and|then|also|plus)\\b|[并並]且?|然[后後]|[还還]有|同[时時]|再",
+      "faq": {
+        "demo": "\\b(real|actual) (ai|agent)\\b|did an ai|\\bis (this|that|it) (an? )?(real |fake )?(ai|agent|demo|bot)\\b|\\bare you (an? )?(ai|real|human|bot|agent)\\b|你是(AI|人工智[能慧]|真人|机器人|機器人)|[这這]是(真的)?(AI|人工智[能慧])|是 ?(AI|人工智[能慧]) ?[改做弄]",
+        "wrong": "go(es)? wrong|\\brisks?\\b|\\b(dangers?|dangerous)\\b|出[错錯]|[风風][险險]|危[险險]|出(什[么麼])?[问問][题題]",
+        "appstore": "app ?store|testflight|\\b(beta|released?|launch(ed)?|download|install)\\b|上架|下[载載]|安[装裝]|[测測][试試]版",
+        "source": "open[- ]source|source code|\\b(github|licen[sc]e)\\b|[开開]源|源代[码碼]|原始[码碼]|[许許]可",
+        "cost": "\\b(free|costs?|price|pricing|pay|paid|subscription|how much)\\b|免[费費]|收[费費]|[价價]格|多少[钱錢]|要[钱錢]|付[费費]|花[钱錢]",
+        "key": "\\bapi\\b|\\bkeys?\\b|\\b(which|what|whose) (ai|model|provider)\\b|bring my own|密[钥鑰]|金[钥鑰]|哪[个個](AI|模型)",
+        "signin": "\\b(sign(ed|ing)?[- ]?in|log(ged|ging)?[- ]?in|passwords?|safe|secure|security)\\b|登[录錄入]|密[码碼]|安全",
+        "data": "\\b(data|privacy|private|track\\w*|collect\\w*|cookies?|telemetry|analytics)\\b|[数數][据據]|資料|[隐隱]私|[跟追][踪蹤]|收集",
+        "devices": "\\b(iphone|ipad|ios|android|mac|macos|windows|devices?|desktop|phone|tablet)\\b|[设設][备備]|裝置|安卓|手[机機]|平板|[电電][脑腦]"
+      }
+    },
+    "tool": {
+      "read": "已讀取頁面",
+      "style": "已調整頁面樣式",
+      "run": "已執行腳本",
+      "save": "已儲存腳本",
+      "aloud": "正在朗讀"
+    },
+    "doing": {
+      "read": "正在讀取頁面",
+      "style": "正在調整頁面樣式",
+      "run": "正在執行腳本",
+      "save": "正在儲存腳本",
+      "aloud": "正在開始朗讀"
+    },
+    "d": {
+      "read": "{n} 個字元",
+      "style": "已套用「{name}」",
+      "run": "已隱藏 {n} 個元素",
+      "save": "「{name}」",
+      "part": "第 {i} 部分（共 {n} 部分）",
+      "stopped": "已停止",
+      "unsaved": "未儲存"
+    },
+    "st": {
+      "working": "執行中",
+      "asking": "等你操作",
+      "stopped": "已停止",
+      "done_1": "完成 · 1 步 · {s} s",
+      "done_n": "完成 · {n} 步 · {s} s",
+      "note_1": "本頁有 1 項修改，尚未保留。",
+      "note_n": "本頁有 {n} 項修改，尚未保留。",
+      "failed": "發生錯誤",
+      "busy": "上一個要求還在處理中。"
+    },
+    "sc": {
+      "dark": "深色頁面",
+      "light": "淺色頁面",
+      "bigger": "放大文字",
+      "focus": "移除干擾"
+    },
+    "list": {
+      "lines": "{n} 行",
+      "delete": "刪除",
+      "quiet": "停止朗讀",
+      "delete_n": "刪除「{name}」"
+    },
+    "a": {
+      "dark": "這個頁面現在是深色了。",
+      "light": "這個頁面現在是淺色了。",
+      "bigger": "文字已經放大。",
+      "normal": "文字已恢復原來的大小。",
+      "focus": "已隱藏本頁中不屬於內容的區塊，共 {n} 個。",
+      "focus0": "本頁沒有標記為干擾的內容，所以沒有隱藏任何東西。",
+      "already": "這個頁面已經是這樣了。",
+      "tail": "重新載入後就會消失。說「就這樣保留」，可以在保留前先讀過指令碼。",
+      "sum_t": "本頁的 {n} 個重點",
+      "sum_n": "由本頁自己的標題和各段開頭的句子整理而成。沒有呼叫 AI。",
+      "sum0": "本頁沒有可以用來整理摘要的標題。",
+      "read": "正在用這個瀏覽器自己的語音朗讀本頁開頭。",
+      "novoice": "這個瀏覽器沒有可以朗讀的語音。在 App 裡，「朗讀」可以用在你打開的頁面上。",
+      "nokeep": "目前還沒有可以保留的修改。先要求一項修改，例如「{say}」。",
+      "kept_on": "已保留並開啟：「{name}」。你每次用這個瀏覽器打開本網站時，它都會執行。",
+      "kept_off": "已保留，保持關閉：「{name}」。可以在「此網站的指令碼」中開啟。",
+      "cancelled": "沒有保留。這項修改在重新載入後就會消失。",
+      "undone": "已復原。那項修改沒有保留。",
+      "noundo": "沒有可以復原的修改。",
+      "stopped": "已停止。之後的步驟都沒有執行。",
+      "long": "{n} 個部分都讀完了。本頁沒有任何修改。",
+      "unknown": "這個示範不會呼叫 AI，只懂幾種要求，例如下面這些。沒有修改任何東西。",
+      "already_auto": "這個頁面本來就是這個樣子，因為你的裝置是這樣設定的。試試「{other}」。",
+      "pinned": "你的裝置本來就讓本頁顯示成這樣。保留之後，不管裝置怎麼設定，本頁都會維持這個樣子。",
+      "kept_visit": "這個瀏覽器不讓本網站儲存任何資料，所以「{name}」只會維持到你重新載入為止。",
+      "more": "「{name}」還沒有保留。再說一次「就這樣保留」，也可以讀它的指令碼。",
+      "normal_off": "文字已恢復原來的大小。「{name}」已經保留，所以現在把它關閉了。可以在「此網站的指令碼」中重新開啟。",
+      "quiet": "已停止朗讀。",
+      "voicefail": "這個瀏覽器沒有開始朗讀。",
+      "faq_t": "出自本頁的問題解答",
+      "faq_go": "前往這個問題",
+      "failed": "本網站出了問題，所以這個要求已停止。按「重設此頁面」可以讓一切恢復原狀。"
     }
   }
 }

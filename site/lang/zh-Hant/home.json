@@ -1,100 +1,237 @@
 {
- "see": "看看怎麼用",
- "source": "檢視原始碼",
- "pause": "暫停動畫",
- "play": "播放動畫",
- "ui_agent": "代理",
- "ui_reading": "正在讀取頁面",
- "ui_running": "正在執行腳本",
- "ui_steps": "步驟 2",
- "ui_askagent": "讓代理幫你處理…",
- "ui_chip_sum": "總結這個頁面",
- "ui_chip_read": "讀給我聽",
- "ui_chip_dark": "切換為深色",
- "ask_dark": "把這個網頁改成深色",
- "demo_answer": "完成。頁面現在是深色了。",
- "ask_alt": "iPhone 上顯示一篇新聞文章。代理面板已打開：請求「把這個網頁改成深色」，兩個已完成的步驟，以及回答「完成。頁面現在是深色了。」文章已變成深色。",
- "ui_cancel": "取消",
- "step1_h": "說出你想要的",
- "step2_h": "每一步都看得見",
- "step3_h": "頁面變了",
- "step3_p": "修改就發生在你正在看的頁面上。喜歡的話，讓代理保留下來，下次造訪繼續套用。",
- "script_alt": "iPhone 上顯示名為 Tidy Pages 的腳本的「加入指令碼」頁面：來源、適用網站、可用權限、程式碼，以及「加入並開啟」和「加入但保持關閉」按鈕。",
- "ui_addscript": "加入指令碼",
- "ui_runs": "適用網站",
- "ui_canuse": "可用權限",
- "ui_keeps": "保存其自身設定",
- "ui_code": "程式碼",
- "ui_lines": "24 行",
- "ui_addon": "加入並開啟",
- "ui_addoff": "加入但保持關閉",
- "ui_by": "1.2.0 · mira",
- "shots_h": "App 裡的樣子",
- "shots_p": "WukongMind 在 iPhone 上的截圖。",
- "shot1": "截圖：向代理說「改成深色並隱藏側邊欄」之後，文章變成了深色。",
- "shot2": "截圖：對話中列出代理的三個步驟：讀取頁面、修改樣式、執行腳本。",
- "shot3": "截圖：「加入指令碼」頁面，在加入前顯示腳本適用的網站和完整程式碼。",
- "shot4": "截圖：分頁概覽，打開了四個頁面。",
- "shot5": "截圖：頁面摘要和朗讀播放器。",
- "note": "代理使用的是你瀏覽時的同一套登入狀態。使用時請避免登入銀行、支付或主要電子郵件帳號。",
- "end_h": "直接說",
- "end_p": "打開任何網站，說出你想要的。",
- "st_work": "執行中",
- "st_done": "回答已就緒",
- "eyebrow": "WukongMind 瀏覽器 · iPhone 與 iPad",
- "h1": "網頁用不順手？說一句就改。",
- "lead": "太亂、看得吃力、太長？用一句話說出你想要的。代理當著你的面把網頁改好；要不要留下這個修改，由你決定。",
- "fact1": "每一步都看得到，隨時可以停止",
- "fact2": "用你自己的 AI：自己的金鑰，或區域網路上的模型",
- "fact3": "不用帳號、沒有追蹤、開放原始碼",
- "before": "之前：訂閱橫幅和 Cookie 提示擋住了文章。",
- "said": "「隱藏這些橫幅」",
- "typed": "隱藏這些橫幅",
- "hero_alt": "iPhone 上的一篇新聞被訂閱橫幅和 Cookie 提示擋住。點一下瀏覽器列上的金色圓環，代理面板打開；在面板的輸入框輸入「隱藏這些橫幅」並送出。面板列出兩個步驟；接著橫幅消失，回答是「完成。橫幅已隱藏。」",
- "hero_cap": "點一下金色圓環，輸入你想要的，然後送出。代理列出每一步，頁面隨之改變。",
- "st_idle": "待命",
- "st_ask": "需要你確認",
- "pain_h": "哪裡讓你用不順手？",
- "pain_p": "像跟人說話那樣說就好。下面只是例子，不是選單。",
- "p1_h": "頁面太亂",
- "p1_q": "「隱藏側邊欄」",
- "p1_p": "沒人想看的橫幅、側邊欄和彈出視窗都收起來，內文留下。",
- "p2_h": "看得吃力",
- "p2_q": "「把這個網頁改成深色，字放大一點」",
- "p2_p": "顏色、字級和間距，就在你打開的頁面上改，任何網站都可以。",
- "p3_h": "太長，沒空細讀",
- "p3_q": "「總結這個頁面」",
- "p3_p": "先看重點，接著追問，或者讓它念給你聽。",
- "p4_h": "每次都要重新調整",
- "p4_q": "「這個網站以後都這樣」",
- "p4_p": "修改會存成一個小腳本，以後每次打開這個網站自動套用。儲存之前先由你核准。",
- "ask_h": "說一句，然後看著它改",
- "ask_p": "代理直接在你打開的頁面上工作，任何網站都可以。不用學選單。",
- "step1_p": "點一下金色圓環打開代理，然後打字或直接說。在輸入網址的地方輸入要求，也會交給代理。",
- "step2_p": "代理先讀取頁面，再寫幾行程式碼並在這個頁面上執行。每一步都會即時列出，「停止」按鈕始終在螢幕上。",
- "script_h": "好用就留下，先由你核准",
- "script_p": "代理可以把修改存成這個網站的小腳本，以後每次造訪自動執行。儲存之前，你會看到它的來源、適用的網站、可用的權限和完整程式碼。之後隨時可以關閉或刪除。透過連結匯入的標準使用者腳本也要過同一關。",
- "trust_h": "為什麼可以放心用",
- "trust_p": "金色圓環就是代理。看一眼，就知道它在做什麼。",
- "st_idle_p": "空心圓環：沒有工作在執行。",
- "st_work_p": "只有代理在工作時才會轉動。",
- "st_ask_p": "它停下來等你回答。你不點頭，它不會繼續。",
- "st_done_p": "工作完成，圓環合攏成勾號。",
- "t1_h": "你全程看著，隨時能停",
- "t1_p": "對目前頁面的修改會一步一步列出來，連同執行的程式碼。「停止」按鈕始終在螢幕上。",
- "t2_h": "替你出手之前先問",
- "t2_p": "預設情況下，代理在傳送網路要求、發通知或執行會做出變更的腳本工具之前，都會停下來問你。讀取 Cookie、在其他網站使用你的登入狀態，每次都要你點「允許」。",
- "t3_h": "不會背著你留下任何東西",
- "t3_p": "腳本只有在你看過程式碼並核准之後才會儲存或更新，除非你在設定裡另作選擇。網頁上的文字只當作內容，不當作指令。",
- "t4_h": "你的 AI，你的資料",
- "t4_p": "使用你自己的 API 金鑰，或區域網路上的模型；在支援的裝置上，Apple 智慧不需金鑰就能摘要網頁。沒有 WukongMind 伺服器，沒有帳號，沒有分析，也沒有追蹤。代理需要的內容直接從你的裝置傳給你選擇的 AI 供應商。請閱讀<a href=\"{{privacy}}\">隱私權政策</a>。",
- "note_w": "請留意。",
- "also_h": "它也是一個完整的瀏覽器",
- "a1": "分頁、分頁概覽、瀏覽記錄和釘選網站。",
- "a2": "在 iPad 上，網頁和代理並排顯示。",
- "a3": "朗讀，以及用你自己的金鑰進行即時語音對話。",
- "a4": "在裝置端翻譯螢幕上的文字（需要 iOS 18 或以上版本）。",
- "a5": "選用的廣告與追蹤器封鎖，預設關閉。",
- "a6": "免費，並以 Apache License 2.0 開放原始碼。",
- "hero_answer": "完成。橫幅已隱藏。"
+  "_comment": "Text of the home page. One group per section of site/home.html, in page order; a list is repeated by the template once per item. Strings are HTML: keep &amp; and tags as they are. Do not translate: WukongMind, TestFlight, GitHub, Apple Intelligence, provider names, Settings paths must be the app's own wording in this language, and {{values}}. The sentences marked in site/data.json \"pins\" and \"quotes\" repeat the repository word for word and must keep doing so. What moved from this page to /developers/ in the second round is listed in the notes of that round; its sentences are in developers.json.",
+  "_l10n": "Traditional Chinese. Quotations are the owner's own Traditional Chinese where the repository has it: safe.warn_p and the signin answer repeat the warning of README.zh-Hant.md, and the Settings sentence in safe.rules[1].limit is the app's zh-Hant string (WukongMind/Localizable.xcstrings). PRIVACY.md is English only, so the data answer reports its first sentence without quotation marks. The hero heading is the tagline of README.zh-Hant.md. Alt texts describe the pictures under site/assets/shots/zh-Hant/.",
+  "hero": {
+    "eyebrow": "內建 AI 代理的 iPhone 與 iPad 瀏覽器",
+    "h1_a": "網頁用不順手？",
+    "h1_b": "說一句就改。",
+    "lead": "用一句話說出你想要的。代理當著你的面修改網頁；只有你核准，修改才會留下來。",
+    "cta": "取得測試版",
+    "status": "免費。公開測試版在 TestFlight。代理需要你連接一個 AI；瀏覽網頁不需要。",
+    "hand": "正在用電腦？把連結傳到你的 iPhone",
+    "alt_before": "WukongMind 的 iPhone 螢幕截圖：淺色頁面上的一篇新聞報導，內文下方有一個橘色的訂閱框，畫面底部是玻璃質感的瀏覽器列，列上有金色的代理圓環。",
+    "alt_after": "WukongMind 的 iPhone 螢幕截圖：同一篇報導，現在是深色。代理面板顯示要求「改成深色模式並隱藏側邊欄」、「步驟 3」，以及回答。",
+    "legend": "顯示提出要求之前或之後的頁面",
+    "before": "之前",
+    "after": "之後",
+    "cap": "<b>「改成深色模式並隱藏側邊欄」</b> 範例新聞頁面上的一個要求，圖片是 App 自己的螢幕截圖。",
+    "say_h": "這個網站也是網頁。試試看：",
+    "say_note": "它真的會改這個頁面。"
+  },
+  "nl": {
+    "label": "放在本頁的示範方塊",
+    "tag": "示範方塊，不是真的優惠。",
+    "h": "每日早報與合作推薦",
+    "p": "網頁常把這種方塊擋在你面前。這一個放在這裡，就是讓你把它移除。",
+    "b": "隱藏這個方塊",
+    "ask": "隱藏這個訂閱框"
+  },
+  "how": {
+    "h": "說、看、改、留。",
+    "did": "你剛才在這裡做過這一步",
+    "note": "圖片是 App 在範例頁面上的螢幕截圖。",
+    "s1": {
+      "h": "說",
+      "p": "點一下瀏覽器列上的金色圓環，用一句話說出你想要的。",
+      "alt": "WukongMind 的 iPhone 螢幕截圖：一篇報導，底部是玻璃質感的瀏覽器列，列的右端是金色的代理圓環。"
+    },
+    "s2": {
+      "h": "看",
+      "p": "代理的步驟會在執行時一步一步列出來，「停止」按鈕全程留在螢幕上。",
+      "alt": "WukongMind 的 iPhone 螢幕截圖：代理面板裡有這個要求和它的三個步驟「已讀取頁面」、「已調整頁面樣式」和「已執行腳本」，每一步都打了勾，下方是回答。"
+    },
+    "s3": {
+      "h": "改",
+      "p": "改的是你打開的這個頁面。不是你要的？重新載入頁面，修改就消失。",
+      "alt": "WukongMind 的 iPhone 螢幕截圖：報導現在是深色，下方的代理面板顯示要求「改成深色模式並隱藏側邊欄」。"
+    },
+    "s4": {
+      "h": "留",
+      "p": "要保留修改，代理會寫一個指令碼：一小段程式碼，每次打開那個網站都會執行。儲存前要先經過你核准。",
+      "alt": "WukongMind 的 iPhone 螢幕截圖：「加入指令碼」畫面，顯示指令碼的程式碼，以及「加入並開啟」和「加入但保持關閉」兩個按鈕。"
+    }
+  },
+  "ask": {
+    "kicker": "你可以要求什麼",
+    "h": "像對人說話那樣說出來。",
+    "p": "這些是例子，不是選單：在 App 裡，代理接受你用自己的話提出的要求。結果取決於你連接的 AI，也可能出錯。",
+    "alt": "WukongMind 的 iPhone 螢幕截圖：要求「摘要這個頁面並朗讀給我聽」、「步驟 2」、朗讀播放器，以及條列的摘要。",
+    "cap": "摘要並朗讀，範例頁面。"
+  },
+  "ai": {
+    "h": "用你自己的 AI。",
+    "p": "沒有 WukongMind 帳號、伺服器、分析或追蹤。你連接的是自己的 AI。",
+    "key": "金鑰是 AI 供應商給你的一組代碼。有了它，App 才能用你的帳號送出請求。",
+    "legend": "哪一個是你的情況？",
+    "t1": "我有 API 金鑰",
+    "t2": "我的網路上有模型",
+    "t3": "兩個都沒有",
+    "p1_h": "貼上供應商給你的金鑰",
+    "p1_p": "在「設定 › 模型」中加入。可搭配 OpenAI、Anthropic、Google Gemini 等供應商使用。",
+    "p1_cost": "供應商可能依用量向你收費。WukongMind 本身免費。",
+    "p2_h": "連到你網路上的模型",
+    "p2_p": "在你網路上的電腦執行 Ollama 或 LM Studio 不需要金鑰，請求會從你的裝置送到那台電腦。",
+    "p3_h": "先不連 AI 也能開始",
+    "p3_p": "瀏覽網頁不需要任何 AI。在有 Apple Intelligence 的裝置上，WukongMind 不需要金鑰就能摘要網頁。要修改網頁並保留指令碼，之後再加入 OpenAI、Anthropic、Google Gemini 等供應商的金鑰，或連到你網路上的模型。",
+    "ledger_h": "各項資料的去向",
+    "ledger_what": "項目",
+    "ledger_where": "去向",
+    "ledger": [
+      {
+        "what": "你的要求，以及它需要的頁面內容",
+        "where": "從你的裝置直接送到你連接的 AI，並依該供應商自己的條款處理。"
+      },
+      {
+        "what": "你的 API 金鑰",
+        "where": "存在你裝置上的 iOS 鑰匙圈；如果你開啟 iCloud 鑰匙圈，也會存在那裡。"
+      },
+      {
+        "what": "Cookie 與網站登入狀態",
+        "where": "由 WebKit 存在你的裝置上，只會送回各自所屬的網站。"
+      }
+    ],
+    "more": "所有供應商與每一列的出處"
+  },
+  "safe": {
+    "kicker": "安全",
+    "h": "每一步都看得到。隨時能停。",
+    "limit": "它的限度。",
+    "rules": [
+      {
+        "p": "對頁面的所有操作都會即時列出，「停止」按鈕全程停留在螢幕上。",
+        "limit": "「停止」會取消這次執行剩下的步驟。要讓改過的頁面恢復原狀，請重新載入。"
+      },
+      {
+        "p": "預設情況下，代理在傳送網路請求、發送通知、讀取 Cookie 或將登入狀態送往其他網站前，都會先問你。",
+        "limit": "在你打開的頁面上執行 JavaScript 之前，它不會問你。App 的「設定」這樣寫：「不會對目前頁面上的 JavaScript 顯示提示」（<a href=\"{{blob}}WukongMind/SettingsAssistantPages.swift\">原始碼</a>；測試版可能比原始碼舊）。它就是這樣修改頁面的，這類 JavaScript 也能操作表單，並向同一個網站傳送請求。"
+      },
+      {
+        "p": "任何指令碼保留下來之前，你會看到它適用的網站、可用權限與完整程式碼。",
+        "limit": "保留下來的指令碼，之後每次你打開那個網站都會自行執行。「儲存腳本前不詢問」這個設定會略過核准步驟。它預設為關閉。"
+      }
+    ],
+    "warn_h": "最重要的帳號，不要在這裡登入",
+    "warn_p": "「網頁內容可能會引導或操控代理（提示詞注入），且代理可以使用你在本 App 中登入的所有工作階段。請勿在 WukongMind 中登入銀行、付款或主要電子郵件等高風險帳號。」",
+    "warn_src": "專案自己的警告，照錄自繁體中文版 README",
+    "stop_h": "一個按得到的「停止」",
+    "stop_b": "開始一次慢速執行",
+    "stop_ask": "一段一段慢慢看完這個頁面",
+    "stop_did": "你在這裡把它停下來了。之後的步驟都沒有執行。",
+    "more": "所有規則與各自的限度",
+    "l2": "安全政策"
+  },
+  "get": {
+    "h": "三個步驟，裝到你的 iPhone 或 iPad。",
+    "steps": [
+      {
+        "h": "取得 TestFlight",
+        "p": "從 App Store 安裝 TestFlight。"
+      },
+      {
+        "h": "打開測試版連結",
+        "p": "在你的 iPhone 或 iPad 上打開，然後照 TestFlight 顯示的步驟操作。"
+      },
+      {
+        "h": "連接一個 AI，或先瀏覽看看",
+        "p": "瀏覽網頁不需要 AI。要使用代理，請打開「設定 › 模型」，加入金鑰或你網路上的模型。"
+      }
+    ],
+    "try_h": "接著說出你的第一句話",
+    "try_p": "打開任何一篇文章，點一下金色圓環，試試：",
+    "try_say": "讓此頁面更易閱讀",
+    "cta": "取得測試版",
+    "bug": "發現錯誤？<a href=\"{{repo_url}}/issues\">到 GitHub 開一個 issue</a>。",
+    "hand_h": "正在用電腦看這個頁面？",
+    "hand_p": "用手機相機對準這個 QR 碼，或把連結傳給自己。",
+    "qr_alt": "QR 碼，會打開 WukongMind 在 TestFlight 上的測試版邀請",
+    "copy": "拷貝連結",
+    "copied": "已拷貝",
+    "mail": "用電子郵件寄給自己",
+    "mail_subject": "WukongMind 的 TestFlight 測試版"
+  },
+  "browser": {
+    "h": "而且，它還是一個瀏覽器。",
+    "p": "在 iPhone 和 iPad 上，可以把它當成完整的瀏覽器來用。",
+    "lines": [
+      "分頁、已釘選的網站與歷史記錄",
+      "在 iPad 上，網頁和代理並排顯示",
+      "裝置端翻譯，需要 iOS 18 或以上版本",
+      "廣告與追蹤器阻擋，在你開啟之前都是關閉的",
+      "朗讀，以及即時語音；即時語音使用你自己的 API 金鑰，對話期間會把麥克風音訊傳送給該供應商",
+      "英文、簡體中文與繁體中文"
+    ],
+    "before": "之前",
+    "after": "之後",
+    "range": "圖片中有多少部分顯示提出要求之前的頁面",
+    "valuetext": "百分之 {n} 是之前，其餘是之後",
+    "alt_before": "WukongMind 的 iPad 螢幕截圖：左邊是淺色的新聞報導，右邊是代理面板，裡面還沒有對話，只有建議的要求。",
+    "alt_after": "WukongMind 的 iPad 螢幕截圖：同一篇報導，現在是深色；代理面板顯示要求「改成深色模式並隱藏側邊欄」、「步驟 3」，以及回答。",
+    "cap": "在圖片上左右拖曳：本頁開頭的那個要求，在 iPad 上的樣子。範例頁面。"
+  },
+  "source": {
+    "kicker": "開放原始碼",
+    "h": "每一行都可以讀。",
+    "p": "WukongMind 是原生 SwiftUI App，支援 iPhone 與 iPad，沒有任何第三方相依套件。<a href=\"{{repo_url}}\">程式碼在 GitHub 上</a>，採用 Apache License 2.0 授權。它是 kccarlos 與 WukongMind 貢獻者的獨立開放原始碼專案，衍生自 Forumind。",
+    "facts": "{{f_license}} · {{f_packages}} 個第三方套件 · iOS {{f_min_os}} 或以上版本 · 本頁讀取的是提交 {{f_commit}} 的原始碼",
+    "star_h": "覺得有用，就按個 Star",
+    "star": "在 GitHub 按 Star",
+    "dev": "給開發者：運作原理、建置方式，以及 Chrome 擴充功能"
+  },
+  "faq": {
+    "h": "安裝前想問的事。",
+    "items": [
+      {
+        "id": "cost",
+        "q": "需要付費嗎？",
+        "a": "WukongMind 免費，沒有帳號、訂閱或 App 內購買。你連接的 AI 供應商可能依用量向你收費。"
+      },
+      {
+        "id": "key",
+        "q": "需要 API 金鑰嗎？",
+        "a": "代理需要你連接一個 AI：雲端供應商搭配你自己的金鑰，或是你區域網路上的模型（不需要金鑰）。瀏覽網頁則兩者都不需要。"
+      },
+      {
+        "id": "devices",
+        "q": "可以在哪些裝置上使用？",
+        "a": "搭載 iOS 或 iPadOS {{f_min_os}} 或以上版本的 iPhone 與 iPad。"
+      },
+      {
+        "id": "signin",
+        "q": "在網站上登入安全嗎？",
+        "a": "專案自己的警告，照錄自繁體中文版 README：「網頁內容可能會引導或操控代理（提示詞注入），且代理可以使用你在本 App 中登入的所有工作階段。請勿在 WukongMind 中登入銀行、付款或主要電子郵件等高風險帳號。」"
+      },
+      {
+        "id": "data",
+        "q": "我的資料會去哪裡？",
+        "a": "隱私權政策（英文）寫明：開發者不會從這個 App 收集任何資料。網頁直接從各自的網站載入。你向代理提出的要求，以及它需要的頁面內容，會從你的裝置直接送到你選擇的 AI 供應商。<a href=\"{{privacy}}\">隱私權政策</a>列出了每一種情況。"
+      },
+      {
+        "id": "appstore",
+        "q": "App Store 上有嗎？",
+        "a": "WukongMind 目前不在 App Store 上。測試版透過 TestFlight 安裝。"
+      },
+      {
+        "id": "source",
+        "q": "是開放原始碼嗎？",
+        "a": "是，採用 Apache License 2.0。程式碼在 <a href=\"{{repo_url}}\">GitHub</a> 上。"
+      },
+      {
+        "id": "wrong",
+        "q": "可能出什麼問題？",
+        "a": "AI 的輸出可能有錯或不完整，重要資訊請對照原始網頁確認。網頁也可能誤導 AI：<a href=\"#safety\">安全</a>一節的警告說明了哪些帳號不要在這裡登入。App 依「現狀」提供，不附任何形式的保證。"
+      },
+      {
+        "id": "demo",
+        "q": "剛才是 AI 改了這個網站嗎？",
+        "a": "不是。本網站上的這一列是示範，沒有呼叫任何 AI。它依字詞比對幾種要求，再用事先寫好的程式碼修改本頁。在 App 裡，代理使用你連接的 AI，接受你用自己的話提出的要求。"
+      }
+    ],
+    "more": "「支援」頁面有更多說明"
+  },
+  "end": {
+    "h": "說一句就好。",
+    "p": "打開任何網站，說出你想要的。",
+    "cta": "取得測試版",
+    "star": "在 GitHub 按 Star"
+  }
 }
