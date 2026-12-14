@@ -1,35 +1,228 @@
 {
+  "_comment": "Text of the frame of every page (ui), page titles (pages; \"404\" is the page GitHub Pages shows for an address that does not exist), and everything the browser bar and Agent panel say and match (agent). Keys starting with _ are notes. Do not translate: WukongMind, GitHub, TestFlight, the {name} placeholders, {{values}}, and the tool labels under agent.tool and agent.doing, which are the app's own strings (WukongMind/ConversationViews.swift) and must be the app's translation of them.",
   "html_lang": "en",
   "label": "English",
-  "short": "EN",
-  "skip": "Skip to content",
-  "nav_label": "Pages",
-  "lang_label": "Language",
-  "footer_label": "Footer",
-  "footer_note": "WukongMind is open source. The source, issues and releases are on <a href=\"{{repo_url}}\">GitHub</a>.",
-  "nav": {
-    "features": "Features",
-    "privacy": "Privacy",
-    "support": "Support",
-    "terms": "Terms"
-  },
-  "home": "Home",
   "pages": {
     "home": {
-      "title": "WukongMind Browser: AI agent for any web page",
-      "description": "Too cluttered, hard to read, too long? Ask the Agent in WukongMind Browser for iPhone and iPad to change the page in front of you. No accounts, no tracking, your own AI."
+      "title": "WukongMind: a browser for iPhone and iPad with an AI assistant inside",
+      "description": "Say what you want in one sentence. The Agent, the AI assistant built into the browser, changes the web page in front of you. Free and open source. Public beta on TestFlight for iPhone and iPad, iOS {{f_min_os}} or later.",
+      "short": "Home"
     },
     "privacy": {
-      "title": "Privacy | WukongMind Browser",
-      "description": "What WukongMind collects (nothing) and where your data goes when you use the AI agent."
+      "title": "Privacy policy · WukongMind",
+      "description": "WukongMind has no servers, accounts, analytics or tracking. What stays on your device, and what goes to the sites you visit and to the AI provider you choose.",
+      "short": "Privacy"
     },
     "support": {
-      "title": "Support | WukongMind Browser",
-      "description": "Get help with WukongMind: contact, bug reports and answers to common questions."
+      "title": "Support · WukongMind",
+      "description": "How to get help with WukongMind, report a bug, and answers to common questions.",
+      "short": "Support"
     },
     "terms": {
-      "title": "Terms | WukongMind Browser",
-      "description": "The terms for using WukongMind."
+      "title": "Terms of use · WukongMind",
+      "description": "The terms for using WukongMind Browser on iPhone and iPad.",
+      "short": "Terms"
+    },
+    "404": {
+      "title": "Page not found · WukongMind",
+      "description": "This address has no page on the WukongMind website.",
+      "short": "Not found",
+      "h": "This page does not exist",
+      "p": "The address may be mistyped, or the page may have moved.",
+      "home": "Go to the home page"
+    }
+  },
+  "nav": [
+    [
+      "how",
+      "How it works"
+    ],
+    [
+      "ai",
+      "Your AI"
+    ],
+    [
+      "safety",
+      "Safety"
+    ],
+    [
+      "source",
+      "Open source"
+    ]
+  ],
+  "ui": {
+    "skip": "Skip to content",
+    "skip_agent": "Skip to the Agent bar",
+    "nav": "Sections",
+    "star": "Star on GitHub",
+    "cta_short": "Get the beta",
+    "menu": "Menu",
+    "foot_note": "A browser for iPhone and iPad with an Agent inside. Free and open source under the Apache License 2.0. WukongMind is an independent open-source project and is not affiliated with or endorsed by any website or AI provider.",
+    "foot_product": "Product",
+    "foot_beta": "Get the beta",
+    "foot_project": "Project",
+    "foot_issues": "Issues",
+    "foot_guide": "Developer guide",
+    "foot_legal": "Legal",
+    "foot_security": "Security policy",
+    "foot_license": "License",
+    "foot_site": "This website",
+    "theme": "Theme of this website",
+    "theme_auto": "Auto",
+    "theme_light": "Light",
+    "theme_dark": "Dark",
+    "scripts": "Scripts on this site",
+    "reset": "Reset this page",
+    "colophon": "The pages of this website set no cookies and make no request to any other host; the build fails if a page or a script would. One small entry is written to this browser’s local storage only when you keep a change in the demo or choose a theme here, and “Reset this page” removes it. Built from commit {{f_commit}} of {{f_commit_date}}.",
+    "keep": "Keep it…",
+    "undo": "Undo",
+    "steps": "See steps",
+    "hint": "This bar works on this page. Try:",
+    "ask": "Ask about this page",
+    "open": "Open the Agent",
+    "agent": "Agent",
+    "demo": "Demo. No AI is called.",
+    "close": "Close",
+    "log": "Conversation with the Agent",
+    "empty": "Ask for a change to this page. This is a demo: it knows a few requests and calls no AI.",
+    "stop": "Stop",
+    "placeholder": "Ask the Agent…",
+    "send": "Send",
+    "add_title": "Add script",
+    "add_p": "The Agent wrote this script to keep your change. Read it first. It is kept only if you add it.",
+    "add_name": "Name",
+    "add_runs": "Runs on",
+    "add_size": "Size",
+    "add_code": "The script",
+    "add_note": "On this website a kept script is stored in this browser as its name and an on or off mark, and nowhere else.",
+    "cancel": "Cancel",
+    "add_off": "Add, keep off",
+    "add_on": "Add and turn on",
+    "scripts_p": "The scripts you kept for this website. They are stored in this browser only.",
+    "scripts_empty": "No scripts yet. Ask for a change, then say “Keep it that way”.",
+    "done": "Done"
+  },
+  "agent": {
+    "_comment": "say: the sentences of the suggestion chips. kw: one regular expression per reading, matched without regard to case against what the visitor typed (at most 200 characters, spaces collapsed); write them for the words people use in this language, and keep the words of the other site languages in them, because a visitor types in any of them. In dark and light, the first group in brackets holds the strong phrases (too bright, dark mode off): a strong match beats a plain one, and of two equal matches the longer wins. no = a refusal (nothing is done), q = a question (nothing is changed), ask = a polite request that only looks like a question, and = two requests in one sentence. kw.faq: one pattern per Question on the home page, by the end of its id (faq-cost → cost), tried in this order; the answer is read from the page, never from here. scripts/site/matcher-corpus.json says what every pattern must read; add a sentence there first. The rest is what the panel shows.",
+    "say": {
+      "dark": "Make it dark",
+      "light": "Make it light",
+      "bigger": "Make the text larger",
+      "normal": "Put the text size back",
+      "focus": "Remove distractions",
+      "sum": "Summarize this page",
+      "read": "Read it to me",
+      "keep": "Keep it that way",
+      "undo": "Undo that",
+      "long": "Go through this page part by part, slowly"
+    },
+    "kw": {
+      "dark": "(less bright|too bright|not so bright|darker|(dark|night) mode|dim (it|this|the)|太亮|[调調变變]暗|暗一[点點]|深色|暗色|夜[间間]|黑暗|刺眼|黑色|黑底|整暗|暗啲)|\\b(dark|night|black)\\b",
+      "light": "((turn|switch) off (the )?(dark|night) mode|(dark|night) mode off|too dark|less dark|not so dark|lighter|brighter|(light|day) mode|太暗|[调調变變]亮|亮一[点點]|[浅淺]色|亮色|白天|日[间間]|[关關][闭閉掉]深色|[关關][闭閉掉]夜[间間])|\\b(light|bright|white)\\b",
+      "bigger": "\\b(larger|bigger|enlarge|zoom in)\\b|easier to read|hard to read|can[’']?t read|too small|(increase|raise) the (text|font|type)|太小|放大|[调調变變加]大|大一[点點]|看不清|[弄搞]大|大[点點]|更易[阅閱][读讀]|(更|容)易[读讀看]|[更容不]易[阅閱]?[读讀]|大啲",
+      "normal": "(text|type|font) size back|\\b(smaller|normal|usual|original|default|regular) (text|type|font|size)|(text|type|font|letters|words)( size)?( is| are)? (too (big|large)|smaller)|too (big|large)|zoom out|(reduce|decrease|shrink) the (text|font|type)|太大|[缩縮]小|[调調变變]小|小一[点點]|(恢[复復]|[还還]原)(原[来來]的)?(文字|字[体體号號]?)|(文字|字[体體号號]?)(大小)?(恢[复復]|[还還]原)|回[复復]原[本来來](的)?(文字|字)",
+      "focus": "\\b(clutter|declutter|distract\\w*|reader (mode|view))\\b|everything but|just the (article|text|recipe|content)|clean (up )?(this|the) page|\\b(hide|remove|close|block|kill|get rid of|no more|no)\\b[^.;!?]{0,24}?\\b(banners?|pop[- ]?ups?|sidebars?|newsletters?|ads?|adverts?|distractions?)\\b|干[扰擾]|[广廣]告|[弹彈]窗|[横橫]幅|[侧側][边邊]?[栏欄]|[杂雜][乱亂]|只[看留要](正文|文章)|[阅閱][读讀]模式|[订訂][阅閱]框|只想[看留要](正文|文章)|千[扰擾]|[弹彈]出[视視]窗|只(保留|留下?|看|要)([内內]文|正文|文章)",
+      "sum": "\\b(summar\\w*|main points|key points|gist|tl;?dr)\\b|what is this (page|site) about|[总總][结結]|摘要|概括|要[点點]|重[点點]|[页頁]面(是)?[讲講说說]了?(什[么麼])|[这這]([个個])?[页頁篇](面|文章)?(是)?[讲講说說]了?(什[么麼]|啥)|[总總]節|(篇|[页頁站]|文章?)(到底)?在[讲講说說](什[么麼]|啥)|[讲講][咩乜]",
+      "read": "\\bread (it|this|that|the page) (to me|aloud|out)\\b|^read (it|this|that|the page)\\b|\\b(please|you) read (it|this|that|the page)\\b|\\b(aloud|listen)\\b|[读讀念][给給]我|朗[读讀]|[读讀念]出[来來]|[读讀念唸][俾畀]我|唸[给給]我|唸出[来來]",
+      "quiet": "\\bstop (reading|talking|speaking)\\b|\\b(be quiet|silence|shut up)\\b|[别別][读讀念]了|停止朗[读讀]|不要[读讀念]了|安[静靜]|[别別]唸了|不要唸了",
+      "keep": "\\bkeep (it|this|that|these|them|the changes?|my changes?)( (that|this) way| like (this|that))?( please)?[.]?$|\\b(always|every time|each time|every visit)\\b|\\bsave (it|this|that)[.]?$|\\bsave (the|my|this) (script|changes?)\\b|\\bremember (it|this|that|my choice)[.]?$|一直|[总總]是|每次|保持([这這][样樣])?$|就[这這][样樣]吧?$|保存([这這][个個])?([脚腳]本|更改|修改|[设設][置定])|[记記]住([这這][个個]|它)?$|以[后後]都|保留([这這][个個项項些]|此)?(修改|更改|[变變]更|[设設]定|[样樣]子)?$|留下[来來]$|[储儲]存([这這][个個])?([脚腳]本|指令[码碼]|更改|修改|[变變]更|[设設]定)|以[后後][^，,。]{0,8}都",
+      "undo": "\\b(undo|revert)\\b|\\b(put|change) (it|this|that|the page) back\\b|撤[销銷回]|恢[复復]原[样樣]|[改变變]回[去来來]|撤消|[还還]原成?原[来來]的?[样樣]子|恢[复復]原[状狀]|(^|[^恢])[复復]原(?![来來本先始有])|[还還]原(?!(原[来來]的)?(文字|字))|回到原[本来來先]|[变變改]回原[本来來样樣状狀]",
+      "long": "\\b(slowly|part by part|every part|step by step)\\b|一段一段|逐段|慢慢",
+      "no": "\\b(don[’']?t|do not|never|no need|not now)\\b|不要|[别別]把|不用|不必|[请請]勿|[别別](再)?(保存|保留|[隐隱]藏|[改删刪动動])",
+      "q": "^(is|are|am|was|were|does|do|did|what|why|how|who|where|when|which|whose)\\b|[?？]\\s*$|[吗嗎]|什[么麼]|怎[么麼]|是不是|多少",
+      "ask": "^(can|could|would|will) you\\b|^(please|pls)\\b|^([请請]|能|可以|[帮幫]|麻[烦煩])|^(可[不唔]可以|唔該|拜託)",
+      "and": "\\b(and|then|also|plus)\\b|[并並]且?|然[后後]|[还還]有|同[时時]|再",
+      "faq": {
+        "demo": "\\b(real|actual) (ai|agent)\\b|did an ai|\\bis (this|that|it) (an? )?(real |fake )?(ai|agent|demo|bot)\\b|\\bare you (an? )?(ai|real|human|bot|agent)\\b|你是(AI|人工智[能慧]|真人|机器人|機器人)|[这這]是(真的)?(AI|人工智[能慧])|是 ?(AI|人工智[能慧]) ?[改做弄]",
+        "wrong": "go(es)? wrong|\\brisks?\\b|\\b(dangers?|dangerous)\\b|出[错錯]|[风風][险險]|危[险險]|出(什[么麼])?[问問][题題]",
+        "appstore": "app ?store|testflight|\\b(beta|released?|launch(ed)?|download|install)\\b|上架|下[载載]|安[装裝]|[测測][试試]版",
+        "source": "open[- ]source|source code|\\b(github|licen[sc]e)\\b|[开開]源|源代[码碼]|原始[码碼]|[许許]可",
+        "cost": "\\b(free|costs?|price|pricing|pay|paid|subscription|how much)\\b|免[费費]|收[费費]|[价價]格|多少[钱錢]|要[钱錢]|付[费費]|花[钱錢]",
+        "key": "\\bapi\\b|\\bkeys?\\b|\\b(which|what|whose) (ai|model|provider)\\b|bring my own|密[钥鑰]|金[钥鑰]|哪[个個](AI|模型)",
+        "signin": "\\b(sign(ed|ing)?[- ]?in|log(ged|ging)?[- ]?in|passwords?|safe|secure|security)\\b|登[录錄入]|密[码碼]|安全",
+        "data": "\\b(data|privacy|private|track\\w*|collect\\w*|cookies?|telemetry|analytics)\\b|[数數][据據]|資料|[隐隱]私|[跟追][踪蹤]|收集",
+        "devices": "\\b(iphone|ipad|ios|android|mac|macos|windows|devices?|desktop|phone|tablet)\\b|[设設][备備]|裝置|安卓|手[机機]|平板|[电電][脑腦]"
+      }
+    },
+    "tool": {
+      "read": "Read page",
+      "style": "Styled page",
+      "run": "Ran script",
+      "save": "Saved script",
+      "aloud": "Reading aloud"
+    },
+    "doing": {
+      "read": "Reading page",
+      "style": "Styling page",
+      "run": "Running script",
+      "save": "Saving script",
+      "aloud": "Starting reading aloud"
+    },
+    "d": {
+      "read": "{n} characters",
+      "style": "Applied “{name}”",
+      "run": "{n} elements hidden",
+      "save": "“{name}”",
+      "part": "Part {i} of {n}",
+      "stopped": "Stopped",
+      "unsaved": "Not saved"
+    },
+    "st": {
+      "working": "Working",
+      "asking": "Waiting for you",
+      "stopped": "Stopped",
+      "done_1": "Done · 1 step · {s} s",
+      "done_n": "Done · {n} steps · {s} s",
+      "note_1": "1 change on this page, not kept.",
+      "note_n": "{n} changes on this page, not kept.",
+      "failed": "Something went wrong",
+      "busy": "Still working on the last request."
+    },
+    "sc": {
+      "dark": "Dark page",
+      "light": "Light page",
+      "bigger": "Larger text",
+      "focus": "No distractions"
+    },
+    "list": {
+      "lines": "{n} lines",
+      "delete": "Delete",
+      "quiet": "Stop reading",
+      "delete_n": "Delete “{name}”"
+    },
+    "a": {
+      "dark": "This page is dark now.",
+      "light": "This page is light now.",
+      "bigger": "The text is larger now.",
+      "normal": "The text is back to its usual size.",
+      "focus": "Hidden: {n} parts of this page that were not its content.",
+      "focus0": "Nothing on this page is marked as a distraction, so nothing was hidden.",
+      "already": "That is already how this page is.",
+      "tail": "It lasts until you reload. Say “Keep it that way” to read the script before anything is kept.",
+      "sum_t": "This page in {n} points",
+      "sum_n": "Put together from this page’s own headings and opening sentences. No AI was called.",
+      "sum0": "This page has no headings to build a summary from.",
+      "read": "Reading the start of this page aloud with this browser’s own voice.",
+      "novoice": "This browser has no voice to read with. In the app, Read aloud works on the page you have open.",
+      "nokeep": "There is nothing to keep yet. Ask for a change first, for example “{say}”.",
+      "kept_on": "Kept and turned on: “{name}”. It runs each time you open this website in this browser.",
+      "kept_off": "Kept, switched off: “{name}”. Turn it on under “Scripts on this site”.",
+      "cancelled": "Not kept. The change lasts until you reload.",
+      "undone": "Put back. That change was not kept.",
+      "noundo": "There is nothing to undo.",
+      "stopped": "Stopped. Nothing else ran.",
+      "long": "All {n} parts read. Nothing on this page was changed.",
+      "unknown": "This demo calls no AI and knows only a few requests, like the ones below. Nothing was changed.",
+      "already_auto": "This page already looks that way, because your device is set to it. Try “{other}”.",
+      "pinned": "Your device already shows this page that way. Keeping it makes this page stay that way, whatever the device is set to.",
+      "kept_visit": "This browser does not let this website store anything, so “{name}” stays on only until you reload.",
+      "more": "“{name}” is not kept yet. Say “Keep it that way” again to read its script too.",
+      "normal_off": "The text is back to its usual size. “{name}” was kept, so it is switched off now. Turn it on again under “Scripts on this site”.",
+      "quiet": "Reading aloud has stopped.",
+      "voicefail": "This browser did not start reading aloud.",
+      "faq_t": "From the Questions on this page",
+      "faq_go": "Go to this question",
+      "failed": "Something went wrong on this website, so the request stopped. “Reset this page” puts everything back."
     }
   }
 }

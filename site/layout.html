@@ -1,13 +1,11 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
+{{csp}}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f7f3ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14110e" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="{{canonical}}">
 {{alternates}}
 <meta property="og:type" content="website">
@@ -15,35 +13,179 @@
 <meta property="og:title" content="{{title}}">
 <meta property="og:description" content="{{description}}">
 <meta property="og:url" content="{{canonical}}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f3ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14110e" media="(prefers-color-scheme: dark)">
+{{meta_head}}
 <link rel="icon" href="{{root}}assets/mark.svg" type="image/svg+xml">
+<link rel="icon" href="{{root}}assets/icon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="{{root}}assets/icon-180.png">
+<script>{{head_script}}</script>
 <link rel="stylesheet" href="{{root}}styles.css">
-{{head_extra}}</head>
+{{head_extra}}
+</head>
 <body>
-<a class="skip" href="#main">{{skip}}</a>
-<header class="bar">
-  <a class="brand" href="{{home}}"><img src="{{root}}assets/mark.svg" alt="" width="28" height="28"><span>WukongMind</span></a>
-  <nav aria-label="{{nav_label}}">
-{{nav}}
-  </nav>
-  <nav class="langs" aria-label="{{lang_label}}">
-    <details>
-      <summary><svg class="globe" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><span class="sr-only">{{lang_label}}: </span><span>{{lang_short}}</span><svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
-      <div class="lang-menu">
-{{langs}}
-      </div>
-    </details>
-  </nav>
-</header>
-<main id="main">
+<a class="skip" href="#main">{{u_skip}}</a>
+<a class="skip js-only" href="#wk-ask">{{u_skip_agent}}</a>
+<div class="page">
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="{{home}}"><img src="{{root}}assets/mark.svg" width="28" height="28" alt=""> WukongMind</a>
+      <nav class="nav" aria-label="{{u_nav}}">
+        <!--each:nav--><a href="{{.href}}">{{.label}}</a>
+        <!--/each:nav--><!--each:pages--><a href="{{.href}}"<!--if:.current--> aria-current="page"<!--/if:.current-->>{{.label}}</a>
+        <!--/each:pages-->
+      </nav>
+      <a class="star" href="{{repo_url}}">{{>star}}<span>{{u_star}}</span><!--if:stars--><span class="star-n">{{stars}}</span><!--/if:stars--></a>
+      <!--if:tf--><a class="btn small top-cta" id="wk-top-cta" href="{{testflight_url}}">{{u_cta_short}}</a><!--/if:tf-->
+      <details class="menu">
+        <summary aria-label="{{u_menu}}">{{>menu}}</summary>
+        <div class="menu-box">
+          <!--each:nav--><a href="{{.href}}">{{.label}}</a>
+          <!--/each:nav--><!--each:pages--><a href="{{.href}}">{{.label}}</a>
+          <!--/each:pages--><a href="{{repo_url}}">{{u_star}}</a>
+          <!--if:langs--><!--each:langs--><a href="{{.href}}" hreflang="{{.code}}" lang="{{.code}}"<!--if:.current--> aria-current="page"<!--/if:.current-->>{{.label}}</a>
+          <!--/each:langs--><!--/if:langs-->
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main id="main">
 {{body}}
-</main>
-<footer>
-  <nav aria-label="{{footer_label}}">
-{{footer_nav}}
-  </nav>
-  <p>{{footer_note}}</p>
-</footer>
-<script>(function(){var d=document.querySelector(".langs details");if(!d)return;document.addEventListener("keydown",function(e){if(e.key==="Escape"&&d.open){d.open=false;d.querySelector("summary").focus()}});document.addEventListener("click",function(e){if(d.open&&!d.contains(e.target))d.open=false})})();</script>
-{{body_end}}</body>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <div class="foot-brand">
+        <a class="brand" href="{{home}}"><img src="{{root}}assets/mark.svg" width="28" height="28" alt="" loading="lazy"> WukongMind</a>
+        <p class="foot-note">{{u_foot_note}}</p>
+      </div>
+      <nav class="foot-col" aria-label="{{u_foot_product}}">
+        <h2 class="foot-h">{{u_foot_product}}</h2>
+        <ul>
+          <!--each:nav--><li><a href="{{.href}}">{{.label}}</a></li>
+          <!--/each:nav--><!--if:tf--><li><a href="{{testflight_url}}">{{u_foot_beta}}</a></li><!--/if:tf-->
+        </ul>
+      </nav>
+      <nav class="foot-col" aria-label="{{u_foot_project}}">
+        <h2 class="foot-h">{{u_foot_project}}</h2>
+        <ul>
+          <li><a href="{{repo_url}}">{{u_star}}</a></li>
+          <li><a href="{{repo_url}}/issues">{{u_foot_issues}}</a></li>
+          <li><a href="{{blob}}docs/DEVELOPER.md">{{u_foot_guide}}</a></li>
+          <!--each:pages--><li><a href="{{.href}}"<!--if:.current--> aria-current="page"<!--/if:.current-->>{{.label}}</a></li>
+          <!--/each:pages-->
+        </ul>
+      </nav>
+      <nav class="foot-col" aria-label="{{u_foot_legal}}">
+        <h2 class="foot-h">{{u_foot_legal}}</h2>
+        <ul>
+          <!--each:legal--><li><a href="{{.href}}"<!--if:.current--> aria-current="page"<!--/if:.current-->>{{.label}}</a></li>
+          <!--/each:legal--><li><a href="{{blob}}SECURITY.md">{{u_foot_security}}</a></li>
+          <li><a href="{{blob}}LICENSE">{{u_foot_license}}</a></li>
+        </ul>
+      </nav>
+      <div class="foot-col foot-site js-only">
+        <h2 class="foot-h">{{u_foot_site}}</h2>
+        <fieldset class="sw">
+          <legend class="vh">{{u_theme}}</legend>
+          <input class="r r1" type="radio" name="wk-theme" id="wk-theme-auto" value="auto" checked>
+          <input class="r r2" type="radio" name="wk-theme" id="wk-theme-light" value="light">
+          <input class="r r3" type="radio" name="wk-theme" id="wk-theme-dark" value="dark">
+          <div class="seg">
+            <label class="o1" for="wk-theme-auto">{{u_theme_auto}}</label>
+            <label class="o2" for="wk-theme-light">{{u_theme_light}}</label>
+            <label class="o3" for="wk-theme-dark">{{u_theme_dark}}</label>
+          </div>
+        </fieldset>
+        <p class="foot-btns">
+          <button type="button" class="link" data-wk="scripts">{{u_scripts}}</button>
+          <button type="button" class="link" data-wk="reset">{{u_reset}}</button>
+        </p>
+      </div>
+      <!--if:langs--><p class="langs"><!--each:langs--><a href="{{.href}}" hreflang="{{.code}}" lang="{{.code}}"<!--if:.current--> aria-current="page"<!--/if:.current-->>{{.label}}</a>
+      <!--/each:langs--></p><!--/if:langs-->
+      <p class="colophon">{{u_colophon}}</p>
+    </div>
+  </footer>
+</div>
+
+<div class="vh" id="wk-live" aria-live="polite" data-nosnippet></div>
+
+<div class="dock" id="wk-dock" role="region" aria-label="{{u_agent}}" data-nosnippet>
+  <div class="note" id="wk-note" data-hint="{{u_hint}}" hidden>
+    <span class="note-t" id="wk-note-text"></span>
+    <button type="button" class="chip" id="wk-hint" data-flip data-ask="{{u_say_dark}}" hidden>{{u_say_dark}}</button>
+    <button type="button" class="link" data-wk="stop" hidden>{{u_stop}}</button>
+    <button type="button" class="link" data-wk="steps" hidden>{{u_steps}}</button>
+    <button type="button" class="link" data-wk="undo" hidden>{{u_undo}}</button>
+    <button type="button" class="link" data-wk="keep" hidden>{{u_keep}}</button>
+  </div>
+  <div class="bar">
+    <span class="bar-host">{{host}}</span>
+    <button type="button" class="bar-ask js-only" id="wk-ask" data-wk="open" aria-expanded="false" aria-controls="wk-panel">{{u_ask}}</button>
+    <!--if:tf--><a class="btn small bar-cta" id="wk-dock-cta" href="{{testflight_url}}">{{u_cta_short}}</a><!--/if:tf-->
+    <button type="button" class="bar-ring js-only" id="wk-ring" data-wk="open" data-ring="idle" aria-label="{{u_open}}">{{>ring}}</button>
+  </div>
+</div>
+
+<section class="panel" id="wk-panel" aria-labelledby="wk-title" data-nosnippet hidden>
+  <header class="panel-h">
+    <h2 class="panel-t" id="wk-title" tabindex="-1">{{u_agent}}</h2>
+    <span class="seal">{{host}}</span>
+    <span class="seal gold">{{u_demo}}</span>
+    <button type="button" class="icon" data-wk="scripts" aria-label="{{u_scripts}}">{{>braces}}</button>
+    <button type="button" class="icon" data-wk="close" aria-label="{{u_close}}">{{>x}}</button>
+  </header>
+  <div class="log" id="wk-log" role="group" aria-label="{{u_log}}" tabindex="0"></div>
+  <div class="empty" id="wk-empty">
+    <img src="{{root}}assets/mascot/wave.svg" width="72" height="72" alt="" loading="lazy">
+    <p>{{u_empty}}</p>
+  </div>
+  <div class="status" id="wk-status" data-ring="idle" hidden>{{>ring}}<span class="status-t" id="wk-status-text"></span><button type="button" class="btn small stop" id="wk-stop" data-wk="stop" hidden>{{u_stop}}</button></div>
+  <div class="chips" id="wk-chips"></div>
+  <form class="ask-form" id="wk-form">
+    <label class="vh" for="wk-input">{{u_ask}}</label>
+    <input class="ask-in" id="wk-input" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" maxlength="200" placeholder="{{u_placeholder}}">
+    <button type="button" class="send" id="wk-send" data-wk="send" aria-label="{{u_send}}">{{>send}}</button>
+  </form>
+</section>
+
+<dialog class="sheet" id="wk-add" aria-labelledby="wk-add-t" aria-describedby="wk-add-name wk-add-p">
+<div data-nosnippet>
+  <h2 class="sheet-t" id="wk-add-t" tabindex="-1">{{u_add_title}}</h2>
+  <p class="sheet-p" id="wk-add-p">{{u_add_p}}</p>
+  <dl class="meta">
+    <div><dt>{{u_add_name}}</dt><dd id="wk-add-name"></dd></div>
+    <div><dt>{{u_add_runs}}</dt><dd id="wk-add-match"></dd></div>
+    <div><dt>{{u_add_size}}</dt><dd id="wk-add-lines"></dd></div>
+  </dl>
+  <pre class="code" id="wk-add-code" role="region" aria-label="{{u_add_code}}" tabindex="0"></pre>
+  <p class="sheet-p fine">{{u_add_note}}</p>
+  <div class="sheet-b">
+    <button type="button" class="btn plain" data-wk="dismiss">{{u_cancel}}</button>
+    <button type="button" class="btn" data-wk="add-off">{{u_add_off}}</button>
+    <button type="button" class="btn gold" data-wk="add-on">{{u_add_on}}</button>
+  </div>
+</div>
+</dialog>
+
+<dialog class="sheet" id="wk-scripts" aria-labelledby="wk-scripts-t" aria-describedby="wk-scripts-p">
+<div data-nosnippet>
+  <h2 class="sheet-t" id="wk-scripts-t" tabindex="-1">{{u_scripts}}</h2>
+  <p class="sheet-p" id="wk-scripts-p">{{u_scripts_p}}</p>
+  <ul class="slist" id="wk-list"></ul>
+  <p class="sheet-p fine" id="wk-list-empty">{{u_scripts_empty}}</p>
+  <div class="sheet-b">
+    <button type="button" class="btn plain" data-wk="reset">{{u_reset}}</button>
+    <button type="button" class="btn" data-wk="dismiss">{{u_done}}</button>
+  </div>
+</div>
+</dialog>
+
+<script type="application/json" id="wk-i18n">{{agent_json}}</script>
+<script src="{{root}}site.js" defer></script>
+{{body_end}}
+</body>
 </html>

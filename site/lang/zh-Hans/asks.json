@@ -1,0 +1,41 @@
+{
+  "_comment": "The request list of the home page (#ask). site/data.json says which requests exist, what in the repository shows the app can do each one, and which ones this website can run; this file says them in one language. say: the sentence as a person would say it (plain text, no markup). result: one line on what happens, only where pressing the request cannot show it (the requests this website cannot run). A request this website runs must match its keyword pattern in meta.json agent.kw, and the build's test runs every one of them.",
+  "groups": {
+    "here": "在这里试试。不调用任何 AI。",
+    "app": "这些需要 App 和一个 AI"
+  },
+  "asks": {
+    "remove-distractions": {
+      "say": "去掉干扰内容"
+    },
+    "make-it-dark": {
+      "say": "切换为深色"
+    },
+    "easier-to-read": {
+      "say": "让此页面更易阅读"
+    },
+    "dark-and-sidebar": {
+      "say": "改成深色模式并隐藏侧边栏"
+    },
+    "summarize-page": {
+      "say": "总结这个页面"
+    },
+    "read-it": {
+      "say": "读给我听"
+    },
+    "keep-it": {
+      "say": "保持这样"
+    },
+    "always-dark": {
+      "say": "这个网站一直用深色"
+    },
+    "main-points": {
+      "say": "这个话题的要点是什么？",
+      "result": "一篇长文章或一个讨论话题的要点。"
+    },
+    "follow-up": {
+      "say": "它对电池续航是怎么说的？",
+      "result": "就你打开的页面继续追问。"
+    }
+  }
+}

@@ -1,0 +1,380 @@
+<div class="dv">
+<header class="dv-top">
+  <div class="wrap">
+    <p class="kicker">{{t_top_kicker}}</p>
+    <h1>{{t_top_h}}</h1>
+    <p class="lede" data-sum>{{t_top_p}}</p>
+    <p class="fine">{{t_top_commit}}</p>
+    <dl class="dv-key">
+      <div><dt><a class="dv-s" href="{{src_noserver}}">{{at_noserver}}</a></dt><dd>{{t_top_key_d}}</dd></div>
+      <div><dt><span class="seal">{{t_marks_s}}</span></dt><dd>{{t_top_key_s}}</dd></div>
+      <div><dt><span class="seal gold">{{t_marks_x}}</span></dt><dd>{{t_top_key_x}}</dd></div>
+    </dl>
+    <nav class="dv-toc" aria-label="{{t_top_toc}}">
+      <ol>
+        <li><a href="#loop">{{t_loop_h}}</a></li>
+        <li><a href="#example">{{t_ex_h}}</a></li>
+        <li><a href="#tools">{{t_tools_h}}</a></li>
+        <li><a href="#safety">{{t_safe_h}}</a></li>
+        <li><a href="#providers">{{t_prov_h}}</a></li>
+        <li><a href="#build">{{t_build_h}}</a></li>
+        <li><a href="#extension">{{t_ext_h}}</a></li>
+        <li><a href="#site">{{t_site_h}}</a></li>
+      </ol>
+    </nav>
+  </div>
+</header>
+
+<section class="sec" id="loop">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_loop_kicker}}</p>
+      <h2>{{t_loop_h}}</h2>
+      <p class="lede" data-sum>{{t_loop_p}}</p>
+    </header>
+    <ol class="dv-steps" role="list">
+      <!--each:d_loop--><li>
+        <h3>{{.h}}</h3>
+        <p>{{.p}} {{.cite}}</p>
+        <!--if:.out--><dl class="lanes">
+          <div class="lane"><dt>{{>out}}{{t_loop_out}}</dt><dd>{{.out}}</dd></div>
+          <div class="lane lane-in"><dt>{{>check}}{{t_loop_in}}</dt><dd>{{.in}}</dd></div>
+        </dl><!--/if:.out-->
+      </li>
+      <!--/each:d_loop-->
+    </ol>
+
+    <h3>{{t_loop_states_h}}</h3>
+    <p class="dv-p">{{t_loop_states_p}}</p>
+    <ul class="states" role="list">
+      <!--each:d_states--><li data-ring="{{.key}}" data-still>{{>ring}}<b>{{.h}}</b><span>{{.p}} {{.cite}}</span></li>
+      <!--/each:d_states-->
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="example">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_ex_kicker}} <span class="seal gold">{{t_marks_x}}</span></p>
+      <h2>{{t_ex_h}}</h2>
+      <p class="lede" data-sum>{{t_ex_p}}</p>
+    </header>
+    <p class="dv-p">{{t_ex_fixture}} {{cite_fx_case}}</p>
+    <ol class="dv-steps" role="list">
+      <li>
+        <h3>{{t_ex_s1_h}}</h3>
+        <p>{{t_ex_s1_p}} {{cite_fx_prompt}}</p>
+        <pre class="code">{{ex_prompt}}</pre>
+      </li>
+      <li>
+        <h3>{{t_ex_s2_h}}</h3>
+        <p>{{t_ex_s2_p}} {{cite_fx_read}}</p>
+        <pre class="code">{{ex_call1}}</pre>
+      </li>
+      <li>
+        <h3>{{t_ex_s3_h}}</h3>
+        <p>{{t_ex_s3_p}} {{cite_fx_css}}</p>
+        <pre class="code">{{ex_call2}}</pre>
+      </li>
+      <li>
+        <h3>{{t_ex_s4_h}}</h3>
+        <p>{{t_ex_s4_p}} {{cite_fx_save}}</p>
+        <pre class="code">{{ex_call3}}</pre>
+      </li>
+      <li>
+        <h3>{{t_ex_s5_h}}</h3>
+        <p>{{t_ex_s5_p}} {{cite_sheet}}</p>
+        <p>{{t_ex_s5_b}} {{cite_sheet_buttons}}</p>
+        <figure class="plate dv-fig">
+          <img src="{{shots}}/iphone/03.webp" width="600" height="1304" alt="{{t_ex_sheet_alt}}" loading="lazy" decoding="async">
+          <figcaption>{{t_ex_sheet_cap}}</figcaption>
+        </figure>
+      </li>
+      <li>
+        <h3>{{t_ex_s6_h}}</h3>
+        <p>{{t_ex_s6_p}} {{cite_fx_reply}}</p>
+        <pre class="code">{{ex_reply}}</pre>
+      </li>
+    </ol>
+
+    <h3 id="script">{{t_script_h}}</h3>
+    <p class="dv-p">{{t_script_what}} {{cite_s_doc}}</p>
+    <p class="dv-p">{{t_script_p}} {{cite_s_ser}}</p>
+    <ol class="dv-lines" role="list">
+      <!--each:d_script--><li>
+        <pre class="dv-ln">{{.code}}</pre>
+        <p><b>{{.lines}}</b> {{.p}} {{.cite}}</p>
+      </li>
+      <!--/each:d_script-->
+    </ol>
+    <p><button type="button" class="btn small" data-copy="{{script_copy}}" data-done="{{t_copied}}" hidden>{{t_script_whole}}</button></p>
+    <details class="dv-fold">
+      <summary>{{t_script_keys_h}}</summary>
+      <p class="dv-p">{{t_script_keys_p}} {{cite_s_ser}}</p>
+      <ul class="dv-list">
+        <!--each:d_script_keys--><li><code>{{.}}</code></li>
+        <!--/each:d_script_keys-->
+      </ul>
+      <p class="dv-p">{{t_script_gm}} {{cite_s_gm}}</p>
+    </details>
+
+    <h3>{{t_after_h}}</h3>
+    <ul class="dv-list">
+      <!--each:d_after--><li>{{.p}} {{.cite}}</li>
+      <!--/each:d_after-->
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="tools">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_tools_kicker}}</p>
+      <h2 id="tools-h">{{t_tools_h}}</h2>
+      <p class="lede" data-sum>{{t_tools_p}}</p>
+    </header>
+    <p class="dv-p">{{t_tools_note}} {{cite_footer}}</p>
+    <table class="dv-t" role="table" aria-labelledby="tools-h">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">{{t_tools_c1}}</th><th role="columnheader" scope="col">{{t_tools_c2}}</th><th role="columnheader" scope="col">{{t_tools_c3}}</th></tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_page}}</th></tr>
+        <!--each:d_tools_page--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_page-->
+      </tbody>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_scripts}}</th></tr>
+        <!--each:d_tools_scripts--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_scripts-->
+      </tbody>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_browser}}</th></tr>
+        <!--each:d_tools_browser--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_browser-->
+      </tbody>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_net}}</th></tr>
+        <!--each:d_tools_net--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_net-->
+      </tbody>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_files}}</th></tr>
+        <!--each:d_tools_files--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_files-->
+      </tbody>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_site}}</th></tr>
+        <!--each:d_tools_site--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_site-->
+      </tbody>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_more}}</th></tr>
+        <!--each:d_tools_more--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_more-->
+      </tbody>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="rowgroup" colspan="3" class="dv-g">{{t_tools_g_run}}</th></tr>
+        <!--each:d_tools_run--><tr role="row"><th role="rowheader" scope="row"><a href="{{.href}}"><code>{{.name}}</code></a><!--if:.label--> <span>{{.label}}</span><!--/if:.label--></th><td role="cell">{{.what}}</td><td role="cell"><!--if:.asks--><b class="dv-yes">{{.ask}}</b><!--/if:.asks--><!--if:!.asks-->{{.ask}}<!--/if:.asks--> {{.cite}}</td></tr>
+        <!--/each:d_tools_run-->
+      </tbody>
+    </table>
+    <p class="fine">{{t_tools_voice}} <a class="dv-s" href="{{voice_href}}">{{voice_at}}</a></p>
+  </div>
+</section>
+
+<section class="sec" id="safety">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_safe_kicker}}</p>
+      <h2>{{t_safe_h}}</h2>
+      <p class="lede" data-sum>{{t_safe_p}}</p>
+    </header>
+    <ol class="rules" role="list">
+      <!--each:d_rules--><li class="rule">
+        <h3>{{.h}}</h3>
+        <p>{{.p}} {{.cite}}</p>
+        <p class="limit"><b>{{t_safe_limit}}</b> {{.limit}} {{.lim_cite}}</p>
+      </li>
+      <!--/each:d_rules-->
+    </ol>
+    <div class="warn">
+      <h3>{{t_safe_warn_h}}</h3>
+      <p lang="en">{{q_warning}}</p>
+      <p>{{t_safe_warn_src}} {{cite_warning}}</p>
+    </div>
+
+    <h3 id="switches-h">{{t_sw_h}}</h3>
+    <p class="dv-p">{{t_sw_p}} {{cite_safety_place}}</p>
+    <table class="dv-t" role="table" aria-labelledby="switches-h">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">{{t_sw_c1}}</th><th role="columnheader" scope="col">{{t_sw_c2}}</th><th role="columnheader" scope="col">{{t_sw_c3}}</th></tr>
+      </thead>
+      <tbody role="rowgroup">
+        <!--each:d_switches--><tr role="row"><th role="rowheader" scope="row">{{.title}}</th><td role="cell">{{.what}}</td><td role="cell"><b class="dv-yes">{{.state}}</b> {{.cite}}</td></tr>
+        <!--/each:d_switches-->
+      </tbody>
+    </table>
+    <p class="dv-p">{{t_sw_footer}} {{cite_footer}}</p>
+    <blockquote class="dv-q" lang="en"><p>{{q_footer}}</p><p>{{q_footer2}}</p></blockquote>
+
+    <h3>{{t_newer_h}}</h3>
+    <p class="dv-p">{{t_newer_p}}</p>
+    <ul class="dv-list">
+      <!--each:d_newer--><li><b>{{.h}}</b> {{.p}} {{.cite}}</li>
+      <!--/each:d_newer-->
+    </ul>
+
+    <h3>{{t_safe_terms_h}}</h3>
+    <p class="dv-p">{{t_safe_terms_p}}</p>
+    <ul class="dv-list">
+      <!--each:d_terms--><li><b>{{.h}}</b> {{.p}} {{.cite}}</li>
+      <!--/each:d_terms-->
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="providers">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_prov_kicker}}</p>
+      <h2 id="providers-h">{{t_prov_h}}</h2>
+      <p class="lede" data-sum>{{t_prov_p}}</p>
+    </header>
+    <p class="dv-p">{{t_prov_sent}} {{cite_p_sent}}</p>
+    <p class="dv-p">{{t_prov_keys}} {{cite_p_keychain}}</p>
+    <table class="dv-t" role="table" aria-labelledby="providers-h">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">{{t_prov_c1}}</th><th role="columnheader" scope="col">{{t_prov_c2}}</th><th role="columnheader" scope="col">{{t_prov_c3}}</th></tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="row">{{t_prov_cloud}}</th><td role="cell">{{prov_cloud}} {{cite_p_cloud}}</td><td role="cell">{{t_prov_cloud_to}} {{cite_p_terms}}</td></tr>
+        <tr role="row"><th role="rowheader" scope="row">{{t_prov_local}}</th><td role="cell">{{prov_local}} {{cite_p_local}}</td><td role="cell">{{t_prov_local_to}} {{cite_p_lan}} {{t_prov_ports}} {{cite_ports}}</td></tr>
+        <tr role="row"><th role="rowheader" scope="row">{{t_prov_device}}</th><td role="cell">{{prov_device}} {{cite_p_device}}</td><td role="cell">{{t_prov_device_to}} {{cite_p_pcc}}</td></tr>
+      </tbody>
+    </table>
+
+    <h3 id="data-h">{{t_prov_data_h}}</h3>
+    <p class="dv-p">{{t_prov_data_p}} {{cite_d_collects}}</p>
+    <blockquote class="dv-q" lang="en"><p>{{q_d_collects}}</p></blockquote>
+    <table class="dv-t" role="table" aria-labelledby="data-h">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">{{t_prov_data_c1}}</th><th role="columnheader" scope="col">{{t_prov_data_c2}}</th></tr>
+      </thead>
+      <tbody role="rowgroup">
+        <!--each:d_data--><tr role="row"><th role="rowheader" scope="row">{{.h}}</th><td role="cell">{{.p}} {{.cite}}</td></tr>
+        <!--/each:d_data-->
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec" id="build">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_build_kicker}}</p>
+      <h2>{{t_build_h}}</h2>
+      <p class="lede" data-sum>{{t_build_p}}</p>
+    </header>
+    <p class="dv-p">{{t_build_req}} {{cite_b_req}} {{cite_b_nopkg}}</p>
+    <h3>{{t_build_repo_h}}</h3>
+    <p class="dv-p">{{t_build_repo_p}}</p>
+    <dl class="dv-facts">
+      <!--each:d_repo--><div><dt>{{.h}}</dt><dd>{{.p}} {{.cite}}</dd></div>
+      <!--/each:d_repo-->
+    </dl>
+    <h3>{{t_build_get_h}}</h3>
+    <p class="dv-p">{{t_build_get_p}} {{cite_b_gen}}</p>
+    <pre class="code">{{cmd_get}}</pre>
+    <p><button type="button" class="btn small" data-copy="{{cmdc_get}}" data-done="{{t_copied}}" hidden>{{t_copy}}</button></p>
+    <h3>{{t_build_sim_h}}</h3>
+    <p class="dv-p">{{t_build_sim_p}} {{cite_b_sim}}</p>
+    <pre class="code">{{cmd_sim}}</pre>
+    <p><button type="button" class="btn small" data-copy="{{cmdc_sim}}" data-done="{{t_copied}}" hidden>{{t_copy}}</button></p>
+    <h3>{{t_build_test_h}}</h3>
+    <p class="dv-p">{{t_build_test_p}} {{cite_b_count}}</p>
+    <p class="dv-p">{{t_build_core}} {{cite_b_tests}}</p>
+    <pre class="code">{{cmd_core}}</pre>
+    <p><button type="button" class="btn small" data-copy="{{cmdc_core}}" data-done="{{t_copied}}" hidden>{{t_copy}}</button></p>
+    <details class="dv-fold">
+      <summary>{{t_build_more}}</summary>
+      <p class="dv-p">{{t_build_unit}} {{cite_b_unit}}</p>
+      <pre class="code">{{cmd_unit}}</pre>
+      <p><button type="button" class="btn small" data-copy="{{cmdc_unit}}" data-done="{{t_copied}}" hidden>{{t_copy}}</button></p>
+      <p class="dv-p">{{t_build_lint}} {{cite_b_lint}}</p>
+      <pre class="code">{{cmd_lint}}</pre>
+      <p><button type="button" class="btn small" data-copy="{{cmdc_lint}}" data-done="{{t_copied}}" hidden>{{t_copy}}</button></p>
+    </details>
+
+    <h3 id="ci-h">{{t_ci_h}}</h3>
+    <table class="dv-t" role="table" aria-labelledby="ci-h">
+      <thead role="rowgroup">
+        <tr role="row"><th role="columnheader" scope="col">{{t_ci_c1}}</th><th role="columnheader" scope="col">{{t_ci_c2}}</th></tr>
+      </thead>
+      <tbody role="rowgroup">
+        <!--each:d_ci--><tr role="row"><th role="rowheader" scope="row">{{.h}}</th><td role="cell">{{.p}} {{.cite}}</td></tr>
+        <!--/each:d_ci-->
+      </tbody>
+    </table>
+
+    <h3>{{t_contrib_h}}</h3>
+    <ul class="dv-list">
+      <!--each:d_contrib--><li>{{.p}} {{.cite}}</li>
+      <!--/each:d_contrib-->
+    </ul>
+
+    <h3>{{t_sec_h}}</h3>
+    <p class="dv-p">{{t_sec_p}} {{cite_sec_private}}</p>
+    <blockquote class="dv-q" lang="en"><p>{{q_sec_private}}</p><p>{{q_sec_fix}}</p></blockquote>
+    <p><a class="more" href="{{repo_url}}/security/advisories/new">{{t_sec_link}}{{>out}}</a></p>
+    <h4>{{t_sec_in}}</h4>
+    <ul class="dv-list">
+      <!--each:d_scope--><li>{{.p}} {{.cite}}</li>
+      <!--/each:d_scope-->
+    </ul>
+    <p class="dv-p">{{t_sec_out}} {{cite_sec_out}}</p>
+  </div>
+</section>
+
+<section class="sec" id="extension">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_ext_kicker}}</p>
+      <h2>{{t_ext_h}}</h2>
+      <p class="lede" data-sum>{{t_ext_p}}</p>
+    </header>
+    <ul class="dv-list">
+      <!--each:d_ext--><li>{{.p}} {{.cite}}</li>
+      <!--/each:d_ext-->
+    </ul>
+    <pre class="code">{{cmd_ext}}</pre>
+    <p><button type="button" class="btn small" data-copy="{{cmdc_ext}}" data-done="{{t_copied}}" hidden>{{t_copy}}</button></p>
+    <figure class="plate dv-fig">
+      <img src="{{root}}assets/ext/answer-480-dark.webp" width="480" height="780" alt="{{t_ext_alt}}" loading="lazy" decoding="async">
+      <figcaption>{{t_ext_cap}}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec" id="site">
+  <div class="wrap">
+    <header class="sec-h">
+      <p class="kicker">{{t_site_kicker}}</p>
+      <h2>{{t_site_h}}</h2>
+      <p class="lede" data-sum>{{t_site_p}}</p>
+    </header>
+    <ul class="dv-list">
+      <!--each:d_site--><li>{{.p}} {{.cite}}</li>
+      <!--/each:d_site-->
+    </ul>
+    <div class="audit js-only">
+      <h3>{{t_site_audit_h}}</h3>
+      <p>{{t_site_audit_p}}</p>
+      <ol class="audit-list" id="wk-audit" data-none="{{t_site_audit_none}}" data-row="{{t_site_audit_row}}" data-row1="{{t_site_audit_row1}}" data-row0="{{t_site_audit_row0}}" data-done="{{t_site_audit_done}}" data-stopped="{{t_site_audit_stopped}}" data-kept="{{t_site_audit_kept}}" data-failed="{{t_site_audit_failed}}"><li>{{t_site_audit_none}}</li></ol>
+      <p class="fine" id="wk-audit-store" data-none="{{t_site_audit_store0}}" data-theme="{{t_site_audit_store_theme}}" data-scripts="{{t_site_audit_store_scripts}}" data-both="{{t_site_audit_store_both}}">{{t_site_audit_store0}}</p>
+    </div>
+    <p><a class="more" href="{{home}}#source">{{t_site_back}}{{>out}}</a></p>
+  </div>
+</section>
+</div>

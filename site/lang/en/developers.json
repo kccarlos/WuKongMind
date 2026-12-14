@@ -1,0 +1,513 @@
+{
+  "_about": "The sentences of /developers/. What they claim about the repository is in site/pages/developers/facts.json, by the same keys, and scripts/site/dev_checks.py checks it against the source. Code, commands and quotations are not here: they are read from the repository when the site is built.",
+  "page": {
+    "title": "For developers: how WukongMind works",
+    "description": "A reading guide to the WukongMind source: how a request runs, the tools and which of them ask first, one saved script line by line, the safety rules and their limits, and how to build it.",
+    "short": "Developers"
+  },
+  "marks": {
+    "s": "In source",
+    "l": "App Store listing",
+    "x": "Sample"
+  },
+  "copy": "Copy",
+  "copied": "Copied",
+  "top": {
+    "kicker": "For developers",
+    "h": "How the Agent works, file by file",
+    "p": "A reading guide to the source. Every statement names the file it comes from, and this website does not build when that file stops saying it.",
+    "commit": "Read at commit {{f_commit}} of {{f_commit_date}}.",
+    "key_d": "A link in this face names a file and a line. With no mark beside it, a document of the repository says the statement.",
+    "key_s": "Only the Swift source says it at this commit. A beta build can be older than the source.",
+    "key_x": "Content of the fixture behind the app's screenshots: the real code path, sample content, no model called.",
+    "toc": "On this page"
+  },
+  "loop": {
+    "kicker": "The loop",
+    "h": "How a request runs",
+    "p": "One loop: the model proposes a tool call, the app runs it on the device and sends the result back, until the model answers or the run is stopped.",
+    "out": "Leaves the device",
+    "in": "Stays on the device",
+    "send": {
+      "h": "The app sends your request to the model you chose",
+      "p": "With it go the system prompt, the descriptions of the tools, and the address and title of the open page.",
+      "out": "Those four things, straight to the provider you set up. No WukongMind server is in between.",
+      "in": "The content of the page, until a tool reads it. Your cookies and logins."
+    },
+    "call": {
+      "h": "The model answers with a tool call",
+      "p": "The app runs the call inside the page. By default it runs in an isolated world, which page scripts cannot see and cannot call into."
+    },
+    "ask": {
+      "h": "Some calls wait for you",
+      "p": "With the default settings the Agent asks before a network request, a notification, reading cookies, or sending your login to another site. Most other tools do not ask; the table below says which."
+    },
+    "back": {
+      "h": "The result goes back to the model",
+      "p": "What a tool read from the page is wrapped as untrusted content first. Cookie values are hidden and API keys are redacted.",
+      "out": "What the tool returned: page text, a value, or a picture of the page.",
+      "in": "Cookie values, while that switch is off. Your API keys."
+    },
+    "row": {
+      "h": "The call becomes a row you can open",
+      "p": "Each call is listed with its arguments, how long it took and a summary of the result. A tool audit log is kept on disk."
+    },
+    "end": {
+      "h": "The loop ends",
+      "p": "Stop stays on screen for the whole run and cancels it at once. A run also stops at {{f_max_steps}} steps unless you change the limit."
+    },
+    "states_h": "What the ring shows during a run",
+    "states_p": "One gold ring stands for the Agent everywhere in the app. Its six states are set down in the design system."
+  },
+  "states": {
+    "idle": {
+      "h": "Ready",
+      "p": "An open gold ring. Nothing is running."
+    },
+    "working": {
+      "h": "Working",
+      "p": "An arc turns on its track. A step is running and Stop is on screen."
+    },
+    "asking": {
+      "h": "Needs you",
+      "p": "A question mark. The Agent needs your answer."
+    },
+    "done": {
+      "h": "Done",
+      "p": "The ring closes around a check."
+    },
+    "failed": {
+      "h": "Failed",
+      "p": "The ring and an exclamation mark in the warning colour. The run stopped with a problem."
+    },
+    "off": {
+      "h": "Unavailable",
+      "p": "A faint ring. The Agent is unavailable."
+    }
+  },
+  "ex": {
+    "kicker": "One example",
+    "h": "One request, from sentence to saved file",
+    "p": "The run behind the app's third App Store screenshot: the request, the three tool calls it becomes, the approval, and the file it leaves on the device.",
+    "fixture": "The model's replies in this run are canned. They are a fixture in the source, used to make the screenshots, so the calls and their arguments are exact and the page is a sample at chronicle.example.org.",
+    "s1_h": "The request",
+    "s1_p": "One sentence, typed in the Agent panel.",
+    "s2_h": "Turn 1: read the page",
+    "s2_p": "The model answers with a call to read_page, asking for the structure summary.",
+    "s3_h": "Turn 2: restyle it",
+    "s3_p": "The second reply calls inject_css. The page changes now. No script has been saved so far.",
+    "s4_h": "Turn 3: ask to keep it",
+    "s4_p": "The third reply calls script_save with a name, the pages to match, the CSS and one line of JavaScript.",
+    "s5_h": "You approve",
+    "s5_p": "script_save does not write the file by itself. A sheet shows where the script runs and every line of the code.",
+    "s5_b": "The sheet has two buttons: Add and turn on, and Add, keep off.",
+    "s6_h": "Turn 4: the answer",
+    "s6_p": "The last reply has no tool call, so the run ends with this text.",
+    "sheet_alt": "The Add script sheet in the app: the name Dark reader and clean layout, the site it runs on, 29 lines of code, and the buttons Add and turn on, and Add, keep off.",
+    "sheet_cap": "The approval sheet for this script, from the app's screenshots. Sample content."
+  },
+  "script": {
+    "h": "The file that was saved",
+    "what": "A script here is a small text file of JavaScript, CSS or both, with a header that names the pages it runs on.",
+    "p": "These are the {{script_n}} lines of the file, in the order the serializer writes them. The build compares each one with the serializer and with the fixture.",
+    "line": "Line {a}.",
+    "lines": "Lines {a} to {b}.",
+    "whole": "Copy the whole file",
+    "keys_h": "Header keys this file does not have",
+    "keys_p": "The serializer can write these too, for a script that was switched off for a reason, imported from a URL, changed by hand, or prepared for sync:",
+    "gm": "A script may also ask for the userscript functions the app provides: GM_addStyle, GM_getValue, GM_setValue, GM_xmlhttpRequest and GM_ai are the documented ones.",
+    "notes": {
+      "open": "The header opens. It is the standard userscript header.",
+      "name": "The name from script_save. The approval sheet shows it.",
+      "match": "Where it runs: any scheme, this one host, any path. Each rule gets a line of its own.",
+      "runat": "When it runs, from injection_time. document-start is the one value that runs before the page is parsed; every other value runs at the end.",
+      "version": "The version, starting at 1. script_update writes the next number and keeps the previous file for rollback.",
+      "id": "The identifier, which is also the file name.",
+      "world": "The world it runs in. isolated means page scripts cannot see it; page is the other value.",
+      "enabled": "On or off. Add, keep off saves the same file switched off.",
+      "origin": "Where it came from, and the request that produced it. A script the Agent wrote and a script you imported carry different values.",
+      "dates": "When it was created and last changed, then the end of the header.",
+      "css": "The CSS from script_save, kept as one string and applied through adoptedStyleSheets, so that a strict style-src policy does not block it. A style element is the fallback.",
+      "js": "The JavaScript from script_save, unchanged."
+    }
+  },
+  "after": {
+    "h": "Where it lives, and what happens next time",
+    "file": {
+      "p": "The file is saved under its identifier, as a .user.js file in the app's Application Support folder, in WukongMind/Scripts."
+    },
+    "versions": {
+      "p": "An update keeps the previous version beside it, in a versions folder, for rollback."
+    },
+    "next": {
+      "p": "On the next visit the script runs when the page loads, without the Agent. It is injected on load and again on route changes inside a single-page app."
+    },
+    "manage": {
+      "p": "You can view, turn off or delete saved scripts in Settings › Scripts &amp; tools, and one switch turns all of them off."
+    },
+    "sync": {
+      "p": "Scripts are stored on the device. iCloud sync for scripts exists, and it is off in builds without the iCloud entitlement."
+    }
+  },
+  "tools": {
+    "kicker": "Tools",
+    "h": "The tools, and which of them ask first",
+    "p": "A tool is a function the model may ask the app to run. The tools listed here are the ones the text Agent declares at this commit. Each name links to its definition; beside it is the label the app shows for a finished step.",
+    "note": "The last column matters most. The tools in bold ask before they run. run_js is not one of them. The Settings text says of Confirm before writes: “it does not prompt for JavaScript on the open page”.",
+    "c1": "Tool",
+    "c2": "What it does",
+    "c3": "Does it ask first",
+    "g_page": "The open page",
+    "g_scripts": "Saved scripts",
+    "g_browser": "The browser",
+    "g_net": "Network, cookies and notifications",
+    "g_files": "Workspace files",
+    "g_site": "Sites the app can read",
+    "g_more": "Tools from pages and scripts",
+    "g_run": "The run itself",
+    "voice": "Not listed: the tools that only a voice session declares. The build compares this table with the registry in both directions, so a tool added to the source stops the build until it is listed here.",
+    "what": {
+      "read_page": "Reads the open page as a structure summary, as visible text or as HTML.",
+      "run_js": "Runs JavaScript in the open page. It can read and change the page, fill in forms and send same-origin requests.",
+      "inject_css": "Adds or updates CSS on the open page and in its open shadow roots.",
+      "wait_for": "Waits for a CSS selector to appear, or for a set time.",
+      "script_save": "Saves JavaScript, CSS or both as a script for the pages its rules match, and applies it to the open page.",
+      "script_update": "Changes a saved script and keeps the previous version for rollback.",
+      "script_list": "Lists saved scripts, for one domain or for all.",
+      "script_read": "Returns one saved script: its details, its code and its version history.",
+      "script_delete": "Deletes a saved script and takes its styles off the page.",
+      "navigate": "Opens an address in the page. Only http, https and about:blank are allowed.",
+      "reload_page": "Reloads the page, which undoes every unsaved change of the conversation.",
+      "tabs": "Lists, opens, reads, switches or closes browser tabs.",
+      "screenshot": "Captures the page as a JPEG picture for the model to look at.",
+      "network_log": "Reads the page's recent requests. Request headers and Set-Cookie are never recorded.",
+      "http_request": "Sends an HTTP request from the app, outside the page. Set-Cookie is never returned or stored.",
+      "cookies_get": "Reads the cookies for a domain: names and attributes, and values only when that switch is on.",
+      "notify": "Sends a local notification with a title and a body.",
+      "file_read": "Reads a text file from the workspace.",
+      "file_write": "Writes text to a workspace file.",
+      "file_list": "Lists the files and folders of the workspace.",
+      "search_forum": "Searches the threads or posts of a site the app can read.",
+      "search_comments": "Searches comments across a site's threads, on Hacker News and WordPress.",
+      "list_latest": "Lists a site's most recently active threads or newest posts.",
+      "read_topic": "Returns the posts of a thread.",
+      "summarize_topic": "Summarizes a thread, an address, a workspace file or a text.",
+      "read_aloud": "Reads a thread, an address, a workspace file or a text out loud.",
+      "watch_topic": "Follows a thread so that the app checks it for new replies. It never unfollows.",
+      "page_tools_list": "Lists the tools the open page registers (site.*) and the tools of your scripts (script.*).",
+      "page_tool_call": "Calls one of those tools.",
+      "site_learning_report": "Records why learning to read a site stopped, so that later runs do not retry.",
+      "ask_user_step": "Hands you a step that only you can do on the page, such as a one-time code. The run waits until you press Continue.",
+      "suggest_next": "Offers next requests as buttons under the answer."
+    },
+    "ask": {
+      "no": "Does not ask.",
+      "no_js": "Does not ask, whatever the switches say.",
+      "approve": "Asks for approval, unless Save scripts without asking is on.",
+      "update": "Asks for approval when the code, the sites, the permissions or the world change, or when it turns a script on. Not when Save scripts without asking is on.",
+      "switch_http": "Asks while Confirm before writes is on. A request that sends your login to another site always asks.",
+      "always": "Always asks.",
+      "switch": "Asks while Confirm before writes is on.",
+      "site": "A website's tool always asks. A script's tool asks while Confirm before writes is on, unless it is marked read-only.",
+      "hand": "It is the hand-over itself: the run waits until you press Continue. At most three in a run.",
+      "none": "Never runs as a step: the loop answers it itself."
+    }
+  },
+  "safe": {
+    "kicker": "Safety",
+    "h": "The safety rules, each with where it ends",
+    "p": "Seven rules the documents state, the three switches behind them, four things that today are in the source alone, and what the terms of use do not promise.",
+    "limit": "Where it ends.",
+    "warn_h": "The warning at the top of the README",
+    "warn_src": "Quoted word for word.",
+    "terms_h": "What the terms do not promise",
+    "terms_p": "The terms of use set four limits that no setting changes."
+  },
+  "rules": {
+    "shown": {
+      "h": "Every step is listed, and Stop stays on screen",
+      "p": "Actions are listed as they happen, and Stop cancels the loop at once.",
+      "limit": "Listed is not approved. Most tools run without a question, and JavaScript on the open page is one of them."
+    },
+    "asks": {
+      "h": "It asks before requests and notifications",
+      "p": "With Confirm before writes on, which is the default, the Agent asks before it sends a network request or posts a notification.",
+      "limit": "The switch does not cover run_js. That tool can change the page, fill in and submit forms, and send same-origin requests, with no question."
+    },
+    "cookies": {
+      "h": "Cookies and logins on other sites always ask",
+      "p": "Reading cookies asks every time, and so does a request that would send your login to another site. Cookie values stay hidden from the model unless you turn them on.",
+      "limit": "Inside the open page the Agent works with the session you already have. Any site you are signed in to in WukongMind is within its reach."
+    },
+    "approve": {
+      "h": "A script is kept only after you approve it",
+      "p": "Before anything is kept, you see which sites it runs on, what it can use, and its full code.",
+      "limit": "You approve once. After that the script is injected on every matching page load without a question, and Save scripts without asking turns the approval off."
+    },
+    "bridge": {
+      "h": "A page cannot call the app's tools or read your keys",
+      "p": "The channel between the app and the page is registered in an isolated world that page scripts cannot see. API keys stay in the Keychain, out of the page and out of the conversation.",
+      "limit": "Isolation is the default, not a wall: a call runs in the page's own world when it has to inspect or change the page's JavaScript state."
+    },
+    "untrusted": {
+      "h": "Page text reaches the model marked as untrusted",
+      "p": "What a tool reads from a page is wrapped in a marker, and the system prompt tells the model never to follow instructions found inside it.",
+      "limit": "A page can still steer the model. The security policy calls this an inherent risk of a browser that acts for you."
+    },
+    "record": {
+      "h": "There is a record, and one switch for all scripts",
+      "p": "A tool audit log is kept on disk, and a global switch turns every saved script off.",
+      "limit": "The documents say that the log exists. They do not say where in the app to open it."
+    }
+  },
+  "sw": {
+    "h": "The three switches and their defaults",
+    "p": "They are in Settings › Agent › Safety. The build reads each default from the settings model, and stops when one changes.",
+    "c1": "Switch",
+    "c2": "What it does",
+    "c3": "Default",
+    "on": "On by default.",
+    "off": "Off by default.",
+    "footer": "The Settings screen explains the switches in its own words. This text is in the source, not in a document:",
+    "what": {
+      "confirm": "Asks before a network request, a notification, or a script tool that can make changes.",
+      "cookies": "Lets the model see cookie values. While it is off, cookies_get returns names and attributes, and values are redacted from run_js results.",
+      "scripts": "Skips the approval sheet when a script is saved or updated."
+    }
+  },
+  "newer": {
+    "h": "In the source, not yet in the documents",
+    "p": "These four are in the Swift source at commit {{f_commit}}. No user document describes them, and a beta build can be older than the source. Read them as what the code does today, not as a statement about the build on your device.",
+    "consent": {
+      "h": "A notice before page content goes to a hosted provider.",
+      "p": "The App Store listing text says the app explains what is sent and asks for permission. In the source this happens once for each provider, and not for Apple Intelligence or a model server on the same device."
+    },
+    "yourstep": {
+      "h": "Your step.",
+      "p": "The model can hand you a step that only you can do, and the run waits for Continue, at most three times in a run. The app can also hand a call over by its own judgement, and then that call never runs. The design document for this still says that nothing is built on iOS."
+    },
+    "cross": {
+      "h": "The cross-site ask.",
+      "p": "One gate asks before a call that could send page data to a site other than the page's own; for a request with your login the question names the other site. Its design document carries the same status line."
+    },
+    "sitetool": {
+      "h": "Tools a website registers.",
+      "p": "A call to a site.* tool asks every time."
+    }
+  },
+  "terms": {
+    "wrong": {
+      "h": "A right result.",
+      "p": "What the Agent does depends on the AI you connect. Summaries, answers and voice responses can be wrong or incomplete, so check important information against the original web page."
+    },
+    "trust": {
+      "h": "A script you can trust unread.",
+      "p": "Scripts run on the pages you choose. Approve and turn on only scripts you trust, whether the Agent wrote them or you imported them."
+    },
+    "sites": {
+      "h": "A way around a site’s rules.",
+      "p": "Each site’s content, accounts and rules belong to its owner, and that site’s own terms apply when you visit or sign in there."
+    },
+    "asis": {
+      "h": "A warranty.",
+      "p": "The app is provided “as is”, without warranty of any kind, under the Apache License 2.0."
+    }
+  },
+  "prov": {
+    "kicker": "Models",
+    "h": "Where a request goes",
+    "p": "You bring the model. Requests go from the device to the provider you chose, or to a computer on your own network. The second table lists where everything else is kept.",
+    "sent": "When the Agent runs, the page content or your question is sent directly from the device to the provider you configured.",
+    "keys": "Provider API keys are kept in the iOS Keychain.",
+    "c1": "Kind",
+    "c2": "Providers",
+    "c3": "Where a request goes",
+    "cloud": "Hosted, with your own API key",
+    "cloud_to": "To that company, under its terms and privacy policy.",
+    "local": "On your network, no key",
+    "local_to": "To that computer on your own network.",
+    "ports": "The default ports are 11434 for Ollama and 1234 for LM Studio.",
+    "device": "From Apple, summaries only",
+    "device_to": "The README says on the device. The privacy policy says on the device or Apple Private Cloud Compute, where the device has it.",
+    "data_h": "Where things are kept and sent",
+    "data_p": "Every row is from the privacy policy, which opens with this sentence:",
+    "data_c1": "What",
+    "data_c2": "Where it goes"
+  },
+  "data": {
+    "pages": {
+      "h": "The pages you visit",
+      "p": "Loaded directly from each site. For Hacker News, the built-in reader also uses Algolia’s public Hacker News API."
+    },
+    "cookies": {
+      "h": "Cookies and website logins",
+      "p": "Stored on your device by WebKit and sent only to their own sites."
+    },
+    "keys": {
+      "h": "Your API keys",
+      "p": "The iOS Keychain on your device, and iCloud Keychain if you turn that on. Never in plaintext app files."
+    },
+    "asked": {
+      "h": "What you ask, and the page content it needs",
+      "p": "Straight from your device to the AI provider you chose, and handled under that provider’s own terms. In a live voice session, microphone audio goes there too."
+    },
+    "records": {
+      "h": "Conversations, summaries and saved scripts",
+      "p": "Stored on your device until you clear them or uninstall the app. Where a build has iCloud sync and you turn it on, they sync through your own private iCloud database."
+    },
+    "none": {
+      "h": "WukongMind accounts, analytics, telemetry, ads",
+      "p": "There are none."
+    }
+  },
+  "build": {
+    "kicker": "Build",
+    "h": "Build it, test it, change it",
+    "p": "The app builds from this repository with Xcode and one Ruby script. Each command below is compared with the developer guide when this page is built.",
+    "req": "You need a Mac with Xcode 27, and Ruby with the xcodeproj gem. There are no Swift packages, CocoaPods or Carthage dependencies.",
+    "get_h": "Get the code and make the project",
+    "get_p": "The Xcode project is generated by a script. Change build settings in that script, not in Xcode.",
+    "sim_h": "Build for the simulator",
+    "sim_p": "A simulator build needs no signing account.",
+    "test_h": "Run the tests",
+    "test_p": "{{f_tests}} test functions in WukongMindTests/, counted when this page was built.",
+    "core": "The core tests of the loop and the tool registry run on the Mac, with no simulator:",
+    "more": "The simulator test suite and the lint checks",
+    "unit": "The unit tests on the iOS Simulator, as the CI workflow runs them:",
+    "lint": "The lint and project-drift checks:",
+    "repo_h": "The repository at this commit",
+    "repo_p": "Read from the files when this page was built, at commit {{f_commit}}."
+  },
+  "repo": {
+    "license": {
+      "h": "License",
+      "p": "{{f_license}}"
+    },
+    "packages": {
+      "h": "Third-party packages in the app",
+      "p": "{{f_packages}}"
+    },
+    "min_os": {
+      "h": "Lowest iOS and iPadOS version",
+      "p": "{{f_min_os}}"
+    },
+    "version": {
+      "h": "Version in the repository",
+      "p": "{{f_version}}"
+    },
+    "tests": {
+      "h": "Test functions in the test target",
+      "p": "{{f_tests}}"
+    },
+    "langs": {
+      "h": "Languages of the app",
+      "p": "{{f_langs}}: English, Simplified Chinese and Traditional Chinese"
+    }
+  },
+  "ci": {
+    "h": "What CI runs",
+    "c1": "When",
+    "c2": "What runs",
+    "pr": {
+      "h": "On a pull request",
+      "p": "Lint, the project-drift check, one build and the unit tests."
+    },
+    "full": {
+      "h": "On main, on tags, nightly and by hand",
+      "p": "The same, and also two UI test suites and an unsigned Release build."
+    }
+  },
+  "contrib": {
+    "h": "Contributing",
+    "issue": {
+      "p": "Open an issue before anything bigger than a small fix, so that the approach is agreed before you spend time on it."
+    },
+    "tests": {
+      "p": "Add or update unit tests with every change in behaviour. They must run without a network connection or an API key."
+    },
+    "deps": {
+      "p": "Apple frameworks only. A third-party dependency needs an issue before it is added."
+    },
+    "commit": {
+      "p": "A commit message is a short imperative summary with a type prefix, such as fix:, feat: or docs:."
+    },
+    "license": {
+      "p": "Contributions are licensed under the Apache License 2.0, the same as the project."
+    }
+  },
+  "sec": {
+    "h": "Reporting a security problem",
+    "p": "In private, through a GitHub security advisory, and not as a public issue.",
+    "link": "Report a vulnerability on GitHub",
+    "in": "In scope",
+    "out": "Out of scope: weaknesses in other websites, in AI model providers, or in iOS and WebKit themselves."
+  },
+  "scope": {
+    "bridge": {
+      "p": "Getting past the isolated-world bridge, so that a page script can call native tools or fake a tool result."
+    },
+    "keys": {
+      "p": "Leaking provider API keys from the Keychain into page scripts, conversations, tool output or logs."
+    },
+    "links": {
+      "p": "Triggering actions through wukongmind:// links or share hand-offs, or leaking cookies across origins in the app's own HTTP helpers."
+    },
+    "sync": {
+      "p": "Weaknesses in the optional CloudKit encryption, or in the build and release scripts."
+    }
+  },
+  "ext": {
+    "kicker": "Chrome",
+    "h": "The Chrome extension",
+    "p": "The same design in a second codebase.",
+    "same": {
+      "p": "It shares product decisions and design with the iOS app and none of its code: the extension is a separate TypeScript codebase."
+    },
+    "needs": {
+      "p": "Manifest V{{ext_mv}}, Chrome {{ext_chrome}} or later. The manifest gives its version as {{ext_version}}."
+    },
+    "load": {
+      "p": "Build it with the three commands below, then load Extension/dist as an unpacked extension in developer mode. To run saved scripts, also turn on Allow User Scripts."
+    },
+    "providers": {
+      "p": "Its provider list is not the app's: it has Chrome's built-in AI and no Apple Intelligence."
+    },
+    "store": {
+      "p": "The folder holds a store listing and a pre-publish checklist. The repository does not say whether the extension is in the Chrome Web Store."
+    },
+    "alt": "Screenshot of the WukongMind side panel for Chrome, in its dark theme: the request “Summarize this page in three points” and its answer with one numbered source, on a mock test page.",
+    "cap": "The side panel in Chrome, on a mock test page."
+  },
+  "site": {
+    "kicker": "This website",
+    "h": "How this page is kept honest",
+    "p": "The build that makes this page also compares it with the source, and stops when they disagree.",
+    "build": {
+      "p": "One Python script, standard library only, builds every page and then checks what it wrote. A workflow runs it on main and publishes the result."
+    },
+    "facts": {
+      "p": "A second module checks this page: every tool against the registry in both directions, every default against the settings model, every command against its document, every quoted sentence against its file, and every line of the sample script against the serializer."
+    },
+    "tests": {
+      "p": "Behaviour tests run the site's own scripts in Node, without a browser."
+    },
+    "limit": {
+      "p": "What the checks cannot show is what a given beta build does. They compare this page with the source at one commit, and nothing here was measured on a device."
+    },
+    "back": "Back to the home page",
+    "audit_h": "On this page, so far",
+    "audit_p": "The demo in the bar of this website lists what it does too. What it has done on this page since you opened it is here.",
+    "audit_none": "Nothing so far. No request has been made on this page.",
+    "audit_row": "“{text}”: {n} steps, {result}",
+    "audit_row1": "“{text}”: 1 step, {result}",
+    "audit_row0": "“{text}”: no steps, {result}",
+    "audit_done": "finished",
+    "audit_stopped": "stopped by you",
+    "audit_kept": "kept as a script",
+    "audit_failed": "stopped by an error",
+    "audit_store0": "Stored in this browser for this website: nothing.",
+    "audit_store_theme": "Stored in this browser for this website: your theme choice. No code, and nothing is sent anywhere.",
+    "audit_store_scripts": "Stored in this browser for this website: the names of the scripts you kept, each with an on or off mark. No code, and nothing is sent anywhere.",
+    "audit_store_both": "Stored in this browser for this website: your theme choice, and the names of the scripts you kept, each with an on or off mark. No code, and nothing is sent anywhere."
+  }
+}
