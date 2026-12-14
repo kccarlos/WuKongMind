@@ -455,8 +455,8 @@ const below = path.relative(site, dir).split(path.sep).join('/');  // '' for Eng
 // A language that is built but has no line here fails those checks; it does not pass unread.
 const SAYS = {
   en: { demo: /demo/i, noAI: /no AI/i, works: /works on this page/ },
-  'zh-Hans': { demo: /演示/, noAI: /不调用 ?(任何 ?)?AI/, works: /对本页有效/ },
-  'zh-Hant': { demo: /示範/, noAI: /(不會|沒有)呼叫(任何)? ?AI/, works: /可以在本頁使用/ },
+  'zh-Hans': { demo: /演示/, noAI: /不调用 ?(任何 ?)?AI/, works: /输入栏真的能用/ },
+  'zh-Hant': { demo: /示範/, noAI: /(不會|沒有)呼叫(任何)? ?AI/, works: /這一列真的能用/ },
 };
 const NEVER = /[^\s\S]/;
 const saysIn = env => SAYS[env.html.getAttribute('lang')] || { demo: NEVER, noAI: NEVER, works: NEVER };
