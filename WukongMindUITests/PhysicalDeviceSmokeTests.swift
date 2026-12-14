@@ -145,7 +145,7 @@ final class PhysicalDeviceSmokeTests: DCUITestCase {
         XCTAssertTrue(watchedRow.waitForExistence(timeout: 5), "The watched topic is not listed under Following.")
         XCTAssertTrue(app.buttons["checkWatchedTopics"].exists)
         watchedRow.swipeRight()
-        let unwatch = app.buttons["Unwatch topic"].firstMatch
+        let unwatch = app.buttons["Unfollow discussion"].firstMatch
         XCTAssertTrue(unwatch.waitForExistence(timeout: 2))
         unwatch.tap()
         XCTAssertTrue(waitForGone(watchedRow, timeout: 5))

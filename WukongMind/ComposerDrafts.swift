@@ -21,7 +21,7 @@ enum ComposerSendOutcome {
     case blocked
 }
 
-/// A question waiting for the Agent's composer (Siri's Ask a Forum, Home's
+/// A question waiting for the Agent's composer (Siri's Ask a Site, Home's
 /// "Search this forum…"): the composer takes it and clears it. The app
 /// model holds it without observing it.
 ///

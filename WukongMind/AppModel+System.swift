@@ -33,8 +33,8 @@ extension AppModel: SystemEntryRouting {
         }
     }
 
-    /// Ask a Forum: the forum opens and the question goes to the Agent once
-    /// the forum's page is up, so the run has that forum's tools. Not ready
+    /// Ask a Site: the site opens and the question goes to the Agent once
+    /// the site's page is up, so the run has that site's tools. Not ready
     /// (no model, walkthrough not done, a run going): the question waits in
     /// the composer.
     private func ask(_ question: String, siteURL: String) {

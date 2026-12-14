@@ -330,7 +330,7 @@ struct HomeRecentItem: Identifiable, Equatable {
     var date: Date
     var target: Target
 
-    /// Gold marks the Agent: its conversations and the forum search it runs.
+    /// Gold marks the Agent: its conversations and the site search it runs.
     var isAgent: Bool { kind == .agent || kind == .ask }
 }
 

@@ -686,7 +686,7 @@ private struct RecentRow: View {
     private var kindLabel: String {
         switch item.kind {
         case .agent: String(localized: "Agent", comment: "Home Recent: a saved Agent answer")
-        case .ask: String(localized: "Agent", comment: "Home Recent: a forum search the Agent ran")
+        case .ask: String(localized: "Agent", comment: "Home Recent: a site search the Agent ran")
         case .summary: String(localized: "Summary", comment: "Home Recent: a saved summary")
         }
     }

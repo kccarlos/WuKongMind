@@ -808,7 +808,7 @@ Go into depth: the answer, why it holds, the specifics and steps that matter, an
 [
   {
     "behavior" : "NON_BLOCKING",
-    "description" : "Open a page: an address the user said (\"bbc.com\"), a site name (\"BBC News\") or plain words, which become a web search. Pass the user's words as said; never add an address of your own. Not for a link on the page (open_link) or a forum search. It says whether it opened a site or ran a search: tell the user which, with title and host. If several sites match, it returns a short list: ask which one.",
+    "description" : "Open a page: an address the user said (\"bbc.com\"), a site name (\"BBC News\") or plain words, which become a web search. Pass the user's words as said; never add an address of your own. Not for a link on the page (open_link) or a search inside a forum. It says whether it opened a site or ran a search: tell the user which, with title and host. If several sites match, it returns a short list: ask which one.",
     "name" : "open_page",
     "parameters" : {
       "properties" : {
