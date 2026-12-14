@@ -310,10 +310,19 @@ html.js.wk-cta-dock .bar-cta { display: inline-flex; }
   .bar-cta { padding-inline: var(--s3); }
 }
 /* The note above the bar: one line of text and its actions; on a narrow screen the actions wrap together, never one alone. */
-.note { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s4); max-width: 35rem; padding: .25rem var(--s4); border: 1px solid var(--line); border-radius: var(--r3); background: var(--gold-wash); color: var(--ink); font-size: var(--t2); box-shadow: var(--shadow); }
-.note-t { flex: 1 1 14rem; padding-block: var(--s2); }
+.note { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s4); width: 100%; max-width: 35rem; padding: .25rem var(--s4); border: 1px solid var(--line); border-radius: var(--r3); background: var(--gold-wash); color: var(--ink); font-size: var(--t2); box-shadow: var(--shadow); }
+.note-t { flex: 1 1 9rem; padding-block: var(--s2); }
 .note .link { padding-block: var(--s2); }
 .note .chip { margin-block: var(--s1); }
+/* The note is as wide as the bar, so its text and its buttons share a line where they fit. While it is up, the end
+   of the page and whatever is scrolled into view clear it as well as the bar. */
+html:not(.wk-open):has(.note:not([hidden])) { scroll-padding-bottom: 9.5rem; }
+html:not(.wk-open):has(.note:not([hidden])) body { padding-bottom: calc(9rem + env(safe-area-inset-bottom)); }
+/* Where the home page shows its own ready requests beside the picture (.say in home.css, from 37.5rem of page
+   width; the margin here is for a scroll bar), the first-visit hint would say the same thing over the first screen. */
+@media (min-width: 39rem) {
+  html:has(.say) .note:has(> #wk-hint:not([hidden])) { display: none; }
+}
 .fly { position: fixed; z-index: 60; padding: var(--s1) var(--s3); border-radius: var(--r3); background: var(--raised); color: var(--ink); font-size: var(--t2); white-space: nowrap; pointer-events: none; }
 
 /* --- The Agent panel: a sheet over the lower part of a phone, a side panel on a wide window --- */
