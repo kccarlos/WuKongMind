@@ -1172,7 +1172,7 @@ extension BrowserAgentRunsView {
 struct ThreadSummaryCardFooter {
     let rowID: UUID
     /// The footer for an open card, or for a collapsed one (`true`: no meta, stale banner or actions).
-    let content: (_ isCollapsed: Bool) -> AnyView
+    let content: (_ isCollapsed: Bool, _ ownsProgress: Bool) -> AnyView
     /// The newest finished sentence of the stream, for the writing card of the call with these arguments.
     let streamLine: (_ arguments: String) -> AnyView
     /// The percent and Cancel (header) or the bar of the running card, which owns the summary's progress.
@@ -1321,7 +1321,7 @@ private struct CapabilityThreadSummaryCard: View {
                          targetURL: (isCurrent ? currentTopicSummary?.url : session?.url) ?? URL(string: thread.url),
                          footerRowID: showsFooter ? rowID : nil, isLazy: isLazy,
                          isOpen: isOpen, title: thread.title, takeaway: isOpen ? nil : SummaryCardDisclosure.takeaway(from: summaryText)),
-            app: app, footer: showsFooter ? footer?.content(!isOpen) : nil,
+            app: app, footer: showsFooter ? footer?.content(!isOpen, false) : nil,
             onToggle: { toggle(isOpen: isOpen) }
         )
         .equatable()
@@ -1359,7 +1359,7 @@ private struct CapabilityWritingSummaryCard: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text("Summary, writing", comment: "VoiceOver label of the summary card while the Agent writes it"))
             .accessibilityIdentifier("capabilityWritingSummaryCard")
-            if let footer, footer.rowID == rowID { footer.content(false) }
+            if let footer, footer.rowID == rowID { footer.content(false, true) }
         }
     }
 }
