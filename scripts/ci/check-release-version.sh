@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# Resolve and validate the release marketing version and CI build number.
+# Make the release version and CI build number: MAJOR.YYMMDD.BUILD, for example
+# 1.261218.138 (major 1, 2026-12-18 in UTC, build 138). Date and build number
+# only go up, so a build is never below one already on TestFlight. No one types
+# a version, and tag names don't matter.
 #
-# Reads marketing_version from scripts/generate_project.rb and checks that the
-# committed WukongMind.xcodeproj agrees with it. On tag builds (REF_TYPE=tag),
-# fails unless the tag's numeric version matches MARKETING_VERSION (for example,
-# pushing v1.1.0 while MARKETING_VERSION is 1.0.0 fails immediately).
+# MAJOR is marketing_version in scripts/generate_project.rb; the committed
+# WukongMind.xcodeproj must agree with it.
 #
 # Env:
-#   REF_TYPE           Git ref type ('tag' or 'branch'; defaults to $GITHUB_REF_TYPE).
-#   REF_NAME           Git ref name (e.g. 'v1.1.0' or 'main'; defaults to $GITHUB_REF_NAME).
-#   INPUT_VERSION      Optional manual override from workflow_dispatch inputs.version.
 #   BUILD_BASE         Base offset added to GITHUB_RUN_NUMBER (default: 100).
 #   GITHUB_RUN_NUMBER  Monotonic workflow run number (required in GitHub Actions).
 #   MIN_BUILD          Minimum build number that computed build must strictly exceed
@@ -42,8 +40,8 @@ if [[ ${#gen_versions[@]} -ne 1 ]]; then
 fi
 generator_version="${gen_versions[0]}"
 
-if [[ ! "$generator_version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
-  echo "::error file=scripts/generate_project.rb::Invalid marketing_version '$generator_version' in scripts/generate_project.rb." >&2
+if [[ ! "$generator_version" =~ ^[1-9][0-9]*$ ]]; then
+  echo "::error file=scripts/generate_project.rb::marketing_version must be the major version only, e.g. 1 (got '$generator_version'); CI adds the date and build number." >&2
   exit 1
 fi
 
@@ -67,37 +65,7 @@ if [[ "$pbx_version" != "$generator_version" ]]; then
   exit 1
 fi
 
-project_version="$generator_version"
-ref_type="${REF_TYPE:-${GITHUB_REF_TYPE:-}}"
-ref_name="${REF_NAME:-${GITHUB_REF_NAME:-}}"
-input_version="${INPUT_VERSION:-}"
-
-if [[ "$ref_type" == "tag" ]]; then
-  # Tag v1.2.3 -> 1.2.3 (an optional pre-release suffix like -beta.1 is dropped
-  # because App Store Connect CFBundleShortVersionString allows numbers only).
-  if [[ ! "$ref_name" =~ ^v([0-9]+(\.[0-9]+){0,2})(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
-    echo "::error::Tag '$ref_name' is not a valid version tag (expected v$project_version, e.g. v1.1.0)." >&2
-    exit 1
-  fi
-  tag_version="${BASH_REMATCH[1]}"
-  if [[ "$tag_version" != "$project_version" ]]; then
-    echo "::error::Tag $ref_name (version $tag_version) does not match app MARKETING_VERSION $project_version (expected tag v$project_version). Bump marketing_version in scripts/generate_project.rb and regenerate WukongMind.xcodeproj first." >&2
-    exit 1
-  fi
-  if [[ -n "$input_version" && "$input_version" != "$tag_version" ]]; then
-    echo "::error::workflow_dispatch version '$input_version' does not match tag $ref_name ($tag_version)." >&2
-    exit 1
-  fi
-  version="$project_version"
-elif [[ -n "$input_version" ]]; then
-  if [[ ! "$input_version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
-    echo "::error::version must look like 1.2.3 (got '$input_version')" >&2
-    exit 1
-  fi
-  version="$input_version"
-else
-  version="$project_version"
-fi
+major="$generator_version"
 
 build_base="${BUILD_BASE:-100}"
 if [[ ! "$build_base" =~ ^[0-9]+$ ]]; then
@@ -111,7 +79,7 @@ if [[ -z "$run_number" ]]; then
     echo "::error::GITHUB_RUN_NUMBER is not set." >&2
     exit 1
   fi
-  echo "Marketing version: $version (app MARKETING_VERSION=$project_version)"
+  echo "Major version: $major (no GITHUB_RUN_NUMBER, so no release version)"
   exit 0
 fi
 
@@ -138,6 +106,8 @@ if (( build <= 10#$min_build )); then
   echo "::error::Computed build number $build (BUILD_BASE=$build_base + GITHUB_RUN_NUMBER=$run_number) must be greater than $min_build." >&2
   exit 1
 fi
+
+version="$major.$(date -u +%y%m%d).$build"
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   {
