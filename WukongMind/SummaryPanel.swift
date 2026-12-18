@@ -1361,6 +1361,59 @@ private struct SummaryStreamLine: View {
     }
 }
 
+/// Which piece of the running Summary card's progress: the header's percent and Cancel, or the bar under it.
+enum SummaryCardProgressPart { case controls, bar }
+
+/// The running Summary card's own progress, so a summary in card mode is one card and not a card plus
+/// a separate "Creating summary" card. `record` nil (no job) shows the working ring and no bar.
+struct SummaryCardProgressView: View {
+    let record: WorkRecord?
+    let fraction: Double?
+    let part: SummaryCardProgressPart
+    let cancel: (WorkRecord) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        switch part {
+        case .controls:
+            HStack(spacing: 10) {
+                if let fraction {
+                    Text(fraction, format: .percent.precision(.fractionLength(0)))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .contentTransition(.numericText(countsDown: false))
+                        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: fraction)
+                }
+                if let record {
+                    Button(role: .destructive) { cancel(record) } label: {
+                        Text("Cancel").font(.caption.weight(.semibold))
+                            .frame(minHeight: DCTheme.controlHeight)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("summaryCardCancel")
+                } else {
+                    DCAgentRing(state: .working, size: 16)
+                }
+            }
+        case .bar:
+            if record != nil { AssistantProgressBar(value: fraction).accessibilityIdentifier("summaryCardProgressBar") }
+        }
+    }
+}
+
+/// A leaf observer: progress ticks redraw only these two pieces.
+private struct SummaryCardProgress: View {
+    @ObservedObject var slice: SliceBox<SummaryAppSlice>
+    @ObservedObject var progress: ProgressStore
+    let part: SummaryCardProgressPart
+    let cancel: (WorkRecord) -> Void
+
+    var body: some View {
+        let record = slice.value.activeSummary
+        SummaryCardProgressView(record: record, fraction: record.flatMap { progress.value(for: $0.id) }, part: part, cancel: cancel)
+    }
+}
+
 private struct SummarySectionObserver: View {
     @ObservedObject var slice: SliceBox<SummaryAppSlice>
     let app: AppModel
@@ -1635,8 +1688,8 @@ struct DrawerSummary: View, Equatable {
         case .none:
             EmptyView()
         case .running:
-            VStack(alignment: .leading, spacing: 8) { summaryProgressCard }
-                .transition(.opacity)
+            // The writing card above carries the progress (`SummaryCardProgress`).
+            EmptyView()
         case .saved:
             VStack(alignment: .leading, spacing: 8) { cardSavedSummaryChrome }
                 .transition(.opacity)
@@ -2035,7 +2088,10 @@ private struct ChatThread: View, Equatable {
             ThreadSummaryCardFooter(
                 rowID: $0,
                 content: { AnyView(summaryObserver(isCardFooter: true, isCollapsed: $0)) },
-                streamLine: { AnyView(SummaryStreamLine(slice: summarySlice, app: app, arguments: $0)) }
+                streamLine: { AnyView(SummaryStreamLine(slice: summarySlice, app: app, arguments: $0)) },
+                progress: { part in
+                    AnyView(SummaryCardProgress(slice: summarySlice, progress: app.progress, part: part) { app.cancel(record: $0) })
+                }
             )
         })
         .id(ObjectIdentifier(session))

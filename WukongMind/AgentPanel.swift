@@ -1175,6 +1175,8 @@ struct ThreadSummaryCardFooter {
     let content: (_ isCollapsed: Bool) -> AnyView
     /// The newest finished sentence of the stream, for the writing card of the call with these arguments.
     let streamLine: (_ arguments: String) -> AnyView
+    /// The percent and Cancel (header) or the bar of the running card, which owns the summary's progress.
+    let progress: (_ part: SummaryCardProgressPart) -> AnyView
 }
 
 extension EnvironmentValues {
@@ -1344,8 +1346,9 @@ private struct CapabilityWritingSummaryCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             DCResultCard(label: String(localized: "Summary", comment: "Summary result card header"), systemImage: "doc.text") {
-                DCAgentRing(state: .working, size: 16)
+                if let footer, footer.rowID == rowID { footer.progress(.controls) } else { DCAgentRing(state: .working, size: 16) }
             } content: {
+                if let footer, footer.rowID == rowID { footer.progress(.bar) }
                 if !title.isEmpty { Text(verbatim: title).font(.subheadline.weight(.semibold)).lineLimit(1) }
                 if let footer, footer.rowID == rowID {
                     footer.streamLine(arguments)
@@ -1353,7 +1356,7 @@ private struct CapabilityWritingSummaryCard: View {
                     Text("Writing summary…").font(.footnote).foregroundStyle(DCTheme.inkMuted).lineLimit(1)
                 }
             }
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel(Text("Summary, writing", comment: "VoiceOver label of the summary card while the Agent writes it"))
             .accessibilityIdentifier("capabilityWritingSummaryCard")
             if let footer, footer.rowID == rowID { footer.content(false) }
