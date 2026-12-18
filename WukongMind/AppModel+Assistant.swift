@@ -297,6 +297,7 @@ struct AssistantDebugSeed {
 /// - `-dc-no-summary`                  the open topic has no summary yet
 /// - `-dc-fake-summary`                Create summary streams the sample summary (no network, no AI)
 /// - `-dc-fake-summary-fails`          with `-dc-fake-summary`: the first run fails, Retry works
+/// - `-dc-fake-summary-slow`           with `-dc-fake-summary`: the run holds at 7% until Cancel
 /// - `-dc-not-following`               the open topic is not followed (suggestion row shows Notify me)
 /// - `-dc-scroll-sources`              Agent: scrolls to the answer's sources
 /// - `-dc-stale-summary`               the openai topic's summary is behind (stale notice)

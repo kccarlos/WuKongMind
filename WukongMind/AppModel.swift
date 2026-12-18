@@ -4207,6 +4207,14 @@ final class AppModel: ObservableObject {
             if AssistantDebug.has("-dc-fake-summary-fails"), record.regenerate != true {
                 throw AssistantError.missingConfiguration("The sample summary failed on purpose.")
             }
+            // `-dc-fake-summary-slow`: holds at 7% with the first sentence streamed until Cancel.
+            if AssistantDebug.has("-dc-fake-summary-slow") {
+                streams.start(recordID)
+                streams.append("## Summary\n\nThe sample thread is being summarized.", to: recordID)
+                progress.advance(recordID, to: 0.07)
+                try await Task.sleep(for: .seconds(3600))
+                return
+            }
             try await runFakeSummary(recordID: recordID, record: record)
             return
         }

@@ -577,6 +577,28 @@ final class DrawerUITests: DCUITestCase {
         XCTAssertFalse(retry.exists, "The failure stays after a successful run.")
     }
 
+    /// One running Summary card carries the percent, a bar and Cancel (no separate "Creating summary" card);
+    /// Cancel ends the job. `-dc-fake-summary-slow` holds the run at 7% until then.
+    func testRunningSummaryIsOneCardWithPercentBarAndCancel() throws {
+        try skipUnlessPhone("The AI drawer is an iPhone behavior.")
+        let app = launch(sample + ["-dc-fake-summary", "-dc-fake-summary-slow", "-AppleInterfaceStyle", "Dark"])
+        let state = drawerState(in: app)
+        XCTAssertTrue(waitOrDump(state, timeout: 20, in: app), "The sample did not open the drawer.")
+        let summarize = app.buttons["suggestion-summarize"].firstMatch
+        XCTAssertTrue(waitForHittable(summarize), "The summarize suggestion is missing.")
+        summarize.tap()
+        let cancel = app.buttons["summaryCardCancel"].firstMatch
+        XCTAssertTrue(waitOrDump(cancel, timeout: 30, in: app), "The running Summary card has no Cancel.")
+        XCTAssertTrue(any(app, "summaryCardProgressBar").exists, "The running Summary card has no bar.")
+        XCTAssertTrue(app.staticTexts["7%"].exists, "The running Summary card shows no percent.")
+        XCTAssertFalse(any(app, "workProgressCard").exists, "A separate progress card shows under the Summary card.")
+        XCTAssertFalse(app.staticTexts["Creating summary"].exists)
+        capture("pb1-running-summary")
+        cancel.tap()
+        XCTAssertTrue(wait(timeout: 15) { !cancel.exists }, "Cancel did not end the summary job.")
+        XCTAssertFalse(any(app, "summaryCardProgressBar").exists)
+    }
+
     /// WUKO-134: a thread with a saved summary shows it at the top; the summarize
     /// suggestion then shows exactly one Summary (the conversation card, with
     /// "Check for new replies" under it), and New conversation clears it all.
