@@ -121,10 +121,18 @@ final class CapabilityToolsTests: XCTestCase {
             textReadAloud.description,
             "Start reading a forum thread summary ('topic_id' or 'url', summarizing first if needed), a workspace file ('path'), or plain 'text' aloud in the audio player and return immediately."
         )
-        for name in ["summarize_topic", "read_aloud"] {
-            let empty = try await textRegistry.dispatch(toolName: name, arguments: [:])
-            XCTAssertTrue(empty.isError, "\(name) on text surface must still require an explicit input")
-            XCTAssertTrue(empty.output.contains("provide exactly one of"), empty.output)
+        let emptyReadAloud = try await textRegistry.dispatch(toolName: "read_aloud", arguments: [:])
+        XCTAssertTrue(emptyReadAloud.isError, "read_aloud on text surface must still require an explicit input")
+        XCTAssertTrue(emptyReadAloud.output.contains("provide exactly one of"), emptyReadAloud.output)
+        let mixed = try await textRegistry.dispatch(toolName: "summarize_topic", arguments: ["url": .string("https://forum.example.com/t/topic-1/1"), "text": .string("x")])
+        XCTAssertTrue(mixed.isError && mixed.output.contains("provide exactly one of"), mixed.output)
+
+        // No input, or topic_id with url, summarizes the open thread.
+        selectTopic(h.app, id: "1")
+        for args: [String: JSONValue] in [[:], ["topic_id": .string("1"), "url": .string("https://forum.example.com/t/other/9")]] {
+            let open = try await textRegistry.dispatch(toolName: "summarize_topic", arguments: args)
+            XCTAssertFalse(open.isError, open.output)
+            XCTAssertEqual(open.resultSummary, "Topic 1")
         }
 
         let voiceSummarize = try XCTUnwrap(voiceRegistry.tool(named: "summarize_topic")?.definition)
