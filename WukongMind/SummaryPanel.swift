@@ -1361,6 +1361,59 @@ private struct SummaryStreamLine: View {
     }
 }
 
+/// Which piece of the running Summary card's progress: the header's percent and Cancel, or the bar under it.
+enum SummaryCardProgressPart { case controls, bar }
+
+/// The running Summary card's own progress, so a summary in card mode is one card and not a card plus
+/// a separate "Creating summary" card. `record` nil (no job) shows the working ring and no bar.
+struct SummaryCardProgressView: View {
+    let record: WorkRecord?
+    let fraction: Double?
+    let part: SummaryCardProgressPart
+    let cancel: (WorkRecord) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        switch part {
+        case .controls:
+            HStack(spacing: 10) {
+                if let fraction {
+                    Text(fraction, format: .percent.precision(.fractionLength(0)))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .contentTransition(.numericText(countsDown: false))
+                        .animation(DCMotion.respecting(reduceMotion, DCMotion.quick), value: fraction)
+                }
+                if let record {
+                    Button(role: .destructive) { cancel(record) } label: {
+                        Text("Cancel").font(.caption.weight(.semibold))
+                            .frame(minHeight: DCTheme.controlHeight)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("summaryCardCancel")
+                } else {
+                    DCAgentRing(state: .working, size: 16)
+                }
+            }
+        case .bar:
+            if record != nil { AssistantProgressBar(value: fraction).accessibilityIdentifier("summaryCardProgressBar") }
+        }
+    }
+}
+
+/// A leaf observer: progress ticks redraw only these two pieces.
+private struct SummaryCardProgress: View {
+    @ObservedObject var slice: SliceBox<SummaryAppSlice>
+    @ObservedObject var progress: ProgressStore
+    let part: SummaryCardProgressPart
+    let cancel: (WorkRecord) -> Void
+
+    var body: some View {
+        let record = slice.value.activeSummary
+        SummaryCardProgressView(record: record, fraction: record.flatMap { progress.value(for: $0.id) }, part: part, cancel: cancel)
+    }
+}
+
 private struct SummarySectionObserver: View {
     @ObservedObject var slice: SliceBox<SummaryAppSlice>
     let app: AppModel
@@ -1368,6 +1421,7 @@ private struct SummarySectionObserver: View {
     let isCardFooter: Bool
     /// The card above is collapsed: the footer keeps its failure and progress, not the meta and actions.
     var isCollapsed = false
+    var ownsProgress = false
     let strippedSummaryCache: StrippedSummaryCache
     let exportShareAnchor: ExportShareAnchor
     @Binding var showsCitationTip: Bool
@@ -1380,7 +1434,7 @@ private struct SummarySectionObserver: View {
     var body: some View {
         let s = slice.value
         let model: DrawerSummary.Model = if isCardFooter {
-            makeCardModel(s, isCollapsed: isCollapsed)
+            makeCardModel(s, isCollapsed: isCollapsed, ownsProgress: ownsProgress)
         } else {
             makeTopModel(s)
         }
@@ -1401,7 +1455,7 @@ private struct SummarySectionObserver: View {
         )
     }
 
-    private func makeCardModel(_ s: SummaryAppSlice, isCollapsed: Bool) -> DrawerSummary.Model {
+    private func makeCardModel(_ s: SummaryAppSlice, isCollapsed: Bool, ownsProgress: Bool) -> DrawerSummary.Model {
         let presentation = resolve(s, hasStreamText: false)
         let showsSavedChrome: Bool = switch presentation.card {
         case .saved, .failed: !isCollapsed
@@ -1415,7 +1469,7 @@ private struct SummarySectionObserver: View {
             showsCitationTip: showsSavedChrome && showsCitationTip,
             hasCurrentTopic: s.hasCurrentTopic, hasSummaryOnSession: s.hasSummaryOnSession,
             readingLanguage: s.readingLanguage, summaryBatchLimit: s.summaryBatchLimit,
-            exportOptions: s.exportOptions, exportParts: s.exportParts
+            exportOptions: s.exportOptions, exportParts: s.exportParts, ownsProgress: ownsProgress
         )
     }
 
@@ -1478,6 +1532,8 @@ struct DrawerSummary: View, Equatable {
         let meta: SummaryMetaModel?; let showsCitationTip: Bool
         let hasCurrentTopic: Bool; let hasSummaryOnSession: Bool; let readingLanguage: String; let summaryBatchLimit: Int
         let exportOptions: ExportOptions; let exportParts: ExportContentFlags
+        /// The card above (the Agent's writing card) draws the running summary's progress itself.
+        var ownsProgress = false
     }
 
     let model: Model
@@ -1635,8 +1691,11 @@ struct DrawerSummary: View, Equatable {
         case .none:
             EmptyView()
         case .running:
-            VStack(alignment: .leading, spacing: 8) { summaryProgressCard }
-                .transition(.opacity)
+            // The Agent's writing card draws its own progress (`SummaryCardProgress`); a finished card keeps this one.
+            if !model.ownsProgress {
+                VStack(alignment: .leading, spacing: 8) { summaryProgressCard }
+                    .transition(.opacity)
+            }
         case .saved:
             VStack(alignment: .leading, spacing: 8) { cardSavedSummaryChrome }
                 .transition(.opacity)
@@ -1900,9 +1959,9 @@ private struct ChatThread: View, Equatable {
         !model.hasLeadingContent && !hasConversationEntries
     }
 
-    private func summaryObserver(isCardFooter: Bool, isCollapsed: Bool = false) -> SummarySectionObserver {
+    private func summaryObserver(isCardFooter: Bool, isCollapsed: Bool = false, ownsProgress: Bool = false) -> SummarySectionObserver {
         SummarySectionObserver(
-            slice: summarySlice, app: app, session: session, isCardFooter: isCardFooter, isCollapsed: isCollapsed,
+            slice: summarySlice, app: app, session: session, isCardFooter: isCardFooter, isCollapsed: isCollapsed, ownsProgress: ownsProgress,
             strippedSummaryCache: strippedSummaryCache, exportShareAnchor: exportShareAnchor,
             showsCitationTip: $showsCitationTip, requestedProviderSetup: $requestedProviderSetup,
             onExport: onExport, onExpand: onExpand
@@ -2034,8 +2093,11 @@ private struct ChatThread: View, Equatable {
         .environment(\.threadSummaryCardFooter, model.cardRowID.map {
             ThreadSummaryCardFooter(
                 rowID: $0,
-                content: { AnyView(summaryObserver(isCardFooter: true, isCollapsed: $0)) },
-                streamLine: { AnyView(SummaryStreamLine(slice: summarySlice, app: app, arguments: $0)) }
+                content: { AnyView(summaryObserver(isCardFooter: true, isCollapsed: $0, ownsProgress: $1)) },
+                streamLine: { AnyView(SummaryStreamLine(slice: summarySlice, app: app, arguments: $0)) },
+                progress: { part in
+                    AnyView(SummaryCardProgress(slice: summarySlice, progress: app.progress, part: part) { app.cancel(record: $0) })
+                }
             )
         })
         .id(ObjectIdentifier(session))

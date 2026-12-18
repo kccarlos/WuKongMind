@@ -4200,12 +4200,26 @@ final class AppModel: ObservableObject {
         progress.advance(recordID, to: 1)
     }
 
+    #if DEBUG
+    private var fakeSummaryRuns = 0
+    #endif
+
     private func runSummary(recordID: UUID, record: WorkRecord, context: RunSettings) async throws {
         #if DEBUG
         if AssistantDebug.has("-dc-fake-summary") {
             // `-dc-fake-summary-fails`: fails until Retry (`regenerate`).
             if AssistantDebug.has("-dc-fake-summary-fails"), record.regenerate != true {
                 throw AssistantError.missingConfiguration("The sample summary failed on purpose.")
+            }
+            // `-dc-fake-summary-slow`: holds at 7% with the first sentence streamed until Cancel.
+            // `-dc-fake-summary-slow-rerun`: only from the second run on (the first one finishes a card).
+            fakeSummaryRuns += 1
+            if AssistantDebug.has("-dc-fake-summary-slow") || (AssistantDebug.has("-dc-fake-summary-slow-rerun") && fakeSummaryRuns > 1) {
+                streams.start(recordID)
+                streams.append("## Summary\n\nThe sample thread is being summarized.", to: recordID)
+                progress.advance(recordID, to: 0.07)
+                try await Task.sleep(for: .seconds(3600))
+                return
             }
             try await runFakeSummary(recordID: recordID, record: record)
             return
