@@ -179,7 +179,7 @@ flowchart LR
    `marketing_version` in `scripts/generate_project.rb` and the committed
    `WukongMind.xcodeproj` (an optional pre-release suffix like `-beta.1` is
    dropped for `CFBundleShortVersionString`); manual runs use the `version`
-   input, or fall back to the project's version when empty.
+   input; left empty, the testflight job picks the next version (below).
    The **build number** is `BUILD_NUMBER_BASE` (repo variable, default 100)
    plus `github.run_number`, so it always goes up, as App Store Connect
    requires, and starts above builds uploaded from Xcode.
@@ -194,6 +194,10 @@ flowchart LR
    - installs the API key and distribution certificate (`import-signing.sh`),
      and fetches `PROFILE_APP` via `fetch-profiles.rb` (falling back to
      automatic signing with the API key if no profile with that name exists yet),
+   - settles the version against App Store Connect (`testflight-version.rb`):
+     an empty `version` input becomes the project's version if that is above
+     TestFlight's highest, else the highest plus one (`1.7.9` → `1.7.10`); a tag
+     or an asked-for version below the highest fails before the archive,
    - archives and exports an App Store IPA (`write-export-options.sh`),
    - uploads it with `bundle exec fastlane beta`. With the `TESTFLIGHT_GROUPS`
      variable set (for example `Myself`), it waits for processing and
@@ -220,7 +224,7 @@ manual build):
 ```sh
 git tag v1.1.2 && git push origin v1.1.2
 
-gh workflow run release.yml --ref main -f testflight=true   # manual TestFlight run
+gh workflow run release.yml --ref main -f testflight=true   # manual TestFlight run, next version picked
 ```
 
 ### Why xcodebuild + fastlane

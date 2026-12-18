@@ -64,6 +64,8 @@ jobs:
           ! scripts/ci/check-ui-test-guards.sh scripts/ci/fixtures/bad-ui-test-guard
       - name: ShellCheck CI scripts
         run: shellcheck scripts/audit-release-binary.sh scripts/ci/*.sh scripts/adblock/*.sh
+      - name: TestFlight version rules
+        run: ruby scripts/ci/testflight-version_test.rb
       - name: Fastfile syntax
         run: ruby -c fastlane/Fastfile
       - name: Ad-blocking converter tests

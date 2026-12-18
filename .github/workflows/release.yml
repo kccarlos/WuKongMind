@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Marketing version (e.g. 1.2.0). Empty keeps the project's version.
+        description: Marketing version (e.g. 1.2.0). Empty picks the next one after TestFlight's highest.
         type: string
         default: ''
       testflight:
@@ -251,8 +251,17 @@ jobs:
             exit "$rc"
           fi
 
+      # Before the long archive: an empty version input gets the next version
+      # after TestFlight's highest; an asked-for lower one fails here.
+      - name: TestFlight version
+        id: version
+        env:
+          AUTO: ${{ github.ref_type != 'tag' && inputs.version == '' }}
+        run: ruby scripts/ci/testflight-version.rb
+
       - name: Archive
         env:
+          VERSION: ${{ steps.version.outputs.version }}
           MANUAL_SIGNING: ${{ steps.profile.outputs.manual }}
         run: |
           set -o pipefail

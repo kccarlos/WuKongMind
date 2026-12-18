@@ -14,31 +14,12 @@ require "base64"
 require "fileutils"
 require "json"
 require "net/http"
-require "openssl"
 require "uri"
+require_relative "asc_token"
 
 abort "usage: fetch-profiles.rb <profile name>..." if ARGV.empty?
-key_path = ENV.fetch("ASC_KEY_PATH")
-key_id = ENV.fetch("APP_STORE_CONNECT_API_KEY_ID")
-issuer = ENV.fetch("APP_STORE_CONNECT_ISSUER_ID")
 
-def b64url(data)
-  Base64.urlsafe_encode64(data, padding: false)
-end
-
-# ES256 JWT; OpenSSL returns a DER signature, JOSE wants raw r||s.
-def token(key_path, key_id, issuer)
-  header = { alg: "ES256", kid: key_id, typ: "JWT" }
-  now = Time.now.to_i
-  claims = { iss: issuer, iat: now, exp: now + 600, aud: "appstoreconnect-v1" }
-  input = "#{b64url(header.to_json)}.#{b64url(claims.to_json)}"
-  key = OpenSSL::PKey::EC.new(File.read(key_path))
-  der = key.sign(OpenSSL::Digest.new("SHA256"), input)
-  r, s = OpenSSL::ASN1.decode(der).value.map { |n| n.value.to_s(2).rjust(32, "\0") }
-  "#{input}.#{b64url(r + s)}"
-end
-
-jwt = token(key_path, key_id, issuer)
+jwt = asc_token
 dirs = [
   File.join(Dir.home, "Library/Developer/Xcode/UserData/Provisioning Profiles"),
   File.join(Dir.home, "Library/MobileDevice/Provisioning Profiles")
