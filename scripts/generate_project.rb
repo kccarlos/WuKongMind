@@ -28,7 +28,9 @@ unless bundle_id_prefix.match?(/\A[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\z/)
 end
 build_number = ENV["BUILD_NUMBER"].to_s.strip
 build_number = "1" if build_number.empty?
-marketing_version = "1.7.9"
+# Major version only: release.yml ships MAJOR.YYMMDD.BUILD
+# (scripts/ci/check-release-version.sh).
+marketing_version = "1"
 
 # Settings every target shares. DC_APP_GROUP feeds the entitlements files;
 # DC_IDENTIFIER_PREFIX feeds the Info.plist keys AppIdentity.swift reads.
