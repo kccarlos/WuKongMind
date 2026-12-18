@@ -60,6 +60,8 @@ struct CapabilityToolContext: Sendable {
     /// The open page's topic ID, when `url` is that page's address (a
     /// WordPress article's slug address carries no ID of its own).
     var openPageTopicID: @MainActor @Sendable (_ url: String) -> String? = { _ in nil }
+    /// Topic id of the thread open in the browser, for a summarize_topic call with no input.
+    var openThreadID: @MainActor @Sendable () -> String? = { nil }
     /// A thread URL on a site whose `read_topic` reader was learned, with that site's page open.
     var isLearnedThread: @Sendable (String) async -> Bool = { _ in false }
     /// Reads such a thread and summarizes it for the conversation (kept by URL and post count).
@@ -118,6 +120,17 @@ extension ToolRegistry {
         return only
     }
 
+    /// summarize_topic on the text surface: no input means the open thread (nil), and
+    /// topic_id with url alone means topic_id. Anything else follows parseSingleInput.
+    private static func parseSummarizeInput(_ args: [String: JSONValue], keys: [String], surface: ToolSurface) throws -> (key: String, value: String)? {
+        guard surface == .text else { return try parseSingleInput(args, keys: keys, toolName: "summarize_topic") }
+        let given = Set(keys.filter { args[$0] != nil && args[$0] != .null })
+        if given.isEmpty { return nil }
+        var args = args
+        if given == ["topic_id", "url"] { args["url"] = nil }
+        return try parseSingleInput(args, keys: keys, toolName: "summarize_topic")
+    }
+
     private static func summarizeContentArgs(_ args: [String: JSONValue]) -> String {
         if let id = args["topic_id"]?.stringValue, !id.isEmpty { return "topic \(id)" }
         if let url = args["url"]?.stringValue, !url.isEmpty { return ToolExecutionOutput.defaultSummary(for: url, maxChars: 56) }
@@ -163,10 +176,17 @@ extension ToolRegistry {
                 description: description,
                 parameters: surface == .voice ? voiceContentParameters : capabilityContentParameters
             ),
-            customValidate: { _ = try parseSingleInput($0, keys: keys, toolName: "summarize_topic") },
+            customValidate: { _ = try parseSummarizeInput($0, keys: keys, surface: surface) },
             summarizeArguments: { summarizeContentArgs($0) },
             execute: { args in
-                let input = try parseSingleInput(args, keys: keys, toolName: "summarize_topic")
+                var parsed = try parseSummarizeInput(args, keys: keys, surface: surface)
+                if parsed == nil {
+                    guard let id = await capabilities.openThreadID() else {
+                        throw CapabilityToolError("No thread is open right now; pass a thread 'url' or 'topic_id'.")
+                    }
+                    parsed = ("topic_id", id)
+                }
+                guard let input = parsed else { throw CapabilityToolError("No input.") }
                 switch input.key {
                 case "topic_id", "url":
                     if input.key == "url", await capabilities.isLearnedThread(input.value) {

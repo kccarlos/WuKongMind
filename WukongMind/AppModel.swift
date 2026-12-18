@@ -4726,6 +4726,10 @@ final class AppModel: ObservableObject {
                 else { return nil }
                 return page.topic?.topicID
             },
+            openThreadID: { [weak self, weak targetBrowser] in
+                guard let self else { return nil }
+                return targetBrowser == nil ? self.currentTopic?.topicID : targetBrowser?.pageContext.topic?.topicID
+            },
             isLearnedThread: { [weak self, weak targetBrowser] url in
                 await MainActor.run {
                     guard let self else { return false }
