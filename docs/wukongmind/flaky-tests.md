@@ -94,8 +94,19 @@ Unit tests fixed in the same pass:
 | `HistoryClearResumeTests.testAKilledRangeClearFinishesOnlyItsRange`, `testAResumedClearSparesWhatWasMadeAfterIt` (3 of about 25 runs) | App: a history file locked for a moment at first use turned history off until the next launch ("history.sqlite unavailable: database is locked"). Test: the "killed" model's last save landed over the next one | The store waits up to 5 s for a lock (`HistoryStoreTests.testAFileLockedAtFirstUseIsWaitedForNotGivenUp`); the test waits for the old model's save |
 | `DownloadWiringTests`, `DownloadToastTests`, `PagePDFTests`, `PageFeedbackTests` | Fixed sleeps | A later download as the barrier, an injected sleep, or a held renderer |
 
+First full CI run on `main` after the clean-up (run 51805164459; UI shard 2 of 2: 34 passed, 6 skipped, 4 failed). The runner image, `xcode-27-arm64 20261216.0451.1`, has a known fault that overloads the machine once a simulator is booted (actions/runner-images #15553).
+
+| Test | Cause | Fix |
+| --- | --- | --- |
+| `FindInPageUITests` | App: WebKit closes the find bar when a page commits, so Find on Page asked for while the first page loaded lost its bar. In this run the app also crashed in UIKit's keyboard code at that moment; the crash was not reproduced in 78 launches, so its link to the closing bar is likely, not proven | The app shows the bar once the page is there. The test holds the page until Find is tapped, and fails without the fix |
+| `AddressSuggestionsUITests.testQuestionTypingSendsNoRequestAndReturnStartsAgent` | Test: the held model answer waited a fixed 8 s | The test holds the answer and lets it go |
+| `FindInPageUITests`, "The menu has no Find on Page row" (3 times on mini-2, not in CI) | Test: on the first launch after an install, `launch()` returned with the Home Screen still up, and the tap was lost in the opening animation | The shared `launch()` waits until the Home Screen's icons are gone |
+| `WordPressUITests.testAWordPressPostIsRecognizedAndSummarizedThroughTheInPageLoader` (1 of 2 full runs on a cloud Mac) | Test: the finished summary had scrolled above the view, and a lazy row there does not exist (WUKO-134, same as FL1 below) | It waits for the run to finish and opens the panel to full height before it looks |
+
 Open:
 
+- `AppLinkPromptUITests.testAppSchemeLinkAsksFirst` failed once in that run: the page was not there in 20 s. The system log shows WebKit's processes took 11 s to start and were still loading after 22 s, which fits the faulty image. 15 of 15 passed on a Mac with twice as many busy processes as cores.
+- `DownloadsUITests.testDownloadOpensSharesAndSwipesAway` failed once in that run: no toast in 20 s. Cause unknown. The log shows the response reached the app within 1 s of the tap and then nothing, so a slow machine alone does not explain it. 15 of 15 passed on the same busy Mac.
 - The first-run test once saw "Continue" stay disabled after the tap on "I agree" (1 of about 250 taps, cause unknown). It now saves the screen tree and the switch value if it happens again.
 - Command-comma with a sheet up opens iOS Settings on the iPad simulator, not the app's. Check on a real iPad.
 - One run waited 60 s per action on "App animations complete notification not received" in the collapse journey; not seen again in 15 runs.

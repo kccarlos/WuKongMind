@@ -25,6 +25,17 @@ final class WordPressUITests: DCUITestCase {
         launch(["-dc-open", server.postURL, "-dc-fixture-model", server.baseURL])
     }
 
+    /// Since WUKO-134 (#137) the conversation rests at its end after a run, which puts the
+    /// summary above the view at medium. A finished card is lazy, so what is in it may not
+    /// exist there. At large the whole conversation fits.
+    private func showWholeConversationAfterRun(in app: XCUIApplication) {
+        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 60, in: app), "The summary run did not finish.")
+        if usesDrawerLayout(app) {
+            dragDrawer(in: app, to: 0.08)
+            XCTAssertTrue(wait(timeout: 5) { self.drawerState(in: app).label == "detent=large" })
+        }
+    }
+
     func testGroupedCitationScrollsToItsNativeCommentWithoutReloading() throws {
         server.pageComments = """
         <div style="height:2400px"></div>
@@ -39,14 +50,7 @@ final class WordPressUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app))
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()
-        // Since WUKO-134 (#137) the conversation rests at its end after a run, which puts this
-        // summary above the view at medium. A finished card is lazy, so chips there may not
-        // exist. At large the whole conversation fits.
-        XCTAssertTrue(waitOrDump(any(app, "agentAssistantReply"), timeout: 60, in: app), "The summary run did not finish.")
-        if usesDrawerLayout(app) {
-            dragDrawer(in: app, to: 0.08)
-            XCTAssertTrue(wait(timeout: 5) { self.drawerState(in: app).label == "detent=large" })
-        }
+        showWholeConversationAfterRun(in: app)
         let first = app.links["#2"].firstMatch
         let last = app.links["#3"].firstMatch
         XCTAssertTrue(waitOrDump(first, timeout: 60, in: app))
@@ -72,8 +76,9 @@ final class WordPressUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(summarize, timeout: 30, in: app), "A WordPress post offers no summary.")
         XCTAssertTrue(waitForHittable(summarize))
         summarize.tap()
+        showWholeConversationAfterRun(in: app)
 
-        XCTAssertTrue(waitOrDump(any(app, "capabilityThreadSummaryCard"), timeout: 90, in: app), "Missing summary card under summarize_topic.")
+        XCTAssertTrue(waitOrDump(any(app, "capabilityThreadSummaryCard"), timeout: 10, in: app), "Missing summary card under summarize_topic.")
         // One summary on screen: the card, not also the top section (WUKO-134).
         XCTAssertFalse(any(app, "summaryContent").exists, "The summary shows twice.")
         XCTAssertTrue(

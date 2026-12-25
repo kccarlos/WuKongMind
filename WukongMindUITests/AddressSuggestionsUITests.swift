@@ -33,16 +33,12 @@ final class AddressSuggestionsUITests: DCUITestCase {
     func testQuestionTypingSendsNoRequestAndReturnStartsAgent() throws {
         try skipUnlessPhone("Motion task 5 iPhone address suggestions")
         var chatRequests = 0
-        server.toolChatHandler = { messages in
+        // The model answers only when the test ends: a slow drawer close cannot miss "Working".
+        let answerNow = DispatchSemaphore(value: 0)
+        defer { answerNow.signal() }
+        server.toolChatHandler = { _ in
             chatRequests += 1
-            let toolResults = messages.filter { ($0["role"] as? String) == "tool" }.count
-            if toolResults == 0 {
-                let call: [String: Any] = [
-                    "id": "call_wait_m5",
-                    "function": ["name": "wait_for", "arguments": ["ms": 8_000]]
-                ]
-                return ["message": ["role": "assistant", "content": "", "tool_calls": [call]], "done": true, "done_reason": "stop"]
-            }
+            _ = answerNow.wait(timeout: .now() + 120)
             return ["message": ["role": "assistant", "content": "Done checking."], "done": true, "done_reason": "stop"]
         }
 
@@ -67,7 +63,7 @@ final class AddressSuggestionsUITests: DCUITestCase {
         field.typeText("\n")
         XCTAssertTrue(waitOrDump(any(app, "drawerHeader"), timeout: 10, in: app), "AI drawer did not open on Return")
 
-        // Dismiss the drawer while wait_for is running: aiButton reads "Working".
+        // Dismiss the drawer while the model has not answered: aiButton reads "Working".
         closeDrawer(in: app)
         let aiButton = app.buttons["aiButton"]
         XCTAssertTrue(waitOrDump(aiButton, timeout: 5, in: app), "aiButton missing")

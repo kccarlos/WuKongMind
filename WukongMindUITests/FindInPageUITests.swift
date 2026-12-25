@@ -1,12 +1,13 @@
 import XCTest
 
-/// Find on Page (browser menu, below Share): opens the system find bar and
-/// finds text on a fixture page.
+/// Find on Page (browser menu, below Share): asked for while the page is still
+/// loading, it opens the system find bar once the page is there, and finds text.
 final class FindInPageUITests: DCUITestCase {
     func testFindOnPageOpensTheSystemFindBarAndFindsText() throws {
         let server = FixtureSpaForumServer()
         try server.start()
         defer { server.stop() }
+        server.holdPlain()
         let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.plainURL])
         openForumMenu(in: app)
 
@@ -15,6 +16,8 @@ final class FindInPageUITests: DCUITestCase {
         XCTAssertTrue(app.buttons["forumMenuShare"].exists)
         XCTAssertLessThan(app.buttons["forumMenuShare"].frame.minY, find.frame.minY, "Find on Page must sit below Share.")
         find.tap()
+        XCTAssertTrue(waitForGone(find, timeout: 10), "The menu did not close.")
+        server.releasePlain()
 
         let field = app.searchFields.firstMatch
         if !field.waitForExistence(timeout: 10) { attachTree(app) }

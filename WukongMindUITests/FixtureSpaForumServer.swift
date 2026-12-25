@@ -20,6 +20,20 @@ final class FixtureSpaForumServer: @unchecked Sendable {
     private var pathCounts: [String: Int] = [:]
     private var htmlLoads = 0
     private(set) var port: UInt16 = 0
+    private var holdsPlain = false
+    private var heldPlain: [() -> Void] = []
+
+    /// The `/plain` page's answer waits until `releasePlain`.
+    func holdPlain() { lock.withLock { holdsPlain = true } }
+
+    func releasePlain() {
+        let held = lock.withLock { () -> [() -> Void] in
+            holdsPlain = false
+            defer { heldPlain = [] }
+            return heldPlain
+        }
+        held.forEach { queue.async(execute: $0) }
+    }
 
     var baseURL: String { "http://127.0.0.1:\(port)" }
     var thread101URL: String { "\(baseURL)/threads/101" }
@@ -124,7 +138,7 @@ final class FixtureSpaForumServer: @unchecked Sendable {
             if let data { buffer.append(data) }
             if let path = Self.parseRequestPath(buffer) {
                 let payload = self.response(forPath: path)
-                connection.send(
+                let send = { connection.send(
                     content: payload,
                     contentContext: .finalMessage,
                     isComplete: true,
@@ -139,7 +153,13 @@ final class FixtureSpaForumServer: @unchecked Sendable {
                             self.waitForPeerClose(connection)
                         }
                     }
-                )
+                ) }
+                let held = self.lock.withLock { () -> Bool in
+                    guard self.holdsPlain, path == "/plain" else { return false }
+                    self.heldPlain.append(send)
+                    return true
+                }
+                if !held { send() }
             } else if isComplete || error != nil {
                 self.finish(connection)
             } else {

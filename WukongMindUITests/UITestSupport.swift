@@ -41,6 +41,10 @@ class DCUITestCase: XCTestCase {
         app.launchArguments = (wantsOnboarding ? [] : ["-dc-skip-onboarding"]) + ["-dc-keep-done-line"]
             + (disablesAnimations ? ["-dc-no-animations"] : []) + arguments
         app.launch()
+        // After a fresh install `launch()` can return with the Home Screen still up; a tap then lands in the opening
+        // animation and is lost.
+        let homeIcon = XCUIApplication(bundleIdentifier: "com.apple.springboard").icons.firstMatch
+        XCTAssertTrue(waitForGone(homeIcon, timeout: 15), "The app never came on screen.")
         return app
     }
 
