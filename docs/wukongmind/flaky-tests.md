@@ -1,6 +1,6 @@
 # Flaky Tests & CI Quarantine Status
 
-> **Update (2026-12-25):** CI has no test retries again, and `main` runs the whole UI suite. The UI suite went from about 270 tests to 90, manual ones included: the rest was covered by unit tests, repeated another test, or always skipped. Retries (WUKO-59) and the statement below are historical.
+> **Update (2026-12-25):** CI has no test retries again, and `main` runs the whole UI suite. The UI suite went from about 280 tests to 90, manual ones included: the rest was covered by unit tests, repeated another test, or always skipped. Retries (WUKO-59) and the statement below are historical.
 
 `TEST_RUNNER_CI` and `-retry-tests-on-failure -test-iterations 3` have been removed from `.github/workflows/ci.yml`, and no test in the repository is skipped based on the `CI` environment variable. All systemic races and previously flaky tests remain deterministically fixed without weakening assertions — verified on 1.1.4 across 3 consecutive retry-free CI runs ([`43380623190`](https://github.com/kccarlos/WuKongMind/actions/runs/43380623190), [`43382765210`](https://github.com/kccarlos/WuKongMind/actions/runs/43382765210), [`43384568645`](https://github.com/kccarlos/WuKongMind/actions/runs/43384568645); earlier 5-run baseline: [`43314534253`](https://github.com/kccarlos/WuKongMind/actions/runs/43314534253), [`43314538180`](https://github.com/kccarlos/WuKongMind/actions/runs/43314538180), [`43314543200`](https://github.com/kccarlos/WuKongMind/actions/runs/43314543200), [`43314547360`](https://github.com/kccarlos/WuKongMind/actions/runs/43314547360), [`43314553283`](https://github.com/kccarlos/WuKongMind/actions/runs/43314553283)).
 
@@ -91,6 +91,7 @@ Unit tests fixed in the same pass:
 | --- | --- | --- |
 | `BrowserTabsTests.testSavedScrollPositionIsDroppedOnAnotherPageOrOnceTheUserScrolls` | The scroll was made before WebKit committed the first frame, and could be lost to the view's own offset 0 | The held page has text, so it paints; the test waits for that and for the view to take the scroll |
 | `TimePitchGraphTests.testTheStretchedGraphPlaysAndLengthensTheAudio` | Asking for the mixer first opened the hardware output, which hangs on a Mac without sound | Offline rendering is on before any node is reached |
+| `HistoryClearResumeTests.testAKilledRangeClearFinishesOnlyItsRange` (1 of 5 suite runs) | Nothing held the relaunched model, so it could be released before the clear it resumes had run | The test keeps the model until the end |
 | `DownloadWiringTests`, `DownloadToastTests`, `PagePDFTests`, `PageFeedbackTests` | Fixed sleeps | A later download as the barrier, an injected sleep, or a held renderer |
 
 Open:

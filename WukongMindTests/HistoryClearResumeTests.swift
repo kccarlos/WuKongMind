@@ -80,6 +80,8 @@ final class HistoryClearResumeTests: XCTestCase {
         let relaunched = makeApp()
         _ = relaunched.historyStore()
         try await wait(forVisits: 400)
+        // The clear stops when its model goes away, and nothing else here holds it.
+        withExtendedLifetime(relaunched) {}
     }
 
     func testAFinishedClearIsNotRunAgain() async throws {
