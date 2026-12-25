@@ -1,6 +1,6 @@
 # Flaky Tests & CI Quarantine Status
 
-> **Update (WUKO-59):** CI now retries failed tests (`-retry-tests-on-failure -test-iterations 3`) and lists the ones that needed a retry in the job summary; the retry-free statement below is historical.
+> **Update (2026-12-25):** CI has no test retries again, and `main` runs the whole UI suite. The UI suite went from about 280 tests to 90, manual ones included: the rest was covered by unit tests, repeated another test, or always skipped. Retries (WUKO-59) and the statement below are historical.
 
 `TEST_RUNNER_CI` and `-retry-tests-on-failure -test-iterations 3` have been removed from `.github/workflows/ci.yml`, and no test in the repository is skipped based on the `CI` environment variable. All systemic races and previously flaky tests remain deterministically fixed without weakening assertions — verified on 1.1.4 across 3 consecutive retry-free CI runs ([`43380623190`](https://github.com/kccarlos/WuKongMind/actions/runs/43380623190), [`43382765210`](https://github.com/kccarlos/WuKongMind/actions/runs/43382765210), [`43384568645`](https://github.com/kccarlos/WuKongMind/actions/runs/43384568645); earlier 5-run baseline: [`43314534253`](https://github.com/kccarlos/WuKongMind/actions/runs/43314534253), [`43314538180`](https://github.com/kccarlos/WuKongMind/actions/runs/43314538180), [`43314543200`](https://github.com/kccarlos/WuKongMind/actions/runs/43314543200), [`43314547360`](https://github.com/kccarlos/WuKongMind/actions/runs/43314547360), [`43314553283`](https://github.com/kccarlos/WuKongMind/actions/runs/43314553283)).
 
@@ -49,15 +49,6 @@
 | `AgentPageCaptureTests.testNetworkLogAndConsoleCaptureFetchAndXHRWithoutCookieOrAuthHeaders` | `WukongMindTests/AgentPageCaptureTests.swift` | Run [`43595615326`](https://github.com/kccarlos/WuKongMind/actions/runs/43595615326) (main `6605b62`) logged 0 network entries and then crashed on `lines[0]`; it never reproduced locally (WUKO-56/57 did not touch capture code). Cause not proven; most likely the fixture page or its POST failed on a loaded runner. Hardened the fixture: reads the full request (headers and `Content-Length` body) before answering, closes after 2 s so unread bytes cannot turn the close into a TCP `RST`, probes loopback readiness in `start()`, reloads the page once if the first load fails, and guards indexing so a short log fails with a message instead of crashing. |
 | `TabsToolTests.testTabsListCloseValidationAndLazyBackgroundRead` | `WukongMind/ForumBrowser.swift`, `WukongMindTests/TabsToolTests.swift` | WUKO-126. Failed 2 of 40 runs on the mini (empty text or "Tab t3 is on Home"). `ForumBrowserModel.webView` builds a web view on access: a route message the page queued just before the memory-warning unload ran `handleRouteMessage`, read `webView.url` and built a blank web view, so the tab looked loaded and the lazy `tabs read` read the empty page; the still-running post-load probe then wrote the blank view's nil URL over the saved one. Fixed in app code: route messages apply only from the web view the tab still shows, the probe drops its result when the web view was unloaded or replaced, and the agent-navigation outcome reads `allocatedWebView`. Regression test `testLateRouteMessageAfterUnloadKeepsTabUnloadedAndLazyReadLoadsPage`; 60 of 60 runs pass after the fix. |
 
-## Known flakes to fix later
-
-Seen on WUKO-54's CI run of `dc36f20`; covered by retries until fixed.
-
-| Test | Location | Symptom |
-| --- | --- | --- |
-| `ForumPacingTests.testBackgroundCheckCancelledMidRequestLeavesThatTopicDue` | `WukongMindTests/ForumPacingTests.swift` | Timing-sensitive cancellation on loaded runners. |
-| `ForumPacingTests.testBackgroundChecksStopAtTheBudgetAndResumeWithTheRest` | `WukongMindTests/ForumPacingTests.swift` | Timing-sensitive background-check budget on loaded runners. |
-
 ## Tests Deleted with the Cleanup (`docs/wukongmind/next-phase.md` §9)
 
 Per `docs/wukongmind/next-phase.md` §9, Cleanup 1 (`d915ea0`) deleted UGC content moderation / content blocking, AI data consent, and terms acceptance, along with their tests (while keeping the non-moderation anchor-scroll tests above in `WukongMindTests/BrowseNavigationTests.swift`):
@@ -82,6 +73,33 @@ Two CI runs failed on tests this change does not touch (no forum prompt, no reco
 ### `ForumPacingTests` background checks (WUKO-54 CI)
 
 `testBackgroundCheckCancelledMidRequestLeavesThatTopicDue` and `testBackgroundChecksStopAtTheBudgetAndResumeWithTheRest` failed once in CI. They did **not** reproduce locally: 10 iterations each (`-test-iterations 10`, iPhone 18 Pro, parallel testing off), 20 of 20 passed on the WUKO-54 branch and 20 of 20 on `origin/main` (`df5db88`). The change does not touch them (neither the forum service nor the pacing path). Both read the process-wide `PacingURLStub.paths`, so a request still in flight from an earlier test could log into the next one on a loaded runner. The fix is a hardening, not a proven cause: `makeApp`'s teardown now calls `session.invalidateAndCancel()`, and `waitUntil`'s deadline is 30 s instead of 5 s. Both tests still use the fake pacing clock and every assertion is unchanged.
+
+## UI suite clean-up (2026-12-25)
+
+Ten UI tests failed every time on `main`, unseen because CI ran two of 56 classes.
+
+| Tests | Cause | Fix |
+| --- | --- | --- |
+| Read aloud (`SuggestionRowUITests`, 2) and one `DrawerUITests` summary test | App bug: `AVAudioPlayer` prepare and play ran on the main thread and froze the app while the audio service was slow | Audio calls run on their own queue |
+| "Home" still there after opening a link (3) | Test: the app keeps Home up until the page commits (#525); the test looked when the address changed | Wait for the page's own text, then for Home to go |
+| Summary card never shown (2) | Test: it waited for a card the app no longer shows at that point (#559) | Wait for the summary the button starts |
+| Scripts import, x.com setting (2) | Test: live sites, and a query that matched the wrong element | Deleted or rewritten on a local page |
+
+Unit tests fixed in the same pass:
+
+| Test | Cause | Fix |
+| --- | --- | --- |
+| `BrowserTabsTests.testSavedScrollPositionIsDroppedOnAnotherPageOrOnceTheUserScrolls` | The scroll was made before WebKit committed the first frame, and could be lost to the view's own offset 0 | The held page has text, so it paints; the test waits for that and for the view to take the scroll |
+| `TimePitchGraphTests.testTheStretchedGraphPlaysAndLengthensTheAudio` | Asking for the mixer first opened the hardware output, which hangs on a Mac without sound | Offline rendering is on before any node is reached |
+| `HistoryClearResumeTests.testAKilledRangeClearFinishesOnlyItsRange`, `testAResumedClearSparesWhatWasMadeAfterIt` (3 of about 25 runs) | App: a history file locked for a moment at first use turned history off until the next launch ("history.sqlite unavailable: database is locked"). Test: the "killed" model's last save landed over the next one | The store waits up to 5 s for a lock (`HistoryStoreTests.testAFileLockedAtFirstUseIsWaitedForNotGivenUp`); the test waits for the old model's save |
+| `DownloadWiringTests`, `DownloadToastTests`, `PagePDFTests`, `PageFeedbackTests` | Fixed sleeps | A later download as the barrier, an injected sleep, or a held renderer |
+
+Open:
+
+- The first-run test once saw "Continue" stay disabled after the tap on "I agree" (1 of about 250 taps, cause unknown). It now saves the screen tree and the switch value if it happens again.
+- Command-comma with a sheet up opens iOS Settings on the iPad simulator, not the app's. Check on a real iPad.
+- One run waited 60 s per action on "App animations complete notification not received" in the collapse journey; not seen again in 15 runs.
+- Two booted simulators pass a Grok cloud Mac's process limit ("Unable to spawn process"); `scripts/check-ios-cloud.sh` shuts the others down.
 
 ## Tests that only passed on a rerun (FL1, 2026-12-11)
 

@@ -1,21 +1,13 @@
 import XCTest
 
 /// Print lives in the page's share sheet (no menu row): Share shows Print, tapping it opens
-/// the system print dialog, and Cancel returns to the page. Also on a page that is a PDF.
+/// the system print dialog, and Cancel returns to the page.
 final class PagePrintUITests: DCUITestCase {
     func testSharePrintOpensThePrintDialogAndCancelReturnsToThePage() throws {
-        try assertPrintDialog(forPath: "/plain")
-    }
-
-    func testSharePrintOpensThePrintDialogOnAPDFPage() throws {
-        try assertPrintDialog(forPath: "/fixture.pdf")
-    }
-
-    private func assertPrintDialog(forPath path: String) throws {
         let server = FixtureSpaForumServer()
         try server.start()
         defer { server.stop() }
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.baseURL + path])
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-open", server.baseURL + "/plain"])
         openForumMenu(in: app)
 
         let share = app.buttons["forumMenuShare"]

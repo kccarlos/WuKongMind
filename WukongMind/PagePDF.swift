@@ -74,7 +74,7 @@ final class PagePDFExport: ObservableObject {
     @Published private(set) var shareURL: URL?
     @Published var failed = false
 
-    private var task: Task<Void, Never>?
+    private(set) var task: Task<Void, Never>?
     private var generation = 0
 
     func start(

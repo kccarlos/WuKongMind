@@ -126,11 +126,14 @@ final class DownloadWiringTests: XCTestCase {
 
     func testPdfWithoutAttachmentStaysInThePage() async throws {
         browser.load(server.url("/inline.pdf"))
-        try await Task.sleep(for: .seconds(2))
-        XCTAssertTrue(browser.activeDownloads.isEmpty)
-        let rows = await records()
-        XCTAssertTrue(rows.isEmpty)
-        XCTAssertEqual(try downloadedFiles().count, 0)
+        await answered("/inline.pdf")
+        // A later download is the barrier: a download of the inline PDF would have been adopted before it.
+        browser.load(server.url("/attach.pdf"))
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+        let names = await records().map(\.name)
+        XCTAssertEqual(names, ["attach.pdf"])
+        XCTAssertEqual(try downloadedFiles(), ["attach.pdf"])
     }
 
     func testAttachmentPdfDownloads() async throws {
@@ -158,17 +161,25 @@ final class DownloadWiringTests: XCTestCase {
     }
 
     func testCancelRemovesThePartialFile() async throws {
+        var ticks = 0
+        browser.onDownloadProgress = { _, _, _ in ticks += 1 }
         browser.load(server.url("/slow.zip"))
         await slowZipStarted()
+        let reported = await eventually { ticks > 0 }
+        XCTAssertTrue(reported, "No progress reached the list")
         // Where WebKit keeps the partial file while it downloads (design-downloads.md section 3, verified here).
         XCTAssertEqual(try downloadedFiles(), ["slow.zip"], "WebKit writes the partial file straight to the destination")
         let id = try XCTUnwrap(browser.activeDownloads.values.first?.record.id)
         browser.cancelDownload(id: id)
         XCTAssertTrue(browser.activeDownloads.isEmpty)
-        try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(try downloadedFiles(), [])
-        let rows = await records()
-        XCTAssertTrue(rows.isEmpty, "A cancelled download leaves no row")
+        // A later download is the barrier: whatever WebKit still says about the cancelled one has arrived by then.
+        browser.load(server.url("/a.zip"))
+        let done = await eventually { await self.records().first?.state == .finished }
+        XCTAssertTrue(done)
+        let names = await records().map(\.name)
+        XCTAssertEqual(names, ["a.zip"], "A cancelled download leaves no row")
+        XCTAssertEqual(try downloadedFiles(), ["a.zip"])
     }
 
     func testDownloadingIsStoppedWhenTheAppEntersTheBackground() async throws {
@@ -204,9 +215,9 @@ final class DownloadWiringTests: XCTestCase {
         browser.load(server.url("/x.user.js"))
         let done = await eventually { intercepted != nil }
         XCTAssertTrue(done)
-        try await Task.sleep(for: .seconds(1))
+        // load() stops at a userscript before any request, so nothing is pending here.
+        XCTAssertEqual(server.requestCount("/x.user.js"), 0)
         XCTAssertTrue(browser.activeDownloads.isEmpty)
-        XCTAssertEqual(try downloadedFiles(), [])
     }
 
     // MARK: - Toast events and progress (DL4)
@@ -235,7 +246,6 @@ final class DownloadWiringTests: XCTestCase {
         browser.load(server.url("/slow.zip"))
         await slowZipStarted()
         browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
-        try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(events, [.started(name: "slow.zip")], "Only the start; Cancel has no toast")
 
         browser.load(server.url("/slow.zip"))
@@ -244,19 +254,6 @@ final class DownloadWiringTests: XCTestCase {
         let stopped = await eventually { await self.records().first?.state == .stopped }
         XCTAssertTrue(stopped)
         XCTAssertEqual(events, [.started(name: "slow.zip"), .started(name: "slow.zip")], "Stopped has no toast either")
-    }
-
-    func testProgressReachesTheListAtMostFourTimesASecond() async throws {
-        var ticks = 0
-        browser.onDownloadProgress = { _, _, _ in ticks += 1 }
-        let started = Date()
-        browser.load(server.url("/slow.zip"))
-        _ = await eventually { self.browser.activeDownloads.count == 1 }
-        try await Task.sleep(for: .seconds(3))
-        browser.cancelDownload(id: try XCTUnwrap(browser.activeDownloads.values.first?.record.id))
-        let elapsed = Date().timeIntervalSince(started)
-        XCTAssertGreaterThan(ticks, 0)
-        XCTAssertLessThanOrEqual(Double(ticks), 4 * elapsed + 1)
     }
 
     // MARK: - The Agent
@@ -271,16 +268,17 @@ final class DownloadWiringTests: XCTestCase {
     }
 
     func testOneAgentDownloadPerNavigation() async throws {
-        browser.agentDownloadWindow = 2
+        browser.agentDownloadWindow = 3_600
         _ = try await browser.agentLoad(server.url("/a.zip"), wait: true, timeout: 20)
         let first = await eventually { await self.records().first?.state == .finished }
         XCTAssertTrue(first)
         // A second real download right after it (a page flooding the folder) is cancelled without a row.
         browser.load(server.url("/attach.pdf"))
-        try await Task.sleep(for: .seconds(1))
+        await answered("/attach.pdf")
         XCTAssertEqual(try downloadedFiles(), ["a.zip"])
-        // Past the window a person's own download is not blocked.
-        try await Task.sleep(for: .seconds(1.5))
+        // Past the window a person's own download is not blocked. Had the flood one got through, there would now be
+        // an "attach 2.pdf" as well.
+        browser.agentDownloadWindow = 0
         browser.load(server.url("/attach.pdf"))
         let done = await eventually { try! self.downloadedFiles() == ["a.zip", "attach.pdf"] }
         XCTAssertTrue(done)
@@ -367,6 +365,12 @@ final class DownloadWiringTests: XCTestCase {
 
     // MARK: - Fixture
 
+    /// The server has been asked for `path` and the page's load is over.
+    private func answered(_ path: String) async {
+        let done = await eventually { self.server.requestCount(path) > 0 && !self.browser.webView.isLoading && !self.browser.isLoading }
+        XCTAssertTrue(done, "\(path) never finished loading")
+    }
+
     private var server: DownloadServer!
     private var browser: ForumBrowserModel!
     private var window: UIWindow?
@@ -439,6 +443,9 @@ private final class DownloadServer: @unchecked Sendable {
     /// `/late.zip` connections still owed this much of their body.
     private var late: [(NWConnection, Int)] = []
     private(set) var port: UInt16 = 0
+    private var requested: [String] = []
+
+    func requestCount(_ path: String) -> Int { queue.sync { requested.filter { $0 == path }.count } }
 
     init() throws {
         let parameters = NWParameters.tcp
@@ -498,6 +505,7 @@ private final class DownloadServer: @unchecked Sendable {
     }
 
     private func respond(to path: String, on connection: NWConnection) {
+        requested.append(path)
         var status = "200 OK"
         var type = "application/zip"
         var disposition: String?

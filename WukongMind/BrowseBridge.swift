@@ -237,6 +237,10 @@ struct PendingHighlight: Equatable {
 }
 
 extension WKWebView {
+    /// Divides every `bounded` limit: stuck-page tests shorten the real limits instead of waiting them out.
+    /// Always 1 in the app.
+    @MainActor static var boundedLimitDivisor = 1
+
     /// A WebKit JavaScript call that returns within `timeout`: nil then or on error. WebKit cannot stop the
     /// call, so while the page's JavaScript is stuck a task group would wait for it; the late answer is dropped.
     @MainActor
@@ -248,7 +252,7 @@ extension WKWebView {
             let finish: @MainActor (Any?) -> Void = { pending?.resume(returning: $0); pending = nil }
             start { finish(try? $0.get()) }
             Task { @MainActor in
-                try? await Task.sleep(for: timeout)
+                try? await Task.sleep(for: timeout / Self.boundedLimitDivisor)
                 finish(nil)
             }
         }

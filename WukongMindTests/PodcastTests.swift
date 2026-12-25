@@ -373,7 +373,7 @@ final class PodcastTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: freshFile.path))
     }
 
-    func testSystemPodcastAudioSessionRestoresPlaybackAfterVoiceEnds() throws {
+    func testSystemPodcastAudioSessionRestoresPlaybackAfterVoiceEnds() async throws {
         let shared = AVAudioSession.sharedInstance()
         let lease = VoiceAudioEngine.SessionLease()
         addTeardownBlock {
@@ -385,20 +385,87 @@ final class PodcastTests: XCTestCase {
         try shared.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker])
         lease.acquire()
         XCTAssertTrue(VoiceAudioEngine.hasActiveSession)
-        try podcastSession.activateForPlayback()
+        try await activate(podcastSession)
         XCTAssertEqual(shared.category, .playAndRecord)
         XCTAssertEqual(shared.mode, .voiceChat)
         podcastSession.deactivate()
+        await PodcastAudioQueue.drained()
         XCTAssertEqual(shared.category, .playAndRecord)
 
         lease.release()
         XCTAssertFalse(VoiceAudioEngine.hasActiveSession)
         try? shared.setActive(false, options: .notifyOthersOnDeactivation)
 
-        try podcastSession.activateForPlayback()
+        try await activate(podcastSession)
         XCTAssertEqual(shared.category, .playback, "Once voice has stopped, activateForPlayback() must switch leftover .playAndRecord back to .playback")
         XCTAssertEqual(shared.mode, .spokenAudio, "Once voice has stopped, activateForPlayback() must switch leftover .voiceChat back to .spokenAudio")
         podcastSession.deactivate()
+        await PodcastAudioQueue.drained()
+    }
+
+    private func activate(_ session: SystemPodcastAudioSession) async throws {
+        let error: Error? = await withCheckedContinuation { continuation in
+            session.activateForPlayback { continuation.resume(returning: $0) }
+        }
+        if let error { throw error }
+    }
+
+    /// The audio server can take seconds to answer, or never answer on a Mac without sound: the calls to
+    /// it wait on the audio queue, never on the main thread, where they froze the app.
+    func testTheSystemAudioCallsNeverRunOnTheMainThread() async {
+        let hold = DispatchSemaphore(value: 0)
+        PodcastAudioQueue.queue.async { hold.wait() }
+        var answered: [String] = []
+        let audio = SystemPodcastAudio()
+        let session = SystemPodcastAudioSession(isVoiceSessionActive: {
+            XCTAssertFalse(Thread.isMainThread, "the session was touched on the main thread")
+            return true // so the real session stays untouched
+        })
+        session.activateForPlayback { _ in answered.append("session") }
+        audio.load(URL(fileURLWithPath: "/nowhere.wav")) { error in answered.append(error == nil ? "loaded" : "no file") }
+        audio.pause()
+        session.deactivate()
+        XCTAssertEqual(answered, ["no file"], "the session may not be touched before the queue gets to it")
+        hold.signal()
+        await PodcastAudioQueue.drained()
+        try? await waitUntil { answered.count == 2 }
+        XCTAssertEqual(answered, ["no file", "session"])
+    }
+
+    /// While the audio comes up the player is waiting, and what the person does meanwhile wins.
+    func testAPauseWhileTheAudioIsComingUpWins() {
+        let audio = FakePodcastAudio()
+        let session = FakePodcastSession()
+        session.isHeld = true
+        let player = PodcastPlayer(audio: audio, session: session, positions: PodcastPositionStore(defaults: UserDefaults(suiteName: UUID().uuidString)!))
+        player.load(Self.playlist(durations: [10, 10]), autoplay: true)
+        XCTAssertEqual(player.state, .waiting)
+        player.update(Self.playlist(durations: [10, 10, 10]))
+        XCTAssertEqual(session.activations, 1, "a new chapter does not start it twice")
+
+        player.pause()
+        session.answer()
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertFalse(audio.isPlaying)
+        XCTAssertEqual(audio.loaded, [])
+
+        player.play()
+        session.answer()
+        XCTAssertEqual(player.state, .playing)
+        XCTAssertTrue(audio.isPlaying)
+
+        player.pause()
+        player.play()
+        player.suspendForVoice()
+        session.answer()
+        XCTAssertFalse(audio.isPlaying, "voice has the audio now")
+        XCTAssertEqual(player.state, .paused)
+
+        player.unload()
+        player.load(Self.playlist(durations: [10]), autoplay: true)
+        session.answer(CocoaError(.fileNoSuchFile))
+        XCTAssertEqual(player.state, .paused)
+        XCTAssertNotNil(player.failure)
     }
 
     // MARK: Helpers
@@ -549,13 +616,16 @@ final class FakePodcastAudio: PodcastAudioPlayback {
     var currentTime: TimeInterval = 0
     var onFinish: (() -> Void)?
 
-    func load(_ url: URL) throws -> TimeInterval {
+    func load(_ url: URL, done: @escaping @MainActor (Error?) -> Void) {
         loaded.append(url)
         currentTime = 0
-        return 10
+        done(nil)
     }
 
-    func play() { isPlaying = true }
+    func play(done: @escaping @MainActor () -> Void) {
+        isPlaying = true
+        done()
+    }
     func pause() { isPlaying = false }
     func stop() { isPlaying = false }
 
@@ -570,7 +640,20 @@ final class FakePodcastSession: PodcastAudioSessioning {
     private(set) var activations = 0
     var handsFree = false
 
-    func activateForPlayback() throws { activations += 1 }
+    /// Answers only when `answer` is called.
+    var isHeld = false
+    private var held: [@MainActor (Error?) -> Void] = []
+
+    func activateForPlayback(done: @escaping @MainActor (Error?) -> Void) {
+        activations += 1
+        if isHeld { held.append(done) } else { done(nil) }
+    }
+
+    func answer(_ error: Error? = nil) {
+        let waiting = held
+        held = []
+        waiting.forEach { $0(error) }
+    }
     func deactivate() {}
     var routeIsHandsFree: Bool { handsFree }
 }

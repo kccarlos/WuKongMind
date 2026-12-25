@@ -57,9 +57,10 @@ final class PagePDFTests: XCTestCase {
 
     private struct FakeRenderer: PagePDFRenderer {
         var result: Result<Data, Error>
-        var delay: Duration = .zero
+        var held: AsyncStream<Void>?
         func pdfData() async throws -> Data {
-            try await Task.sleep(for: delay)
+            // A task of its own, so cancelling the export does not end the wait.
+            if let held { await Task.detached { for await _ in held {} }.value }
             return try result.get()
         }
     }
@@ -90,13 +91,18 @@ final class PagePDFTests: XCTestCase {
 
     func testPillAppearsOnlyAfterTheDelayAndCancelHidesItAndLeavesNoFile() async {
         let export = PagePDFExport()
-        export.start(renderer: FakeRenderer(result: .success(Data("%PDF".utf8)), delay: .seconds(2)), title: "Dal", host: "h", pillDelay: .milliseconds(200), base: base)
+        // Held until after Cancel, and deaf to cancellation, so the data really does arrive late.
+        let (held, release) = AsyncStream<Void>.makeStream()
+        let renderer = FakeRenderer(result: .success(Data("%PDF".utf8)), held: held)
+        export.start(renderer: renderer, title: "Dal", host: "h", pillDelay: .milliseconds(200), base: base)
+        let work = export.task
         XCTAssertFalse(export.showsPill)
         await wait(export.showsPill)
         XCTAssertTrue(export.showsPill)
         export.cancel()
         XCTAssertFalse(export.showsPill)
-        try? await Task.sleep(for: .milliseconds(2300))
+        release.finish()
+        await work?.value
         XCTAssertNil(export.shareURL)
         XCTAssertFalse(export.failed)
         XCTAssertFalse(FileManager.default.fileExists(atPath: PagePDFFile.folder(in: base).path))

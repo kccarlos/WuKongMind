@@ -25,9 +25,12 @@ final class HistoryClearResumeTests: XCTestCase {
         try super.tearDownWithError()
     }
 
-    private func makeApp(grace: BackgroundGracing? = nil) -> AppModel {
-        AppModel(store: PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()),
-                 backgroundGrace: grace)
+    private func makeStore() -> PersistentStore {
+        PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+    }
+
+    private func makeApp(grace: BackgroundGracing? = nil, store: PersistentStore? = nil) -> AppModel {
+        AppModel(store: store ?? makeStore(), backgroundGrace: grace)
     }
 
     private func seed(visitsAt range: Range<Int>) async {
@@ -38,12 +41,15 @@ final class HistoryClearResumeTests: XCTestCase {
 
     /// The app is killed after the first chunk: the clearing task stops there and the model is dropped.
     private func clearAndKill(from: Date, to: Date, grace: BackgroundGracing? = nil) async throws {
-        let app = makeApp(grace: grace)
+        let store = makeStore()
+        let app = makeApp(grace: grace, store: store)
         let counted = await app.historyClearPlan(from: from, to: to)
         let plan = try XCTUnwrap(counted)
         let clearing = Task { await app.clearHistory(plan, compacting: from == .distantPast) }
         clearing.cancel()
         await clearing.value
+        // A killed app writes nothing more: its last save must not land over what the test saves next.
+        await store.flushed()
     }
 
     private func wait(forVisits expected: Int) async throws {
@@ -80,6 +86,8 @@ final class HistoryClearResumeTests: XCTestCase {
         let relaunched = makeApp()
         _ = relaunched.historyStore()
         try await wait(forVisits: 400)
+        // The clear stops when its model goes away.
+        withExtendedLifetime(relaunched) {}
     }
 
     func testAFinishedClearIsNotRunAgain() async throws {
@@ -128,7 +136,7 @@ final class HistoryClearResumeTests: XCTestCase {
     }
 
     private func save(_ sessions: [TopicSession]) throws {
-        try PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        try makeStore()
             .save(AppSnapshot(sessions: sessions))
     }
 

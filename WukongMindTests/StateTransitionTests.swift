@@ -556,6 +556,64 @@ final class StateTransitionTests: XCTestCase {
         XCTAssertNil(enabledRemove.subtitle)
     }
 
+    func testAppleIntelligenceRowDisablesUseForAgentWithItsReason() throws {
+        let app = makeHarness().app
+        let shown = hostModels(app, .appleIntelligence)
+        let menu = try XCTUnwrap(shown.menuButtons().first?.menu)
+        let actions = menu.children.flatMap { ($0 as? UIMenu)?.children ?? [$0] }.compactMap { $0 as? UIAction }
+        let agent = try XCTUnwrap(actions.first { $0.title == "Use for Agent" })
+        XCTAssertTrue(agent.attributes.contains(.disabled))
+        XCTAssertEqual(agent.subtitle, "Needs a tool-calling model")
+        let summaries = try XCTUnwrap(actions.first { $0.title == "Use for Summaries" })
+        XCTAssertFalse(summaries.attributes.contains(.disabled))
+    }
+
+    func testAModelListShowsSixUntilExpandedAndOffersSearchAboveTwenty() {
+        for (count, searches) in [(20, 0), (21, 1)] {
+            let app = makeHarness().app
+            select(app, .anthropic, model: "model-01", key: "sk-ant-test")
+            app.selectModel(ModelSelection(provider: .anthropic, model: "model-01"), for: .role(.browserAgent))
+            app.discoveredModels[.anthropic] = (1...count).map {
+                DiscoveredModel(id: String(format: "model-%02d", $0), displayName: "Model \($0)")
+            }
+            let shown = hostModels(app, .anthropic)
+            XCTAssertEqual(shown.menuButtons().count, ProviderModelsSection.initialVisibleCount, "\(count) models")
+            XCTAssertEqual(shown.views(UITextField.self).count, searches, "search field with \(count) models")
+        }
+    }
+
+    private struct HostedModels {
+        let root: UIView
+        @MainActor func views<T: UIView>(_ type: T.Type) -> [T] {
+            var found: [T] = []
+            func walk(_ view: UIView) {
+                if let match = view as? T { found.append(match) }
+                view.subviews.forEach(walk)
+            }
+            walk(root)
+            return found
+        }
+        @MainActor func menuButtons() -> [UIButton] { views(UIButton.self).filter(\.showsMenuAsPrimaryAction) }
+    }
+
+    /// The provider page's Models section in a window.
+    private func hostModels(_ app: AppModel, _ provider: AIProvider) -> HostedModels {
+        let host = UIHostingController(rootView: NavigationStack { Form { ProviderModelsSection(app: app, provider: provider) } })
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        host.view.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        host.view.layoutIfNeeded()
+        return HostedModels(root: host.view)
+    }
+
     // MARK: 4. Limits and instructions
 
     func testLimitsAndInstructionsAreTakenWhenWorkStarts() async throws {

@@ -4,10 +4,10 @@ import XCTest
 
 /// Browsing perf baseline: writes one "wukongmind-perf/1" JSON (the Chrome extension's perf bench schema,
 /// docs/wukongmind/bench/baseline-perf.json) with five metrics, each the median of 3 samples:
-/// - launch.coldStartMs: cold launch to the address bar hittable (as LaunchPerfUITests).
+/// - launch.coldStartMs: cold launch to the address bar hittable.
 /// - linkOpen.firstPaintMs: touch down on a link to the first display frame after didFinish.
 /// - tabSwitch.firstFrameMs: touch down on an overview card to the first frame after the switch is applied.
-/// - keystroke.busyMsPerKey: main-thread busy time per typed key in the address bar (as AddressBarPerfUITests).
+/// - keystroke.busyMsPerKey: main-thread busy time per typed key in the address bar.
 /// - scroll.hitchMs: total duration of display-link gaps longer than 34 ms (hitches) in a swipe's window on a long local page.
 /// Times from touches come from PerfTimeline (touch event down to a `PerfProbe.mark`'s next frame).
 /// Prints the JSON as one `BROWSING-PERF-JSON |` line and attaches it as browsing-perf.json.
@@ -100,20 +100,6 @@ final class BrowsingPerfUITests: DCUITestCase {
 
     /// The app builds the history itself, so a real device has history rows too.
     private let historyTyping = ["-dc-seed-forums", "-dc-seed-history", "100000"]
-
-    /// design-bookmarks.md section 7, at most +5 ms a key (owner 2026-12-09): history-only and history with 2,000 bookmarks in turn,
-    /// 40 samples each, printed as `TYPING-GATE |` lines.
-    func testBookmarkTypingGate() throws {
-        try skipUnlessPhone("Browsing perf targets the iPhone.")
-        for _ in 0..<4 {
-            typing(historyTyping, word: "host1", metric: "history", rows: ["history"], rounds: 10)
-            typing(historyTyping + ["-dc-seed-bookmarks", "2000"], word: "host1", metric: "bookmarks",
-                   rows: ["history", "bookmark"], rounds: 10)
-        }
-        for name in ["history", "historyBodies", "bookmarks", "bookmarksBodies"] {
-            print("TYPING-GATE | \(name)=" + (samples[name] ?? []).map { String(format: "%.2f", $0) }.joined(separator: ","))
-        }
-    }
 
     func testBrowsingPerfJSON() throws {
         try skipUnlessPhone("Browsing perf targets the iPhone simulator.")

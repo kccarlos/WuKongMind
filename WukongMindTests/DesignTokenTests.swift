@@ -289,6 +289,55 @@ final class DesignTokenTests: XCTestCase {
         XCTAssertEqual(smallMascotRenderer.uiImage?.size.width ?? 0, DCMascotView.minimumSize, accuracy: 0.5)
     }
 
+    /// The first-run hint floats over the page: the page's colors must not bleed into its text.
+    @MainActor
+    func testTheHintRowIsOpaqueOverAColoredPage() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = AppModel(store: PersistentStore(fileURL: dir.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore()))
+        app.browser.onPageContextChanged = nil
+
+        let size = CGSize(width: 390, height: 120)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(rootView: ZStack {
+            Color(red: 0, green: 1, blue: 0)
+            DockHintRow(app: app, hint: DrawerHint.Row(action: .summarize, isTip: true)).modifier(DockSurface())
+        }.ignoresSafeArea())
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            window.windowScene = nil
+        }
+        window.layoutIfNeeded()
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        // The row is 48 pt high in the middle; this strip lies between its top edge and its text.
+        func green(_ rect: CGRect) throws -> Double {
+            let crop = try XCTUnwrap(image.cgImage?.cropping(to: rect))
+            var pixels = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+            pixels.withUnsafeMutableBytes { bytes in
+                CGContext(data: bytes.baseAddress, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                          bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                    .draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+            }
+            let count = crop.width * crop.height
+            return Double((0..<count).reduce(0) { $0 + max(0, Int(pixels[$1 * 4 + 1]) - Int(pixels[$1 * 4])) }) / Double(count)
+        }
+        XCTAssertGreaterThan(try green(CGRect(x: 100, y: 5, width: 190, height: 3)), 200, "the page is not green: nothing was drawn")
+        XCTAssertLessThan(try green(CGRect(x: 100, y: 41, width: 190, height: 3)), 5, "the page shows through the hint")
+    }
+
     @MainActor
     func testVoiceDockSurfaceBackground() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

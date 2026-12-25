@@ -414,7 +414,7 @@
     },
     "full": {
       "h": "On main, on tags, nightly and by hand",
-      "p": "The same, and also two UI test suites and an unsigned Release build."
+      "p": "The same, and also the UI test suite and an unsigned Release build."
     }
   },
   "contrib": {

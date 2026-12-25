@@ -5,7 +5,7 @@ import XCTest
 /// Bookmarks on Home (docs/wukongmind/design-home-bookmarks.md). Edge cases: none, one, more than shown, 2,000 (the cap),
 /// front pages of a shown site (all of them, http against https, a query, a path, no title), remove, a failed remove,
 /// the last one removed, removed or added elsewhere while Home is open, an unreadable file, reading once.
-/// AX5, VoiceOver labels, RTL and iPad are HomeBookmarksUITests.
+/// The long-press menu, the sheet and opening a row are HomeBookmarksUITests.
 @MainActor
 final class HomeBookmarksTests: XCTestCase {
     private var directory: URL!

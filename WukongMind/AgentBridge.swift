@@ -550,7 +550,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Any?, Error>) in
                 box.install(continuation)
                 let timeoutTask = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(max(1, Int((timeout * 1_000).rounded()))))
+                    let milliseconds = max(1, Int((timeout * 1_000).rounded()))
+                    try? await Task.sleep(for: .milliseconds(milliseconds) / WKWebView.boundedLimitDivisor)
                     guard !Task.isCancelled else { return }
                     box.resume(throwing: AgentBridgeError.timedOut(seconds: Self.screenshotTimeout))
                 }
@@ -1129,7 +1130,8 @@ final class AgentBridge: NSObject, AgentPageDriving {
                 box.install(continuation)
 
                 let timeoutTask = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(max(1, Int((timeout * 1_000).rounded()))))
+                    let milliseconds = max(1, Int((timeout * 1_000).rounded()))
+                    try? await Task.sleep(for: .milliseconds(milliseconds) / WKWebView.boundedLimitDivisor)
                     guard !Task.isCancelled else { return }
                     box.resume(throwing: AgentBridgeError.timedOut(seconds: timeout))
                 }

@@ -283,7 +283,7 @@
     "b_unit": ["docs/DEVELOPER.md", "D", "Run the full iOS Simulator unit test suite (matching `.github/workflows/ci.yml`):", "tests-and-checks"],
     "b_lint": ["docs/DEVELOPER.md", "D", "Run the repository lint and project-drift checks:", "tests-and-checks"],
     "b_count": ["WukongMindTests", "S", ""],
-    "ci": ["docs/CI.md", "D", "Pull requests: lint, project drift, one build and the unit tests. Full tier: also both CI UI suites and the unsigned Release build"],
+    "ci": ["docs/CI.md", "D", "Pull requests: lint, project drift, one build and the unit tests. Full tier: also the UI suite and the unsigned Release build"],
     "ci_when": ["docs/CI.md", "D", "Pull requests (pr tier); push to `main`, tags `v*`, nightly, manual (full tier)"],
     "ci_plan": ["scripts/ci/plan.sh", "S", "pr    lint, project drift, the build and the unit tests"],
     "c_issue": ["CONTRIBUTING.md", "D", "For anything bigger than a small fix, please open an issue first so we can agree on the approach before you spend time on it."],

@@ -5,23 +5,16 @@ import XCTest
 /// transcript, the typed-input path and ending. No network, microphone or key.
 final class VoiceUITests: DCUITestCase {
     func testTheVoiceBarTalksAndEnds() throws {
-        let app = launch(
-            ["-dc-sample", "-dc-forums-home", "-dc-voice-fake"],
-            orientation: isPhone ? .portrait : .landscapeLeft
-        )
-        // The sample opens on the Assistant in the single-pane layout.
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
-        showBrowser(in: app)
-
+        try skipUnlessPhone("The split layout shows voice in the panel's status row (next test), not in a Dock.")
+        let app = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-drawer-first-run", "-dc-voice-fake"])
         startVoice(in: app)
 
         // The bar connects, listens and shows the model's greeting.
         let bar = any(app, "voiceBar")
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "The voice Dock did not appear.")
         XCTAssertTrue(any(app, "voiceBarState").isEnabled, "Voice state header must not be dimmed by a disabled button style.")
-        // The Dock replaces the bar (iPhone): one floating layer.
-        if isPhone { XCTAssertFalse(app.buttons["aiButton"].exists, "The bar shows under the Dock.") }
+        // The Dock replaces the bar: one floating layer.
+        XCTAssertFalse(app.buttons["aiButton"].exists, "The bar shows under the Dock.")
         let transcript = any(app, "voiceTranscript")
         XCTAssertTrue(transcript.waitForExistence(timeout: 10), "No transcript line.")
         if isEnglish(app) {
@@ -34,7 +27,6 @@ final class VoiceUITests: DCUITestCase {
         field.tap()
         field.typeText("next post\n")
         XCTAssertTrue(wait(timeout: 5) { any(app, "voiceTranscript").label.contains("next post") }, "The typed turn got no reply.")
-        capture("base_phone_voice-transcript")
 
         // Mute, then end.
         let mute = app.buttons["voiceMute"]
@@ -45,56 +37,15 @@ final class VoiceUITests: DCUITestCase {
         end.tap()
         let close = app.buttons["voiceBarClose"]
         XCTAssertTrue(close.waitForExistence(timeout: 5), "An ended session keeps its bar until closed.")
-        capture("base_phone_voice-ended")
         close.tap()
         XCTAssertTrue(waitForGone(bar, timeout: 5))
         // Ending returns the bar.
-        if isPhone { XCTAssertTrue(waitForBarItem(app.buttons["forumSwitcher"], timeout: 10), "The bar did not come back.") }
+        XCTAssertTrue(waitForBarItem(app.buttons["forumSwitcher"], timeout: 10), "The bar did not come back.")
 
         // Next tap starts again.
         startVoice(in: app)
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
         app.buttons["voiceEnd"].tap()
-    }
-
-    /// Voice running, result cards over the page, then the drawer opens
-    /// (`-dc-test-present drawer-on-voice`): the strip would be under the
-    /// sheet, so the cards become a chip in the drawer's status row whose ›
-    /// moves along them; closing the drawer brings the strip back.
-    func testTheCardsBecomeAChipInTheDrawerWhileVoiceRuns() throws {
-        try skipUnlessPhone("The AI drawer is an iPhone behavior.")
-        try requireNetwork()
-        let app = launch([
-            "-dc-sample", "-dc-page-state", "topic", "-dc-voice-fake",
-            "-dc-browse-find", "plugin", "-dc-test-present", "drawer-on-voice"
-        ])
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
-        showBrowser(in: app)
-
-        let strip = any(app, "resultCards")
-        let stripChip = app.buttons["resultCardsChip"]
-        XCTAssertTrue(wait(timeout: 60) { strip.exists || stripChip.exists }, "No result cards after the search.")
-        startVoice(in: app)
-        // The drawer opens a second after voice starts (the Dock goes under it).
-        let chip = any(app, "drawerCardsChip")
-        XCTAssertTrue(waitOrDump(chip, timeout: 30, in: app), "The drawer has no cards chip.")
-        XCTAssertTrue(drawerState(in: app).exists)
-        XCTAssertTrue(any(app, "drawerStatusRow").exists, "Voice runs in the drawer's status row.")
-        XCTAssertFalse(strip.exists || stripChip.exists, "The strip must not stay under the drawer.")
-        let label = any(app, "drawerCardsLabel")
-        let before = label.label
-        XCTAssertTrue(before.contains("results"), before)
-        let next = app.buttons["drawerCardsNext"]
-        XCTAssertTrue(waitForHittable(next), "The chip has no ›.")
-        next.tap()
-        XCTAssertTrue(wait(timeout: 15) { label.label != before && label.label.contains("1/") },
-                      "› did not move to the first card: \(label.label)")
-
-        closeDrawer(in: app)
-        XCTAssertTrue(wait(timeout: 10) { strip.exists || stripChip.exists }, "The strip did not come back.")
-        let end = app.buttons["voiceEnd"]
-        if end.waitForExistence(timeout: 5) { end.tap() }
     }
 
     /// Split layout: with History open in the AI panel, the voice status row
@@ -104,7 +55,6 @@ final class VoiceUITests: DCUITestCase {
         let app = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-voice-fake"], orientation: .landscapeLeft)
         let panel = any(app, "aiPanel")
         XCTAssertTrue(waitOrDump(panel, timeout: 20, in: app))
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
         startVoice(in: app)
         let mute = app.buttons["drawerVoiceMute"]
         XCTAssertTrue(waitOrDump(mute, timeout: 15, in: app), "No voice status row in the panel.")

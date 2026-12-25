@@ -31,7 +31,7 @@ devicectl, xcodebuild -destination id=<udid> or Xcode against it directly.
 Modes:
   test     (default) build for testing, then `xcodebuild test-without-building`
            on the device. Extra args (e.g. -only-testing:WukongMindUITests/
-           PhysicalDeviceSmokeTests/testAssistantPageStatesOffline) go straight
+           PhysicalDeviceSmokeTests/testManageRowsUseMailStyleSwipeActions) go straight
            to xcodebuild. Runs with -parallel-testing-enabled NO.
   launch   install the built app, launch it with the arguments after `--`,
            capture the console for --seconds, then terminate the app.
