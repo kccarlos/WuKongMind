@@ -506,10 +506,19 @@ final class ForumBrowserModel: NSObject, ObservableObject {
 
     var webView: WKWebView { ensureWebView() }
 
-    /// Shows the system find bar over the page (the menu's Find on Page).
+    /// Shows the system find bar over the page (the menu's Find on Page). Before the tab's first page is there it
+    /// waits for it: WebKit closes the bar when a page commits, and a close during the keyboard's opening animation
+    /// crashes in UIKit.
     func showFindNavigator() {
-        existingWebView?.findInteraction?.presentFindNavigator(showingReplace: false)
+        guard let webView = existingWebView else { return }
+        findWaitsForPage = webView.backForwardList.currentItem == nil && activeNavigation != nil
+        guard !findWaitsForPage else { return }
+        webView.findInteraction?.presentFindNavigator(showingReplace: false)
     }
+
+    /// Find on Page was asked for while the first page was still loading.
+    private var findWaitsForPage = false
+
     /// Page-tool bridge (`read_page`, `run_js`, `inject_css`, `wait_for`) and
     /// isolated-world reply channel for the browser agent.
     let agentBridge: AgentBridge
@@ -1186,6 +1195,7 @@ final class ForumBrowserModel: NSObject, ObservableObject {
 
     func stopLoading() {
         homeIsHeldForLoad = false
+        findWaitsForPage = false
         deferredLoad = nil
         activeNavigation = nil
         activeNavigationStarted = false
@@ -1888,6 +1898,8 @@ extension ForumBrowserModel: WKNavigationDelegate {
         let zoom = siteViewPolicy.view(forHost: webView.url?.host).pageZoom
         if webView.pageZoom != zoom { webView.pageZoom = zoom }
         updateNavigationState()
+        // After WebKit's own work for this commit, which would close the bar again.
+        if findWaitsForPage { DispatchQueue.main.async { [weak self] in self?.showFindNavigator() } }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -1983,6 +1995,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
         let heldHome = holdsHomeOverLoad
         let silent = suppressLoadError
         holdsHomeOverLoad = false
+        findWaitsForPage = false
         // The page did not change: back to its lists.
         contentBlocker.prepare(forTopURL: webView.url)
         agentNavigationDidFail(error)
