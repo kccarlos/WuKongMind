@@ -166,6 +166,10 @@ struct AppSettings: Codable, Equatable {
     /// Live voice (WukongMind/Voice). Off until turned on on this device.
     var voiceEnabled = false
     var voice = VoiceSettings()
+    /// The Gemini Live model on Google AI Studio; empty follows the app's default (`GeminiLive.model`). Not in `voice`:
+    /// that syncs as one unit, and a build without this field would drop the choice on every device. Not optional:
+    /// sync skips a missing value, so going back to the default would not stick.
+    var voiceModel = ""
     /// Per-provider AI data consent (App Review 5.1.2(i)). Synced one unit per provider.
     var aiConsent: [String: AIConsentDecision] = [:]
     /// Per-endpoint live voice microphone consent. Kept on this device.
@@ -228,6 +232,7 @@ struct AppSettings: Codable, Equatable {
         case forumRequestPace
         case voiceEnabled
         case voice
+        case voiceModel
         case aiConsent
         case voiceConsent
         case podcast
@@ -336,6 +341,7 @@ struct AppSettings: Codable, Equatable {
         forumRequestPace = try container.decodeIfPresent(ForumRequestPace.self, forKey: .forumRequestPace) ?? .default
         voiceEnabled = try container.decodeIfPresent(Bool.self, forKey: .voiceEnabled) ?? false
         voice = try container.decodeIfPresent(VoiceSettings.self, forKey: .voice) ?? VoiceSettings()
+        voiceModel = try container.decodeIfPresent(String.self, forKey: .voiceModel) ?? ""
         aiConsent = try container.decodeIfPresent([String: AIConsentDecision].self, forKey: .aiConsent) ?? [:]
         voiceConsent = try container.decodeIfPresent([String: Date].self, forKey: .voiceConsent) ?? [:]
         podcast = try container.decodeIfPresent(PodcastSettings.self, forKey: .podcast) ?? PodcastSettings()

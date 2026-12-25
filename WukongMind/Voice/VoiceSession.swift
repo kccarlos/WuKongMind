@@ -135,9 +135,10 @@ final class VoiceSession: ObservableObject {
         var freshAt: Date?
         var endpoint: GeminiLive.Endpoint
         var apiKey: String
+        var model = GeminiLive.model
 
         func usable(by configuration: Configuration, at now: Date) -> Bool {
-            endpoint == configuration.endpoint && apiKey == configuration.apiKey
+            endpoint == configuration.endpoint && apiKey == configuration.apiKey && model == configuration.model
                 && now.timeIntervalSince(endedAt) < Self.window
         }
     }
@@ -365,7 +366,7 @@ final class VoiceSession: ObservableObject {
         if reason == .idle, let handle = resumptionHandle {
             resumption = Resumption(
                 handle: handle, endedAt: clock.now, freshAt: freshAt,
-                endpoint: configuration.endpoint, apiKey: configuration.apiKey
+                endpoint: configuration.endpoint, apiKey: configuration.apiKey, model: configuration.model
             )
         }
         finish(.ended(reason))

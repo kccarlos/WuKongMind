@@ -613,6 +613,21 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertFalse(resumption.usable(by: .init(endpoint: .aiStudio, apiKey: "other"), at: resumption.endedAt))
     }
 
+    /// The handle an idle close leaves belongs to the model of that session.
+    func testIdleCloseHandleIsOnlyForTheSameModel() async throws {
+        let session = makeSession(model: "gemini-live-1")
+        await session.start()
+        XCTAssertEqual(transports[0].messages.first, .setup(model: "models/gemini-live-1", handle: nil))
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        session.receive(frame(#"{"sessionResumptionUpdate":{"newHandle":"h-1","resumable":true}}"#))
+        clock.advance(VoiceSettings.defaultIdleTimeout + 1)
+        session.tick()
+        let resumption = try XCTUnwrap(session.resumption)
+        let key = "test-key"
+        XCTAssertTrue(resumption.usable(by: .init(endpoint: .aiStudio, apiKey: key, model: "gemini-live-1"), at: resumption.endedAt))
+        XCTAssertFalse(resumption.usable(by: .init(endpoint: .aiStudio, apiKey: key), at: resumption.endedAt))
+    }
+
     /// On Vertex a resumed connection's handles are dropped, so a session
     /// that itself resumed leaves nothing to resume; a dead handle starts fresh.
     func testVertexResumedSessionLeavesNoHandleAndADeadHandleStartsFresh() async throws {
@@ -1328,11 +1343,12 @@ final class VoiceSessionTests: XCTestCase {
     private func makeSession(
         endpoint: GeminiLive.Endpoint = .aiStudio,
         key: String = "test-key",
+        model: String = GeminiLive.model,
         settings: VoiceSettings = VoiceSettings(),
         usage: VoiceUsageStore? = nil
     ) -> VoiceSession {
         let session = VoiceSession(
-            configuration: .init(endpoint: endpoint, apiKey: key, settings: settings),
+            configuration: .init(endpoint: endpoint, apiKey: key, model: model, settings: settings),
             transport: { [unowned self] in
                 let transport = FakeLiveTransport()
                 if self.refusedConnections > 0 {

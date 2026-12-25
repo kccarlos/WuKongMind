@@ -337,6 +337,13 @@ enum AssistantDebug {
             sampleAnthropicModels
         case .vertexAI:
             AIProvider.vertexAIModels.map { DiscoveredModel(id: $0) }
+        case .gemini:
+            [
+                DiscoveredModel(id: provider.defaultModel),
+                DiscoveredModel(id: "gemini-live-1", displayName: "Gemini Live 1", supportsLive: true),
+                DiscoveredModel(id: "gemini-4-live", displayName: "Gemini 4 Live", supportsLive: true),
+                DiscoveredModel(id: GeminiLive.model, displayName: "Gemini 3.8 Live", supportsLive: true)
+            ]
         default:
             [DiscoveredModel(id: provider.defaultModel)]
         }
