@@ -208,15 +208,24 @@ jobs:
         # WebKit's first launch takes 1-2 min ("GPU process took 95 seconds").
         if: always()
         run: grep -m 8 -E "Command line invocation|Test Suite 'Selected tests' started|process .* took [0-9.]+ seconds to launch|\*\* TEST" tests.log || true
+      - name: Tests that ran
+        # A job stopped at its time limit has no beautified output and no
+        # finished result bundle: this shows what ended and where it stopped.
+        if: always()
+        run: |
+          grep -E "Test Case .* (passed|failed|skipped) \(" tests.log || true
+          grep "Test Case .* started" tests.log | tail -n 1 || true
       - name: Perf lines
         if: always()
         run: grep HP6-PERF tests.log || true
       - name: Upload test results
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
           name: TestResults-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}.xcresult
-          path: TestResults.xcresult
+          path: |
+            TestResults.xcresult
+            tests.log
           retention-days: 14
           if-no-files-found: ignore
 

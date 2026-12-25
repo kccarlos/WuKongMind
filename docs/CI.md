@@ -124,6 +124,16 @@ the cause from the uploaded `.xcresult`, fix it, and add the case to
 [flaky-tests.md](wukongmind/flaky-tests.md). The only retry is for a runner
 that never launched ("Lost pending connection"), when no test has run.
 
+**A job that hits its time limit.** The "Tests that ran" step lists what ended and
+the last test that started; the raw log is in the `TestResults-…` artifact.
+First compare "Image" version in the "Set up job" step. On `xcode-27-arm64`
+`20261216.0451.1` a booted simulator keeps the runner overloaded
+([runner-images #15553](https://github.com/actions/runner-images/issues/15553)):
+"UI tests (1/2)" ran into its 50 minutes on 2026-12-25, while the same commit
+passed the same tests on a Grok cloud Mac in 12. That is a machine fault, not a
+test result: run the shard with `scripts/check-ios-cloud.sh` instead, and do
+not raise the limit.
+
 **Project drift.** The generator creates random object UUIDs each run, so a
 plain `git diff` would always report changes. The check compares the object
 graph with UUIDs removed (`xcodeproj-tree.rb`) and the scheme without
