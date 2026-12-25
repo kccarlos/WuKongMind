@@ -75,6 +75,8 @@ enum VoiceEyesFree: String, Codable, CaseIterable, Identifiable {
 /// on is per device (`AppSettings.voiceEnabled`).
 struct VoiceSettings: Codable, Equatable {
     var provider: VoiceProvider = .aiStudio
+    /// The Live model on Google AI Studio; nil follows the app's default (`GeminiLive.model`).
+    var aiStudioModel: String?
     /// A prebuilt Gemini voice (`VoiceCatalog`); empty keeps Google's default.
     var voiceName = VoiceCatalog.defaultVoice
     var answerLength: VoiceAnswerLength = .normal
@@ -116,10 +118,16 @@ struct VoiceSettings: Codable, Equatable {
     }
     static let idleTimeoutRange: ClosedRange<Double> = 15...600
 
+    /// The Live model a session with `provider` uses. Vertex AI has the app's own.
+    func model(for provider: VoiceProvider) -> String {
+        guard provider == .aiStudio, let aiStudioModel, !aiStudioModel.isEmpty else { return GeminiLive.model }
+        return aiStudioModel
+    }
+
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case provider, voiceName, answerLength, eyesFree, idleTimeout, idleTimeoutRevision
+        case provider, aiStudioModel, voiceName, answerLength, eyesFree, idleTimeout, idleTimeoutRevision
         case groundsOnScreenReference, groundsOnDwell, vertexProject
         case sessionLimitMinutes, dailyLimitMinutes
     }
@@ -132,6 +140,7 @@ struct VoiceSettings: Codable, Equatable {
             (try? container.decodeIfPresent(T.self, forKey: key)).flatMap { $0 } ?? fallback
         }
         provider = value(.provider, .aiStudio)
+        aiStudioModel = value(.aiStudioModel, nil)
         // Builds before the voice list saved "" for Google's default.
         let name = value(.voiceName, VoiceCatalog.defaultVoice)
         voiceName = name.isEmpty ? VoiceCatalog.defaultVoice : name
@@ -146,6 +155,23 @@ struct VoiceSettings: Codable, Equatable {
         vertexProject = value(.vertexProject, "")
         sessionLimitMinutes = max(0, value(.sessionLimitMinutes, Self.defaultSessionLimit))
         dailyLimitMinutes = max(0, value(.dailyLimitMinutes, Self.defaultDailyLimit))
+    }
+}
+
+// MARK: - Models
+
+enum VoiceModelCatalog {
+    /// Live models that can't hold this app's conversation: translation and transcription only, or no scheduled
+    /// tool results (`GeminiLive.Scheduling`), which every voice tool uses.
+    static let unsuited = ["translate", "transcribe", "extended-thinking", "duplex", "gemini-3.1-flash-live"]
+
+    /// What Settings offers from Google's model list. The model in use is always there, also when Google no
+    /// longer lists it or the list isn't loaded.
+    static func choices(from discovered: [DiscoveredModel], inUse: String) -> [DiscoveredModel] {
+        let live = discovered.filter { model in
+            model.supportsLive == true && !unsuited.contains { model.id.contains($0) }
+        }
+        return live.contains { $0.id == inUse } ? live : [DiscoveredModel(id: inUse)] + live
     }
 }
 

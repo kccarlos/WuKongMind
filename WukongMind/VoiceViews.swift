@@ -412,6 +412,9 @@ struct SettingsVoicePage: View {
     @ObservedObject var app: AppModel
     @ObservedObject var voice: VoiceController
 
+    @State private var loadsModels = false
+    @State private var modelsError: String?
+
     private var providers: [VoiceProvider] { app.availableVoiceProviders }
 
     var body: some View {
@@ -454,6 +457,7 @@ struct SettingsVoicePage: View {
                             .accessibilityIdentifier("voiceVertexProject")
                     }
                 }
+                modelSection
             }
 
             Section {
@@ -506,6 +510,56 @@ struct SettingsVoicePage: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: app.settings.configuration(for: .gemini)) {
+            if app.discoveredModels[.gemini] == nil { await loadModels() }
+        }
+    }
+
+    @ViewBuilder private var modelSection: some View {
+        if app.voiceProvider == .aiStudio {
+            Section {
+                Picker("Model", selection: modelBinding) {
+                    ForEach(VoiceModelCatalog.choices(from: app.discoveredModels[.gemini] ?? [], inUse: modelBinding.wrappedValue)) { model in
+                        Text(verbatim: model.title).tag(model.id)
+                    }
+                }
+                .accessibilityIdentifier("voiceModel")
+                if loadsModels {
+                    HStack(spacing: DCTheme.spacingS) {
+                        ProgressView()
+                        Text("Loading models…").foregroundStyle(.secondary)
+                    }
+                } else {
+                    if let modelsError {
+                        Text(modelsError).font(.caption).foregroundStyle(DCTheme.warning)
+                    }
+                    Button("Refresh") { Task { await loadModels() } }
+                        .accessibilityIdentifier("voiceModelRefresh")
+                }
+            } footer: {
+                Text("The models Google lists for live conversation with your key. A change is used from the next conversation.", comment: "Settings › Voice: below the live voice model picker")
+            }
+        } else {
+            Section {
+                LabeledContent("Model", value: app.settings.voice.model(for: .vertex))
+            }
+        }
+    }
+
+    private var modelBinding: Binding<String> {
+        Binding(
+            get: { app.settings.voice.model(for: .aiStudio) },
+            // The default stays unsaved, so a later build can move it.
+            set: { app.settings.voice.aiStudioModel = $0 == GeminiLive.model ? nil : $0 }
+        )
+    }
+
+    private func loadModels() async {
+        guard !app.settings.configuration(for: .gemini).apiKey.isEmpty else { return }
+        loadsModels = true
+        defer { loadsModels = false }
+        let result = await app.discoverModels(provider: .gemini)
+        if case .failure(let message) = result { modelsError = message } else { modelsError = nil }
     }
 
     private var providerBinding: Binding<VoiceProvider> {

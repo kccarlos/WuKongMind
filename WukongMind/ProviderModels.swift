@@ -232,9 +232,12 @@ struct DiscoveredModel: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var displayName: String?
     var createdAt: Date?
+    /// True when the provider lists the model for live (two-way audio) sessions; nil when it doesn't say so.
+    var supportsLive: Bool?
 
-    init(id: String, displayName: String? = nil, createdAt: Date? = nil) {
+    init(id: String, displayName: String? = nil, createdAt: Date? = nil, supportsLive: Bool? = nil) {
         self.id = id
+        self.supportsLive = supportsLive
         let trimmed = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.displayName = if let trimmed, !trimmed.isEmpty { trimmed } else { nil }
         self.createdAt = createdAt

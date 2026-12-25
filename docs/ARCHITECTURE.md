@@ -441,8 +441,12 @@ follow them. Search keeps its own UI.
 | `VoiceViews.swift` | The browser-bar microphone, the voice bar with its Health row, Settings › Voice. |
 | `AppModel+Voice.swift` | AppModel as the navigator and the session's configuration. |
 
-The voice agent talks to Gemini Live (`gemini-3.8-live`) directly from the
-device with the user's own key: AI Studio with the Google Gemini key, or
+The voice agent talks to Gemini Live directly from the device with the user's
+own key. The model is `gemini-3.8-live` unless the user picks another one in
+Settings › Voice; that list is Google's `models` endpoint, filtered to models
+with `bidiGenerateContent` that can hold the app's conversation
+(`VoiceModelCatalog`, AI Studio only). A resumption handle is only used with
+the model it came from. It uses AI Studio with the Google Gemini key, or
 Vertex AI with the Vertex key (`us-central1`, the full
 `projects/…/publishers/google/models/…` model name; the project comes from
 the Vertex address in Settings or from the voice settings). The key goes in
