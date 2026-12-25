@@ -11,6 +11,19 @@ final class VoiceActivityDetectorTests: XCTestCase {
     private let pairs = [["a", "b"], ["c", "d"]]
     private let snrs: [Double] = [20, 10, 5]
 
+    /// The scenarios are pure and seeded, so they run side by side; results come back in order.
+    private func concurrently<Input: Sendable, Output: Sendable>(
+        _ inputs: [Input], _ work: @Sendable (Input) throws -> Output
+    ) throws -> [(Input, Output)] {
+        let lock = NSLock()
+        nonisolated(unsafe) var results = [Result<Output, Error>?](repeating: nil, count: inputs.count)
+        DispatchQueue.concurrentPerform(iterations: inputs.count) { i in
+            let result = Result { try work(inputs[i]) }
+            lock.withLock { results[i] = result }
+        }
+        return try zip(inputs, results).map { ($0, try $1!.get()) }
+    }
+
     // MARK: - Fixtures
 
     func testTheSpeechFixturesAreTTSAtTheCaptureFormat() throws {
@@ -27,13 +40,18 @@ final class VoiceActivityDetectorTests: XCTestCase {
 
     func testSpeechOpensWithin250msAndIsCarriedWhole() throws {
         var table: [String] = ["noise   SNR  median  worst  coverage  noise-opens"]
-        for noise in Audio.Noise.allCases {
-            for snr in snrs {
+        let cases: [(Audio.Noise, Double)] = Audio.Noise.allCases.flatMap { noise in snrs.map { (noise, $0) } }
+        let pairs = self.pairs
+        let scenarios = try concurrently(cases) { item in
+            try pairs.enumerated().map { i, pair in
+                try Audio.speechScenario(noise: item.0, snr: item.1, voicesUsed: pair, seed: UInt64(11 + i))
+            }
+        }
+        for ((noise, snr), results) in scenarios {
                 var latencies: [Int] = []
                 var coverage: [Double] = []
                 var noiseOpens = 0
-                for (i, pair) in pairs.enumerated() {
-                    let result = try Audio.speechScenario(noise: noise, snr: snr, voicesUsed: pair, seed: UInt64(11 + i))
+                for result in results {
                     XCTAssertEqual(result.utterances.count, 2)
                     for u in result.utterances {
                         latencies.append(u.latencyMs ?? 10_000)
@@ -55,7 +73,6 @@ final class VoiceActivityDetectorTests: XCTestCase {
                     XCTAssertGreaterThanOrEqual(c, 0.95, "\(noise) at \(snr) dB: only \(Int(c * 100))% of the voice was sent")
                 }
                 XCTAssertEqual(noiseOpens, 0, "\(noise) at \(snr) dB: the gate opened on the noise between utterances")
-            }
         }
         print("VAD speech results\n" + table.joined(separator: "\n"))
     }
@@ -82,15 +99,17 @@ final class VoiceActivityDetectorTests: XCTestCase {
 
     func testNoiseAloneKeepsTheGateClosed() throws {
         var table: [String] = ["noise   level     opens in 60 s"]
-        for noise in Audio.Noise.allCases {
-            for level in [-31.0, -45, -60] {
-                let result = try Audio.noiseScenario(noise: noise, levelDBFS: level, seconds: 62)
+        let levels: [Double] = [-31, -45, -60]
+        let cases: [(Audio.Noise, Double)] = Audio.Noise.allCases.flatMap { noise in levels.map { (noise, $0) } }
+        let scenarios = try concurrently(cases) { item in
+            try Audio.noiseScenario(noise: item.0, levelDBFS: item.1, seconds: 62)
+        }
+        for ((noise, level), result) in scenarios {
                 table.append(String(format: "%-7@ %4.0f dBFS  %d", noise.rawValue as NSString, level, result.opens))
                 // The brief allows one spurious open per 10 s; the detector
                 // should do far better than that.
                 XCTAssertLessThanOrEqual(Double(result.opens), result.seconds / 10, "\(noise) at \(level) dBFS")
                 XCTAssertEqual(result.opens, 0, "\(noise) at \(level) dBFS opened \(result.opens) times")
-            }
         }
         print("VAD noise-only results\n" + table.joined(separator: "\n"))
     }

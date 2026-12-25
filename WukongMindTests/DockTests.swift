@@ -276,6 +276,17 @@ final class PanelRouteTests: XCTestCase {
         XCTAssertEqual(app.router.item, .expanded(.history), "drawer layout: a sheet")
     }
 
+    /// ⌘, with a sheet up: the route goes through the one router item, so Settings takes the sheet's place.
+    func testSettingsReplacesTheSheetThatIsUp() throws {
+        let app = try model()
+        app.router.splitLayout = true
+        for sheet in [RootPresentation.addForum, .instructions] {
+            app.router.item = sheet
+            app.openPanelRoute(.settings)
+            XCTAssertEqual(app.router.item, .expanded(.settings), "with \(sheet.id) up")
+        }
+    }
+
     func testInTheSplitPanelAndBackToTheTopicOnceHidden() throws {
         let app = try model()
         app.browser.load(URL(string: "https://a.example.org/t/x/1")!)

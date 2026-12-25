@@ -450,6 +450,24 @@ final class AddressInputTests: XCTestCase {
     }
 
     @MainActor
+    func testAskAgentWithNoModelKeepsThePromptAndAsksForProviderSetup() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let store = PersistentStore(fileURL: directory.appendingPathComponent("state.json"), keys: InMemoryProviderKeyStore())
+        let app = AppModel(store: store)
+        app.browser.load(URL(string: "https://example.invalid/article")!)
+        app.settings.setModel(ModelSelection(provider: .anthropic, model: "claude-haiku-5-5"), for: .browserAgent)
+
+        app.browser.setEditingAddress(true)
+        app.askAgentFromAddressBar("explain this page", in: app.browser)
+
+        XCTAssertFalse(app.browser.isEditingAddress, "Address editing closes")
+        XCTAssertTrue(app.router.pendingProviderSetup, "No key: the panel asks for a provider")
+        XCTAssertEqual(app.drafts.goal, "explain this page", "The prompt is kept for after setup")
+        XCTAssertFalse(app.browserAgent.isRunning)
+    }
+
+    @MainActor
     func testAddressEditStateSelectionNavigation() {
         let state = AddressEditState()
         state.begin(initialText: "https://example.com")

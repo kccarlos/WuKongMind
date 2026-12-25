@@ -1,3 +1,6 @@
+import Network
+import UIKit
+import WebKit
 import XCTest
 @testable import WukongMind
 
@@ -245,5 +248,177 @@ final class LinkPolicyTests: XCTestCase {
         app.settings.siteViewOverrides = ["x.com": SiteView(textPercent: 150)]
         app.resetSettings()
         XCTAssertTrue(app.settings.siteViewOverrides.isEmpty)
+    }
+}
+
+/// A site's layout and text size on real navigations of a web view (design-desktop-site-text-size.md §5):
+/// the user agent a loopback server sees, and the page's zoom. 127.0.0.1 has a setting, localhost has none.
+@MainActor
+final class SiteViewWiringTests: XCTestCase {
+    private var server: UserAgentServer!
+    private var browser: ForumBrowserModel!
+    private var window: UIWindow!
+    private var directory: URL!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        server = try UserAgentServer()
+        try await server.start()
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("SiteView-\(UUID().uuidString)")
+        browser = ForumBrowserModel(
+            contentRules: ContentRuleLibrary(store: nil, directory: nil),
+            websiteDataStore: WKWebsiteDataStore.nonPersistent()
+        )
+        browser.downloadFolder = directory.appendingPathComponent("Downloads")
+        browser.downloadStore = DownloadStore(fileURL: directory.appendingPathComponent("downloads.json"))
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let root = UIViewController()
+        browser.webView.frame = window.bounds
+        root.view.addSubview(browser.webView)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+    }
+
+    override func tearDown() async throws {
+        browser.stopLoading()
+        browser.webView.removeFromSuperview()
+        window.isHidden = true
+        window = nil
+        browser = nil
+        server.stop()
+        server = nil
+        try? FileManager.default.removeItem(at: directory)
+        try await super.tearDown()
+    }
+
+    func testEachNavigationTakesItsSitesUserAgentAndTextSize() async throws {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        browser.linkSettings.siteViewOverrides = ["127.0.0.1": SiteView(flipsContentMode: true, textPercent: 150)]
+
+        // A redirect from a site without a setting to one with it.
+        browser.load(server.url("localhost", "/redirect"))
+        try await arrive("127.0.0.1", zoom: 1.5)
+        XCTAssertEqual(server.agent("localhost", "/redirect").contains("Macintosh"), isPad, "no setting: the device's own")
+        XCTAssertEqual(server.agent("127.0.0.1", "/page").contains("Macintosh"), !isPad, "the redirect target's setting")
+
+        // The very first request of a navigation carries it, and a site without a setting does not.
+        browser.load(server.url("localhost", "/page"))
+        try await arrive("localhost", zoom: 1)
+        XCTAssertEqual(server.agent("localhost", "/page").contains("Macintosh"), isPad)
+        browser.load(server.url("127.0.0.1", "/second"))
+        try await arrive("127.0.0.1", zoom: 1.5)
+        XCTAssertEqual(server.agent("127.0.0.1", "/second").contains("Macintosh"), !isPad)
+
+        // Back restores each site's own size.
+        browser.goBack()
+        try await arrive("localhost", zoom: 1)
+        browser.goBack()
+        try await arrive("127.0.0.1", zoom: 1.5)
+
+        // A navigation that becomes a download leaves the page's size alone.
+        browser.load(server.url("localhost", "/file"))
+        let saved = try await eventually { await self.browser.downloadStore.load().first?.state == .finished }
+        XCTAssertTrue(saved, "the file never downloaded")
+        XCTAssertEqual(browser.webView.pageZoom, 1.5)
+
+        // A new size from the menu applies to the open page with no request.
+        let requests = server.count
+        browser.linkSettings.siteViewOverrides["127.0.0.1"]?.textPercent = 200
+        browser.applyPageZoom()
+        XCTAssertEqual(browser.webView.pageZoom, 2)
+        XCTAssertEqual(server.count, requests)
+    }
+
+    private func arrive(_ host: String, zoom: CGFloat) async throws {
+        let done = try await eventually {
+            self.browser.webView.url?.host == host && !self.browser.webView.isLoading && self.browser.webView.pageZoom == zoom
+        }
+        XCTAssertTrue(done, "expected \(host) at \(zoom), got \(String(describing: browser.webView.url)) at \(browser.webView.pageZoom)")
+    }
+
+    private func eventually(_ condition: () async -> Bool) async throws -> Bool {
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            if await condition() { return true }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return await condition()
+    }
+}
+
+/// Loopback server that records each request's host and user agent.
+private final class UserAgentServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "SiteViewWiringTests.server")
+    private var requests: [(host: String, path: String, agent: String)] = []
+    private var port: UInt16 = 0
+
+    init() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+    }
+
+    var count: Int { queue.sync { requests.count } }
+
+    func url(_ host: String, _ path: String) -> URL { URL(string: "http://\(host):\(port)\(path)")! }
+
+    func agent(_ host: String, _ path: String) -> String {
+        queue.sync { requests.last { $0.host == host && $0.path == path }?.agent ?? "" }
+    }
+
+    func start() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            nonisolated(unsafe) var resumed = false
+            listener.stateUpdateHandler = { [weak self] state in
+                guard !resumed, let self else { return }
+                switch state {
+                case .ready:
+                    resumed = true
+                    self.port = self.listener.port?.rawValue ?? 0
+                    continuation.resume()
+                case .failed(let error):
+                    resumed = true
+                    continuation.resume(throwing: error)
+                default:
+                    break
+                }
+            }
+            listener.newConnectionHandler = { [weak self] in self?.handle($0) }
+            listener.start(queue: queue)
+        }
+    }
+
+    func stop() { listener.cancel() }
+
+    private func handle(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, _, _ in
+            guard let self, let data, let text = String(data: data, encoding: .utf8) else { return connection.cancel() }
+            let lines = text.components(separatedBy: "\r\n")
+            let parts = lines[0].split(separator: " ")
+            let path = parts.count > 1 ? String(parts[1]) : "/"
+            func header(_ name: String) -> String {
+                lines.first { $0.lowercased().hasPrefix(name + ":") }.map {
+                    String($0.dropFirst(name.count + 1)).trimmingCharacters(in: .whitespaces)
+                } ?? ""
+            }
+            let host = String(header("host").split(separator: ":").first ?? "")
+            self.requests.append((host, path, header("user-agent")))
+
+            var head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+            var body = "<!doctype html><title>Page</title><p>page</p>"
+            if path == "/redirect" {
+                head = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:\(self.port)/page\r\n"
+                body = ""
+            } else if path == "/file" {
+                head = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename=\"a.zip\"\r\n"
+                body = "PK"
+            }
+            head += "Content-Length: \(body.utf8.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data((head + body).utf8), completion: .contentProcessed { _ in connection.cancel() })
+        }
     }
 }

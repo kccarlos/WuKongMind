@@ -717,8 +717,11 @@ final class PageFeedbackTests: XCTestCase {
     """
 
     func testScriptSaveWaitsForLateRenderingPageButStillRefusesBlankedPage() async throws {
-        let (_, store, _, registry, _) = try await makeVerifiedBrowserHarness(html: Self.lateRenderHTML)
-        try await Task.sleep(for: .seconds(1.5))
+        let (browser, store, _, registry, _) = try await makeVerifiedBrowserHarness(html: Self.lateRenderHTML)
+        for _ in 0..<600 {
+            if try await browser.webView.evaluateJavaScript("!!document.getElementById('article')") as? Bool == true { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
 
         let saved = try await registry.dispatch(toolName: "script_save", arguments: [
             "name": .string("Late Harmless"),

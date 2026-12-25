@@ -10,6 +10,9 @@ final class TimePitchGraphTests: XCTestCase {
     func testTheStretchedGraphPlaysAndLengthensTheAudio() throws {
         let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: VoiceAudioFormat.playbackRate, channels: 1, interleaved: false))
         let engine = AVAudioEngine()
+        // Before any node is reached: asking for the mixer first opens the hardware output, which hangs on a Mac
+        // without sound.
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
         let player = AVAudioPlayerNode()
         let timePitch = AVAudioUnitTimePitch()
         engine.attach(player)
@@ -18,7 +21,6 @@ final class TimePitchGraphTests: XCTestCase {
         timePitch.rate = 0.85
         engine.connect(player, to: timePitch, format: format)
         engine.connect(timePitch, to: engine.mainMixerNode, format: format)
-        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4_096)
         try engine.start()
 
         // One second of a 440 Hz tone.

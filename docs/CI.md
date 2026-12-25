@@ -5,7 +5,7 @@ in `scripts/ci/` also run locally.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | Pull requests (pr tier); push to `main`, tags `v*`, nightly, manual (full tier) | Pull requests: lint, project drift, one build and the unit tests. Full tier: also both CI UI suites and the unsigned Release build |
+| `ci.yml` | Pull requests (pr tier); push to `main`, tags `v*`, nightly, manual (full tier) | Pull requests: lint, project drift, one build and the unit tests. Full tier: also the UI suite and the unsigned Release build |
 | `release.yml` | Tags `v*`, or manual (`workflow_dispatch`) | TestFlight upload, unsigned simulator build, and (for tags) GitHub Release |
 | `update-filter-lists.yml` | Mondays, or manual | Refreshes the ad-blocking rules and opens a PR ([AD_BLOCKING.md](AD_BLOCKING.md)) |
 
@@ -62,27 +62,20 @@ either tier by hand with
 `gh workflow run ci.yml --ref <branch> -f tier=pr` (or `-f tier=full`).
 
 **Shards** are defined in `scripts/ci/run-tests.sh` (print one with
-`scripts/ci/run-tests.sh <shard> --print`). Each is a named list or "the rest"
-(the suite minus that list with `-skip-testing`), so a new or renamed test
-always runs somewhere:
+`scripts/ci/run-tests.sh <shard> --print`). Each is a whole test bundle minus a
+list of manual tests, so a new or renamed test always runs:
 
-- `unit`: all of `WukongMindTests` except `UNIT_MANUAL`.
-- `ui-1`: the three long `ScriptManagerUITests` tests (about 500 s);
-  `ui-2`: the rest of `SuggestionRowUITests` and `ScriptManagerUITests`.
-  The two suites take 17 and 5 minutes, so the split is by test, not by class.
+- `unit`: `WukongMindTests` except `UNIT_MANUAL` (suites that measure or
+  assert time limits; run them with `scripts/remote-test.sh` on a quiet Mac).
+- `ui`: `WukongMindUITests` except `UI_MANUAL` (perf, App Store screenshots,
+  live checks with a key). iPad-only tests skip themselves on CI's iPhone.
+  CI runs it as `ui-1` (the classes in `UI_1`) and `ui-2` (the rest). The whole
+  suite takes 24 minutes on a Grok cloud Mac.
 
-Only `SuggestionRowUITests` and `ScriptManagerUITests` run in CI; the longer
-multi-launch, perf and live suites stay local, and the unit shards skip the
-measurement-only `DrawerPerformanceTests` and the timed
-`HistoryRetentionTriggerPerfTests` and `PastedBookPerformanceTests` (`UNIT_MANUAL` in `run-tests.sh`)
-([DEVELOPMENT.md](DEVELOPMENT.md#ui-tests)). CI no longer catches a slower
-history cleanup; the [release steps](wukongmind/README.md#versions-and-releases)
-require that test before a tag. `AgentSpeedTests` (record and tool-output
-scrub, Send) is skipped for the same reason: run it with
-`scripts/remote-test.sh` after changing the scrubbers or what Send does.
-Rebalance the shards from real
-timings (`gh run view <id> --json jobs`) when one drifts past about half its
-timeout.
+CI doesn't catch a slower history cleanup; the
+[release steps](wukongmind/README.md#versions-and-releases) require that test
+before a tag. Run `AgentSpeedTests` after changing the scrubbers or what Send
+does. What belongs in the UI suite: [DEVELOPMENT.md](DEVELOPMENT.md#ui-tests).
 
 **Concurrency.** A newer push to a pull request cancels its run in progress.
 On `main` and tags the running run finishes, and only the newest waiting run
@@ -125,14 +118,11 @@ download and unzip then took minutes instead. Next step if PRs must get under
 runs (they would wait for the products artifact themselves instead of
 `needs: build`), so first-boot work overlaps the build's 3-4 minutes.
 
-**Test retries.** Every test job runs `xcodebuild test-without-building` with
-`-retry-tests-on-failure -test-iterations 3`: a test passes if any of up to 3
-attempts passes, so timing flakes in the inherited suite don't block pull
-requests. Nothing is hidden: an always-run step in each test job (`scripts/ci/flaky-summary.sh`)
-reads `TestResults.xcresult` and lists every test that failed an attempt but
-passed on retry under "Flaky tests (passed on retry)" in the job summary. It
-never fails the job. Fix what shows up there; known cases are in
-[flaky-tests.md](wukongmind/flaky-tests.md).
+**No test retries.** Each test runs once, and one failure fails the job: a
+test that passes on a second try hides either a real bug or a bad test. Find
+the cause from the uploaded `.xcresult`, fix it, and add the case to
+[flaky-tests.md](wukongmind/flaky-tests.md). The only retry is for a runner
+that never launched ("Lost pending connection"), when no test has run.
 
 **Project drift.** The generator creates random object UUIDs each run, so a
 plain `git diff` would always report changes. The check compares the object

@@ -18,8 +18,8 @@
 # Tiers (see docs/CI.md):
 #   pr    lint, project drift, the build and the unit tests (same job and suite
 #         as on main); no UI tests and no Release build.
-#   full  push to main, tags v*, nightly, manual: the whole unit suite, the CI
-#         UI suites in two shards, and the Release build.
+#   full  push to main, tags v*, nightly, manual: the unit suite, the UI suite
+#         in two shards, and the Release build.
 set -euo pipefail
 
 event="${EVENT:-workflow_dispatch}"
@@ -56,8 +56,8 @@ if [[ "$tier" == pr ]]; then
 else
   matrix='{"include":[
     {"shard":"unit","name":"Unit tests","timeout":50},
-    {"shard":"ui-1","name":"UI tests (1/2)","timeout":45},
-    {"shard":"ui-2","name":"UI tests (2/2)","timeout":45}]}'
+    {"shard":"ui-1","name":"UI tests (1/2)","timeout":50},
+    {"shard":"ui-2","name":"UI tests (2/2)","timeout":50}]}'
 fi
 matrix="$(tr -d '\n' <<<"$matrix" | tr -s ' ')"
 

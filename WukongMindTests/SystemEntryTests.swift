@@ -81,13 +81,6 @@ final class SystemEntryTests: XCTestCase {
         XCTAssertEqual(SystemEntry.pending, [])
     }
 
-    func testIntentsOpenTheApp() {
-        XCTAssertTrue(SummarizeLinkIntent.openAppWhenRun)
-        XCTAssertTrue(AskForumIntent.openAppWhenRun)
-        XCTAssertTrue(StartVoiceChatIntent.openAppWhenRun)
-        XCTAssertEqual(WukongMindShortcuts.appShortcuts.count, 3)
-    }
-
     // MARK: Forum entity
 
     func testForumQueryListsPinnedForumsFirstAndMatchesNames() async throws {

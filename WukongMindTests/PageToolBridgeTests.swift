@@ -311,8 +311,9 @@ final class PageToolBridgeTests: XCTestCase {
         XCTAssertTrue(afterRemove.scriptTools.isEmpty)
     }
 
-    /// Every page call returns within its own limit while the page's JavaScript is stuck for 8 s. The calls start
-    /// together, so one block covers them all. Edges: a late WebKit reply after the timer, a tool that blocks the
+    /// Every page call returns within its own limit while the page's JavaScript is stuck. The limits are divided by
+    /// 4 (WKWebView.boundedLimitDivisor), so each block is short; a call that skips `bounded` outlasts its limit
+    /// and fails. The calls start together, so one block covers them all. Edges: a late WebKit reply after the timer, a tool that blocks the
     /// thread itself, and the bridges working again once the page is free.
     func testEveryPageCallReturnsWithinItsLimitWhileThePageIsStuck() async throws {
         let base = try await startFixtureServer()
@@ -320,7 +321,7 @@ final class PageToolBridgeTests: XCTestCase {
         defer { controller.detach(); bridge.detach() }
         controller.syncUserScripts()
         try await waiter.load(webView, url: base.appendingPathComponent("tools"))
-        try await Task.sleep(for: .milliseconds(80))
+        defer { WKWebView.boundedLimitDivisor = 1 }
 
         func block(_ milliseconds: Int) async throws {
             webView.evaluateJavaScript("setTimeout(() => { const end = Date.now() + \(milliseconds); while (Date.now() < end) {} }, 0); true", completionHandler: nil)
@@ -332,8 +333,9 @@ final class PageToolBridgeTests: XCTestCase {
             return Double((ContinuousClock.now - start).components.seconds) + Double((ContinuousClock.now - start).components.attoseconds) / 1e18
         }
 
-        try await block(8_000)
-        // Two worlds, 0.3 s each.
+        try await block(3_000)
+        WKWebView.boundedLimitDivisor = 4
+        // Limits below are the app's divided by 4. Two worlds, 0.3 s each.
         async let list = seconds { _ = await bridge.collectTools(pullTimeout: 0.3) }
         // The tool's 0.2 s plus the bridge's 1.5 s.
         async let call = seconds {
@@ -350,17 +352,18 @@ final class PageToolBridgeTests: XCTestCase {
         // One script world at 1 s, then two script cleanups at 2 s.
         async let remove = seconds { await controller.removeLiveScript(id: "absent") }
         let timed = try await [
-            ("collectTools", list, 0.6), ("callSiteTool", call, 1.7), ("clearAllScriptTools", clear, 2.0),
-            ("consoleLog", console, 2.0), ("networkLog", network, 2.0), ("revealPrivateField", reveal, 2.0),
-            ("pageSnapshot", snapshot, 3.0), ("removeLiveScript", remove, 5.0),
+            ("collectTools", list, 0.15), ("callSiteTool", call, 0.43), ("clearAllScriptTools", clear, 0.5),
+            ("consoleLog", console, 0.5), ("networkLog", network, 0.5), ("revealPrivateField", reveal, 0.5),
+            ("pageSnapshot", snapshot, 0.75), ("removeLiveScript", remove, 1.25),
         ]
         for (name, elapsed, limit) in timed {
             print("stuck page: \(name) returned after \(String(format: "%.2f", elapsed)) s (limit \(limit) s)")
-            XCTAssertLessThan(elapsed, limit + 1.5, name)
+            XCTAssertLessThan(elapsed, limit + 0.6, name)
         }
 
         // Once the page is free the late replies are dropped and calls work again.
         _ = try await webView.evaluateJavaScript("1")
+        WKWebView.boundedLimitDivisor = 1
         let after = await bridge.collectTools()
         XCTAssertTrue(after.siteTools.contains { $0.name == "echo_order" })
         await agent.revealPrivateField()
@@ -370,25 +373,27 @@ final class PageToolBridgeTests: XCTestCase {
             id: "stuck-apply", name: "Stuck Apply", matchRules: ["*://127.0.0.1/*"], js: "window.__applied = 1;",
             source: .agent(userPrompt: "apply")
         )
-        try await Task.sleep(for: .milliseconds(500))
-        try await block(25_000)
+        try await block(6_500)
+        WKWebView.boundedLimitDivisor = 4
         let apply = await seconds {
             let outcome = await controller.applyLiveScript(script, runJS: true)
             XCTAssertFalse(outcome.applied, "A script that was not seen to run is not reported as applied")
         }
-        print("stuck page: applyLiveScript returned after \(String(format: "%.2f", apply)) s (limit 18 s)")
-        XCTAssertLessThan(apply, 22, "applyLiveScript")
+        print("stuck page: applyLiveScript returned after \(String(format: "%.2f", apply)) s (limit 4.5 s)")
+        XCTAssertLessThan(apply, 5.5, "applyLiveScript")
         _ = try await webView.evaluateJavaScript("1")
+        WKWebView.boundedLimitDivisor = 1
 
         // A tool that blocks the thread itself: neither its own limit nor the in-page timer can run.
-        _ = try await webView.evaluateJavaScript("document.modelContext.registerTool({ name: 'spin', execute: () => { const end = Date.now() + 8000; while (Date.now() < end) {} return {}; } }); true")
+        _ = try await webView.evaluateJavaScript("document.modelContext.registerTool({ name: 'spin', execute: () => { const end = Date.now() + 2500; while (Date.now() < end) {} return {}; } }); true")
+        WKWebView.boundedLimitDivisor = 4
         let spin = await seconds {
             let result = await bridge.callSiteTool(name: "spin", timeout: 0.2)
             guard case .failure(let failure) = result else { return XCTFail("Expected spin to time out") }
             XCTAssertEqual(failure.code, .timedOut)
         }
-        print("stuck page: spin returned after \(String(format: "%.2f", spin)) s (limit 1.7 s)")
-        XCTAssertLessThan(spin, 3.2, "spin")
+        print("stuck page: spin returned after \(String(format: "%.2f", spin)) s (limit 0.43 s)")
+        XCTAssertLessThan(spin, 1.0, "spin")
     }
 
     /// The voice and browse `scroll_page` tool: two page calls of 2 s each.
@@ -410,13 +415,15 @@ final class PageToolBridgeTests: XCTestCase {
         for _ in 0..<200 where webView.isLoading || webView.scrollView.contentSize.height < 5_000 { try await Task.sleep(for: .milliseconds(20)) }
         app.browser.setPageContext(PageContext(url: webView.url, state: .notForum))
 
-        webView.evaluateJavaScript("setTimeout(() => { const end = Date.now() + 8000; while (Date.now() < end) {} }, 0); true", completionHandler: nil)
+        webView.evaluateJavaScript("setTimeout(() => { const end = Date.now() + 2500; while (Date.now() < end) {} }, 0); true", completionHandler: nil)
         try await Task.sleep(for: .milliseconds(100))
+        defer { WKWebView.boundedLimitDivisor = 1 }
+        WKWebView.boundedLimitDivisor = 4
         let start = Date()
         _ = await app.scrollPage(.down)
         let elapsed = Date().timeIntervalSince(start)
-        print("stuck page: scrollPage returned after \(String(format: "%.2f", elapsed)) s (limit 4 s)")
-        XCTAssertLessThan(elapsed, 5.5, "scrollPage")
+        print("stuck page: scrollPage returned after \(String(format: "%.2f", elapsed)) s (limit 1.0 s)")
+        XCTAssertLessThan(elapsed, 1.6, "scrollPage")
     }
 
     func testHostilePageCannotReplaceShimEscapePageWorldOrEvictScriptTools() async throws {

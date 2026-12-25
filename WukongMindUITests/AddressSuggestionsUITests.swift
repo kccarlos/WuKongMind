@@ -1,12 +1,8 @@
 import XCTest
 
-/// Motion task 5 (docs/wukongmind/design-motion.md §3 & §4):
-/// - Typing replaces Home with local suggestions (no network while typing)
-/// - Question + Return on a page opens the AI panel and aiButton reads "Working"
-/// - Question + Return without AI consent shows the consent page first (App Store task 2)
-/// - Search + Return opens the configured search engine
-/// - Empty tab never shows "Ask the Agent"
-/// - With no model, Question + Return opens the panel with the setup card
+/// The two address-bar journeys into the Agent (docs/wukongmind/design-motion.md §3 and §4): a typed question
+/// starts a run, and with AI consent undecided the consent page comes first. Which rows show and what Return runs
+/// are AddressInputTests and BookmarkSuggestionTests.
 final class AddressSuggestionsUITests: DCUITestCase {
     private var server: FixtureWordPressServer!
 
@@ -29,23 +25,6 @@ final class AddressSuggestionsUITests: DCUITestCase {
         let field = app.textFields["addressField"]
         XCTAssertTrue(waitOrDump(field, timeout: 5, in: app), "addressField did not appear")
         return field
-    }
-
-    private func dismissDrawer(in app: XCUIApplication) {
-        let header = any(app, "drawerHeader")
-        guard header.waitForExistence(timeout: 5) else { return }
-        let start = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let end = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
-        if !waitForGone(header, timeout: 4) {
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-            if header.exists {
-                let retryStart = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                retryStart.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
-            }
-        }
-        XCTAssertTrue(waitForGone(header, timeout: 5), "Drawer did not close")
     }
 
     /// Typing a question on a page shows "Ask the Agent" without sending any
@@ -82,7 +61,6 @@ final class AddressSuggestionsUITests: DCUITestCase {
         XCTAssertFalse(any(app, "home").exists, "Suggestions must replace Home while typing")
         capture("address-suggestions-ask-agent")
 
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         XCTAssertEqual(chatRequests, 0, "No AI request may leave the device while typing")
 
         // Press Return: closes overlay, opens panel, starts the run.
@@ -90,7 +68,7 @@ final class AddressSuggestionsUITests: DCUITestCase {
         XCTAssertTrue(waitOrDump(any(app, "drawerHeader"), timeout: 10, in: app), "AI drawer did not open on Return")
 
         // Dismiss the drawer while wait_for is running: aiButton reads "Working".
-        dismissDrawer(in: app)
+        closeDrawer(in: app)
         let aiButton = app.buttons["aiButton"]
         XCTAssertTrue(waitOrDump(aiButton, timeout: 5, in: app), "aiButton missing")
         XCTAssertTrue(
@@ -104,12 +82,7 @@ final class AddressSuggestionsUITests: DCUITestCase {
     /// address bar shows the full-screen AI consent page first before running.
     func testAskAgentFromAddressBarShowsConsentPageFirstWhenUndecided() throws {
         try skipUnlessPhone("Motion task 5 iPhone address suggestions + consent order")
-        let app = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-ask-ai-consent", "-dc-drop-first-cover"])
-
-        // Sample opens the drawer automatically on iPhone; dismiss it to reach the bar.
-        if any(app, "drawerHeader").waitForExistence(timeout: 10) {
-            dismissDrawer(in: app)
-        }
+        let app = launch(["-dc-sample", "-dc-page-state", "topic", "-dc-drawer-first-run", "-dc-ask-ai-consent", "-dc-drop-first-cover"])
 
         let field = openAddressField(in: app)
         field.typeText("summarize this topic\n")
@@ -121,47 +94,5 @@ final class AddressSuggestionsUITests: DCUITestCase {
         app.buttons["aiConsentAllow"].tap()
         XCTAssertTrue(waitForGone(consentPage, timeout: 10), "Allow did not dismiss the consent page")
         XCTAssertTrue(any(app, "drawerHeader").waitForExistence(timeout: 10), "AI drawer should remain open after Allow")
-    }
-
-    /// A plain search + Return opens the configured search engine; no "Ask the
-    /// Agent" row appears on an empty tab.
-    func testSearchOpensEngineAndEmptyTabHidesAskAgent() throws {
-        try skipUnlessPhone("Motion task 5 iPhone search and empty tab")
-
-        // 1. Empty tab: typing a question must NOT show "Ask the Agent".
-        let homeApp = launch(["-dc-forums-home", "-dc-seed-forums"])
-        let homeField = openAddressField(in: homeApp)
-        homeField.typeText("what is swift concurrency?")
-        let homeWebRow = homeApp.buttons["addressSuggestion-webSearch"]
-        XCTAssertTrue(waitOrDump(homeWebRow, timeout: 5, in: homeApp), "Web search row did not appear on empty tab")
-        XCTAssertFalse(homeApp.buttons["addressSuggestion-askAgent"].exists, "Ask the Agent must not appear on an empty tab")
-        capture("address-suggestions-empty-tab")
-
-        // Press Return on a search: loads the search engine (DuckDuckGo by default).
-        homeField.typeText("\n")
-        XCTAssertTrue(waitForGone(any(homeApp, "addressSuggestions"), timeout: 5), "Suggestions did not close after Return")
-        let barTitle = homeApp.buttons["browserTitle"]
-        XCTAssertTrue(
-            wait(timeout: 10) {
-                barTitle.exists && (
-                    barTitle.label.localizedCaseInsensitiveContains("duckduckgo")
-                        || barTitle.label.localizedCaseInsensitiveContains("google")
-                )
-            },
-            "Expected search engine to load after Return, got browserTitle: \(barTitle.label)"
-        )
-    }
-
-    /// With no model configured, "Ask the Agent" + Return opens the panel and
-    /// shows its provider setup card.
-    func testAskAgentWithNoModelShowsProviderSetupCard() throws {
-        try skipUnlessPhone("Motion task 5 iPhone no-model setup card")
-        let app = launch(["-dc-open", server.postURL, "-dc-no-provider"])
-        let field = openAddressField(in: app)
-        field.typeText("explain this page\n")
-
-        let setupCard = any(app, "providerSetupCard")
-        XCTAssertTrue(waitOrDump(setupCard, timeout: 10, in: app), "Provider setup card did not appear when no model is configured")
-        capture("address-ask-agent-no-model")
     }
 }

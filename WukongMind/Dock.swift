@@ -150,7 +150,7 @@ extension AppModel {
 // MARK: - Material
 
 /// The Dock's glass (iOS 26+) or material, one shape for every state.
-private struct DockSurface: ViewModifier {
+struct DockSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: DCTheme.cardCornerRadius, style: .continuous)
         if #available(iOS 26.0, *) {
@@ -274,7 +274,7 @@ private struct DockAnswerReadyRow: View {
 
 /// The AI drawer's hint while it is closed: the text opens the drawer at
 /// medium, the button opens it and does the action.
-private struct DockHintRow: View {
+struct DockHintRow: View {
     @ObservedObject var app: AppModel
     let hint: DrawerHint.Row
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
