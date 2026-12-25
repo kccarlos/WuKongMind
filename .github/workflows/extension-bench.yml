@@ -70,6 +70,20 @@ jobs:
       - name: Compare with baseline
         run: pnpm bench:compare ../docs/wukongmind/bench/baseline-replay.json "$RUNNER_TEMP/replay.json" --fail-on-regression
 
+      # Free: a mock Live server and a scripted microphone. See Extension/test/bench/voice/README.md.
+      - name: Voice bench audio path (real Chromium)
+        if: ${{ !cancelled() }}
+        run: pnpm voice-bench:audio
+
+      - name: Upload voice bench event log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-voice-bench-log-${{ github.sha }}
+          path: Extension/test-results/voice-bench/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload bench result
         if: always()
         uses: actions/upload-artifact@v7

@@ -103,6 +103,10 @@ It is not part of `pnpm test:e2e` or CI. It needs a launchable Chromium (set `CH
 CLI exits 0 when every task is as expected, 1 on an unexpected failure or pass, and 3 when the bench itself could not
 run (an infrastructure error, such as no browser). See [test/bench/README.md](test/bench/README.md).
 
+The **voice bench** (`test/bench/voice/`, foundation only so far) plays clips into the side panel's microphone and grades
+interruptions from an event log. `pnpm voice-bench:audio` proves the audio path in real Chromium, free and without a key;
+it also runs in the agent bench workflow. See [test/bench/voice/README.md](test/bench/voice/README.md).
+
 ## CI
 
 `.github/workflows/extension-ci.yml` runs on changes under `Extension/`, with Node and pnpm from `mise.toml`: Biome, typecheck, the manifest/package version check, unit tests, build, package, and uploads `dist/` and the ZIP as artifacts. A separate job runs the E2E smoke tier.

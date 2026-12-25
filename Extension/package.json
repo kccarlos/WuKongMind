@@ -22,6 +22,7 @@
     "bench:live": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts live",
     "bench:agent": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/cli.ts agent",
     "bench:compare": "node --disable-warning=ExperimentalWarning test/bench/cli.ts compare",
+    "voice-bench:audio": "pnpm build && playwright test -c test/bench/voice/playwright.voice.config.ts",
     "bench:perf": "pnpm build && node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts run",
     "bench:perf:compare": "node --disable-warning=ExperimentalWarning test/bench/perf/cli.ts compare"
   },
