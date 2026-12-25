@@ -75,8 +75,6 @@ enum VoiceEyesFree: String, Codable, CaseIterable, Identifiable {
 /// on is per device (`AppSettings.voiceEnabled`).
 struct VoiceSettings: Codable, Equatable {
     var provider: VoiceProvider = .aiStudio
-    /// The Live model on Google AI Studio; nil follows the app's default (`GeminiLive.model`).
-    var aiStudioModel: String?
     /// A prebuilt Gemini voice (`VoiceCatalog`); empty keeps Google's default.
     var voiceName = VoiceCatalog.defaultVoice
     var answerLength: VoiceAnswerLength = .normal
@@ -118,16 +116,10 @@ struct VoiceSettings: Codable, Equatable {
     }
     static let idleTimeoutRange: ClosedRange<Double> = 15...600
 
-    /// The Live model a session with `provider` uses. Vertex AI has the app's own.
-    func model(for provider: VoiceProvider) -> String {
-        guard provider == .aiStudio, let aiStudioModel, !aiStudioModel.isEmpty else { return GeminiLive.model }
-        return aiStudioModel
-    }
-
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case provider, aiStudioModel, voiceName, answerLength, eyesFree, idleTimeout, idleTimeoutRevision
+        case provider, voiceName, answerLength, eyesFree, idleTimeout, idleTimeoutRevision
         case groundsOnScreenReference, groundsOnDwell, vertexProject
         case sessionLimitMinutes, dailyLimitMinutes
     }
@@ -140,7 +132,6 @@ struct VoiceSettings: Codable, Equatable {
             (try? container.decodeIfPresent(T.self, forKey: key)).flatMap { $0 } ?? fallback
         }
         provider = value(.provider, .aiStudio)
-        aiStudioModel = value(.aiStudioModel, nil)
         // Builds before the voice list saved "" for Google's default.
         let name = value(.voiceName, VoiceCatalog.defaultVoice)
         voiceName = name.isEmpty ? VoiceCatalog.defaultVoice : name
@@ -159,6 +150,13 @@ struct VoiceSettings: Codable, Equatable {
 }
 
 // MARK: - Models
+
+extension AppSettings {
+    /// The Live model a session with `provider` uses. Vertex AI has the app's own.
+    func voiceModel(for provider: VoiceProvider) -> String {
+        provider == .aiStudio && !voiceModel.isEmpty ? voiceModel : GeminiLive.model
+    }
+}
 
 enum VoiceModelCatalog {
     /// Live models that can't hold this app's conversation: translation and transcription only, or no scheduled

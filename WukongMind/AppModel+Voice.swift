@@ -210,7 +210,7 @@ extension AppModel: VoiceNavigator {
         return .success(VoiceSession.Configuration(
             endpoint: endpoint,
             apiKey: configuration.apiKey,
-            model: settings.voice.model(for: provider),
+            model: settings.voiceModel(for: provider),
             settings: settings.voice
         ))
     }

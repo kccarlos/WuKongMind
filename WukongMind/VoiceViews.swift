@@ -412,7 +412,8 @@ struct SettingsVoicePage: View {
     @ObservedObject var app: AppModel
     @ObservedObject var voice: VoiceController
 
-    @State private var loadsModels = false
+    /// Loads under way: a changed key starts one while the last still ends.
+    @State private var modelLoads = 0
     @State private var modelsError: String?
 
     private var providers: [VoiceProvider] { app.availableVoiceProviders }
@@ -524,7 +525,7 @@ struct SettingsVoicePage: View {
                     }
                 }
                 .accessibilityIdentifier("voiceModel")
-                if loadsModels {
+                if modelLoads > 0 {
                     HStack(spacing: DCTheme.spacingS) {
                         ProgressView()
                         Text("Loading models…").foregroundStyle(.secondary)
@@ -541,25 +542,28 @@ struct SettingsVoicePage: View {
             }
         } else {
             Section {
-                LabeledContent("Model", value: app.settings.voice.model(for: .vertex))
+                LabeledContent("Model", value: app.settings.voiceModel(for: .vertex))
             }
         }
     }
 
     private var modelBinding: Binding<String> {
         Binding(
-            get: { app.settings.voice.model(for: .aiStudio) },
+            get: { app.settings.voiceModel(for: .aiStudio) },
             // The default stays unsaved, so a later build can move it.
-            set: { app.settings.voice.aiStudioModel = $0 == GeminiLive.model ? nil : $0 }
+            set: { app.settings.voiceModel = $0 == GeminiLive.model ? "" : $0 }
         )
     }
 
     private func loadModels() async {
         guard !app.settings.configuration(for: .gemini).apiKey.isEmpty else { return }
-        loadsModels = true
-        defer { loadsModels = false }
-        let result = await app.discoverModels(provider: .gemini)
-        if case .failure(let message) = result { modelsError = message } else { modelsError = nil }
+        modelLoads += 1
+        defer { modelLoads -= 1 }
+        switch await app.discoverModels(provider: .gemini) {
+        case .success: modelsError = nil
+        case .failure(let message): modelsError = message
+        case .stale: break
+        }
     }
 
     private var providerBinding: Binding<VoiceProvider> {

@@ -335,9 +335,11 @@ final class VoiceToolTests: XCTestCase {
         let handle = VoiceSession.Resumption(handle: "h", endedAt: Date(), endpoint: .aiStudio, apiKey: "test-key")
         XCTAssertTrue(handle.usable(by: try app.voiceConfiguration().get(), at: handle.endedAt))
 
-        app.settings.voice.aiStudioModel = "gemini-live-1"
-        app.settings.voice = try JSONDecoder().decode(VoiceSettings.self, from: JSONEncoder().encode(app.settings.voice))
-        XCTAssertEqual(try app.voiceConfiguration().get().model, "gemini-live-1", "The choice is saved")
+        app.settings.voiceModel = "gemini-live-1"
+        app.settings = try SyncSchema.applying(settingsUnits: SyncSchema.settingsUnits(app.settings), to: app.settings)
+        XCTAssertEqual(try app.voiceConfiguration().get().model, "gemini-live-1", "The choice is saved and synced")
+        XCTAssertEqual(try SyncSchema.settingsUnits(AppSettings())["voiceModel"], .string(""), "Going back to the default syncs too")
+        XCTAssertNil(try SyncSchema.settingsUnits(app.settings)["voice"]?.objectValue?["voiceModel"], "Its own unit: an older build rewrites `voice` without fields it doesn't know")
         XCTAssertFalse(handle.usable(by: try app.voiceConfiguration().get(), at: handle.endedAt), "Another model can't resume the old session")
         app.settings.voice.provider = .vertex
         XCTAssertEqual(try app.voiceConfiguration().get().model, GeminiLive.model)
