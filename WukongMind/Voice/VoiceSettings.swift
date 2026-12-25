@@ -149,6 +149,30 @@ struct VoiceSettings: Codable, Equatable {
     }
 }
 
+// MARK: - Models
+
+extension AppSettings {
+    /// The Live model a session with `provider` uses. Vertex AI has the app's own.
+    func voiceModel(for provider: VoiceProvider) -> String {
+        provider == .aiStudio && !voiceModel.isEmpty ? voiceModel : GeminiLive.model
+    }
+}
+
+enum VoiceModelCatalog {
+    /// Live models that can't hold this app's conversation: translation and transcription only, or no scheduled
+    /// tool results (`GeminiLive.Scheduling`), which every voice tool uses.
+    static let unsuited = ["translate", "transcribe", "extended-thinking", "duplex", "gemini-3.1-flash-live"]
+
+    /// What Settings offers from Google's model list. The model in use is always there, also when Google no
+    /// longer lists it or the list isn't loaded.
+    static func choices(from discovered: [DiscoveredModel], inUse: String) -> [DiscoveredModel] {
+        let live = discovered.filter { model in
+            model.supportsLive == true && !unsuited.contains { model.id.contains($0) }
+        }
+        return live.contains { $0.id == inUse } ? live : [DiscoveredModel(id: inUse)] + live
+    }
+}
+
 // MARK: - Voices
 
 /// The prebuilt voices. The Live API docs say native-audio models such as

@@ -6502,6 +6502,23 @@
         }
       }
     },
+    "The models Google lists for live conversation with your key. A change is used from the next conversation." : {
+      "comment" : "Settings › Voice: below the live voice model picker",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 为你的密钥列出的实时对话模型。更改从下次对话起生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 為你的金鑰列出的即時對話模型。變更從下次對話起生效。"
+          }
+        }
+      }
+    },
     "The reply was cut off at the length limit." : {
       "localizations" : {
         "zh-Hans" : {

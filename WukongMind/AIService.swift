@@ -494,9 +494,7 @@ class AIService: @unchecked Sendable {
             guard var components = URLComponents(string: "\(base)/models") else {
                 throw AssistantError.invalidResponse
             }
-            components.queryItems = [URLQueryItem(name: "key", value: configuration.apiKey)]
-            guard let url = components.url else { throw AssistantError.invalidResponse }
-            request = URLRequest(url: url)
+            return try await discoverGeminiModels(components: &components, apiKey: configuration.apiKey)
         case .ollama:
             guard let url = URL(string: "\(base)/api/tags") else {
                 throw AssistantError.invalidResponse
@@ -524,6 +522,26 @@ class AIService: @unchecked Sendable {
         return Self.parseDiscoveredModels(json: json, provider: provider)
     }
 
+    /// Google lists its models in pages.
+    private func discoverGeminiModels(components: inout URLComponents, apiKey: String) async throws -> [DiscoveredModel] {
+        var entries: [Any] = []
+        var pageToken: String?
+        for _ in 0..<10 {
+            components.queryItems = [URLQueryItem(name: "key", value: apiKey), URLQueryItem(name: "pageSize", value: "1000")]
+                + (pageToken.map { [URLQueryItem(name: "pageToken", value: $0)] } ?? [])
+            guard let url = components.url else { throw AssistantError.invalidResponse }
+            let (data, response) = try await session.data(for: URLRequest(url: url))
+            try validate(response: response, data: data)
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw AssistantError.invalidResponse
+            }
+            entries += json["models"] as? [Any] ?? []
+            pageToken = json["nextPageToken"] as? String
+            if pageToken?.isEmpty ?? true { break }
+        }
+        return Self.parseDiscoveredModels(json: ["models": entries], provider: .gemini)
+    }
+
     static func parseDiscoveredModels(json: [String: Any], provider: AIProvider) -> [DiscoveredModel] {
         switch provider {
         case .gemini:
@@ -536,7 +554,11 @@ class AIService: @unchecked Sendable {
                 let trimmedID = id.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmedID.isEmpty else { return nil }
                 let displayName = (item["displayName"] as? String) ?? (item["display_name"] as? String)
-                return DiscoveredModel(id: trimmedID, displayName: displayName)
+                let methods = item["supportedGenerationMethods"] as? [String] ?? []
+                return DiscoveredModel(
+                    id: trimmedID, displayName: displayName,
+                    supportsLive: methods.contains("bidiGenerateContent") ? true : nil
+                )
             })
 
         case .ollama:
