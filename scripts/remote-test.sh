@@ -23,7 +23,10 @@ SCRIPT_PATH="${BASH_SOURCE[0]}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$SCRIPT_DIR/local-xcodebuild.sh"
-WT_NAME="$(basename "$REPO_ROOT" | tr -c 'A-Za-z0-9._-\n' '_')"
+# '-' stays last in the set: GNU tr (Linux callers) reads "_-\n" as a range and fails.
+WT_NAME="$(basename "$REPO_ROOT" | tr -c 'A-Za-z0-9._\n-' '_')"
+# Every remote path is built from this name; an empty one makes rsync --delete wipe ~/remote-test.
+case "$WT_NAME" in ""|.|..) echo "remote-test: bad worktree name '$WT_NAME' from $REPO_ROOT" >&2; exit 2 ;; esac
 
 LOCK_STALE_SECS="${LOCK_STALE_SECS:-900}" # 15 minutes: three missed 300 s heartbeats
 LOCK_POLL_SECS="${LOCK_POLL_SECS:-20}"
