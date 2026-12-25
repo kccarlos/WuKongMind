@@ -18,34 +18,6 @@ enum BrowserAgentPanelView {
         return "\(count)"
     }
 
-    static func mascotPose(
-        runState: BrowserAgentRunState,
-        toolCalls: [BrowserAgentToolCallRow],
-        reduceMotion: Bool
-    ) -> DCMascotPose? {
-        switch runState {
-        case .running(let step, _):
-            if reduceMotion {
-                return .think
-            }
-            if let runningRow = toolCalls.last(where: \.isRunning) {
-                if runningRow.toolName == "read_page" {
-                    return .search
-                }
-                if runningRow.toolName == "tabs",
-                   (try? JSONValue.parseObjectJSON(runningRow.argumentsJSON))?["action"]?.stringValue == "read" {
-                    return .search
-                }
-                return .run
-            }
-            return step > 0 ? .run : .think
-        case .completed:
-            return .cheer
-        case .idle, .stopped, .stepLimitReached, .failed:
-            return nil
-        }
-    }
-
     /// The footer's line. While a run waits on the model, the words for it are the waiting
     /// row's (`AgentWaitingRow`), so they never stand twice on screen.
     static func statusText(
@@ -85,36 +57,29 @@ struct AgentStatusLine: View {
     /// A Your step is waiting: the status reads "Waiting for you".
     var waitingForYou = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let state = session.runState
-        if let pose = BrowserAgentPanelView.mascotPose(
+        if let text = BrowserAgentPanelView.statusText(
             runState: state,
-            toolCalls: session.runs.last?.toolCalls ?? [],
-            reduceMotion: reduceMotion
-        ),
-           let text = waitingForYou
-            ? String(localized: "Waiting for you", comment: "Agent status line while a step is handed to the person (Your step)")
-            : BrowserAgentPanelView.statusText(
-                runState: state,
-                developerMode: developerMode,
-                totalTokens: session.tokenUsage.totalTokens
-            ) {
+            developerMode: developerMode,
+            totalTokens: session.tokenUsage.totalTokens
+        ) {
             let singleLineLimit: Int? = dynamicTypeSize.isAccessibilitySize ? nil : 1
             let isCompleted: Bool = {
                 if case .completed = state { return true }
                 return false
             }()
             HStack(spacing: 8) {
-                DCMascotView(pose: pose, size: 40)
                 if isCompleted {
                     Image(systemName: "checkmark")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(DCTheme.success)
                         .accessibilityHidden(true)
                 }
-                Text(verbatim: text)
+                Text(verbatim: waitingForYou
+                    ? String(localized: "Waiting for you", comment: "Agent status line while a step is handed to the person (Your step)")
+                    : text)
                     .font(.caption.weight(isCompleted ? .medium : .semibold))
                     .foregroundStyle(isCompleted ? DCTheme.inkMuted : DCTheme.goldInk)
                     .monospacedDigit()

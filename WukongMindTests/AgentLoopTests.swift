@@ -1173,45 +1173,6 @@ final class AgentLoopTests: XCTestCase {
                 totalTokens: 900
             )
         )
-
-        // Mascot pose transitions: think -> search/run -> cheer; Reduce Motion stays think; errors never show mascot.
-        let runID = UUID()
-        let readRow = BrowserAgentToolCallRow(
-            id: UUID(), callID: "c1", runID: runID, stepNumber: 1, toolName: "read_page",
-            argumentSummary: "", argumentsJSON: "{}", resultSummary: "", resultText: "",
-            duration: nil, isRunning: true, isError: false, wasTruncated: false, totalCharacterCount: 0
-        )
-        let jsRow = BrowserAgentToolCallRow(
-            id: UUID(), callID: "c2", runID: runID, stepNumber: 2, toolName: "run_js",
-            argumentSummary: "", argumentsJSON: "{}", resultSummary: "", resultText: "",
-            duration: nil, isRunning: true, isError: false, wasTruncated: false, totalCharacterCount: 0
-        )
-        XCTAssertEqual(
-            BrowserAgentPanelView.mascotPose(runState: .running(step: 0, maxSteps: 10), toolCalls: [], reduceMotion: false),
-            .think
-        )
-        XCTAssertEqual(
-            BrowserAgentPanelView.mascotPose(runState: .running(step: 1, maxSteps: 10), toolCalls: [readRow], reduceMotion: false),
-            .search
-        )
-        XCTAssertEqual(
-            BrowserAgentPanelView.mascotPose(runState: .running(step: 2, maxSteps: 10), toolCalls: [jsRow], reduceMotion: false),
-            .run
-        )
-        XCTAssertEqual(
-            BrowserAgentPanelView.mascotPose(runState: .running(step: 2, maxSteps: 10), toolCalls: [jsRow], reduceMotion: true),
-            .think
-        )
-        XCTAssertEqual(
-            BrowserAgentPanelView.mascotPose(runState: .completed(steps: 3, duration: 9), toolCalls: [], reduceMotion: false),
-            .cheer
-        )
-        XCTAssertNil(
-            BrowserAgentPanelView.mascotPose(runState: .failed(message: "Boom"), toolCalls: [], reduceMotion: false)
-        )
-        XCTAssertNil(
-            BrowserAgentPanelView.mascotPose(runState: .stepLimitReached(limit: 15), toolCalls: [], reduceMotion: false)
-        )
     }
     #endif
 }

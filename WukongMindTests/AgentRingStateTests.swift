@@ -172,6 +172,7 @@ final class AgentRingStateTests: XCTestCase {
         XCTAssertEqual(AgentRingState.motion(for: .working, panelVisible: true, reduceMotion: false), .still)
         XCTAssertEqual(AgentRingState.motion(for: .working, panelVisible: false, reduceMotion: true), .still)
         XCTAssertEqual(AgentRingState.motion(for: .working, panelVisible: true, reduceMotion: true), .still)
+        XCTAssertEqual(AgentRingState.motion(for: .working, panelVisible: false, reduceMotion: false, besideWukong: true), .still)
 
         // Done runs the one-shot gap close only when panel is hidden and Reduce Motion is off.
         XCTAssertEqual(AgentRingState.motion(for: .done, panelVisible: false, reduceMotion: false), .closeGap)

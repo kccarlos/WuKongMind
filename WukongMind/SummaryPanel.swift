@@ -415,6 +415,8 @@ struct AssistantPanel: View {
     let onOpenURL: ((URL) -> Void)?
     @State private var relay = DrawerAppRelay()
     @State private var keyboardState = DrawerKeyboardState()
+    /// The panel's one Wukong, from the empty panel to the composer.
+    @State private var wukong = WukongStage()
     @State private var exporting = false
     /// Built when Export .txt is tapped (under the file limit), dropped when the exporter closes.
     @State private var exportDocument: PlainTextDocument?
@@ -463,6 +465,8 @@ struct AssistantPanel: View {
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .overlay { WukongSpot(spot: .flight).allowsHitTesting(false).accessibilityHidden(true) }
+        .environment(\.wukongStage, wukong)
         .onReceive(app.router.$pendingProviderSetup) { pending in
             guard pending else { return }
             requestedProviderSetup = true
@@ -1608,7 +1612,8 @@ struct DrawerSummary: View, Equatable {
         case .none, .loading:
             EmptyView()
         case .emptyTopic:
-            DCMascotView(pose: .wave, size: 128)
+            WukongSpot(spot: .middle)
+                .frame(width: 128, height: 128)
                 .padding(.vertical, 32)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("Agent ready", comment: "Empty Agent panel accessibility label"))
@@ -2000,7 +2005,8 @@ private struct ChatThread: View, Equatable {
 
                             if isCompletelyEmpty {
                                 VStack(spacing: 0) {
-                                    DCMascotView(pose: .wave, size: 128)
+                                    WukongSpot(spot: .middle)
+                                        .frame(width: 128, height: 128)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 48)

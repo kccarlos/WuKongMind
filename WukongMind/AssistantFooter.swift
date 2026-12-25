@@ -75,6 +75,7 @@ struct AssistantFooter: View {
                     developerMode: app.settings.agentDeveloperMode,
                     waitingForYou: app.agentConfirmations.pending.contains { $0.kind != nil }
                 )
+                .padding(.leading, WukongStage.clearance)
                 .transition(.opacity)
             }
 
@@ -86,11 +87,13 @@ struct AssistantFooter: View {
                     case .next(let text): app.drafts.perform(.send(text, attachedBlock: nil))
                     }
                 }
+                    .modifier(WukongClearance())
                     .transition(.opacity)
             }
 
             if let failure = dictation.failure {
                 DictationNotice(failure: failure) { dictation.dismissFailure() }
+                    .modifier(WukongClearance())
                     .transition(.opacity)
             }
 
@@ -107,6 +110,11 @@ struct AssistantFooter: View {
                 isTalking: voice.isActive,
                 onTalk: { voice.toggle() }
             )
+            // His feet on the box's top edge; his head may stand out over the strip, which keeps its height.
+            .overlay(alignment: .topLeading) {
+                WukongStand(session: session, gate: app.agentConfirmations, keyboardUp: isKeyboardVisible && draft.isFocused)
+                    .offset(y: -WukongStage.smallHeight)
+            }
 
             if let runLimitNotice = session.runLimitNotice {
                 Text(runLimitNotice)
