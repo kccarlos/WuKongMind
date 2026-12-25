@@ -102,6 +102,8 @@ First full CI run on `main` after the clean-up (run 51805164459; UI shard 2 of 2
 | `AddressSuggestionsUITests.testQuestionTypingSendsNoRequestAndReturnStartsAgent` | Test: the held model answer waited a fixed 8 s | The test holds the answer and lets it go |
 | `FindInPageUITests`, "The menu has no Find on Page row" (3 times on mini-2, not in CI) | Test: on the first launch after an install, `launch()` returned with the Home Screen still up, and the tap was lost in the opening animation | The shared `launch()` waits until the Home Screen's icons are gone |
 | `WordPressUITests.testAWordPressPostIsRecognizedAndSummarizedThroughTheInPageLoader` (1 of 2 full runs on a cloud Mac) | Test: the finished summary had scrolled above the view, and a lazy row there does not exist (WUKO-134, same as FL1 below) | It waits for the run to finish and opens the panel to full height before it looks |
+| `PageFeedbackTests.testScriptThatEmptiesPageIsRefusedThenSavedWithConfirmChangeAndUnmatchedSavesUnverified` (CI run 51825073481, same image) | App: the page did not answer for 8 s, the check before a script is saved could not read it within 3 s, and that counted as passed: the script was saved as "verified" | A failed read is tried again, three reads in all; a page that can't be read refuses the save. `testAPageThatCannotBeReadDoesNotPassTheSaveCheck` covers it without a web view |
+| `DownloadWiringTests.testTryAgainWorksInATabWithoutAWebView` (same run, no end in 90 s) | App, likely: Try again set the download's delegate after an `await`; on a busy main thread WebKit could ask where to save before that, get no answer, and never report again | The download is adopted inside WebKit's callback |
 
 Open:
 

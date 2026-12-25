@@ -186,6 +186,7 @@ Everything in [page-feedback.md](page-feedback.md) is in M3, including its "othe
 - **Verify before saving** (`script_save`, `script_update`).
   - The app reloads the page with the candidate script added as a temporary `WKUserScript`, for that one load only, then takes a snapshot.
   - The script is refused if any warning rule matches, or if the candidate reported a runtime error through the existing userscript error route. The refusal comes back as `Error: Not saved: <reasons>. If this change is what the user asked for, call again with confirm_change: true.`
+  - A page that can't be read, before or after the change, is refused too (three reads each): `Error: Not saved: the page couldn't be read to check the change. Try again when the page responds.`
   - `confirm_change: true` skips the snapshot rules only. **A script that throws is still refused.**
   - A script whose match rules don't cover the current page is saved unverified, and the result says so.
 - **Auto-disable.** `ScriptStore.recordError` counts errors, not page loads. So `ScriptStore` gains a per-script count of consecutive loads with errors, fed once per page load from the userscript runner: an error on that load bumps it, and a clean run resets it.

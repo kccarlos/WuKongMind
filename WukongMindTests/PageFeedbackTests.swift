@@ -560,6 +560,63 @@ final class PageFeedbackTests: XCTestCase {
         XCTAssertTrue(unverifiedJSON["verification_note"]?.stringValue?.contains("do not cover the current page") == true)
     }
 
+    /// A page whose reads fail in a given order; the last entry repeats.
+    private final class PatchyPageDriver: AgentPageDriving, @unchecked Sendable {
+        private let lock = NSLock()
+        private var reads: [PageStateSnapshot?]
+        init(reads: [PageStateSnapshot?]) { self.reads = reads }
+
+        func pageSnapshot() async -> PageStateSnapshot? { lock.withLock { reads.count > 1 ? reads.removeFirst() : reads[0] } }
+        func currentPageMetadata() async -> AgentPageMetadata { AgentPageMetadata(url: "https://news.example.org/story", title: "Story") }
+        func reload(timeout: TimeInterval) async throws -> AgentNavigationOutcome {
+            AgentNavigationOutcome(url: "https://news.example.org/story", title: "Story", status: 200, loadMs: 1)
+        }
+        func readPage(mode: PageReadMode, selector: String?, maxLength: Int?) async throws -> String { "" }
+        func runJS(code: String, environment: AgentExecutionEnvironment, timeout: TimeInterval) async throws -> JSExecutionResult {
+            JSExecutionResult(valueJSON: "true", consoleOutput: [], error: nil)
+        }
+        func injectCSS(css: String, id: String?) async throws -> CSSInjectionResult { CSSInjectionResult(sheetID: "s1", appliedRootCount: 1) }
+        func waitFor(selector: String?, milliseconds: Int?) async throws -> WaitForResult {
+            WaitForResult(mode: .delay, matched: true, elapsedMs: 1, selector: nil)
+        }
+    }
+
+    func testAPageThatCannotBeReadDoesNotPassTheSaveCheck() async throws {
+        let full = PageStateSnapshot(
+            url: "https://news.example.org/story", textLength: 8_000, documentHeight: 6_000,
+            isScrollable: true, linkCount: 40, formControlCount: 2, visibleImageCount: 4, pageErrorCount: 0
+        )
+        var emptied = full
+        emptied.textLength = 0
+        let cases: [(name: String, reads: [PageStateSnapshot?], refusal: String?)] = [
+            ("unreadable after the change", [full, nil], "the page couldn't be read"),
+            ("unreadable before the change", [nil], "the page couldn't be read"),
+            ("one failed read, then an emptied page", [full, nil, emptied], "visible text dropped"),
+            ("failed reads, then a page that is fine", [nil, full, nil, full], nil)
+        ]
+        for (name, reads, refusal) in cases {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PageFeedbackTests-\(UUID().uuidString)", isDirectory: true)
+            tempDirectories.append(directory)
+            let store = ScriptStore(directoryURL: directory)
+            let registry = ToolRegistry.m3(context: AgentToolContext(
+                bridge: PatchyPageDriver(reads: reads), workspace: nil, scriptStore: store,
+                currentUserPrompt: { "Test prompt" }, settings: AgentToolSettings(saveScriptsWithoutAsking: true)
+            ))
+            let result = try await registry.dispatch(toolName: "script_save", arguments: [
+                "name": .string("Hide Main"), "match_rules": .array([.string("https://news.example.org/*")]),
+                "css": .string("main { display: none !important; }")
+            ])
+            if let refusal {
+                XCTAssertTrue(result.isError, "\(name): \(result.output)")
+                XCTAssertTrue(result.output.contains(refusal), "\(name): \(result.output)")
+                XCTAssertTrue(store.scripts.isEmpty, name)
+            } else {
+                XCTAssertFalse(result.isError, "\(name): \(result.output)")
+                XCTAssertEqual(store.scripts.count, 1, name)
+            }
+        }
+    }
+
     func testRefusedSaveRestoresPageAndRefusesRepeatedUnconfirmedRetry() async throws {
         let (browser, store, _, registry, _) = try await makeVerifiedBrowserHarness()
 

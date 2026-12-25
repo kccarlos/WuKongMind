@@ -138,7 +138,14 @@ extension ForumBrowserModel {
     func retryDownload(_ record: DownloadRecord) async {
         guard let url = record.sourceURL else { return }
         try? await downloadStore.remove([record.id])
-        adoptDownload(await webView.startDownload(using: URLRequest(url: url)), suggestedName: record.name)
+        // Adopted inside WebKit's callback: after an `await` the download could already have asked its missing
+        // delegate where to save, and would then never end.
+        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+            webView.startDownload(using: URLRequest(url: url)) { download in
+                self.adoptDownload(download, suggestedName: record.name)
+                started.resume()
+            }
+        }
     }
 }
 

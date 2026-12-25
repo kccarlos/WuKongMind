@@ -108,6 +108,16 @@ enum PageFeedbackRules {
     static let settleStableMilliseconds = 1_000
     static let settleCapMilliseconds = 4_000
 
+    /// A busy page can miss the bridge's time limit: a failed read is tried again, three reads in all.
+    static func readableSnapshot(bridge: AgentPageDriving) async -> PageStateSnapshot? {
+        for attempt in 1...3 {
+            if let snapshot = await bridge.pageSnapshot() { return snapshot }
+            guard attempt < 3, !Task.isCancelled else { break }
+            try? await Task.sleep(for: .milliseconds(settlePollMilliseconds))
+        }
+        return nil
+    }
+
     static func settledSnapshot(
         before: PageStateSnapshot,
         bridge: AgentPageDriving,
@@ -115,7 +125,7 @@ enum PageFeedbackRules {
         stableMilliseconds: Int = settleStableMilliseconds,
         capMilliseconds: Int = settleCapMilliseconds
     ) async -> PageStateSnapshot? {
-        var latest = await bridge.pageSnapshot()
+        var latest = await readableSnapshot(bridge: bridge)
         var elapsed = 0
         var unchangedFor = 0
         while let current = latest,
@@ -125,7 +135,7 @@ enum PageFeedbackRules {
             try? await Task.sleep(for: .milliseconds(pollMilliseconds))
             if Task.isCancelled { break }
             elapsed += pollMilliseconds
-            let next = await bridge.pageSnapshot()
+            let next = await readableSnapshot(bridge: bridge)
             unchangedFor = (next == current) ? unchangedFor + pollMilliseconds : 0
             latest = next
         }

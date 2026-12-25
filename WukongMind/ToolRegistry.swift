@@ -3162,7 +3162,7 @@ extension ToolRegistry {
         if let sessionBaseline, sessionBaseline.url == meta.url {
             beforeSnapshot = sessionBaseline
         } else {
-            beforeSnapshot = await bridge.pageSnapshot()
+            beforeSnapshot = confirmChange ? nil : await PageFeedbackRules.readableSnapshot(bridge: bridge)
         }
         let beforeImage: AgentImage?
         if supportsImageInput {
@@ -3235,8 +3235,17 @@ extension ToolRegistry {
             )
         }
 
-        if !confirmChange, let beforeSnapshot {
-            let afterSnapshot = await PageFeedbackRules.settledSnapshot(before: beforeSnapshot, bridge: bridge)
+        if !confirmChange {
+            // A page that can't be read is not a page that passed the check.
+            guard let beforeSnapshot,
+                  let afterSnapshot = await PageFeedbackRules.settledSnapshot(before: beforeSnapshot, bridge: bridge) else {
+                await restorePageAfterRefusedCandidate(bridge: bridge, liveApplier: liveApplier)
+                return .refused(
+                    message: "Error: Not saved: the page couldn't be read to check the change. Try again when the page responds.",
+                    summary: "Not saved · page not readable",
+                    images: []
+                )
+            }
             let report = PageFeedbackRules.compare(before: beforeSnapshot, after: afterSnapshot)
             if report.isWarning {
                 let reasons = report.reasons.joined(separator: "; ")
