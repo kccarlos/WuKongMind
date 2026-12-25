@@ -901,6 +901,8 @@ actor HistoryStore: HistorySuggesting {
             sqlite3_close_v2(handle)
             throw failure
         }
+        // A lock is waited out: failing here turns history off until the next launch.
+        sqlite3_busy_timeout(db, 5_000)
         do {
             try exec(db, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON")
             let version = try Statement(db, "PRAGMA user_version")

@@ -91,7 +91,7 @@ Unit tests fixed in the same pass:
 | --- | --- | --- |
 | `BrowserTabsTests.testSavedScrollPositionIsDroppedOnAnotherPageOrOnceTheUserScrolls` | The scroll was made before WebKit committed the first frame, and could be lost to the view's own offset 0 | The held page has text, so it paints; the test waits for that and for the view to take the scroll |
 | `TimePitchGraphTests.testTheStretchedGraphPlaysAndLengthensTheAudio` | Asking for the mixer first opened the hardware output, which hangs on a Mac without sound | Offline rendering is on before any node is reached |
-| `HistoryClearResumeTests.testAKilledRangeClearFinishesOnlyItsRange` (1 of 5 suite runs) | Nothing held the relaunched model, so it could be released before the clear it resumes had run | The test keeps the model until the end |
+| `HistoryClearResumeTests.testAKilledRangeClearFinishesOnlyItsRange`, `testAResumedClearSparesWhatWasMadeAfterIt` (3 of about 25 runs) | App: a history file locked for a moment at first use turned history off until the next launch ("history.sqlite unavailable: database is locked"). Test: the "killed" model's last save landed over the next one | The store waits up to 5 s for a lock (`HistoryStoreTests.testAFileLockedAtFirstUseIsWaitedForNotGivenUp`); the test waits for the old model's save |
 | `DownloadWiringTests`, `DownloadToastTests`, `PagePDFTests`, `PageFeedbackTests` | Fixed sleeps | A later download as the barrier, an injected sleep, or a held renderer |
 
 Open:

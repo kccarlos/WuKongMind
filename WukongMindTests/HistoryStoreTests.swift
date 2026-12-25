@@ -43,6 +43,21 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: nested.path))
     }
 
+    func testAFileLockedAtFirstUseIsWaitedForNotGivenUp() async throws {
+        var other: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(fileURL.path, &other), SQLITE_OK)
+        defer { sqlite3_close_v2(other) }
+        XCTAssertEqual(sqlite3_exec(other, "BEGIN EXCLUSIVE", nil, nil, nil), SQLITE_OK)
+        let store = HistoryStore(url: fileURL)
+        let recording = Task { await store.recordBatch([event("https://example.com/a", "A", at: 100)]) }
+        // Long enough for the store to meet the lock; if it has not yet, the test passes without proving anything.
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(sqlite3_exec(other, "COMMIT", nil, nil, nil), SQLITE_OK)
+        await recording.value
+        let count = await store.contents(from: .distantPast, to: .distantFuture)?.visits
+        XCTAssertEqual(count, 1, "The visit made while the file was locked is lost")
+    }
+
     // MARK: Upsert
 
     func testUpsertCountsVisitsAndKeepsOnePagePerURL() async throws {
