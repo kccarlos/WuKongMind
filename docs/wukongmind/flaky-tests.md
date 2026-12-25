@@ -101,6 +101,7 @@ First full CI run on `main` after the clean-up (run 51805164459; UI shard 2 of 2
 | `FindInPageUITests` | App: WebKit closes the find bar when a page commits, so Find on Page asked for while the first page loaded lost its bar. In this run the app also crashed in UIKit's keyboard code at that moment; the crash was not reproduced in 78 launches, so its link to the closing bar is likely, not proven | The app shows the bar once the page is there. The test holds the page until Find is tapped, and fails without the fix |
 | `AddressSuggestionsUITests.testQuestionTypingSendsNoRequestAndReturnStartsAgent` | Test: the held model answer waited a fixed 8 s | The test holds the answer and lets it go |
 | `FindInPageUITests`, "The menu has no Find on Page row" (3 times on mini-2, not in CI) | Test: on the first launch after an install, `launch()` returned with the Home Screen still up, and the tap was lost in the opening animation | The shared `launch()` waits until the Home Screen's icons are gone |
+| `WordPressUITests.testAWordPressPostIsRecognizedAndSummarizedThroughTheInPageLoader` (1 of 2 full runs on a cloud Mac) | Test: the finished summary had scrolled above the view, and a lazy row there does not exist (WUKO-134, same as FL1 below) | It waits for the run to finish and opens the panel to full height before it looks |
 
 Open:
 
