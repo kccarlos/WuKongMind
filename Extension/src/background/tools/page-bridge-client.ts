@@ -306,6 +306,27 @@ const OUTLINE_ACTIONS = new Set(['pageBridge.click', 'pageBridge.selectOption', 
 const OUTLINE_WINDOW_MS = 5_000;
 const lastOutlineAction = new Map<number, number>();
 
+// Agent pointer (src/content/agent-cursor.ts): the tabs where a run's actions may have drawn it, each with that run's
+// signal, so it is kept out of screenshots and taken away when the run ends.
+const CURSOR_ACTIONS = new Set([...OUTLINE_ACTIONS, 'pageBridge.type']);
+const cursorTabs = new Map<number, AbortSignal | undefined>();
+
+async function sendAgentCursor(tabId: number, payload: { visible: boolean; stop?: true }, api: ChromeToolsApi | undefined): Promise<void> {
+  try {
+    await api?.tabs?.sendMessage?.(tabId, { action: 'pageBridge.agentCursor', payload });
+  } catch {
+    // A closed tab or a page without the content script has no pointer either.
+  }
+}
+
+/** The run that `signal` belongs to is over: its pointer leaves every tab it acted in. */
+export async function hideAgentCursor(signal: AbortSignal, chromeApi?: ChromeToolsApi): Promise<void> {
+  const tabIds = [...cursorTabs].filter(([, run]) => run === signal).map(([tabId]) => tabId);
+  for (const tabId of tabIds) cursorTabs.delete(tabId);
+  const api = resolveChromeToolsApi(chromeApi);
+  await Promise.all(tabIds.map(tabId => sendAgentCursor(tabId, { visible: false }, api)));
+}
+
 export async function sendPageBridgeMessage<T>(
   tabId: number,
   request: PageBridgeRequest,
@@ -321,6 +342,18 @@ export async function sendPageBridgeMessage<T>(
     throw new Error('Browser tab messaging API is unavailable.');
   }
 
+  // Stopped while the page was being reached: nothing is sent.
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+  // An action slides the pointer before it acts: a stop during the slide must reach the page, or the click would follow.
+  const slides = CURSOR_ACTIONS.has(request.action) && (request.payload as { ref?: unknown } | undefined)?.ref !== undefined;
+  const stopInPage = (): void => void sendAgentCursor(tabId, { visible: false, stop: true }, api);
+  if (slides) {
+    cursorTabs.set(tabId, signal);
+    signal?.addEventListener('abort', stopInPage, { once: true });
+  }
+
   let rawResponse: unknown;
   try {
     rawResponse = await raceWithSignal(api.tabs.sendMessage(tabId, request), signal);
@@ -334,6 +367,9 @@ export async function sendPageBridgeMessage<T>(
           target: { tabId },
           files: [PAGE_BRIDGE_SCRIPT_FILE]
         });
+        if (signal?.aborted) {
+          throw createAbortError();
+        }
         rawResponse = await raceWithSignal(api.tabs.sendMessage(tabId, request), signal);
       } catch (retryError: unknown) {
         if (isAbortLikeError(retryError, signal)) {
@@ -344,6 +380,8 @@ export async function sendPageBridgeMessage<T>(
     } else {
       throw mapHostAccessError(error, tab.url);
     }
+  } finally {
+    signal?.removeEventListener('abort', stopInPage);
   }
 
   const response = rawResponse as PageBridgeResponse<T> | undefined;
@@ -483,8 +521,8 @@ export async function setGoldEdge(tabId: number, on: boolean, chromeApi?: Chrome
 }
 
 // Hides what WukongMind draws in the page around a capture: the target outline, when an action may still show one
-// (any tab, the setting does not matter), is cleared and repainted first; the gold edge of a marked tab is hidden and
-// redrawn after.
+// (any tab, the setting does not matter), is cleared and repainted first; the agent's pointer and the gold edge of a
+// marked tab are hidden and redrawn after.
 export async function withAgentMarksHidden<T>(
   tabId: number | undefined,
   chromeApi: ChromeToolsApi | undefined,
@@ -498,15 +536,24 @@ export async function withAgentMarksHidden<T>(
       // No content script (restricted page, closed tab): nothing was drawn there.
     }
   }
-  if (tabId === undefined || !goldEdgeTabs.has(tabId)) {
+  if (tabId === undefined) {
     return capture();
   }
-  await sendGoldEdge(tabId, false, chromeApi);
+  const api = resolveChromeToolsApi(chromeApi);
+  if (cursorTabs.has(tabId)) {
+    await sendAgentCursor(tabId, { visible: false }, api);
+  }
+  if (goldEdgeTabs.has(tabId)) {
+    await sendGoldEdge(tabId, false, chromeApi);
+  }
   try {
     return await capture();
   } finally {
     if (goldEdgeTabs.has(tabId)) {
       await sendGoldEdge(tabId, true, chromeApi);
+    }
+    if (cursorTabs.has(tabId)) {
+      await sendAgentCursor(tabId, { visible: true }, api);
     }
   }
 }
