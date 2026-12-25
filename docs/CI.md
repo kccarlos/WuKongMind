@@ -174,12 +174,12 @@ flowchart LR
   T --> R
 ```
 
-1. **preflight** (Linux) checks which secrets and variables exist and validates
-   the version (`scripts/ci/check-release-version.sh`). Tag `v1.2.3` must match
-   `marketing_version` in `scripts/generate_project.rb` and the committed
-   `WukongMind.xcodeproj` (an optional pre-release suffix like `-beta.1` is
-   dropped for `CFBundleShortVersionString`); manual runs use the `version`
-   input, or fall back to the project's version when empty.
+1. **preflight** (Linux) checks which secrets and variables exist and makes the
+   version (`scripts/ci/check-release-version.sh`): `MAJOR.YYMMDD.BUILD`, for
+   example `1.261218.138`. The major version is `marketing_version` in
+   `scripts/generate_project.rb`, the date is UTC, and the last number is the
+   build number. It always goes up, and nobody types it; a tag's name doesn't
+   set it.
    The **build number** is `BUILD_NUMBER_BASE` (repo variable, default 100)
    plus `github.run_number`, so it always goes up, as App Store Connect
    requires, and starts above builds uploaded from Xcode.
@@ -211,14 +211,14 @@ GitHub Release, and the signed job is skipped with a notice.
 
 ### Cutting a release
 
-Bump `marketing_version` in `scripts/generate_project.rb`, regenerate
-`WukongMind.xcodeproj`, and merge to `main`. Pass the history cleanup speed test
+No version bump is needed (change `marketing_version` only for a new major
+version, then regenerate `WukongMind.xcodeproj`). Pass the history cleanup speed test
 ([release steps](wukongmind/README.md#versions-and-releases), step 3). Then tag `main` to build, upload to
 TestFlight, and publish a GitHub Release (or trigger `workflow_dispatch` for a
 manual build):
 
 ```sh
-git tag v1.1.2 && git push origin v1.1.2
+git tag v1.8.0 && git push origin v1.8.0   # any new v* name: it names the GitHub Release only
 
 gh workflow run release.yml --ref main -f testflight=true   # manual TestFlight run
 ```
