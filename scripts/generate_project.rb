@@ -120,6 +120,11 @@ end
 content_blocking = app_group.new_reference("ContentBlocking")
 content_blocking.last_known_file_type = "folder"
 app_target.resources_build_phase.add_file_reference(content_blocking)
+
+# Wukong's clips in the Agent panel (WukongStage.swift), a folder reference for the same reason.
+wukong_clips = app_group.new_reference("Wukong")
+wukong_clips.last_known_file_type = "folder"
+app_target.resources_build_phase.add_file_reference(wukong_clips)
 app_group.new_file("Info.plist")
 app_group.new_file("WukongMind.entitlements")
 # Privacy manifests (declares required-reason APIs such as UserDefaults).

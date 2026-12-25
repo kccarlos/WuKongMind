@@ -28,11 +28,11 @@ Judged on four things. **UX:** does it tell the user something they can't alread
 | 9 | Address bar shows Home; Home's search field removed; input classified as address, search or question ("Ask the Agent") | **Adopt (owner decision)** | Section 3. Adapted: an opaque Home, no page blur; no ring that dims and lights (the editing bar has no ring; the first suggestion row says what Return does); no remote suggestions |
 | 10 | Live rings in Home's Recent | **Defer** | `HomeRecentItem` holds saved items only, and the tab overview already shows which tab is working. Cheap after task 1 if the owner misses it |
 | 11 | Today card: the sun icon becomes a state ring | **Reject** | The ring means the Agent, and the digest is not the Agent. The card has a progress row |
-| 12 | Animated mascot | **Defer** | As the proposal says: the mascot needs redrawing first |
+| 12 | Animated mascot | **Adopt in the Agent panel (owner, 2026-12-25; first deferred until he was redrawn)** | He has been redrawn from one master, with drawn joins between his poses. One Wukong per panel acts out what the Agent is really doing, from the empty panel to the finished run. Section 2a |
 
 ### The motion rule becomes
 
-> **Motion shows a live signal or a cause, never decoration.** Continuous motion is allowed only where it displays something happening now: the turning ring (the Agent is working), the voice level meter (sound in or out), the composer's recording pulse (the microphone is on), and progress (the app's progress bar and the system's own activity spinner). The ring also has one one-shot motion: its gap closes into the check when work is done or saved. The functional transitions stay as they are (a suggestion into the input box, a result rising, the browser bar morph, Home appearing over the page, system sheets): each within 250 ms, no bounce. Every state is also a still picture and a word. With Reduce Motion, transitions fade and continuous motion stands still, with one exception: a progress bar with no known value keeps a slow opacity pulse, so a long job never looks frozen.
+> **Motion shows a live signal or a cause, never decoration.** Continuous motion is allowed only where it displays something happening now: the turning ring (the Agent is working), Wukong in the Agent panel (only while the Agent works, waits for the person, or has just finished; section 2a), the voice level meter (sound in or out), the composer's recording pulse (the microphone is on), and progress (the app's progress bar and the system's own activity spinner). The ring also has one one-shot motion: its gap closes into the check when work is done or saved. The functional transitions stay as they are (a suggestion into the input box, a result rising, the browser bar morph, Home appearing over the page, system sheets): each within 250 ms, no bounce. That limit is for words, cards and controls, which never wait for him; his own joins between two poses take 0.24 to 0.5 s. Every state is also a still picture and a word. With Reduce Motion, transitions fade and continuous motion stands still, with one exception: a progress bar with no known value keeps a slow opacity pulse, so a long job never looks frozen.
 
 What changes against today's rule ("the turning ring is the only continuous animation"):
 
@@ -48,6 +48,7 @@ What changes against today's rule ("the turning ring is the only continuous anim
   | Bar mic `.symbolEffect(.pulse)` (`VoiceViews.swift`) | **Delete**: follows nothing; mic.fill in gold-ink says "on" |
   | Loading skeleton's opacity pulse (`AssistantLoadingState`) | **Delete the pulse**, keep the still skeleton and its "Loading page…" line |
   | `TypingIndicator` | **Delete the type**: nothing uses it (`rg` finds only its definition) |
+- **One thing at a time says "working" in the panel.** While Wukong moves there, the panel's turning rings (ToolRow, running Summary card) stand still.
 - **It does not grow into "only the ring moves, and it has many moves"** as the proposal suggests. One continuous ring motion and one one-shot.
 - "Still removed" in design-unified §6 stays removed.
 
@@ -79,6 +80,38 @@ What changes against today's rule ("the turning ring is the only continuous anim
   - VoiceOver hears a change at three moments only: needs you (the card reads itself when it is on screen, and the consent page and the script review sheet are read as new screens), done, and failed or step limit, with the panel open or closed (`AgentRunSignals`). Never per tool call.
   - Reduce Motion: the arc stands still and the done picture appears without the closing gap. Every state is still told apart by shape and by word; colour is never alone (design-system rule).
 - **Speed.** The turning ring is a `TimelineView(.animation)` capped at 60 fps, and rings sit on the drawer-open path (ToolRow); the folded header on the typing path is still. The task does not add a per-frame view. No fixture of `DrawerPerformanceTests` draws a turning ring today (every recorded call has `isRunning: false`), so the task first adds a `running` fixture (a run in progress: one turning ToolRow and the folded header), records it on `main`, and then shows before and after (section 4, task 2). If any gets worse beyond run-to-run noise, the one-shot is cut and the still pictures stay.
+
+## 2a. One Wukong in the Agent panel
+
+Step 1 (2026-12-25): the panel. Step 2 (not built): voice moves from the panel's top row to him, and he shows above the browser bar. The player already has the states `hear` and `say`, and their clips ship.
+
+**Where he is.** Empty panel: in the middle, large; he waves once, then stands. First message: a 1 s tumble down to the composer, shrinking on the way. Then on the composer's top edge at the left, feet on the edge, about 47 pt tall in a 66 pt picture. He is an overlay: his head may stand out of the strip, which keeps its height. Status words and suggestions are at his right; when he has gone the suggestions take his place.
+
+**What he does.** `WukongScene.state` picks one state, the most important first: speaking, the person speaking, waiting for the person (`ask`), working, voice on and quiet, just finished, nothing.
+
+| State | From | Clip |
+|---|---|---|
+| `think` | a run with no tool running | thinks |
+| `search` | `read_page`, `tabs` with action `read` | looks through a glass |
+| `run` | any other running tool | runs |
+| `ask` | a Your step waits ("Waiting for you") | raises a hand |
+| `cheer` | the run completed in front of the person | jumps once (1.75 s), stands, hides 4.8 s after the end |
+| `rest` | failed, stopped, out of steps | stands 1.2 s, then hides; the words explain |
+| `rest` | a deletion or cross-site question | stands: errors and deletions are never acted out |
+| `none` | nothing to do | behind the composer |
+
+**How he changes** (`WukongPlayer`).
+
+- A loop can be left at evenly spread moments (`exits` in `Wukong/one.json`: 2 for `run`, 6 for the others). At the nearest one the join `old-new` plays from that moment's row, then the new loop from its first frame. Where no join is drawn he goes through `rest`. He comes with `rise` and leaves with `duck`, both by way of `rest`.
+- Nothing queues: only the newest wish counts.
+- A loop runs at least 0.6 s, except for `ask`, `hear`, `say` and leaving. Between `think`, `search` and `run` a pose is held at least 1.2 s (`WukongDirector`), since many steps are shorter than half a second.
+- `ask` is in place within 1 s from anywhere. For that, the rest of a longer one-shot in progress (rise, duck, jump, tumble) plays faster; it is never cut.
+
+**When he does not move.** Reduce Motion: no clips, each state is the first frame of its loop (`rest` after a run). Under the tab overview (`agentRingsCovered`) and in the background he stops, and goes on from there. While the keyboard is up for the composer he goes with the status line, and comes back after it. VoiceOver skips him and reads the words.
+
+**Cost.** Core Animation steps the frames (one keyframe animation per clip), so there is no per-frame work on the main thread and no SwiftUI update per frame; the main thread wakes only between clips, and ten times during the tumble. Sheets are decoded off the main thread, and only the one on screen and the next are kept. Joins are stored one file per moment of leaving. The two large clips are held only from the empty panel to the end of the tumble.
+
+**Not measured:** panel open time, frame rate while working and memory on the iPhone 13 (Release), before and after.
 
 ## 3. The address bar shows Home (owner decision)
 

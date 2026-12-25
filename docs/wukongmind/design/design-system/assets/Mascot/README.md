@@ -25,4 +25,4 @@ Each pose uses four fixed values, the same in both themes: ink `#1a1612`, paper 
 - Do not use it for errors or destructive confirmations. Those stay plain text with `cinnabar`.
 - New poses must keep the same head, the plain gold band and the tail.
 
-The files were traced from a raster drawing, so small differences between the heads remain. Redraw from one master head if the mascot is ever animated.
+The files were traced from a raster drawing, so small differences between the heads remain. The animated Wukong of the Agent panel is redrawn from one master (`WukongMind/Wukong/`, design-motion.md §2a); these files are the stills.

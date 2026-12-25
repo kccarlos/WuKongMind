@@ -969,12 +969,13 @@ enum AgentRingState: Equatable, Hashable, CaseIterable, Sendable {
 
     /// Picks the motion for `DCAgentRing`. With Reduce Motion, every state is still;
     /// while the panel is visible on the same surface, the bar ring stands still so
-    /// only the panel's ToolRow turns. A covered ring (under the tab overview) is still too.
-    static func motion(for state: AgentRingState, panelVisible: Bool, reduceMotion: Bool, covered: Bool = false) -> Motion {
+    /// only the panel's ToolRow turns. A covered ring (under the tab overview) is still too, and so is a
+    /// working ring in the panel while Wukong moves there: one thing at a time says "working".
+    static func motion(for state: AgentRingState, panelVisible: Bool, reduceMotion: Bool, covered: Bool = false, besideWukong: Bool = false) -> Motion {
         guard !reduceMotion, !covered else { return .still }
         switch state {
         case .working:
-            return panelVisible ? .still : .turning
+            return panelVisible || besideWukong ? .still : .turning
         case .done:
             return panelVisible ? .still : .closeGap
         case .idle, .needsYou, .failed, .unavailable:
@@ -1021,6 +1022,7 @@ struct DCAgentRing: View {
     var onAppearDonePlayed: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.agentRingsCovered) private var covered
+    @Environment(\.wukongStage) private var wukong
     @State private var doneTrim: CGFloat = 1
     @State private var showsDoneCheck = true
     @State private var doneRevealTask: Task<Void, Never>?
@@ -1033,7 +1035,7 @@ struct DCAgentRing: View {
     static let workingArcFraction: CGFloat = 0.74
 
     private var activeMotion: AgentRingState.Motion {
-        AgentRingState.motion(for: state, panelVisible: panelVisible, reduceMotion: reduceMotion, covered: covered)
+        AgentRingState.motion(for: state, panelVisible: panelVisible, reduceMotion: reduceMotion, covered: covered, besideWukong: wukong?.isPerforming == true)
     }
 
     var body: some View {
@@ -1357,7 +1359,8 @@ enum DCMascotPose: String, CaseIterable, Sendable {
 }
 
 /// Renders one of the 5 still vector mascot poses from `Assets.xcassets`.
-/// Enforces the 40pt minimum size from `assets/Mascot/README.md` and never animates.
+/// Enforces the 40pt minimum size from `assets/Mascot/README.md`. A still, for pages without the Agent;
+/// in the Agent panel he moves (`WukongStage`), and these drawings are not used there.
 struct DCMascotView: View {
     let pose: DCMascotPose
     var size: CGFloat = 96
