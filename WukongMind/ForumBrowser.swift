@@ -507,8 +507,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     var webView: WKWebView { ensureWebView() }
 
     /// Shows the system find bar over the page (the menu's Find on Page). Before the tab's first page is there it
-    /// waits for it: WebKit closes the bar when a page commits, and a close during the keyboard's opening animation
-    /// crashes in UIKit.
+    /// waits for it: WebKit closes the bar when a page commits. One CI run also crashed in UIKit's keyboard code when
+    /// the page came while the bar was opening (docs/wukongmind/flaky-tests.md).
     func showFindNavigator() {
         guard let webView = existingWebView else { return }
         findWaitsForPage = webView.backForwardList.currentItem == nil && activeNavigation != nil
