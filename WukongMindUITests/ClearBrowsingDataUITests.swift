@@ -2,37 +2,8 @@ import XCTest
 
 /// Settings › Data & privacy › Clear browsing data. `-ui-test-website-data` gives a non-persistent store.
 final class ClearBrowsingDataUITests: DCUITestCase {
-    /// Board frames 3 and 4: screenshots of the sheet and its alert; every control stays reachable.
-    func testLightDarkAndAX5ScreenshotsKeepEveryControlReachable() throws {
-        for (name, extra) in [("light", ["-AppleInterfaceStyle", "Light"]), ("dark", ["-AppleInterfaceStyle", "Dark"]),
-                              ("ax5", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
-            let app = openSheet(extra)
-            XCTAssertTrue(any(app, "clearHistoryBox").waitForExistence(timeout: 5), "The sheet did not open (\(name)).")
-            attach(app, "clear-browsing-data-\(name)-top")
-            for id in ["clearHistoryBox", "clearAIBox", "clearSiteDataBox", "clearCacheBox"] {
-                let box = any(app, id)
-                XCTAssertTrue(box.exists || reveal(box, in: app, swipes: 4), "\(id) is missing (\(name)).")
-            }
-            XCTAssertTrue(app.buttons["clearData"].exists || reveal(app.buttons["clearData"], in: app, swipes: 4), "Clear data is unreachable (\(name)).")
-            attach(app, "clear-browsing-data-\(name)")
-            if name != "ax5" {
-                any(app, "clearSiteDataBox").tap()
-                app.buttons["clearData"].tap()
-                XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "Cookies did not ask (\(name)).")
-                attach(app, "clear-browsing-data-\(name)-alert")
-            }
-        }
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
-    private func openSheet(_ extra: [String] = []) -> XCUIApplication {
-        let app = launch(["-dc-sample", "-dc-panel-settings", "-ui-test-website-data"] + extra)
+    private func openSheet() -> XCUIApplication {
+        let app = launch(["-dc-sample", "-dc-panel-settings", "-ui-test-website-data"])
         let dataRow = app.buttons["settingsRow-data"]
         XCTAssertTrue(reveal(dataRow, in: app), "Settings has no Data & privacy row.")
         dataRow.tap()

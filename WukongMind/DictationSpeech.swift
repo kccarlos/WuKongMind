@@ -40,6 +40,8 @@ final class SystemDictationBackend: DictationBackend {
         }
         guard speech == .authorized else { return .speechDenied }
         guard await AVAudioApplication.requestRecordPermission() else { return .microphoneDenied }
+        // The read-aloud was paused for this: its last audio call ends before the microphone's first.
+        await PodcastAudioQueue.drained()
         return .granted
     }
 

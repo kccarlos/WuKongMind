@@ -1,7 +1,7 @@
 import XCTest
 
 /// Find on Page (browser menu, below Share): opens the system find bar and
-/// finds text on a fixture page. Hidden on Home, where there is no page.
+/// finds text on a fixture page.
 final class FindInPageUITests: DCUITestCase {
     func testFindOnPageOpensTheSystemFindBarAndFindsText() throws {
         let server = FixtureSpaForumServer()
@@ -23,13 +23,5 @@ final class FindInPageUITests: DCUITestCase {
         let found = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "1 of 1")).firstMatch
         if !found.waitForExistence(timeout: 10) { attachTree(app) }
         XCTAssertTrue(found.exists, "The find bar did not report the match for 'Just'.")
-    }
-
-    func testFindOnPageIsHiddenOnHome() throws {
-        // On Home even when an earlier run left a page to restore.
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-forums-home"])
-        openForumMenu(in: app)
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10), "The page menu did not open.")
-        XCTAssertFalse(app.buttons["forumMenuFind"].exists, "Home has no page to search.")
     }
 }

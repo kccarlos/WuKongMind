@@ -141,6 +141,8 @@ final class VoiceAudioEngine: ObservableObject, VoiceAudioIO {
         onGate = gate
         guard await Self.requestMicrophone() else { throw Failure.microphoneDenied }
         if observers.isEmpty { observe() }
+        // A read-aloud that was just starting must not set its category over the microphone's.
+        await PodcastAudioQueue.drained()
         try configureSession()
         do {
             try startEngine()

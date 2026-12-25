@@ -74,11 +74,12 @@ final class DownloadToastTests: XCTestCase {
     }
 
     func testStartedToastLeavesAfterThreeSeconds() async throws {
+        var asked: [Duration] = []
+        app.toastSleep = { asked.append($0) }
         app.showDownloadToast(.started(name: "a.zip"))
         XCTAssertNotNil(app.tabClosedToast)
-        // Slept in a task queued behind the toast's own, so this sleep starts after the toast's however busy the
-        // machine is. Waiting longer instead would also pass a toast that stays the default 5 seconds.
-        try await Task { try await Task.sleep(for: .seconds(3.5)) }.value
+        for _ in 0..<1_000 where app.tabClosedToast != nil { await Task.yield() }
+        XCTAssertEqual(asked, [.seconds(3)], "Downloading stays 3 seconds, not the default 5")
         XCTAssertNil(app.tabClosedToast, "The Downloading toast is still showing after 3 seconds")
     }
 

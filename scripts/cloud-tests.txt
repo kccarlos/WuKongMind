@@ -1,0 +1,3 @@
+# What scripts/check-ios-cloud.sh runs on a Grok cloud Mac: one -only-testing name per line,
+# or a whole CI shard ("suite: ui" or "suite: unit" behind a "# ").
+# suite: ui

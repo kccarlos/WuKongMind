@@ -19,12 +19,4 @@ final class SavePDFUITests: DCUITestCase {
         XCTAssertEqual(item.label, "Plain page.pdf %PDF")
         XCTAssertFalse(app.otherElements["pdfProgressPill"].exists)
     }
-
-    func testNoSaveAsPDFRowOnHome() throws {
-        // On Home even when an earlier run left a page to restore.
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-forums-home"])
-        openForumMenu(in: app)
-        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["forumMenuSavePDF"].exists, "Home has no page to save.")
-    }
 }

@@ -280,7 +280,7 @@ final class BrowserTabsTests: XCTestCase {
                   <div style="height:3600px;background:linear-gradient(#e2e8f0,#94a3b8);padding:24px;">
                     <h1 id="heading">Tall Tab \(suffix)</h1>
                     <div id="target">content-\(suffix)</div>
-                    \(suffix == "held" ? "<img src='/hold'>" : "")
+                    \(suffix == "held" ? "<p>\(String(repeating: "Words to read. ", count: 40))</p><img src='/hold'>" : "")
                   </div>
                 </body>
                 </html>
@@ -2512,6 +2512,9 @@ final class BrowserTabsTests: XCTestCase {
             ("the user scrolls before the load event", false, { browser, web in
                 drag(browser)
                 _ = try await web.evaluateJavaScript("window.scrollTo(0, 100); 0")
+                try await self.waitUntil(description: "the view took the scroll") {
+                    abs(web.scrollView.contentOffset.y + web.scrollView.adjustedContentInset.top - 100) < 3
+                }
                 self.server.releaseHeld()
             }, "/tall/held", 100),
             ("the page changes its own address before the load event", false, { _, web in
@@ -2539,7 +2542,10 @@ final class BrowserTabsTests: XCTestCase {
             browser.load(held, restoringScroll: browser.scrollPosition)
             if row.dragsBlankView { drag(browser) }
             try await waitUntil(description: "\(row.name): the page shown, its image held") {
-                guard self.server.requestedPaths.contains("/hold"), web.url == held else { return false }
+                // Painted, too, as a page a person scrolls is: the text above makes WebKit commit the first frame before
+                // the load ends, and a scroll made before that frame can be lost to the view's own offset 0.
+                guard self.server.requestedPaths.contains("/hold"), web.url == held,
+                      web.scrollView.contentSize.height > 3000 else { return false }
                 return (try? await web.evaluateJavaScript("document.body.scrollHeight")) as? Int ?? 0 > 3000
             }
 

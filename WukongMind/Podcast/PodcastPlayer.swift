@@ -104,9 +104,10 @@ struct PodcastTimeline: Equatable {
 /// One chapter file at a time.
 @MainActor
 protocol PodcastAudioPlayback: AnyObject {
-    /// Loads a file and returns its duration.
-    func load(_ url: URL) throws -> TimeInterval
-    func play()
+    /// Loads a file; `done` gets the error, or nil when it is ready to play.
+    func load(_ url: URL, done: @escaping @MainActor (Error?) -> Void)
+    /// Plays the loaded file; `done` once it runs.
+    func play(done: @escaping @MainActor () -> Void)
     func pause()
     func stop()
     var currentTime: TimeInterval { get set }
@@ -117,8 +118,8 @@ protocol PodcastAudioPlayback: AnyObject {
 
 @MainActor
 protocol PodcastAudioSessioning: AnyObject {
-    /// `.playback` / `.spokenAudio`, active.
-    func activateForPlayback() throws
+    /// `.playback` / `.spokenAudio`, active; `done` gets the error, or nil.
+    func activateForPlayback(done: @escaping @MainActor (Error?) -> Void)
     func deactivate()
     /// The output is a hands-free (HFP) route: AirPods while a microphone
     /// session still holds them.
@@ -207,6 +208,9 @@ final class PodcastPlayer: ObservableObject {
     private let positions: PodcastPositionStore
     private let nowPlaying: PodcastNowPlayingCenter?
     private var loadedChapter: Int?
+    /// The start being made (session, file, play): anything that stops or replaces it takes it away,
+    /// so a pause wins over audio that comes up late.
+    private var starting: UUID?
     private var wasPlayingBeforeVoice = false
     private var wasPlayingBeforeInterruption = false
     private var ticker: Timer?
@@ -284,8 +288,9 @@ final class PodcastPlayer: ObservableObject {
         self.playlist = playlist
         if previous?.items[safe: chapterIndex]?.url != playlist.items[safe: chapterIndex]?.url {
             loadedChapter = nil
+            if state == .waiting { starting = nil }
         }
-        if state == .waiting, timeline.isReady(chapterIndex) {
+        if state == .waiting, starting == nil, timeline.isReady(chapterIndex) {
             startCurrent()
         }
         publishNowPlaying()
@@ -327,7 +332,8 @@ final class PodcastPlayer: ObservableObject {
 
     func pause() {
         guard isActive else { return }
-        if loadedChapter != nil { time = audio.currentTime }
+        if loadedChapter != nil, starting == nil { time = audio.currentTime }
+        starting = nil
         audio.pause()
         state = .paused
         stopTicker()
@@ -409,7 +415,9 @@ final class PodcastPlayer: ObservableObject {
             return
         }
         wasPlayingBeforeVoice = false
-        try? session.activateForPlayback()
+        await withCheckedContinuation { continuation in
+            session.activateForPlayback { _ in continuation.resume() }
+        }
         var waited: Duration = .zero
         while session.routeIsHandsFree, waited < routeSettleLimit {
             try? await Task.sleep(for: routeSettleStep)
@@ -438,6 +446,7 @@ final class PodcastPlayer: ObservableObject {
             if timeline.isReady(target.chapter) {
                 startCurrent()
             } else {
+                starting = nil
                 audio.pause()
                 state = .waiting
             }
@@ -455,21 +464,41 @@ final class PodcastPlayer: ObservableObject {
             state = .waiting
             return
         }
-        do {
-            try session.activateForPlayback()
-            if loadedChapter != chapterIndex {
-                _ = try audio.load(url)
+        let start = UUID()
+        starting = start
+        if state != .playing { state = .waiting }
+        failure = nil
+        session.activateForPlayback { [weak self] error in
+            guard let self, starting == start else { return }
+            if let error { return startFailed(error) }
+            if loadedChapter == chapterIndex { return playLoaded(start) }
+            audio.load(url) { [weak self] error in
+                guard let self, starting == start else { return }
+                if let error { return startFailed(error) }
                 loadedChapter = chapterIndex
+                playLoaded(start)
             }
-            audio.currentTime = time
-            audio.play()
-            state = .playing
-            failure = nil
-            startTicker()
-        } catch {
-            state = .paused
-            failure = error.localizedDescription
         }
+        publishNowPlaying()
+    }
+
+    private func playLoaded(_ start: UUID) {
+        audio.currentTime = time
+        audio.play { [weak self] in
+            guard let self, starting == start else { return }
+            starting = nil
+            state = .playing
+            startTicker()
+            publishNowPlaying()
+        }
+    }
+
+    private func startFailed(_ error: Error) {
+        starting = nil
+        stopTicker()
+        audio.pause()
+        state = .paused
+        failure = error.localizedDescription
         publishNowPlaying()
     }
 
@@ -495,12 +524,13 @@ final class PodcastPlayer: ObservableObject {
 
     private func stopAudio() {
         stopTicker()
+        starting = nil
         audio.stop()
         loadedChapter = nil
     }
 
     private func syncTime() {
-        if state == .playing, loadedChapter == chapterIndex { time = audio.currentTime }
+        if state == .playing, starting == nil, loadedChapter == chapterIndex { time = audio.currentTime }
     }
 
     private func startTicker() {
@@ -516,7 +546,7 @@ final class PodcastPlayer: ObservableObject {
     }
 
     private func tick() {
-        guard state == .playing else { return }
+        guard state == .playing, starting == nil else { return }
         time = audio.currentTime
         if Date().timeIntervalSince(lastSavedAt) >= Self.saveInterval { savePosition() }
         publishNowPlaying()
@@ -542,32 +572,74 @@ final class PodcastPlayer: ObservableObject {
 
 // MARK: - System implementations
 
-/// `AVAudioPlayer`, one chapter file at a time.
+/// Where the read-aloud's audio calls run, one after another in the order they were asked for: they
+/// wait for the system's audio server, and on the main thread a slow answer freezes the whole app.
+enum PodcastAudioQueue {
+    static let queue = DispatchQueue(label: "io.github.kccarlos.wukongmind.podcast-audio", qos: .userInitiated)
+
+    /// Runs `work` on the queue, then `done` with its error on the main actor.
+    static func run(_ work: @escaping () throws -> Void, done: @escaping @MainActor (Error?) -> Void = { _ in }) {
+        queue.async {
+            let failure = Result(catching: work).failure
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(failure) } }
+        }
+    }
+
+    /// Returns once everything asked for so far is done: before the microphone takes the audio session.
+    static func drained() async {
+        await withCheckedContinuation { continuation in queue.async { continuation.resume() } }
+    }
+}
+
+/// `AVAudioPlayer`, one chapter file at a time, driven on `PodcastAudioQueue`.
 @MainActor
 final class SystemPodcastAudio: NSObject, PodcastAudioPlayback, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     var onFinish: (() -> Void)?
 
-    func load(_ url: URL) throws -> TimeInterval {
-        player?.stop()
-        let player = try AVAudioPlayer(contentsOf: url)
-        player.delegate = self
-        player.prepareToPlay()
-        self.player = player
-        return player.duration
+    private var loadID = 0
+
+    func load(_ url: URL, done: @escaping @MainActor (Error?) -> Void) {
+        stop()
+        let id = loadID
+        let made: AVAudioPlayer
+        do {
+            made = try AVAudioPlayer(contentsOf: url)
+        } catch {
+            return done(error)
+        }
+        made.delegate = self
+        PodcastAudioQueue.run({ made.prepareToPlay() }, done: { [weak self] _ in
+            // Stopped or replaced meanwhile: this file is not wanted any more.
+            guard let self, id == loadID else { return }
+            player = made
+            done(nil)
+        })
     }
 
-    func play() { player?.play() }
-    func pause() { player?.pause() }
+    func play(done: @escaping @MainActor () -> Void) {
+        let player = self.player
+        PodcastAudioQueue.run({ player?.play() }, done: { _ in done() })
+    }
+
+    func pause() {
+        let player = self.player
+        PodcastAudioQueue.run { player?.pause() }
+    }
 
     func stop() {
-        player?.stop()
-        player = nil
+        loadID += 1
+        let player = self.player
+        self.player = nil
+        PodcastAudioQueue.run { player?.stop() }
     }
 
     var currentTime: TimeInterval {
         get { player?.currentTime ?? 0 }
-        set { player?.currentTime = newValue }
+        set {
+            let player = self.player
+            PodcastAudioQueue.run { player?.currentTime = newValue }
+        }
     }
 
     var isPlaying: Bool { player?.isPlaying ?? false }
@@ -603,18 +675,24 @@ final class SystemPodcastAudioSession: PodcastAudioSessioning {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
-    func activateForPlayback() throws {
-        guard !isVoiceSessionActive() else { return }
-        let session = AVAudioSession.sharedInstance()
-        if session.category != .playback || session.mode != .spokenAudio {
-            try session.setCategory(.playback, mode: .spokenAudio, options: [])
-        }
-        try session.setActive(true)
+    func activateForPlayback(done: @escaping @MainActor (Error?) -> Void) {
+        let isVoiceSessionActive = self.isVoiceSessionActive
+        PodcastAudioQueue.run({
+            guard !isVoiceSessionActive() else { return }
+            let session = AVAudioSession.sharedInstance()
+            if session.category != .playback || session.mode != .spokenAudio {
+                try session.setCategory(.playback, mode: .spokenAudio, options: [])
+            }
+            try session.setActive(true)
+        }, done: done)
     }
 
     func deactivate() {
-        guard !isVoiceSessionActive() else { return }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let isVoiceSessionActive = self.isVoiceSessionActive
+        PodcastAudioQueue.run {
+            guard !isVoiceSessionActive() else { return }
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     var routeIsHandsFree: Bool {
@@ -767,18 +845,16 @@ final class DisabledPodcastAudio: PodcastAudioPlayback {
     var currentTime: TimeInterval = 0
     private(set) var isPlaying = false
 
-    func load(_ url: URL) throws -> TimeInterval {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: url.path])
-        }
+    func load(_ url: URL, done: @escaping @MainActor (Error?) -> Void) {
         currentTime = 0
-        if let data = try? Data(contentsOf: url), let wav = WAVFile.parse(data) {
-            return wav.duration
-        }
-        return 1.0
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        done(exists ? nil : CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: url.path]))
     }
 
-    func play() { isPlaying = true }
+    func play(done: @escaping @MainActor () -> Void) {
+        isPlaying = true
+        done()
+    }
     func pause() { isPlaying = false }
 
     func stop() {
@@ -789,9 +865,15 @@ final class DisabledPodcastAudio: PodcastAudioPlayback {
 
 @MainActor
 final class DisabledPodcastAudioSession: PodcastAudioSessioning {
-    func activateForPlayback() throws {}
+    func activateForPlayback(done: @escaping @MainActor (Error?) -> Void) { done(nil) }
     func deactivate() {}
     var routeIsHandsFree: Bool { false }
+}
+
+private extension Result {
+    var failure: Failure? {
+        if case .failure(let error) = self { error } else { nil }
+    }
 }
 
 private extension Array {

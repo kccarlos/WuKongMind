@@ -12,19 +12,14 @@
 #   RESULT        result bundle (default TestResults.xcresult)
 #   LOG           raw xcodebuild log (default tests.log)
 #
-# Every shard list below is either a named list (-only-testing) or "the rest"
-# (the suite with -skip-testing of that same list), so a test that is added or
-# renamed still runs in some shard. Times are from GitHub's xcode-27 runners
-# (runs 43957715364 and 43838760004); rebalance with real timings when a shard
-# drifts. The UI set in CI is SuggestionRowUITests and ScriptManagerUITests;
-# the multi-launch, perf and live suites stay manual (docs/DEVELOPMENT.md).
+# Each shard is a whole test bundle minus the MANUAL list, so a test that is
+# added or renamed runs in CI by itself. No retries: a test that fails once
+# fails the run (docs/CI.md, "No test retries").
 set -euo pipefail
 
 shard="${1:?usage: run-tests.sh <shard> [--print]}"
 print_only=false
 [[ "${2:-}" == --print ]] && print_only=true
-
-UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 
 # Never in CI. Run with scripts/remote-test.sh or scripts/device-check.sh.
 # DrawerPerformanceTests only prints numbers. PastedBookPerformanceTests and
@@ -35,11 +30,27 @@ UI_SUITES=(SuggestionRowUITests ScriptManagerUITests)
 # ScriptsSpeedTests: the scripts page's speed gates on 300 seeded scripts; run it on a quiet Mac mini.
 UNIT_MANUAL=(DrawerPerformanceTests HistoryRetentionTriggerPerfTests AgentSpeedTests PastedBookPerformanceTests HistoryForgetPerfTests ScriptsSpeedTests)
 
-# The three long ScriptManager tests (~500 s together) form UI shard 1.
+# UI tests that measure, take store screenshots or need a key and a live site.
+# Everything else in WukongMindUITests runs on every push to main.
+UI_MANUAL=(
+  AppStoreScreenshotTests
+  BrowsingPerfUITests
+  LongThreadDrawerPerfUITests
+  OneLoopLiveAcceptanceUITests
+  VoiceAnywhereLiveAcceptanceUITests
+  PhysicalDeviceSmokeTests/testLiveBrowserAgentDarkAndHideSidebar
+)
+
+# About half of the UI suite's time; shard ui-2 is the rest, so a new class
+# lands there. Rebalance from real timings when one shard runs much longer.
 UI_1=(
-  ScriptManagerUITests/testM4GMAiSettingsManagerAndDetailViews        # ~230 s
-  ScriptManagerUITests/testSpaForumPersistReloadReopenRouteAndManagerToggleOff # ~150 s
-  ScriptManagerUITests/testAutoDisabledScriptShowsReasonAndFixButtonInThisPage # ~120 s
+  AgentRingUITests
+  BrowserBarMorphUITests
+  BrowserTabsUITests
+  DrawerUITests
+  HomeUITests
+  SettingsNavigationUITests
+  SuggestionRowUITests
 )
 
 # Plain loops, no mapfile: macOS ships bash 3.2.
@@ -47,30 +58,25 @@ args=()
 only() { local target="$1" t; shift; for t in "$@"; do args+=("-only-testing:$target${t:+/$t}"); done; }
 skip() { local target="$1" t; shift; for t in "$@"; do args+=("-skip-testing:$target/$t"); done; }
 
-ui=false
 case "$shard" in
   unit)
     only WukongMindTests ""
     skip WukongMindTests "${UNIT_MANUAL[@]}" ;;
   ui)
-    ui=true
-    only WukongMindUITests "${UI_SUITES[@]}" ;;
+    only WukongMindUITests ""
+    skip WukongMindUITests "${UI_MANUAL[@]}" ;;
   ui-1)
-    ui=true
     only WukongMindUITests "${UI_1[@]}" ;;
   ui-2)
-    ui=true
-    only WukongMindUITests "${UI_SUITES[@]}"
-    skip WukongMindUITests "${UI_1[@]}" ;;
+    only WukongMindUITests ""
+    skip WukongMindUITests "${UI_MANUAL[@]}" "${UI_1[@]}" ;;
   *)
     echo "Unknown shard '$shard' (unit, ui, ui-1, ui-2)" >&2
     exit 2 ;;
 esac
 
-# Per-test cap: 300 s for unit tests, 600 s once UI tests are in the shard
-# (testM4GMAiSettingsManagerAndDetailViews took 277 s on a slow runner).
+# Per-test cap: far above any normal test, so only a hang reaches it.
 allowance=300
-$ui && allowance=600
 
 if $print_only; then
   printf '%s\n' "${args[@]}"
@@ -101,15 +107,11 @@ unstamp() { perl -pe '$|=1; s/^\d\d:\d\d:\d\d //'; }
 
 run_tests() {
   set -o pipefail
-  # A test passes if any of 3 attempts passes; flaky-summary.sh lists every
-  # test that needed a retry.
   xcodebuild test-without-building \
     -xctestrun "${runs[0]}" \
     -destination "$DESTINATION" \
     "${args[@]}" \
     -parallel-testing-enabled NO \
-    -retry-tests-on-failure \
-    -test-iterations 3 \
     -test-timeouts-enabled YES \
     -maximum-test-execution-time-allowance "$allowance" \
     -resultBundlePath "$result" \

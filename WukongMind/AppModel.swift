@@ -1610,6 +1610,9 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// How a toast waits out its duration; tests replace it to see the duration asked for.
+    var toastSleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
     /// Shows `toast` in the one toast slot (the newest wins, so a pending Undo it replaces is lost), announces it, and
     /// ends it after 5 seconds (8 with VoiceOver).
     func presentToast(_ toast: TabClosedToastState, duration: Duration = .seconds(5)) {
@@ -1623,8 +1626,9 @@ final class AppModel: ObservableObject {
         let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration <= .seconds(5)
             ? Duration.seconds(8)
             : duration
+        let sleep = toastSleep
         tabClosedToastDismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: effectiveDuration)
+            try? await sleep(effectiveDuration)
             guard !Task.isCancelled, let self, self.tabClosedToast?.id == toastID else { return }
             self.tabClosedToast = nil
         }

@@ -1,51 +1,64 @@
 import XCTest
 
-/// With http and https declared, the system can hand the app a plain web
-/// link. `-dc-incoming-link` delivers it on a cold launch the way
-/// `onOpenURL` does (a UI test cannot make the app the default browser).
+/// Links handed to the app from outside: the share extension's `wukongmind://open` link and, because http and https
+/// are declared, a plain web link. The page is on a local server.
 final class IncomingWebLinkUITests: DCUITestCase {
+    private var server: FixtureSpaForumServer!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        server = FixtureSpaForumServer()
+        try server.start()
+    }
+
+    override func tearDown() {
+        server?.stop()
+        super.tearDown()
+    }
+
+    /// The system hands the link over (`onOpenURL`): the page shows, with nothing of Home over it.
+    func testSharedLinkShowsThePageInPlaceOfHome() throws {
+        let app = launch(["-dc-no-provider"])
+        XCTAssertTrue(app.buttons["forumSwitcher"].waitForExistence(timeout: 20))
+        var link = URLComponents()
+        link.scheme = "wukongmind"
+        link.host = "open"
+        link.queryItems = [URLQueryItem(name: "url", value: server.plainURL), URLQueryItem(name: "action", value: "open")]
+        app.open(try XCTUnwrap(link.url))
+        assertPageShows(in: app)
+    }
+
     /// A fresh install: the link arrives under the walkthrough, and its last
     /// step opens that page instead of the suggested site.
     func testHttpsLinkSurvivesTheFirstRunWalkthrough() throws {
-        try requireNetwork()
-        let page = "https://\(Self.forumHost)/top"
-        let app = launch(["-dc-reset", "-dc-no-provider", "-dc-incoming-link", page])
-
+        let app = launch(["-dc-reset", "-dc-no-provider", "-dc-incoming-link", server.plainURL])
         let agree = app.switches["termsAgree"].firstMatch
         XCTAssertTrue(waitForHittable(agree))
         agree.tap()
         app.buttons["termsContinue"].tap()
-        XCTAssertTrue(any(app, "onboarding").waitForExistence(timeout: 20), "The walkthrough did not appear.")
         let later = app.buttons["onboardingSkipStep"]
-        XCTAssertTrue(waitForHittable(later))
+        XCTAssertTrue(waitForHittable(later, timeout: 20), "The walkthrough did not appear.")
         later.tap()
         let open = app.buttons["onboardingOpen"]
         XCTAssertTrue(waitForHittable(open))
+        // The page is already loaded under the walkthrough, so its text alone does not show what the last step opened.
+        XCTAssertTrue(wait(timeout: 10) { self.server.requestCount(forPath: "/plain") > 0 }, "The link did not load on arrival.")
+        let loads = server.requestCount(forPath: "/plain")
         open.tap()
-
-        XCTAssertTrue(waitForGone(any(app, "onboarding"), timeout: 10))
-        XCTAssertTrue(
-            waitOrDump(address(containing: "\(Self.forumHost)/top", in: app), timeout: 30, in: app),
-            "The walkthrough replaced the incoming link."
-        )
+        XCTAssertTrue(wait(timeout: 10) { self.server.requestCount(forPath: "/plain") > loads }, "The last step did not open the link.")
+        assertPageShows(in: app)
+        XCTAssertFalse(any(app, "onboarding").exists)
     }
 
-    func testHttpsLinkOpensThatPageOnFirstLaunchPastOnboarding() throws {
-        try requireNetwork()
-        let page = "https://\(Self.forumHost)/top"
-        let app = launch(["-dc-no-provider", "-dc-incoming-link", page])
-
-        XCTAssertTrue(
-            waitOrDump(address(containing: "\(Self.forumHost)/top", in: app), timeout: 30, in: app),
-            "The incoming https link did not open."
-        )
-        XCTAssertFalse(any(app, "home").exists)
-        XCTAssertFalse(app.otherElements["onboarding"].exists)
-        // A plain link only opens the page: no Assistant, no provider prompt.
-        RunLoop.current.run(until: Date().addingTimeInterval(3))
-        XCTAssertFalse(app.navigationBars["Connect an AI provider"].exists)
-        if usesDrawerLayout(app) {
-            XCTAssertFalse(drawerState(in: app).exists, "An incoming link must not open the AI drawer.")
+    /// The address shows the new page at once, but Home stays over it until the page commits
+    /// (`ForumBrowser.holdsHomeUntilCommit`), so wait for the page's own text: it cannot be reached under Home.
+    private func assertPageShows(in app: XCUIApplication) {
+        let text = app.webViews.staticTexts["Just a page."].firstMatch
+        if !waitForHittable(text, timeout: 30) {
+            attachTree(app)
+            XCTFail("The page of the link is not in front.")
         }
+        XCTAssertTrue(waitForGone(any(app, "home"), timeout: 5), "Home still covers the page.")
+        XCTAssertTrue(address(containing: "127.0.0.1", in: app).exists, "The bar does not show the page's address.")
     }
 }

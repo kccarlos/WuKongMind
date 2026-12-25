@@ -214,34 +214,25 @@ launch with the arguments that seed the state instead of tapping through
 setup; wait on a real condition, not a fixed `RunLoop` sleep; take screenshots
 with `captureIfRequested`, which does nothing unless `DC_SCREENSHOT_DIR`
 (`TEST_RUNNER_DC_SCREENSHOT_DIR`) is set, and keep passes whose only extra is
-a screenshot (the dark pass of `testM4GMAiSettingsManagerAndDetailViews`)
-behind the same variable.
+a screenshot behind the same variable.
 
-**Offline subset** (no network and no AI; uses the DEBUG sample data):
+**The whole suite** (what CI runs on `main`; no key, no live site, no retries):
 
 ```sh
-xcodebuild test-without-building -project WukongMind.xcodeproj -scheme WukongMind \
-  -destination "$DEST" CODE_SIGNING_ALLOWED=NO -derivedDataPath /tmp/dc-dd-uitest \
-  -only-testing:WukongMindUITests/OnboardingUITests \
-  -only-testing:WukongMindUITests/SettingsNavigationUITests \
-  -only-testing:WukongMindUITests/HomeUITests/testAddForumSheetOpensFromHome \
-  -only-testing:WukongMindUITests/PhysicalDeviceSmokeTests/testExpandedWorkspacesRenderMarkdownAndKeepChatComposerVisible \
-  -only-testing:WukongMindUITests/PhysicalDeviceSmokeTests/testManageRowsUseMailStyleSwipeActions \
-  -only-testing:WukongMindUITests/PhysicalDeviceSmokeTests/testAssistantPageStatesOffline \
-  -only-testing:WukongMindUITests/PhysicalDeviceSmokeTests/testAgentModeAndWatchedTopics
+scripts/remote-test.sh -only-testing:WukongMindUITests
+scripts/remote-test.sh --sim ipad -only-testing:WukongMindUITests/IPadLayoutUITests   # iPad only, not in CI
 ```
+
+A UI test earns its place only when the running app is needed to see the
+break: a gesture, the real keyboard, a sheet over the drawer, rotation, a
+system dialog, a page in WebKit, or a main journey. Wording, state, order,
+enabled or disabled and saved settings belong in `WukongMindTests`. Tests that
+measure, take screenshots or need a key are listed in `UI_MANUAL` in
+`scripts/ci/run-tests.sh` and run only when named.
 
 Notes:
 
-- No test enters or saves an API key. `ShareHandoffUITests` skips if a
-  provider is already configured on the simulator, so it never starts real AI
-  work. `testAgentModeAndWatchedTopics` runs an agent with no key, so it fails
-  at once without contacting any provider.
-- Tests that load `meta.discourse.org` (the share hand-off and browser smoke
-  tests) check that it's reachable and skip when offline.
-- `testLiveSummaryAndChat` and `testLivePullPostResponsesSupportsExportAndChat`
-  run only on a physical device with a configured provider, and make real AI
-  calls: `-destination 'id=<device id>' -allowProvisioningUpdates`.
+- Tests use local fixture servers and sample data, never a live site.
 - To start from a clean slate, uninstall the app:
   `xcrun simctl uninstall <udid> io.github.kccarlos.wukongmind`.
 
@@ -301,13 +292,12 @@ scripts/remote-test.sh -only-testing:WukongMindTests/DrawerPerformanceTests/test
 Pull requests run lint, project drift, the build and the unit suite (no UI
 tests, no Release build): still run the suite on your branch with
 `scripts/remote-test.sh` before you report ready. `main`, tags, the nightly run
-and manual runs add the CI UI suites and the Release build. The one check to require is `CI`. Tiers, shards and timings are
+and manual runs add the UI suite and the Release build. The one check to require is `CI`. Tiers, shards and timings are
 in [CI.md](CI.md#ciyml). To run a CI shard's exact test selection on the Mac
 mini:
 
 ```sh
-scripts/remote-test.sh $(scripts/ci/run-tests.sh ui-2 --print | grep -v allowance) \
-  -retry-tests-on-failure -test-iterations 3
+scripts/remote-test.sh $(scripts/ci/run-tests.sh ui --print | grep -v allowance)
 ```
 
 Try workflow changes with `gh workflow run ci.yml --ref <branch> -f tier=pr`
@@ -351,6 +341,14 @@ tart exec ci-repro bash -lc '
 # Always delete the cloned VM when done; keep the pulled base image in $TART_HOME.
 tart stop ci-repro && tart delete ci-repro
 ```
+
+### Tests on a Grok cloud Mac
+
+`scripts/check-ios-cloud.sh` builds and runs what `scripts/cloud-tests.txt`
+names on a Grok Build cloud Mac (through `scripts/cloud-mac.sh`), once each and
+without retries. The list holds `-only-testing` names, or `# suite: ui` or
+`# suite: unit` for a whole CI shard; `# iterations: 5` repeats each test and
+`# device: iPad` picks an iPad. Exit 70 is a machine fault, not a test result.
 
 ### Simulator builds and tests on the Mac mini
 
@@ -480,7 +478,7 @@ quick look.
 
 ```sh
 # Offline smoke test (no AI calls)
-scripts/device-check.sh test -only-testing:WukongMindUITests/PhysicalDeviceSmokeTests/testAssistantPageStatesOffline
+scripts/device-check.sh test -only-testing:WukongMindUITests/PhysicalDeviceSmokeTests/testManageRowsUseMailStyleSwipeActions
 # Live browser-agent check (the key reaches the tests via TEST_RUNNER_*)
 TEST_RUNNER_ANTHROPIC_API_KEY=... scripts/device-check.sh test -only-testing:WukongMindUITests/PhysicalDeviceSmokeTests/testLiveBrowserAgentDarkAndHideSidebar
 # Install, launch with arguments, capture the console for 30 s, terminate

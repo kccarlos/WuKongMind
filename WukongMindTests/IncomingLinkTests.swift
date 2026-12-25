@@ -87,12 +87,26 @@ final class IncomingLinkTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testWebLinkOpensThatPageAndNothingElse() throws {
         let page = try XCTUnwrap(URL(string: "https://forum.example.com/t/topic/42?x=1#post_3"))
         let request = try XCTUnwrap(IncomingLink.request(for: page))
         XCTAssertEqual(request.url, page)
         XCTAssertEqual(request.action, .open)
         XCTAssertNotNil(IncomingLink.request(for: try XCTUnwrap(URL(string: "HTTP://Example.com"))))
+
+        // No Assistant, no provider prompt, no AI work, for a plain link and for `action=open`; without a provider.
+        for link in [topicURL, IncomingLink.url(for: IncomingLinkRequest(url: topicURL, action: .open))] {
+            let app = AppModel(store: PersistentStore(fileURL: inboxDirectory.appendingPathComponent("\(UUID().uuidString).json")))
+            app.settings.hasCompletedOnboarding = true
+            app.handleDeepLink(link)
+            XCTAssertEqual(app.browser.currentURL, topicURL)
+            deliverTopicPage(to: app)
+            app.presentProviderSetupIfNeeded()
+            XCTAssertEqual(app.assistantRequest, 0, link.absoluteString)
+            XCTAssertNil(app.needsProviderSetup, link.absoluteString)
+            XCTAssertTrue(app.activities.isEmpty, link.absoluteString)
+        }
     }
 
     func testRequestKeepsDeepLinkActionsAndRejectsEverythingElse() throws {
