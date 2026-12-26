@@ -52,7 +52,10 @@ final class SettingsNavigationUITests: DCUITestCase {
         let question = app.staticTexts["Delete iCloud data?"]
         XCTAssertTrue(question.waitForExistence(timeout: 5), "Delete iCloud data asks for confirmation.")
         let cancel = app.buttons["Cancel"]
-        if cancel.exists { cancel.tap() } else { app.tap() }
+        // A popover has no Cancel button and can cover the middle of the screen: tap the title, outside it.
+        if cancel.exists { cancel.tap() } else {
+            app.navigationBars["iCloud Sync"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         XCTAssertTrue(waitForGone(question, timeout: 5))
     }
 
