@@ -49,9 +49,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Biome check
-        run: pnpm exec biome ci --reporter=github .
+        run: pnpm exec biome format . ; pnpm exec biome ci --reporter=github .
 
       - name: TypeScript typecheck
+        if: always()
         run: pnpm typecheck
 
   build:
@@ -102,7 +103,27 @@ jobs:
             }
           '
 
+      - name: Ten runs of the changed tests
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            pnpm exec vitest run test/unit/voice-cancel-report.test.ts test/unit/voice-bridge.test.ts test/unit/ask-card-text.test.ts test/unit/site-learning-tools-wiring.test.ts > run.log 2>&1 || { cat run.log; exit 1; }
+            echo "run $i"; tail -8 run.log
+          done
+
+      - name: The same tests without the fix
+        if: always()
+        run: |
+          git fetch --depth 1 origin b387c0fd8a003e1b32755cb1276ac10100baed65
+          git checkout FETCH_HEAD -- src
+          pnpm exec vitest run test/unit/voice-cancel-report.test.ts test/unit/voice-bridge.test.ts test/unit/ask-card-text.test.ts test/unit/site-learning-tools-wiring.test.ts || true
+          git checkout HEAD -- src
+
+      - name: Voice bench, scripted models, Node
+        if: always()
+        run: pnpm voice-bench:fake
+
       - name: Unit tests
+        if: always()
         run: pnpm test:unit
 
       - name: Build extension
