@@ -691,6 +691,12 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertTrue(matches.result.hasSuffix("[Posts left out here.]\n\n"), "The weakest matches go")
     }
 
+    func testTheHandOffRequestTakesNoDetailTheUserDidNotSay() {
+        let description = VoiceTool.handOffToAgent.declaration.parameters?.objectValue?["properties"]?
+            .objectValue?["request"]?.objectValue?["description"]?.stringValue
+        XCTAssertEqual(description, "The user's whole request, in their words. Never add a year, date or detail they did not say.")
+    }
+
     func testTheHandOffAnswerIsSpeakable() {
         XCTAssertEqual(
             VoiceText.spokenAnswer("## Short answer\n- **Most** regret it [#3](post:3) [Soldered eMMC](https://forum.example/t/9) https://x.example/a"),

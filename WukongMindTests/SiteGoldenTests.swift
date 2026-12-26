@@ -1018,7 +1018,7 @@ Go into depth: the answer, why it holds, the specifics and steps that matter, an
           "type" : "STRING"
         },
         "request" : {
-          "description" : "The user's whole request, in their words.",
+          "description" : "The user's whole request, in their words. Never add a year, date or detail they did not say.",
           "type" : "STRING"
         }
       },
