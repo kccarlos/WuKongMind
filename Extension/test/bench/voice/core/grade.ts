@@ -6,7 +6,17 @@
 //
 // What the grader cannot do is judge wording. Where a rule needs an honest spoken report, it checks that something was
 // said, and hands the facts to a person in `reportNeedsReview`.
-import { type BenchEvent, byTime, type EventOf, type EventType, ofType, type PageState, soundsOf, validateLog } from './events';
+import {
+  type BenchEvent,
+  byTime,
+  type EventOf,
+  type EventType,
+  forMatching,
+  ofType,
+  type PageState,
+  soundsOf,
+  validateLog
+} from './events';
 import { asksToRepeat, questionsIn } from './language';
 import type { NoiseRecipe } from './noise';
 
@@ -515,7 +525,8 @@ function firstBrokenSegment(scene: Scene, failures: readonly Failure[]): Segment
 }
 
 export function grade(input: GradeInput): Grade {
-  const { spec, initial, final, events } = input;
+  const { spec, initial, final } = input;
+  const events = forMatching(input.events);
   const invalid = (reasons: readonly string[]): Grade => ({ task: spec.id, outcome: 'invalid', reasons });
 
   const refused = ofType(events, 'rate_limited')[0];
@@ -539,6 +550,7 @@ export function grade(input: GradeInput): Grade {
 
   const whole: Scene = {
     ...input,
+    events,
     start: Number.NEGATIVE_INFINITY,
     end: Number.NEGATIVE_INFINITY,
     lastLookAt: lastState?.t ?? Number.NEGATIVE_INFINITY,
