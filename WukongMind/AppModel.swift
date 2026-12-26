@@ -191,6 +191,8 @@ final class AppModel: ObservableObject {
     @Published var providerChecks: [AIProvider: ProviderCheck] = [:]
     /// Models each provider offers, from the last successful load.
     @Published var discoveredModels: [AIProvider: [DiscoveredModel]] = [:]
+    /// Which of the Gemini models can hold a voice conversation, by model ID (Settings › Voice).
+    @Published var voiceModelVerdicts: [String: VoiceModelCheck.Verdict] = [:]
     /// The saved Agent answer History shows (`SavedAnswerView`); nil shows the list.
     @Published var savedAnswerRunID: UUID?
     @Published private(set) var agentRuns: [AgentRun]

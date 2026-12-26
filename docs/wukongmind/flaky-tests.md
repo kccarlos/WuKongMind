@@ -104,11 +104,15 @@ First full CI run on `main` after the clean-up (run 51805164459; UI shard 2 of 2
 | `WordPressUITests.testAWordPressPostIsRecognizedAndSummarizedThroughTheInPageLoader` (1 of 2 full runs on a cloud Mac) | Test: the finished summary had scrolled above the view, and a lazy row there does not exist (WUKO-134, same as FL1 below) | It waits for the run to finish and opens the panel to full height before it looks |
 | `PageFeedbackTests.testScriptThatEmptiesPageIsRefusedThenSavedWithConfirmChangeAndUnmatchedSavesUnverified` (CI run 51825073481, same image) | App: the page did not answer for 8 s, the check before a script is saved could not read it within 3 s, and that counted as passed: the script was saved as "verified" | A failed read is tried again, three reads in all; a page that can't be read refuses the save. `testAPageThatCannotBeReadDoesNotPassTheSaveCheck` covers it without a web view |
 | `DownloadWiringTests.testTryAgainWorksInATabWithoutAWebView` (same run, no end in 90 s) | App, likely: Try again set the download's delegate after an `await`; on a busy main thread WebKit could ask where to save before that, get no answer, and never report again | The download is adopted inside WebKit's callback |
+| `SettingsNavigationUITests.testEachRootRowOpensItsPageAndBackReturns` (CI run 51854739383; also every time on mini-2 with iOS 27.2) | Test: the Delete iCloud data dialog is a popover without a Cancel button, and the tap on the middle of the screen did not close it | It taps the page title, outside the popover |
+
+CI run 51854739383 on `main` (same image; unit tests took 1250 s, 378 s on mini-2) failed seven more tests, all by a time limit. Each passed 3 of 3 on mini-2.
 
 Open:
 
+- `SettingsNavigationUITests.testEachRootRowOpensItsPageAndBackReturns` fails on an iPad (2 of 2, "Root row help is missing"); CI runs it on an iPhone only. Cause not looked into.
 - `AppLinkPromptUITests.testAppSchemeLinkAsksFirst` failed once in that run: the page was not there in 20 s. The system log shows WebKit's processes took 11 s to start and were still loading after 22 s, which fits the faulty image. 15 of 15 passed on a Mac with twice as many busy processes as cores.
-- `DownloadsUITests.testDownloadOpensSharesAndSwipesAway` failed once in that run: no toast in 20 s. Cause unknown. The log shows the response reached the app within 1 s of the tap and then nothing, so a slow machine alone does not explain it. 15 of 15 passed on the same busy Mac.
+- `DownloadsUITests.testDownloadOpensSharesAndSwipesAway` failed in that run and again in 51854739383: no toast in 20 s. Cause unknown. The log shows the response reached the app within 1 s of the tap and then nothing, so a slow machine alone does not explain it. 15 of 15 passed on the same busy Mac.
 - The first-run test once saw "Continue" stay disabled after the tap on "I agree" (1 of about 250 taps, cause unknown). It now saves the screen tree and the switch value if it happens again.
 - Command-comma with a sheet up opens iOS Settings on the iPad simulator, not the app's. Check on a real iPad.
 - One run waited 60 s per action on "App animations complete notification not received" in the collapse journey; not seen again in 15 runs.

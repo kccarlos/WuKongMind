@@ -542,6 +542,13 @@ class AIService: @unchecked Sendable {
         return Self.parseDiscoveredModels(json: ["models": entries], provider: .gemini)
     }
 
+    /// Google lists live models with `bidiGenerateContent`, or without any method (`gemini-live-1`, 2026-12-26).
+    /// The 2.5 generation, with its 8,192 output tokens, accepts the app's silent notes but doesn't know what they
+    /// said and reads tool calls out, which only a paid answer would show.
+    private static func mayBeLive(methods: [String], outputTokenLimit: Int?) -> Bool {
+        (methods.isEmpty || methods.contains("bidiGenerateContent")) && (outputTokenLimit ?? .max) > 8_192
+    }
+
     static func parseDiscoveredModels(json: [String: Any], provider: AIProvider) -> [DiscoveredModel] {
         switch provider {
         case .gemini:
@@ -557,7 +564,7 @@ class AIService: @unchecked Sendable {
                 let methods = item["supportedGenerationMethods"] as? [String] ?? []
                 return DiscoveredModel(
                     id: trimmedID, displayName: displayName,
-                    supportsLive: methods.contains("bidiGenerateContent") ? true : nil
+                    mayBeLive: mayBeLive(methods: methods, outputTokenLimit: item["outputTokenLimit"] as? Int) ? true : nil
                 )
             })
 

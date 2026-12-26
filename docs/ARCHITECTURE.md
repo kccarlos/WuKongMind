@@ -435,6 +435,7 @@ follow them. Search keeps its own UI.
 | `Voice/VoiceActivityDetector.swift` | `VADTuning`, `VoiceActivityDetector`, `CaptureGate`. |
 | `Voice/PlaybackQueue.swift` | `PlaybackQueue` (jitter buffer), `PlaybackProfile`, `PlaybackRatePolicy` (time-stretch). |
 | `Voice/VoiceAudioHealth.swift` | `VoiceAudioHealth`, `VoiceProcessingStatus`, `MicSignalWatchdog`, `SpeakingHold`. |
+| `Voice/VoiceModelCheck.swift` | `VoiceModelCheck`: which live models can hold the conversation. |
 | `Voice/VoiceSettings.swift` | Voice settings, the voice list, minutes per day. |
 | `Voice/VoiceController.swift` | Starts and ends sessions for the UI: the microphone and the bar. |
 | `Voice/VoiceDebug.swift` | The typed-input switch and the scripted session for UI tests (`-dc-voice-fake`). |
@@ -443,9 +444,11 @@ follow them. Search keeps its own UI.
 
 The voice agent talks to Gemini Live directly from the device with the user's
 own key. The model is `gemini-3.8-live` unless the user picks another one in
-Settings › Voice; that list is Google's `models` endpoint, filtered to models
-with `bidiGenerateContent` that can hold the app's conversation
-(`VoiceModelCatalog`, AI Studio only). A resumption handle is only used with
+Settings › Voice (AI Studio only). That list has no model names in it:
+candidates come from Google's `models` endpoint (`DiscoveredModel.mayBeLive`),
+and `VoiceModelCheck` opens a connection to each new one, sends the app's setup
+and a silent note, and offers it if Google refuses neither. No answer is
+generated. Verdicts are kept per key and build. A resumption handle is only used with
 the model it came from. It uses AI Studio with the Google Gemini key, or
 Vertex AI with the Vertex key (`us-central1`, the full
 `projects/…/publishers/google/models/…` model name; the project comes from

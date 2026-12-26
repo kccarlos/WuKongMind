@@ -1281,9 +1281,9 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(undatedModels.allSatisfy { $0.createdAt == nil })
     }
 
-    /// Settings › Voice offers the live models from every page of Google's list, without those that can't hold the
-    /// app's conversation, and always the one in use.
-    func testGeminiModelListOffersLiveModelsFromEveryPageForVoice() async throws {
+    /// Candidates for voice come from every page of Google's list: the models it calls live and those it gives no
+    /// method (`gemini-live-1`), without text models and the 2.5 generation.
+    func testGeminiModelListFindsVoiceCandidatesOnEveryPage() async throws {
         var configuration = ProviderConfiguration(provider: .gemini)
         configuration.apiKey = "gemini-test-key"
         let session = stubbedSession { request in
@@ -1292,9 +1292,8 @@ final class CoreTests: XCTestCase {
             let isSecond = query.contains(URLQueryItem(name: "pageToken", value: "page-2"))
             return Self.response(request, status: 200, body: isSecond ? #"""
             {"models": [
-              {"name": "models/gemini-live-1", "displayName": "Gemini Live 1", "supportedGenerationMethods": ["bidiGenerateContent"]},
-              {"name": "models/gemini-4-live-translate", "supportedGenerationMethods": ["bidiGenerateContent"]},
-              {"name": "models/gemini-3.1-flash-live-preview", "supportedGenerationMethods": ["bidiGenerateContent"]}
+              {"name": "models/gemini-live-1", "displayName": "Gemini Live 1", "outputTokenLimit": 65536},
+              {"name": "models/gemini-2.5-flash-native-audio-latest", "outputTokenLimit": 8192, "supportedGenerationMethods": ["countTokens", "bidiGenerateContent"]}
             ]}
             """# : #"""
             {"models": [
@@ -1304,16 +1303,8 @@ final class CoreTests: XCTestCase {
             """#)
         }
         let models = try await AIService(session: session).discoverModels(configuration: configuration, provider: .gemini)
-        XCTAssertEqual(models.count, 5)
-        XCTAssertEqual(
-            VoiceModelCatalog.choices(from: models, inUse: "gemini-3.8-live").map(\.title),
-            ["Gemini 3.8 Live", "Gemini Live 1"]
-        )
-        XCTAssertEqual(
-            VoiceModelCatalog.choices(from: models, inUse: "gemini-retired-live").map(\.id),
-            ["gemini-retired-live", "gemini-3.8-live", "gemini-live-1"]
-        )
-        XCTAssertEqual(VoiceModelCatalog.choices(from: [], inUse: "gemini-3.8-live").map(\.id), ["gemini-3.8-live"])
+        XCTAssertEqual(models.count, 4)
+        XCTAssertEqual(models.filter { $0.mayBeLive == true }.map(\.title), ["Gemini 3.8 Live", "Gemini Live 1"])
     }
 
     func testOllamaModelDiscoveryUsesApiTagsWithoutKeyAndKeepsProviderOrder() async throws {

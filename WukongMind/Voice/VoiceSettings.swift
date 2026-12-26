@@ -159,17 +159,14 @@ extension AppSettings {
 }
 
 enum VoiceModelCatalog {
-    /// Live models that can't hold this app's conversation: translation and transcription only, or no scheduled
-    /// tool results (`GeminiLive.Scheduling`), which every voice tool uses.
-    static let unsuited = ["translate", "transcribe", "extended-thinking", "duplex", "gemini-3.1-flash-live"]
-
-    /// What Settings offers from Google's model list. The model in use is always there, also when Google no
-    /// longer lists it or the list isn't loaded.
-    static func choices(from discovered: [DiscoveredModel], inUse: String) -> [DiscoveredModel] {
-        let live = discovered.filter { model in
-            model.supportsLive == true && !unsuited.contains { model.id.contains($0) }
-        }
-        return live.contains { $0.id == inUse } ? live : [DiscoveredModel(id: inUse)] + live
+    /// What Settings offers from Google's model list: the models `VoiceModelCheck` found suitable. The model in use
+    /// is always there, also when Google no longer lists it or nothing is loaded.
+    static func choices(
+        from discovered: [DiscoveredModel], verdicts: [String: VoiceModelCheck.Verdict], inUse: String
+    ) -> [DiscoveredModel] {
+        let suitable = discovered.filter { verdicts[$0.id] == .suitable }
+        if suitable.contains(where: { $0.id == inUse }) { return suitable }
+        return [discovered.first { $0.id == inUse } ?? DiscoveredModel(id: inUse)] + suitable
     }
 }
 

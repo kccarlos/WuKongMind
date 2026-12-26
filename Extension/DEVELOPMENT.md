@@ -70,14 +70,14 @@ The E2E suite loads `dist/` into real Chromium with `--load-extension` and drive
 
 | Project | Folder | Tests | Covers |
 |---|---|---|---|
-| `smoke` | `tier0-smoke/` | 6 | Service worker boot, DNR, surfaces, locales, mock servers |
+| `smoke` | `tier0-smoke/` | 10 | Service worker boot, DNR, surfaces, locales, mock servers, the agent's pointer |
 | `tier1` | `tier1-features/` | 127 | Happy paths for features F01–F22 |
 | `tier2` | `tier2-boundaries/` | 118 | Edge cases, failures, and security boundaries |
 | `tier3` | `tier3-combinations/` | 26 | Pairwise feature combinations |
 | `tier4` | `tier4-workloads/` | 12 | Multi-step real-world journeys |
 
 ```bash
-pnpm test:e2e                  # build, then all 289 tests
+pnpm test:e2e                  # build, then all 293 tests
 pnpm test:e2e:smoke            # build, then smoke only
 pnpm exec playwright test --project=tier2   # one tier against the current dist/
 ```
