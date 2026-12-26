@@ -237,7 +237,7 @@ function registryWith(label: unknown, target = 'input Full name http://x/contact
     await registry.dispatch({ id: 'a', name, arguments: args }, ctx);
     return ask.mock.calls[0]?.[0] as ToolConfirmationInput;
   };
-  return { run, sendMessage };
+  return { run, sendMessage, ctx, ask };
 }
 
 describe('Ask-mode card input from the registry', () => {
@@ -260,6 +260,17 @@ describe('Ask-mode card input from the registry', () => {
       .map(c => c[1] as { action: string; payload: { target: string } })
       .find(m => m.action === 'pageBridge.click');
     expect(click?.payload.target).toBe('button Send message egassem dneS');
+  });
+
+  it('reports an action in words once it may run, without typed text, and neither a read nor a declined one', async () => {
+    const t = registryWith({ role: 'textbox', name: 'Full name' });
+    const started: string[] = [];
+    t.ctx.onActionStarted = action => started.push(action);
+    await t.run('type', { ref: 1, text: 'Ada Lovelace' });
+    expect(started).toEqual(['Type “…” into “Full name”']);
+    t.ask.mockResolvedValue(false);
+    await t.run('click', { ref: 1 });
+    expect(started).toHaveLength(1);
   });
 
   it('redacts a known secret out of the typed text, and still asks with no label when the page gives none', async () => {

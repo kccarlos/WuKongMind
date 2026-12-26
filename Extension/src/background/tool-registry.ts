@@ -221,6 +221,8 @@ export interface ToolExecutionContext {
   isOfferedUrl?(url: string): boolean;
   /** True for a token (a topic id) that appeared in the prompt or in a page or forum result the agent read. */
   isOfferedText?(text: string): boolean;
+  /** Called once a call that may change something is allowed and about to run, with what it does ('Click “Save”'). */
+  onActionStarted?(action: string): void;
   /**
    * Set by `ToolRegistry.dispatch` from `decideToolAction`, for handlers with `ownsWriteConfirmation`. Anything but
    * 'go' means ask first, so a handler reached without the registry fails closed.
@@ -917,6 +919,18 @@ export class ToolRegistry {
         : trustedResult(YOUR_STEP_DONE_MESSAGE, 'You did this step', false);
     }
     const writeDecision: ToolWriteDecision = decision;
+    let cardAction: ConfirmationAction | undefined;
+    const noteStarted = async (): Promise<void> => {
+      if (!ctx.onActionStarted || actionClass === 'read') {
+        return;
+      }
+      const action = cardAction ?? (await this.confirmationActionOf(call.name, validation.value, handler, ctx, secrets));
+      // Typed text stays out: the field may hold something private.
+      const shown = action?.verb === 'type' && action.value ? { ...action, value: '…' } : action;
+      ctx.onActionStarted(shown ? actionTitle(shown, 'en') : call.name);
+    };
+    // A handler that shows its own card starts to act once the user allows.
+    const startsAfterOwnCard = writeDecision === 'ask' && handler.ownsWriteConfirmation === true;
     // The page can change while a card is open: check the site again once the user allows, for every card.
     let blockedAfterAsk: string | undefined;
     // Only this call's write card may offer the grant, keyed by this run, class and site; cookie, page-tool and Your
@@ -939,11 +953,15 @@ export class ToolRegistry {
         return false;
       }
       blockedAfterAsk = (await this.siteContextFor(call, validation.value, ctx, readBeyond)).blockedSite;
+      if (blockedAfterAsk === undefined && startsAfterOwnCard) {
+        await noteStarted();
+      }
       return blockedAfterAsk === undefined;
     };
     if (writeDecision === 'ask' && !handler.ownsWriteConfirmation) {
       const argumentsPreview = redactSecrets(JSON.stringify(validation.value), secrets, { scrubPatterns: true }).slice(0, 500);
       const action = await this.confirmationActionOf(call.name, validation.value, handler, ctx, secrets);
+      cardAction = action;
       // A card with a plain action says it in words: no classifier string, reversed text or raw JSON on it.
       const allowed = await askConfirmation({
         kind: 'write',
@@ -982,6 +1000,9 @@ export class ToolRegistry {
       }
     }
 
+    if (!startsAfterOwnCard) {
+      await noteStarted();
+    }
     let handlerOutput: ToolHandlerOutput;
     try {
       handlerOutput = await handler.execute(validation.value, {

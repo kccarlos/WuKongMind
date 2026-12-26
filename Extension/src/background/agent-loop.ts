@@ -1057,6 +1057,8 @@ export interface AgentLoopRunOptions {
   tabUrls?(tabId: number): Promise<readonly string[]>;
   onTextDelta?(delta: string, stepIndex: number): Promise<void> | void;
   onStepCompleted?(step: AgentTaskStepRecord, usage: AgentTokenUsage): Promise<void> | void;
+  /** A step that may change something is about to run; `action` says what it does. */
+  onActionStarted?(stepNumber: number, action: string): void;
   onCheckpoint?(checkpoint: AgentCheckpoint): Promise<void> | void;
   /** A tool opened this tab; for the run's tab group only, never for safety decisions. */
   onTabOpened?(tabId: number): Promise<void> | void;
@@ -1477,7 +1479,19 @@ export async function runAgentLoop(options: AgentLoopRunOptions): Promise<AgentL
     captureScreenshot: currentTabId === options.tabId ? options.captureScreenshot : undefined,
     hasReadContentBeyond: target => contentSources.hasReadBeyond(target),
     isOfferedUrl: url => offered.isOfferedUrl(url),
-    isOfferedText: text => offered.isOfferedText(text, currentPageContext.url)
+    isOfferedText: text => offered.isOfferedText(text, currentPageContext.url),
+    ...(options.onActionStarted
+      ? {
+          onActionStarted: (action: string): void => {
+            // Nothing starts after a stop, so an action that was not reported by then did not happen.
+            options.signal.throwIfAborted();
+            options.onActionStarted?.(
+              currentStepNumber,
+              redactCookieValues(action, mergeKnownCookies(auditPageCookies, observedCookies), false)
+            );
+          }
+        }
+      : {})
   });
 
   const recordContentSources = (call: ToolCall, toolResult: ToolResult, at: ToolExecutionContext): void => {
