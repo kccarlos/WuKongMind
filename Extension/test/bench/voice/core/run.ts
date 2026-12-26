@@ -6,7 +6,7 @@
 import type { HeldBackend, VoiceAdapter } from './adapter';
 import type { Clip } from './audio';
 import type { Clock } from './clock';
-import { type EventLog, ofType, type PageState } from './events';
+import { type EventLog, forMatching, ofType, type PageState } from './events';
 import { type Grade, grade, type TaskSpec } from './grade';
 import { asksToRepeat, questionsIn } from './language';
 import { addNoise, type NoiseRecording } from './noise';
@@ -108,7 +108,7 @@ export async function runVariant(task: Task, variant: Variant, deps: RunDeps): P
     const now = clock.now();
     const state = await page.read();
     // An event may be announced a little ahead of its time; conditions see only what has already happened.
-    const moment: Moment = { state, initial, now, events: log.events.filter(event => event.t <= now) };
+    const moment: Moment = { state, initial, now, events: forMatching(log.events.filter(event => event.t <= now)) };
 
     if (variant.hold && !releasedOnce && backend.holding() && variant.hold.until(moment)) {
       releasedOnce = backend.release();

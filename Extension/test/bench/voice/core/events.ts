@@ -6,6 +6,7 @@
 // - Nothing here knows which product or platform was measured. Adapters write these events; see adapter.ts.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { simplified } from './language';
 import type { NoiseFacts } from './noise';
 
 export type EventSource = 'user' | 'voice' | 'handoff' | 'backend' | 'page' | 'bench';
@@ -205,6 +206,15 @@ export function readLog(path: string): BenchEvent[] {
 
 export function ofType<T extends EventType>(events: readonly BenchEvent[], type: T): EventOf<T>[] {
   return events.filter(event => event.type === type) as unknown as EventOf<T>[];
+}
+
+/** The events as rules and conditions read them: words in Simplified Chinese. The log itself keeps what really came. */
+export function forMatching(events: readonly BenchEvent[]): BenchEvent[] {
+  return events.map(event =>
+    'text' in event.data && event.data.text
+      ? ({ ...event, data: { ...event.data, text: simplified(event.data.text) } } as BenchEvent)
+      : event
+  );
 }
 
 /** The sound events of a channel, by time: the measured ones where the adapter can measure, else the estimated ones. */

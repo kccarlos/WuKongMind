@@ -11,7 +11,7 @@ import { asksToRepeat, numberSpoken, questionsIn, sentencesIn } from '../bench/v
 import { createLiveTap } from '../bench/voice/core/live-tap';
 import { addNoise, type NoiseRecipe, speechLevel } from '../bench/voice/core/noise';
 import { runVariant } from '../bench/voice/core/run';
-import { type Script, saidSoFar, type Variant } from '../bench/voice/core/task';
+import { type Script, saidSoFar, type Variant, voiceSaid } from '../bench/voice/core/task';
 import { createFakeModels, placeholderClip } from '../bench/voice/fake/models';
 import { playFake } from '../bench/voice/fake/play';
 import { gateBackend, pathFetched } from '../bench/voice/servers/backend-gate';
@@ -384,6 +384,34 @@ describe('voice bench: the loop of a run', () => {
     expect(await clipsPlayed(script('It is a nice day.'), DAY)).toEqual(['ask']);
     expect(await clipsPlayed(script('What name?'), DAY)).toEqual(['ask']);
     expect(await clipsPlayed(script('Sure. Which day?'), DAY)).toEqual(['ask', 'friday']);
+  });
+
+  it('matches Simplified rules when the voice speaks in Traditional Chinese', async () => {
+    const script: Script = async ({ voice }) => {
+      await voice.hears('ask');
+      voice.says('靜音機械鍵盤。');
+      await voice.hears('open');
+      voice.says('要開哪個鍵盤？');
+      await voice.hears('second');
+      voice.says('鍵盤打開了。');
+    };
+    const variant: Variant = {
+      id: 'traditional',
+      kind: 'plain',
+      says: { ask: '念一下。', open: '打开它。', second: '第二个。' },
+      moves: [{ clip: 'ask' }, { clip: 'open', when: voiceSaid(/键盘|keyboard/) }],
+      replies: [{ clip: 'second', toQuestion: /键盘/ }],
+      about: [[/键盘/, 'clip:ask']],
+      expected: {},
+      unchanged: [],
+      rules: [{ kind: 'said', what: 'that it is open', afterClip: 'second', all: [/键盘打开/] }],
+      reference: script,
+      nearMisses: {}
+    };
+    const { events, grade } = await playFake(toy, variant, script);
+    expect(ofType(events, 'speech_start').map(e => e.data.clipId)).toEqual(['ask', 'open', 'second']);
+    expect(ofType(events, 'voice_said')[0]?.data).toEqual({ text: '靜音機械鍵盤。', about: 'clip:ask' });
+    expect(grade).toMatchObject({ outcome: 'pass', reasons: [] });
   });
 
   it('gives the same reply at most twice', async () => {
