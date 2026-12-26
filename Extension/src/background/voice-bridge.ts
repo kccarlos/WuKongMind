@@ -1353,7 +1353,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           request: safeRequestPrompt,
           answer: spokenAnswer,
           message:
-            "The Agent you handed this to has answered. Open straight with the answer in about two sentences and say the full answer and sources are in the panel. Say the exact date when the Agent worked one out from the user's words."
+            "The Agent you handed this to has answered. Open straight with the answer in about two sentences and say the full answer and sources are in the panel. Say the exact date when the Agent worked one out from the user's words. If it needs something from the user, end with that as a direct question naming each choice."
         }
       });
     } catch {

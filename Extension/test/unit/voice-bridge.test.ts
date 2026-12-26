@@ -469,6 +469,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       expect(String(briefing.payload.answer)).not.toContain('[#1]');
       // Guards the wording only; whether the model follows it is for the live voice bench.
       expect(String(briefing.payload.message)).toContain('Say the exact date when the Agent worked one out');
+      expect(String(briefing.payload.message)).toContain('end with that as a direct question naming each choice.');
     }
 
     ext.dispose();
