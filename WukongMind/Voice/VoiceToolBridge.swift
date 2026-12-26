@@ -42,8 +42,9 @@ protocol VoiceNavigator: AnyObject {
     func startHandOff(_ request: String) -> String?
     /// Waits for the hand-off run to end.
     func handOffOutcome() async -> VoiceHandOffOutcome
-    /// Stops the hand-off run ("never mind"); false when none runs.
-    func cancelHandOff() -> Bool
+    /// Stops the hand-off run ("never mind") and says what it had done, in
+    /// English; nil when none runs.
+    func cancelHandOff() -> String?
     /// The hand-off run's latest step, in English ("Step 2, read_topic 42");
     /// nil when none runs.
     var handOffProgress: String? { get }
@@ -180,13 +181,17 @@ final class AgentHandOff {
         }
     }
 
-    /// "Never mind": Stop. False when no hand-off runs.
-    func cancel() -> Bool {
-        guard isRunning else { return false }
+    /// "Never mind": Stop, and what the run had done by then. Nil when no hand-off runs.
+    func cancel() -> String? {
+        guard let run, run.state.isRunning else { return nil }
         (activeSession ?? sessionProvider()).stop()
         runID = nil
         activeSession = nil
-        return true
+        let steps = run.toolCalls.filter { !$0.isError }.map { step in
+            BrowseText.oneLine("- \(step.toolName): \(step.isRunning ? "had started, may not have taken effect" : step.resultSummary)", limit: 200)
+        }
+        return "Request: \(run.prompt)\n"
+            + (steps.isEmpty ? "No step was done before it stopped." : "Steps before it stopped:\n" + steps.joined(separator: "\n"))
     }
 
     /// The run's latest step ("Step 2, read_topic topic 42").
@@ -421,12 +426,12 @@ final class VoiceToolBridge {
 
     private func handOff(_ args: [String: JSONValue], navigator: VoiceNavigator, eyesFree: Bool) async -> VoiceToolOutcome {
         if args["action"]?.stringValue == "cancel" {
+            // A run that just ended still briefs its answer.
+            guard let done = navigator.cancelHandOff() else { return refusal("No hand-off is running, so nothing was cancelled.") }
             handOffTask?.cancel()
             handOffTask = nil
-            let result = navigator.cancelHandOff()
-                ? BrowseResult(status: .cancelled, shown: "The Agent's run was stopped.")
-                : BrowseResult(status: .unavailable, shown: "No hand-off is running.")
-            return VoiceToolOutcome(response: Self.response(result, eyesFree: eyesFree), scheduling: .whenIdle)
+            let result = BrowseResult(status: .cancelled, shown: "The Agent's run was stopped before it finished.", content: done)
+            return VoiceToolOutcome(response: ToolRegistry.capSpoken(Self.response(result, eyesFree: eyesFree)), scheduling: .whenIdle)
         }
         let request = (args["request"]?.textValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty else {
@@ -623,7 +628,7 @@ final class VoiceToolBridge {
         case .answered:
             return "Restate the answer in about two sentences and say the sources are on screen. Don't read it out."
         case .cancelled:
-            return "Confirm in a few words that it stopped."
+            return "Say in a few words that it stopped before finishing, and what it had and hadn't done, from the content only."
         case .noResults:
             return "Nothing matched. Say so and offer to try other words; search in the forum's language."
         case .noSolution:

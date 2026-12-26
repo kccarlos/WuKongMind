@@ -46,7 +46,7 @@ extension AppModel: VoiceNavigator {
     var isHandingOff: Bool { agentHandOff.isRunning }
     func startHandOff(_ request: String) -> String? { agentHandOff.start(request) }
     func handOffOutcome() async -> VoiceHandOffOutcome { await agentHandOff.outcome() }
-    func cancelHandOff() -> Bool { agentHandOff.cancel() }
+    func cancelHandOff() -> String? { agentHandOff.cancel() }
     var handOffProgress: String? { agentHandOff.progress }
 
     /// Only a read-aloud: any other playlist in the player goes on.

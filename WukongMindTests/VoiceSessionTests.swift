@@ -250,6 +250,35 @@ final class VoiceSessionTests: XCTestCase {
         if case .stopped = agent.runs.last?.state {} else { XCTFail("expected a stopped run, got \(String(describing: agent.runs.last?.state))") }
     }
 
+    /// Cancel says what was asked and which steps were done; with nothing running it cancels nothing.
+    func testCancelReportsWhatTheAgentHadDone() async throws {
+        let client = RecordedModelClient([
+            .success(AgentModelTurnResponse(text: "", toolCalls: [AgentModelToolCall(id: "c1", name: "read_page", arguments: [:])]))
+        ])
+        let (secondTurn, reached) = AsyncStream.makeStream(of: Void.self)
+        client.onRequest = { turn in
+            guard turn == 2 else { return }
+            reached.finish()
+            try await Task.sleep(for: .seconds(600)) // Until Stop cancels it.
+        }
+        let agent = Self.agentSession(client: client)
+        navigator.agentHandOff = AgentHandOff(agent: agent)
+        let bridge = VoiceToolBridge(navigator: navigator)
+        _ = await bridge.handle(.init(id: "h", name: "hand_off_to_agent", args: ["request": "Mute this thread"]), eyesFree: false)
+        for await _ in secondTurn {}
+        let cancel = GeminiLive.FunctionCall(id: "c", name: "hand_off_to_agent", args: ["action": "cancel"])
+        let stopped = await bridge.handle(cancel, eyesFree: false).response
+        XCTAssertEqual(stopped["status"], "cancelled")
+        let content = try XCTUnwrap(stopped["content"]?.stringValue)
+        XCTAssertTrue(content.hasPrefix("Request: Mute this thread\nSteps before it stopped:\n- read_page: "), content)
+        XCTAssertTrue(stopped["message"]?.stringValue?.contains("what it had and hadn't done") ?? false)
+
+        let nothing = await bridge.handle(cancel, eyesFree: false).response
+        XCTAssertEqual(nothing["status"], "unavailable")
+        XCTAssertEqual(nothing["shown"], "No hand-off is running, so nothing was cancelled.")
+        bridge.stop()
+    }
+
     func testTheSessionDeclaresTheRegistrysVoiceToolsAndRefusesOthers() async throws {
         let session = try await started()
         let declared = transports[0].declaredNames

@@ -307,14 +307,14 @@ final class FakeVoiceNavigator: VoiceNavigator {
         scriptedHandOff = !handOffContinuations.isEmpty
     }
 
-    func cancelHandOff() -> Bool {
+    func cancelHandOff() -> String? {
         calls.append("cancel hand-off")
         if let agentHandOff { return agentHandOff.cancel() }
         let held = handOffContinuations
         handOffContinuations = []
         held.forEach { $0.resume(returning: .cancelled) }
         defer { scriptedHandOff = false }
-        return scriptedHandOff
+        return scriptedHandOff ? "No step was done before it stopped." : nil
     }
 
     /// The voice registry a forum page gets (the browse tools), whatever
