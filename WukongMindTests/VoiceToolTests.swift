@@ -767,6 +767,21 @@ final class VoiceToolTests: XCTestCase {
         }
     }
 
+    func testOpenPageResolvesARelativeAddressOnTheOpenPage() {
+        func resolve(_ target: String, on page: String? = "https://news.example/a/b?p=2") -> VoicePageNavigation.Resolution {
+            VoicePageNavigation.resolve(target, on: page.flatMap(URL.init(string:)), forums: [], visits: [], webSearchURL: { SearchEngine.google.searchURL(for: $0) })
+        }
+        for (target, path) in [("/new", "/new"), ("../c", "/c"), ("item.html", "/a/item.html"), ("docs/item.php#top", "/a/docs/item.php")] {
+            XCTAssertEqual(resolve(target), .address(URL(string: "https://news.example\(path)")!), target)
+        }
+        for target in ["/item?id=7", "item?id=7"] {
+            guard case .refused(let reason) = resolve(target) else { XCTFail(target); continue }
+            XCTAssertTrue(reason.contains("open_link"), reason)
+        }
+        XCTAssertEqual(resolve("bbc.com/a.html"), .address(URL(string: "https://bbc.com/a.html")!))
+        guard case .search = resolve("/new", on: nil) else { return XCTFail("No page to resolve against") }
+    }
+
     func testOpenPageRefusesDuringRunningHandOff() async {
         let navigator = FakeVoiceNavigator()
         navigator.holdsHandOff = true
