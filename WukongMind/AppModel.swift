@@ -1623,6 +1623,10 @@ final class AppModel: ObservableObject {
         feedbackToast = nil
         tabClosedToast = toast
         announce(toast.message)
+        #if DEBUG
+        // UI tests of a toast that comes by itself: on a slow machine it is gone before XCTest has looked once.
+        if ProcessInfo.processInfo.arguments.contains("-dc-keep-toast") { return }
+        #endif
 
         let toastID = toast.id
         let effectiveDuration = UIAccessibility.isVoiceOverRunning && duration <= .seconds(5)
