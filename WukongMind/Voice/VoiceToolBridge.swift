@@ -521,7 +521,8 @@ final class VoiceToolBridge {
             guard let done = navigator.cancelHandOff() else { return refusal("No hand-off is running, so nothing was cancelled.") }
             handOffTask?.cancel()
             handOffTask = nil
-            let result = BrowseResult(status: .cancelled, shown: "The Agent's run was stopped before it finished.", content: done)
+            var result = BrowseResult(status: .cancelled, shown: "The Agent's run was stopped before it finished.")
+            result.content = done // Whole: the initializer trims to a post's length, which would cut the latest steps.
             return VoiceToolOutcome(response: ToolRegistry.capSpoken(Self.response(result, eyesFree: eyesFree)), scheduling: .whenIdle)
         }
         let request = (args["request"]?.textValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
