@@ -51,7 +51,8 @@ describe('gold edge', () => {
         get: async () => ({ id: 9, url: 'https://example.com/' }),
         sendMessage: async (_id: number, message: unknown) => {
           const m = message as { action: string; payload?: { visible?: boolean } };
-          if (m.action !== 'pageBridge.ping') {
+          // The agent's pointer has its own test (agent-cursor-client.test.ts).
+          if (m.action !== 'pageBridge.ping' && m.action !== 'pageBridge.agentCursor') {
             log.push(m.action === 'pageBridge.goldEdge' ? `edge:${m.payload?.visible}` : m.action);
           }
           return { success: true, data: { ready: true } };
@@ -87,7 +88,7 @@ describe('gold edge', () => {
           get: async () => ({ id: 11, url: 'https://example.com/' }),
           sendMessage: async (_id: number, message: unknown) => {
             const { action } = message as { action: string };
-            if (action === 'pageBridge.ping') return { success: true, data: { ready: true } };
+            if (action === 'pageBridge.ping' || action === 'pageBridge.agentCursor') return { success: true, data: { ready: true } };
             log.push(action);
             // A slow page: the hover's checks and handlers take 700 ms before it answers.
             if (action === 'pageBridge.hover') await new Promise(resolve => setTimeout(resolve, 700));

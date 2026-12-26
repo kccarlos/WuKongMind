@@ -52,7 +52,7 @@ import { JobQueue } from './job-queue';
 import { broadcast as defaultBroadcast } from './message-router';
 import type { TaskContentSource } from './task-content-sources';
 import { closeRunTabs, groupRunTab, runGroupTitle } from './run-tabs';
-import { setGoldEdge } from './tools/page-bridge-client';
+import { hideAgentCursor, setGoldEdge } from './tools/page-bridge-client';
 import type { ToolConfirmationInput, ToolRegistry } from './tool-registry';
 
 export const PERSIST_THROTTLE_MS = 1_000;
@@ -2798,6 +2798,7 @@ export class TaskService {
       if (task.tabId !== undefined) {
         await setGoldEdge(task.tabId, false);
       }
+      void hideAgentCursor(helpers.signal);
       this.runtimePayloads.delete(task.id);
       this.runningExecutions.delete(task.id);
       executionDeferred.resolve();

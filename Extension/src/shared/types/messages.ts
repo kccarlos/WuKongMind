@@ -353,6 +353,7 @@ export type PageBridgeAction =
   | 'pageBridge.clearNetworkLog'
   | 'pageBridge.goldEdge'
   | 'pageBridge.clearTargetOutline'
+  | 'pageBridge.agentCursor'
   | 'pageBridge.highlightCitation'
   | 'pageBridge.pickElement'
   | 'pageBridge.describeRef'
@@ -377,6 +378,7 @@ export type PageBridgeRequest =
   | { action: 'pageBridge.clearNetworkLog'; payload?: undefined }
   | { action: 'pageBridge.goldEdge'; payload: { visible: boolean } }
   | { action: 'pageBridge.clearTargetOutline'; payload?: undefined }
+  | { action: 'pageBridge.agentCursor'; payload: { visible: boolean; stop?: true } }
   | { action: 'pageBridge.highlightCitation'; payload: { quote?: string; postNumber?: number } }
   | { action: 'pageBridge.pickElement'; payload?: { cancel?: boolean } }
   | { action: 'pageBridge.describeRef'; payload: { ref?: unknown; scope?: string; submit?: boolean; type?: boolean } }

@@ -43,6 +43,16 @@ import type {
   WaitForState
 } from '../shared/types/messages';
 import type { PageFactKeys, PageFacts, PageFeedLink } from '../shared/types/sites';
+import {
+  AGENT_MARKS,
+  cursorStops,
+  hideAgentCursor,
+  moveAgentCursor,
+  pressAgentCursor,
+  resetAgentCursor,
+  restoreAgentCursor,
+  stopAgentCursor
+} from './agent-cursor';
 import { clearNetworkLogViaBridge, queryNetworkLogFromBridge, queryPageErrorCountFromBridge } from './network-hook-core';
 
 export const DEFAULT_STRUCTURE_MAX_CHARS = 12_000;
@@ -56,7 +66,15 @@ export const PAGE_FACT_VALUE_LIMIT = 500;
 export const PAGE_FACT_CLASS_LIMIT = 2_000;
 
 type KeyRefusal = 'UNSUPPORTED_KEY';
-type ClickRefusal = 'TARGET_CHANGED' | 'NOT_TARGET' | 'NOT_CONNECTED' | 'NOT_VISIBLE' | 'NOT_ENABLED' | 'NOT_COVERED' | 'NOT_STABLE';
+type ClickRefusal =
+  | 'STOPPED'
+  | 'TARGET_CHANGED'
+  | 'NOT_TARGET'
+  | 'NOT_CONNECTED'
+  | 'NOT_VISIBLE'
+  | 'NOT_ENABLED'
+  | 'NOT_COVERED'
+  | 'NOT_STABLE';
 export type PageBridgeErrorCode =
   | 'invalidSelector'
   | 'notFound'
@@ -136,6 +154,7 @@ export function resetPageBridgeState(doc: Document = document): void {
     existing.dispose();
   }
   Reflect.deleteProperty(doc, PAGE_BRIDGE_STATE_SYMBOL);
+  resetAgentCursor();
 }
 
 const IGNORED_CONTENT_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'META', 'LINK', 'HEAD']);
@@ -1477,6 +1496,8 @@ function* readPageSteps(request: ReadPageRequest, doc: Document, preparedSnapsho
   // mode === 'html' (clone detached node; never mutate live DOM)
   const clone = root.cloneNode(true) as Element;
   maskSensitiveClone(root, clone);
+  // What WukongMind draws on <html> is not the page's: out of the copy, after masking, which pairs elements by position.
+  for (const mark of Array.from(root.children).flatMap((el, i) => (AGENT_MARKS.has(el) ? [clone.children[i]] : []))) mark?.remove();
   const sanitizedHtml = sanitizeDetachedClone(clone);
   const totalChars = sanitizedHtml.length;
   const truncated = totalChars > maxChars;
@@ -2081,12 +2102,12 @@ function coveredReason(el: Element, { x, y }: ClickPoint): string | undefined {
       : 'its centre is outside the window';
 }
 
-async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | [ClickCheck, string]> {
-  const win = doc.defaultView;
+// The centre of the element as it is now, or the check that fails.
+function clickPoint(el: Element, doc: Document): ClickPoint | [ClickCheck, string] {
   if (!el.isConnected) {
     return ['connected', 'the element was removed from the page'];
   }
-  el.scrollIntoView?.({ block: 'center', inline: 'center' });
+  const win = doc.defaultView;
   const box = el.getBoundingClientRect();
   if (box.width <= 0 || box.height <= 0 || getComputedStyleSafe(el, win)?.visibility === 'hidden') {
     return ['visible', 'it has no visible box on the page'];
@@ -2096,11 +2117,20 @@ async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | 
   }
   const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
   const covered = coveredReason(el, point);
-  if (covered) {
-    return ['covered', covered];
+  return covered ? ['covered', covered] : point;
+}
+
+async function checkClickable(el: Element, doc: Document): Promise<ClickPoint | [ClickCheck, string]> {
+  if (el.isConnected) {
+    el.scrollIntoView?.({ block: 'center', inline: 'center' });
   }
-  await nextFrame(win);
-  await nextFrame(win);
+  const point = clickPoint(el, doc);
+  if (Array.isArray(point)) {
+    return point;
+  }
+  const box = el.getBoundingClientRect();
+  await nextFrame(doc.defaultView);
+  await nextFrame(doc.defaultView);
   const after = el.getBoundingClientRect();
   if (after.left !== box.left || after.top !== box.top || after.width !== box.width || after.height !== box.height) {
     return ['stable', 'it is still moving'];
@@ -2146,8 +2176,12 @@ function dispatchPointerSequence(el: Element, { x, y }: ClickPoint, target: stri
 export async function clickRef(request: ClickRequest, doc: Document = document): Promise<ClickResult> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc);
   const control = await unclickableLabelControl(el, doc);
-  refuseOtherReceiver(el, CLICK_WORDS, control);
-  const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget);
+  const refuse = (): void => {
+    refuseDisabledControl(control);
+    refuseOtherReceiver(el, CLICK_WORDS, control);
+  };
+  refuse();
+  const checked = await actionableRef(el, request.ref, request.target ?? '', doc, CLICK_WORDS, describeClickTarget, { refuse });
   // The label must still forward to the box judged: page code may swap it for a look-alike between the checks.
   const sameControl = (): boolean => !control || (el as HTMLLabelElement).control === control;
   if (!sameControl()) {
@@ -2156,6 +2190,7 @@ export async function clickRef(request: ClickRequest, doc: Document = document):
   let changedDuringClick = true;
   const receipt = await watchReaction(el, doc, request.expect, () => {
     outlineTarget(el, doc);
+    pressAgentCursor();
     let focused: Element | null;
     try {
       focused = dispatchPointerSequence(el, checked, String(request.target), sameControl);
@@ -2300,32 +2335,59 @@ async function watchReaction(
 type ActionWords = { noun: string; past: string };
 const CLICK_WORDS: ActionWords = { noun: 'Click', past: 'clicked' };
 
-/** Runs the click checks (retried, all before anything is sent), then refuses an element other than the one judged. */
+/**
+ * Runs the click checks (retried, all before anything is sent), refuses an element other than the one judged, then
+ * slides the drawn pointer there. The page goes on during the slide, so every check is repeated after it, in the same
+ * task as the action that follows. `refuse` throws for the caller's own reasons, before the slide and after it. `slide`
+ * false leaves the pointer where it is.
+ */
 async function actionableRef(
   el: Element,
   ref: unknown,
   target: string | null,
   doc: Document,
   words: ActionWords,
-  describe: (node: Element) => string
+  describe: (node: Element) => string,
+  { slide = true, refuse }: { slide?: boolean; refuse?: () => void } = {}
 ): Promise<ClickPoint> {
+  const stopsBefore = cursorStops();
+  // Not stopped, the element judged (null: nothing judged), still on top.
+  const judge = (point: ClickPoint): void => {
+    if (cursorStops() !== stopsBefore) {
+      throw new PageBridgeError('STOPPED', `${words.noun} not sent: the user stopped the agent. Nothing was ${words.past}.`);
+    }
+    if ((target !== null && describe(el) !== target) || coveredReason(el, point)) {
+      throw targetChanged(ref, words);
+    }
+    refuse?.();
+  };
+  const tries = 3;
   let checked = await checkClickable(el, doc);
-  for (let attempt = 1; attempt < 3 && Array.isArray(checked); attempt += 1) {
+  for (let attempt = 1; ; attempt += 1) {
+    if (!Array.isArray(checked)) {
+      judge(checked);
+      if (!slide) {
+        return checked;
+      }
+      // On the last try the pointer is put in place without a slide, so a restless page gets no less chance than before.
+      await moveAgentCursor(checked, doc, { slide: attempt < tries });
+      const now = clickPoint(el, doc);
+      if (!Array.isArray(now) && now.x === checked.x && now.y === checked.y) {
+        judge(now);
+        return now;
+      }
+      checked = Array.isArray(now) ? now : ['stable', 'it moved while the pointer was on its way'];
+    }
+    if (attempt === tries) {
+      const [check, detail] = checked;
+      throw new PageBridgeError(
+        `NOT_${check.toUpperCase()}` as ClickRefusal,
+        `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
+      );
+    }
     await nextFrame(doc.defaultView);
     checked = await checkClickable(el, doc);
   }
-  if (Array.isArray(checked)) {
-    const [check, detail] = checked;
-    throw new PageBridgeError(
-      `NOT_${check.toUpperCase()}` as ClickRefusal,
-      `${words.noun} not sent: the '${check}' check failed: ${detail}. Nothing was ${words.past}; read the page again or wait before retrying.`
-    );
-  }
-  // Checked again synchronously right before sending: the element judged (null: nothing judged), still on top.
-  if ((target !== null && describe(el) !== target) || coveredReason(el, checked)) {
-    throw targetChanged(ref, words);
-  }
-  return checked;
 }
 
 function checkOrRadio(el: Element | null | undefined): HTMLInputElement | null {
@@ -2336,8 +2398,7 @@ function checkOrRadio(el: Element | null | undefined): HTMLInputElement | null {
  * The checkbox or radio a clicked label forwards to, when that control cannot take a click itself: hidden (no ref of
  * its own) or without a visible, uncovered box, as styled boxes are. Null otherwise: a clickable control's own ref is
  * the target, and a label's button, select or text field is never reached through it (a hidden button would act out
- * of sight; a select or field only takes focus, which select_option and type do on their own ref). A disabled control
- * is refused: the click would change nothing.
+ * of sight; a select or field only takes focus, which select_option and type do on their own ref).
  */
 async function unclickableLabelControl(el: Element, doc: Document): Promise<HTMLInputElement | null> {
   const control = el.tagName === 'LABEL' ? checkOrRadio((el as HTMLLabelElement).control) : null;
@@ -2346,16 +2407,17 @@ async function unclickableLabelControl(el: Element, doc: Document): Promise<HTML
   }
   const hidden = hasHiddenAncestorOrSelf(control, doc.defaultView);
   const check = hidden ? null : await checkClickable(control, doc);
-  if (!hidden && !(Array.isArray(check) && (check[0] === 'visible' || check[0] === 'covered'))) {
-    return null;
-  }
-  if (control.matches(':disabled') || control.closest('[aria-disabled="true"], [inert]')) {
+  return hidden || (Array.isArray(check) && (check[0] === 'visible' || check[0] === 'covered')) ? control : null;
+}
+
+// A click on the label of a disabled checkbox or radio would change nothing.
+function refuseDisabledControl(control: HTMLInputElement | null): void {
+  if (control && (control.matches(':disabled') || control.closest('[aria-disabled="true"], [inert]'))) {
     throw new PageBridgeError(
       'NOT_ENABLED',
       `Click not sent: the ${control.type} this label controls is disabled, so the click would change nothing. Nothing was clicked.`
     );
   }
-  return control;
 }
 
 /**
@@ -2539,8 +2601,9 @@ export async function pressKey(request: PressKeyRequest, doc: Document = documen
     }
   } else {
     el = resolveRef(request.ref, String(request.scope ?? ''), doc);
-    refuseOtherReceiver(el, KEY_WORDS);
-    await actionableRef(el, request.ref, request.target ?? '', doc, KEY_WORDS, describe);
+    const refuse = (): void => refuseOtherReceiver(el, KEY_WORDS);
+    refuse();
+    await actionableRef(el, request.ref, request.target ?? '', doc, KEY_WORDS, describe, { refuse });
     (el as HTMLElement).focus?.({ preventScroll: true });
   }
   const init = { key, code, bubbles: true, cancelable: true, composed: true, ...modifiers };
@@ -2609,16 +2672,20 @@ export function describeTypeTarget(el: Element, submit: boolean): string {
 }
 
 // Click's checks plus a writable field; with submit, judged with the form Enter would submit. Text goes to this element.
-async function editableRef(request: TypeRequest, doc: Document): Promise<HTMLElement> {
+async function editableRef(request: TypeRequest, doc: Document, refuse: (el: HTMLElement) => void): Promise<HTMLElement> {
   const el = resolveRef(request.ref, String(request.scope ?? ''), doc) as HTMLElement;
-  if (!(isTextField(el) ? !el.readOnly : el.isContentEditable)) {
-    throw new PageBridgeError(
-      'NOT_ENABLED',
-      "Typing not sent: the 'enabled' check failed: it is read-only or not a text field. Nothing was typed; read the page again or wait before retrying."
-    );
-  }
+  const refuseAny = (): void => {
+    if (!(isTextField(el) ? !el.readOnly : el.isContentEditable)) {
+      throw new PageBridgeError(
+        'NOT_ENABLED',
+        "Typing not sent: the 'enabled' check failed: it is read-only or not a text field. Nothing was typed; read the page again or wait before retrying."
+      );
+    }
+    refuse(el);
+  };
   const describe = (node: Element): string => describeTypeTarget(node, request.submit === true);
-  await actionableRef(el, request.ref, request.target ?? '', doc, { noun: 'Typing', past: 'typed' }, describe);
+  const words = { noun: 'Typing', past: 'typed' };
+  await actionableRef(el, request.ref, request.target ?? '', doc, words, describe, { refuse: refuseAny });
   return el;
 }
 
@@ -2698,13 +2765,15 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   if (typeof text !== 'string') {
     throw new PageBridgeError('invalidArguments', 'type needs text.');
   }
-  const el = await editableRef(request, doc);
-  if (isSensitiveField(el) || looksLikeSecretValue(text, fieldText(el))) {
-    throw new PageBridgeError(
-      'SENSITIVE_FIELD',
-      'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
-    );
-  }
+  const stopsBefore = cursorStops();
+  const el = await editableRef(request, doc, node => {
+    if (isSensitiveField(node) || looksLikeSecretValue(text, fieldText(node))) {
+      throw new PageBridgeError(
+        'SENSITIVE_FIELD',
+        'This is a password, code, card or other private field or value: the user fills it in. Nothing was typed.'
+      );
+    }
+  });
   const field = isTextField(el) ? el : null;
   const current = (): string => (field ? field.value : (el.textContent ?? ''));
   // A person cannot type past maxLength but the value setter can, so the text is cut there (never inside a surrogate
@@ -2759,7 +2828,9 @@ export async function typeRef(request: TypeRequest, doc: Document = document): P
   let notSubmitted: string | undefined;
   const target = request.submit === true ? describeKeyTarget(el, true) : '';
   const form = request.submit === true ? `${privateMark(el, true)}${fieldText(el)} ${target.slice(describeClickTarget(el).length)}` : '';
-  if (request.submit === true && typed.length < text.length) {
+  if (request.submit === true && cursorStops() !== stopsBefore) {
+    notSubmitted = 'the user stopped the agent.';
+  } else if (request.submit === true && typed.length < text.length) {
     notSubmitted = 'the text was cut at maxLength, so the field does not hold what was asked.';
   } else if (request.submit === true && yourStepOf('type', { submit: true }, { pageUrl: watch.href(), target: form })) {
     notSubmitted = 'the field or its form now asks for a password, a payment, consent or other private data; the user submits it.';
@@ -2816,17 +2887,22 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     const hint = role === 'combobox' ? '; open it, then use the ref of its listbox or option' : '';
     throw notSelected('NOT_TARGET', `it is not a select, a listbox or an option${hint}`);
   }
-  refuseOtherReceiver(el, SELECT_WORDS);
   const owner = native ? el : (el.closest('[role=listbox]') ?? el);
+  const refuse = (): void => {
+    refuseOtherReceiver(el, SELECT_WORDS);
+    if (owner.getAttribute('aria-readonly') === 'true') {
+      throw notSelected('NOT_ENABLED', "the 'enabled' check failed: it is read-only");
+    }
+  };
   // isSensitiveField covers form controls only; a listbox is judged on the same text signals.
   if (native ? isSensitiveField(el) : isSensitiveFieldText(fieldText(owner))) {
     throw notSelected('SENSITIVE_FIELD', 'this is a card, security-question or other private choice: the user makes it');
   }
-  if (owner.getAttribute('aria-readonly') === 'true') {
-    throw notSelected('NOT_ENABLED', "the 'enabled' check failed: it is read-only");
-  }
+  refuse();
   const describe = (node: Element): string => describeTypeTarget(node, true);
-  const point = await actionableRef(el, request.ref, request.target ?? '', doc, SELECT_WORDS, describe);
+  // For a listbox the pointer goes straight to the option, below.
+  const slide = native || role === 'option';
+  const point = await actionableRef(el, request.ref, request.target ?? '', doc, SELECT_WORDS, describe, { slide, refuse });
   // Matched only now, after the checks' waits, so the options are the ones the page shows at the moment of choosing.
   const win = doc.defaultView;
   const options = native
@@ -2918,11 +2994,18 @@ export async function selectOptionRef(request: SelectOptionRequest, doc: Documen
     return { ...receipt, ...result, matches, ...(matches || !now ? {} : { now: optionText(now).slice(0, 200) }) };
   }
   // A listbox ref: the option itself must be clickable, and the listbox still the one judged right before the click.
-  const at = option === el ? point : await actionableRef(option, request.ref, null, doc, SELECT_WORDS, describeClickTarget);
+  const refuseOption = {
+    refuse: () => {
+      refuse();
+      refuseOtherReceiver(option, SELECT_WORDS);
+    }
+  };
+  const at = option === el ? point : await actionableRef(option, request.ref, null, doc, SELECT_WORDS, describeClickTarget, refuseOption);
   rejudge();
   const judged = describeClickTarget(option);
   const receipt = await watchReaction(option, doc, {}, () => {
     outlineTarget(option, doc);
+    pressAgentCursor();
     // Still connected, in its listbox and as matched once pointerdown's handlers ran.
     const inList = (): boolean => option === owner || option.closest('[role=listbox]') === owner;
     return dispatchPointerSequence(option, at, judged, () => option.isConnected && inList() && sameOption());
@@ -3705,11 +3788,9 @@ export function setGoldEdge(visible: boolean, doc: Document = document): void {
 export const TARGET_OUTLINE_MS = 800;
 const TARGET_OUTLINE_FADE_MS = 150;
 let removeTargetOutline: (() => void) | undefined;
-// Hosts WukongMind draws in the page, which the reaction check ignores.
-const AGENT_MARKS = new WeakSet<Node>();
 
-// A mutation record's added and removed nodes without the target outline WukongMind draws and removes on <html>;
-// null when the record changed nothing else, so the outline never counts as the page reacting.
+// A mutation record's added and removed nodes without the target outline and pointer WukongMind draws and removes on
+// <html>; null when the record changed nothing else, so they never count as the page reacting.
 function pageNodes(r: MutationRecord): [Node[], Node[]] | null {
   const page = (nodes: NodeList): Node[] => [...nodes].filter(node => !AGENT_MARKS.has(node));
   const nodes: [Node[], Node[]] = [page(r.addedNodes), page(r.removedNodes)];
@@ -4013,6 +4094,17 @@ const BRIDGE_HANDLERS: Readonly<Record<PageBridgeAction, PageBridgeHandler>> = O
     if (drawn) await nextFrame(doc.defaultView);
     return { cleared: drawn };
   },
+  // Off around a screenshot (answers after a repaint) and when a run ends; `stop` also calls off an action on its way.
+  'pageBridge.agentCursor': async (payload, doc) => {
+    const { visible, stop } = (payload ?? {}) as { visible?: unknown; stop?: unknown };
+    if (visible === true) {
+      restoreAgentCursor(doc);
+    } else if (stop === true) {
+      stopAgentCursor();
+    } else if (hideAgentCursor()) {
+      await nextFrame(doc.defaultView);
+    }
+  },
   'pageBridge.goldEdge': (payload, doc) => setGoldEdge((payload as { visible?: unknown } | undefined)?.visible === true, doc),
   'pageBridge.pickElement': (payload, doc) => {
     if ((payload as { cancel?: unknown } | undefined)?.cancel === true) {
@@ -4103,6 +4195,8 @@ export function installPageBridge(doc: Document = document): PageBridgeHandle {
   };
   win?.addEventListener('error', onIsolatedError, false);
   win?.addEventListener('unhandledrejection', onIsolatedError, false);
+  // A page being left takes no more actions: not while it unloads, nor when it comes back from the back/forward cache.
+  win?.addEventListener('pagehide', stopAgentCursor);
 
   const listener = (
     message: unknown,
@@ -4143,6 +4237,7 @@ export function installPageBridge(doc: Document = document): PageBridgeHandle {
     disposed = true;
     win?.removeEventListener('error', onIsolatedError, false);
     win?.removeEventListener('unhandledrejection', onIsolatedError, false);
+    win?.removeEventListener('pagehide', stopAgentCursor);
     if (typeof chrome !== 'undefined' && typeof chrome.runtime?.onMessage?.removeListener === 'function') {
       chrome.runtime.onMessage.removeListener(listener);
     }
