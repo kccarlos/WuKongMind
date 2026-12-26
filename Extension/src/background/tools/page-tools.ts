@@ -1047,6 +1047,7 @@ export function createPageToolsGroup(deps: PageToolsDeps): ToolGroupRegistration
         }
 
         const ownerScript = tool.source === 'script' ? scripts.find(s => s.id === tool.ownerId) : undefined;
+        await ctx.noteStarted?.();
         const callResult = await pageToolClient.callTool(
           ctx.tabId,
           {

@@ -43,7 +43,7 @@ import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
 import { redactUrlQuerySecrets } from '@/shared/safety/audit';
 import { needsTermsAcceptance } from '@/shared/safety/terms';
 import { BLOCK_SEPARATOR, formatListShape, formatPartialThreadLine, formatPostBlock, formatThreadShape } from '@/shared/sites/shapes';
-import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
+import { blockedSiteOf, isRefusedUnsent, siteBlockedReason } from '@/shared/tools/action-class';
 import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
 import type {
   BroadcastEvent,
@@ -330,16 +330,13 @@ function isTerminalTaskStatus(status: string): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled' || status === 'stopped';
 }
 
-/** The page refused the call before anything was sent (TARGET_CHANGED); any other failure may have had an effect. */
-const REFUSED_BY_PAGE = /^[A-Z]+(?:_[A-Z]+)+$/;
-
 /** What stopped hand-offs did: first what may or may not have happened, then the steps done, the latest ones if there are many. */
 function stoppedWorkLines(tasks: readonly StoredTaskRecord[]): string[] {
   const unsure: string[] = [];
   const done: string[] = [];
   for (const { steps, startedActions = {} } of tasks) {
     const known = new Set(
-      steps.filter(step => !step.isError || REFUSED_BY_PAGE.test(step.resultSummary)).map(({ stepNumber }) => stepNumber)
+      steps.filter(step => !step.isError || isRefusedUnsent(step.toolName, step.resultSummary)).map(({ stepNumber }) => stepNumber)
     );
     for (const [stepNumber, action] of Object.entries(startedActions)) {
       if (!known.has(Number(stepNumber))) {

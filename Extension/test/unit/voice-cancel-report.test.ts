@@ -4,11 +4,13 @@
 // page, the real registry, agent loop and task service. Only the model is a script.
 
 import 'fake-indexeddb/auto';
+import { runInThisContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskService } from '@/background/task-service';
 import { ToolRegistry } from '@/background/tool-registry';
 import { registerAllM3Tools } from '@/background/tools';
 import type { ChromeToolsApi } from '@/background/tools/page-bridge-client';
+import { createPageToolsGroup, type PageToolClientLike } from '@/background/tools/page-tools';
 import { registerM5VoiceExtensions } from '@/background/voice-bridge';
 import type { WatchScheduler } from '@/background/watch-scheduler';
 import { handlePageBridgeMessage, resetPageBridgeState } from '@/content/page-bridge-core';
@@ -22,6 +24,10 @@ import { createFakeStorageHarness } from './_helpers/fake-storage';
 
 const TAB = 42;
 const ROW = 50;
+
+/** A step of the scripted model: a click on the button with this text, or another tool call. */
+type Step = string | { name: string; arguments: Record<string, unknown> };
+const SITE_TOOL: Step = { name: 'page_tool_call', arguments: { name: 'site.subscribe', arguments: {} } };
 
 /** The number the page reader gave this button, from what the model was sent. */
 function refOf(request: AIRequest, label: string): number {
@@ -40,7 +46,7 @@ describe('the report of a stopped hand-off', () => {
 
   beforeEach(() => {
     document.body.innerHTML =
-      '<h1>Newsletter</h1><button id="weekly">Weekly</button><button id="monthly">Monthly</button><button id="save">Save choice</button><p id="out"></p>';
+      '<h1>Newsletter</h1><button id="weekly">Weekly</button><button id="monthly">Monthly</button><button id="save">Save choice</button><input id="email"><p id="out"></p>';
     const out = document.getElementById('out') as HTMLElement;
     const buttons = [...document.querySelectorAll('button')];
     for (const button of buttons) {
@@ -68,12 +74,18 @@ describe('the report of a stopped hand-off', () => {
     vi.unstubAllGlobals();
   });
 
-  /** Each hand-off reads the page, clicks these buttons one after the other, and then the model thinks until it is stopped. */
-  async function setup(options: { clicks: readonly (readonly string[])[]; answerLost?: string }) {
-    const thinking = options.clicks.map(() => Promise.withResolvers<void>());
+  /** Each hand-off reads the page, takes these steps one after the other, and then the model thinks until it is stopped. */
+  async function setup(options: { steps: readonly (readonly Step[])[]; answerLost?: string }) {
+    const thinking = options.steps.map(() => Promise.withResolvers<void>());
+    const cards = options.steps.map(() => Promise.withResolvers<string>());
+    let cardsShown = 0;
     const answerLost = Promise.withResolvers<void>();
     const tab = { id: TAB, url: location.href, title: 'Newsletter', active: true };
     const chromeApi = {
+      userScripts: {
+        getScripts: async () => [],
+        execute: async ({ js }: { js: { code: string }[] }) => [{ frameId: 0, result: await runInThisContext(js[0]?.code ?? '') }]
+      },
       dom: { openOrClosedShadowRoot: (el: Element) => el.shadowRoot },
       tabs: {
         get: async () => tab,
@@ -104,6 +116,35 @@ describe('the report of a stopped hand-off', () => {
     const registry = new ToolRegistry();
     registerAllM3Tools(registry, { chrome: chromeApi as unknown as ChromeToolsApi, watchScheduler: {} as WatchScheduler });
 
+    // The page's own tool: once called, it never answers.
+    const siteToolCalled = Promise.withResolvers<void>();
+    const siteTool = {
+      prefixedName: 'site.subscribe',
+      source: 'site',
+      ownerId: null,
+      name: 'subscribe',
+      description: 'Subscribes',
+      schemaCoverage: 'noSchema',
+      annotations: { readOnlyHint: false, untrustedContentHint: false, consequentialHint: false }
+    };
+    const pageToolClient = {
+      getTabMeta: async () => tab,
+      collectTools: async () => ({ tools: [siteTool], droppedCount: 0, nativeModelContextDetected: true, siteCount: 1, scriptCount: 0 }),
+      callTool: (_tabId: number, _target: unknown, _args: unknown, { signal }: { signal?: AbortSignal } = {}) => {
+        siteToolCalled.resolve();
+        return new Promise<never>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
+        });
+      }
+    } as unknown as PageToolClientLike;
+    registry.registerGroup(
+      createPageToolsGroup({
+        pageToolClient,
+        listMatchingScripts: async () => [],
+        reportLearningOutcome: async () => ({ ok: false, error: 'unused', summary: 'unused' })
+      })
+    );
+
     const turns = new Map<string, number>();
     const providers = {
       resolveRole: async () => ({
@@ -120,20 +161,20 @@ describe('the report of a stopped hand-off', () => {
         const turn = turns.get(id) ?? 0;
         turns.set(id, turn + 1);
         const run = [...turns.keys()].indexOf(id);
-        const label = options.clicks[run]?.[turn - 1];
-        if (turn > 0 && label === undefined) {
+        const step = options.steps[run]?.[turn - 1];
+        if (turn > 0 && step === undefined) {
           thinking[run]?.resolve();
           await new Promise<never>((_resolve, reject) => {
             request.signal?.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true });
           });
         }
-        yield {
-          type: 'tool_call',
-          call:
-            label === undefined
-              ? { id: `${id}-read`, name: 'read_page', arguments: { mode: 'interactive' } }
-              : { id: `${id}-${turn}`, name: 'click', arguments: { ref: refOf(request, label) } }
-        };
+        const call =
+          step === undefined
+            ? { name: 'read_page', arguments: { mode: 'interactive' } }
+            : typeof step === 'string'
+              ? { name: 'click', arguments: { ref: refOf(request, step) } }
+              : step;
+        yield { type: 'tool_call', call: { id: `${id}-${turn}`, ...call } };
         yield { type: 'done' };
       }
     } as unknown as ProviderRegistry;
@@ -152,7 +193,13 @@ describe('the report of a stopped hand-off', () => {
       providers,
       sites,
       toolRegistry: registry,
-      resolvePageContext: async () => pageContext
+      resolvePageContext: async () => pageContext,
+      broadcast: async event => {
+        if (event.action === 'confirmationRequested') {
+          cards[cardsShown]?.resolve(event.request.requestId);
+          cardsShown += 1;
+        }
+      }
     });
     const ext = registerM5VoiceExtensions({
       chrome: chromeApi as unknown as ChromeToolsApi,
@@ -182,12 +229,15 @@ describe('the report of a stopped hand-off', () => {
       handOff: (request: string) => voice({ request }),
       cancel: () => voice({ action: 'cancel' }),
       thinking: (run: number) => thinking[run]?.promise,
-      answerLost: answerLost.promise
+      answerLost: answerLost.promise,
+      card: (shown: number) => cards[shown]?.promise,
+      allow: (requestId = '') => taskService.resolveConfirmation(requestId, true),
+      siteToolCalled: siteToolCalled.promise
     };
   }
 
   it('names what was clicked, so the voice can tell which part of the request is left', async () => {
-    const t = await setup({ clicks: [['Weekly']] });
+    const t = await setup({ steps: [['Weekly']] });
     await t.handOff('Choose weekly and save it');
     await t.thinking(0);
     const report = await t.cancel();
@@ -198,7 +248,7 @@ describe('the report of a stopped hand-off', () => {
   });
 
   it('says that a click under way may have taken effect, by name', async () => {
-    const t = await setup({ clicks: [['Weekly', 'Save choice']], answerLost: 'save' });
+    const t = await setup({ steps: [['Weekly', 'Save choice']], answerLost: 'save' });
     await t.handOff('Choose weekly and save it');
     await t.answerLost;
     const report = await t.cancel();
@@ -208,11 +258,46 @@ describe('the report of a stopped hand-off', () => {
   });
 
   it('includes what the hand-off it replaced had already done', async () => {
-    const t = await setup({ clicks: [['Weekly', 'Save choice'], []] });
+    const t = await setup({ steps: [['Weekly', 'Save choice'], []] });
     await t.handOff('Choose weekly, save it and tell me the price');
     await t.thinking(0);
     await t.handOff('In euros');
     await t.thinking(1);
     expect(await t.cancel()).toContain('- click: Click “Save choice”: Clicked');
+  });
+
+  it('does not take a script’s own error text for a refusal: what the script did before it threw stays reported', async () => {
+    const code = "document.getElementById('email').value = 'ada@example.com'; throw 'SAVE_FAILED';";
+    const t = await setup({ steps: [[{ name: 'run_js', arguments: { code } }]] });
+    await t.handOff('Fill in my email');
+    await t.thinking(0);
+    expect(document.querySelector('input')?.value).toBe('ada@example.com');
+    expect(await t.cancel()).toContain('may or may not have taken effect:\n- run_js\n');
+  });
+
+  it('keeps a click that the page noticed before the click itself was refused', async () => {
+    const monthly = document.getElementById('monthly') as HTMLElement;
+    monthly.addEventListener('pointerdown', () => {
+      monthly.textContent = 'Monthly, chosen';
+    });
+    const t = await setup({ steps: [['Monthly']] });
+    await t.handOff('Choose monthly');
+    await t.thinking(0);
+    expect(monthly.textContent).toBe('Monthly, chosen');
+    expect(await t.cancel()).toContain('may or may not have taken effect:\n- Click “Monthly”\n');
+  });
+
+  it('reports a page tool, which asks in Auto mode too, only once the user allowed it and it was called', async () => {
+    const t = await setup({ steps: [[SITE_TOOL], [SITE_TOOL]] });
+    await t.handOff('Subscribe me');
+    await t.card(0);
+    const unanswered = await t.cancel();
+    expect(unanswered).toContain('- read_page: ');
+    expect(unanswered).not.toContain('may or may not have taken effect');
+
+    await t.handOff('Subscribe me after all');
+    await t.allow(await t.card(1));
+    await t.siteToolCalled;
+    expect(await t.cancel()).toContain('may or may not have taken effect:\n- page_tool_call\n');
   });
 });

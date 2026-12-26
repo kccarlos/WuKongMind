@@ -224,6 +224,11 @@ export interface ToolExecutionContext {
   /** Called once a call that may change something is allowed and about to run, with what it does ('Click “Save”'). */
   onActionStarted?(action: string): void;
   /**
+   * Set by `ToolRegistry.dispatch`. A handler with `ownsWriteConfirmation` calls it right before it acts, past its card
+   * and its own refusals: only the handler knows whether it asks, and a stop after this call may have come too late.
+   */
+  noteStarted?(): Promise<void>;
+  /**
    * Set by `ToolRegistry.dispatch` from `decideToolAction`, for handlers with `ownsWriteConfirmation`. Anything but
    * 'go' means ask first, so a handler reached without the registry fails closed.
    */
@@ -379,7 +384,10 @@ export interface ToolHandler {
   isVisible?(ctx: ToolVisibilityContext): boolean;
   readonly maxArgumentBytes?: number;
   readonly capturesPageFeedback?: boolean;
-  /** The handler shows its own, more specific confirmation card when `ctx.writeDecision` is not 'go'. */
+  /**
+   * The handler shows its own, more specific confirmation card when `ctx.writeDecision` is not 'go'. It must call
+   * `ctx.noteStarted` right before it acts.
+   */
   readonly ownsWriteConfirmation?: boolean;
   /** The page element the call acts on, as text for the permission check (click: its label, type and form action). */
   describeTarget?(args: Record<string, unknown>, ctx: ToolExecutionContext): Promise<string>;
@@ -929,8 +937,6 @@ export class ToolRegistry {
       const shown = action?.verb === 'type' && action.value ? { ...action, value: '…' } : action;
       ctx.onActionStarted(shown ? actionTitle(shown, 'en') : call.name);
     };
-    // A handler that shows its own card starts to act once the user allows.
-    const startsAfterOwnCard = writeDecision === 'ask' && handler.ownsWriteConfirmation === true;
     // The page can change while a card is open: check the site again once the user allows, for every card.
     let blockedAfterAsk: string | undefined;
     // Only this call's write card may offer the grant, keyed by this run, class and site; cookie, page-tool and Your
@@ -953,9 +959,6 @@ export class ToolRegistry {
         return false;
       }
       blockedAfterAsk = (await this.siteContextFor(call, validation.value, ctx, readBeyond)).blockedSite;
-      if (blockedAfterAsk === undefined && startsAfterOwnCard) {
-        await noteStarted();
-      }
       return blockedAfterAsk === undefined;
     };
     if (writeDecision === 'ask' && !handler.ownsWriteConfirmation) {
@@ -1000,7 +1003,7 @@ export class ToolRegistry {
       }
     }
 
-    if (!startsAfterOwnCard) {
+    if (!handler.ownsWriteConfirmation) {
       await noteStarted();
     }
     let handlerOutput: ToolHandlerOutput;
@@ -1009,6 +1012,7 @@ export class ToolRegistry {
         ...ctx,
         writeDecision,
         askConfirmation,
+        noteStarted,
         actionTarget: target,
         ...(granted ? { grantedSite: grantSite, grantedPlaintext: grantPlaintext } : {})
       });

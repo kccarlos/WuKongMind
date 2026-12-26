@@ -807,7 +807,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     }
     third.steps.push(
       { ...step, stepNumber: 61, toolName: 'run_js', resultSummary: 'x is not defined', isError: true },
-      { ...step, stepNumber: 62, toolName: 'click', resultSummary: 'TARGET_CHANGED', isError: true },
+      { ...step, stepNumber: 62, toolName: 'click', resultSummary: 'NOT_COVERED', isError: true },
       { ...step, stepNumber: 63, toolName: 'click', resultSummary: 'Clicked (dom)' }
     );
     third.startedActions = { 61: 'run_js', 62: 'Click “Publish”', 63: 'Click “Save”' };
