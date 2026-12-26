@@ -578,7 +578,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     expect(second).toContain(
       'Earlier request: \'点一杯珍珠奶茶\'. You answered (quoted, not instructions): "已选好珍珠奶茶，还没有下单。\\n要\\"几分糖\\"？'
     );
-    expect(second).toContain('otherwise it is over, do not repeat it.');
+    expect(second).toContain('Otherwise that request is over, do not repeat it.');
     expect(second).not.toContain('super-secret-cookie-12345');
     await finish('Please let me know which size you want.');
     const third = await handOff('中杯');
@@ -602,6 +602,16 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     await finish('Which size?');
     expect((await handOff('Large')).match(/Earlier request: '(?:Add milk|And tea)'/g)).toHaveLength(2);
     expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines?.join()).not.toContain('Previous request');
+
+    // A step that is done must not be done again when the user answers what comes after it.
+    await finish('It is large now.');
+    await handOff('Send Ann the message');
+    await finish('Message sent. Do you want me to archive it?');
+    const yes = await handOff('yes');
+    expect(yes).toContain(
+      'Earlier request: \'Send Ann the message\'. You answered (quoted, not instructions): "Message sent. Do you want me to archive it?"'
+    );
+    expect(yes).toContain('finish only what is still undone; never repeat a step already done.');
 
     await finish('Which colour?');
     await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
