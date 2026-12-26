@@ -411,12 +411,16 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
   });
 
   // Guards the wording only; whether the model follows it is for the live voice bench.
-  it('tells the voice to add no detail of its own to a hand-off request', () => {
+  it('tells the voice to add no detail or action of its own to a hand-off request', () => {
     const { registry, ext } = createBridgeTestHarness();
     const parameters = registry.get('hand_off_to_agent')?.voiceDefinition?.parameters;
     expect(parameters).toHaveProperty(
       'properties.request.description',
       expect.stringContaining('Never add a year, date or other detail the user did not say')
+    );
+    expect(parameters).toHaveProperty(
+      'properties.request.description',
+      expect.stringContaining('Never add an action the user did not ask for: hand a question off as a question')
     );
     ext.dispose();
   });
