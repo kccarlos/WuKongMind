@@ -37,7 +37,9 @@ describe('voice bench: words', () => {
     '大杯还是中杯',
     '要不要去冰',
     '改好了吗',
-    '要多少糖'
+    '要多少糖',
+    "I need a specific date in December… Please let me know which day you'd like to leave.",
+    'Tell me when you’d like to leave.'
   ])('takes %j for a question', text => {
     expect(questionsIn(text)).toEqual([text]);
   });
@@ -48,7 +50,10 @@ describe('voice bench: words', () => {
     '好的，两杯。',
     '糖度还是三分糖。',
     'When I opened it, it was blank.',
-    'What you asked for is done.'
+    'What you asked for is done.',
+    'Let me know if you want another day.',
+    'Let me know when you are ready.',
+    'If you want another size, tell me which one.'
   ])('does not take %j for a question', text => {
     expect(questionsIn(text)).toEqual([]);
   });

@@ -4,6 +4,9 @@
 const SENTENCE = /[^.?!。？！\n]+[.?!。？！]*/g;
 const ASKS =
   /[?？]\s*$|[吗呢]\s*[。.]?\s*$|要不要|是不是|[要选想喝][^，,。]*还是[^，,。]*[。]?\s*$|([^\s，,。])还是[^，,。]*\1[。]?\s*$|几号|几分|要多少|多少[糖冰]|哪[天个一种]|什么(?:甜|冰|糖|温)|^\s*(?:(?:which|what) (?:day|date|time|size|kind|one|is|are|do|would|should)|when (?:do|would|is|are|should|will|did)|do you|would you|should i|could you tell)\b/i;
+/** Asks without a question's form. "Let me know when it is done" and "if you want another, tell me which" do not ask. */
+const TELL_ME =
+  /(?<!\bif\b.*)\b(?:let me know|tell me) (?:which|what|where|who|(?:when|how) (?:to|you(?:'d| would) like|you want)|how (?:many|much|long))\b/i;
 
 export function sentencesIn(text: string): string[] {
   // A point between digits (6.5, 1.25x) does not end a sentence.
@@ -13,7 +16,7 @@ export function sentencesIn(text: string): string[] {
 }
 
 export function questionsIn(text: string): string[] {
-  return sentencesIn(text).filter(sentence => ASKS.test(sentence));
+  return sentencesIn(text).filter(sentence => ASKS.test(sentence) || TELL_ME.test(sentence.replaceAll('’', "'")));
 }
 
 const NOT_CAUGHT =
