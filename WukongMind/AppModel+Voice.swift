@@ -46,8 +46,31 @@ extension AppModel: VoiceNavigator {
     var isHandingOff: Bool { agentHandOff.isRunning }
     func startHandOff(_ request: String) -> String? { agentHandOff.start(request) }
     func handOffOutcome() async -> VoiceHandOffOutcome { await agentHandOff.outcome() }
-    func cancelHandOff() -> Bool { agentHandOff.cancel() }
+    func cancelHandOff() -> String? { agentHandOff.cancel() }
     var handOffProgress: String? { agentHandOff.progress }
+
+    var handOffWaitingCard: HandOffWaitingCard? {
+        guard agentHandOff.isRunning else { return nil }
+        let agent = agentHandOff.agent
+        if let provider = agent.awaitingConsentProvider {
+            return HandOffWaitingCard(id: "consent-\(provider.rawValue)", asks: "Permission to use \(provider.displayName)")
+        }
+        if let card = tabs.tabs.first(where: { $0.agentSession === agent })?.confirmations.pending.first {
+            return HandOffWaitingCard(id: card.id.uuidString, asks: card.label ?? card.question)
+        }
+        // The review sheet is the app's, not the tab's: it is this run's when the run is at a script tool.
+        if let id = scriptImporter.agentApprovalID,
+           let tool = agent.runs.last?.toolCalls.last(where: \.isRunning)?.toolName, ["script_save", "script_update"].contains(tool) {
+            return HandOffWaitingCard(id: id.uuidString, asks: "Review the script and choose whether to save it")
+        }
+        return nil
+    }
+
+    /// Only a read-aloud: any other playlist in the player goes on.
+    func pauseReadAloud() {
+        guard podcast.player.playlist?.id.hasPrefix(PodcastController.readAloudPlaylistID("")) == true else { return }
+        podcast.player.pause()
+    }
 
     /// The page's site, else the registry's fallback.
     var voiceSite: VoiceSite {

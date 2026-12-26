@@ -185,9 +185,17 @@ final class FakeVoiceNavigator: VoiceNavigator {
         return title
     }
     var handOffProgress: String?
+    var waitingCard: HandOffWaitingCard?
+    /// How often the bridge looked for a waiting card.
+    private(set) var waitingCardReads = 0
+    var handOffWaitingCard: HandOffWaitingCard? {
+        waitingCardReads += 1
+        return waitingCard
+    }
     /// A real hand-off over a real Agent session; nil: scripted.
     var agentHandOff: AgentHandOff?
     private(set) var calls: [String] = []
+    private(set) var readAloudPauses = 0
     var results: [String: BrowseResult] = [:]
     var openResults: [String: VoiceOpenResult] = [:]
     var links: [PageLink] = []
@@ -272,6 +280,8 @@ final class FakeVoiceNavigator: VoiceNavigator {
 
     func readVisible() async -> BrowseResult { answer("visible", key: "visible") }
 
+    func pauseReadAloud() { readAloudPauses += 1 }
+
     var isHandingOff: Bool { agentHandOff?.isRunning ?? scriptedHandOff }
 
     func startHandOff(_ request: String) -> String? {
@@ -304,14 +314,14 @@ final class FakeVoiceNavigator: VoiceNavigator {
         scriptedHandOff = !handOffContinuations.isEmpty
     }
 
-    func cancelHandOff() -> Bool {
+    func cancelHandOff() -> String? {
         calls.append("cancel hand-off")
         if let agentHandOff { return agentHandOff.cancel() }
         let held = handOffContinuations
         handOffContinuations = []
         held.forEach { $0.resume(returning: .cancelled) }
         defer { scriptedHandOff = false }
-        return scriptedHandOff
+        return scriptedHandOff ? "No step was done before it stopped." : nil
     }
 
     /// The voice registry a forum page gets (the browse tools), whatever
