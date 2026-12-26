@@ -33,8 +33,10 @@ export interface EventData {
   hand_off_cancelled: Readonly<Record<string, never>>;
   /** The result of a hand-off reached the voice model. */
   briefing: { readonly agentRunId?: string; readonly kind: string };
-  /** The voice model used a tool of its own. */
-  voice_tool: { readonly name: string; readonly callId: string };
+  /** The voice model used a tool of its own. `args` is cut to a few hundred characters; graders do not read it. */
+  voice_tool: { readonly name: string; readonly callId: string; readonly args?: string };
+  /** What the product answered to it, cut the same way. For diagnosis only: no grader and no run condition reads it. */
+  voice_tool_result: { readonly name: string; readonly callId: string; readonly result: string; readonly failed?: true };
   /** Somebody read this page's content (its path). What was only opened or shown does not count. */
   page_read: { readonly path: string; readonly by: 'voice' | 'backend' };
   backend_request: { readonly n: number; readonly agentRunId?: string };
@@ -84,6 +86,7 @@ const SOURCE_OF: Record<EventType, EventSource> = {
   hand_off_cancelled: 'handoff',
   briefing: 'handoff',
   voice_tool: 'voice',
+  voice_tool_result: 'voice',
   page_read: 'page',
   backend_request: 'backend',
   backend_held: 'backend',
@@ -123,7 +126,7 @@ export interface EventLog {
 const SECRET_NAME = /^(api[-_]?key|authorization|password|secret|token)$/i;
 /** Keys as they appear in URLs, headers and error texts of the two providers. */
 const SECRETS_IN_TEXT: readonly (readonly [RegExp, string])[] = [
-  [/([?&#](?:key|api_key|apikey|token|access_token|secret)=)[^&\s"'<>#]+/gi, '$1[secret removed]'],
+  [/([?&#](?:key|api_key|apikey|token|access_token|secret)=)(?!\[secret removed\])[^&\s"'<>#]+/gi, '$1[secret removed]'],
   [/\b(?:AIza[\w-]{20,}|sk-[\w-]{16,}|ya29\.[\w.-]{12,})/g, '[secret removed]'],
   [/\b(Bearer|x-api-key:|x-goog-api-key:)\s+\S+/gi, '$1 [secret removed]']
 ];
@@ -147,6 +150,12 @@ function clean(value: unknown): unknown {
     return value.map(clean);
   }
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SECRET_NAME.test(key) ? '[secret removed]' : clean(item)]));
+}
+
+/** A value of any size as one short text for the log. Secrets are removed before the cut, so no half of one is left. */
+export function brief(value: unknown, max = 300): string {
+  const text = JSON.stringify(clean(value)) ?? '';
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
 export function createEventLog(runId: string, now: () => number): EventLog {

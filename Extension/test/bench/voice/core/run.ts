@@ -154,7 +154,10 @@ export async function runVariant(task: Task, variant: Variant, deps: RunDeps): P
       }
     }
 
-    const lastEvent = Math.max(startedAt, ...log.events.filter(e => e.type !== 'page_state').map(e => e.t));
+    const lastEvent = Math.max(
+      startedAt,
+      ...log.events.filter(e => e.type !== 'page_state' && e.type !== 'voice_tool_result').map(e => e.t)
+    );
     if (speechError !== undefined) {
       reason = `the clip could not be played: ${speechError instanceof Error ? speechError.message : String(speechError)}`;
     } else if (deps.abort?.()) {

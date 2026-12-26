@@ -5,7 +5,7 @@
 // sound. So the tap keeps the clock of the playback: a sentence is logged when the user would hear it, and what an
 // interruption cuts off is never logged as said.
 import type { Clock } from './clock';
-import { type EventLog, ofType, type SaidAbout } from './events';
+import { brief, type EventLog, ofType, type SaidAbout } from './events';
 import { sentencesIn } from './language';
 
 type Json = Record<string, unknown>;
@@ -224,7 +224,7 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
         const [name, callId] = [String(call.name ?? ''), String(call.id ?? '')];
         const args = isObject(call.args) ? call.args : {};
         flushHeard();
-        log.emit('voice_tool', { name, callId });
+        log.emit('voice_tool', { name, callId, args: brief(args) });
         if (name === 'hand_off_to_agent') {
           if (args.action === 'cancel') {
             log.emit('hand_off_cancelled', {});
@@ -246,6 +246,12 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
           continue;
         }
         const failed = response.status === 'failed' || response.error !== undefined;
+        log.emit('voice_tool_result', {
+          name: String(item.name),
+          callId: String(item.id ?? ''),
+          result: brief(response),
+          ...(failed || response.isError === true ? { failed: true as const } : {})
+        });
         if (READING_TOOLS.has(String(item.name)) && !failed) {
           log.emit('page_read', { path: pagePath?.() ?? currentPath(log), by: 'voice' });
         }

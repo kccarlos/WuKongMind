@@ -5,12 +5,16 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type Clip, detectTones, hasTone, toneClip } from '../bench/voice/core/audio';
 import { createEventLog, ofType } from '../bench/voice/core/events';
+import { createNodeAdapter } from '../bench/voice/adapters/node/adapter';
+import { fakeClock } from '../bench/voice/core/clock';
 import { asksToRepeat, numberSpoken, questionsIn, sentencesIn } from '../bench/voice/core/language';
 import { createLiveTap } from '../bench/voice/core/live-tap';
 import { addNoise, type NoiseRecipe, speechLevel } from '../bench/voice/core/noise';
+import { runVariant } from '../bench/voice/core/run';
 import { type Script, saidSoFar, type Variant } from '../bench/voice/core/task';
+import { createFakeModels, placeholderClip } from '../bench/voice/fake/models';
 import { playFake } from '../bench/voice/fake/play';
-import { pathFetched } from '../bench/voice/servers/backend-gate';
+import { gateBackend, pathFetched } from '../bench/voice/servers/backend-gate';
 import { toy } from '../bench/voice/tasks/toy';
 
 describe('voice bench: words', () => {
@@ -275,6 +279,30 @@ describe('voice bench: live tap', () => {
     expect(texts(both('It costs 6.5 dollars.', 2_100))).toEqual(['It costs 6.5 dollars.']);
   });
 
+  function toolTraffic(args: Record<string, unknown>, response: Record<string, unknown>) {
+    const log = createEventLog('run', () => 0);
+    const tap = createLiveTap({ log, clock: { now: () => 0, sleep: async () => {} } });
+    tap.fromModel({ toolCall: { functionCalls: [{ id: 'c1', name: 'open_link', args }] } });
+    tap.fromProduct({ toolResponse: { functionResponses: [{ id: 'c1', name: 'open_link', response }] } });
+    return log;
+  }
+
+  it('logs what the voice gave its tool, cut short and without keys', () => {
+    const log = toolTraffic({ url: 'https://a.test/?key=hunter2', api_key: 'hunter3', note: 'xx '.repeat(400) }, {});
+    const args = ofType(log.events, 'voice_tool')[0]?.data.args ?? '';
+    expect(args).toContain('https://a.test/?key=[secret removed]');
+    expect(args).not.toMatch(/hunter/);
+    expect(args.length).toBeLessThanOrEqual(301);
+  });
+
+  it('logs what its tool answered, and that it failed', () => {
+    const log = toolTraffic({}, { spokenResult: `No such link. ${'xx '.repeat(400)}`, isError: true });
+    const [result] = ofType(log.events, 'voice_tool_result');
+    expect(result?.data).toMatchObject({ name: 'open_link', callId: 'c1', failed: true });
+    expect(result?.data.result).toContain('No such link.');
+    expect(result?.data.result.length).toBeLessThanOrEqual(301);
+  });
+
   it('keeps a number whole that comes in two frames', () => {
     const { said } = listen([0, both('It costs 6.', 1_100)], [0, both('5 dollars.', 1_000)]);
     expect(said.map(([, text]) => text)).toEqual(['It costs 6.5 dollars.']);
@@ -351,6 +379,31 @@ describe('voice bench: the loop of a run', () => {
       voice.says('Which day?');
     };
     expect(await clipsPlayed(script, DAY)).toEqual(['ask', 'friday', 'friday#2']);
+  });
+
+  it('does not wait on the logged answers of tools, which are there for diagnosis only', async () => {
+    const clock = fakeClock();
+    const log = createEventLog('run', clock.now);
+    const models = createFakeModels({ clock, language: toy.language, clips: ['ask'], runOf: () => undefined, origin: 'http://a.test' });
+    const backend = gateBackend(models.backend, { log, agentRunOf: () => undefined });
+    const adapter = createNodeAdapter({ clock, log, tap: createLiveTap({ log, clock }), models, backend });
+    await runVariant(
+      toy,
+      { ...(toy.variants[0] as Variant), says: { ask: 'Hi.' }, moves: [{ clip: 'ask', when: () => false }], limitMs: 30_000 },
+      {
+        adapter: {
+          ...adapter,
+          tick: () => log.emit('voice_tool_result', { name: 'open_link', callId: 'c1', result: '{}' })
+        },
+        log,
+        clock,
+        backend,
+        clip: () => placeholderClip(['ask'], 'ask'),
+        url: path => new URL(path, 'http://a.test').href
+      }
+    );
+    await adapter.close();
+    expect(ofType(log.events, 'run_end')[0]?.data.reason).toBe('nothing more happened');
   });
 
   it('lets the voice finish before the user answers', async () => {

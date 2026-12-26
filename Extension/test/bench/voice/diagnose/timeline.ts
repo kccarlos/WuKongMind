@@ -61,6 +61,9 @@ export interface Timeline {
   readonly grade?: Grade;
 }
 
+/** What a tool was given or answered, short enough for one line of the table. Older logs have none. */
+const short = (text: string | undefined): string => (!text ? '' : text.length > 120 ? ` ${text.slice(0, 120)}…` : ` ${text}`);
+
 const show = (value: PageState[string] | undefined): string => (value === undefined ? '(missing)' : JSON.stringify(value));
 
 /** Page changes as text, with the action behind each. */
@@ -127,7 +130,17 @@ function rowsOf(
       case 'voice_interrupted':
         return [{ at, lane: 'voice', text: 'INTERRUPTED: the model noticed the user and dropped its own sound' }];
       case 'voice_tool':
-        return event.data.name === 'hand_off_to_agent' ? [] : [{ at, lane: 'voice', text: `uses its tool ${event.data.name}` }];
+        return event.data.name === 'hand_off_to_agent'
+          ? []
+          : [{ at, lane: 'voice', text: `uses its tool ${event.data.name}${short(event.data.args)}` }];
+      case 'voice_tool_result':
+        return [
+          {
+            at,
+            lane: 'voice',
+            text: `tool ${event.data.name} ${event.data.failed ? 'FAILED' : 'answered'}:${short(event.data.result)}`
+          }
+        ];
       case 'hand_off': {
         // It lasts until its result is handed over, or until the next hand-off or a cancel ends it. Progress is no result.
         const isResult = (e: BenchEvent): boolean => e.type === 'briefing' && e.data.kind !== 'agent progress';
