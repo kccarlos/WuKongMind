@@ -404,6 +404,9 @@ function isVoiceRuntimeEvent(value: unknown): value is VoiceRuntimeEvent {
   );
 }
 
+/** A transcript this soon after a reading starts is still the request for it, not a cut-in. */
+const TTS_BARGE_IN_GRACE_MS = 1_500;
+
 export class VoiceController {
   private readonly chromeApi?: VoiceControllerChromeLike;
   private readonly getUserMedia: (constraints: MediaStreamConstraints) => Promise<VoiceMediaStreamLike>;
@@ -445,6 +448,7 @@ export class VoiceController {
   private activeTtsEngine: 'google' | 'ondevice' | null = null;
   private ttsSynthesisDone = false;
   private ttsPaused = false;
+  private ttsStartedAt = 0;
   private ttsRate = 1;
 
   private levels: VoiceLevelSnapshot = { input: 0, output: 0, rms: 0, dbfs: -120 };
@@ -793,7 +797,10 @@ export class VoiceController {
         engine: 'ondevice',
         error: res.message
       });
+      return;
     }
+    // By the Web Speech spec cancel() keeps the paused state, so a new reading must lift an earlier pause.
+    this.webSpeechTts.resume();
   }
 
   /** Stops any active Side Panel TTS playback (Gemini 24kHz audio or Web Speech synthesis). */
@@ -823,6 +830,13 @@ export class VoiceController {
       this.ttsPaused = true;
       void this.ttsAudioCtx?.suspend?.();
       this.emit({ type: 'ttsState', playbackId: this.activeTtsPlaybackId ?? undefined, status: 'paused', engine: 'google' });
+    }
+  }
+
+  /** The user spoke over the read-aloud player: pause it, so one click resumes. No-op when nothing plays. */
+  private pauseTtsForBargeIn(): void {
+    if (!this.ttsPaused) {
+      this.pauseTtsPlayback();
     }
   }
 
@@ -929,6 +943,7 @@ export class VoiceController {
         this.lastOnDeviceTtsChunks = [];
         this.ttsSynthesisDone = false;
         this.ttsPaused = false;
+        this.ttsStartedAt = this.now();
         this.ttsPlaybackQueue?.flush();
         this.webSpeechTts.stop();
         if (event.engine === 'google') {
@@ -1112,9 +1127,14 @@ export class VoiceController {
         // Instant barge-in flush: immediately stop all queued 24kHz AudioBufferSourceNodes!
         this.playbackQueue?.flush();
         this.updateLevels({ output: 0 });
+        this.pauseTtsForBargeIn();
         break;
       }
       case 'inputTranscription':
+        // The model's turn is usually over while the player reads, so a cut-in often comes without 'interrupted'.
+        if (event.transcription.text.trim() && this.now() - this.ttsStartedAt >= TTS_BARGE_IN_GRACE_MS) {
+          this.pauseTtsForBargeIn();
+        }
         this.emit({
           type: 'transcript',
           speaker: 'user',
