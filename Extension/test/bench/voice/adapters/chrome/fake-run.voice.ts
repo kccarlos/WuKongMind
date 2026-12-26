@@ -13,6 +13,7 @@ import type { Grade } from '../../core/grade';
 import type { Task, Variant } from '../../core/task';
 import { buildTimeline, renderTimeline } from '../../diagnose/timeline';
 import { TASKS } from '../../tasks';
+import { hackerNews } from '../../tasks/t13-hacker-news';
 import { toy } from '../../tasks/toy';
 import { type FakeSession, playFakeInChrome } from './fake-session';
 import { type FakeRunResult, fileBase, saveResult } from './fake-summary';
@@ -73,6 +74,29 @@ test('audio path @audio', async () => {
   }
   if (ofType(events, 'speech_end').length > 1 && ofType(events, 'voice_said').length === 0) {
     throw new Error(`the second clip or the answer did not get through: ${grade.reasons.join('; ')}`);
+  }
+});
+
+// The bench serves a copy of the real Hacker News under its own address; the built extension must be let in to read it.
+test('the copy of news.ycombinator.com can be read @task', async () => {
+  const [base] = hackerNews.variants;
+  if (!base) {
+    throw new Error('the Hacker News task has no variant');
+  }
+  const variant: Variant = { ...base, id: 'real-host', page: 'https://news.ycombinator.com/', moves: [{ clip: 'ask' }] };
+  let read = '';
+  await playFakeInChrome(
+    hackerNews,
+    variant,
+    async ({ voice }) => {
+      await voice.hears('ask');
+      read = JSON.stringify(await voice.uses('read_page'));
+      voice.says('读到了。');
+    },
+    `${fileBase(hackerNews.id, variant.id)}.jsonl`
+  );
+  if (!read.includes('400 orders a day')) {
+    throw new Error(`read_page did not return the front page: ${read.slice(0, 600) || 'no result'}`);
   }
 });
 
