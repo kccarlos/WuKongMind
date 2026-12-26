@@ -141,6 +141,7 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(answer["answer"] as? String, "Lower the fan curve in the quiet profile Fan noise.", "Links and marks go")
         XCTAssertTrue((answer["message"] as? String)?.contains("about two sentences") ?? false)
         XCTAssertTrue((answer["message"] as? String)?.contains("in the panel") ?? false)
+        XCTAssertTrue((answer["message"] as? String)?.contains("Say the exact date when the Agent worked one out") ?? false)
     }
 
     func testANewHandOffReplacesTheOldAndCancelStopsIt() async throws {
