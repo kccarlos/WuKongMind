@@ -129,14 +129,15 @@ function rowsOf(
       case 'voice_tool':
         return event.data.name === 'hand_off_to_agent' ? [] : [{ at, lane: 'voice', text: `uses its tool ${event.data.name}` }];
       case 'hand_off': {
-        // It lasts until its result is handed over, or until the next hand-off or a cancel ends it.
+        // It lasts until its result is handed over, or until the next hand-off or a cancel ends it. Progress is no result.
+        const isResult = (e: BenchEvent): boolean => e.type === 'briefing' && e.data.kind !== 'agent progress';
         const isOver = (e: BenchEvent): boolean =>
           e.type === 'hand_off'
           || e.type === 'hand_off_cancelled'
-          || (e.type === 'briefing' && e.data.agentRunId === event.data.agentRunId);
+          || (isResult(e) && e.type === 'briefing' && e.data.agentRunId === event.data.agentRunId);
         const until = events.find(e => e.seq > event.seq && isOver(e))?.t;
         const before = events
-          .filter(e => e.seq < event.seq && (e.type === 'hand_off' || e.type === 'hand_off_cancelled' || e.type === 'briefing'))
+          .filter(e => e.seq < event.seq && (e.type === 'hand_off' || e.type === 'hand_off_cancelled' || isResult(e)))
           .at(-1);
         const replaced = before?.type === 'hand_off' ? `, REPLACING ${before.data.agentRunId}` : '';
         return [{ at, lane: 'hand-off', text: `${event.data.agentRunId} STARTS${replaced}: "${event.data.text}"`, ...lasts(until) }];
