@@ -234,7 +234,7 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertLessThan(agent.voiceTurns[0].createdAt, agent.voiceTurns[1].createdAt)
         XCTAssertLessThan(agent.voiceTurns[1].createdAt, run.startedAt, "One reply, shown before the run it announced")
         guard case .user(let turn)? = client.recordedRequests.first?.messages.first else { return XCTFail("no user turn") }
-        XCTAssertTrue(turn.contains("(transcribed speech):\nUser: What do people think of soldered eMMC?\n\nThe user's message:"), turn)
+        XCTAssertTrue(turn.contains("(transcribed speech):\nUser: What do people think of soldered eMMC?\n\n"), turn)
         XCTAssertTrue(turn.hasSuffix("The user's message:\nWhat do people here think of soldered eMMC?"), turn)
 
         // Cancel: Stop on a running hand-off.
@@ -282,6 +282,26 @@ final class VoiceSessionTests: XCTestCase {
         let withoutWords = try await secondTurn(heard: nil)
         XCTAssertTrue(withoutWords.contains("For context only: do not carry on with it"), withoutWords)
         XCTAssertFalse(withoutWords.contains("Also do it"), withoutWords)
+    }
+
+    /// The Agent hears, with every spoken request, to ask for a choice the user did not make.
+    func testAHandOffAsksForAChoiceTheUserDidNotMake() async throws {
+        let turn = try await handedOffTurn("Add a milk tea to the cart")
+        XCTAssertTrue(turn.contains("do not accept the preselected one: stop before adding or submitting and answer with that question"), turn)
+    }
+
+    /// The Agent's user turn for one handed-off request.
+    private func handedOffTurn(_ request: String) async throws -> String {
+        let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))])
+        let handOff = AgentHandOff(agent: Self.agentSession(client: client))
+        XCTAssertNil(handOff.start(request))
+        _ = await handOff.outcome()
+        guard case .user(let turn)? = client.recordedRequests.first?.messages.last else {
+            XCTFail("no user turn")
+            return ""
+        }
+        XCTAssertTrue(turn.hasSuffix("The user's message:\n\(request)"), turn)
+        return turn
     }
 
     /// Cancel says what was asked and which steps were done; with nothing running it cancels nothing.

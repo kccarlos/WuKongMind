@@ -135,6 +135,12 @@ final class AgentHandOff {
 
     var isRunning: Bool { run?.state.isRunning == true }
 
+    /// Goes with every spoken request: the user may not be looking at what the page preselects.
+    static let choiceRule = """
+    If the page needs a choice the user did not make (size, sweetness, date), do not accept the preselected one: stop \
+    before adding or submitting and answer with that question. Do not ask about optional extras.
+    """
+
     /// Nil once a run has started, else why none did.
     func start(_ request: String) -> String? {
         var unsent: BrowserAgentRun?
@@ -150,14 +156,15 @@ final class AgentHandOff {
             return "The Agent is busy with another request. Try again when it's done."
         }
         let before = target.runs.last?.id
-        target.send(request, context: nil, attachedBlock: unsent.map { previous in
+        let carriedOn = unsent.map { previous in
             // Voice drops "never mind" from its requests. Unless the Agent sees what the user said since (its voice
             // exchange), it must not carry on: a lost request can be repeated, a withdrawn one would be done anyway.
             let seesWords = target.messages.contains { $0.role == .voiceUser && $0.createdAt > previous.startedAt }
             return "Previous request, stopped before it started: \"\(previous.prompt)\". " + (seesWords
                 ? "Also do it, unless the new request or the user's words above change, withdraw or narrow it (never mind, only, instead)."
                 : "For context only: do not carry on with it unless the new request asks for it.")
-        }, origin: .voice)
+        }
+        target.send(request, context: nil, attachedBlock: [carriedOn, Self.choiceRule].compactMap(\.self).joined(separator: "\n\n"), origin: .voice)
         guard target.isRunning, let run = target.runs.last, run.id != before else {
             if let notice = target.runLimitNotice { return notice }
             if case .failed(let message) = target.runState { return message }
