@@ -17,9 +17,17 @@ export interface VoiceOverlayCallbacks {
   readonly onOpenMicPermission?: () => Promise<void> | void;
 }
 
+export interface VoiceOverlayShowOptions {
+  readonly dailyLimitMinutes?: number;
+  readonly todayUsedSeconds?: number;
+  readonly mode?: 'live' | 'dictation';
+  /** Locale key of a line that says why this mode was chosen. */
+  readonly noteKey?: string;
+}
+
 export interface VoiceOverlayView {
   readonly element: HTMLElement;
-  show(options?: { dailyLimitMinutes?: number; todayUsedSeconds?: number; mode?: 'live' | 'dictation' }): void;
+  show(options?: VoiceOverlayShowOptions): void;
   hide(): void;
   isVisible(): boolean;
   handleVoiceEvent(event: VoiceControllerEvent): void;
@@ -108,6 +116,11 @@ export function mountVoiceOverlay(container: HTMLElement, callbacks: VoiceOverla
   header.appendChild(statusWrap);
   header.appendChild(controls);
 
+  const noteEl = doc.createElement('p');
+  noteEl.className = 'wk-type-footnote wk-muted';
+  noteEl.setAttribute('role', 'status');
+  noteEl.hidden = true;
+
   // JS-driven audio level meters (CSS custom properties only, zero decorative CSS animations)
   const meterRow = doc.createElement('div');
   meterRow.className = 'wk-voice-meters';
@@ -168,13 +181,14 @@ export function mountVoiceOverlay(container: HTMLElement, callbacks: VoiceOverla
   typedForm.appendChild(typedInput);
   typedForm.appendChild(typedSend);
 
-  container.replaceChildren(header, meterRow, transcriptEl, errorBox, typedForm);
+  container.replaceChildren(header, noteEl, meterRow, transcriptEl, errorBox, typedForm);
 
   let visible = false;
   let muted = false;
   let mode: 'live' | 'dictation' = 'live';
   let currentSessionState: VoiceSessionState = 'connecting';
   let activeErrorI18nKey: string | null = null;
+  let noteKey: string | null = null;
   let dailyLimitMinutes = DEFAULT_VOICE_DAILY_LIMIT_MINUTES;
   let todayUsedSeconds = 0;
   let elapsedSeconds = 0;
@@ -224,6 +238,8 @@ export function mountVoiceOverlay(container: HTMLElement, callbacks: VoiceOverla
     stateEl.textContent = getVoiceStateLabel(currentSessionState, mode);
     renderTimer();
     renderMuteButton();
+    noteEl.hidden = noteKey === null;
+    noteEl.textContent = noteKey === null ? '' : t(noteKey);
 
     const endText = t('voice.end');
     endBtn.setAttribute('aria-label', endText);
@@ -247,6 +263,7 @@ export function mountVoiceOverlay(container: HTMLElement, callbacks: VoiceOverla
     muted = false;
     currentSessionState = 'connecting';
     activeErrorI18nKey = null;
+    noteKey = null;
     stopClock();
     setLevels({ input: 0, output: 0, rms: 0, dbfs: -120 });
     transcriptEl.textContent = '';
@@ -257,12 +274,13 @@ export function mountVoiceOverlay(container: HTMLElement, callbacks: VoiceOverla
     updateLabels();
   };
 
-  const show = (opts?: { dailyLimitMinutes?: number; todayUsedSeconds?: number; mode?: 'live' | 'dictation' }): void => {
+  const show = (opts?: VoiceOverlayShowOptions): void => {
     visible = true;
     muted = false;
     mode = opts?.mode ?? 'live';
     currentSessionState = mode === 'dictation' ? 'listening' : 'connecting';
     activeErrorI18nKey = null;
+    noteKey = opts?.noteKey ?? null;
     if (typeof opts?.dailyLimitMinutes === 'number') {
       dailyLimitMinutes = opts.dailyLimitMinutes;
     }

@@ -12,7 +12,7 @@ import {
   DEFAULT_SYNC_VOICE_CONFIG,
   type PublicConfigSnapshot
 } from '@/shared/types/config';
-import { describeVoiceApiError, hasVoiceKey, resolveMicMode } from '@/shared/voice/voice-requirements';
+import { describeVoiceApiError, hasVoiceKey, missingVoiceConsent, resolveMicMode } from '@/shared/voice/voice-requirements';
 import { createComposer } from '@/sidepanel/components/Composer';
 import type { SidePanelChromeApiLike } from '@/sidepanel/rpc';
 import { initSidePanel } from '@/sidepanel/sidepanel';
@@ -50,6 +50,34 @@ describe('voice requirements (pure)', () => {
       expect(t('voice.addKey')).not.toBe('Add Gemini key');
       expect(t('settings.voice.keyHintMissing')).not.toBe(t('settings.voice.keyHintReady'));
     }
+  });
+});
+
+describe('missingVoiceConsent', () => {
+  const at = '2026-12-01T00:00:00.000Z';
+  const allowed = { status: 'allowed', timestamp: at } as const;
+  const declined = { status: 'declined', timestamp: at } as const;
+  const both = { gemini: { hasApiKey: true }, vertexai: { hasApiKey: true } };
+
+  it('names what to ask for the provider a session would use, and nothing once it is allowed', () => {
+    const missing = (
+      consent: PublicConfigSnapshot['consent'],
+      providers: PublicConfigSnapshot['providers'] = { gemini: { hasApiKey: true } },
+      provider: 'aistudio' | 'vertex' = 'aistudio'
+    ) => missingVoiceConsent({ voice: { ...DEFAULT_SYNC_VOICE_CONFIG, provider }, providers, consent });
+    const gemini = { endpoint: 'aistudio', providerId: 'gemini' };
+    const vertex = { endpoint: 'vertex', providerId: 'vertexai' };
+
+    expect(missing({ providers: {}, voice: {} })).toEqual({ ...gemini, alsoPageContent: true });
+    expect(missing({ providers: { gemini: allowed }, voice: {} })).toEqual({ ...gemini, alsoPageContent: false });
+    expect(missing({ providers: { gemini: allowed }, voice: { aistudio: at } })).toBeNull();
+    // Withdrawn in Settings: that declines the provider and leaves the old voice record.
+    expect(missing({ providers: { gemini: declined }, voice: { aistudio: at } })).toEqual({ ...gemini, alsoPageContent: true });
+    expect(missing({ providers: { gemini: allowed }, voice: { aistudio: 'declined' } })).toEqual({ ...gemini, alsoPageContent: false });
+    // A yes for one provider is not a yes for the other.
+    const geminiOnly = { providers: { gemini: allowed, vertexai: allowed }, voice: { aistudio: at } };
+    expect(missing(geminiOnly, both, 'vertex')).toEqual({ ...vertex, alsoPageContent: false });
+    expect(missing(geminiOnly, { gemini: { hasApiKey: true } }, 'vertex')).toBeNull();
   });
 });
 

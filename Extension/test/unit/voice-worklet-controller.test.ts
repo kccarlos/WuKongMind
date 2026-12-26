@@ -1,7 +1,11 @@
 import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { initMicPermission } from '@/permissions/mic-permission';
-import type { BrowserSpeechRecognitionEvent, BrowserSpeechRecognitionLike } from '@/services/voice/web-speech';
+import type {
+  BrowserSpeechRecognitionConstructor,
+  BrowserSpeechRecognitionEvent,
+  BrowserSpeechRecognitionLike
+} from '@/services/voice/web-speech';
 import {
   decodePcm16LeToFloat32,
   mapVoiceStateToRingState,
@@ -338,6 +342,22 @@ describe('M5 Side Panel VoiceController & 24kHz Playback Queue', () => {
     });
     expect(transcripts).toEqual([{ text: 'Summarize this thread', isFinal: true }]);
     await controller.dispose();
+  });
+
+  it('never answers a missing consent with dictation: it reports why voice did not start', async () => {
+    for (const code of ['voice_consent_required', 'CONSENT_REQUIRED']) {
+      const recognition = vi.fn();
+      const controller = new VoiceController({
+        chrome: { runtime: { sendMessage: async () => ({ success: false, error: 'refused', code }) } },
+        queryMicPermission: async () => 'granted',
+        getUserMedia: async () => ({ getTracks: () => [] }),
+        recognitionConstructor: recognition as unknown as BrowserSpeechRecognitionConstructor
+      });
+      const result = await controller.startLiveSession({ fallbackToDictation: true });
+      expect(result).toEqual({ ok: false, error: expect.stringContaining('voice audio is not allowed') });
+      expect(recognition).not.toHaveBeenCalled();
+      await controller.dispose();
+    }
   });
 
   it('D1, D2, D6: connects AudioWorklet -> 0-gain GainNode -> destination, preserves Vertex setup.model, and sends stopVoice on autonomous end', async () => {
