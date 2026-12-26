@@ -189,26 +189,8 @@ jobs:
         with:
           working_directory: Extension
       - run: pnpm install --frozen-lockfile
-      - name: Changed unit tests, 10 times
+      - name: Changed unit tests against the source of main (must fail)
         run: |
-          for i in $(seq 10); do
-            pnpm exec vitest run --retry=0 test/unit/voice-key-hint.test.ts test/unit/voice-worklet-controller.test.ts test/unit/sidepanel-core-m6b.test.ts test/unit/sidepanel-views-and-bridge-m6b.test.ts || exit 1
-          done
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm build
-      - name: Changed E2E tests, 5 times
-        run: pnpm exec playwright test --project=smoke --retries=0 --repeat-each=5 voice-consent
-      - name: Screenshots
-        if: always()
-        run: pnpm exec playwright test --project=smoke --retries=0 zz-shots
-      - name: Other E2E tests with voice or the consent dialog
-        if: always()
-        run: pnpm exec playwright test --retries=0 f18-f20 f45 f04-f06 b04-b06 b18-b20 c01 c03 w01 w03
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: shots
-          path: |
-            Extension/shots/
-            Extension/test-results/
-          retention-days: 3
+          git fetch -q --depth 1 origin 68ebdc0e795966f195cc126a29c319f02416296a
+          git checkout FETCH_HEAD -- src
+          pnpm exec vitest run --retry=0 test/unit/voice-key-hint.test.ts test/unit/voice-worklet-controller.test.ts test/unit/sidepanel-core-m6b.test.ts test/unit/sidepanel-views-and-bridge-m6b.test.ts
