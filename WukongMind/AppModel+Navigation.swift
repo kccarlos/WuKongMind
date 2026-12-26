@@ -695,7 +695,7 @@ extension AppModel {
 
         if let metrics = await browser.webView.bounded(.seconds(2), {
             browser.webView.callAsyncJavaScript(
-                "const d=document.documentElement,b=document.body;return{y:window.scrollY||0,vh:window.innerHeight||0,h:Math.max(d?d.scrollHeight:0,d?d.offsetHeight:0,b?b.scrollHeight:0,b?b.offsetHeight:0)};",
+                "const e=document.scrollingElement||document.documentElement;return{y:window.scrollY||0,vh:window.innerHeight||0,h:e?e.scrollHeight:0};",
                 arguments: [:], in: nil, in: .defaultClient, completionHandler: $0
             )
         }) as? [String: Any] {
@@ -705,6 +705,8 @@ extension AppModel {
         }
 
         let maxY = max(0, docHeight - viewport)
+        // Short, or an app page that scrolls inside one of its parts: never "Scrolled" or "Already at the bottom".
+        guard maxY > 1 else { return BrowseResult(status: .unavailable, shown: "Nothing moved: this page doesn't scroll as a whole.") }
         let step = max(120, (viewport * 0.9).rounded())
         let targetY: CGFloat
         switch direction {

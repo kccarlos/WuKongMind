@@ -901,6 +901,23 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertTrue(failed.response["shown"]?.stringValue?.contains("Couldn't open 127.0.0.1:") == true)
     }
 
+    /// An app page scrolls inside one of its parts: a move that changes nothing never reads as done.
+    func testScrollSaysNothingMovedOnAPageThatDoesNotScrollAsAWhole() async throws {
+        let server = try LocalPageServer()
+        try await server.start()
+        addTeardownBlock { server.stop() }
+        let app = makeApp()
+        await attachWebView(app, port: server.port)
+        for path in ["app-body", "app-part"] {
+            _ = try await app.browser.agentLoad(URL(string: "http://127.0.0.1:\(server.port)/\(path)")!, wait: true, timeout: 20)
+            for direction in [VoicePageScroll.down, .bottom] {
+                let result = await app.scrollPage(direction)
+                XCTAssertEqual(result.status, .unavailable, "\(path) \(direction): \(result.shown)")
+                XCTAssertTrue(result.shown.hasPrefix("Nothing moved"), result.shown)
+            }
+        }
+    }
+
     // MARK: Voice anywhere 4: open_link
 
     func testOpenLinkSchemaNoAddressAndHandOffRefusal() async throws {
@@ -1292,6 +1309,13 @@ private final class LocalPageServer: @unchecked Sendable {
                 <div style="display:none">Hidden Secret</div><button>Share Button</button>
                 </article><aside>Sidebar Promo</aside></main>
                 <footer>Cookie Footer</footer></body></html>
+                """
+            } else if path.hasPrefix("/app-") {
+                let inBody = path.hasPrefix("/app-body")
+                body = """
+                <!doctype html><html style="height:100%;overflow:hidden"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>App</title></head>
+                <body style="margin:0;height:100%;overflow:\(inBody ? "auto" : "hidden")">
+                <div style="height:100%;overflow:\(inBody ? "visible" : "auto")"><div style="height:3000px">Inner</div></div></body></html>
                 """
             } else if path.hasPrefix("/digest") {
                 body = """
