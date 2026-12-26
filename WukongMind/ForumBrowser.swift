@@ -512,15 +512,8 @@ final class ForumBrowserModel: NSObject, ObservableObject {
     func showFindNavigator() {
         guard let webView = existingWebView else { return }
         findWaitsForPage = webView.backForwardList.currentItem == nil && activeNavigation != nil
-        NSLog("DIAGFIND asked waits=%d loading=%d window=%d first=%@", findWaitsForPage ? 1 : 0, webView.isLoading ? 1 : 0, webView.window == nil ? 0 : 1, String(describing: webView.window?.rootViewController?.presentedViewController))
         guard !findWaitsForPage else { return }
         webView.findInteraction?.presentFindNavigator(showingReplace: false)
-        Task { @MainActor in
-            for i in 0..<60 {
-                NSLog("DIAGFIND %d visible=%d session=%d loading=%d firstResponder=%d presented=%@", i, webView.findInteraction?.isFindNavigatorVisible == true ? 1 : 0, webView.findInteraction?.activeFindSession == nil ? 0 : 1, webView.isLoading ? 1 : 0, webView.isFirstResponder ? 1 : 0, String(describing: webView.window?.rootViewController?.presentedViewController))
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-        }
     }
 
     /// Find on Page was asked for while the first page was still loading.
