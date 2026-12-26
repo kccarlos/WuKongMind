@@ -10,8 +10,12 @@ permissions:
   contents: read
 jobs:
   diagnose:
-    name: Diagnose the runner
+    name: Diagnose the runner (off ${{ matrix.off }})
     runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        off: ["1", "0"]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -28,12 +32,5 @@ jobs:
       - name: Dictation, then the download test
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
+          TEST_RUNNER_NO_FRAUD: ${{ matrix.off }}
         run: scripts/ci/diagnose.sh dict DictationUITests DownloadsUITests
-      - name: Developer mode, then the download test
-        env:
-          DESTINATION: ${{ steps.sim.outputs.destination }}
-        run: scripts/ci/diagnose.sh dev DeveloperModeUITests DownloadsUITests
-      - name: Dictation, find in page, then the download test
-        env:
-          DESTINATION: ${{ steps.sim.outputs.destination }}
-        run: scripts/ci/diagnose.sh dict2 DictationUITests DefaultPageContentUITests DownloadsUITests

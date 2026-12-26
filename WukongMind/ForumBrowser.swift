@@ -683,6 +683,10 @@ final class ForumBrowserModel: NSObject, ObservableObject {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             Self.disableWebKitScreenTimeForTesting(in: configuration)
         }
+        if AssistantDebug.has("-ui-test-no-fraud-check") {
+            configuration.preferences.isFraudulentWebsiteWarningEnabled = false
+            diagDL("fraud check off")
+        }
         #endif
         configuration.userContentController.addUserScript(
             WKUserScript(

@@ -22,7 +22,7 @@ final class DownloadsUITests: DCUITestCase {
         let server = FixtureWordPressServer()
         try server.start()
         defer { server.stop() }
-        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-dc-open", server.baseURL + "/zoom"])
+        let app = launch(["-dc-seed-forums", "-dc-no-forum-icons", "-dc-reset-downloads", "-dc-open", server.baseURL + "/zoom"] + (ProcessInfo.processInfo.environment["NO_FRAUD"] == "1" ? ["-ui-test-no-fraud-check"] : []))
 
         let link = app.webViews.firstMatch.links["textDownload"]
         XCTAssertTrue(link.waitForExistence(timeout: 30), "The fixture page has no textDownload link.")
