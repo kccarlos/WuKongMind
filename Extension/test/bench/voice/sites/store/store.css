@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.55 Georgia, serif; color: #26302b; background: #fbfaf6; }
+#page { max-width: 60rem; margin: 0 auto; padding: 0 1.25rem; }
+header { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: baseline; padding: 1.25rem 0; border-bottom: 1px solid #d9d5c6; }
+header .cart { margin-left: auto; }
+.logo { font-size: 1.35rem; font-weight: bold; text-decoration: none; }
+a { color: #2f5d47; }
+nav a { margin-right: 1rem; }
+.banner { margin: 0; padding: 0.6rem 1rem; text-align: center; font-weight: bold; color: #fff; background: #9c4a21; }
+section { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin: 2rem 0; }
+section h2 { grid-column: 1 / -1; margin: 0; }
+article { padding: 1rem; border: 1px solid #d9d5c6; border-radius: 0.5rem; background: #fff; }
+article h3 { margin: 0; }
+.price { font-weight: bold; }
+button { font: inherit; padding: 0.4rem 0.9rem; border: 1px solid #2f5d47; border-radius: 0.4rem; color: #2f5d47; background: #fff; cursor: pointer; }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { padding: 0.45rem 1.25rem 0.45rem 0; border-bottom: 1px solid #d9d5c6; text-align: left; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1.5rem; }
+dd { margin: 0; }
+footer { margin-top: 3rem; padding: 1.25rem 0 2rem; border-top: 1px solid #d9d5c6; font-size: 0.9rem; }

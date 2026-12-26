@@ -21,12 +21,18 @@ export interface RelayReply {
   readonly tool_calls?: readonly RelayToolCall[];
   readonly error?: { readonly status: number; readonly type: string; readonly message: string };
   /** Real token usage (live replies); the relay reports fixed numbers otherwise. */
-  readonly usage?: { readonly input_tokens: number; readonly output_tokens: number };
+  readonly usage?: {
+    /** All input, whatever the cache did with it. */
+    readonly input_tokens: number;
+    readonly output_tokens: number;
+    readonly cache_read_input_tokens?: number;
+    readonly cache_creation_input_tokens?: number;
+  };
 }
 
-/** Where replies come from. `n` is 1-based; `request` is the parsed request body. */
+/** Where replies come from. `n` is 1-based; `request` is the parsed request body; `signal` aborts when the client leaves. */
 export interface ReplySource {
-  next(n: number, request: unknown, dir: string): Promise<RelayReply>;
+  next(n: number, request: unknown, dir: string, signal?: AbortSignal): Promise<RelayReply>;
 }
 
 export interface RelayServer {
@@ -224,7 +230,13 @@ export async function startRelayServer(dir: string, port = 0, source: ReplySourc
     const model = isRecord(json) && typeof json.model === 'string' ? json.model : 'relay-model';
 
     let settled: RelayReply | null = null;
-    source.next(n, json, dir).then(
+    const client = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        client.abort();
+      }
+    });
+    source.next(n, json, dir, client.signal).then(
       reply => {
         settled = reply;
       },
@@ -235,15 +247,7 @@ export async function startRelayServer(dir: string, port = 0, source: ReplySourc
     const started = Date.now();
     let headersSent = false;
     let lastPing = Date.now();
-    let aborted = false;
-    res.on('close', () => {
-      aborted = !res.writableEnded;
-    });
-    while (settled === null) {
-      if (aborted) {
-        writeFileSync(join(dir, `aborted-${n}.txt`), `client closed after ${Date.now() - started} ms\n`);
-        return;
-      }
+    while (settled === null && !client.signal.aborted) {
       if (!headersSent && Date.now() - started > HOLD_HEADERS_MS) {
         res.writeHead(200, { ...CORS, 'Content-Type': 'text/event-stream; charset=utf-8' });
         headersSent = true;
@@ -253,6 +257,13 @@ export async function startRelayServer(dir: string, port = 0, source: ReplySourc
         lastPing = Date.now();
       }
       await delay(POLL_MS / 5);
+    }
+    if (client.signal.aborted || settled === null) {
+      // A client that leaves at the very end may leave after the folder has been cleared away.
+      if (existsSync(dir)) {
+        writeFileSync(join(dir, `aborted-${n}.txt`), `client closed after ${Date.now() - started} ms\n`);
+      }
+      return;
     }
     const reply: RelayReply = settled;
     if (!headersSent && reply.error) {
