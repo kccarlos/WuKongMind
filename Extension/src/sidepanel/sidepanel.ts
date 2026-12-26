@@ -98,7 +98,13 @@ import { mountReportDialog } from './views/ReportDialog';
 import { mountScriptReviewSheet, type ScriptReviewDecision } from './views/ScriptReviewSheet';
 import { filterScriptsForPage, mountThisPagePopover } from './views/ThisPagePopover';
 import { mountVoiceOverlay } from './views/VoiceOverlay';
-import { describeVoiceApiError, hasVoiceKey, isMicrophoneProblem, resolveMicMode } from '@/shared/voice/voice-requirements';
+import {
+  describeVoiceApiError,
+  hasVoiceKey,
+  isMicrophoneProblem,
+  missingVoiceConsent,
+  resolveMicMode
+} from '@/shared/voice/voice-requirements';
 import { VoiceController, type VoiceControllerDeps, type VoiceControllerEvent } from './voice-controller';
 
 export interface InitSidePanelOptions {
@@ -1578,6 +1584,12 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     if (event.type === 'micPermissionRequired') {
       liveStartMicPermissionShown = true;
     }
+    if (event.type === 'dictationFallback') {
+      isDictationSession = true;
+      voiceOverlay.show({ mode: 'dictation', noteKey: 'voice.dictationNoKey' });
+      syncRingAndComposer();
+      return;
+    }
     const liveProvider = config?.voice.provider ?? 'aistudio';
     const liveFailure = !isDictationSession && !voiceController.isDictationActive();
     if (liveFailure && event.type === 'ended' && event.reason === 'error') {
@@ -1667,6 +1679,47 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
     }
   });
 
+  /**
+   * Asks for voice audio consent if it is missing, before the microphone opens or anything connects.
+   * True when the session may start. A no is not stored, so the next press asks again.
+   */
+  let askingVoiceConsent = false;
+  const ensureVoiceConsent = async (): Promise<boolean> => {
+    if (askingVoiceConsent) {
+      return false;
+    }
+    askingVoiceConsent = true;
+    try {
+      // Settings may have withdrawn the consent since this panel loaded its config.
+      const fresh = await sendSidePanelMessage<PublicConfigSnapshot>('getConfig', undefined, chromeApi);
+      if (fresh.success && fresh.data) {
+        config = fresh.data;
+      }
+      const missing = config ? missingVoiceConsent(config) : null;
+      if (!missing) {
+        return true;
+      }
+      if ((await consentDialog.askVoice(missing)) === 'declined') {
+        turns.push({ kind: 'error', id: `voice-not-allowed-${Date.now()}`, text: t('voice.notAllowed') });
+        renderTranscript();
+        syncRingAndComposer();
+        return false;
+      }
+      const saved = await sendSidePanelMessage<{ consent: PublicConfigSnapshot['consent'] }>(
+        'updateConsent',
+        { voiceEndpoint: missing.endpoint, ...(missing.alsoPageContent ? { providerId: missing.providerId, status: 'allowed' } : {}) },
+        chromeApi
+      );
+      if (!saved.success) {
+        voiceOverlay.showError(saved.error || t('error.unknown'));
+        return false;
+      }
+      return true;
+    } finally {
+      askingVoiceConsent = false;
+    }
+  };
+
   const handleMicClick = async (): Promise<void> => {
     if (voiceOverlay.isVisible() && voiceController.getState() !== 'idle' && voiceController.getState() !== 'ended') {
       voiceOverlay.hide();
@@ -1688,7 +1741,7 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       dictationBaseText = composer.getValue().trim();
       isDictationSession = true;
       // Visible "Dictating…" card with End, live interim text, and room for errors.
-      voiceOverlay.show({ mode: 'dictation' });
+      voiceOverlay.show({ mode: 'dictation', noteKey: 'voice.dictationNoKey' });
       const dictRes = voiceController.startDictation({
         onEnd: () => {
           isDictationSession = false;
@@ -1702,6 +1755,10 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
         dictationBaseText = '';
         voiceOverlay.showError(dictRes.error || t('voice.closedError'));
       }
+      return;
+    }
+
+    if (!(await ensureVoiceConsent())) {
       return;
     }
 
@@ -1735,10 +1792,6 @@ export function initSidePanel(docOrOptions?: Document | InitSidePanelOptions, se
       if (!liveStartMicPermissionShown) {
         voiceOverlay.showError(startRes.error || t('voice.closedError'));
       }
-    } else if (startRes.mode === 'dictation') {
-      isDictationSession = true;
-      voiceOverlay.hide();
-      syncRingAndComposer();
     }
   };
 

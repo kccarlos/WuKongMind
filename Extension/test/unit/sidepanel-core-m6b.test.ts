@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setLocale } from '@/shared/locales/i18n';
+import { setLocale, t } from '@/shared/locales/i18n';
 import {
   DEFAULT_LOCAL_CONSENT_STATE,
   DEFAULT_LOCAL_FLAGS_STATE,
@@ -1467,6 +1467,7 @@ describe('M6b initSidePanel integration (?tabId, Terms gate, Embedded Settings, 
     });
     // Ring stays idle during dictation onstart
     expect(ring?.getAttribute('data-state')).toBe('idle');
+    expect(doc.querySelector('[data-testid="voice-overlay"] [role="status"]')?.textContent).toBe(t('voice.dictationNoKey'));
 
     // Emit two final chunks cumulatively (matching WebSpeechDictation behavior)
     recHolder.current?.onresult?.({
@@ -1507,6 +1508,10 @@ describe('M6b initSidePanel integration (?tabId, Terms gate, Embedded Settings, 
                 success: true,
                 data: makeConfig({
                   providers: { gemini: { hasApiKey: true } },
+                  consent: {
+                    providers: { gemini: { status: 'allowed', timestamp: '2026-12-01T00:00:00.000Z' } },
+                    voice: { aistudio: '2026-12-01T00:00:00.000Z' }
+                  },
                   voice: { ...DEFAULT_SYNC_VOICE_CONFIG, dailyLimitMinutes: 30 }
                 })
               };
@@ -1583,6 +1588,65 @@ describe('M6b initSidePanel integration (?tabId, Terms gate, Embedded Settings, 
     expect(sentActions).toContain('voiceSessionStatus');
     expect(doc.querySelector('[data-testid="voice-overlay"]')?.textContent).toContain('23 min left today');
 
+    handle.dispose();
+    void win.close();
+  });
+
+  it('says why in the Dictating card when a live start finds no key and falls back to dictation', async () => {
+    const { win, doc } = createDoc();
+    class IdleRecognition {
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start(): void {
+        this.onstart?.();
+      }
+      stop(): void {
+        this.onend?.();
+      }
+      abort(): void {
+        this.onend?.();
+      }
+    }
+    const allowedAt = '2026-12-01T00:00:00.000Z';
+    const handle = initSidePanel({
+      doc,
+      search: '',
+      chrome: {
+        runtime: {
+          id: 'ext-voice-fallback',
+          sendMessage: vi.fn(async (msg: unknown) => {
+            const { action } = msg as { action: string };
+            if (action === 'getConfig') {
+              return {
+                success: true,
+                data: makeConfig({
+                  providers: { gemini: { hasApiKey: true } },
+                  consent: { providers: { gemini: { status: 'allowed', timestamp: allowedAt } }, voice: { aistudio: allowedAt } }
+                })
+              };
+            }
+            // The key went away after the panel read its config.
+            return action === 'startVoice' ? { success: false, error: 'No key', code: 'NO_VOICE_KEY' } : { success: true, data: {} };
+          }),
+          onMessage: { addListener: vi.fn(), removeListener: vi.fn() }
+        }
+      },
+      hasHostPermissionFn: async () => true,
+      voiceDeps: {
+        getUserMedia: async () => ({ getTracks: () => [] }),
+        queryMicPermission: async () => 'granted',
+        recognitionConstructor: IdleRecognition as never
+      }
+    });
+    await handle.ready;
+    doc.querySelector<HTMLButtonElement>('[data-testid="composer-mic"]')?.click();
+
+    const overlay = doc.querySelector<HTMLElement>('[data-testid="voice-overlay"]');
+    await vi.waitFor(() => {
+      expect(overlay?.hidden).toBe(false);
+      expect(overlay?.textContent).toContain(t('voice.dictating'));
+      expect(overlay?.querySelector('[role="status"]')?.textContent).toBe(t('voice.dictationNoKey'));
+    });
     handle.dispose();
     void win.close();
   });
