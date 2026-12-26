@@ -30,7 +30,8 @@ enum VoiceInstructions {
     browse_focus, read_post, read_topic and watch_topic. Never say you will have the Agent do something you can do yourself.
 
     Choosing between them: open_page is for a place that is not on this page, an address or a site the user names, or a web \
-    search when the user says "on the web" or "google". When the user names a story, article or link that is on the page \
+    search when the user says "on the web" or "google". To answer about the site or page already open, call read_page \
+    (read_topic for a thread), never open_page. When the user names a story, article or link that is on the page \
     ("the Apple story", "the one about tariffs", "the third link"), that is open_link, never open_page. On a forum, \
     "search for X" and "find X" with no "web" are search_forum, and "open the second one" after a search is browse_open.
     """
