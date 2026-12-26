@@ -103,7 +103,12 @@ jobs:
           '
 
       - name: Unit tests
-        run: pnpm test:unit
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            pnpm exec vitest run test/unit/voice-cancel-report.test.ts test/unit/voice-bridge.test.ts test/unit/ask-card-text.test.ts > run.log 2>&1 || { cat run.log; exit 1; }
+            echo "run $i"; tail -8 run.log
+          done
+          pnpm test:unit
 
       - name: Build extension
         run: pnpm build
