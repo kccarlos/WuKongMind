@@ -1,6 +1,6 @@
 // Voice bench: one free run in the real extension, with both models played by a script.
 import { realClock } from '../../core/clock';
-import type { BenchEvent } from '../../core/events';
+import { type BenchEvent, writeLog } from '../../core/events';
 import type { Grade } from '../../core/grade';
 import type { Script, Task, Variant } from '../../core/task';
 import { createFakeModels, type FakeModelsHost, placeholderClip } from '../../fake/models';
@@ -65,6 +65,8 @@ export async function playFakeInChrome(task: Task, variant: Variant, script: Scr
       await adapter.close();
     }
   } finally {
+    // Also when it broke halfway: the log is what tells where.
+    writeLog(logPath, stage.log.events);
     await stage.close();
   }
 }

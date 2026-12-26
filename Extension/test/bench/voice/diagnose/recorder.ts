@@ -5,7 +5,8 @@
 // 24 kHz). The voice arrives faster than it is played, so it is placed where the player puts it: behind the sound that
 // is still playing. An interruption cuts off the rest, as the product's player does (flush in voice-controller.ts).
 // Both are worked out from the traffic. Nobody measured a loudspeaker, and a separate read-aloud player is not in here.
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { encodeWav, pcmSamples } from '../core/audio';
 import type { Clock } from '../core/clock';
 
@@ -126,6 +127,7 @@ export const recordingPaths = (logPath: string): { readonly user: string; readon
 
 export function writeRecording(logPath: string, { user, voice }: Recording): void {
   const paths = recordingPaths(logPath);
+  mkdirSync(dirname(logPath), { recursive: true });
   writeFileSync(paths.user, encodeWav(user.samples, user.sampleRate));
   writeFileSync(paths.voice, encodeWav(voice.samples, voice.sampleRate));
 }

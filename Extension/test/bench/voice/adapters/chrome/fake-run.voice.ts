@@ -6,9 +6,12 @@
 //
 // VOICE_BENCH_ONLY=milk-tea or milk-tea/stop,mail-label picks runs. VOICE_BENCH_MINUTES (default 10) is the time after
 // which no further run is started.
+import { existsSync } from 'node:fs';
 import { test } from 'playwright/test';
-import { ofType, writeLog } from '../../core/events';
+import { ofType, readLog } from '../../core/events';
+import type { Grade } from '../../core/grade';
 import type { Task, Variant } from '../../core/task';
+import { buildTimeline, renderTimeline } from '../../diagnose/timeline';
 import { TASKS } from '../../tasks';
 import { toy } from '../../tasks/toy';
 import { type FakeSession, playFakeInChrome } from './fake-session';
@@ -21,6 +24,14 @@ const only = (process.env.VOICE_BENCH_ONLY ?? '')
 const wanted = (task: Task, variant: Variant): boolean =>
   only.length === 0 || only.some(name => name === task.id || name === `${task.id}/${variant.id}`);
 const deadline = Number(process.env.VOICE_BENCH_STARTED ?? Date.now()) + Number(process.env.VOICE_BENCH_MINUTES ?? 10) * 60_000;
+
+/** Into the output of the job, folded: whoever reads it there need not download anything. */
+function printTimeline(task: Task, variant: Variant, path: string, grade?: Grade): void {
+  if (existsSync(path)) {
+    const timeline = buildTimeline(readLog(path), { says: variant.says, ...(grade ? { grade } : {}) });
+    console.log(`::group::timeline of ${task.id}/${variant.id}\n${renderTimeline(timeline)}\n::endgroup::`);
+  }
+}
 
 async function play(task: Task, variant: Variant): Promise<FakeSession> {
   const started = Date.now();
@@ -39,10 +50,13 @@ async function play(task: Task, variant: Variant): Promise<FakeSession> {
   const path = `${fileBase(task.id, variant.id)}.jsonl`;
   try {
     const session = await playFakeInChrome(task, variant, variant.reference, path);
-    writeLog(path, session.events);
+    if (session.grade.outcome !== 'pass') {
+      printTimeline(task, variant, path, session.grade);
+    }
     save(session.grade.outcome, session.grade.reasons, session.remarks);
     return session;
   } catch (error) {
+    printTimeline(task, variant, path);
     save('error', [error instanceof Error ? error.message : String(error)]);
     throw error;
   }

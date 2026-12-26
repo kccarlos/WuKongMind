@@ -15,7 +15,7 @@ import { listen, type NamedLine } from '../bench/voice/diagnose/listen';
 import { toChromeTrace } from '../bench/voice/diagnose/perfetto';
 import { drawSound } from '../bench/voice/diagnose/picture';
 import { CLEAN, EXAMPLE, PLANTED, type PlantedRun, playPlanted } from '../bench/voice/diagnose/planted';
-import { createRecorder } from '../bench/voice/diagnose/recorder';
+import { createRecorder, recordingPaths, writeRecording } from '../bench/voice/diagnose/recorder';
 import { measure, measureTurns } from '../bench/voice/diagnose/sound';
 import { commandAligner, commandTranscriber } from '../bench/voice/diagnose/speech-tools';
 import { buildTimeline, renderAround, renderTimeline } from '../bench/voice/diagnose/timeline';
@@ -519,5 +519,30 @@ describe('voice bench: the same runs in noise', () => {
     const { recording } = await playPlanted(noisy(EXAMPLE, 'road'));
     const { samples = new Int16Array(), sampleRate = 1 } = recording?.user ?? {};
     expect(measure({ samples, sampleRate }, []).inNoise?.dead).toEqual([]);
+  });
+});
+
+describe('voice bench: what a run leaves behind when it breaks', () => {
+  it('writes the sound into a folder that does not exist yet', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wk-voice-sound-'));
+    try {
+      const path = join(dir, 'new', 'run.jsonl');
+      const line = { samples: new Int16Array(160), sampleRate: 16_000 };
+      writeRecording(path, { user: line, voice: line });
+      expect(readFileSync(recordingPaths(path).user).length).toBe(44 + 320);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('draws a timeline from a log that stops in the middle of a sentence', () => {
+    let now = 0;
+    const log = createEventLog('run', () => now);
+    log.emit('run_start', { task: 'toy/plain' });
+    now = 50;
+    log.emit('speech_start', { clipId: 'ask' });
+    log.emit('hand_off', { agentRunId: 'hand-off-1', text: 'turn it on' });
+    log.emit('backend_request', { n: 1, agentRunId: 'hand-off-1' });
+    expect(renderTimeline(buildTimeline(log.events))).toContain('NEVER answered');
   });
 });
