@@ -108,6 +108,8 @@ const REPEATED_FAILURE_MESSAGE =
   'This same call keeps failing. Stop calling it: tell the user what did not work, or hand the request off to the Agent.';
 const VOICE_CHOICE_RULE =
   'If the page needs a choice the user did not make (size, sweetness, date), do not accept the preselected one: stop before adding or submitting and answer with that question. Do not ask about optional extras.';
+const CANCEL_REPORT_RULE =
+  'Tell the user in one sentence that it stopped, and what of the request was and was not done, going only by these steps.';
 const NOT_FORUM_MESSAGE = "This page isn't a forum. Use read_page for what is on it, or hand the request off.";
 const HAND_OFF_BUSY_MESSAGE = 'The Agent is still working on this page. Say never mind to stop it.';
 const TYPED_AGENT_BUSY_MESSAGE = "The Agent is busy with another request. Try again when it's done.";
@@ -1769,11 +1771,15 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           doneSteps.length > 0 ? `Steps done before it stopped:\n${doneSteps.join('\n')}` : 'No step had finished before it stopped.'
         ].join('\n');
         return {
-          spokenResult: await scrubVoiceOutput(
-            report,
-            [voiceCtx.pageContext.url, voiceCtx.pageContext.host, ...(stopped?.touchedHosts ?? [])],
-            config.safety.agentShareCookieValues
-          ),
+          // Many steps are cut before the closing line, so that line always reaches the voice.
+          spokenResult: `${truncateSpoken(
+            await scrubVoiceOutput(
+              report,
+              [voiceCtx.pageContext.url, voiceCtx.pageContext.host, ...(stopped?.touchedHosts ?? [])],
+              config.safety.agentShareCookieValues
+            ),
+            6_000
+          )}\n${CANCEL_REPORT_RULE}`,
           scheduling: 'WHEN_IDLE'
         };
       }

@@ -526,7 +526,8 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       .get('task_1')
       ?.steps.push(
         { ...step, stepNumber: 1, toolName: 'type', resultSummary: 'Typed the heading super-secret-cookie-12345' },
-        { ...step, stepNumber: 2, toolName: 'click', resultSummary: 'List button not found', isError: true }
+        { ...step, stepNumber: 2, toolName: 'click', resultSummary: 'List button not found', isError: true },
+        { ...step, stepNumber: 3, toolName: 'read_page', resultSummary: 'Long page text. '.repeat(1_000) }
       );
     const cancelled = await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
     expect(cancelled.spokenResult).toContain('It did not finish.');
@@ -534,6 +535,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     expect(cancelled.spokenResult).toContain('- type: Typed the heading');
     expect(cancelled.spokenResult).not.toContain('List button not found');
     expect(cancelled.spokenResult).not.toContain('super-secret-cookie-12345');
+    expect(cancelled.spokenResult).toMatch(/what of the request was and was not done, going only by these steps\.$/);
 
     await registry.dispatchVoice('hand_off_to_agent', { request: 'Bold the title' }, ctx);
     const second = tasks.get('task_2');
