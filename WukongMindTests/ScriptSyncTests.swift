@@ -8,7 +8,8 @@ final class ScriptSyncTests: XCTestCase {
     private struct StubHTTPResponse: Sendable {
         var status = 200
         var body = Data()
-        var delay: TimeInterval = 0
+        /// Never answers: the fetch is under way until it is cancelled, however slow the machine is.
+        var hangs = false
     }
 
     private final class LibraryStubProtocol: URLProtocol, @unchecked Sendable {
@@ -28,9 +29,7 @@ final class ScriptSyncTests: XCTestCase {
                 client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
                 return
             }
-            if reply.delay > 0 {
-                Thread.sleep(forTimeInterval: reply.delay)
-            }
+            if reply.hangs { return }
             let response = HTTPURLResponse(
                 url: url,
                 statusCode: reply.status,
@@ -426,7 +425,7 @@ final class ScriptSyncTests: XCTestCase {
         XCTAssertNil(recoveredOnC.disabledReason)
 
         // 3. Killed mid-fetch: leaves explicit disabledReason on disk, then relaunch retries & turns on.
-        LibraryStubProtocol.install { _ in StubHTTPResponse(status: 200, body: libData, delay: 0.4) }
+        LibraryStubProtocol.install { _ in StubHTTPResponse(status: 200, hangs: true) }
         await sync(d)
         d.app.scriptStore.cancelPendingLibrarySyncsForTesting()
         let interruptedOnD = try XCTUnwrap(d.app.scriptStore.script(id: saved.id))
