@@ -240,8 +240,9 @@ final class AgentHandOff {
     /// Results of a call that never ran.
     private static let neverRan: Set<String> = ["Declined", "Error: \(ToolRegistry.declinedMessage)", "Cut off"]
 
-    /// One step as the step list has it: the tool, what it was called on, and the result. Typed text is left out.
-    private static func reportLine(_ step: BrowserAgentToolCallRow) -> String {
+    /// One step for the voice provider: the tool with what it was called on, and the result. Typed text is left out. What a
+    /// script does is mostly at its end, so one longer than `scriptLimit` loses its middle.
+    private static func forVoice(_ step: BrowserAgentToolCallRow, scriptLimit: Int) -> (call: String, result: String) {
         var target = step.argumentSummary
         var result = step.resultSummary
         let arguments = try? JSONValue.parseObjectJSON(step.argumentsJSON)
@@ -249,12 +250,26 @@ final class AgentHandOff {
             target = "" // Raw arguments, which may hold anything.
         } else if step.toolName == "run_js", let code = arguments?["code"]?.stringValue {
             let shown = YourStep.withoutTypedText(code)
-            let line = BrowseText.oneLine(shown.code ?? "(script not shown)", limit: .max)
-            // What a script does is mostly at its end.
-            target = line.count > 240 ? "\(line.prefix(80)) … \(line.suffix(160))" : line
+            target = shown.code ?? "(script not shown)"
             // The page's own answer may repeat it, cut short.
             if shown.typed.contains(where: { result.contains($0.prefix(12)) }) { result = "…" }
+        } else if ["navigate", "http_request", "tabs"].contains(step.toolName) {
+            target = String(target.prefix { $0 != "?" && $0 != "#" }) // The address as the model wrote it, maybe with spaces.
         }
+        // An address's query may carry typed text too. A new tab's result has its address without the scheme.
+        target = target.replacingOccurrences(of: #"(https?://[^\s?#]+)[?#][^\s)]*"#, with: "$1", options: .regularExpression)
+        result = result.replacingOccurrences(
+            of: #"(https?://[^\s?#]+|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:/[^\s?#]*)?)[?#][^\s)]*"#, with: "$1", options: .regularExpression)
+        target = BrowseText.oneLine(target, limit: .max)
+        if step.toolName == "run_js", target.count > scriptLimit {
+            target = "\(target.prefix(scriptLimit / 3)) … \(target.suffix(scriptLimit * 2 / 3))"
+        }
+        return ("\(step.toolName)\(target.isEmpty ? "" : " \(target)")", result)
+    }
+
+    /// One step of the cancel report.
+    private static func reportLine(_ step: BrowserAgentToolCallRow) -> String {
+        let (call, result) = forVoice(step, scriptLimit: 240)
         let state = if step.isRunning {
             "had started, may not have taken effect"
         } else if step.isError, !neverRan.contains(result) {
@@ -262,16 +277,13 @@ final class AgentHandOff {
         } else {
             result
         }
-        let line = "- \(step.toolName)\(target.isEmpty ? "" : " \(target)"): \(state)"
-        // An address's query may carry typed text too.
-        return BrowseText.oneLine(line.replacingOccurrences(of: #"(https?://[^\s?#]+)[?#][^\s)]*"#, with: "$1", options: .regularExpression), limit: 500)
+        return BrowseText.oneLine("- \(call): \(state)", limit: 500)
     }
 
     /// The run's latest step ("Step 2, read_topic topic 42").
     var progress: String? {
         guard let run, run.state.isRunning, let step = run.toolCalls.last else { return nil }
-        let detail = step.argumentSummary.isEmpty ? "" : " \(step.argumentSummary)"
-        return BrowseText.oneLine("Step \(run.toolCalls.count), \(step.toolName)\(detail)", limit: 200)
+        return BrowseText.oneLine("Step \(run.toolCalls.count), \(Self.forVoice(step, scriptLimit: 120).call)", limit: 200)
     }
 }
 

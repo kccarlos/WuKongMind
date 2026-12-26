@@ -184,7 +184,11 @@ final class FakeVoiceNavigator: VoiceNavigator {
         }
         return title
     }
-    var handOffProgress: String?
+    private var scriptedProgress: String?
+    var handOffProgress: String? {
+        get { agentHandOff?.progress ?? scriptedProgress }
+        set { scriptedProgress = newValue }
+    }
     var waitingCard: HandOffWaitingCard?
     /// How often the bridge looked for a waiting card.
     private(set) var waitingCardReads = 0

@@ -361,7 +361,7 @@ final class VoiceSessionTests: XCTestCase {
         bridge.stop()
     }
 
-    // The next four run the real `run_js` tool, so the report is made from the summaries it really writes.
+    // The next five run the real `run_js` tool, so the voice hears of the steps as they really are.
 
     /// "Never mind" can name what a script acted on, not only what it returned; text it typed stays out.
     func testCancelNamesWhatAScriptActedOnWithoutTheTextItTyped() async throws {
@@ -382,6 +382,33 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertTrue(lines[3].contains(#"b.textContent === 'Weekly').click()"#) && lines[3].hasSuffix(#": "ok""#), report)
         XCTAssertFalse(report.contains("private"), report)
         XCTAssertFalse(report.contains("Save"), report)
+    }
+
+    /// While the Agent works, the voice hears what its latest script does, shortened, without the text it types.
+    func testProgressSaysWhatAScriptDoesWithoutTheTextItTypes() async throws {
+        let page = try await newsletterPage()
+        let rows = [
+            (code: "document.querySelector('#note').value = 'private words'", step: "document.querySelector('#note').value = …"),
+            (code: "document.querySelector('#note').value = '4111 private'; \(String(repeating: "document.title; ", count: 20))document.querySelector('#save').click()",
+             step: "document.querySelector('#note').value = … t.title; document.title; document.title; document.querySelector('#save').click()")
+        ]
+        for row in rows {
+            let (handOff, next) = heldHandOff(on: page, turns: [row.code, nil])
+            navigator.agentHandOff = handOff
+            let bridge = VoiceToolBridge(navigator: navigator)
+            bridge.progressInterval = .milliseconds(10)
+            var heard: [VoiceBriefing] = []
+            bridge.onBriefing = { heard.append($0) }
+            _ = await bridge.handle(.init(id: "h", name: "hand_off_to_agent", args: ["request": "Write a note"]), eyesFree: false)
+            await next()
+            try await waitUntil(timeout: 30, for: "the progress") { !heard.isEmpty }
+            XCTAssertFalse("\(heard)".contains("private"), "\(heard)")
+            XCTAssertEqual(heard.map { $0.facts["step"] }, [.string("Step 1, run_js \(row.step)")])
+            _ = handOff.cancel()
+            bridge.stop()
+        }
+        let typed = try await page.runJS(code: "return document.querySelector('#note').value + document.querySelector('#out').textContent").valueJSON
+        XCTAssertEqual(typed, "\"4111 private save\"")
     }
 
     /// A script can fail after it clicked: its step is reported, as one that may have had an effect.
