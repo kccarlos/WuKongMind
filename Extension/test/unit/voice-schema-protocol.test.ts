@@ -236,6 +236,13 @@ describe('M5 Gemini Live Wire Protocol Codecs & Redaction', () => {
     expect(scrubbed).toContain('[REDACTED');
   });
 
+  // Guards the wording only; whether the model follows it is for the live voice bench.
+  it('tells the voice to read the page that is already open instead of navigating', () => {
+    expect(buildVoiceSystemInstruction()).toContain(
+      'already open, read it with read_page (or read_topic for a forum thread); open_page is only for going somewhere else.'
+    );
+  });
+
   it('encodes AUDIO-only setup frame, 16kHz PCM audio, dual scheduling toolResponse, and <80KB frame safety', () => {
     const vocab = buildCustomVocabulary('Discourse Caching Architecture Guide', 'MetaForum');
     expect(vocab).toContain('MetaForum');
