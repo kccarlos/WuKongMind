@@ -1033,6 +1033,23 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('tells the voice to stop after three identical failing calls in a row; a success or a different call starts over', async () => {
+    const { ext } = createBridgeTestHarness({ pageBridgeReadPageContent: readerOutput('<a href="/a">Alpha</a>') });
+    const openLink = async (words: string): Promise<boolean> => {
+      const response = await ext.messageRoutes.voiceDispatchTool?.(
+        { action: 'voiceDispatchTool', payload: { sessionId: 's-loop', callId: 'c', name: 'open_link', args: { words }, tabId: 42 } },
+        {} as chrome.runtime.MessageSender
+      );
+      return (response as { spokenResult: string }).spokenResult.includes('Stop calling it');
+    };
+    const results: boolean[] = [];
+    for (const words of ['x', 'x', 'y', 'x', 'x', 'alpha', 'x', 'x', 'x', 'x']) {
+      results.push(await openLink(words));
+    }
+    expect(results).toEqual([false, false, false, false, false, false, false, false, true, true]);
+    ext.dispose();
+  });
+
   it('applies Block site rules to voice navigation: open_link to a blocked link, a blocked landing page, and leaving a blocked page', async () => {
     const siteRules = { 'blocked.test': 'block' } as const;
     const base = { sessionId: 's-nav', tabId: 42, signal: new AbortController().signal, siteRules };

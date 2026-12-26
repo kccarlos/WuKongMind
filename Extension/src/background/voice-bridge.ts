@@ -103,6 +103,9 @@ export const ALL_VOICE_TOOL_NAMES = [...SHARED_VOICE_TOOL_NAMES, ...VOICE_ONLY_T
 
 /** open_link searches the read itself (the model never sees it), so links far down a long page still count. */
 const LINK_SCAN_MAX_CHARS = 200_000;
+const MAX_IDENTICAL_FAILED_CALLS = 3;
+const REPEATED_FAILURE_MESSAGE =
+  'This same call keeps failing. Stop calling it: tell the user what did not work, or hand the request off to the Agent.';
 const NOT_FORUM_MESSAGE = "This page isn't a forum. Use read_page for what is on it, or hand the request off.";
 const HAND_OFF_BUSY_MESSAGE = 'The Agent is still working on this page. Say never mind to stop it.';
 const TYPED_AGENT_BUSY_MESSAGE = "The Agent is busy with another request. Try again when it's done.";
@@ -555,6 +558,8 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
   const browseStates = new Map<string, VoiceBrowseState>();
   const activeTtsAbortControllers = new Map<string, AbortController>();
   const activeHandOffWatchers = new Map<string, AbortController>();
+  /** The failing voice tool call being repeated, and how often in a row. */
+  let failedCall = { key: '', count: 0 };
 
   // In-memory fallback for daily usage when chrome.storage.local is unavailable in minimal unit tests.
   let memoryUsage: VoiceDailyUsageData = { secondsByDay: {}, lastSessionSeconds: 0 };
@@ -2148,6 +2153,12 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           }
         }
         spokenResult = await scrubVoiceOutput(spokenResult, [pageContext.url, pageContext.host, ...argUrls], false);
+      }
+      const callKey = JSON.stringify([sessionId, payload.name, args]);
+      failedCall =
+        out.isError === true ? { key: callKey, count: failedCall.key === callKey ? failedCall.count + 1 : 1 } : { key: '', count: 0 };
+      if (failedCall.count >= MAX_IDENTICAL_FAILED_CALLS) {
+        spokenResult = `${REPEATED_FAILURE_MESSAGE} ${spokenResult}`;
       }
       const response: VoiceToolDispatchResponse = {
         callId,
