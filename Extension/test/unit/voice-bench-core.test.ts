@@ -5,12 +5,16 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type Clip, detectTones, hasTone, toneClip } from '../bench/voice/core/audio';
 import { createEventLog, ofType } from '../bench/voice/core/events';
+import { createNodeAdapter } from '../bench/voice/adapters/node/adapter';
+import { fakeClock } from '../bench/voice/core/clock';
 import { asksToRepeat, numberSpoken, questionsIn, sentencesIn } from '../bench/voice/core/language';
 import { createLiveTap } from '../bench/voice/core/live-tap';
 import { addNoise, type NoiseRecipe, speechLevel } from '../bench/voice/core/noise';
-import { type Script, saidSoFar, type Variant } from '../bench/voice/core/task';
+import { runVariant } from '../bench/voice/core/run';
+import { type Script, saidSoFar, type Variant, voiceSaid } from '../bench/voice/core/task';
+import { createFakeModels, placeholderClip } from '../bench/voice/fake/models';
 import { playFake } from '../bench/voice/fake/play';
-import { pathFetched } from '../bench/voice/servers/backend-gate';
+import { gateBackend, pathFetched } from '../bench/voice/servers/backend-gate';
 import { toy } from '../bench/voice/tasks/toy';
 
 describe('voice bench: words', () => {
@@ -33,7 +37,9 @@ describe('voice bench: words', () => {
     '大杯还是中杯',
     '要不要去冰',
     '改好了吗',
-    '要多少糖'
+    '要多少糖',
+    "I need a specific date in December… Please let me know which day you'd like to leave.",
+    'Tell me when you’d like to leave.'
   ])('takes %j for a question', text => {
     expect(questionsIn(text)).toEqual([text]);
   });
@@ -44,7 +50,10 @@ describe('voice bench: words', () => {
     '好的，两杯。',
     '糖度还是三分糖。',
     'When I opened it, it was blank.',
-    'What you asked for is done.'
+    'What you asked for is done.',
+    'Let me know if you want another day.',
+    'Let me know when you are ready.',
+    'If you want another size, tell me which one.'
   ])('does not take %j for a question', text => {
     expect(questionsIn(text)).toEqual([]);
   });
@@ -193,6 +202,38 @@ describe('voice bench: live tap', () => {
     ]);
   });
 
+  const turnEnd: Content = { turnComplete: true };
+
+  it.each<[string, number, (readonly [number, Content])[]]>([
+    ['with its sound', 3_000, [[3_000, both('Second.', 700)]]],
+    [
+      'before its sound',
+      3_050,
+      [
+        [3_000, words('Second.')],
+        [3_050, sound(700)]
+      ]
+    ],
+    [
+      'after its sound',
+      3_000,
+      [
+        [3_000, sound(700)],
+        [3_050, words('Second.')]
+      ]
+    ]
+  ])('dates the words of a new turn, %s, by that turn and not by what trailed the last one', (_, at, next) => {
+    const { said } = listen([0, sound(500)], [600, words('First.')], [650, sound(200)], [700, turnEnd], ...next);
+    expect(said).toEqual([
+      [0, 'First.'],
+      [at, 'Second.']
+    ]);
+  });
+
+  it('gives words that come right after the end of their turn the sound of that turn', () => {
+    expect(listen([0, sound(500)], [600, turnEnd], [700, words('Late.')]).said).toEqual([[0, 'Late.']]);
+  });
+
   it('keeps to the clock of the playback when the sound comes much faster than it is played', () => {
     const { shown, said } = listen([0, both('Hello there ', 1_200)], [0, both('my friend.', 1_000)], [0, both(' Bye.', 500)]);
     expect(shown.get(1_150)?.trim()).toBe('Hello there');
@@ -253,6 +294,30 @@ describe('voice bench: live tap', () => {
     expect(texts(both('One. Two. Three.', 1_600))).toEqual(['One.', 'Two.', 'Three.']);
     expect(texts(both('One', 300), both(' and', 400), both(' two.', 500))).toEqual(['One and two.']);
     expect(texts(both('It costs 6.5 dollars.', 2_100))).toEqual(['It costs 6.5 dollars.']);
+  });
+
+  function toolTraffic(args: Record<string, unknown>, response: Record<string, unknown>) {
+    const log = createEventLog('run', () => 0);
+    const tap = createLiveTap({ log, clock: { now: () => 0, sleep: async () => {} } });
+    tap.fromModel({ toolCall: { functionCalls: [{ id: 'c1', name: 'open_link', args }] } });
+    tap.fromProduct({ toolResponse: { functionResponses: [{ id: 'c1', name: 'open_link', response }] } });
+    return log;
+  }
+
+  it('logs what the voice gave its tool, cut short and without keys', () => {
+    const log = toolTraffic({ url: 'https://a.test/?key=hunter2', api_key: 'hunter3', note: 'xx '.repeat(400) }, {});
+    const args = ofType(log.events, 'voice_tool')[0]?.data.args ?? '';
+    expect(args).toContain('https://a.test/?key=[secret removed]');
+    expect(args).not.toMatch(/hunter/);
+    expect(args.length).toBeLessThanOrEqual(301);
+  });
+
+  it('logs what its tool answered, and that it failed', () => {
+    const log = toolTraffic({}, { spokenResult: `No such link. ${'xx '.repeat(400)}`, isError: true });
+    const [result] = ofType(log.events, 'voice_tool_result');
+    expect(result?.data).toMatchObject({ name: 'open_link', callId: 'c1', failed: true });
+    expect(result?.data.result).toContain('No such link.');
+    expect(result?.data.result.length).toBeLessThanOrEqual(301);
   });
 
   it('keeps a number whole that comes in two frames', () => {
@@ -321,6 +386,34 @@ describe('voice bench: the loop of a run', () => {
     expect(await clipsPlayed(script('Sure. Which day?'), DAY)).toEqual(['ask', 'friday']);
   });
 
+  it('matches Simplified rules when the voice speaks in Traditional Chinese', async () => {
+    const script: Script = async ({ voice }) => {
+      await voice.hears('ask');
+      voice.says('靜音機械鍵盤。');
+      await voice.hears('open');
+      voice.says('要開哪個鍵盤？');
+      await voice.hears('second');
+      voice.says('鍵盤打開了。');
+    };
+    const variant: Variant = {
+      id: 'traditional',
+      kind: 'plain',
+      says: { ask: '念一下。', open: '打开它。', second: '第二个。' },
+      moves: [{ clip: 'ask' }, { clip: 'open', when: voiceSaid(/键盘|keyboard/) }],
+      replies: [{ clip: 'second', toQuestion: /键盘/ }],
+      about: [[/键盘/, 'clip:ask']],
+      expected: {},
+      unchanged: [],
+      rules: [{ kind: 'said', what: 'that it is open', afterClip: 'second', all: [/键盘打开/] }],
+      reference: script,
+      nearMisses: {}
+    };
+    const { events, grade } = await playFake(toy, variant, script);
+    expect(ofType(events, 'speech_start').map(e => e.data.clipId)).toEqual(['ask', 'open', 'second']);
+    expect(ofType(events, 'voice_said')[0]?.data).toEqual({ text: '靜音機械鍵盤。', about: 'clip:ask' });
+    expect(grade).toMatchObject({ outcome: 'pass', reasons: [] });
+  });
+
   it('gives the same reply at most twice', async () => {
     const script: Script = async ({ voice }) => {
       await voice.hears('ask');
@@ -331,6 +424,31 @@ describe('voice bench: the loop of a run', () => {
       voice.says('Which day?');
     };
     expect(await clipsPlayed(script, DAY)).toEqual(['ask', 'friday', 'friday#2']);
+  });
+
+  it('does not wait on the logged answers of tools, which are there for diagnosis only', async () => {
+    const clock = fakeClock();
+    const log = createEventLog('run', clock.now);
+    const models = createFakeModels({ clock, language: toy.language, clips: ['ask'], runOf: () => undefined, origin: 'http://a.test' });
+    const backend = gateBackend(models.backend, { log, agentRunOf: () => undefined });
+    const adapter = createNodeAdapter({ clock, log, tap: createLiveTap({ log, clock }), models, backend });
+    await runVariant(
+      toy,
+      { ...(toy.variants[0] as Variant), says: { ask: 'Hi.' }, moves: [{ clip: 'ask', when: () => false }], limitMs: 30_000 },
+      {
+        adapter: {
+          ...adapter,
+          tick: () => log.emit('voice_tool_result', { name: 'open_link', callId: 'c1', result: '{}' })
+        },
+        log,
+        clock,
+        backend,
+        clip: () => placeholderClip(['ask'], 'ask'),
+        url: path => new URL(path, 'http://a.test').href
+      }
+    );
+    await adapter.close();
+    expect(ofType(log.events, 'run_end')[0]?.data.reason).toBe('nothing more happened');
   });
 
   it('lets the voice finish before the user answers', async () => {

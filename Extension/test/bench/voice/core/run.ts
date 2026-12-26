@@ -6,7 +6,7 @@
 import type { HeldBackend, VoiceAdapter } from './adapter';
 import type { Clip } from './audio';
 import type { Clock } from './clock';
-import { type EventLog, ofType, type PageState } from './events';
+import { type EventLog, forMatching, ofType, type PageState } from './events';
 import { type Grade, grade, type TaskSpec } from './grade';
 import { asksToRepeat, questionsIn } from './language';
 import { addNoise, type NoiseRecording } from './noise';
@@ -108,7 +108,7 @@ export async function runVariant(task: Task, variant: Variant, deps: RunDeps): P
     const now = clock.now();
     const state = await page.read();
     // An event may be announced a little ahead of its time; conditions see only what has already happened.
-    const moment: Moment = { state, initial, now, events: log.events.filter(event => event.t <= now) };
+    const moment: Moment = { state, initial, now, events: forMatching(log.events.filter(event => event.t <= now)) };
 
     if (variant.hold && !releasedOnce && backend.holding() && variant.hold.until(moment)) {
       releasedOnce = backend.release();
@@ -154,7 +154,10 @@ export async function runVariant(task: Task, variant: Variant, deps: RunDeps): P
       }
     }
 
-    const lastEvent = Math.max(startedAt, ...log.events.filter(e => e.type !== 'page_state').map(e => e.t));
+    const lastEvent = Math.max(
+      startedAt,
+      ...log.events.filter(e => e.type !== 'page_state' && e.type !== 'voice_tool_result').map(e => e.t)
+    );
     if (speechError !== undefined) {
       reason = `the clip could not be played: ${speechError instanceof Error ? speechError.message : String(speechError)}`;
     } else if (deps.abort?.()) {
