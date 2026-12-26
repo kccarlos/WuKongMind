@@ -651,6 +651,45 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertEqual(VoiceToolBridge.lenient(["card": "2", "posts": ["3", 7]], for: definition), ["card": 2, "posts": [3, 7]])
     }
 
+    /// A thread too long to speak keeps its newest posts and says it is partial; with a query, its best matches.
+    func testALongThreadReadByVoiceKeepsItsLastPostsAndSaysItIsPartial() async throws {
+        let siteURL = "https://forum.example"
+        var session = TopicSession(siteURL: siteURL, topicID: "42", url: URL(string: "\(siteURL)/t/fan-noise/42")!, title: "Fan noise")
+        session.source = (1...120).map { number in
+            "user\(number) | 2026-01-01 08:00:00 UTC | #\(number)\n\nReport \(number): \(String(repeating: "\"quiet\" fan\n", count: 12))"
+        }.joined(separator: RawTopicFormat.blockSeparator)
+        session.totalPosts = 120
+        let saved = session
+        let service = ForumToolService(
+            sessionLookup: { _ in saved }, sessionWrite: { _, _ in },
+            makeNetwork: { _, _, _ in HackerNewsFixture().network() }
+        )
+        let scope = ForumRunScope(adapter: DiscourseAdapter(), siteURL: siteURL)
+        scope.recordTopicRead("42")
+        let navigator = FakeVoiceNavigator()
+        navigator.pageContext = FakeVoiceNavigator.topicPage(post: 3)
+        let app = makeApp()
+        let bridge = VoiceToolBridge(navigator: navigator)
+        bridge.registryBuilder = { browse in
+            browse.isOnForum = true
+            return ToolRegistry.m3(context: AgentToolContext(
+                bridge: app.browser.agentBridge, workspace: nil, scriptStore: app.scriptStore,
+                forum: ForumToolContext(service: service, scope: scope, forumName: "Example"), browse: browse
+            ), surface: .voice)
+        }
+        func read(_ args: [String: JSONValue]) async throws -> (result: String, message: String) {
+            let response = await bridge.handle(.init(id: "r", name: "read_topic", args: args), eyesFree: false).response
+            XCTAssertLessThanOrEqual(JSONValue.encodeCompactJSON(response).count, ToolRegistry.spokenResultLimit)
+            return (try XCTUnwrap(response["result"]?.stringValue, "\(response)"), try XCTUnwrap(response["message"]?.stringValue))
+        }
+        let whole = try await read(["topic_id": "42"])
+        XCTAssertTrue(whole.result.contains("Report 1:") && whole.result.contains("Report 120:"), whole.result)
+        XCTAssertTrue(whole.message.contains("not the whole thread (120 posts): only the first and last posts read fit"), whole.message)
+        let matches = try await read(["topic_id": "42", "query": "report quiet"])
+        XCTAssertTrue(matches.message.contains("only the best matches fit"), matches.message)
+        XCTAssertTrue(matches.result.hasSuffix("[Posts left out here.]\n\n"), "The weakest matches go")
+    }
+
     func testTheHandOffAnswerIsSpeakable() {
         XCTAssertEqual(
             VoiceText.spokenAnswer("## Short answer\n- **Most** regret it [#3](post:3) [Soldered eMMC](https://forum.example/t/9) https://x.example/a"),
