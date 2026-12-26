@@ -251,17 +251,37 @@ final class VoiceSessionTests: XCTestCase {
         if case .stopped = agent.runs.last?.state {} else { XCTFail("expected a stopped run, got \(String(describing: agent.runs.last?.state))") }
     }
 
-    /// Replaced before its request reached the model's history, the first request goes along with the new one.
-    func testAHandOffReplacedBeforeItStartedIsNotLost() async throws {
-        let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Both done."))])
-        let handOff = AgentHandOff(agent: Self.agentSession(client: client))
-        XCTAssertNil(handOff.start("Hide the sidebar"))
-        XCTAssertNil(handOff.start("Make the text bigger"))
-        let outcome = await handOff.outcome()
-        XCTAssertEqual(outcome, .answered("Both done."))
-        guard case .user(let turn)? = client.recordedRequests.first?.messages.last else { return XCTFail("no user turn") }
-        XCTAssertTrue(turn.contains("Previous request, stopped before it started: \"Hide the sidebar\"."), turn)
-        XCTAssertTrue(turn.hasSuffix("The user's message:\nMake the text bigger"), turn)
+    /// Replaced before its request reached the model's history, the first request goes along with the new one, but
+    /// the Agent carries on with it only when it also sees the user's own words since, which may withdraw it.
+    func testAReplacedHandOffIsCarriedOnOnlyWithTheUsersWordsSince() async throws {
+        func secondTurn(heard: String?) async throws -> String {
+            let client = RecordedModelClient([.success(AgentModelTurnResponse(text: "Done."))])
+            let agent = Self.agentSession(client: client)
+            let handOff = AgentHandOff(agent: agent)
+            XCTAssertNil(handOff.start("Hide the sidebar"))
+            if let heard {
+                let started = try XCTUnwrap(agent.runs.last?.startedAt)
+                agent.appendVoiceTurn(.voiceUser, text: heard, at: started.addingTimeInterval(0.001))
+            }
+            XCTAssertNil(handOff.start("Make the text bigger"))
+            let outcome = await handOff.outcome()
+            XCTAssertEqual(outcome, .answered("Done."))
+            guard case .user(let turn)? = client.recordedRequests.first?.messages.last else {
+                XCTFail("no user turn")
+                return ""
+            }
+            XCTAssertTrue(turn.contains("Previous request, stopped before it started: \"Hide the sidebar\"."), turn)
+            XCTAssertTrue(turn.hasSuffix("The user's message:\nMake the text bigger"), turn)
+            return turn
+        }
+        let withWords = try await secondTurn(heard: "Never mind, only make the text bigger")
+        let words = try XCTUnwrap(withWords.range(of: "User: Never mind, only make the text bigger"), withWords)
+        let rule = try XCTUnwrap(withWords.range(of: "Also do it, unless the new request or the user's words above change, withdraw or narrow it"), withWords)
+        XCTAssertLessThan(words.lowerBound, rule.lowerBound)
+
+        let withoutWords = try await secondTurn(heard: nil)
+        XCTAssertTrue(withoutWords.contains("For context only: do not carry on with it"), withoutWords)
+        XCTAssertFalse(withoutWords.contains("Also do it"), withoutWords)
     }
 
     /// Cancel says what was asked and which steps were done; with nothing running it cancels nothing.

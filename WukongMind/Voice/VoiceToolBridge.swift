@@ -137,11 +137,11 @@ final class AgentHandOff {
 
     /// Nil once a run has started, else why none did.
     func start(_ request: String) -> String? {
-        var unsent: String?
+        var unsent: BrowserAgentRun?
         if let run, run.state.isRunning, let previous = activeSession {
             previous.stop()
             // Stopped before its request reached the history: the new run would not know of it.
-            if previous.lastPromptUnsent { unsent = run.prompt }
+            if previous.lastPromptUnsent { unsent = run }
             activeSession = nil
             runID = nil
         }
@@ -150,8 +150,13 @@ final class AgentHandOff {
             return "The Agent is busy with another request. Try again when it's done."
         }
         let before = target.runs.last?.id
-        target.send(request, context: nil, attachedBlock: unsent.map {
-            "Previous request, stopped before it started: \"\($0)\". Also do it, unless the new request changes or withdraws it."
+        target.send(request, context: nil, attachedBlock: unsent.map { previous in
+            // Voice drops "never mind" from its requests. Unless the Agent sees what the user said since (its voice
+            // exchange), it must not carry on: a lost request can be repeated, a withdrawn one would be done anyway.
+            let seesWords = target.messages.contains { $0.role == .voiceUser && $0.createdAt > previous.startedAt }
+            return "Previous request, stopped before it started: \"\(previous.prompt)\". " + (seesWords
+                ? "Also do it, unless the new request or the user's words above change, withdraw or narrow it (never mind, only, instead)."
+                : "For context only: do not carry on with it unless the new request asks for it.")
         }, origin: .voice)
         guard target.isRunning, let run = target.runs.last, run.id != before else {
             if let notice = target.runLimitNotice { return notice }
