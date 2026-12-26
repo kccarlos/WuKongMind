@@ -460,7 +460,8 @@ final class MultiForumTests: XCTestCase {
         await browser.waitUntilSettled(timeout: .zero)
         XCTAssertTrue(browser.webView.isLoading, "The timeout, not the load, ended the wait.")
 
-        await browser.waitUntilSettled()
+        // WebKit's processes can take over 30 s to start on a busy CI runner.
+        await browser.waitUntilSettled(timeout: .seconds(120))
         XCTAssertFalse(browser.webView.isLoading, "Returns once the navigation finished.")
     }
 
