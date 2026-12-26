@@ -707,6 +707,11 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertEqual(told, Array(repeating: false, count: 8) + [true, true])
     }
 
+    func testAHandOffAnswerThatNeedsSomethingEndsWithAQuestion() {
+        let message = VoiceToolBridge.handOffBriefing(.answered("Large or small?"), request: "Order tea").facts["message"]?.stringValue ?? ""
+        XCTAssertTrue(message.contains("If it needs something from the user, end with that as a direct question naming each choice."), message)
+    }
+
     func testTheHandOffRequestTakesNoUnsaidDetailAndCarriesACorrection() {
         let description = VoiceTool.handOffToAgent.declaration.parameters?.objectValue?["properties"]?
             .objectValue?["request"]?.objectValue?["description"]?.stringValue

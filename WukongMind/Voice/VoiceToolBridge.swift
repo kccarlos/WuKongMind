@@ -546,7 +546,7 @@ final class VoiceToolBridge {
                 "status": "answered",
                 "request": .string(request),
                 "answer": .string(answer),
-                "message": "The Agent you handed this to has answered. Open straight with the answer: restate it in about two sentences in the user's language, and say the full answer and its sources are in the panel. Say the exact date when the Agent worked one out from the user's words. Don't read it out."
+                "message": "The Agent you handed this to has answered. Open straight with the answer: restate it in about two sentences in the user's language, and say the full answer and its sources are in the panel. Say the exact date when the Agent worked one out from the user's words. If it needs something from the user, end with that as a direct question naming each choice. Don't read it out."
             ])
             return VoiceBriefing(kind: .handOffAnswer, facts: facts, scheduling: .whenIdle, spokenText: facts["answer"]?.stringValue)
         case .cancelled:
