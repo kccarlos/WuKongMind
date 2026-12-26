@@ -167,6 +167,19 @@ describe('voice bench: timeline', () => {
   });
 });
 
+describe('voice bench: timeline of a hand-off', () => {
+  it('does not take progress on a hand-off for its result', () => {
+    const log = createEventLog('t/v', () => 0);
+    log.emit('run_start', { task: 't/v' }, { at: 0 });
+    log.emit('hand_off', { agentRunId: 'hand-off-1', text: 'one' }, { at: 100 });
+    log.emit('briefing', { agentRunId: 'hand-off-1', kind: 'agent progress' }, { at: 200 });
+    log.emit('hand_off', { agentRunId: 'hand-off-2', text: 'two' }, { at: 500 });
+    const [first, second] = buildTimeline(log.events).rows.filter(row => row.lane === 'hand-off' && row.text.includes('STARTS'));
+    expect(second?.text).toMatch(/STARTS, REPLACING hand-off-1/);
+    expect((first?.until ?? 0) - (first?.at ?? 0)).toBe(400);
+  });
+});
+
 describe('voice bench: Perfetto export', () => {
   it('is Chrome JSON: named threads, slices in microseconds that nest, instants with a scope', async () => {
     const run = await playPlanted(EXAMPLE);
