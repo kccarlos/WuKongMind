@@ -1732,6 +1732,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             mainDocumentStatus = (navigationResponse.response as? HTTPURLResponse)?.statusCode
         }
         let response = navigationResponse.response
+        NSLog("DIAGDL response \(response.url?.path ?? "-") \(response.mimeType ?? "-") main \(navigationResponse.isForMainFrame) can \(navigationResponse.canShowMIMEType)")
         switch DownloadPolicy.response(
             canShowMIMEType: navigationResponse.canShowMIMEType,
             contentDisposition: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition"),

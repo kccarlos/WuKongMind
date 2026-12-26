@@ -66,6 +66,7 @@ extension ForumBrowserModel: WKDownloadDelegate {
     /// Takes over a download WebKit started from a response or a link.
     func adoptDownload(_ download: WKDownload, suggestedName: String?) {
         download.delegate = self
+        NSLog("DIAGDL adopt \(download.originalRequest?.url?.path ?? "-")")
         let request = download.originalRequest
         // A POST cannot be repeated by opening its URL, so it keeps none (no retry).
         let isGET = (request?.httpMethod ?? "GET").uppercased() == "GET"
@@ -128,6 +129,7 @@ extension ForumBrowserModel: WKDownloadDelegate {
     ) {
         let key = ObjectIdentifier(download)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        NSLog("DIAGDL destination asked, status \(status), known \(activeDownloads[key] != nil)")
         do {
             guard activeDownloads[key] != nil, status < 400 else { throw URLError(.badServerResponse) }
             try FileManager.default.createDirectory(at: downloadFolder, withIntermediateDirectories: true)
@@ -146,6 +148,7 @@ extension ForumBrowserModel: WKDownloadDelegate {
 
     func downloadDidFinish(_ download: WKDownload) {
         let key = ObjectIdentifier(download)
+        NSLog("DIAGDL finished, known \(activeDownloads[key] != nil)")
         if let path = activeDownloads[key]?.destination?.path,
            let attributes = try? FileManager.default.attributesOfItem(atPath: path) {
             activeDownloads[key]?.record.size = attributes[.size] as? Int64
@@ -155,6 +158,7 @@ extension ForumBrowserModel: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        NSLog("DIAGDL failed \(error)")
         end(ObjectIdentifier(download), as: .failed, outOfSpace: (error as NSError).code == NSFileWriteOutOfSpaceError)
     }
 
