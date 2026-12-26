@@ -16,6 +16,6 @@ udid=${DESTINATION##*id=}
 xcrun simctl spawn "$udid" log show --start "$start" --info --debug --style compact --predicate 'process == "WukongMind"' > "app-$n.log" 2>/dev/null
 wc -l "app-$n.log"
 echo "##[group]app log: downloads"; grep -i "download" "app-$n.log" | cut -c1-260 | head -120; echo "##[endgroup]"
-echo "##[group]app log: find"; grep -i "findnavigator\|findinteraction\|UIFind\|_UIFind\|findsession" "app-$n.log" | cut -c1-260 | head -120; echo "##[endgroup]"
+echo "##[group]app log: find"; grep -i "DIAGFIND\|findnavigator\|findinteraction\|UIFind\|_UIFind\|findsession" "app-$n.log" | cut -c1-260 | head -120; echo "##[endgroup]"
 echo "##[group]app log: hangs"; grep -i "hang\|took .* seconds\|unresponsive" "app-$n.log" | cut -c1-260 | head -60; echo "##[endgroup]"
 exit 0

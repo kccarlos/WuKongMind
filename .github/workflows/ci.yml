@@ -31,12 +31,16 @@ jobs:
         run: scripts/ci/pick-simulator.sh
       - run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
       - name: Load after the boot
-        run: for i in 1 2 3 4 5; do date; uptime; top -l 2 -s 5 -n 12 -o cpu -stats pid,command,cpu,mem,time | tail -13; sleep 40; done
+        run: for i in 1 2 3; do date; uptime; top -l 2 -s 5 -n 12 -o cpu -stats pid,command,cpu,mem,time | tail -13; sleep 40; done
       - name: Tests as they are
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
         run: scripts/ci/diagnose.sh first
-      - name: Tests again, warm
+      - name: Build with the fix and extra logging
+        env:
+          DESTINATION: ${{ steps.sim.outputs.destination }}
+        run: rm -rf DerivedData/Build/Products; scripts/ci/build-for-testing.sh | tail -5
+      - name: Tests with the fix
         env:
           DESTINATION: ${{ steps.sim.outputs.destination }}
         run: scripts/ci/diagnose.sh second
