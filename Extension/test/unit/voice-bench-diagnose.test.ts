@@ -167,6 +167,32 @@ describe('voice bench: timeline', () => {
   });
 });
 
+describe('voice bench: timeline of a hand-off', () => {
+  it('does not take progress on a hand-off for its result', () => {
+    const log = createEventLog('t/v', () => 0);
+    log.emit('run_start', { task: 't/v' }, { at: 0 });
+    log.emit('hand_off', { agentRunId: 'hand-off-1', text: 'one' }, { at: 100 });
+    log.emit('briefing', { agentRunId: 'hand-off-1', kind: 'agent progress' }, { at: 200 });
+    log.emit('hand_off', { agentRunId: 'hand-off-2', text: 'two' }, { at: 500 });
+    const [first, second] = buildTimeline(log.events).rows.filter(row => row.lane === 'hand-off' && row.text.includes('STARTS'));
+    expect(second?.text).toMatch(/STARTS, REPLACING hand-off-1/);
+    expect((first?.until ?? 0) - (first?.at ?? 0)).toBe(400);
+  });
+});
+
+describe('voice bench: timeline of the tools of the voice', () => {
+  it('shows what a tool was given and what it answered, in short', () => {
+    const log = createEventLog('t/v', () => 0);
+    log.emit('run_start', { task: 't/v' }, { at: 0 });
+    log.emit('voice_tool', { name: 'open_link', callId: 'c1', args: '{"text":"More"}' }, { at: 100 });
+    log.emit('voice_tool_result', { name: 'open_link', callId: 'c1', result: 'yz '.repeat(100), failed: true }, { at: 200 });
+    const text = renderTimeline(buildTimeline(log.events));
+    expect(text).toContain('uses its tool open_link {"text":"More"}');
+    expect(text).toContain(`tool open_link FAILED: ${'yz '.repeat(40)}…`);
+    expect(text).not.toContain('yz '.repeat(41));
+  });
+});
+
 describe('voice bench: Perfetto export', () => {
   it('is Chrome JSON: named threads, slices in microseconds that nest, instants with a scope', async () => {
     const run = await playPlanted(EXAMPLE);

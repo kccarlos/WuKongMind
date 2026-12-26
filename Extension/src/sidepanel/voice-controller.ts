@@ -117,6 +117,8 @@ export type VoiceControllerEvent =
   | { readonly type: 'levels'; readonly levels: VoiceLevelSnapshot }
   | { readonly type: 'transcript'; readonly speaker: 'user' | 'assistant'; readonly text: string; readonly finished: boolean }
   | { readonly type: 'dictation'; readonly text: string; readonly isFinal: boolean }
+  /** Live voice has no key to use, so dictation started in its place. */
+  | { readonly type: 'dictationFallback' }
   | { readonly type: 'micPermissionRequired'; readonly tabOpened: boolean; readonly message: string }
   | {
       readonly type: 'ttsState';
@@ -404,6 +406,9 @@ function isVoiceRuntimeEvent(value: unknown): value is VoiceRuntimeEvent {
   );
 }
 
+/** A transcript this soon after a reading starts is still the request for it, not a cut-in. */
+const TTS_BARGE_IN_GRACE_MS = 1_500;
+
 export class VoiceController {
   private readonly chromeApi?: VoiceControllerChromeLike;
   private readonly getUserMedia: (constraints: MediaStreamConstraints) => Promise<VoiceMediaStreamLike>;
@@ -445,6 +450,9 @@ export class VoiceController {
   private activeTtsEngine: 'google' | 'ondevice' | null = null;
   private ttsSynthesisDone = false;
   private ttsPaused = false;
+  private ttsStartedAt = 0;
+  /** What the user said in this turn; words that come once the model replies are the next turn's if they cut it off. */
+  private heard = { words: '', duringReply: '', replying: false, cutOff: false };
   private ttsRate = 1;
 
   private levels: VoiceLevelSnapshot = { input: 0, output: 0, rms: 0, dbfs: -120 };
@@ -559,23 +567,20 @@ export class VoiceController {
       if (!bootstrapRes.success || !bootstrapRes.data) {
         this.teardownCaptureMedia();
         const errCode = bootstrapRes.code;
-        if (
-          options?.fallbackToDictation
-          && (errCode === 'NO_VOICE_KEY'
-            || errCode === 'VOICE_DISABLED'
-            || errCode === 'CONSENT_REQUIRED'
-            || errCode === 'voice_consent_required')
-        ) {
+        // Only a missing key falls back: dictation sends audio to another service, so it never stands in for a missing consent.
+        if (options?.fallbackToDictation && errCode === 'NO_VOICE_KEY') {
           this.setState('idle');
           const dictResult = this.startDictation({
             onInterim: text => options.onDictationResult?.(text, false),
             onFinal: text => options.onDictationResult?.(text, true)
           });
           if (dictResult.ok) {
+            this.emit({ type: 'dictationFallback' });
             return { ok: true, mode: 'dictation' };
           }
         }
-        const safeErr = scrubVoiceSecrets(bootstrapRes.error || 'Unable to start voice session.');
+        const notAllowed = errCode === 'CONSENT_REQUIRED' || errCode === 'voice_consent_required';
+        const safeErr = notAllowed ? t('voice.notAllowed') : scrubVoiceSecrets(bootstrapRes.error || 'Unable to start voice session.');
         this.setState('error');
         this.emit({ type: 'error', message: safeErr });
         return { ok: false, error: safeErr };
@@ -583,6 +588,7 @@ export class VoiceController {
 
       const bootstrap = bootstrapRes.data;
       this.sessionId = bootstrap.sessionId;
+      this.heard = { words: '', duringReply: '', replying: false, cutOff: false };
       this.tabId = bootstrap.tabId ?? options?.tabId;
 
       // Extract API key immediately so any error during AudioContext / Worklet / WS init scrubs it reliably.
@@ -793,7 +799,10 @@ export class VoiceController {
         engine: 'ondevice',
         error: res.message
       });
+      return;
     }
+    // By the Web Speech spec cancel() keeps the paused state, so a new reading must lift an earlier pause.
+    this.webSpeechTts.resume();
   }
 
   /** Stops any active Side Panel TTS playback (Gemini 24kHz audio or Web Speech synthesis). */
@@ -823,6 +832,13 @@ export class VoiceController {
       this.ttsPaused = true;
       void this.ttsAudioCtx?.suspend?.();
       this.emit({ type: 'ttsState', playbackId: this.activeTtsPlaybackId ?? undefined, status: 'paused', engine: 'google' });
+    }
+  }
+
+  /** The user spoke over the read-aloud player: pause it, so one click resumes. No-op when nothing plays. */
+  private pauseTtsForBargeIn(): void {
+    if (!this.ttsPaused) {
+      this.pauseTtsPlayback();
     }
   }
 
@@ -929,6 +945,7 @@ export class VoiceController {
         this.lastOnDeviceTtsChunks = [];
         this.ttsSynthesisDone = false;
         this.ttsPaused = false;
+        this.ttsStartedAt = this.now();
         this.ttsPlaybackQueue?.flush();
         this.webSpeechTts.stop();
         if (event.engine === 'google') {
@@ -1098,6 +1115,7 @@ export class VoiceController {
         this.setState(event.state);
         break;
       case 'audio': {
+        this.noteModelReply();
         let maxPeak = 0;
         for (const chunkBase64 of event.chunksBase64) {
           const peak = this.playbackQueue?.enqueueBase64(chunkBase64, GEMINI_LIVE_PCM_OUTPUT_RATE) ?? 0;
@@ -1109,12 +1127,31 @@ export class VoiceController {
         break;
       }
       case 'interrupted': {
+        // The cut-off turn still sends its 'turnComplete', which must not drop the words that cut it off.
+        this.heard = {
+          words: this.heard.replying ? this.heard.duringReply : this.heard.words,
+          duringReply: '',
+          replying: false,
+          cutOff: true
+        };
         // Instant barge-in flush: immediately stop all queued 24kHz AudioBufferSourceNodes!
         this.playbackQueue?.flush();
         this.updateLevels({ output: 0 });
+        this.pauseTtsForBargeIn();
         break;
       }
+      case 'turnComplete':
+        this.heard = { words: this.heard.cutOff ? this.heard.words : '', duringReply: '', replying: false, cutOff: false };
+        break;
+      case 'toolCall':
+        this.noteModelReply();
+        break;
       case 'inputTranscription':
+        this.heard[this.heard.replying ? 'duringReply' : 'words'] += event.transcription.text;
+        // The model's turn is usually over while the player reads, so a cut-in often comes without 'interrupted'.
+        if (event.transcription.text.trim() && this.now() - this.ttsStartedAt >= TTS_BARGE_IN_GRACE_MS) {
+          this.pauseTtsForBargeIn();
+        }
         this.emit({
           type: 'transcript',
           speaker: 'user',
@@ -1123,6 +1160,7 @@ export class VoiceController {
         });
         break;
       case 'outputTranscription':
+        this.noteModelReply();
         this.emit({
           type: 'transcript',
           speaker: 'assistant',
@@ -1152,6 +1190,11 @@ export class VoiceController {
     }
   }
 
+  private noteModelReply(): void {
+    this.heard.replying = true;
+    this.heard.cutOff = false;
+  }
+
   private async handleLiveToolCall(
     call: LiveFunctionCall,
     signal: AbortSignal
@@ -1165,6 +1208,7 @@ export class VoiceController {
       throw new DOMException('Voice tool call aborted.', 'AbortError');
     }
 
+    const heardWords = call.name === 'hand_off_to_agent' ? `${this.heard.words}${this.heard.duringReply}`.trim() : '';
     const res = await this.sendBackgroundMessage<VoiceToolDispatchResponse>({
       action: 'voiceDispatchTool',
       payload: {
@@ -1172,7 +1216,8 @@ export class VoiceController {
         callId: call.id,
         name: call.name,
         args: call.args,
-        tabId: this.tabId
+        tabId: this.tabId,
+        ...(heardWords ? { heardWords } : {})
       }
     });
 

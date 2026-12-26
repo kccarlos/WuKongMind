@@ -121,7 +121,7 @@ enum VoiceTool: String, CaseIterable {
         switch self {
         case .handOffToAgent:
             return .object(properties: [
-                ("request", .string(description: "The user's whole request, in their words.")),
+                ("request", .string(description: "The user's whole request, in their words. Never add a year, date or detail they did not say. When they correct something already asked for (not X but Y), say both: undo X and do Y.")),
                 ("action", .string(description: "\"cancel\" stops the running one.", options: ["start", "cancel"]))
             ], required: [])
         case .end:

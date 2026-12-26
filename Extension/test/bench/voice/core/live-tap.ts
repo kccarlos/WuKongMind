@@ -5,8 +5,8 @@
 // sound. So the tap keeps the clock of the playback: a sentence is logged when the user would hear it, and what an
 // interruption cuts off is never logged as said.
 import type { Clock } from './clock';
-import { type EventLog, ofType, type SaidAbout } from './events';
-import { sentencesIn } from './language';
+import { brief, type EventLog, ofType, type SaidAbout } from './events';
+import { sentencesIn, simplified } from './language';
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -87,7 +87,7 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
   /** The product's ids are random; a task needs a name it can write down. */
   const runs = new Map<string, string>();
 
-  const label = (text: string): SaidAbout => about.find(([pattern]) => pattern.test(text))?.[1] ?? 'unknown';
+  const label = (text: string): SaidAbout => about.find(([pattern]) => pattern.test(simplified(text)))?.[1] ?? 'unknown';
   const say = (text: string, at: number): void => {
     for (const sentence of sentencesIn(text)) {
       log.emit('voice_said', { text: sentence, about: label(sentence) }, { at });
@@ -171,6 +171,9 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
         const sound = isObject(part.inlineData) ? part.inlineData : undefined;
         if (typeof sound?.data === 'string') {
           const length = secondsOf(String(sound.mimeType ?? ''), sound.data) * 1000;
+          if (turnOver) {
+            wordless = undefined; // what was left of the last turn's sound is not for this turn's words
+          }
           turnOver = false;
           const last = queue.at(-1)?.pieces.at(-1);
           if (last?.mute) {
@@ -192,6 +195,10 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
         }
       }
       const output = isObject(content.outputTranscription) ? content.outputTranscription : undefined;
+      // Words may still come for the sound of a turn that is over, but not once that sound has long been played.
+      if (turnOver && now - playedUntil > UNFINISHED_MS) {
+        wordless = undefined;
+      }
       if (typeof output?.text === 'string' && output.text) {
         const last = queue.at(-1);
         const piece: Piece = { text: output.text, at: wordless?.from ?? spokenFrom, ms: wordless?.ms ?? 0, mute: !wordless, heard: 0 };
@@ -207,6 +214,7 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
       }
       if (content.turnComplete === true) {
         turnOver = true;
+        follows = undefined;
         for (const piece of queue.flatMap(sentence => sentence.pieces)) {
           piece.mute = false; // no sound is coming for it
         }
@@ -217,7 +225,7 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
         const [name, callId] = [String(call.name ?? ''), String(call.id ?? '')];
         const args = isObject(call.args) ? call.args : {};
         flushHeard();
-        log.emit('voice_tool', { name, callId });
+        log.emit('voice_tool', { name, callId, args: brief(args) });
         if (name === 'hand_off_to_agent') {
           if (args.action === 'cancel') {
             log.emit('hand_off_cancelled', {});
@@ -239,6 +247,12 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
           continue;
         }
         const failed = response.status === 'failed' || response.error !== undefined;
+        log.emit('voice_tool_result', {
+          name: String(item.name),
+          callId: String(item.id ?? ''),
+          result: brief(response),
+          ...(failed || response.isError === true ? { failed: true as const } : {})
+        });
         if (READING_TOOLS.has(String(item.name)) && !failed) {
           log.emit('page_read', { path: pagePath?.() ?? currentPath(log), by: 'voice' });
         }

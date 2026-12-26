@@ -3,7 +3,10 @@
 // Layer: shared (pure, no DOM, no chrome.*).
 
 import { t } from '@/shared/locales/i18n';
+import { evaluateProviderConsent, permitsProviderRequests } from '@/shared/safety/ai-consent';
 import type { VoiceProviderId } from '@/shared/types';
+import type { PublicConfigSnapshot } from '@/shared/types/config';
+import { resolveVoiceProviderOrder } from './voice-settings';
 
 export type MicMode = 'live' | 'dictation' | 'unavailable';
 
@@ -16,6 +19,29 @@ export function resolveMicMode(input: { readonly hasKey: boolean; readonly dicta
     return 'live';
   }
   return input.dictationAvailable ? 'dictation' : 'unavailable';
+}
+
+export interface MissingVoiceConsent {
+  readonly endpoint: VoiceProviderId;
+  readonly providerId: 'gemini' | 'vertexai';
+  /** Page content is not allowed for this provider either. A voice session sends it too, so both are asked together. */
+  readonly alsoPageContent: boolean;
+}
+
+/** What the user still has to allow before a live session with the provider `startVoice` would choose; null when nothing. */
+export function missingVoiceConsent(config: Pick<PublicConfigSnapshot, 'voice' | 'providers' | 'consent'>): MissingVoiceConsent | null {
+  const [endpoint] = resolveVoiceProviderOrder(config.voice.provider, {
+    aistudio: config.providers.gemini?.hasApiKey === true,
+    vertex: config.providers.vertexai?.hasApiKey === true
+  });
+  if (!endpoint) {
+    return null;
+  }
+  const providerId = endpoint === 'vertex' ? 'vertexai' : 'gemini';
+  const alsoPageContent = !permitsProviderRequests(evaluateProviderConsent(providerId, config.consent));
+  // Allowing stores the time; anything else is not a yes.
+  const voiceAllowed = !Number.isNaN(Date.parse(config.consent.voice[endpoint] ?? ''));
+  return voiceAllowed && !alsoPageContent ? null : { endpoint, providerId, alsoPageContent };
 }
 
 export function voiceProviderLabel(provider: VoiceProviderId): string {

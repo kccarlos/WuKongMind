@@ -69,6 +69,8 @@ export interface ChromeTabsApiLike {
   create?: (createProperties: chrome.tabs.CreateProperties) => Promise<ChromeTabLike>;
   update?: (tabId: number, updateProperties: chrome.tabs.UpdateProperties) => Promise<ChromeTabLike>;
   remove?: (tabIds: number | number[]) => Promise<void>;
+  goBack?: (tabId: number) => Promise<void>;
+  goForward?: (tabId: number) => Promise<void>;
   reload?: (tabId: number, reloadProperties?: chrome.tabs.ReloadProperties) => Promise<void>;
   sendMessage?: (tabId: number, message: unknown) => Promise<unknown>;
   captureVisibleTab?: (windowId?: number, options?: { format?: 'jpeg' | 'png'; quality?: number }) => Promise<string>;

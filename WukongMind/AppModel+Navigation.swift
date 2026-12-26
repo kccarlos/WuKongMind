@@ -120,9 +120,10 @@ enum VoicePageNavigation {
         "javascript:", "data:", "vbscript:", "mailto:", "about:", "file:", "blob:", "tel:", "sms:", "wukongmind:"
     ]
 
-    static func resolve(_ target: String, forums: [Forum], visits: [SiteVisit], webSearchURL: (String) -> URL?) -> Resolution {
+    static func resolve(_ target: String, on page: URL? = nil, forums: [Forum], visits: [SiteVisit], webSearchURL: (String) -> URL?) -> Resolution {
         let text = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .refused("No page was named.") }
+        if let relative = relativeAddress(text, on: page) { return relative }
         if let classified = classifyAddress(text) { return classified }
 
         let matches = HomeSites.matches(HomeSites.tiles(forums: forums, visits: visits, limit: .max), for: text, limit: .max)
@@ -135,6 +136,17 @@ enum VoicePageNavigation {
         }
         guard let url = webSearchURL(text) else { return .refused("Couldn't build a search address.") }
         return .search(url, query: text)
+    }
+
+    /// "/new", "../a", "item?id=7", "docs/item.html": an address on the open page's site, not a host or search words.
+    /// One that needs its query is refused, because `open_page` drops queries and would open another page.
+    private static func relativeAddress(_ text: String, on page: URL?) -> Resolution? {
+        let pattern = #"^(?:/(?!/)|\.{1,2}/|\?[\w-]+=|[\w-]+\?[\w-]+=|(?!localhost/)(?:[\w~%-]+/)*[\w~%.-]+\.(?:html?|php|aspx?|jsp)(?:[?#]|$))\S*$"#
+        guard let page, ForumBrowserModel.isBrowsableURL(page),
+              text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil,
+              let url = URL(string: text, relativeTo: page)?.absoluteURL else { return nil }
+        guard url.query == nil else { return .refused("That address only works as a link on the page: follow it with open_link.") }
+        return strippedWebURL(url).map(Resolution.address)
     }
 
     private static func classifyAddress(_ text: String) -> Resolution? {
@@ -629,7 +641,7 @@ extension AppModel {
     func openPage(_ target: String, timeout: TimeInterval) async -> VoiceOpenResult {
         if isHandingOff { return .refused(VoiceToolBridge.handOffBusyMessage) }
         if browserAgent.isRunning { return .refused("The Agent is busy with another request. Try again when it's done.") }
-        switch VoicePageNavigation.resolve(target, forums: forums, visits: siteVisits.shownVisits, webSearchURL: webSearchURL(query:)) {
+        switch VoicePageNavigation.resolve(target, on: browser.showsForumsHome ? nil : browser.webView.url, forums: forums, visits: siteVisits.shownVisits, webSearchURL: webSearchURL(query:)) {
         case .refused(let reason):
             return .refused(reason)
         case .multipleSites(let candidates):
@@ -695,7 +707,7 @@ extension AppModel {
 
         if let metrics = await browser.webView.bounded(.seconds(2), {
             browser.webView.callAsyncJavaScript(
-                "const d=document.documentElement,b=document.body;return{y:window.scrollY||0,vh:window.innerHeight||0,h:Math.max(d?d.scrollHeight:0,d?d.offsetHeight:0,b?b.scrollHeight:0,b?b.offsetHeight:0)};",
+                "const e=document.scrollingElement||document.documentElement;return{y:window.scrollY||0,vh:window.innerHeight||0,h:e?e.scrollHeight:0};",
                 arguments: [:], in: nil, in: .defaultClient, completionHandler: $0
             )
         }) as? [String: Any] {
@@ -705,6 +717,8 @@ extension AppModel {
         }
 
         let maxY = max(0, docHeight - viewport)
+        // Short, or an app page that scrolls inside one of its parts: never "Scrolled" or "Already at the bottom".
+        guard maxY > 1 else { return BrowseResult(status: .unavailable, shown: "Nothing moved: this page doesn't scroll as a whole.") }
         let step = max(120, (viewport * 0.9).rounded())
         let targetY: CGFloat
         switch direction {

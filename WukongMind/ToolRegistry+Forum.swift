@@ -207,8 +207,29 @@ extension ToolRegistry {
                     try await executeReadTopic(arguments: args, forum: forum, profile: profile, callContext: callContext)
                 }
             },
-            surfaces: [.text, .voice]
+            surfaces: [.text, .voice],
+            spokenResult: { result, _ in spokenTopicResult(result) }
         )
+    }
+
+    /// A long thread doesn't fit a spoken result: keep the first and last posts read (with a query, the best
+    /// matches, which come first) and say it is partial, so voice doesn't take an old post for the newest.
+    private static func spokenTopicResult(_ result: ToolDispatchResult) -> [String: JSONValue] {
+        var facts = defaultSpokenResult(result)
+        guard !result.isError, let text = facts["result"]?.stringValue, let message = facts["message"]?.stringValue,
+              JSONValue.encodeCompactJSON(facts).count > spokenResultLimit else { return facts }
+        let arguments = (try? JSONValue.parseObjectJSON(result.argumentsJSON)) ?? [:]
+        let hasQuery = !(arguments["query"]?.textValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        facts["message"] = .string(message + " This is not the whole thread (\(result.resultSummary)): only "
+            + (hasQuery ? "the best matches" : "the first and last posts read") + " fit. Never present it as complete; "
+            + "to find something in the rest, call read_topic with other query words.")
+        let notice = "\n\n[Posts left out here.]\n\n"
+        let excess = JSONValue.encodeCompactJSON(facts).count - spokenResultLimit
+        // 8: the notice's line breaks, escaped.
+        let keep = max(0, text.count - excess - notice.count - 8)
+        let tail = hasQuery ? 0 : keep / 2
+        facts["result"] = .string(text.prefix(keep - tail) + notice + text.suffix(tail))
+        return facts
     }
 
     private static func executeReadTopic(

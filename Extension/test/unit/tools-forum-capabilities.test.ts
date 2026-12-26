@@ -17,7 +17,7 @@ import { SiteRegistry } from '@/services/sites/site-registry';
 import { ConfigStore } from '@/services/storage/config-store';
 import { WukongDatabase } from '@/services/storage/db';
 import { WorkspaceStore } from '@/services/storage/workspace-store';
-import { createEmptyPageFacts, recognizeWordPress } from '@/shared/sites';
+import { createEmptyPageFacts, formatThreadShape, recognizeWordPress } from '@/shared/sites';
 import type {
   AIRequest,
   AIStreamEvent,
@@ -458,6 +458,29 @@ describe('F13 Forum Wrappers & F14 Capability Tools', () => {
     const saved = await h.workspace.readFile(savedPath, { offset: 0, length: Number.MAX_SAFE_INTEGER });
     expect(saved.content).toContain('START_MARKER');
     expect(saved.content).toContain('END_MARKER');
+  });
+
+  it('read_topic says when only part of a thread was loaded, and names later pages only where the site can fetch them', async () => {
+    const thread: ThreadShape = {
+      id: '600',
+      siteId: 'discourse',
+      title: 'Long Thread',
+      url: 'https://forum.example.com/t/long/600',
+      totalPosts: 262,
+      hasMore: true,
+      posts: Array.from({ length: 100 }, (_, i) => ({ number: i + 1, author: 'alice', date: '2026-12-01T00:00:00Z', body: 'It works.' }))
+    };
+    const h = await createHarness({ threads: new Map([['600', thread]]), truncationLimit: 1000, maxTopicReads: 5 });
+    cleanups.push(h.cleanup);
+
+    const res = await h.registry.dispatch(makeCall('read_topic', { topic_id: '600' }), h.ctx);
+    expect(res.result.content).toContain('Part of the thread: 100 of 262 posts');
+    expect(res.result.content).toContain('Loaded posts #1\u2013#100 of 262; this is not the whole thread. Use page=2..3 for later posts.');
+
+    const hackerNews = formatThreadShape({ ...thread, siteId: 'hackernews' });
+    expect(hackerNews).toContain('this is not the whole thread.');
+    expect(hackerNews).not.toContain('Use page=');
+    expect(formatThreadShape({ ...thread, page: 3, hasMore: false })).not.toContain('not the whole thread');
   });
 
   it('summarize_topic handles exact cache hit (0 AI calls), incremental new-reply update, and 55k hierarchical batching', async () => {

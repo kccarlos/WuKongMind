@@ -133,6 +133,8 @@ final class ScriptImporter: ObservableObject {
     private var activeLoadTask: Task<Void, Never>?
     private var retryTarget: (url: URL, targetScriptID: String?)?
     private var pendingAgentApproval: (sessionID: UUID, continuation: CheckedContinuation<ScriptApprovalDecision, Error>)?
+    /// The review an Agent run waits at; nil when none.
+    var agentApprovalID: UUID? { pendingAgentApproval?.sessionID }
 
     private struct PersistedState: Codable {
         var lastForegroundCheckAt: Date?
