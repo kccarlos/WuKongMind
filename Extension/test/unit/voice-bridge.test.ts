@@ -1127,6 +1127,32 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it.each([
+    ['item.html?id=7102', 'https://shop.example.com/list/item.html?id=7102'],
+    ['item?id=7', 'https://shop.example.com/list/item?id=7'],
+    ['/cart', 'https://shop.example.com/cart'],
+    ['example.com', 'https://example.com'],
+    ['example.com/index.html', 'https://example.com/index.html'],
+    ['localhost/a.html', 'http://localhost/a.html'],
+    ['and/or', 'https://www.google.com/search?q=and%2For']
+  ])('open_page takes %j to %s from a page of a shop', async (target, url) => {
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness();
+    await registry.dispatchVoice(
+      'open_page',
+      { target },
+      {
+        sessionId: 'sess-relative',
+        tabId: 42,
+        pageContext: makePageContext({ url: 'https://shop.example.com/list/all?sort=new' }),
+        signal: new AbortController().signal,
+        taskService,
+        registry
+      }
+    );
+    expect(tabsUpdated.map(u => u.replace(/\/$/, ''))).toEqual([url]);
+    ext.dispose();
+  });
+
   it('takes a link number only from the list last offered, not as the nth link of the page', async () => {
     const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness({
       pageBridgeReadPageContent: readerOutput(

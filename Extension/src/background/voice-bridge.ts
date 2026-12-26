@@ -538,10 +538,20 @@ const VOICE_ONLY_DEFINITIONS: Readonly<Record<(typeof VOICE_ONLY_TOOL_NAMES)[num
   }
 });
 
-function normalizeOpenPageTarget(rawTarget: string): { readonly url: string; readonly kind: 'address' | 'search' } {
+/** "/new", "../a", "item?id=7", "docs/item.html?id=7": an address on the current site, not a host of its own. */
+const RELATIVE_TARGET =
+  /^(?:\/|\.{1,2}\/|\?[\w-]+=|[\w-]+\?[\w-]+=|(?!localhost\/)(?:[\w~%-]+\/)*[\w~%.-]+\.(?:html?|php|aspx?|jsp)(?:[?#]|$))\S*$/i;
+
+function normalizeOpenPageTarget(rawTarget: string, currentUrl: string): { readonly url: string; readonly kind: 'address' | 'search' } {
   const trimmed = rawTarget.trim();
   if (/^https?:\/\//i.test(trimmed)) {
     return { url: trimmed, kind: 'address' };
+  }
+  if (RELATIVE_TARGET.test(trimmed) && /^https?:/i.test(currentUrl)) {
+    const resolved = URL.parse(trimmed, currentUrl);
+    if (resolved) {
+      return { url: resolved.href, kind: 'address' };
+    }
   }
   // Treat domain-like inputs (no spaces, contains a dot or localhost) as direct HTTPS addresses.
   if (!/\s/.test(trimmed) && /^(?:localhost(?::\d+)?|[a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[/?#].*)?$/i.test(trimmed)) {
@@ -1449,7 +1459,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       if (!target) {
         return { spokenResult: 'Say an address, site name, or search words to open.', scheduling: 'WHEN_IDLE', isError: true };
       }
-      const normalized = normalizeOpenPageTarget(target);
+      const normalized = normalizeOpenPageTarget(target, voiceCtx.pageContext.url);
       const nav = await navigateVoiceTab(normalized.url, 'open_page', voiceCtx);
       if (!nav.ok) {
         return {
