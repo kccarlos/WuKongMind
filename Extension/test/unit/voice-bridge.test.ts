@@ -1,9 +1,11 @@
+import { Window } from 'happy-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskService } from '@/background/task-service';
 import { ToolRegistry } from '@/background/tool-registry';
 import { registerAllM3Tools } from '@/background/tools';
 import { ALL_VOICE_TOOL_NAMES, registerM5VoiceExtensions, SHARED_VOICE_TOOL_NAMES } from '@/background/voice-bridge';
 import type { WatchScheduler } from '@/background/watch-scheduler';
+import { readPage } from '@/content/page-bridge-core';
 import type { ProviderRegistry } from '@/services/ai/provider-registry';
 import type { SiteRegistry } from '@/services/sites/site-registry';
 import type { ConfigStore } from '@/services/storage/config-store';
@@ -48,6 +50,13 @@ function makePageContext(overrides?: Partial<PageContext>): PageContext {
     topicId: '101',
     ...overrides
   };
+}
+
+/** What the real page reader sends for this HTML, so link tests cannot drift from its format. */
+function readerOutput(html: string): string {
+  const { document } = new Window({ url: 'https://forum.example.com/' });
+  document.body.innerHTML = html;
+  return readPage({ mode: 'structure', maxChars: 200_000 }, document as unknown as Document).content;
 }
 
 function makeThread(): ThreadShape {
@@ -823,10 +832,10 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     const secretTitle = 'Guide sid=forum-title-cookie-555 AIzaSySECRET_PROBE_12345';
     const { registry, taskService, ext } = createBridgeTestHarness({
       extraSecrets: 'AIzaSySECRET_PROBE_12345',
-      pageBridgeReadPageContent: [
-        '[Docs Alpha sid=forum-title-cookie-555 AIzaSySECRET_PROBE_12345](https://docs.example.org/alpha)',
-        '[Docs Beta doc_sid=candidate-link-cookie-666](https://docs.example.org/beta)'
-      ].join('\n'),
+      pageBridgeReadPageContent: readerOutput(
+        '<a href="https://docs.example.org/alpha">Docs Alpha sid=forum-title-cookie-555 AIzaSySECRET_PROBE_12345</a>'
+          + '<a href="https://docs.example.org/beta">Docs Beta doc_sid=candidate-link-cookie-666</a>'
+      ),
       collectKnownCookies: async hosts => {
         cookieHostsRequested.push([...hosts]);
         return hosts.map(h => cookiesByHost[h]).filter((c): c is { name: string; value: string } => Boolean(c));
@@ -992,11 +1001,45 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('opens relative links from real page-reader output, by words, by number and from a linked heading', async () => {
+    const nav = Array.from({ length: 50 }, (_, i) => `<a href="/nav/${i}">Menu ${i}</a>`).join('');
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness({
+      pageBridgeReadPageContent: readerOutput(
+        `${nav}<a name="r" href="item?id=7">Returns "policy"</a><a href="/orders/1">Order one</a><a href="/orders/2">Order two</a>`
+          + '<h2><a href="/news/launch">Launch day</a></h2><h2>Moving Go -> Rust</h2>'
+      )
+    });
+    const ctx = {
+      sessionId: 'sess-links',
+      tabId: 42,
+      pageContext: makePageContext({ url: 'https://forum.example.com/shop/list' }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const open = async (args: Record<string, unknown>) => await registry.dispatchVoice('open_link', args, ctx);
+
+    await open({ words: 'returns' });
+    expect((await open({ words: 'order' })).spokenResult).toContain('1. Order one (forum.example.com); 2. Order two');
+    await open({ number: 2 });
+    await open({ words: 'order' });
+    await open({ words: 'launch' });
+    expect((await open({ words: 'rust' })).isError).toBe(true);
+    expect(tabsUpdated).toEqual([
+      'https://forum.example.com/shop/item?id=7',
+      'https://forum.example.com/orders/2',
+      'https://forum.example.com/news/launch'
+    ]);
+    ext.dispose();
+  });
+
   it('applies Block site rules to voice navigation: open_link to a blocked link, a blocked landing page, and leaving a blocked page', async () => {
     const siteRules = { 'blocked.test': 'block' } as const;
     const base = { sessionId: 's-nav', tabId: 42, signal: new AbortController().signal, siteRules };
 
-    const linked = createBridgeTestHarness({ pageBridgeReadPageContent: '[Mail](https://mail.blocked.test/inbox)' });
+    const linked = createBridgeTestHarness({
+      pageBridgeReadPageContent: readerOutput('<a href="https://mail.blocked.test/inbox">Mail</a>')
+    });
     const ctx = { ...base, pageContext: makePageContext(), taskService: linked.taskService, registry: linked.registry };
     const link = await linked.registry.dispatchVoice('open_link', { words: 'Mail' }, ctx);
     expect(link.isError).toBe(true);

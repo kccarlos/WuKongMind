@@ -101,6 +101,8 @@ export const VOICE_ONLY_TOOL_NAMES = [
 
 export const ALL_VOICE_TOOL_NAMES = [...SHARED_VOICE_TOOL_NAMES, ...VOICE_ONLY_TOOL_NAMES] as const;
 
+/** open_link searches the read itself (the model never sees it), so links far down a long page still count. */
+const LINK_SCAN_MAX_CHARS = 200_000;
 const NOT_FORUM_MESSAGE = "This page isn't a forum. Use read_page for what is on it, or hand the request off.";
 const HAND_OFF_BUSY_MESSAGE = 'The Agent is still working on this page. Say never mind to stop it.';
 const TYPED_AGENT_BUSY_MESSAGE = "The Agent is busy with another request. Try again when it's done.";
@@ -489,18 +491,19 @@ function normalizeOpenPageTarget(rawTarget: string): { readonly url: string; rea
   };
 }
 
+// The page reader's structure lines (page-bridge-core.ts): `[link sel] "text" -> href`, and `[h2 sel] text -> href` for a
+// heading that is one link. A heading's own text may hold " -> ", so its target has to look like an address.
+const STRUCTURE_LINK_LINE = /^\s*(?:\[link .*?\] "(.*)" -> (\S+)|\[h[1-6] .*?\] (.+) -> ((?:https?:|[/.?])\S*))$/i;
+
 function parseLinksFromStructure(structureText: string, baseUrl: string): VoiceLinkCandidate[] {
   const candidates: VoiceLinkCandidate[] = [];
   const seen = new Set<string>();
-  const markdownLinkRegex = /\[([^\]\n]{1,120})\]\((https?:\/\/[^)\s]+)\)/gi;
 
-  for (const match of structureText.matchAll(markdownLinkRegex)) {
-    if (candidates.length >= 40) {
-      break;
-    }
-    const text = (match[1] ?? '').trim();
-    const rawHref = (match[2] ?? '').trim();
-    if (!text || !rawHref) {
+  for (const line of structureText.split('\n')) {
+    const match = STRUCTURE_LINK_LINE.exec(line);
+    const text = (match?.[1] ?? match?.[3] ?? '').trim();
+    const rawHref = match?.[2] ?? match?.[4] ?? '';
+    if (!text || !rawHref || rawHref.startsWith('#')) {
       continue;
     }
     try {
@@ -1407,12 +1410,13 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         return { spokenResult: STALE_LINK_LIST_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
       }
 
-      let candidates: VoiceLinkCandidate[] = state.pendingLinks ?? [];
+      // The short list answers a number; new words search the whole page again.
+      let candidates: VoiceLinkCandidate[] = numberArg !== undefined ? (state.pendingLinks ?? []) : [];
       if (candidates.length === 0 && voiceCtx.tabId !== undefined) {
         try {
           const readRes = await sendPageBridgeMessage<ReadPageResult>(
             voiceCtx.tabId,
-            { action: 'pageBridge.readPage', payload: { mode: 'structure', maxChars: 16_000 } },
+            { action: 'pageBridge.readPage', payload: { mode: 'structure', maxChars: LINK_SCAN_MAX_CHARS } },
             resolveChromeToolsApi(api),
             voiceCtx.signal
           );
@@ -1438,7 +1442,9 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         }
       } else {
         const needle = words.toLowerCase();
-        const matches = candidates.filter(c => c.text.toLowerCase().includes(needle) || c.host.toLowerCase().includes(needle));
+        // Every link of a site shares its host, so the host counts only when no link text matches.
+        const textMatches = candidates.filter(c => c.text.toLowerCase().includes(needle));
+        const matches = textMatches.length > 0 ? textMatches : candidates.filter(c => c.host.toLowerCase().includes(needle));
         if (matches.length === 0) {
           return {
             spokenResult: `No link matched "${words}" on this page.`,
