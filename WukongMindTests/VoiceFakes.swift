@@ -188,6 +188,7 @@ final class FakeVoiceNavigator: VoiceNavigator {
     /// A real hand-off over a real Agent session; nil: scripted.
     var agentHandOff: AgentHandOff?
     private(set) var calls: [String] = []
+    private(set) var readAloudPauses = 0
     var results: [String: BrowseResult] = [:]
     var openResults: [String: VoiceOpenResult] = [:]
     var links: [PageLink] = []
@@ -271,6 +272,8 @@ final class FakeVoiceNavigator: VoiceNavigator {
     }
 
     func readVisible() async -> BrowseResult { answer("visible", key: "visible") }
+
+    func pauseReadAloud() { readAloudPauses += 1 }
 
     var isHandingOff: Bool { agentHandOff?.isRunning ?? scriptedHandOff }
 

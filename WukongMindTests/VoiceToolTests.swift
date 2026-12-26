@@ -1111,6 +1111,25 @@ final class VoiceToolTests: XCTestCase {
         XCTAssertEqual(onHome.response["shown"], "No page is open to read.")
     }
 
+    func testPausingAReadAloudKeepsItForTheNextCallAndLeavesOtherPlaylistsAlone() async throws {
+        let app = makeApp()
+        app.settings.podcast.engine = .onDevice
+        let player = app.podcast.player
+        func playlist(_ id: String) -> PodcastPlaylist {
+            PodcastPlaylist(id: id, title: "Story", items: [.init(id: "0", title: "Story")], isGrowing: true)
+        }
+        player.load(playlist(PodcastController.readAloudPlaylistID("story")), autoplay: true)
+        XCTAssertTrue(app.podcast.isReadingAloud("story"))
+        app.pauseReadAloud()
+        XCTAssertEqual(player.state, .paused)
+        _ = try app.capabilityToolContext.readAloud("story", "Story", "Once upon a time.")
+        XCTAssertTrue(app.podcast.isReadingAloud("story"), "read_aloud again goes on")
+
+        player.load(playlist("episode:1"), autoplay: true)
+        app.pauseReadAloud()
+        XCTAssertTrue(player.isActive)
+    }
+
     private static func openForumHome(_ app: AppModel) {
         app.browser.onPageContextChanged = nil
         app.browser.setPageContext(PageContext(

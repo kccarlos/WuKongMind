@@ -49,6 +49,12 @@ extension AppModel: VoiceNavigator {
     func cancelHandOff() -> Bool { agentHandOff.cancel() }
     var handOffProgress: String? { agentHandOff.progress }
 
+    /// Only a read-aloud: any other playlist in the player goes on.
+    func pauseReadAloud() {
+        guard podcast.player.playlist?.id.hasPrefix(PodcastController.readAloudPlaylistID("")) == true else { return }
+        podcast.player.pause()
+    }
+
     /// The page's site, else the registry's fallback.
     var voiceSite: VoiceSite {
         sites.voiceSite(for: pageContext.site)

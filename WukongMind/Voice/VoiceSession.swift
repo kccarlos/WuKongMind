@@ -148,6 +148,8 @@ final class VoiceSession: ObservableObject {
         var toolResponseHold: TimeInterval = 1.5
         var acknowledgementGrace: TimeInterval = 1.5
         var unspokenGrace: TimeInterval = 6
+        /// The last words of "read it to me", transcribed late, don't pause the reading they started.
+        var readAloudGrace: TimeInterval = 1.5
         var stallAfter: TimeInterval = 10
         /// AI Studio ends a session 60 minutes after it opened.
         var aiStudioMaxAge: TimeInterval = 54 * 60
@@ -243,6 +245,7 @@ final class VoiceSession: ObservableObject {
     private var suppressingModelTurn = false
     private var markupCorrectionDue = false
     private var endRequestedAt: Date?
+    private var readAloudStartedAt: Date?
     /// A cost-guard limit was reached: end at the next quiet moment.
     private(set) var limitReached: EndReason?
     private var limitReachedAt: Date?
@@ -581,6 +584,7 @@ final class VoiceSession: ObservableObject {
             commitTranscripts()
             modelTurnText = ""
             audio.flushPlayback()
+            navigator?.pauseReadAloud()
             modelSpeaking = false
             suppressingModelTurn = false
         }
@@ -635,6 +639,11 @@ final class VoiceSession: ObservableObject {
         let now = clock.now
         lastUserSpeechAt = now
         lastActivityAt = now
+        // Talking over a reading pauses it; `read_aloud` again goes on.
+        if !text.allSatisfy(\.isWhitespace),
+           readAloudStartedAt.map({ now.timeIntervalSince($0) >= timing.readAloudGrace }) ?? true {
+            navigator?.pauseReadAloud()
+        }
         if gateOpen || sentAudioThisTurn || heardThisTurn {
             lastUserText += text
         } else {
@@ -723,6 +732,7 @@ final class VoiceSession: ObservableObject {
             shown: String((outcome.response["shown"]?.stringValue ?? outcome.response["message"]?.stringValue ?? "").prefix(160))
         ))
         #endif
+        if call.name == "read_aloud", outcome.response["status"] == "started" { readAloudStartedAt = clock.now }
         switch outcome.effect {
         case .handOffStarted:
             acknowledgementWatch = lastUserSpeechAt.map { min($0, calledAt) } ?? calledAt

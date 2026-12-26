@@ -48,6 +48,9 @@ protocol VoiceNavigator: AnyObject {
     /// nil when none runs.
     var handOffProgress: String? { get }
 
+    /// Pauses a `read_aloud` that is playing (the user spoke over it); nothing when none is.
+    func pauseReadAloud()
+
     /// The open topic's facts for the topic brief; nil off topics.
     func voiceTopicBrief() async -> VoiceTopicBrief?
     /// Posts in the viewport with their first lines.

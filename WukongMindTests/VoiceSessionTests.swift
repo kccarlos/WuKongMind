@@ -880,6 +880,48 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(session.state, .listening)
     }
 
+    // MARK: Talking over a reading
+
+    func testAnInterruptionPausesTheReading() async throws {
+        let session = try await started()
+        session.receive(frame(#"{"serverContent":{"interrupted":true}}"#))
+        XCTAssertEqual(navigator.readAloudPauses, 1)
+    }
+
+    func testTheUsersWordsPauseTheReadingButAnEmptyTranscriptionDoesNot() async throws {
+        let session = try await started()
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":" "}}}"#))
+        XCTAssertEqual(navigator.readAloudPauses, 0)
+        session.receive(frame(#"{"serverContent":{"inputTranscription":{"text":"wait"}}}"#))
+        XCTAssertEqual(navigator.readAloudPauses, 1)
+    }
+
+    func testTheLastWordsOfTheRequestDoNotPauseTheReadingTheyStarted() async throws {
+        let session = makeSession()
+        session.tools.registryBuilder = { _ in
+            ToolRegistry(tools: [AgentTool(
+                definition: AgentToolDefinition(name: "read_aloud", description: "", parameters: [
+                    ToolParameterSchema(name: "text", type: .string, description: "", minLength: 1)
+                ]),
+                summarizeArguments: { _ in "" },
+                execute: { _ in ToolExecutionOutput(content: "ok") },
+                surfaces: [.voice],
+                spokenResult: { _, _ in ["status": "started"] }
+            )])
+        }
+        await session.start()
+        session.receive(frame(#"{"setupComplete":{}}"#))
+        session.receive(frame(#"{"toolCall":{"functionCalls":[{"id":"call_a","name":"read_aloud","args":{"text":"Story"}}]}}"#))
+        try await waitUntil(for: "the reading to start") { session.debugToolEvents.last?.status == "started" }
+        let words = frame(#"{"serverContent":{"inputTranscription":{"text":" to me"}}}"#)
+        clock.advance(1.4)
+        session.receive(words)
+        XCTAssertEqual(navigator.readAloudPauses, 0)
+        clock.advance(0.2)
+        session.receive(words)
+        XCTAssertEqual(navigator.readAloudPauses, 1)
+    }
+
     // MARK: Voice anywhere (fixed tool set and settled page notes)
 
     func testSettledPagesSendOneNoteWithTitleAndHostAndNeverPathOrQuery() async throws {
