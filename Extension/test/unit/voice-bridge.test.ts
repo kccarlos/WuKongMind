@@ -479,6 +479,44 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('reports the request and the steps done when it cancels a hand-off, and claims no cancel when the task had ended', async () => {
+    const { registry, taskService, tasks, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-cancel',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const step = { toolCallId: 'c', argumentsJson: '{}', isError: false, truncated: false, startedAt: '2026-12-01T00:00:00Z' };
+
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Add a heading and a list' }, ctx);
+    tasks
+      .get('task_1')
+      ?.steps.push(
+        { ...step, stepNumber: 1, toolName: 'type', resultSummary: 'Typed the heading super-secret-cookie-12345' },
+        { ...step, stepNumber: 2, toolName: 'click', resultSummary: 'List button not found', isError: true }
+      );
+    const cancelled = await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(cancelled.spokenResult).toContain('It did not finish.');
+    expect(cancelled.spokenResult).toContain('Request: Add a heading and a list');
+    expect(cancelled.spokenResult).toContain('- type: Typed the heading');
+    expect(cancelled.spokenResult).not.toContain('List button not found');
+    expect(cancelled.spokenResult).not.toContain('super-secret-cookie-12345');
+
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Bold the title' }, ctx);
+    const second = tasks.get('task_2');
+    if (!second) {
+      throw new Error('Expected task_2 to be created');
+    }
+    second.status = 'completed';
+    const tooLate = await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(tooLate.spokenResult).toContain('Nothing was cancelled');
+
+    ext.dispose();
+  });
+
   it('wires TtsDelegate into M3 read_aloud and handles startVoice, ttsSpeak, voiceRecordUsage, and voiceOpenMicPermission routes', async () => {
     const { registry, ext, voiceEvents, tabsCreated } = createBridgeTestHarness();
     expect(registry.getTtsDelegate()).toBe(ext.ttsDelegate);

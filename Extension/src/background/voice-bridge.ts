@@ -1727,6 +1727,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
 
       if (action === 'cancel') {
         const activeId = state.activeHandOffTaskId;
+        const activeRequests = state.activeHandOffRequests ?? [];
         const watcher = activeHandOffWatchers.get(voiceCtx.sessionId);
         if (watcher) {
           watcher.abort();
@@ -1736,8 +1737,27 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         if (!activeId) {
           return { spokenResult: 'No handed-off Agent task is running right now.', scheduling: 'WHEN_IDLE' };
         }
-        await deps.taskService.stopTask(activeId);
-        return { spokenResult: 'Cancelled the running Agent task.', scheduling: 'WHEN_IDLE' };
+        if (!(await deps.taskService.stopTask(activeId))) {
+          return {
+            spokenResult: 'Nothing was cancelled: the Agent task had already ended. Its result is in the panel.',
+            scheduling: 'WHEN_IDLE'
+          };
+        }
+        const stopped = await deps.taskService.getTask(activeId);
+        const doneSteps = (stopped?.steps ?? []).filter(step => !step.isError).map(step => `- ${step.toolName}: ${step.resultSummary}`);
+        const report = [
+          'Cancelled the running Agent task. It did not finish.',
+          `Request: ${activeRequests.join(' / ')}`,
+          doneSteps.length > 0 ? `Steps done before it stopped:\n${doneSteps.join('\n')}` : 'No step had finished before it stopped.'
+        ].join('\n');
+        return {
+          spokenResult: await scrubVoiceOutput(
+            report,
+            [voiceCtx.pageContext.url, voiceCtx.pageContext.host, ...(stopped?.touchedHosts ?? [])],
+            config.safety.agentShareCookieValues
+          ),
+          scheduling: 'WHEN_IDLE'
+        };
       }
 
       if (needsTermsAcceptance(config.general.termsVersionAccepted)) {
