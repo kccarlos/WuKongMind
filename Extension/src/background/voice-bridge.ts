@@ -1647,6 +1647,20 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       if (!post) {
         return { spokenResult: 'No posts were found in that topic.', scheduling: 'WHEN_IDLE', isError: true };
       }
+      // Moving inside the topic the tab already shows does not reload it.
+      const onTopic =
+        voiceCtx.pageContext.topicId === thread.id && URL.parse(thread.url)?.host === URL.parse(voiceCtx.pageContext.url)?.host;
+      if (!onTopic) {
+        if (state.activeHandOffTaskId) {
+          return { spokenResult: HAND_OFF_BUSY_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+        }
+        const nav = await navigateVoiceTab(thread.url, 'browse_open', voiceCtx);
+        if (!nav.ok) {
+          return { spokenResult: nav.error, scheduling: 'WHEN_IDLE', isError: true };
+        }
+        state.pendingLinks = undefined;
+        state.pendingLinksUrl = undefined;
+      }
       const body = formatBoundedPost(post);
       return {
         spokenResult: `Opened "${thread.title}" at post #${post.number} of ${thread.posts.length}.\n${body}`,

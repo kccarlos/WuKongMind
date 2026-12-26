@@ -1115,6 +1115,26 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('moves the tab to the topic browse_open opens, and leaves the tab alone inside the topic it already shows', async () => {
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-open',
+      tabId: 42,
+      pageContext: makePageContext({ url: 'https://forum.example.com/latest', kind: 'forumList', topicId: undefined }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+
+    const opened = await registry.dispatchVoice('browse_open', { topic_id: '101' }, ctx);
+    expect(opened.spokenResult).toContain('Opened "Caching Guide" at post #1');
+    expect(tabsUpdated).toEqual(['https://forum.example.com/t/caching-guide/101']);
+
+    await registry.dispatchVoice('browse_open', { at: 'last' }, { ...ctx, pageContext: makePageContext() });
+    expect(tabsUpdated).toHaveLength(1);
+    ext.dispose();
+  });
+
   it('applies Block site rules to voice navigation: open_link to a blocked link, a blocked landing page, and leaving a blocked page', async () => {
     const siteRules = { 'blocked.test': 'block' } as const;
     const base = { sessionId: 's-nav', tabId: 42, signal: new AbortController().signal, siteRules };
