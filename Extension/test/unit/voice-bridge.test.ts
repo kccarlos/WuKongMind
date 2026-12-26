@@ -768,6 +768,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       registry
     };
     const step = { toolCallId: 'c', argumentsJson: '{}', isError: false, truncated: false, startedAt: '2026-12-01T00:00:00Z' };
+    const lastRule = /you cannot tell, say that you are not sure\.$/;
 
     await registry.dispatchVoice('hand_off_to_agent', { request: 'Add a heading and a list' }, ctx);
     tasks
@@ -783,7 +784,8 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     expect(cancelled.spokenResult).toContain('- type: Typed the heading');
     expect(cancelled.spokenResult).not.toContain('List button not found');
     expect(cancelled.spokenResult).not.toContain('super-secret-cookie-12345');
-    expect(cancelled.spokenResult).toMatch(/what of the request was and was not done, going only by these steps\.$/);
+    expect(cancelled.spokenResult).toContain('what of the request was and was not done, going only by these steps.');
+    expect(cancelled.spokenResult).toMatch(lastRule);
 
     await registry.dispatchVoice('hand_off_to_agent', { request: 'Bold the title' }, ctx);
     const second = tasks.get('task_2');
@@ -793,6 +795,28 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     second.status = 'completed';
     const tooLate = await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
     expect(tooLate.spokenResult).toContain('Nothing was cancelled');
+
+    // A long run: the latest steps stay, and a step that failed after it started may still have done something.
+    await registry.dispatchVoice('hand_off_to_agent', { request: 'Tidy the page' }, ctx);
+    const third = tasks.get('task_3');
+    if (!third) {
+      throw new Error('Expected task_3 to be created');
+    }
+    for (let stepNumber = 1; stepNumber <= 60; stepNumber += 1) {
+      third.steps.push({ ...step, stepNumber, toolName: 'click', resultSummary: 'Clicked '.repeat(40) });
+    }
+    third.steps.push(
+      { ...step, stepNumber: 61, toolName: 'run_js', resultSummary: 'x is not defined', isError: true },
+      { ...step, stepNumber: 62, toolName: 'click', resultSummary: 'NOT_COVERED', isError: true },
+      { ...step, stepNumber: 63, toolName: 'click', resultSummary: 'Clicked (dom)' }
+    );
+    third.startedActions = { 61: 'run_js', 62: 'Click “Publish”', 63: 'Click “Save”' };
+    const long = (await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx)).spokenResult;
+    expect(long).toContain('may or may not have taken effect:\n- run_js\n');
+    expect(long).not.toContain('Publish');
+    expect(long).toContain('(36 earlier ones not listed)');
+    expect(long).toContain('- click: Click “Save”: Clicked (dom)');
+    expect(long).toMatch(lastRule);
 
     ext.dispose();
   });

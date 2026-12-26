@@ -397,6 +397,23 @@ describe('M4b Page Tools (`page_tools_list`, `page_tool_call`, `site_learning_re
     expect(h.confirmations.length).toBe(confirmCountBefore);
   });
 
+  it('notes a script save as started once its own approval card is answered with yes', async () => {
+    const h = await createWiringHarness();
+    cleanups.push(h.cleanup);
+    const ctx = await h.makeCtx();
+    const started: string[] = [];
+    const { result } = await h.toolRegistry.dispatch(
+      {
+        id: 'c-save',
+        name: 'script_save',
+        arguments: { name: 'Wide', match_rules: ['https://forum.custom.test/*'], css: 'p { width: 90% }' }
+      },
+      { ...ctx, limits: { ...ctx.limits, agentSaveScriptsWithoutAsking: false }, onActionStarted: action => started.push(action) }
+    );
+    expect(result.isError).toBe(false);
+    expect(started).toEqual(['script_save']);
+  });
+
   it('site_learning_report refuses on built-in forums and persists 14-day cooldown on custom sites', async () => {
     const h = await createWiringHarness();
     cleanups.push(h.cleanup);

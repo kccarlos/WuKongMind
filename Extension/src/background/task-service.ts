@@ -2672,6 +2672,13 @@ export class TaskService {
             { durable: false }
           );
         },
+        ...(task.summary.origin === 'voice'
+          ? {
+              onActionStarted: (stepNumber: number, action: string): void => {
+                task.startedActions = { ...task.startedActions, [stepNumber]: action };
+              }
+            }
+          : {}),
         onCheckpoint: async checkpoint => {
           await helpers.report({ checkpoint }, { durable: true });
         },

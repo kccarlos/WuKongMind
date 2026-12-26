@@ -381,6 +381,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
           errors: []
         };
 
+        await ctx.noteStarted?.();
         // Optional M4b learned-script verifier hook
         const notes: ToolNote[] = [];
         const learnedOutcome = await runLearnedVerifier(deps, draftRecord, ctx);
@@ -762,6 +763,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
           enabled: isTargetRepair ? true : desiredEnabled
         };
 
+        await ctx.noteStarted?.();
         // Optional M4b learned-script verifier hook
         const notes: ToolNote[] = [];
         const learnedOutcome = await runLearnedVerifier(deps, candidateToVerify, ctx);
@@ -922,6 +924,7 @@ export function createScriptToolsGroup(deps: ScriptToolsDeps): ToolGroupRegistra
           }
         }
 
+        await ctx.noteStarted?.();
         const result = await scriptManager.deleteScript(scriptId);
         return {
           content: stableSerializeToolValue({ script_id: scriptId, deleted: result.deleted }),

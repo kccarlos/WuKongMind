@@ -823,6 +823,31 @@ export function callLeavesPageSite(
 export type TaskGrantKind = 'page' | 'request' | 'other';
 const PAGE_ACTION_TOOLS = new Set(['click', 'type', 'select_option', 'press_key']);
 
+/**
+ * The codes with which the page refuses an action always before it sent anything. Not among them: TARGET_CHANGED (a
+ * click also gives it once its pointer events went out), NOT_TARGET and SENSITIVE_FIELD (select_option also gives them
+ * once it focused the select, and the page's own handlers may have acted on that).
+ */
+const REFUSED_UNSENT = [
+  'STOPPED',
+  'NOT_CONNECTED',
+  'NOT_VISIBLE',
+  'NOT_ENABLED',
+  'NOT_COVERED',
+  'NOT_STABLE',
+  'STALE_REF',
+  'UNKNOWN_REF',
+  'UNKNOWN_OPTION',
+  'AMBIGUOUS_OPTION',
+  'UNSUPPORTED_KEY'
+] as const;
+export type RefusedUnsentCode = (typeof REFUSED_UNSENT)[number];
+
+/** True when a page action's step summary is one of these codes: nothing was sent. Any other failure may have had an effect. */
+export function isRefusedUnsent(toolName: string, summary: string): boolean {
+  return PAGE_ACTION_TOOLS.has(toolName) && REFUSED_UNSENT.some(code => code === summary);
+}
+
 export function taskGrantKeyKind(toolName: string): TaskGrantKind {
   return PAGE_ACTION_TOOLS.has(toolName) ? 'page' : toolName === 'http_request' ? 'request' : 'other';
 }
