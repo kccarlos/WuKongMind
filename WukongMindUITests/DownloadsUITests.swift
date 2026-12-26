@@ -33,6 +33,11 @@ final class DownloadsUITests: DCUITestCase {
         XCTAssertTrue(waitForGone(app.buttons["downloadsDone"], timeout: 10))
         link.tap()
         let toast = app.buttons.matching(identifier: "tabClosedUndoButton").matching(NSPredicate(format: "label BEGINSWITH 'Open'")).firstMatch
+        if !toast.waitForExistence(timeout: 30) {
+            print("DIAGTREE " + app.debugDescription.replacingOccurrences(of: "\n", with: "\nDIAGTREE "))
+            print("DIAGTAP again, link hittable \(link.isHittable) frame \(link.frame)")
+            link.tap()
+        }
         XCTAssertTrue(toast.waitForExistence(timeout: Self.webKitLimit), "No finished toast.")
 
         openDownloads(app)

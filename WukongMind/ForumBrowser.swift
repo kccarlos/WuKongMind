@@ -1732,7 +1732,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             mainDocumentStatus = (navigationResponse.response as? HTTPURLResponse)?.statusCode
         }
         let response = navigationResponse.response
-        NSLog("DIAGDL response \(response.url?.path ?? "-") \(response.mimeType ?? "-") main \(navigationResponse.isForMainFrame) can \(navigationResponse.canShowMIMEType)")
+        diagDL("response \(response.url?.path ?? "-") \(response.mimeType ?? "-") main \(navigationResponse.isForMainFrame) can \(navigationResponse.canShowMIMEType)")
         switch DownloadPolicy.response(
             canShowMIMEType: navigationResponse.canShowMIMEType,
             contentDisposition: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition"),
@@ -1791,6 +1791,7 @@ extension ForumBrowserModel: WKNavigationDelegate {
             httpMethod: navigationAction.request.httpMethod,
             pageHost: webView.url?.host
         )
+        diagDL("action \(url.absoluteString) type \(navigationAction.navigationType.rawValue) main \(navigation.targetIsMainFrame) -> \(LinkPolicy.decide(navigation, settings: linkSettings))")
         switch LinkPolicy.decide(navigation, settings: linkSettings) {
         case .allow:
             // The rule lists for the new main page (an allowed site or a

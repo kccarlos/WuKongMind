@@ -1622,7 +1622,7 @@ final class AppModel: ObservableObject {
         feedbackToastDismissTask?.cancel()
         feedbackToast = nil
         tabClosedToast = toast
-        NSLog("DIAGDL toast \(toast.message)")
+        diagDL("toast \(toast.message)")
         announce(toast.message)
 
         let toastID = toast.id
