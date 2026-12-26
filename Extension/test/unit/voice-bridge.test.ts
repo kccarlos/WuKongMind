@@ -1047,7 +1047,7 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       return (response as { spokenResult: string }).spokenResult.includes('Stop calling it');
     };
     const results: boolean[] = [];
-    for (const words of ['x', 'x', 'y', 'x', 'x', 'alpha', 'x', 'x', 'x', 'x']) {
+    for (const words of ['zz', 'zz', 'qq', 'zz', 'zz', 'alpha', 'zz', 'zz', 'zz', 'zz']) {
       results.push(await openLink(words));
     }
     expect(results).toEqual([false, false, false, false, false, false, false, false, true, true]);
