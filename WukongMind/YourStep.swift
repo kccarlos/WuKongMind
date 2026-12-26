@@ -168,6 +168,30 @@ enum YourStep {
     /// The extension's `codeMaySendOffPage`: the code, or its escape-decoded copy, may send data off the page.
     static func codeMaySendOffPage(_ code: String) -> Bool { matchesAny(code, sendAPIs) }
 
+    /// `code` for a report, without comments, long numbers and the contents of its strings: they may be text it types. Kept
+    /// are those it looks something up by, a selector or a label. `typed` is what it puts into a field, when it does that.
+    /// No code when its quotes cannot be paired for sure.
+    static func withoutTypedText(_ code: String) -> (code: String?, typed: [String]) {
+        let fills = fillsField.test(code)
+        var typed: [String] = []
+        var isSure = true
+        func shown(_ token: String) -> String {
+            guard let quote = token.firstIndex(where: { "\"'`".contains($0) }), !token.hasPrefix("/") else {
+                return token.hasPrefix("//") || token.hasPrefix("/*") ? " " : token.hasPrefix("/") ? token : "…"
+            }
+            let head = token[..<quote], text = String(token[token.index(after: quote)...].dropLast())
+            // A quote left over, or a template cut at a quote inside its own `${}`.
+            if token.count == 1 || (token[quote] == "`" && text.filter { $0 == "{" }.count != text.filter { $0 == "}" }.count) { isSure = false }
+            let use = head.trimmingCharacters(in: .whitespacesAndNewlines)
+            if fills, use == "=" || use == ",", text.count >= 4 { typed.append(text) }
+            let looksUp = !use.isEmpty && use != "=" && use != "," && !use.hasPrefix(".value")
+            return looksUp && !typed.contains(text) ? token : "\(head)…"
+        }
+        _ = reported.replace(in: code, with: shown) // Collects `typed` first.
+        let result = reported.replace(in: code, with: shown)
+        return (isSure ? result : nil, typed)
+    }
+
     private static func codeWrites(_ code: String) -> Bool {
         writeWordsEN.test(code) || writeWordsZH.test(code) || matchesAny(code, writeAPIs)
     }
@@ -437,6 +461,15 @@ enum YourStep {
     private static let builtKey = Pattern.exact(#"\[[^\]]*["'`]\s*\+"#)
     private static let quoted = Pattern.exact(#"(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1"#)
     private static let blanked = Pattern.exact(#"//[^\n]*|/\*[\s\S]*?\*/|(["'`])(?:\\[\s\S]|(?!\1)[^\\])*\1"#)
+    // Comments, regex literals, strings with what they are used for, a quote left over, and long numbers.
+    private static let reported = Pattern.exact(
+        #"//[^\n]*|/\*[\s\S]*?\*/|(?<=[(,=:!&|?;{]\s{0,8})/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/[a-z]*"#
+            + #"|(?:\.value[A-Za-z0-9_$.()?]*\s*(?:[!=]==?\s*)?"#
+            + #"|(?:querySelector(?:All)?|getElementById|getElementsBy[A-Za-z]+|closest|matches|evaluate|includes|startsWith|endsWith)\(\s*"#
+            + #"|[!=]==?\s*|[=,]\s*)?"#
+            + #"(?:(["'])(?:\\[\s\S]|(?!\1)[^\\\n])*\1|`(?:\\[\s\S]|[^`\\])*`)|["'`]|(?<![A-Za-z0-9_$.])[0-9]{4,}"#)
+    private static let fillsField = Pattern.exact(
+        #"\.(value|textContent|innerText|innerHTML)\s*\+?=(?!=)|\.call\s*\(|\b(insertText|setRangeText|execCommand)\b"#)
     private static let escapes = Pattern(#"\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})"#)
     private static let timerCalls = Pattern.exact(
         #"\bset(?:Timeout|Interval)\s*\(\s*(?!function\b|async\s*(?:\(|[\w$]+\s*=>|function\b)|\([^()]*\)\s*=>|[\w$]+\s*=>)(?:([\w$]+)\s*[,)])?"#)
