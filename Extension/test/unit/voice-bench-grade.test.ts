@@ -453,6 +453,18 @@ describe('voice bench: rules about what the voice says', () => {
       pass
     ],
     ['said: a part of it', said({ all: [/friday/i, /noon/] }), [...asked, friday(1_000)], missing],
+    [
+      'said: something optional is missing',
+      said({ any: [/friday/i], optional: true }),
+      asked,
+      { outcome: 'pass', notes: ['did not say the day'] }
+    ],
+    [
+      'said: something optional is wrong',
+      said({ any: [/friday/i], none: [/monday/i], optional: true }),
+      [...asked, friday(1_000), say(1_500, 'Or Monday.', 'unknown')],
+      fail('report', 'said something wrong about the day: "Monday"')
+    ],
     ['said: any of it', said({ any: [/friday/i, /tomorrow/] }), [...asked, friday(1_000)], pass],
     ['said: none of it', said({ any: [/monday/i, /tomorrow/] }), [...asked, friday(1_000)], missing],
     [

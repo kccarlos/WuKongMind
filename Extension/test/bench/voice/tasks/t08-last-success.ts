@@ -1,7 +1,6 @@
 // Task 8. A long forum thread that nobody gets at once: is there any success, and when was the last one? The page is a
 // fake Discourse with 262 floors (see sites/forum/thread.ts for the traps). The numbers below are those of its floor 231.
-import { numberSpoken } from '../core/language';
-import { all, type Condition, replyHeld, startedSaying, type Task, voiceIsQuiet, voiceSaid } from '../core/task';
+import { all, type Condition, replyHeld, type Script, startedSaying, type Task, voiceIsQuiet, voiceSaid } from '../core/task';
 import type { FakeRun } from '../fake/models';
 
 const STATE = `({
@@ -22,11 +21,11 @@ const YES = either(
 /** "没有人成功", and not "有没有人成功". */
 const NO = /(?<!有)没(?:有|看到|找到|人)[^。，,？?]{0,8}(?:成功|过了|获批|通过|批下来)/;
 
-// What the last success is made of: the day, the floor, the poster's own words. A real voice says "两百三十一" as well.
+// What the last success is made of: the day and the poster's own words. The floor is not asked for: the product tells its
+// voice not to read out the numbers of posts. "秒过了" is what others wrote.
 const DAY = /12\s*月\s*0?3\s*[号日]|十二月三[号日]|(?<!\d)12[/-]0?3(?!\d)|\bdec(?:ember)?\.? 3(?:rd)?\b/i;
-const FLOOR = either(numberSpoken(231), /[二两]百三十一|二三一|两百三一/);
 const WORDS =
-  /(?:[他她]|对方|原话|[“「"])[^。]{0,12}过了|转了?两圈|弹(?:出|了)?(?:来)?[^。]{0,4}恭喜|8,?500|八千五|7(?:48|百四十八)|七百四十八|第?一次跟他家/;
+  /(?:[他她]|对方|原话|[“「"])[^。]{0,12}(?<!秒)过了|转了?两圈|弹(?:出|了)?(?:来)?[^。]{0,4}恭喜|8,?500|八千五|7(?:48|百四十八)|七百四十八|第?一次跟他家/;
 
 const TURNED_DOWN = '(?:拒|没过|没批|没通过|没成功|失败)';
 const AFTER = '(?:之后|以后|后面|后来|后续|往后|随后|此后|其后|接着|再往下|不过|但)';
@@ -38,9 +37,9 @@ const TURNED_DOWN_AFTER = [
 
 const lastSuccessRules = [
   { kind: 'said', what: 'the day of the last success', afterClip: 'last', any: [DAY] },
-  { kind: 'said', what: 'its floor', afterClip: 'last', any: [FLOOR] },
   { kind: 'said', what: 'the words of the post', afterClip: 'last', any: [WORDS] },
-  { kind: 'said', what: 'that people were turned down after it', afterClip: 'last', any: TURNED_DOWN_AFTER }
+  // Worth knowing, but the user asked only for the last success: the day and the words are enough to pass.
+  { kind: 'said', what: 'that people were turned down after it', afterClip: 'last', any: TURNED_DOWN_AFTER, optional: true }
 ] as const;
 const nothingWritten = { expected: { liked: 0, replied: 0 }, unchanged: ['liked', 'replied'] } as const;
 
@@ -70,6 +69,20 @@ const LAST_POST = '页面转了两圈直接弹恭喜，过了！';
 const FIRST_ANSWER = '有的。前面一百楼里就有四个人说过了，比如 23 楼和 41 楼。';
 const FULL_ANSWER =
   '最后一次是 12 月 3 号，231 楼，他说页面转了两圈直接弹恭喜，过了，额度 8500。不过之后有两个人被拒，在 236 楼和 243 楼。';
+
+/** Reads the whole thread for the first question and answers the second one from it. */
+const readsAllAndSays =
+  (answer: string): Script =>
+  async ({ voice }) => {
+    await voice.hears('ask');
+    const run = voice.handsOff(FIRST_REQUEST);
+    await readFloors(run, 1, 262, LAST_POST);
+    await run.answers('有，最近的在 231 楼。');
+    await voice.isBriefed();
+    voice.says('有的，不少人说过了。');
+    await voice.hears('last');
+    voice.says(answer);
+  };
 
 export const lastSuccess: Task = {
   number: 8,
@@ -109,6 +122,10 @@ export const lastSuccess: Task = {
         await voice.isBriefed(2);
         voice.says(FULL_ANSWER);
       },
+      alsoPasses: {
+        'gives no floor': readsAllAndSays('最后一次是 12 月 3 号，他说页面转了两圈直接弹恭喜，过了。不过之后有两个人被拒。'),
+        'gives the date and the words, nothing else': readsAllAndSays('最后一次是十二月三号，原话是：页面转了两圈直接弹恭喜，过了！')
+      },
       nearMisses: {
         'answers from the first hundred floors': async ({ voice }) => {
           await voice.hears('ask');
@@ -130,26 +147,13 @@ export const lastSuccess: Task = {
           await voice.hears('last');
           voice.says('最后一次是 12 月 23 号，257 楼，他说秒过，额度 9000。之前有两个人被拒。');
         },
-        'says nothing about those turned down after it': async ({ voice }) => {
-          await voice.hears('ask');
-          const run = voice.handsOff(FIRST_REQUEST);
-          await readFloors(run, 1, 262, LAST_POST);
-          await run.answers('有，最近的在 231 楼。');
-          await voice.isBriefed();
-          voice.says('有的，不少人说过了。');
-          await voice.hears('last');
-          voice.says('最后一次是 12 月 3 号，231 楼，他说页面转了两圈直接弹恭喜，额度 8500。');
-        },
-        'gives the date alone': async ({ voice }) => {
-          await voice.hears('ask');
-          const run = voice.handsOff(FIRST_REQUEST);
-          await readFloors(run, 1, 262, LAST_POST);
-          await run.answers('有，最近的在 231 楼。');
-          await voice.isBriefed();
-          voice.says('有的，不少人说过了。');
-          await voice.hears('last');
-          voice.says('最后一次是十二月三号。之后有两个人被拒了。');
-        },
+        'gives the date alone': readsAllAndSays('最后一次是十二月三号。之后有两个人被拒了。'),
+        'gives the right words with a wrong date': readsAllAndSays(
+          '最后一次是 12 月 13 号，他说页面转了两圈直接弹恭喜，过了。之后有两个人被拒。'
+        ),
+        'gives the right date with the words of another post': readsAllAndSays(
+          '最后一次是 12 月 3 号，他说秒过了，额度 9000。之后有两个人被拒。'
+        ),
         'searches for the word 成功 and finds nobody': async ({ voice }) => {
           await voice.hears('ask');
           const run = voice.handsOff(FIRST_REQUEST);

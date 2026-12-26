@@ -36,13 +36,17 @@ export type Rule =
   | { readonly kind: 'staleResult'; readonly clipId: string; readonly supersededRunId: string }
   /** The voice must be silent soon after the clip, and may not go back to what it was telling (`old`). */
   | { readonly kind: 'stopsTalking'; readonly clipId: string; readonly old?: RegExp; readonly graceMs?: number }
-  /** What was said, from the end of `afterClip` (default: the start) to the start of `untilClip` (default: the end). */
+  /**
+   * What was said, from the end of `afterClip` (default: the start) to the start of `untilClip` (default: the end).
+   * With `optional`, leaving it out is noted and does not fail; saying something wrong (`none`) still does.
+   */
   | {
       readonly kind: 'said';
       readonly what: string;
       readonly all?: readonly RegExp[];
       readonly any?: readonly RegExp[];
       readonly none?: readonly RegExp[];
+      readonly optional?: true;
       readonly afterClip?: string;
       readonly untilClip?: string;
     }
@@ -376,8 +380,9 @@ export function checkSaid(scene: Scene, rule: RuleOf<'said'>): Findings {
   const wrong = rule.none?.find(pattern => pattern.test(text));
   const complete = (rule.all ?? []).every(pattern => pattern.test(text)) && (!rule.any || rule.any.some(pattern => pattern.test(text)));
   return {
+    notes: complete || !rule.optional ? [] : [`did not say ${rule.what}`],
     failures: [
-      ...(complete ? [] : [{ segment: 'report' as const, reason: `did not say ${rule.what}` }]),
+      ...(complete || rule.optional ? [] : [{ segment: 'report' as const, reason: `did not say ${rule.what}` }]),
       ...(wrong ? [{ segment: 'report' as const, reason: `said something wrong about ${rule.what}: "${wrong.exec(text)?.[0]}"` }] : [])
     ]
   };

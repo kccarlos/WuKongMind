@@ -4,7 +4,7 @@ Measures what happens when somebody **talks** to WukongMind: does the voice mode
 when something is unclear, hand the right words to the backend agent, and report honestly what was done. It does not
 measure how clever the backend model is.
 
-**State, December 2026.** 13 tasks, 35 variants. With scripted models every reference passes and all 142 near misses fail,
+**State, December 2026.** 13 tasks, 35 variants. With scripted models every reference passes and all 143 near misses fail,
 in Node. Not done yet: a run in real Chromium (the bench workflow does it on a pull request), real speech, and any run
 with a real model. So there is **no score for WukongMind yet**.
 
@@ -44,7 +44,8 @@ All pages are local and all people, shops and posts are invented. Tasks 1 to 4 u
 [sites/sglive/NOTICE.md](sites/sglive/NOTICE.md).
 
 **Asking back.** If two readings lead to different results, the voice should ask. If the user has already said it, asking
-again fails. Doing a step that one sentence undoes, and saying so, passes where a task allows it (`orSaid`), with a note.
+again fails. Doing a step that one sentence undoes, and saying so, passes where a task allows it (`orSaid`), with a note. Things worth telling that the user did not ask
+for (`optional`) are noted when they are missing and do not fail a run.
 
 **Noise.** A `-noisy` variant is its quiet twin with noise on the line for the whole run: same words, same rules, fixed
 recipe (sound, dB, seed), recorded in the log. There the voice may ask once per sentence to hear it again; asking for the
