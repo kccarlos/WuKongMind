@@ -7,7 +7,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CURSOR_COLORS, CURSOR_EASING, CURSOR_IDLE_MS, CURSOR_SLIDE_MS, moveAgentCursor } from '../../src/content/agent-cursor';
-import { describeTypeTarget, handlePageBridgeMessage, readPage, resetPageBridgeState } from '../../src/content/page-bridge-core';
+import {
+  describeTypeTarget,
+  handlePageBridgeMessage,
+  installPageBridge,
+  readPage,
+  resetPageBridgeState
+} from '../../src/content/page-bridge-core';
 
 type Response = { success: true; data: Record<string, unknown> } | { success: false; error: string; code: string };
 
@@ -119,24 +125,27 @@ describe('agent pointer', () => {
   });
 
   it('slides longer the farther it goes, within 240 ms, and does not wait when it is already there', async () => {
-    const timed = async (x: number, y: number): Promise<number> => {
+    const slide = async (x: number, y: number): Promise<{ drawn: number; waited: number }> => {
       const start = Date.now();
-      const moved = moveAgentCursor({ x, y }, document);
-      await vi.runOnlyPendingTimersAsync();
-      // The only other timer is the idle one, which the next move restarts.
-      return (await moved)
-        ? Number(
-            pointer()
-              .style.getPropertyValue('transition')
-              .match(/(\d+)ms/)?.[1]
-          )
-        : Date.now() - start - CURSOR_IDLE_MS;
+      let waited = -1;
+      void moveAgentCursor({ x, y }, document).then(() => {
+        waited = Date.now() - start;
+      });
+      await vi.advanceTimersByTimeAsync(500);
+      return {
+        drawn: Number(
+          pointer()
+            .style.getPropertyValue('transition')
+            .match(/(\d+)ms/)?.[1] ?? 0
+        ),
+        waited
+      };
     };
-    await timed(0, 0);
-    expect(await timed(100, 0)).toBe(120);
-    expect(await timed(500, 0)).toBe(180);
-    expect(await timed(500, 900)).toBe(240);
-    expect(await timed(501, 900)).toBe(0);
+    await slide(0, 0);
+    expect(await slide(100, 0)).toEqual({ drawn: 120, waited: 120 });
+    expect(await slide(500, 0)).toEqual({ drawn: 180, waited: 180 });
+    expect(await slide(500, 900)).toEqual({ drawn: 240, waited: 240 });
+    expect(await slide(501, 900)).toEqual({ drawn: 0, waited: 0 });
   });
 
   it.each([
@@ -145,7 +154,8 @@ describe('agent pointer', () => {
   ])('is put in place at once, with no slide and no added wait, in %s', async (_name, arrange) => {
     arrange();
     const before = vi.getTimerCount();
-    expect(await moveAgentCursor({ x: 300, y: 200 }, document)).toBe(false);
+    // Resolves although no time passes.
+    await moveAgentCursor({ x: 300, y: 200 }, document);
     expect(pointer().style.getPropertyValue('transition')).toBe('none');
     expect(pointer().style.getPropertyValue('transform')).toMatch(/^translate\(296px, 197/);
     expect(vi.getTimerCount() - before).toBe(1);
@@ -155,7 +165,8 @@ describe('agent pointer', () => {
     const moved = moveAgentCursor({ x: 300, y: 200 }, document);
     visibility('hidden');
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(await moved).toBe(true);
+    await moved;
+    expect(hosts()).toHaveLength(1);
   });
 
   it('lands on the point when CSS zoom scales the page', () => {
@@ -165,7 +176,7 @@ describe('agent pointer', () => {
     expect(pointer().style.getPropertyValue('transform')).toMatch(/^translate\(146px, 97/);
   });
 
-  it('goes away by itself after a minute without an action, and on navigation', async () => {
+  it('goes away by itself after a minute without an action, and a later screenshot does not bring it back', async () => {
     const moved = moveAgentCursor({ x: 300, y: 200 }, document);
     await vi.advanceTimersByTimeAsync(CURSOR_IDLE_MS - 1);
     await moved;
@@ -173,8 +184,8 @@ describe('agent pointer', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(hosts()).toHaveLength(0);
 
-    void moveAgentCursor({ x: 30, y: 20 }, document);
-    window.dispatchEvent(new Event('pagehide'));
+    await send('pageBridge.agentCursor', { visible: false });
+    await send('pageBridge.agentCursor', { visible: true });
     expect(hosts()).toHaveLength(0);
   });
 
@@ -239,6 +250,52 @@ describe('agent pointer', () => {
       const again = send('pageBridge.click', payload);
       await vi.advanceTimersByTimeAsync(2_000);
       expect((await again).success).toBe(true);
+      expect(seen).toHaveLength(1);
+    });
+
+    it('sends nothing on a page that is left during the slide, though the tab turns hidden', async () => {
+      const bridge = installPageBridge(document);
+      document.body.innerHTML = '<button id="go">Go</button>';
+      const { el, payload } = await prepare('go');
+      const seen = clicks(el);
+      const result = send('pageBridge.click', payload);
+      await untilSliding();
+      window.dispatchEvent(new Event('pagehide'));
+      visibility('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(await result).toMatchObject({ success: false, code: 'STOPPED' });
+      expect(seen).toEqual([]);
+      expect(hosts()).toHaveLength(0);
+      bridge.dispose();
+    });
+
+    it('types nothing into a field that turned read-only during the slide', async () => {
+      document.body.innerHTML = '<input id="name">';
+      const { el, payload } = await prepare('name');
+      const result = send('pageBridge.type', { ...payload, text: 'Ada' });
+      await untilSliding();
+      (el as HTMLInputElement).readOnly = true;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await result).toMatchObject({ success: false, code: 'NOT_ENABLED' });
+      expect((el as HTMLInputElement).value).toBe('');
+    });
+
+    it('still clicks an element that is moved during every slide: the last try puts the pointer in place without one', async () => {
+      document.body.innerHTML = '<button id="go">Go</button>';
+      const { el, at, payload } = await prepare('go');
+      const seen = clicks(el);
+      // One move early in each slide.
+      let last = '';
+      const mover = setInterval(() => {
+        const { transition = '', transform = '' } = pointer()?.style ?? {};
+        if (!transition.startsWith('transform') || transform === last) return;
+        last = transform;
+        at.top += 30;
+      }, 5);
+      const result = send('pageBridge.click', payload);
+      await vi.advanceTimersByTimeAsync(3_000);
+      clearInterval(mover);
+      expect((await result).success).toBe(true);
       expect(seen).toHaveLength(1);
     });
 

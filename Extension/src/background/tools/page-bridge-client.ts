@@ -310,10 +310,13 @@ const lastOutlineAction = new Map<number, number>();
 // signal, so it is kept out of screenshots and taken away when the run ends.
 const CURSOR_ACTIONS = new Set([...OUTLINE_ACTIONS, 'pageBridge.type']);
 const cursorTabs = new Map<number, AbortSignal | undefined>();
+// A page blocked by its own dialog, or frozen, does not answer: neither a screenshot nor the end of a run waits for it.
+const CURSOR_ANSWER_MS = 1_000;
 
 async function sendAgentCursor(tabId: number, payload: { visible: boolean; stop?: true }, api: ChromeToolsApi | undefined): Promise<void> {
   try {
-    await api?.tabs?.sendMessage?.(tabId, { action: 'pageBridge.agentCursor', payload });
+    const answer = api?.tabs?.sendMessage?.(tabId, { action: 'pageBridge.agentCursor', payload });
+    await raceWithSignal(Promise.resolve(answer), undefined, CURSOR_ANSWER_MS);
   } catch {
     // A closed tab or a page without the content script has no pointer either.
   }
@@ -540,9 +543,8 @@ export async function withAgentMarksHidden<T>(
     return capture();
   }
   const api = resolveChromeToolsApi(chromeApi);
-  if (cursorTabs.has(tabId)) {
-    await sendAgentCursor(tabId, { visible: false }, api);
-  }
+  // Always asked: a service worker that restarted during the run no longer knows which tabs have the pointer.
+  await sendAgentCursor(tabId, { visible: false }, api);
   if (goldEdgeTabs.has(tabId)) {
     await sendGoldEdge(tabId, false, chromeApi);
   }

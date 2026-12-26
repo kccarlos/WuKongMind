@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { type ChromeToolsApi, hideAgentCursor, sendPageBridgeMessage, withAgentMarksHidden } from '@/background/tools/page-bridge-client';
 
 const click = { action: 'pageBridge.click', payload: { ref: 1, scope: 's', target: 't' } } as const;
@@ -66,5 +66,22 @@ describe('agent pointer, background side', () => {
     log.length = 0;
     await withAgentMarksHidden(41, api, async () => hideAgentCursor(signal, api));
     expect(log).toEqual(['41:hide', '41:hide']);
+
+    // Asked even in a tab the background knows nothing about (it may have restarted), but shown again only in a run's.
+    log.length = 0;
+    await withAgentMarksHidden(42, api, async () => log.push('capture'));
+    expect(log).toEqual(['42:hide', 'capture']);
+  });
+
+  it('does not wait for a page that never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = page(action => (action === 'pageBridge.agentCursor' ? new Promise(() => {}) : undefined));
+      const captured = withAgentMarksHidden(51, api, async () => 'png');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await captured).toBe('png');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

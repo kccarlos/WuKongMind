@@ -2798,7 +2798,7 @@ export class TaskService {
       if (task.tabId !== undefined) {
         await setGoldEdge(task.tabId, false);
       }
-      await hideAgentCursor(helpers.signal);
+      void hideAgentCursor(helpers.signal);
       this.runtimePayloads.delete(task.id);
       this.runningExecutions.delete(task.id);
       executionDeferred.resolve();

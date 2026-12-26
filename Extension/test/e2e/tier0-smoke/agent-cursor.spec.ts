@@ -27,7 +27,8 @@ test.afterAll(async () => {
   await suite.stop();
 });
 
-const HOST = 'html > div[aria-hidden="true"]:not([inert])';
+// Not the target outline (inert) nor the tab's gold edge.
+const HOST = 'html > div[aria-hidden="true"]:not([inert], [data-wukong-gold-edge])';
 
 interface CdpNode {
   readonly nodeId: number;
@@ -136,7 +137,10 @@ test.describe('T0-CUR — the agent’s pointer', () => {
       await askInSidePanel(sp, 'Add one');
       await expect(page.locator('#count')).toHaveText('1');
 
-      const { drawnAt = 0, pressedAt = 0 } = await page.evaluate(() => window as unknown as { drawnAt?: number; pressedAt?: number });
+      const { drawnAt = 0, pressedAt = 0 } = await page.evaluate(() => {
+        const w = window as unknown as { drawnAt?: number; pressedAt?: number };
+        return { drawnAt: w.drawnAt, pressedAt: w.pressedAt };
+      });
       expect(pressedAt - drawnAt).toBeGreaterThan(100);
 
       const box = await page.locator('#count-btn').boundingBox();

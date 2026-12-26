@@ -61,6 +61,8 @@ let drawn: Drawn | undefined;
 let place: (CursorPoint & { readonly doc: Document }) | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 let endSlide: (() => void) | undefined;
+// Hidden by hideAgentCursor, so restoreAgentCursor may draw it again.
+let hiddenForNow = false;
 let stops = 0;
 
 function setStyles(el: HTMLElement, styles: Record<string, string>): void {
@@ -85,7 +87,7 @@ function drawArrow(doc: Document): SVGElement {
   return svg;
 }
 
-function draw(doc: Document, view: Window): Drawn {
+function draw(doc: Document): Drawn {
   const host = doc.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   setStyles(host, {
@@ -131,11 +133,9 @@ function draw(doc: Document, view: Window): Drawn {
   AGENT_MARKS.add(host);
   doc.documentElement.appendChild(host);
   const remove = (): void => {
-    view.removeEventListener('pagehide', remove);
     host.remove();
     if (drawn?.host === host) drawn = undefined;
   };
-  view.addEventListener('pagehide', remove);
   return { doc, host, pointer, ring, remove };
 }
 
@@ -188,11 +188,12 @@ function slideOver(doc: Document, ms: number): Promise<void> {
   });
 }
 
-function show(doc: Document, view: Window): Drawn {
+function show(doc: Document): Drawn {
   if (drawn && (drawn.doc !== doc || !drawn.host.isConnected)) {
     drawn.remove();
   }
-  drawn ??= draw(doc, view);
+  drawn ??= draw(doc);
+  hiddenForNow = false;
   raise(drawn.pointer);
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => drawn?.remove(), CURSOR_IDLE_MS);
@@ -200,20 +201,20 @@ function show(doc: Document, view: Window): Drawn {
 }
 
 /**
- * Slides the pointer to a viewport point. Resolves true when it took time, so the caller must check its target again,
- * and false when it was put there at once (same place, hidden tab, Reduce Motion). The first slide in a document comes
- * in from the right edge, where the side panel is. Never throws: without the pointer the action goes on.
+ * Slides the pointer to a viewport point, or puts it there at once: same place, hidden tab, Reduce Motion, or `slide`
+ * false. The page can change meanwhile, so the caller checks its target again after it. The first slide in a document
+ * comes in from the right edge, where the side panel is. Never throws: without the pointer the action goes on.
  */
-export async function moveAgentCursor(to: CursorPoint, doc: Document): Promise<boolean> {
+export async function moveAgentCursor(to: CursorPoint, doc: Document, { slide = true } = {}): Promise<void> {
   try {
     const view = doc.defaultView;
     if (!view || !doc.documentElement) {
-      return false;
+      return;
     }
     endSlide?.();
-    const { pointer } = show(doc, view);
+    const { pointer } = show(doc);
     const from = place?.doc === doc ? place : { x: view.innerWidth, y: view.innerHeight / 2 };
-    const ms = doc.visibilityState === 'hidden' || reducesMotion(view) ? 0 : slideMs(from, to);
+    const ms = !slide || doc.visibilityState === 'hidden' || reducesMotion(view) ? 0 : slideMs(from, to);
     put(pointer, from, 0);
     // Reading the box also makes the browser take the start position, so the slide begins there.
     const scale = scaleOf(pointer);
@@ -226,9 +227,8 @@ export async function moveAgentCursor(to: CursorPoint, doc: Document): Promise<b
     if (ms > 0) {
       await slideOver(doc, ms);
     }
-    return ms > 0;
   } catch {
-    return false;
+    // No pointer.
   }
 }
 
@@ -258,23 +258,27 @@ export function hideAgentCursor(): boolean {
   const was = drawn !== undefined;
   clearTimeout(idleTimer);
   drawn?.remove();
+  hiddenForNow ||= was;
   return was;
 }
 
 /** Draws the pointer again where it was before hideAgentCursor (after a screenshot). */
 export function restoreAgentCursor(doc: Document): void {
-  const view = doc.defaultView;
-  if (drawn || place?.doc !== doc || !view) {
+  if (drawn || !hiddenForNow || place?.doc !== doc) {
     return;
   }
-  const { pointer } = show(doc, view);
+  const { pointer } = show(doc);
   put(pointer, place, 0, scaleOf(pointer));
 }
 
-/** The user stopped the agent: the pointer goes, and an action still on its way sends nothing (see cursorStops). */
+/**
+ * The user stopped the agent, or the page is being left: the pointer goes, and an action still on its way sends nothing
+ * (see cursorStops).
+ */
 export function stopAgentCursor(): void {
   stops += 1;
   hideAgentCursor();
+  hiddenForNow = false;
   endSlide?.();
 }
 
@@ -286,6 +290,7 @@ export function cursorStops(): number {
 /** Forgets everything about the pointer (tests, and a page bridge that is reset). */
 export function resetAgentCursor(): void {
   hideAgentCursor();
+  hiddenForNow = false;
   endSlide?.();
   place = undefined;
 }
