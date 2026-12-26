@@ -332,6 +332,10 @@ gh variable set CI_MACOS_RUNNER -R kccarlos/WuKongMind --body macos-26
 gh variable set CI_XCODE_APP    -R kccarlos/WuKongMind --body /Applications/Xcode_26.6.app
 ```
 
+On 2026-12-26 that fallback no longer compiled the app (run 51991390410): the
+code uses FoundationModels types that Xcode 26.6 does not have, such as
+`PrivateCloudComputeLanguageModel`. Use another image with Xcode 27 instead.
+
 If the configured Xcode is missing, `select-xcode.sh` falls back to the image
 default with a warning.
 
