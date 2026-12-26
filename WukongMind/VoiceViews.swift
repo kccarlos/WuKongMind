@@ -511,8 +511,8 @@ struct SettingsVoicePage: View {
             }
         }
         .formStyle(.grouped)
-        .task(id: app.settings.configuration(for: .gemini)) {
-            if app.discoveredModels[.gemini] == nil { await loadModels() }
+        .task(id: app.voiceProvider == .aiStudio ? app.settings.configuration(for: .gemini) : nil) {
+            if app.voiceProvider == .aiStudio { await loadModels(again: false) }
         }
     }
 
@@ -520,7 +520,9 @@ struct SettingsVoicePage: View {
         if app.voiceProvider == .aiStudio {
             Section {
                 Picker("Model", selection: modelBinding) {
-                    ForEach(VoiceModelCatalog.choices(from: app.discoveredModels[.gemini] ?? [], inUse: modelBinding.wrappedValue)) { model in
+                    ForEach(VoiceModelCatalog.choices(
+                        from: app.discoveredModels[.gemini] ?? [], verdicts: app.voiceModelVerdicts, inUse: modelBinding.wrappedValue
+                    )) { model in
                         Text(verbatim: model.title).tag(model.id)
                     }
                 }
@@ -534,11 +536,11 @@ struct SettingsVoicePage: View {
                     if let modelsError {
                         Text(modelsError).font(.caption).foregroundStyle(DCTheme.warning)
                     }
-                    Button("Refresh") { Task { await loadModels() } }
+                    Button("Refresh") { Task { await loadModels(again: true) } }
                         .accessibilityIdentifier("voiceModelRefresh")
                 }
             } footer: {
-                Text("The models Google lists for live conversation with your key. A change is used from the next conversation.", comment: "Settings › Voice: below the live voice model picker")
+                Text("The models that work for voice with your key, checked with Google. A change is used from the next conversation.", comment: "Settings › Voice: below the live voice model picker")
             }
         } else {
             Section {
@@ -555,15 +557,24 @@ struct SettingsVoicePage: View {
         )
     }
 
-    private func loadModels() async {
+    /// Loads Google's list if there is none, and checks what is new in it; `again` loads and checks everything anew.
+    private func loadModels(again: Bool) async {
         guard !app.settings.configuration(for: .gemini).apiKey.isEmpty else { return }
         modelLoads += 1
         defer { modelLoads -= 1 }
-        switch await app.discoverModels(provider: .gemini) {
-        case .success: modelsError = nil
-        case .failure(let message): modelsError = message
-        case .stale: break
+        if again || app.discoveredModels[.gemini] == nil {
+            switch await app.discoverModels(provider: .gemini) {
+            case .success: break
+            case .failure(let message):
+                modelsError = message
+                return
+            case .stale: return
+            }
         }
+        guard let complete = await app.checkVoiceModels(again: again) else { return }
+        modelsError = complete
+            ? nil
+            : String(localized: "Some models couldn’t be checked. Try Refresh.", comment: "Settings › Voice: below the live voice model picker")
     }
 
     private var providerBinding: Binding<VoiceProvider> {

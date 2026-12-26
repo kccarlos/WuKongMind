@@ -186,6 +186,27 @@ extension AppModel: VoiceNavigator {
         settings.voiceEnabled
     }
 
+    /// Checks which of the loaded Gemini models can hold the conversation. False when some couldn't be checked, nil
+    /// when the page or the key is gone. A key for another address is not sent to Google just to check.
+    func checkVoiceModels(again: Bool = false, with check: VoiceModelCheck? = nil) async -> Bool? {
+        let check = check ?? VoiceModelCheck()
+        let models = discoveredModels[.gemini] ?? []
+        let configuration = settings.configuration(for: .gemini)
+        let apiKey = configuration.apiKey
+        #if DEBUG
+        if AssistantDebug.isActive, apiKey == "sample-key" {
+            voiceModelVerdicts = Dictionary(uniqueKeysWithValues: models.filter { $0.mayBeLive == true }.map { ($0.id, .suitable) })
+            return true
+        }
+        #endif
+        guard URL(string: configuration.baseURL)?.host() == URL(string: AIProvider.gemini.defaultBaseURL)?.host() else { return true }
+        voiceModelVerdicts = check.saved(apiKey: apiKey)
+        let verdicts = await check.verdicts(for: models, apiKey: apiKey, again: again)
+        guard !Task.isCancelled, apiKey == settings.configuration(for: .gemini).apiKey else { return nil }
+        voiceModelVerdicts = verdicts
+        return models.allSatisfy { $0.mayBeLive != true || verdicts[$0.id] != nil }
+    }
+
     /// The configuration for a session with the chosen provider (falling
     /// back to the one with a key), or why there can't be one.
     func voiceConfiguration() -> Result<VoiceSession.Configuration, VoiceSession.Failure> {

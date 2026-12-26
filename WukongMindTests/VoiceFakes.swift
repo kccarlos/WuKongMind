@@ -9,6 +9,8 @@ final class FakeLiveTransport: LiveTransport {
     private(set) var sent: [String] = []
     private(set) var closed = false
     var connectError: Error?
+    /// The scripted server: called with each frame the app sends.
+    var onSend: ((VoiceSent) -> Void)?
     let frames: AsyncStream<Data>
     private var continuation: AsyncStream<Data>.Continuation?
     private(set) var closeReason: LiveClose?
@@ -26,6 +28,12 @@ final class FakeLiveTransport: LiveTransport {
 
     func send(_ text: String) {
         sent.append(text)
+        onSend?(VoiceSent(text))
+    }
+
+    /// The server sends a frame through `frames`.
+    func deliver(_ json: String) {
+        continuation?.yield(Data(json.utf8))
     }
 
     func close() {
