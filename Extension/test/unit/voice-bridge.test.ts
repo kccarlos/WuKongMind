@@ -442,6 +442,10 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     expect(taskService.startTask).toHaveBeenCalledWith(
       expect.objectContaining({ prompt: 'Switch the page to dark mode', origin: 'voice', tabId: 42 })
     );
+    // Guards the wording only; whether the Agent follows it is for the live voice bench.
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines).toContainEqual(
+      expect.stringContaining('do not accept the preselected one: stop before adding or submitting and answer with that question')
+    );
 
     // Complete the handed-off task and verify WHEN_IDLE briefing arrives.
     const task = tasks.get('task_1');

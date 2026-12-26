@@ -106,6 +106,8 @@ const LINK_SCAN_MAX_CHARS = 200_000;
 const MAX_IDENTICAL_FAILED_CALLS = 3;
 const REPEATED_FAILURE_MESSAGE =
   'This same call keeps failing. Stop calling it: tell the user what did not work, or hand the request off to the Agent.';
+const VOICE_CHOICE_RULE =
+  'If the page needs a choice the user did not make (size, sweetness, date), do not accept the preselected one: stop before adding or submitting and answer with that question. Do not ask about optional extras.';
 const NOT_FORUM_MESSAGE = "This page isn't a forum. Use read_page for what is on it, or hand the request off.";
 const HAND_OFF_BUSY_MESSAGE = 'The Agent is still working on this page. Say never mind to stop it.';
 const TYPED_AGENT_BUSY_MESSAGE = "The Agent is busy with another request. Try again when it's done.";
@@ -1855,7 +1857,8 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           voiceContextLines: [
             `Voice hand-off from session ${scrubbedSessionId}`,
             ...(scrubbedTitle ? [`Current page: ${scrubbedTitle}`] : []),
-            ...unfinishedLines
+            ...unfinishedLines,
+            VOICE_CHOICE_RULE
           ],
           ...(targetTabId !== undefined
             ? {
