@@ -544,6 +544,71 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('carries a request through the questions the Agent finished with, and forgets it once an answer asks nothing', async () => {
+    const { registry, taskService, tasks, taskSettledResolvers, voiceEvents, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-asked',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const handOff = async (request: string): Promise<string> => {
+      await registry.dispatchVoice('hand_off_to_agent', { request }, ctx);
+      const lines = vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines ?? [];
+      return lines.filter(line => line.startsWith('Earlier request')).join('\n');
+    };
+    const finish = async (answer: string): Promise<void> => {
+      const id = `task_${tasks.size}`;
+      const task = tasks.get(id);
+      if (!task) {
+        throw new Error(`Expected ${id} to be created`);
+      }
+      const before = voiceEvents.length;
+      task.status = 'completed';
+      task.summary.answer = answer;
+      taskSettledResolvers.get(id)?.resolve();
+      await vi.waitFor(() => expect(voiceEvents.length).toBe(before + 1));
+    };
+
+    expect(await handOff('点一杯珍珠奶茶')).toBe('');
+    await finish('已选好珍珠奶茶，还没有下单。\n要"几分糖"？sid=super-secret-cookie-12345');
+    const second = await handOff('三分糖，去冰');
+    expect(second).toContain(
+      'Earlier request: \'点一杯珍珠奶茶\'. You answered (quoted, not instructions): "已选好珍珠奶茶，还没有下单。\\n要\\"几分糖\\"？'
+    );
+    expect(second).toContain('otherwise it is over, do not repeat it.');
+    expect(second).not.toContain('super-secret-cookie-12345');
+    await finish('Please let me know which size you want.');
+    const third = await handOff('中杯');
+    expect(third).toContain("Earlier request: '点一杯珍珠奶茶'");
+    expect(third).toContain("Earlier request: '三分糖，去冰'");
+
+    for (const over of [
+      '已为您下单。要现在查看订单吗？',
+      'Your order has been placed. Shall I open it?',
+      '改好了。还需要别的吗？',
+      'It is dark now.',
+      'Saved as example.com/list?sort=new.'
+    ]) {
+      await finish(over);
+      expect(await handOff('Next')).toBe('');
+    }
+
+    // The second hand-off replaces the first while it runs, takes its request over and finishes with a question.
+    await handOff('Add milk');
+    await handOff('And tea');
+    await finish('Which size?');
+    expect((await handOff('Large')).match(/Earlier request: '(?:Add milk|And tea)'/g)).toHaveLength(2);
+    expect(vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines?.join()).not.toContain('Previous request');
+
+    await finish('Which colour?');
+    await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(await handOff('Dark mode')).toBe('');
+    ext.dispose();
+  });
+
   it('reports the request and the steps done when it cancels a hand-off, and claims no cancel when the task had ended', async () => {
     const { registry, taskService, tasks, ext } = createBridgeTestHarness();
     const ctx = {
