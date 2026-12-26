@@ -1822,6 +1822,13 @@ final class BrowserTabsTests: XCTestCase {
             return (amount, amount > 0 ? weightedX / amount : 0)
         }
 
+        // A slow machine also draws the first frame late: wait until the card is there and stays put, then assert.
+        var last = redOnScreen()
+        try await waitUntil(timeout: 20, description: "the red card on screen, at rest") {
+            let now = redOnScreen()
+            defer { last = now }
+            return now.amount > 5_000 && abs(now.amount - last.amount) <= 1 && abs(now.centerX - last.centerX) <= 0.1
+        }
         let resting = redOnScreen("0-resting")
         XCTAssertGreaterThan(resting.amount, 5_000, "The red card is not on screen.", file: file, line: line)
 
