@@ -181,10 +181,12 @@ function createBridgeTestHarness(options?: {
     getTask: vi.fn(async (id: string) => tasks.get(id)),
     stopTask: vi.fn(async (id: string) => {
       const existing = tasks.get(id);
-      if (existing) {
+      const wasActive = existing?.status === 'running';
+      if (existing && wasActive) {
         existing.status = 'cancelled';
       }
       taskSettledResolvers.get(id)?.resolve();
+      return wasActive;
     }),
     enqueueFromVoice: vi.fn(async () => ({ taskId: 'voice-task-fallback' })),
     startTask: vi.fn(async (input: { prompt: string; origin?: string }) => {
@@ -438,6 +440,41 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       expect(String(briefing.payload.answer)).toContain('Switched to dark mode');
       expect(String(briefing.payload.answer)).not.toContain('[#1]');
     }
+
+    ext.dispose();
+  });
+
+  it('carries the unfinished requests of a replaced hand-off into the next one, but not finished or cancelled ones', async () => {
+    const { registry, taskService, tasks, ext } = createBridgeTestHarness();
+    const ctx = {
+      sessionId: 'sess-carry',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+    const handOff = async (request: string): Promise<string[]> => {
+      await registry.dispatchVoice('hand_off_to_agent', { request }, ctx);
+      const lines = vi.mocked(taskService.startTask).mock.lastCall?.[0].voiceContextLines ?? [];
+      return lines.filter(line => line.startsWith('Previous request'));
+    };
+    const carried = (request: string): string =>
+      `Previous request, stopped before it finished: '${request}'. Also finish what is left of it, unless the new request changes or withdraws it.`;
+
+    expect(await handOff('Schedule 10 PM to 7 AM')).toEqual([]);
+    expect(await handOff('Sorry, 11 PM')).toEqual([carried('Schedule 10 PM to 7 AM')]);
+    expect(await handOff('Also turn it on')).toEqual([carried('Schedule 10 PM to 7 AM'), carried('Sorry, 11 PM')]);
+
+    const third = tasks.get('task_3');
+    if (!third) {
+      throw new Error('Expected task_3 to be created');
+    }
+    third.status = 'completed';
+    expect(await handOff('Bold the title')).toEqual([]);
+
+    await registry.dispatchVoice('hand_off_to_agent', { action: 'cancel' }, ctx);
+    expect(await handOff('Add a list')).toEqual([]);
 
     ext.dispose();
   });

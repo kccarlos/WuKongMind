@@ -139,6 +139,8 @@ export interface VoiceBrowseState {
   pendingLinks?: VoiceLinkCandidate[];
   pendingLinksUrl?: string;
   activeHandOffTaskId?: string;
+  /** What the active hand-off has to do: its request, after the requests it took over unfinished. */
+  activeHandOffRequests?: readonly string[];
   budget: ToolExecutionBudget;
 }
 
@@ -1763,10 +1765,15 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
         prevWatcher.abort();
         activeHandOffWatchers.delete(voiceCtx.sessionId);
       }
+      let unfinishedRequests: readonly string[] = [];
       if (state.activeHandOffTaskId) {
         const prevTaskId = state.activeHandOffTaskId;
+        const prevRequests = state.activeHandOffRequests ?? [];
         state.activeHandOffTaskId = undefined;
-        await deps.taskService.stopTask(prevTaskId);
+        // stopTask() is true only for a task that was still active, so a finished request is not repeated.
+        if (await deps.taskService.stopTask(prevTaskId)) {
+          unfinishedRequests = prevRequests;
+        }
       }
 
       if (browseStates.get(voiceCtx.sessionId) !== state) {
@@ -1791,6 +1798,13 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           ? await scrubVoiceOutput(voiceCtx.pageContext.siteName, handOffHosts, config.safety.agentShareCookieValues)
           : undefined;
         const scrubbedSessionId = await scrubVoiceOutput(voiceCtx.sessionId, handOffHosts, config.safety.agentShareCookieValues);
+        const unfinishedLines: string[] = [];
+        for (const request of unfinishedRequests) {
+          const scrubbedRequest = await scrubVoiceOutput(request, handOffHosts, config.safety.agentShareCookieValues);
+          unfinishedLines.push(
+            `Previous request, stopped before it finished: '${scrubbedRequest}'. Also finish what is left of it, unless the new request changes or withdraws it.`
+          );
+        }
         const scrubbedPageContext: PageContext = {
           ...voiceCtx.pageContext,
           url: scrubbedUrl,
@@ -1804,7 +1818,8 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
           pageContext: scrubbedPageContext,
           voiceContextLines: [
             `Voice hand-off from session ${scrubbedSessionId}`,
-            ...(scrubbedTitle ? [`Current page: ${scrubbedTitle}`] : [])
+            ...(scrubbedTitle ? [`Current page: ${scrubbedTitle}`] : []),
+            ...unfinishedLines
           ],
           ...(targetTabId !== undefined
             ? {
@@ -1852,6 +1867,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       }
 
       state.activeHandOffTaskId = taskId;
+      state.activeHandOffRequests = [...unfinishedRequests, requestText];
       const watcherController = new AbortController();
       activeHandOffWatchers.set(voiceCtx.sessionId, watcherController);
       void watchVoiceHandOffTask(
