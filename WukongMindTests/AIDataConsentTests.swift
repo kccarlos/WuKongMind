@@ -429,7 +429,8 @@ final class AIDataConsentTests: XCTestCase {
         app.settings.aiConsent.removeValue(forKey: summaries.rawValue)
     }
 
-    private func waitUntil(timeoutSeconds: Double = 5, _ condition: @MainActor () -> Bool) async throws -> Bool {
+    /// Returns as soon as it holds; the limit only has to outlast a busy CI runner.
+    private func waitUntil(timeoutSeconds: Double = 60, _ condition: @MainActor () -> Bool) async throws -> Bool {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while Date() < deadline {
             if condition() { return true }

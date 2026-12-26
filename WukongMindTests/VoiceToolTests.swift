@@ -809,6 +809,12 @@ final class VoiceToolTests: XCTestCase {
             }
             return y
         }
+        // The page is loaded before its first frame is on screen, and that frame would take a scroll made now back to 0.
+        let painted = Date().addingTimeInterval(20)
+        while app.browser.webView.scrollView.contentSize.height < 2_000, Date() < painted {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertGreaterThan(app.browser.webView.scrollView.contentSize.height, 2_000, "The page is not laid out on screen.")
         func move(_ action: String) async -> VoiceToolOutcome { await bridge.handle(.init(id: action, name: "browse_move", args: ["action": .string(action)]), eyesFree: false) }
 
         let initialY = try await scrollY()
