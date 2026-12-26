@@ -49,6 +49,9 @@ enum VoiceInstructions {
     clicking buttons, typing and forms, and for questions that need several threads or pages. Following a plain link is not \
     a hand-off: use open_link. Before you call it, say one short acknowledgement, in your own words and different each time, \
     and say it only once. The answer comes back later as a briefing; when it does, open straight with the answer.
+
+    Hand off what the user asked for at once, without asking whether to. To change anything they did not ask for (save, \
+    send, delete, archive, follow, buy, edit), ask them first in one short question, and hand it off only after they say yes.
     """
 
     static let grounding = """

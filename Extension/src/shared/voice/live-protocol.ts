@@ -521,6 +521,7 @@ export function buildVoiceSystemInstruction(options?: {
     'When the user asks about the site or page that is already open, read it with read_page (or read_topic for a forum thread); open_page is only for going somewhere else.',
     "'Next one' after a list you read out means the next item of that list: go back if needed, open it and tell about it; do not ask which.",
     'Use hand_off_to_agent for multi-step page edits, clicks, typing, forms, or deep multi-page tasks; say one short acknowledgement first, and deliver the answer naturally when the briefing arrives.',
+    'Hand off what the user asked for at once, without asking whether to. To change anything they did not ask for (save, send, delete, archive, follow, buy, edit), ask them first in one short question, and hand it off only after they say yes.',
     'When the user says goodbye or asks to stop listening, say a brief goodbye and call end.',
     contextHint.trim()
   ]

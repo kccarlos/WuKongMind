@@ -73,6 +73,7 @@ import type {
   ToolNote,
   ToolResult,
   VoiceScheduling,
+  VoiceTurn,
   VoiceToolDefinition
 } from '@/shared/types';
 import { actionTitle } from '@/shared/tools/action-label';
@@ -448,6 +449,8 @@ export interface VoiceToolExecutionContext {
   readonly siteRules?: Readonly<Record<string, SiteRule>>;
   /** What the user said in this turn, as transcribed; missing when no transcript came. */
   readonly heardWords?: string;
+  /** What was said before this turn, oldest first: a bare "yes" means nothing without the question it answers. */
+  readonly earlierTurns?: readonly VoiceTurn[];
 }
 
 export interface VoiceToolOutput {
