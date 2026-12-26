@@ -207,7 +207,7 @@ This is deliberate. Forums are where the app has structured data, so voice is ri
 
 **Added 2026-12-26: voice asks before a change the user did not ask for.** What the user asked for is handed off at once, with no question. When voice wants to change something they did not ask for (save, send, delete, archive, follow, buy, edit), it asks first. Two layers do this, on iOS and in Chrome:
 
-1. The voice instruction and the `request` parameter of `hand_off_to_agent` tell the voice model to ask, and to hand off only after a yes.
+1. The `request` parameter of `hand_off_to_agent` tells the voice model to ask, and to hand off only after a yes. In Chrome the voice instruction says it too; on iOS the instruction is at its size limit (`VoicePromptSizeTests`).
 2. The Agent gets what the user said, with the voice's last question, and checks the request against it. A change the user plainly did not ask for is left out, and the answer ends by asking whether to do it. That question reaches the user as the briefing.
 
 Tests cover what each model is told. Whether the models follow it needs a live run of the voice bench.

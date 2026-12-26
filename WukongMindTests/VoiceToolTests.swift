@@ -760,7 +760,7 @@ final class VoiceToolTests: XCTestCase {
     func testTheHandOffRequestTakesNoUnsaidDetailAndCarriesACorrection() {
         let description = VoiceTool.handOffToAgent.declaration.parameters?.objectValue?["properties"]?
             .objectValue?["request"]?.objectValue?["description"]?.stringValue
-        XCTAssertEqual(description, "The user's whole request, in their words. Never add a year, date or detail they did not say. Never add an action they did not ask for: hand a question off as a question. To change something they did not ask for, ask them first and hand it off only after they say yes. When they correct something already asked for (not X but Y), say both: undo X and do Y.")
+        XCTAssertEqual(description, "The user's whole request, in their words. Never add a year, date or detail they did not say. Hand a question off as a question. What they asked for, hand off without asking; for any change they did not ask for, ask first and hand it off only after a yes. When they correct something already asked for (not X but Y), say both: undo X and do Y.")
     }
 
     func testTheHandOffAnswerIsSpeakable() {
