@@ -75,6 +75,8 @@ test('T0-VC-01: on a fresh profile the mic asks for voice consent before any aud
     await expect(ui.consentDialog).toContainText('sends page content to Google Gemini');
 
     await approveConsentDialog(sp);
+    // It fades out, so it is still visible for a moment.
+    await expect(ui.consentDialog).toBeHidden();
     await expect.poll(() => Boolean(suite.ai.wsConnections[0]?.setupMessage)).toBe(true);
     await expect(ui.voiceOverlay).toBeVisible();
     expect(await outcome(sp)).toEqual({ asks: false, microphone: 1, dictation: 0, connections: 1 });
@@ -101,6 +103,7 @@ test('T0-VC-02: declining voice consent starts neither voice nor dictation, says
     await expect(ui.consentDialog).not.toContainText('sends page content');
 
     await ui.consentDialog.getByRole('button', { name: "Don't allow" }).click();
+    await expect(ui.consentDialog).toBeHidden();
     await expect(sp.getByText('Voice did not start because voice audio is not allowed.')).toBeVisible();
     expect(await outcome(sp)).toEqual({ ...ASKED_AND_NOTHING_STARTED, asks: false });
     expect(await harness.readStorage('local', 'wk_local_consent')).toEqual(before);
