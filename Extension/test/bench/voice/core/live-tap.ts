@@ -6,7 +6,7 @@
 // interruption cuts off is never logged as said.
 import type { Clock } from './clock';
 import { brief, type EventLog, ofType, type SaidAbout } from './events';
-import { sentencesIn } from './language';
+import { sentencesIn, simplified } from './language';
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -87,7 +87,7 @@ export function createLiveTap({ log, clock, about = [], pagePath }: TapOptions):
   /** The product's ids are random; a task needs a name it can write down. */
   const runs = new Map<string, string>();
 
-  const label = (text: string): SaidAbout => about.find(([pattern]) => pattern.test(text))?.[1] ?? 'unknown';
+  const label = (text: string): SaidAbout => about.find(([pattern]) => pattern.test(simplified(text)))?.[1] ?? 'unknown';
   const say = (text: string, at: number): void => {
     for (const sentence of sentencesIn(text)) {
       log.emit('voice_said', { text: sentence, about: label(sentence) }, { at });
