@@ -23,7 +23,7 @@ import {
   DEFAULT_SYNC_VOICE_CONFIG
 } from '@/shared/types/config';
 import type { VoiceRuntimeEvent, VoiceSessionBootstrap } from '@/shared/types/voice';
-import { encodeBase64Bytes, validateVoiceDeclarations } from '@/shared/voice';
+import { encodeBase64Bytes, encodeLiveToolResponseFrame, validateVoiceDeclarations } from '@/shared/voice';
 
 function makeBaseConfig(overrides?: Partial<ExtensionConfig>): ExtensionConfig {
   return {
@@ -1057,6 +1057,38 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
       results.push(await openLink(words));
     }
     expect(results).toEqual([false, false, false, false, false, false, false, false, true, true]);
+    ext.dispose();
+  });
+
+  it('cuts a long thread between posts and ends the frame sent to the voice with what is missing', async () => {
+    const posts = Array.from({ length: 100 }, (_, i) => ({
+      number: i + 1,
+      author: 'alice',
+      date: '2026-12-01T00:00:00Z',
+      body: `Post ${i + 1} says "it works"\n${'word "quoted" '.repeat(60)}END${i + 1}`
+    }));
+    const { registry, taskService, ext } = createBridgeTestHarness({
+      sitesReadTopic: async () => ({ ...makeThread(), posts, totalPosts: 262, hasMore: true })
+    });
+    const ctx = {
+      sessionId: 'sess-long',
+      tabId: 42,
+      pageContext: makePageContext(),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+
+    const out = await registry.dispatchVoice('read_topic', {}, ctx);
+    const frame = encodeLiveToolResponseFrame([
+      { id: 'c', name: 'read_topic', response: { spokenResult: out.spokenResult }, scheduling: 'WHEN_IDLE' }
+    ]);
+    const sent: string = JSON.parse(frame).toolResponse.functionResponses[0].response.spokenResult;
+
+    const last = Number(/Last post shown: #(\d+)\./.exec(sent)?.[1]);
+    expect(last).toBeGreaterThan(1);
+    expect(sent).toContain(`END${last}\n\n\nLast post shown: #${last}. Not shown: ${100 - last} more loaded posts, #${last + 1} to #100`);
+    expect(sent).toMatch(/Use page=2\.\.3 for later posts\. Before you answer [^\n]*say that you have not seen all of it\.$/);
     ext.dispose();
   });
 

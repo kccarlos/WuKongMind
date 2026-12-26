@@ -1200,7 +1200,7 @@ export interface FormatThreadOptions {
 }
 
 /** Says that `thread.posts` is only part of the thread; names later pages only where the site's reader can fetch them. */
-function formatPartialThreadLine(thread: ThreadShape): string | undefined {
+export function formatPartialThreadLine(thread: ThreadShape): string | undefined {
   const first = thread.posts[0];
   const last = thread.posts.at(-1);
   if (!thread.hasMore || !first || !last) {

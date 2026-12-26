@@ -42,7 +42,7 @@ import { resolveConsentedGoogleTtsCandidates, TtsNeedsKeyError, TtsService } fro
 import { evaluateProviderConsent } from '@/shared/safety/ai-consent';
 import { redactUrlQuerySecrets } from '@/shared/safety/audit';
 import { needsTermsAcceptance } from '@/shared/safety/terms';
-import { formatListShape, formatPostBlock } from '@/shared/sites/shapes';
+import { BLOCK_SEPARATOR, formatListShape, formatPartialThreadLine, formatPostBlock, formatThreadShape } from '@/shared/sites/shapes';
 import { blockedSiteOf, siteBlockedReason } from '@/shared/tools/action-class';
 import { type KnownCookie, redactCookieValues, redactSecrets } from '@/shared/tools/untrusted-content';
 import type {
@@ -110,6 +110,8 @@ const VOICE_CHOICE_RULE =
   'If the page needs a choice the user did not make (size, sweetness, date), do not accept the preselected one: stop before adding or submitting and answer with that question. Do not ask about optional extras.';
 const CANCEL_REPORT_RULE =
   'Tell the user in one sentence that it stopped, and what of the request was and was not done, going only by these steps.';
+/** Room for a thread's posts; the closing line and the frame's other fields must still fit in VOICE_SPOKEN_RESULT_LIMIT. */
+const VOICE_THREAD_MAX_JSON_CHARS = 7_000;
 const NOT_FORUM_MESSAGE = "This page isn't a forum. Use read_page for what is on it, or hand the request off.";
 const HAND_OFF_BUSY_MESSAGE = 'The Agent is still working on this page. Say never mind to stop it.';
 const TYPED_AGENT_BUSY_MESSAGE = "The Agent is busy with another request. Try again when it's done.";
@@ -237,6 +239,49 @@ function stripRedactionMarkersForVocabulary(text?: string): string | undefined {
 
 function truncateSpoken(text: string, limit: number = VOICE_RESULT_MAX_CHARS): string {
   return truncateSurrogateSafe(text, limit);
+}
+
+const POST_BLOCK_START = /\n\n\n(?=[^\n]* \| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC \| #\d+\n)/;
+const POST_NUMBER = / \| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC \| #(\d+)$/m;
+
+/**
+ * A formatted thread, cut between posts so that its JSON fits a voice answer. When posts are missing, it ends with what
+ * is missing: the voice model overlooks that in the header, and a later cut would remove it from the end.
+ */
+function fitThreadForVoice(text: string, thread: ThreadShape): string {
+  const jsonLength = (value: string): number => JSON.stringify(value).length;
+  const blocks = text.split(POST_BLOCK_START);
+  let shown = blocks[0] ?? '';
+  let count = 1;
+  for (let excess = jsonLength(shown) - VOICE_THREAD_MAX_JSON_CHARS; excess > 0; excess = jsonLength(shown) - VOICE_THREAD_MAX_JSON_CHARS) {
+    shown = truncateSpoken(shown, shown.length - Math.max(1, Math.ceil(excess / 2)));
+  }
+  const firstPostCut = shown !== blocks[0];
+  let size = jsonLength(shown);
+  for (const block of blocks.slice(1)) {
+    size += jsonLength(BLOCK_SEPARATOR + block);
+    if (size > VOICE_THREAD_MAX_JSON_CHARS) {
+      break;
+    }
+    shown += BLOCK_SEPARATOR + block;
+    count += 1;
+  }
+
+  const numberOf = (index: number): string => `#${POST_NUMBER.exec(blocks[index] ?? '')?.[1] ?? '?'}`;
+  const missing = blocks.length - count;
+  const partialLine = formatPartialThreadLine(thread);
+  if (missing === 0 && !firstPostCut && !partialLine) {
+    return text;
+  }
+  const closing = [
+    `Last post shown: ${numberOf(count - 1)}${firstPostCut && count === 1 ? ', itself cut' : ''}.`,
+    missing > 0
+      ? `Not shown: ${missing} more loaded posts, ${numberOf(count)} to ${numberOf(blocks.length - 1)}; read_post reads them by number.`
+      : '',
+    partialLine ?? '',
+    'Before you answer about the last or latest one, or that there is none, read the rest, or say that you have not seen all of it.'
+  ];
+  return `${shown}${BLOCK_SEPARATOR}${closing.filter(Boolean).join(' ')}`;
 }
 
 function isTerminalTaskStatus(status: string): boolean {
@@ -1045,7 +1090,20 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
             }
           }
 
-          const scrubbed = await scrubVoiceOutput(rawSpoken, involvedUrls, config.safety.agentShareCookieValues);
+          const thread = sharedName === 'read_topic' && !out.isError && out.shape?.kind === 'thread' ? out.shape.thread : undefined;
+          let scrubbed: string;
+          if (thread && thread.posts.length > 0) {
+            const text = formatThreadShape(thread, {
+              page: typeof args.page === 'number' ? args.page : undefined,
+              query: typeof args.query === 'string' ? args.query : undefined
+            });
+            scrubbed = fitThreadForVoice(
+              await scrubTextSecretsAndCookies(text, involvedUrls, config.safety.agentShareCookieValues),
+              thread
+            );
+          } else {
+            scrubbed = await scrubVoiceOutput(rawSpoken, involvedUrls, config.safety.agentShareCookieValues);
+          }
 
           return {
             spokenResult: scrubbed,
