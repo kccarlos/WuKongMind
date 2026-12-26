@@ -243,6 +243,11 @@ describe('M5 Gemini Live Wire Protocol Codecs & Redaction', () => {
     );
   });
 
+  // Guards the wording only, as above.
+  it("tells the voice that 'next one' after a list means its next item", () => {
+    expect(buildVoiceSystemInstruction()).toContain('means the next item of that list: go back if needed, open it');
+  });
+
   it('encodes AUDIO-only setup frame, 16kHz PCM audio, dual scheduling toolResponse, and <80KB frame safety', () => {
     const vocab = buildCustomVocabulary('Discourse Caching Architecture Guide', 'MetaForum');
     expect(vocab).toContain('MetaForum');
