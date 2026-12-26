@@ -447,7 +447,12 @@ const VOICE_ONLY_DEFINITIONS: Readonly<Record<(typeof VOICE_ONLY_TOOL_NAMES)[num
     behavior: 'NON_BLOCKING',
     parameters: buildVoiceParamSchema({
       words: { type: 'string', minLength: 1, description: 'What the user called the link.' },
-      number: { type: 'integer', minimum: 1, maximum: 40, description: '1-based link number from the last list or on screen.' }
+      number: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 40,
+        description: '1-based link number from the last list; without a list, use words.'
+      }
     })
   },
   browse_open: {
@@ -1467,18 +1472,24 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       }
       const words = typeof args.words === 'string' ? args.words.trim() : '';
       const numberArg = typeof args.number === 'number' ? Math.trunc(args.number) : undefined;
-      if (!words && numberArg === undefined) {
-        return { spokenResult: 'Say which link name or number you want to open.', scheduling: 'WHEN_IDLE', isError: true };
-      }
-
       if (numberArg !== undefined && state.pendingLinks && state.pendingLinksUrl && state.pendingLinksUrl !== voiceCtx.pageContext.url) {
         state.pendingLinks = undefined;
         state.pendingLinksUrl = undefined;
-        return { spokenResult: STALE_LINK_LIST_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+        if (!words) {
+          return { spokenResult: STALE_LINK_LIST_MESSAGE, scheduling: 'WHEN_IDLE', isError: true };
+        }
       }
 
-      // The short list answers a number; new words search the whole page again.
-      let candidates: VoiceLinkCandidate[] = numberArg !== undefined ? (state.pendingLinks ?? []) : [];
+      // A number means a place in the short list last offered, never the nth link of the page (that is mostly its menu).
+      const listed = numberArg !== undefined ? state.pendingLinks : undefined;
+      if (!listed && !words) {
+        return {
+          spokenResult: 'There is no link list to pick a number from. Call again with the words of the link.',
+          scheduling: 'WHEN_IDLE',
+          isError: true
+        };
+      }
+      let candidates: VoiceLinkCandidate[] = listed ?? [];
       if (candidates.length === 0 && voiceCtx.tabId !== undefined) {
         try {
           const readRes = await sendPageBridgeMessage<ReadPageResult>(
@@ -1498,7 +1509,7 @@ export function registerM5VoiceExtensions(deps: RegisterM5VoiceDeps): Registered
       }
 
       let chosen: VoiceLinkCandidate | undefined;
-      if (numberArg !== undefined) {
+      if (listed && numberArg !== undefined) {
         chosen = candidates[numberArg - 1];
         if (!chosen) {
           return {

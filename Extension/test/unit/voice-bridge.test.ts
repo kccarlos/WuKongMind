@@ -1092,6 +1092,29 @@ describe('M5 Background Voice Bridge (registerM5VoiceExtensions)', () => {
     ext.dispose();
   });
 
+  it('takes a link number only from the list last offered, not as the nth link of the page', async () => {
+    const { registry, taskService, tabsUpdated, ext } = createBridgeTestHarness({
+      pageBridgeReadPageContent: readerOutput(
+        '<a href="/">Hacker News</a><a href="newest">new</a><a href="item?id=1">First story</a><a href="item?id=2">Second story</a>'
+      )
+    });
+    const ctx = {
+      sessionId: 'sess-number',
+      tabId: 42,
+      pageContext: makePageContext({ url: 'https://forum.example.com/' }),
+      signal: new AbortController().signal,
+      taskService,
+      registry
+    };
+
+    const numberOnly = await registry.dispatchVoice('open_link', { number: 2 }, ctx);
+    expect(numberOnly.isError).toBe(true);
+    expect(numberOnly.spokenResult).toContain('the words of the link');
+    await registry.dispatchVoice('open_link', { number: 2, words: 'Second story' }, ctx);
+    expect(tabsUpdated).toEqual(['https://forum.example.com/item?id=2']);
+    ext.dispose();
+  });
+
   it('applies Block site rules to voice navigation: open_link to a blocked link, a blocked landing page, and leaving a blocked page', async () => {
     const siteRules = { 'blocked.test': 'block' } as const;
     const base = { sessionId: 's-nav', tabId: 42, signal: new AbortController().signal, siteRules };
